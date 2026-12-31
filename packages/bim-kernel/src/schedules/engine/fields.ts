@@ -4,6 +4,8 @@ import { parameterUnit, PARAM_UNIT_BINDINGS, toSI, type Kind, type UnitCode } fr
 import { PARAM_NAME } from "../../part-dim";
 import { paramUnitBinding, paramValue, type ParamDef } from "../../parts";
 import type { FieldDef, FieldReadContext, FieldValue, Registry, RelationshipDef } from "../../registry/types";
+import type { PolicyContext } from "../../policy/context";
+import { elementKindTable } from "../../registry/element-kind-point";
 import { elementsOfKind, elementValues } from "../../store";
 import type { BimElement, ModelState, ParamValue } from "../../types";
 import { storedOrTypeValue, valuesTypeOf } from "../../fields/pack-parameters";
@@ -135,16 +137,18 @@ export function resolveStep(step: RelationshipDef, from: readonly BimElement[], 
   return out;
 }
 
-function registryReader(registry: Registry, classId: string, path: string, context: Omit<FieldReadContext, "elements">): PathReader | null {
+function registryReader(registry: Registry, classId: string, path: string, getContext: () => Omit<FieldReadContext, "elements">): PathReader | null {
   const d = registry.describePath(classId, path);
   if (!d.ok || !d.field.read) return null;
   const field = d.field;
   const read = field.read;
   if (!read) return null;
-  const readContext = (elements: Elements, reads?: string[]): FieldReadContext =>
-    reads && field.deps?.trackedKinds?.length
+  const readContext = (elements: Elements, reads?: string[]): FieldReadContext => {
+    const context = getContext();
+    return reads && field.deps?.trackedKinds?.length
       ? { elements, ...context, trackRead: (id) => { reads.push(id); } }
       : { elements, ...context };
+  };
   const type: FieldType = d.steps.length === 0 ? registryType(field) : { ...withoutTarget(registryType(field)), writer: null, lockedReason: `Read through ${d.steps.map((s) => s.label.toLowerCase()).join(" › ")}`, sourceRef: path };
   return {
     type,
@@ -160,6 +164,7 @@ function registryReader(registry: Registry, classId: string, path: string, conte
       reads.push(el.id);
       const t = typeIdOf(el);
       if (t) reads.push(t);
+      const context = getContext();
       let at: BimElement[] = [el];
       for (const step of d.steps) at = resolveStep(step, at, elements, reads, context);
       const first = at[0];
@@ -186,6 +191,26 @@ const LEGACY_QUANTITIES: Readonly<Record<string, { readonly kind: Kind; readonly
   friction_in_per_100ft: { kind: "pressure_gradient", unit: "in_wc/100ft", label: "FRICTION (IN/100 FT)" },
   count: { kind: "count", unit: "ea", label: "COUNT" },
 };
+
+/**
+ * A built-in column can use a pack field's total rule when it names that
+ * class's authored value. Never infer one from the units alone: a total
+ * carried along a run can recur on every segment. A declared part parameter
+ * of the same name still wins, just as it does when reading the rows.
+ */
+export function storedScheduleQuantityField(registry: Registry, elements: Elements, classes: readonly string[], path: string): FieldDef | undefined {
+  const [id] = classes;
+  if (!id || classes.length !== 1 || !Object.hasOwn(LEGACY_QUANTITIES, path)) return undefined;
+  const kinds = registry.getClass(id)?.recognize?.elementKinds ?? [];
+  const [kind] = kinds;
+  if (!kind || kinds.length !== 1) return undefined;
+  const value = elementKindTable().valueOf(kind, path);
+  if (!value?.authored || value.stored !== path) return undefined;
+  const field = registry.field(id, value.key);
+  if (!field || field.valueType !== "quantity" || field.kind !== LEGACY_QUANTITIES[path]?.kind) return undefined;
+  const type = new FieldReaders(registry, () => elements).parameter(classes, path)?.type;
+  return type?.kind === field.kind && type?.writer === null ? field : undefined;
+}
 
 function paramUnitSignature(def: ParamDef): string | null {
   if (def.kind === "length") return "length:mm";
@@ -431,7 +456,7 @@ function storedLabel(key: string): string {
  * field to say so (`opening.cut_above_mm`). A test on the Showcase fails when
  * one is missing: declare the value as a field, or add its namespace here.
  */
-const RECORD_NAMESPACES: readonly string[] = [...RESERVED_PACK_NAMESPACES, ...FIRST_PARTY_PACK_IDS, "analytical", "boundary", "development", "gravity", "handoff", "host", "opening", "site_safety", "space", "structural"];
+const RECORD_NAMESPACES: readonly string[] = [...RESERVED_PACK_NAMESPACES, ...FIRST_PARTY_PACK_IDS, "analytical", "boundary", "development", "flow", "gravity", "handoff", "host", "opening", "site_safety", "space", "structural"];
 
 const namespaceOf = (id: string): string | null => /^([^.:]+)[.:]/.exec(id)?.[1] ?? null;
 
@@ -510,12 +535,16 @@ export class FieldReaders {
     private readonly unitSystem?: "imperial" | "metric",
     /** The model's configured tolerance, handed to every field read in millimetres. */
     private readonly connectorToleranceMm?: number,
+    /** Optional read-only policy snapshot getter, handed to every field read (`FieldReadContext.policy`). */
+    private readonly getPolicy?: () => PolicyContext | undefined,
   ) {}
 
   private fieldReadContext(): Omit<FieldReadContext, "elements"> {
+    const policy = this.getPolicy?.();
     return {
       ...(this.unitSystem === undefined ? {} : { unitSystem: this.unitSystem }),
       ...(this.connectorToleranceMm === undefined ? {} : { connectorToleranceMm: this.connectorToleranceMm }),
+      ...(policy === undefined ? {} : { policy }),
     };
   }
 
@@ -547,7 +576,7 @@ export class FieldReaders {
   get(classId: string | null, path: string): PathReader | null {
     const key = `${classId ?? ""}\u0000${path}`;
     if (this.cache.has(key)) return this.cache.get(key) ?? null;
-    const own = classId ? registryReader(this.registry, classId, path, this.fieldReadContext()) : null;
+    const own = classId ? registryReader(this.registry, classId, path, () => this.fieldReadContext()) : null;
     const categories = this.partCategoriesOf(classId);
     const reader = own ?? (this.registryOwns(path) ? null : legacyReader(path, this.elements(), categories)) ?? (classId ? this.parameterField(classId, path) : null);
     this.cache.set(key, reader);
@@ -565,7 +594,7 @@ export class FieldReaders {
     if (path.includes(".")) return null;
     const field = this.registry.fieldsFor(classId).find((f) => f.writer.kind === "parameter" && f.writer.name === path && f.read !== undefined);
     if (!field) return null;
-    const reader = registryReader(this.registry, classId, field.path, this.fieldReadContext());
+    const reader = registryReader(this.registry, classId, field.path, () => this.fieldReadContext());
     return reader ? { ...reader, type: { ...reader.type, label: drawingCaps(path.replace(/_/g, " ")) } } : null;
   }
 

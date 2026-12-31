@@ -7,15 +7,30 @@ Script-first EnergyPlus 26.1 epJSON compilation, `.epjson` file export, and host
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`thermal.encodeTracerRuns`](#thermalencodetracerruns): Encode one air mask or one frame of concentration bands for thermal.setTracerVolume.
+- [`thermal.energyPerformance`](#thermalenergyperformance): Client energy performance report for the whole building.
+- [`thermal.pvBatteryHeatPump`](#thermalpvbatteryheatpump): Integrated hourly rooftop PV, heat pump, and battery storage energy simulation on one shared timeline.
+- [`thermal.compareEnergySystems`](#thermalcompareenergysystems): Compare rooftop PV, heat pump, and battery storage scenarios side by side on one shared hourly timeline (default: Baseline, Rooftop PV Only, Rooftop PV + Heat Pump, Rooftop PV + Heat Pump + Battery, or custom scenarios).
+- [`thermal.optimizePvBattery`](#thermaloptimizepvbattery): Deterministic sizing and dispatch optimization sweep for rooftop PV kW, battery capacity kWh, dispatch strategies (self_consumption, tou_arbitrage, peak_shaving), and heat pump coupling.
+- [`thermal.pvGenerationBenchmark`](#thermalpvgenerationbenchmark): Pure deterministic PV generation, heat pump COP coupling, battery dispatch, and hourly energy-balance benchmark with no model required.
+- [`thermal.saveMeasuredSeries`](#thermalsavemeasuredseries): Saves or updates a versioned `mechanical.measured_energy` model record holding one meter's calendar-year readings, every reading's source pointer (bill page or export file with sha384/sha512/sha256 digest), explicit `null` missing months (never converted to zero), optional meter element reference (`{ element }`), and optional `systemIds` (`mep_system` IDs).
+- [`thermal.listMeasuredSeries`](#thermallistmeasuredseries): Lists all live versioned `mechanical.measured_energy` records stored in the model in deterministic ID order, returning each record's `id`, `version`, `recordVersion`, content `digest`, `year`, reconstructed `series` (preserving `null` missing months and per-reading sources), and `revisionHistory`.
 - [`thermal.compareMeasured`](#thermalcomparemeasured): Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model).
 - [`thermal.compileEpJson`](#thermalcompileepjson): For a direct DX heat-pump DOAS use hvacMode auto and hvacOptions.doasControls keyed by part id.
+- [`thermal.planRoomExchange`](#thermalplanroomexchange): Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request.
+- [`thermal.roomMesh`](#thermalroommesh): Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
+- [`thermal.mapRoomBoundaries`](#thermalmaproomboundaries): Read a single EnergyPlus ESO timestep for named supply nodes and inside faces.
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
+- [`thermal.motorHeatBalance`](#thermalmotorheatbalance): Route shaft work and casing losses to named destinations at a stated operating point.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
+- [`thermal.diffuserJets`](#thermaldiffuserjets): Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
 - [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit.
+- [`thermal.checkCfdMeshes`](#thermalcheckcfdmeshes): Compare two or three successively finer runs of one case.
 - [`thermal.importVelocityFrames`](#thermalimportvelocityframes): Import external XYZ velocities for read-only playback in Thermal & loads.
+- [`thermal.hoodTracerBalance`](#thermalhoodtracerbalance): Balance measured gross tracer release, hood capture, spill and storage in one control volume.
 - [`thermal.importDesignDay`](#thermalimportdesignday): Save one external EnergyPlus design day on placed equipment.
+- [`thermal.occupiedAirSpeed`](#thermaloccupiedairspeed): Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit.
 - [`thermal.unitAirStates`](#thermalunitairstates): Read the saved EnergyPlus result of one packaged unit.
 - [`thermal.ventilationResult`](#thermalventilationresult): Read the saved CO2 and outdoor airflow of a unit, or the CO2 of a room, from an EnergyPlus run with `ventilation` and `writeback: true`.
 - [`thermal.placeVentilationChart`](#thermalplaceventilationchart): Place a live chart of a unit's saved EnergyPlus run on a sheet, over one design day. `show: "co2"` draws its CO2 sensor against its most crowded room. `show: "outdoor_air"` draws the outdoor airflow against what the rooms need for the people in them, and the minimum the control asks for. `designDay` defaults to the one with the most CO2.
@@ -24,13 +39,19 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.setTracerSlice`](#thermalsettracerslice): Run OpenFOAM separately or use another external CFD solver, then plot local tracer concentration after a release on a floor plan and its sheets.
 - [`thermal.setTracerPassages`](#thermalsettracerpassages): Attach OpenFOAM duct cells or other solver samples inside round ducts, pipes or hoses to a timed tracer volume.
 - [`thermal.setTracerVolume`](#thermalsettracervolume): Run OpenFOAM separately or use another external CFD solver.
+- [`thermal.optimizePlacement`](#thermaloptimizeplacement): Optimize diffuser and thermostat placement together across surveyed sites.
+- [`thermal.rankThermostats`](#thermalrankthermostats): Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias.
 - [`thermal.setVelocitySlice`](#thermalsetvelocityslice): Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets.
+- [`thermal.rankSupplyLayouts`](#thermalranksupplylayouts): Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases.
 - [`thermal.verifyEquipmentCutSheet`](#thermalverifyequipmentcutsheet): Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).
+- [`thermal.rankReturnSites`](#thermalrankreturnsites): Compare steady-state tracer removal effectiveness across return grille options.
 - [`thermal.listWeatherStations`](#thermallistweatherstations): Return the 8 built-in offline ASHRAE 169 climate-zone EPW starter weather station descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`, `longitudeDeg`).
-- [`thermal.siteClimate`](#thermalsiteclimate): The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning).
+- [`thermal.allocateSeatingGains`](#thermalallocateseatinggains): Distribute scheduled people, sensible and latent heat, and lighting among named seating areas.
+- [`thermal.siteClimate`](#thermalsiteclimate): The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning). `warning` also gives the distance when the site's weather station is over 150 km away, and says when it can't tell, such as for a custom weather file.
 - [`thermal.envelopeCodeLimits`](#thermalenvelopecodelimits): The prescriptive envelope limits a code basis gives for a climate zone: `codeBasis: "iecc_2021"` reads IECC 2021 Table C402.1.4 (walls by mass / metal building / metal-framed / wood-framed and other, roofs, floors, slab F-factor, doors), Table C402.4 (fenestration U and SHGC) and C402.4.1 (30 % WWR, 40 % with daylight controls in zones 0 to 6), in the `group_r` or `all_other` column, with the C402.1.3 R-value words; `"ashrae_90_1_2019"` gives the 90.1 nonresidential row in the same shape. `clauses` names the tables.
 - [`thermal.compareScenarios`](#thermalcomparescenarios): Compare the baseline with each `ScenarioOverlay` without changing the model.
 - [`thermal.applyScenario`](#thermalapplyscenario): Translate a chosen `ScenarioOverlay` into undoable kernel edits via `buildApplyScenarioCommands` and queue every step onto `ctx.edit(...)`.
+- [`thermal.planSensorCoverage`](#thermalplansensorcoverage): Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO₂ and RH tolerances.
 - [`thermal.upsertSchedule`](#thermalupsertschedule): Save or update a project-embedded `OperatingSchedule` on `organizationOf(model)` via `upsert_operating_schedule` through `ctx.edit(...)`.
 - [`thermal.upsertCurve`](#thermalupsertcurve): Save or update a project-embedded shared `PerformanceCurve` on `organizationOf(model)` via `upsert_performance_curve` through `ctx.edit(...)`.
 - [`thermal.listPerformanceData`](#thermallistperformancedata): Read all project-embedded `OperatingSchedule` and `PerformanceCurve` records stored on `organizationOf(model)` in deterministic key order.
@@ -110,43 +131,488 @@ export default defineScript({
 
 </details>
 
-## thermal.compareMeasured
+## thermal.energyPerformance
 
-Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model). Each `measured` series is a meter (a label, or `{ element }` for a meter in the model), a fuel, a unit (kWh, MWh, MJ, GJ, therm, kBtu, MMBtu) and `"YYYY-MM"` readings of one calendar year, each with a source (a bill page, or an export file and its sha384 digest). Gives each month's predicted, measured, difference and percent in kWh with the source of every reading, and the totals of the months compared. A month with no reading, no source or a negative reading is in `skippedMonths` with the reason, never read as zero; two meters of one fuel add only in months both read. A fuel the prediction lacks, or whose meter measures something other than what it covers (`scope`), is `withheld` with the reason. `weatherMismatch` says when a typical-year or other-year run is compared with the measured year. Nothing is adjusted for weather and nothing is written.
+Client energy performance report for the whole building. Read site consumption, estimated annual energy cost in USD, energy intensity, peak demand, monthly electricity and natural gas, end use shares and peak months. Use reads: { all: true }. Optionally supply a scenario for changes from baseline or meterCsv for a complete EnergyPlus electricity and gas facility year (up to 16 MB). Check default prices of $0.14/kWh and $1.20/therm. Place the live analytical baseline with documents.placeCalcBlock and template mech.energy_performance.
 
 ```ts
-compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
+energyPerformance(ctx: ScriptContext, options?: EnergyPerformanceOptions): EnergyPerformance
 ```
 
-Topics: measured energy, measured vs predicted, predicted vs actual, utility bills, meter readings, monthly energy, energy run, energyplus results, therms, GJ, weather mismatch, typical year, performance gap, source of every reading, missing months
+Topics: thermal, client energy report, energy performance, energy dashboard, annual energy cost, energy by end use, monthly energy use, energy intensity, peak demand, EnergyPlus meter CSV, client presentation
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- energy-performance. Existing spaces need no edits.
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Report annual energy performance. Add a sample office only on an empty plan." },
+  run(ctx) {
+    if (!ctx.model.ofKind("space").length) {
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      building.space(ctx, { level, number: "101", name: "Sample office",
+        outline: [[0, 0], [30, 0], [30, 20], [0, 20]].map(([x = 0, y = 0]) => ({ x: units.ft(x), y: units.ft(y) })),
+      });
+    }
+    const report = thermal.energyPerformance(ctx);
+    ctx.report("Energy performance", report);
+    ctx.label(Math.round(report.totalSiteKwh) + " kWh per year");
+  },
+});
+```
+
+</details>
+
+## thermal.pvBatteryHeatPump
+
+Integrated hourly rooftop PV, heat pump, and battery storage energy simulation on one shared timeline. Automatically extracts exterior roof surfaces (area, tilt, true azimuth) and casts 3D model shading rays, combines site weather/EPW irradiance (Hay-Davies POA transposition, NOCT cell temperature, inverter clipping), couples hourly thermal loads through an outdoor-temperature-dependent heat pump COP curve with backup heating, dispatches battery storage (self_consumption, tou_arbitrage, or peak_shaving), verifies exact hourly energy conservation, and computes configurable flat/TOU tariff bills and lifetime NPV costs. Reuses optional EnergyPlus hourly ESO/CSV outputs via options.energyPlus. Keeps country-specific subsidies out of core physics (use optional generic economics.costAdjustments). Use reads: { all: true }. Place the live summary block on a sheet with documents.placeCalcBlock and template mech.pv_battery_heat_pump.
+
+```ts
+pvBatteryHeatPump(ctx: ScriptContext, options?: PvBatteryHeatPumpOptions): PvBatteryHeatPumpResult
+```
+
+Topics: rooftop pv, solar pv, photovoltaic, battery storage, battery dispatch, heat pump, self-consumption, self-sufficiency, grid import export, time of use tariff, tou arbitrage, peak shaving, pv simulation, lifetime cost npv, energy balance
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- pv-battery-heat-pump. Existing spaces need no edits.
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Simulate integrated rooftop PV, heat pump, and battery storage scenarios and run a sizing optimization sweep.",
+  },
+  run(ctx) {
+    if (!ctx.model.ofKind("space").length) {
+      const level =
+        ctx.model.levels()[0]?.id ??
+        building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      building.space(ctx, {
+        level,
+        number: "101",
+        name: "Sample office",
+        outline: [
+          [0, 0],
+          [40, 0],
+          [40, 25],
+          [0, 25],
+        ].map(([x = 0, y = 0]) => ({ x: units.ft(x), y: units.ft(y) })),
+      });
+    }
+
+    const tariff = {
+      currency: "USD",
+      importRate: {
+        offPeak: 0.12,
+        midPeak: 0.20,
+        peak: 0.34,
+        peakHours: [16, 17, 18, 19, 20],
+        midPeakHours: [12, 13, 14, 15, 21],
+        weekendOffPeak: true,
+      },
+      exportRate: 0.06,
+      fixedMonthlyCharge: 18,
+      monthlyDemandChargePerKw: 8,
+    };
+
+    const comparison = thermal.compareEnergySystems(ctx, {
+      tariff,
+      battery: { capacityKwh: 20, strategy: "tou_arbitrage" },
+      heatPump: { enabled: true, ratedHeatingCop: 3.6, ratedCoolingCop: 4.0 },
+    });
+
+    const opt = thermal.optimizePvBattery(ctx, {
+      tariff,
+      batterySizesKwh: [0, 15, 30],
+      strategies: ["self_consumption", "tou_arbitrage"],
+      objective: "min_lifetime_cost",
+    });
+
+    ctx.report("PV + Heat Pump + Battery Scenarios", {
+      weather: comparison.weatherLabel,
+      climateZone: comparison.climateZone,
+      rankedByLifetimeCost: comparison.rankedByLifetimeCost,
+      scenarios: comparison.scenarios.map((s) => ({
+        id: s.id,
+        pvDcKw: s.pvDcKw,
+        batteryKwh: s.batteryCapacityKwh,
+        pvGenerationKwh: s.pvGenerationKwh,
+        gridImportKwh: s.gridImportKwh,
+        gridExportKwh: s.gridExportKwh,
+        selfConsumptionPct: s.selfConsumptionPct,
+        selfSufficiencyPct: s.selfSufficiencyPct,
+        year1NetEnergyCost: s.year1NetEnergyCost,
+        totalLifetimeCostNpv: s.totalLifetimeCostNpv,
+        simplePaybackYears: s.simplePaybackYears,
+        energyBalanced: s.energyBalanced,
+      })),
+    });
+
+    ctx.report("Recommended Sizing", opt.recommended);
+    ctx.label(
+      `Best PV/Storage: ${opt.recommended.pvDcKw.toFixed(1)} kW PV + ${opt.recommended.batteryCapacityKwh} kWh (${opt.recommended.selfSufficiencyPct.toFixed(0)}% self-sufficient)`,
+    );
+  },
+});
+```
+
+</details>
+
+## thermal.compareEnergySystems
+
+Compare rooftop PV, heat pump, and battery storage scenarios side by side on one shared hourly timeline (default: Baseline, Rooftop PV Only, Rooftop PV + Heat Pump, Rooftop PV + Heat Pump + Battery, or custom scenarios). Reuses roof geometry, 3D shading, weather, and analytical or EnergyPlus loads once across all scenarios. Returns self-consumption, self-sufficiency, grid imports/exports, peak grid demand, Year 1 tariff bill, 25-year lifetime NPV cost, payback, and rankings. Use reads: { all: true }.
+
+```ts
+compareEnergySystems(ctx: ScriptContext, options?: CompareEnergySystemScenariosOptions): EnergySystemScenarioComparison
+```
+
+Topics: compare pv battery heat pump, solar storage scenarios, pv vs battery comparison, heat pump electrification, grid import export comparison, self-consumption comparison, lifetime cost comparison, solar payback
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- pv-battery-heat-pump. Existing spaces need no edits.
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Simulate integrated rooftop PV, heat pump, and battery storage scenarios and run a sizing optimization sweep.",
+  },
+  run(ctx) {
+    if (!ctx.model.ofKind("space").length) {
+      const level =
+        ctx.model.levels()[0]?.id ??
+        building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      building.space(ctx, {
+        level,
+        number: "101",
+        name: "Sample office",
+        outline: [
+          [0, 0],
+          [40, 0],
+          [40, 25],
+          [0, 25],
+        ].map(([x = 0, y = 0]) => ({ x: units.ft(x), y: units.ft(y) })),
+      });
+    }
+
+    const tariff = {
+      currency: "USD",
+      importRate: {
+        offPeak: 0.12,
+        midPeak: 0.20,
+        peak: 0.34,
+        peakHours: [16, 17, 18, 19, 20],
+        midPeakHours: [12, 13, 14, 15, 21],
+        weekendOffPeak: true,
+      },
+      exportRate: 0.06,
+      fixedMonthlyCharge: 18,
+      monthlyDemandChargePerKw: 8,
+    };
+
+    const comparison = thermal.compareEnergySystems(ctx, {
+      tariff,
+      battery: { capacityKwh: 20, strategy: "tou_arbitrage" },
+      heatPump: { enabled: true, ratedHeatingCop: 3.6, ratedCoolingCop: 4.0 },
+    });
+
+    const opt = thermal.optimizePvBattery(ctx, {
+      tariff,
+      batterySizesKwh: [0, 15, 30],
+      strategies: ["self_consumption", "tou_arbitrage"],
+      objective: "min_lifetime_cost",
+    });
+
+    ctx.report("PV + Heat Pump + Battery Scenarios", {
+      weather: comparison.weatherLabel,
+      climateZone: comparison.climateZone,
+      rankedByLifetimeCost: comparison.rankedByLifetimeCost,
+      scenarios: comparison.scenarios.map((s) => ({
+        id: s.id,
+        pvDcKw: s.pvDcKw,
+        batteryKwh: s.batteryCapacityKwh,
+        pvGenerationKwh: s.pvGenerationKwh,
+        gridImportKwh: s.gridImportKwh,
+        gridExportKwh: s.gridExportKwh,
+        selfConsumptionPct: s.selfConsumptionPct,
+        selfSufficiencyPct: s.selfSufficiencyPct,
+        year1NetEnergyCost: s.year1NetEnergyCost,
+        totalLifetimeCostNpv: s.totalLifetimeCostNpv,
+        simplePaybackYears: s.simplePaybackYears,
+        energyBalanced: s.energyBalanced,
+      })),
+    });
+
+    ctx.report("Recommended Sizing", opt.recommended);
+    ctx.label(
+      `Best PV/Storage: ${opt.recommended.pvDcKw.toFixed(1)} kW PV + ${opt.recommended.batteryCapacityKwh} kWh (${opt.recommended.selfSufficiencyPct.toFixed(0)}% self-sufficient)`,
+    );
+  },
+});
+```
+
+</details>
+
+## thermal.optimizePvBattery
+
+Deterministic sizing and dispatch optimization sweep for rooftop PV kW, battery capacity kWh, dispatch strategies (self_consumption, tou_arbitrage, peak_shaving), and heat pump coupling. Optimizes for min_lifetime_cost, max_npv_savings, max_self_sufficiency, or min_grid_import with optional maxNetCapex and maxSimplePaybackYears constraints. Reuses model roof geometry, 3D shading, weather, and hourly loads once across all candidates. Use reads: { all: true }.
+
+```ts
+optimizePvBattery(ctx: ScriptContext, options?: OptimizePvBatteryOptions): PvBatteryOptimizationResult
+```
+
+Topics: optimize pv battery, solar sizing optimization, battery sizing sweep, pv battery optimization, optimal solar storage, tou tariff optimization, peak shaving sizing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- pv-battery-heat-pump. Existing spaces need no edits.
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Simulate integrated rooftop PV, heat pump, and battery storage scenarios and run a sizing optimization sweep.",
+  },
+  run(ctx) {
+    if (!ctx.model.ofKind("space").length) {
+      const level =
+        ctx.model.levels()[0]?.id ??
+        building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      building.space(ctx, {
+        level,
+        number: "101",
+        name: "Sample office",
+        outline: [
+          [0, 0],
+          [40, 0],
+          [40, 25],
+          [0, 25],
+        ].map(([x = 0, y = 0]) => ({ x: units.ft(x), y: units.ft(y) })),
+      });
+    }
+
+    const tariff = {
+      currency: "USD",
+      importRate: {
+        offPeak: 0.12,
+        midPeak: 0.20,
+        peak: 0.34,
+        peakHours: [16, 17, 18, 19, 20],
+        midPeakHours: [12, 13, 14, 15, 21],
+        weekendOffPeak: true,
+      },
+      exportRate: 0.06,
+      fixedMonthlyCharge: 18,
+      monthlyDemandChargePerKw: 8,
+    };
+
+    const comparison = thermal.compareEnergySystems(ctx, {
+      tariff,
+      battery: { capacityKwh: 20, strategy: "tou_arbitrage" },
+      heatPump: { enabled: true, ratedHeatingCop: 3.6, ratedCoolingCop: 4.0 },
+    });
+
+    const opt = thermal.optimizePvBattery(ctx, {
+      tariff,
+      batterySizesKwh: [0, 15, 30],
+      strategies: ["self_consumption", "tou_arbitrage"],
+      objective: "min_lifetime_cost",
+    });
+
+    ctx.report("PV + Heat Pump + Battery Scenarios", {
+      weather: comparison.weatherLabel,
+      climateZone: comparison.climateZone,
+      rankedByLifetimeCost: comparison.rankedByLifetimeCost,
+      scenarios: comparison.scenarios.map((s) => ({
+        id: s.id,
+        pvDcKw: s.pvDcKw,
+        batteryKwh: s.batteryCapacityKwh,
+        pvGenerationKwh: s.pvGenerationKwh,
+        gridImportKwh: s.gridImportKwh,
+        gridExportKwh: s.gridExportKwh,
+        selfConsumptionPct: s.selfConsumptionPct,
+        selfSufficiencyPct: s.selfSufficiencyPct,
+        year1NetEnergyCost: s.year1NetEnergyCost,
+        totalLifetimeCostNpv: s.totalLifetimeCostNpv,
+        simplePaybackYears: s.simplePaybackYears,
+        energyBalanced: s.energyBalanced,
+      })),
+    });
+
+    ctx.report("Recommended Sizing", opt.recommended);
+    ctx.label(
+      `Best PV/Storage: ${opt.recommended.pvDcKw.toFixed(1)} kW PV + ${opt.recommended.batteryCapacityKwh} kWh (${opt.recommended.selfSufficiencyPct.toFixed(0)}% self-sufficient)`,
+    );
+  },
+});
+```
+
+</details>
+
+## thermal.pvGenerationBenchmark
+
+Pure deterministic PV generation, heat pump COP coupling, battery dispatch, and hourly energy-balance benchmark with no model required. Supply explicit hourly weather (GHI/DNI/DHI, dry-bulb, wind), tilted PV array specs, and hourly electric/thermal loads to verify POA irradiance transposition, cell temperature derating, inverter clipping, storage dispatch, and exact hourly energy conservation.
+
+```ts
+pvGenerationBenchmark(spec: PvBenchmarkSpec): PvBatteryHeatPumpResult
+```
+
+Topics: pv benchmark, solar generation benchmark, energy balance benchmark, poa irradiance, inverter clipping, battery dispatch benchmark, heat pump cop benchmark
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- pv-battery-heat-pump. Existing spaces need no edits.
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Simulate integrated rooftop PV, heat pump, and battery storage scenarios and run a sizing optimization sweep.",
+  },
+  run(ctx) {
+    if (!ctx.model.ofKind("space").length) {
+      const level =
+        ctx.model.levels()[0]?.id ??
+        building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      building.space(ctx, {
+        level,
+        number: "101",
+        name: "Sample office",
+        outline: [
+          [0, 0],
+          [40, 0],
+          [40, 25],
+          [0, 25],
+        ].map(([x = 0, y = 0]) => ({ x: units.ft(x), y: units.ft(y) })),
+      });
+    }
+
+    const tariff = {
+      currency: "USD",
+      importRate: {
+        offPeak: 0.12,
+        midPeak: 0.20,
+        peak: 0.34,
+        peakHours: [16, 17, 18, 19, 20],
+        midPeakHours: [12, 13, 14, 15, 21],
+        weekendOffPeak: true,
+      },
+      exportRate: 0.06,
+      fixedMonthlyCharge: 18,
+      monthlyDemandChargePerKw: 8,
+    };
+
+    const comparison = thermal.compareEnergySystems(ctx, {
+      tariff,
+      battery: { capacityKwh: 20, strategy: "tou_arbitrage" },
+      heatPump: { enabled: true, ratedHeatingCop: 3.6, ratedCoolingCop: 4.0 },
+    });
+
+    const opt = thermal.optimizePvBattery(ctx, {
+      tariff,
+      batterySizesKwh: [0, 15, 30],
+      strategies: ["self_consumption", "tou_arbitrage"],
+      objective: "min_lifetime_cost",
+    });
+
+    ctx.report("PV + Heat Pump + Battery Scenarios", {
+      weather: comparison.weatherLabel,
+      climateZone: comparison.climateZone,
+      rankedByLifetimeCost: comparison.rankedByLifetimeCost,
+      scenarios: comparison.scenarios.map((s) => ({
+        id: s.id,
+        pvDcKw: s.pvDcKw,
+        batteryKwh: s.batteryCapacityKwh,
+        pvGenerationKwh: s.pvGenerationKwh,
+        gridImportKwh: s.gridImportKwh,
+        gridExportKwh: s.gridExportKwh,
+        selfConsumptionPct: s.selfConsumptionPct,
+        selfSufficiencyPct: s.selfSufficiencyPct,
+        year1NetEnergyCost: s.year1NetEnergyCost,
+        totalLifetimeCostNpv: s.totalLifetimeCostNpv,
+        simplePaybackYears: s.simplePaybackYears,
+        energyBalanced: s.energyBalanced,
+      })),
+    });
+
+    ctx.report("Recommended Sizing", opt.recommended);
+    ctx.label(
+      `Best PV/Storage: ${opt.recommended.pvDcKw.toFixed(1)} kW PV + ${opt.recommended.batteryCapacityKwh} kWh (${opt.recommended.selfSufficiencyPct.toFixed(0)}% self-sufficient)`,
+    );
+  },
+});
+```
+
+</details>
+
+## thermal.saveMeasuredSeries
+
+Saves or updates a versioned `mechanical.measured_energy` model record holding one meter's calendar-year readings, every reading's source pointer (bill page or export file with sha384/sha512/sha256 digest), explicit `null` missing months (never converted to zero), optional meter element reference (`{ element }`), and optional `systemIds` (`mep_system` IDs). Each update increments `recordVersion`, appends a digest entry to `revisionHistory`, and supports `expectedVersion` optimistic concurrency checks.
+
+```ts
+saveMeasuredSeries(ctx: ScriptContext, spec: SaveMeasuredSeriesSpec): SavedMeasuredSeriesResult
+```
+
+Topics: save measured energy, measured energy record, store utility bills, versioned meter readings, save meter series, mechanical.measured_energy, mechanical.save_measured_energy, record version, missing months
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Measured energy against predicted, month by month: one small office unit,
- * a named EnergyPlus run's monthly results, and a year of utility bills.
+ * Measured energy against predicted, month by month (#2297):
+ * 1. Save a versioned `mechanical.measured_energy` model record with
+ *    `thermal.saveMeasuredSeries` (preserving every reading's source pointer
+ *    and explicit `null` missing months — never zero) and read it back with
+ *    `thermal.listMeasuredSeries`.
+ * 2. Compare stored + inline series with `thermal.compareMeasured`, including
+ *    opt-in degree-day weather normalization (`weatherNormalization` using
+ *    caller-supplied monthly HDD/CDD) and per-meter / per-`mep_system`
+ *    breakdowns (`byMeter`, `bySystem`, `sharedMeters`, `unlinkedMeters`).
+ * 3. Place a live calculation block bound to the stored record (`recordId`)
+ *    and weather normalization on sheet `M-297` with `documents.placeMeasuredEnergy`.
  *
- * `thermal.compareMeasured` lines each meter up against the prediction per
- * fuel: predicted, measured, difference and percent for each month in kWh
- * (therms and GJ are converted), and the totals of the months both sides
- * have. Every reading carries its source: a bill page, or an export file and
- * its sha384 digest. The run and the bills here are made up and labelled as
- * synthetic.
- *
- * April's electricity bill is missing, so April is skipped and named, never
- * read as zero. The run used typical-year weather and the bills are from
- * 2026, so the report flags the weather mismatch. Nothing is adjusted for
- * weather and nothing is written to the model.
- *
- * `documents.placeMeasuredEnergy` puts the electricity meter on a sheet as a
- * live block against the model's own analytical estimate, drawn from the
- * model each time the sheet is.
- *
+ * All readings, degree days, and predictions here are synthetic.
  * Run it: `npm run example -- measured-energy`.
  */
-import { building, defineScript, documents, thermal, units, type MeasuredSeries, type PredictedRun } from "@permitzip/bim-script";
+import {
+  building,
+  defineScript,
+  documents,
+  thermal,
+  units,
+  type MeasuredSeries,
+  type PredictedRun,
+  type WeatherNormalizationInput,
+} from "@permitzip/bim-script";
 
 const { mm } = units;
 // Clear of the building in the Showcase demo.
@@ -166,55 +632,532 @@ const run: PredictedRun = {
 const BILL_DIGEST = `sha384:${"3c".repeat(48)}`;
 const months = (values: readonly (number | null)[]) => Object.fromEntries(values.map((v, i) => [`2026-${String(i + 1).padStart(2, "0")}`, v]));
 
-/** A synthetic year of bills. April's electricity bill is missing. */
-const measured: MeasuredSeries[] = [
-  {
-    meter: "EM-1 (synthetic)",
-    fuel: "electricity",
-    unit: "kWh",
-    source: { ref: "utility-export-2026.csv (synthetic)", digest: BILL_DIGEST },
-    months: { ...months([1250, 1120, 1160, null, 1240, 1530, 1780, 1700, 1390, 1180, 1150, 1260]), "2026-02": { value: 1120, source: "bill-2026-02.pdf#p2 (synthetic)" } },
+/** Caller-supplied monthly degree days (base 65 degF, synthetic NY-area TMY vs 2026). */
+const weatherNormalization: WeatherNormalizationInput = {
+  baseTemp: { value: 65, unit: "degF_day" },
+  source: "NOAA NCEI JFK synthetic 2026 vs TMY3",
+  target: "predicted_weather",
+  predictedHdd: [1010, 880, 720, 410, 145, 18, 0, 0, 42, 285, 555, 895],
+  actualHdd: [1110, 950, 770, 440, 155, 20, 0, 0, 46, 310, 600, 980],
+  predictedCdd: [0, 0, 0, 10, 68, 225, 380, 345, 155, 18, 0, 0],
+  actualCdd: [0, 0, 0, 12, 75, 250, 425, 380, 170, 20, 0, 0],
+  fuels: {
+    electricity: { mode: "cooling", baseloadFraction: 0.65, coolingFraction: 0.35 },
+    natural_gas: { mode: "heating", baseloadFraction: 0.15, heatingFraction: 0.85 },
   },
-  {
-    meter: "GM-1 (synthetic)",
-    fuel: "natural_gas",
-    unit: "therm",
-    source: "gas-bills-2026.pdf (synthetic)",
-    months: months([104, 90, 66, 35, 14, 6, 5, 5, 10, 31, 63, 99]),
+};
+
+/** Synthetic electricity bills. April's bill is missing (`null`, never zero). */
+const electricitySeries: MeasuredSeries = {
+  meter: "EM-1 (synthetic)",
+  fuel: "electricity",
+  unit: "kWh",
+  source: { ref: "utility-export-2026.csv (synthetic)", digest: BILL_DIGEST },
+  months: {
+    ...months([1250, 1120, 1160, null, 1240, 1530, 1780, 1700, 1390, 1180, 1150, 1260]),
+    "2026-02": { value: 1120, source: "bill-2026-02.pdf#p2 (synthetic)" },
   },
-];
+};
+
+/** Synthetic natural gas bills, optionally bound to Showcase gas meter `gm-1` when present. */
+const gasSeries = (hasGm1: boolean): MeasuredSeries => ({
+  meter: hasGm1 ? { element: "gm-1" } : "GM-1 (synthetic)",
+  fuel: "natural_gas",
+  unit: "therm",
+  source: "gas-bills-2026.pdf (synthetic)",
+  months: months([104, 90, 66, 35, 14, 6, 5, 5, 10, 31, 63, 99]),
+});
 
 export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Compare a synthetic year of utility bills with a synthetic energy run, month by month, and put the electricity meter on a sheet against the model's own estimate." });
+    ctx.note({
+      publicNote:
+        "Save versioned synthetic measured-energy series, compare with opt-in degree-day weather normalization and mep_system breakdown, and place a live block bound to the stored record.",
+    });
     // Only seed an unlocated model.
     const site = building.siteLocation(ctx);
     if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
     const level = building.level(ctx, { name: "Measured energy level", elevation: mm(0) });
     const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
-    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
-    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
-    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900) });
+    const walls = building.walls(ctx, {
+      level,
+      points: outline,
+      closed: true,
+      thickness: mm(278),
+      height: mm(3000),
+      values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true },
+    });
+    building.roof(ctx, {
+      level,
+      form: "flat",
+      baseOffset: mm(3000),
+      points: outline,
+      values: { "material.layer_set": "architecture.roof_standing_seam_r30" },
+    });
+    for (const along of [1500, 4500, 7500]) {
+      building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900) });
+    }
     building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
 
-    const cmp = thermal.compareMeasured(ctx, { predicted: run, measured });
+    // 1. Save versioned measured-energy records in the model.
+    const hasGm1 = ctx.model.ofKind("part").some((p) => p.id === "gm-1");
+    const savedElec = thermal.saveMeasuredSeries(ctx, {
+      id: "me-example-elec-2026",
+      series: electricitySeries,
+      note: "Initial synthetic 2026 electricity bills (April missing)",
+      recordedAt: "2026-12-31",
+    });
+    const savedGas = thermal.saveMeasuredSeries(ctx, {
+      id: "me-example-gas-2026",
+      series: gasSeries(hasGm1),
+      note: "Initial synthetic 2026 natural gas bills",
+      recordedAt: "2026-12-31",
+    });
+    const stored = thermal.listMeasuredSeries(ctx);
+
+    // 2. Compare stored records with opt-in degree-day weather normalization and mep_system breakdowns.
+    const cmp = thermal.compareMeasured(ctx, {
+      predicted: run,
+      recordIds: [savedElec.id, savedGas.id],
+      weatherNormalization,
+    });
     const kwh = (v: number) => Math.round(v);
     ctx.report("Measured against predicted", {
+      storedRecords: stored.map((r) => ({ id: r.id, recordVersion: r.recordVersion, year: r.year, fuel: r.series.fuel })),
       measuredYear: cmp.measuredYear,
       weatherMismatch: cmp.weatherMismatch?.reason ?? null,
-      annual: cmp.annual.map((a) => ({ fuel: a.fuel, predictedKwh: kwh(a.predictedKwh), measuredKwh: kwh(a.measuredKwh), percent: a.percent, monthsCompared: a.monthsCompared })),
+      annualRaw: cmp.annual.map((a) => ({
+        fuel: a.fuel,
+        predictedKwh: kwh(a.predictedKwh),
+        measuredKwh: kwh(a.measuredKwh),
+        percent: a.percent,
+        monthsCompared: a.monthsCompared,
+      })),
+      annualNormalized: cmp.weatherNormalization?.annual.map((a) => ({
+        fuel: a.fuel,
+        formula: a.formula,
+        normalizedMeasuredKwh: kwh(a.normalizedMeasuredKwh),
+        normalizedPercent: a.normalizedPercent,
+        monthsNormalized: a.monthsNormalized,
+      })),
+      bySystem: cmp.bySystem.map((s) => ({
+        system: s.system.name,
+        fuel: s.fuel,
+        measuredKwh: kwh(s.measuredKwh),
+        meters: s.meters,
+      })),
+      unlinkedMeters: cmp.unlinkedMeters.map((u) => ({ label: u.label, fuel: u.fuel, reason: u.reason })),
       skipped: cmp.skippedMonths.map((s) => `${s.month} ${s.fuel} ${s.meter ?? ""}: ${s.reason}`.replace(/\s+:/, ":")),
-      january: cmp.months.filter((m) => m.month === "2026-01").map((m) => ({ fuel: m.fuel, predictedKwh: kwh(m.predictedKwh), measuredKwh: kwh(m.measuredKwh), percent: m.percent, source: m.sources[0]?.ref })),
     });
 
+    // 3. Place live measured-energy block bound to the stored record + degree-day weather normalization.
     const sheet = documents.sheet(ctx, { number: "M-297", name: "Measured against predicted energy" });
-    const [electricity] = measured;
-    if (electricity) documents.placeMeasuredEnergy(ctx, sheet, { measured: electricity, at: { x: mm(40), y: mm(30) } });
+    documents.placeMeasuredEnergy(ctx, sheet, {
+      recordId: savedElec.id,
+      weatherNormalization,
+      at: { x: mm(40), y: mm(30) },
+    });
     const elec = cmp.annual.find((a) => a.fuel === "electricity");
-    ctx.label(`Electricity ${elec?.percent ?? "—"}% over ${elec?.monthsCompared ?? 0} months; ${cmp.skippedMonths.length} month skipped; weather ${cmp.weatherMismatch ? "differs" : "matches"}`);
+    ctx.label(
+      `Electricity ${elec?.percent ?? "—"}% raw over ${elec?.monthsCompared ?? 0} months; ${cmp.skippedMonths.length} skipped; ${cmp.bySystem.length} linked system(s)`,
+    );
+  },
+});
+```
+
+</details>
+
+## thermal.listMeasuredSeries
+
+Lists all live versioned `mechanical.measured_energy` records stored in the model in deterministic ID order, returning each record's `id`, `version`, `recordVersion`, content `digest`, `year`, reconstructed `series` (preserving `null` missing months and per-reading sources), and `revisionHistory`. Requires `"mechanical.measured_energy"` in `reads.kinds` (or `reads: { all: true }`).
+
+```ts
+listMeasuredSeries(ctx: ScriptContext): readonly MeasuredEnergyRecord[]
+```
+
+Topics: list measured energy, read measured energy records, stored utility bills, stored meter series, mechanical.measured_energy, revision history
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Measured energy against predicted, month by month (#2297):
+ * 1. Save a versioned `mechanical.measured_energy` model record with
+ *    `thermal.saveMeasuredSeries` (preserving every reading's source pointer
+ *    and explicit `null` missing months — never zero) and read it back with
+ *    `thermal.listMeasuredSeries`.
+ * 2. Compare stored + inline series with `thermal.compareMeasured`, including
+ *    opt-in degree-day weather normalization (`weatherNormalization` using
+ *    caller-supplied monthly HDD/CDD) and per-meter / per-`mep_system`
+ *    breakdowns (`byMeter`, `bySystem`, `sharedMeters`, `unlinkedMeters`).
+ * 3. Place a live calculation block bound to the stored record (`recordId`)
+ *    and weather normalization on sheet `M-297` with `documents.placeMeasuredEnergy`.
+ *
+ * All readings, degree days, and predictions here are synthetic.
+ * Run it: `npm run example -- measured-energy`.
+ */
+import {
+  building,
+  defineScript,
+  documents,
+  thermal,
+  units,
+  type MeasuredSeries,
+  type PredictedRun,
+  type WeatherNormalizationInput,
+} from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(260000 + y) });
+
+/** A synthetic run's monthly results, as read from its meter output. */
+const run: PredictedRun = {
+  run: "eplus-run-2026-08 (synthetic)",
+  weatherFile: "USA_NY_New.York-JFK.TMY3.epw",
+  weatherYear: "typical",
+  fuels: [
+    { fuel: "electricity", unit: "kWh", months: [1180, 1050, 1100, 1060, 1190, 1420, 1610, 1580, 1300, 1120, 1090, 1170] },
+    { fuel: "natural_gas", unit: "therm", months: [96, 82, 61, 30, 12, 6, 5, 5, 9, 28, 58, 90] },
+  ],
+};
+
+const BILL_DIGEST = `sha384:${"3c".repeat(48)}`;
+const months = (values: readonly (number | null)[]) => Object.fromEntries(values.map((v, i) => [`2026-${String(i + 1).padStart(2, "0")}`, v]));
+
+/** Caller-supplied monthly degree days (base 65 degF, synthetic NY-area TMY vs 2026). */
+const weatherNormalization: WeatherNormalizationInput = {
+  baseTemp: { value: 65, unit: "degF_day" },
+  source: "NOAA NCEI JFK synthetic 2026 vs TMY3",
+  target: "predicted_weather",
+  predictedHdd: [1010, 880, 720, 410, 145, 18, 0, 0, 42, 285, 555, 895],
+  actualHdd: [1110, 950, 770, 440, 155, 20, 0, 0, 46, 310, 600, 980],
+  predictedCdd: [0, 0, 0, 10, 68, 225, 380, 345, 155, 18, 0, 0],
+  actualCdd: [0, 0, 0, 12, 75, 250, 425, 380, 170, 20, 0, 0],
+  fuels: {
+    electricity: { mode: "cooling", baseloadFraction: 0.65, coolingFraction: 0.35 },
+    natural_gas: { mode: "heating", baseloadFraction: 0.15, heatingFraction: 0.85 },
+  },
+};
+
+/** Synthetic electricity bills. April's bill is missing (`null`, never zero). */
+const electricitySeries: MeasuredSeries = {
+  meter: "EM-1 (synthetic)",
+  fuel: "electricity",
+  unit: "kWh",
+  source: { ref: "utility-export-2026.csv (synthetic)", digest: BILL_DIGEST },
+  months: {
+    ...months([1250, 1120, 1160, null, 1240, 1530, 1780, 1700, 1390, 1180, 1150, 1260]),
+    "2026-02": { value: 1120, source: "bill-2026-02.pdf#p2 (synthetic)" },
+  },
+};
+
+/** Synthetic natural gas bills, optionally bound to Showcase gas meter `gm-1` when present. */
+const gasSeries = (hasGm1: boolean): MeasuredSeries => ({
+  meter: hasGm1 ? { element: "gm-1" } : "GM-1 (synthetic)",
+  fuel: "natural_gas",
+  unit: "therm",
+  source: "gas-bills-2026.pdf (synthetic)",
+  months: months([104, 90, 66, 35, 14, 6, 5, 5, 10, 31, 63, 99]),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({
+      publicNote:
+        "Save versioned synthetic measured-energy series, compare with opt-in degree-day weather normalization and mep_system breakdown, and place a live block bound to the stored record.",
+    });
+    // Only seed an unlocated model.
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    const level = building.level(ctx, { name: "Measured energy level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, {
+      level,
+      points: outline,
+      closed: true,
+      thickness: mm(278),
+      height: mm(3000),
+      values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true },
+    });
+    building.roof(ctx, {
+      level,
+      form: "flat",
+      baseOffset: mm(3000),
+      points: outline,
+      values: { "material.layer_set": "architecture.roof_standing_seam_r30" },
+    });
+    for (const along of [1500, 4500, 7500]) {
+      building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900) });
+    }
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    // 1. Save versioned measured-energy records in the model.
+    const hasGm1 = ctx.model.ofKind("part").some((p) => p.id === "gm-1");
+    const savedElec = thermal.saveMeasuredSeries(ctx, {
+      id: "me-example-elec-2026",
+      series: electricitySeries,
+      note: "Initial synthetic 2026 electricity bills (April missing)",
+      recordedAt: "2026-12-31",
+    });
+    const savedGas = thermal.saveMeasuredSeries(ctx, {
+      id: "me-example-gas-2026",
+      series: gasSeries(hasGm1),
+      note: "Initial synthetic 2026 natural gas bills",
+      recordedAt: "2026-12-31",
+    });
+    const stored = thermal.listMeasuredSeries(ctx);
+
+    // 2. Compare stored records with opt-in degree-day weather normalization and mep_system breakdowns.
+    const cmp = thermal.compareMeasured(ctx, {
+      predicted: run,
+      recordIds: [savedElec.id, savedGas.id],
+      weatherNormalization,
+    });
+    const kwh = (v: number) => Math.round(v);
+    ctx.report("Measured against predicted", {
+      storedRecords: stored.map((r) => ({ id: r.id, recordVersion: r.recordVersion, year: r.year, fuel: r.series.fuel })),
+      measuredYear: cmp.measuredYear,
+      weatherMismatch: cmp.weatherMismatch?.reason ?? null,
+      annualRaw: cmp.annual.map((a) => ({
+        fuel: a.fuel,
+        predictedKwh: kwh(a.predictedKwh),
+        measuredKwh: kwh(a.measuredKwh),
+        percent: a.percent,
+        monthsCompared: a.monthsCompared,
+      })),
+      annualNormalized: cmp.weatherNormalization?.annual.map((a) => ({
+        fuel: a.fuel,
+        formula: a.formula,
+        normalizedMeasuredKwh: kwh(a.normalizedMeasuredKwh),
+        normalizedPercent: a.normalizedPercent,
+        monthsNormalized: a.monthsNormalized,
+      })),
+      bySystem: cmp.bySystem.map((s) => ({
+        system: s.system.name,
+        fuel: s.fuel,
+        measuredKwh: kwh(s.measuredKwh),
+        meters: s.meters,
+      })),
+      unlinkedMeters: cmp.unlinkedMeters.map((u) => ({ label: u.label, fuel: u.fuel, reason: u.reason })),
+      skipped: cmp.skippedMonths.map((s) => `${s.month} ${s.fuel} ${s.meter ?? ""}: ${s.reason}`.replace(/\s+:/, ":")),
+    });
+
+    // 3. Place live measured-energy block bound to the stored record + degree-day weather normalization.
+    const sheet = documents.sheet(ctx, { number: "M-297", name: "Measured against predicted energy" });
+    documents.placeMeasuredEnergy(ctx, sheet, {
+      recordId: savedElec.id,
+      weatherNormalization,
+      at: { x: mm(40), y: mm(30) },
+    });
+    const elec = cmp.annual.find((a) => a.fuel === "electricity");
+    ctx.label(
+      `Electricity ${elec?.percent ?? "—"}% raw over ${elec?.monthsCompared ?? 0} months; ${cmp.skippedMonths.length} skipped; ${cmp.bySystem.length} linked system(s)`,
+    );
+  },
+});
+```
+
+</details>
+
+## thermal.compareMeasured
+
+Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model). Reads inline `measured` series and/or versioned `mechanical.measured_energy` records (`recordIds` or `includeStored: true`, with inline per-month overrides). Optional opt-in `weatherNormalization` applies the degree-day ratio method using caller-supplied monthly HDD/CDD, base temperature, source, and per-fuel baseload/heating/cooling splits (never guessing weather data or dividing by zero), reporting BOTH raw and weather-normalized monthly/annual values alongside the exact formula and assumptions. Also reports per-meter (`byMeter`) and per-`mep_system` (`bySystem`) breakdowns, flagging multi-system (`sharedMeters`) and `unlinkedMeters` honestly without inventing splits. A month with no reading, no source or a negative reading is in `skippedMonths` with the reason, never read as zero.
+
+```ts
+compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
+```
+
+Topics: measured energy, measured vs predicted, predicted vs actual, utility bills, meter readings, monthly energy, energy run, energyplus results, therms, GJ, weather mismatch, typical year, performance gap, source of every reading, missing months, weather normalization, degree day, hdd, cdd, sub-meter, mep_system breakdown, bySystem, unlinked meters
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Measured energy against predicted, month by month (#2297):
+ * 1. Save a versioned `mechanical.measured_energy` model record with
+ *    `thermal.saveMeasuredSeries` (preserving every reading's source pointer
+ *    and explicit `null` missing months — never zero) and read it back with
+ *    `thermal.listMeasuredSeries`.
+ * 2. Compare stored + inline series with `thermal.compareMeasured`, including
+ *    opt-in degree-day weather normalization (`weatherNormalization` using
+ *    caller-supplied monthly HDD/CDD) and per-meter / per-`mep_system`
+ *    breakdowns (`byMeter`, `bySystem`, `sharedMeters`, `unlinkedMeters`).
+ * 3. Place a live calculation block bound to the stored record (`recordId`)
+ *    and weather normalization on sheet `M-297` with `documents.placeMeasuredEnergy`.
+ *
+ * All readings, degree days, and predictions here are synthetic.
+ * Run it: `npm run example -- measured-energy`.
+ */
+import {
+  building,
+  defineScript,
+  documents,
+  thermal,
+  units,
+  type MeasuredSeries,
+  type PredictedRun,
+  type WeatherNormalizationInput,
+} from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(260000 + y) });
+
+/** A synthetic run's monthly results, as read from its meter output. */
+const run: PredictedRun = {
+  run: "eplus-run-2026-08 (synthetic)",
+  weatherFile: "USA_NY_New.York-JFK.TMY3.epw",
+  weatherYear: "typical",
+  fuels: [
+    { fuel: "electricity", unit: "kWh", months: [1180, 1050, 1100, 1060, 1190, 1420, 1610, 1580, 1300, 1120, 1090, 1170] },
+    { fuel: "natural_gas", unit: "therm", months: [96, 82, 61, 30, 12, 6, 5, 5, 9, 28, 58, 90] },
+  ],
+};
+
+const BILL_DIGEST = `sha384:${"3c".repeat(48)}`;
+const months = (values: readonly (number | null)[]) => Object.fromEntries(values.map((v, i) => [`2026-${String(i + 1).padStart(2, "0")}`, v]));
+
+/** Caller-supplied monthly degree days (base 65 degF, synthetic NY-area TMY vs 2026). */
+const weatherNormalization: WeatherNormalizationInput = {
+  baseTemp: { value: 65, unit: "degF_day" },
+  source: "NOAA NCEI JFK synthetic 2026 vs TMY3",
+  target: "predicted_weather",
+  predictedHdd: [1010, 880, 720, 410, 145, 18, 0, 0, 42, 285, 555, 895],
+  actualHdd: [1110, 950, 770, 440, 155, 20, 0, 0, 46, 310, 600, 980],
+  predictedCdd: [0, 0, 0, 10, 68, 225, 380, 345, 155, 18, 0, 0],
+  actualCdd: [0, 0, 0, 12, 75, 250, 425, 380, 170, 20, 0, 0],
+  fuels: {
+    electricity: { mode: "cooling", baseloadFraction: 0.65, coolingFraction: 0.35 },
+    natural_gas: { mode: "heating", baseloadFraction: 0.15, heatingFraction: 0.85 },
+  },
+};
+
+/** Synthetic electricity bills. April's bill is missing (`null`, never zero). */
+const electricitySeries: MeasuredSeries = {
+  meter: "EM-1 (synthetic)",
+  fuel: "electricity",
+  unit: "kWh",
+  source: { ref: "utility-export-2026.csv (synthetic)", digest: BILL_DIGEST },
+  months: {
+    ...months([1250, 1120, 1160, null, 1240, 1530, 1780, 1700, 1390, 1180, 1150, 1260]),
+    "2026-02": { value: 1120, source: "bill-2026-02.pdf#p2 (synthetic)" },
+  },
+};
+
+/** Synthetic natural gas bills, optionally bound to Showcase gas meter `gm-1` when present. */
+const gasSeries = (hasGm1: boolean): MeasuredSeries => ({
+  meter: hasGm1 ? { element: "gm-1" } : "GM-1 (synthetic)",
+  fuel: "natural_gas",
+  unit: "therm",
+  source: "gas-bills-2026.pdf (synthetic)",
+  months: months([104, 90, 66, 35, 14, 6, 5, 5, 10, 31, 63, 99]),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({
+      publicNote:
+        "Save versioned synthetic measured-energy series, compare with opt-in degree-day weather normalization and mep_system breakdown, and place a live block bound to the stored record.",
+    });
+    // Only seed an unlocated model.
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    const level = building.level(ctx, { name: "Measured energy level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, {
+      level,
+      points: outline,
+      closed: true,
+      thickness: mm(278),
+      height: mm(3000),
+      values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true },
+    });
+    building.roof(ctx, {
+      level,
+      form: "flat",
+      baseOffset: mm(3000),
+      points: outline,
+      values: { "material.layer_set": "architecture.roof_standing_seam_r30" },
+    });
+    for (const along of [1500, 4500, 7500]) {
+      building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900) });
+    }
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    // 1. Save versioned measured-energy records in the model.
+    const hasGm1 = ctx.model.ofKind("part").some((p) => p.id === "gm-1");
+    const savedElec = thermal.saveMeasuredSeries(ctx, {
+      id: "me-example-elec-2026",
+      series: electricitySeries,
+      note: "Initial synthetic 2026 electricity bills (April missing)",
+      recordedAt: "2026-12-31",
+    });
+    const savedGas = thermal.saveMeasuredSeries(ctx, {
+      id: "me-example-gas-2026",
+      series: gasSeries(hasGm1),
+      note: "Initial synthetic 2026 natural gas bills",
+      recordedAt: "2026-12-31",
+    });
+    const stored = thermal.listMeasuredSeries(ctx);
+
+    // 2. Compare stored records with opt-in degree-day weather normalization and mep_system breakdowns.
+    const cmp = thermal.compareMeasured(ctx, {
+      predicted: run,
+      recordIds: [savedElec.id, savedGas.id],
+      weatherNormalization,
+    });
+    const kwh = (v: number) => Math.round(v);
+    ctx.report("Measured against predicted", {
+      storedRecords: stored.map((r) => ({ id: r.id, recordVersion: r.recordVersion, year: r.year, fuel: r.series.fuel })),
+      measuredYear: cmp.measuredYear,
+      weatherMismatch: cmp.weatherMismatch?.reason ?? null,
+      annualRaw: cmp.annual.map((a) => ({
+        fuel: a.fuel,
+        predictedKwh: kwh(a.predictedKwh),
+        measuredKwh: kwh(a.measuredKwh),
+        percent: a.percent,
+        monthsCompared: a.monthsCompared,
+      })),
+      annualNormalized: cmp.weatherNormalization?.annual.map((a) => ({
+        fuel: a.fuel,
+        formula: a.formula,
+        normalizedMeasuredKwh: kwh(a.normalizedMeasuredKwh),
+        normalizedPercent: a.normalizedPercent,
+        monthsNormalized: a.monthsNormalized,
+      })),
+      bySystem: cmp.bySystem.map((s) => ({
+        system: s.system.name,
+        fuel: s.fuel,
+        measuredKwh: kwh(s.measuredKwh),
+        meters: s.meters,
+      })),
+      unlinkedMeters: cmp.unlinkedMeters.map((u) => ({ label: u.label, fuel: u.fuel, reason: u.reason })),
+      skipped: cmp.skippedMonths.map((s) => `${s.month} ${s.fuel} ${s.meter ?? ""}: ${s.reason}`.replace(/\s+:/, ":")),
+    });
+
+    // 3. Place live measured-energy block bound to the stored record + degree-day weather normalization.
+    const sheet = documents.sheet(ctx, { number: "M-297", name: "Measured against predicted energy" });
+    documents.placeMeasuredEnergy(ctx, sheet, {
+      recordId: savedElec.id,
+      weatherNormalization,
+      at: { x: mm(40), y: mm(30) },
+    });
+    const elec = cmp.annual.find((a) => a.fuel === "electricity");
+    ctx.label(
+      `Electricity ${elec?.percent ?? "—"}% raw over ${elec?.monthsCompared ?? 0} months; ${cmp.skippedMonths.length} skipped; ${cmp.bySystem.length} linked system(s)`,
+    );
   },
 });
 ```
@@ -244,6 +1187,88 @@ export default defineScript({
   run(ctx) {
     const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });
     ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod, openingFits: compiled.summary.openingFits, zones: compiled.summary.counts.zones, splitRooms: compiled.summary.splitRooms });
+  },
+});
+```
+
+</details>
+
+## thermal.planRoomExchange
+
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. The host verifies the mesh and needs human approval to run either solver.
+
+```ts
+planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan
+```
+
+Topics: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling, supply return exhaust, active air terminals, ventilated room CFD
+
+Search phrases: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling, supply return exhaust, active air terminals, ventilated room CFD
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// The default case label is illustrative. Supply a trusted case ID for the active project.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
+    caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
+    maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
+    start: { type: "number", label: "First zone interval (zero based)", default: 0 },
+    intervals: { type: "number", label: "Intervals", default: 2 },
+    substeps: { type: "number", label: "Air steps per interval", default: 600 },
+  },
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
+      return;
+    }
+    ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
+      spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals,
+    }));
+  },
+});
+```
+
+</details>
+
+## thermal.roomMesh
+
+Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.
+
+```ts
+roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult
+```
+
+Topics: room mesh, blockMesh, CFD domain
+
+Search phrases: room mesh, blockMesh, CFD domain
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("sp-217")) {
+      ctx.report("Input", "Select a sealed rectangular space or open Showcase and use sp-217.");
+      return;
+    }
+    ctx.report("Rectangular domain preflight", thermal.roomMesh(ctx, {
+      spaceId: "sp-217", maxCellM: 0.25, maxCells: 120000,
+    }));
   },
 });
 ```
@@ -357,6 +1382,46 @@ export default defineScript({
 
 </details>
 
+## thermal.mapRoomBoundaries
+
+Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m³/s using the supplied density. Review the mapping before solving.
+
+```ts
+mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult
+```
+
+Topics: EnergyPlus to CFD, supply node temperature, inside face temperature
+
+Search phrases: EnergyPlus to CFD, supply node temperature, inside face temperature
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const eso = [
+      "7,1,S1,System Node Temperature [C] !TimeStep",
+      "8,1,S1,System Node Mass Flow Rate [kg/s] !TimeStep",
+      "9,1,W1,Surface Inside Face Temperature [C] !TimeStep",
+      "End of Data Dictionary", "1,SUMMER,0,0,0,0", "2,1,7,21,0,15,0,15", "7,14", "8,0.3", "9,26", "End of Data",
+    ].join("\n");
+    ctx.report("One-way boundary transfer", thermal.mapRoomBoundaries({
+      runId: "demo", eso, environment: "SUMMER", at: "07/21 14:15",
+      supplies: [{ patch: "inlet", node: "S1", densityKgM3: 1.2 }], surfaces: [{ patch: "west", surface: "W1" }],
+    }));
+  },
+});
+```
+
+</details>
+
 ## thermal.roomGainSchedule
 
 Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `"always_on"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. Add `only` to set the hours of the people, the lights or the equipment alone. In the editor these are the room's `Hours of people, lights and equipment`, `Hours of people`, `Hours of lights` and `Hours of equipment`.
@@ -421,6 +1486,40 @@ export default defineScript({
 
 </details>
 
+## thermal.motorHeatBalance
+
+Route shaft work and casing losses to named destinations at a stated operating point. Report electrical demand and watts entering the selected room, with the source and operating interval for review. Shaft output must be mechanical watts at that load.
+
+```ts
+motorHeatBalance(spec: MotorHeatBalanceSpec): MotorHeatBalanceResult
+```
+
+Topics: motor heat balance, motor losses, shaft power, motor efficiency, motor heat gain
+
+Search phrases: motor heat balance, motor losses, shaft power, motor efficiency, motor heat gain
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Illustrative pump selection. Confirm the actual shaft duty, efficiency and final sinks with the engineer.
+    const pump = { equipmentId: "P-01", source: "Example selection only", interval: "Cooling peak",
+      shaftW: 10000, efficiency: 0.9, roomId: "plant", casingTo: "plant" };
+    ctx.report("Casing in plant room, shaft work to water", thermal.motorHeatBalance({ ...pump, shaftTo: "water" }));
+    ctx.report("Alternative with all work dissipated in the room", thermal.motorHeatBalance({ ...pump, shaftTo: "plant" }));
+  },
+});
+```
+
+</details>
+
 ## thermal.exportEpJson
 
 Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level. Set `indoorRelativeHumidity` to the same dehumidification fraction used for compilation and simulation (default 0.5).
@@ -441,6 +1540,49 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });
+  },
+});
+```
+
+</details>
+
+## thermal.diffuserJets
+
+Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use.
+
+```ts
+diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult
+```
+
+Topics: diffuser discharge, manufacturer diffuser, diffuser jets
+
+Search phrases: diffuser discharge, manufacturer diffuser, diffuser jets
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("m404-s-101")) {
+      ctx.report("Input", "Select a supply diffuser with a documented profile or use Showcase M-404.");
+      return;
+    }
+    ctx.report("Illustrative local jets only", thermal.diffuserJets(ctx, {
+      elementId: "m404-s-101", connectorId: "neck", typeId: "builtin:supply-diffuser-24@1",
+      manufacturer: "Synthetic", product: "Two-way example", source: "Fictitious teaching table A",
+      minM3s: 0.1, maxM3s: 0.4,
+      jets: [
+        { fraction: 0.5, effectiveAreaM2: 0.05, localDirection: [1,0,0] },
+        { fraction: 0.5, effectiveAreaM2: 0.05, localDirection: [-1,0,0] },
+      ],
+    }));
   },
 });
 ```
@@ -604,6 +1746,44 @@ export default defineScript({
 
 </details>
 
+## thermal.checkCfdMeshes
+
+Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only.
+
+```ts
+checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult
+```
+
+Topics: CFD convergence, mesh sensitivity, mass balance residual, grid refinement
+
+Search phrases: CFD convergence, mesh sensitivity, mass balance residual, grid refinement
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const base = { caseId: "reception", inletKgS: 1, outletKgS: 0.999, residuals: { p: 0.0001, U: 0.0002 } };
+    ctx.report("Mesh screen", thermal.checkCfdMeshes({
+      limits: { residual: 0.001, relativeImbalance: 0.01, speedDeltaMps: 0.02 },
+      runs: [
+        { ...base, runId: "coarse", cells: 8000, speedMps: { desk: 0.24 } },
+        { ...base, runId: "fine", cells: 64000, speedMps: { desk: 0.31 } },
+      ],
+    }));
+  },
+});
+```
+
+</details>
+
 ## thermal.importVelocityFrames
 
 Import external XYZ velocities for read-only playback in Thermal & loads. Open Airflow playback and choose Show in 3D to orbit direction arrows at the sampled elevations. Use reads: { all: true } and a dedicated floor plan. Give 2 to 60 increasing times in seconds, one [vx, vy, vz] in model axes in m/s or null per cell, X fastest then Y then Z. The first centre is x0Mm, y0Mm. Use positive dxMm, dyMm and 1 to 8 increasing absolute elevations in zMm. Limit nx and ny to 24 each, 512 cells per frame and 4096 samples in total. Mask outside cells. The plan prints only the zero-based printFrame and printLayer. Reserve 18 mm below the grid on paper. Refresh with replacesRunId, a new runId, later UTC ranAt and the same space and grid. Changed watched inputs hide stale results. The caller supplies all samples.
@@ -649,6 +1829,40 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(200) });
     ctx.report("Airflow playback", { spaceId, plan, sheet, frames: frames.length });
     ctx.label("Show synthetic velocity playback");
+  },
+});
+```
+
+</details>
+
+## thermal.hoodTracerBalance
+
+Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.
+
+```ts
+hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanceResult
+```
+
+Topics: hood capture, hood tracer balance, kitchen plume, cookline spill, tracer capture efficiency
+
+Search phrases: hood capture, hood tracer balance, kitchen plume, cookline spill, tracer capture efficiency
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Illustrative integrated tracer measurements. Never substitute net kitchen heat from the room load table.
+    const run = { hoodId: "H-1", applianceId: "F-1", interval: "Cooking peak", durationS: 60,
+      source: "Synthetic hood trial", emittedG: 100, capturedG: 80, initialG: 0, finalG: 8, toleranceG: 1 };
+    ctx.report("Measured escape", thermal.hoodTracerBalance({ ...run, basis: "gross_tracer", escapedG: 12 }));
+    ctx.report("Unaccounted spill requires review", thermal.hoodTracerBalance({ ...run, basis: "gross_tracer", escapedG: 0 }));
   },
 });
 ```
@@ -716,6 +1930,44 @@ export default defineScript({
     ctx.report("Synthetic design-day refresh", { view, data, points: after.series[0]?.points.length,
       beforeKw: before.series[0]?.points[39]?.y, afterKw: after.series[0]?.points[39]?.y, status: after.statuses });
     ctx.label("Refresh design day on M-791");
+  },
+});
+```
+
+</details>
+
+## thermal.occupiedAirSpeed
+
+Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance.
+
+```ts
+occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult
+```
+
+Topics: occupied zone velocity, draft risk, occupied air speed, comfort probes
+
+Search phrases: occupied zone velocity, draft risk, occupied air speed, comfort probes
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const viewId = "plan-m715-low";
+    if (!ctx.model.find(viewId)) {
+      ctx.report("Input", "Import velocity playback and select its run and occupied cells, or use Showcase M-715.");
+      return;
+    }
+    ctx.report("Reception seats, illustrative speed limit", thermal.occupiedAirSpeed(ctx, {
+      viewId, runId: "demo", limitMps: 0.2, cells: [[1, 1, 0], [2, 4, 0]],
+    }));
   },
 });
 ```
@@ -1656,6 +2908,96 @@ export default defineScript({
 
 </details>
 
+## thermal.optimizePlacement
+
+Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits.
+
+```ts
+optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult
+```
+
+Topics: joint placement, optimize diffuser placement, diffuser thermostat optimization, supply and sensor locations, thermostat and diffuser layout, diffuser spacing, optimize thermostat placement, joint HVAC layout
+
+Search phrases: joint placement, optimize diffuser placement, diffuser thermostat optimization, supply and sensor locations, thermostat and diffuser layout, diffuser spacing, optimize thermostat placement, joint HVAC layout
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal, type OptimizePlacementSpec } from "@permitzip/bim-script";
+
+// Synthetic measurements. Survey sites and use matched project runs before reviewing any move.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { planOnly: { type: "boolean", label: "Show required runs first", default: false } },
+  run(ctx, { planOnly }) {
+    const spec: OptimizePlacementSpec = {
+      diffuserCount: 1, minSpacingMm: 1200, minSensorDistanceMm: 1800,
+      maxSpeedMps: 0.25, toleranceK: 2, maxBiasK: 1,
+      supplies: [
+        { id: "east", xyzMm: [9200,3000,2700], blockers: [] },
+        { id: "west", xyzMm: [6300,3000,2700], blockers: [] },
+      ],
+      thermostats: [
+        { id: "entry", xyzMm: [5700,2500,1300], blockers: [] },
+        { id: "partition", xyzMm: [8400,800,1300], blockers: [] },
+      ],
+      seatIds: ["desk"], cases: [{ id: "peak", targetC: 24, weight: 1 }],
+      runs: planOnly ? [] : [
+        { runId: "east-peak", caseId: "peak", supplyIds: ["east"],
+          seats: [{ id: "desk", airC: 23, operativeC: 24.2, speedMps: 0.1 }],
+          sensors: [{ id: "entry", airC: 23.9 }, { id: "partition", airC: 24.2 }] },
+        { runId: "west-peak", caseId: "peak", supplyIds: ["west"],
+          seats: [{ id: "desk", airC: 23, operativeC: 24.5, speedMps: 0.15 }],
+          sensors: [{ id: "entry", airC: 23.1 }, { id: "partition", airC: 23.2 }] },
+      ],
+    };
+    ctx.report("Review supply and thermostat options", thermal.optimizePlacement(spec));
+  },
+});
+```
+
+</details>
+
+## thermal.rankThermostats
+
+Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.
+
+```ts
+rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult
+```
+
+Topics: thermostat placement, thermostat bias, representative temperature, rank thermostats
+
+Search phrases: thermostat placement, thermostat bias, representative temperature, rank thermostats
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Reception thermostat, synthetic temperatures", thermal.rankThermostats({
+      maxBiasK: 0.75,
+      cases: [{ id: "summer", runId: "A", occupiedC: 24, weight: 2 }, { id: "winter", runId: "B", occupiedC: 21, weight: 1 }],
+      sites: [
+        { id: "partition", xyzMm: [5700, 2500, 1300], blockers: [], readingsC: { summer: 24.2, winter: 20.8 } },
+        { id: "window", xyzMm: [9200, 180, 1300], blockers: ["Direct sun"], readingsC: { summer: 26, winter: 20 } },
+      ],
+    }));
+  },
+});
+```
+
+</details>
+
 ## thermal.setVelocitySlice
 
 Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets. Use reads: { all: true }. Give a rectangular grid up to 64 by 64, cell centre speeds in m/s, null for masked or outside cells. The first centre is (x0Mm, y0Mm). Columns advance by dxMm in model +X, rows by dyMm in +Y. zMm is absolute elevation. Leave 22 mm of paper clear below the grid in a plan at least 170 by 50 mm. The default 'low' scale starts bands at 0, 0.002, 0.005, 0.01, 0.02, 0.05 and 0.1 m/s. Set scale to 'room' for 0, 0.05, 0.1, 0.15, 0.2, 0.3 and 0.5 m/s. A refresh keeps the scale unless you change it. These fixed bands describe speed only. To refresh, give the displayed replacesRunId, a new runId, a later UTC ranAt and the same space and grid. The external simulation and mask are supplied by you. Changes since import to the space, level, site or watchedIds hide the field until refreshed.
@@ -1710,6 +3052,45 @@ export default defineScript({
 
 </details>
 
+## thermal.rankSupplyLayouts
+
+Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves.
+
+```ts
+rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult
+```
+
+Topics: diffuser placement, rank supply layouts, drafts at desks
+
+Search phrases: diffuser placement, rank supply layouts, drafts at desks
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Supply options", thermal.rankSupplyLayouts({
+      maxSpeedMps: 0.25, toleranceK: 2, probes: [{ id: "desk", caseId: "peak", targetC: 24 }],
+      layouts: [
+        { id: "base", blockers: [], diffusers: [{ id: "S1", xyzMm: [2100,3000,2700] }],
+          observations: { desk: { runId: "base-hot", speedMps: 0.31, operativeC: 24 } } },
+        { id: "east", blockers: [], diffusers: [{ id: "S1", xyzMm: [3600,3000,2700] }],
+          observations: { desk: { runId: "east-hot", speedMps: 0.15, operativeC: 24.5 } } },
+      ],
+    }));
+  },
+});
+```
+
+</details>
+
 ## thermal.verifyEquipmentCutSheet
 
 Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).
@@ -1731,6 +3112,42 @@ export default defineScript({
   run(ctx) {
     const check = thermal.verifyEquipmentCutSheet(ctx, "showcase:dc-chiller-air@1");
     ctx.report("Cut-sheet verification", { ok: check.ok, curvesEvaluated: check.curvesEvaluated, summary: check.summary });
+  },
+});
+```
+
+</details>
+
+## thermal.rankReturnSites
+
+Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles.
+
+```ts
+rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult
+```
+
+Topics: return grille placement, return sites, contaminant removal
+
+Search phrases: return grille placement, return sites, contaminant removal
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Tracer comparison", thermal.rankReturnSites({
+      caseIds: ["summer"], maxImbalanceFraction: 0.01, minimumEffectiveness: 0.8,
+      sites: [{ id: "north", xyzMm: [2000, 4500, 2600], blockers: [], cases: {
+        summer: { runId: "north-1", supplyM3s: 0.25, supplyPpm: 400, occupiedPpm: 800, outlets: [{ flowM3s: 0.25, ppm: 900 }] },
+      } }],
+    }));
   },
 });
 ```
@@ -1764,9 +3181,58 @@ export default defineScript({
 
 </details>
 
+## thermal.allocateSeatingGains
+
+Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.
+
+```ts
+allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult
+```
+
+Topics: seating heat gains, crowd gains, assembly occupancy, balcony loads, seating areas
+
+Search phrases: seating heat gains, crowd gains, assembly occupancy, balcony loads, seating areas
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    spaceId: { type: "text", label: "Project space ID (default is Showcase room 201)", default: "sp-201" },
+    lightingW: { type: "number", label: "Room lighting in watts (sample default)", default: 400 },
+  },
+  run(ctx, { spaceId, lightingW }) {
+    if (ctx.model.find(spaceId)?.kind !== "space") {
+      ctx.report("Input", "Pass the project space ID of a room with known occupancy and heat gains.");
+      return;
+    }
+    const row = mechanical.envelopeSchedule(ctx, { spaceIds: [spaceId] }).spaceAssumptions.find(r => r.spaceId === spaceId);
+    if (!row || !Number.isSafeInteger(row.occupants)) {
+      ctx.report("Input", "Confirm a whole occupied count and the heat gain assumptions before allocating seating.");
+      return;
+    }
+    // Design occupancy at full load. The seating split and lighting watts are illustrative.
+    const gains = row.gains.people;
+    ctx.report("Review occupancy and schedule", { people: row.occupants, basis: row.occupantSource, hours: gains.hours });
+    ctx.report("Room at full occupancy", thermal.allocateSeatingGains({
+      spaceId, source: "Room assumptions with an illustrative seating split and supplied lighting", interval: "Full occupancy",
+      people: row.occupants, totalWPerPerson: gains.heatW.value, sensibleWPerPerson: gains.sensibleW, lightingW,
+      areas: [{ id: "front", people: Math.floor(row.occupants / 2), lightingW: lightingW / 2 }],
+    }));
+  },
+});
+```
+
+</details>
+
 ## thermal.siteClimate
 
-The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning). Show `warning` beside any number that uses the zone.
+The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning). `warning` also gives the distance when the site's weather station is over 150 km away, and says when it can't tell, such as for a custom weather file. Show it beside any number that uses the climate.
 
 ```ts
 siteClimate(ctx: ScriptContext): ResolvedSiteClimate
@@ -1866,6 +3332,41 @@ export default defineScript({
   run(ctx) {
     const applied = thermal.applyScenario(ctx, { scenario: { id: "high-perf-glass", label: "Triple Low-E Glazing", kind: "alternative" }, selectors: [{ where: { kind: "opening" }, values: { "architecture.thermal_transmittance": 1.25, "architecture.shgc": 0.24 } }] });
     ctx.report("Applied scenario", applied);
+  },
+});
+```
+
+</details>
+
+## thermal.planSensorCoverage
+
+Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO₂ and RH tolerances. Report coverage gaps without placing devices.
+
+```ts
+planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult
+```
+
+Topics: CO2 sensor placement, humidity sensor placement, sensor coverage
+
+Search phrases: CO2 sensor placement, humidity sensor placement, sensor coverage
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Combined sensor coverage", thermal.planSensorCoverage({
+      maxPpmError: 50, maxRhPointError: 3, runIds: ["lunch","evening"],
+      targets: [{ id: "desk", samples: [[850,48],[600,42]] }, { id: "table", samples: [[910,50],[620,44]] }],
+      sites: [{ id: "column", xyzMm: [2500,3100,1300], blockers: [], samples: [[880,49],[610,43]] }],
+    }));
   },
 });
 ```

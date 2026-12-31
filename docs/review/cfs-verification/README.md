@@ -21,8 +21,10 @@ automated test. It is not an engineer's approval of these calculations.
 - `direct_strength.py` works out Direct Strength Method strengths and the
   properties of members with holes. `DirectStrengthCheck.cs` runs its curves in
   AISIS100.cs.
+- `connections.py` works out braces, bearings, stiffeners and strap joints from the
+  standard's equations, in plain Python. It writes `connections.json`.
 - `packages/bim-pack-structural/__tests__/cfs-verification.test.ts`,
-  `cfs-direct-strength.test.ts` and `cfs-outside-programs.test.ts` hold the program to those results and to the
+  `cfs-direct-strength.test.ts`, `cfs-connection-checks.test.ts` and `cfs-outside-programs.test.ts` hold the program to those results and to the
   printed examples below. They read the saved files, so running the tests needs
   no Python, .NET or other program.
 
@@ -30,11 +32,13 @@ To run it again, from this folder: `python3 independent.py > results.json`,
 then `npx jest packages/bim-pack-structural/__tests__/cfs-verification`. The
 other scripts say at the top how to run them and which versions were used.
 
-[PERFORMANCE.md](PERFORMANCE.md) records how long framing takes at 1,000, 5,000
-and 10,000 members.
+[PERFORMANCE.md](PERFORMANCE.md) records how long framing takes at 1,000 to
+25,000 members, before and after results were kept between reads.
 
 Beside it:
 
+- [CAPABILITIES.md](CAPABILITIES.md): every member and connection check, with its clause,
+  factors, limits and tests, and what is missing.
 - [matrix.csv](matrix.csv): every comparison, one row each, with the reference,
   both numbers, the tolerance and what it leaves out. `matrix.mts` writes it.
 - [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change, clause

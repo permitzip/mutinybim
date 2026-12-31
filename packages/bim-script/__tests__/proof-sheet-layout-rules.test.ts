@@ -174,6 +174,95 @@ describe("proofSheet and inspectSheetLayout use the drawing area an edit is warn
   });
 });
 
+describe("a sheet rule through printed schedule words", () => {
+  const check = (reverse: boolean, cross: boolean, mask = false) =>
+    layoutAndProof(ctx => {
+      const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+      const sheet = documents.sheet(ctx, { number: "A-501", name: "SCHEDULES" });
+      const table = documents.staticTable(ctx, {
+        id: "finishes", name: "FINISHES",
+        columns: [{ key: "mark", label: "MARK", widthMm: 80 }, { key: "finish", label: "FINISH", widthMm: 80 }],
+        rows: [{ mark: "ROOM", finish: "POLISHED" }],
+        graphics: { border: "box", textSizeMm: 3, cellPaddingMm: 1.5 },
+      });
+      documents.place(ctx, sheet, table, at(180, 150));
+      const bottom = 150 + documents.printedSize(ctx, table).heightMm / 2;
+      const y = bottom - 7.8 / 2; // Mid-height of the last row, with 3 mm capitals.
+      drafting.line(ctx, { view: sheet, from: at(90, bottom), to: at(270, bottom) });
+      drafting.line(ctx, { view: sheet, from: at(90, bottom - 1), to: at(270, bottom - 1) });
+      drafting.line(ctx, { view: sheet, from: at(170, y), to: at(190, y) });
+      if (cross) drafting.line(ctx, { id: "rule", view: sheet, from: at(reverse ? 270 : 90, y), to: at(reverse ? 90 : 270, y) });
+      if (mask) drafting.region(ctx, { view: sheet, rect: { corner: at(100, y - 2), opposite: at(260, y + 2) }, masking: true });
+      ctx.report("out", { layout: documents.inspectSheetLayout(ctx, sheet), proof: documents.proofSheet(ctx, sheet) });
+      ctx.report("bad", documents.proofSheet(ctx, sheet, { labelsOnly: true }));
+    });
+
+  // The middle 24 mm of a 60 mm word. A narrow mask leaves visible ink on either side.
+  const masked = (spans: readonly (readonly [number, number])[], reverse = false) =>
+    layoutAndProof(ctx => {
+      const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+      const sheet = documents.sheet(ctx, { number: "A-502", name: "SCHEDULES" });
+      const table = documents.staticTable(ctx, {
+        id: "finishes", name: "FINISHES",
+        columns: [{ key: "mark", label: "MARK", align: "center", widthMm: 160 }],
+        rows: [{ mark: "MMMMMMMMMMMMMMMM" }],
+        graphics: { border: "box", textSizeMm: 3, cellPaddingMm: 1.5 },
+      });
+      documents.place(ctx, sheet, table, at(180, 150));
+      const y = 150 + documents.printedSize(ctx, table).heightMm / 2 - 3.9;
+      drafting.line(ctx, { id: "rule", view: sheet, from: at(reverse ? 192 : 168, y), to: at(reverse ? 168 : 192, y) });
+      for (const [start, end] of spans) {
+        drafting.region(ctx, { view: sheet, rect: { corner: at(start, y - 2), opposite: at(end, y + 2) }, masking: true });
+      }
+      ctx.report("out", { layout: documents.inspectSheetLayout(ctx, sheet), proof: documents.proofSheet(ctx, sheet) });
+      ctx.report("bad", documents.proofSheet(ctx, sheet, { labelsOnly: true }));
+    });
+
+  it.each([false, true])("locates the visible schedule crossing beside a masked midpoint (reverse=%s)", async reverse => {
+    const { proof, bad } = await masked([[177, 183]], reverse);
+    // [168, 177] and [183, 192] remain. Mark the first exposed span, once per cell.
+    expect(proof.crowdedLabels).toBe(1);
+    expect(proof.findings).toMatchObject([{ kind: "collision", ids: ["rule", "finishes"], at: { x: 172.5 } }]);
+    expect(bad?.crowdedLabels).toBe(1);
+    expect(bad?.findings).toEqual(proof.findings);
+  });
+
+  it("does not flag a submillimetre opening between sheet masks", async () => {
+    const { proof, bad } = await masked([[180.4, 194], [166, 179.6]]);
+    expect(proof.crowdedLabels).toBe(0);
+    expect(proof.findings).toEqual([]);
+    expect(bad?.findings).toEqual([]);
+  });
+
+  it("flags exactly one visible millimetre and unions overlapping masks", async () => {
+    const gap = await masked([[180.5, 194], [166, 179.5]]);
+    expect(gap.proof.findings).toMatchObject([{ kind: "collision", at: { x: 180 } }]);
+    const covered = await masked([[178, 194], [166, 181]]);
+    expect(covered.proof.findings).toEqual([]);
+    expect(covered.bad?.findings).toEqual([]);
+  });
+
+  it("leaves the table grid, border, padding and empty width of cells clear", async () => {
+    const { proof, bad } = await check(false, false);
+    expect(proof.findings).toEqual([]);
+    expect(bad?.findings).toEqual([]);
+  });
+
+  it("ignores a rule where a white sheet mask obscures the row", async () => {
+    const { proof, bad } = await check(false, true, true);
+    expect(proof.findings).toEqual([]);
+    expect(bad?.findings).toEqual([]);
+  });
+
+  it.each([false, true])("flags a rule once even when it crosses two cells (reverse=%s)", async reverse => {
+    const { proof, bad } = await check(reverse, true);
+    expect(proof.findings).toMatchObject([{ kind: "collision", ids: ["rule", "finishes"], message: expect.stringContaining("ROOM") }]);
+    expect(proof.crowdedLabels).toBe(2);
+    expect(bad?.crowdedLabels).toBe(2);
+    expect(bad?.findings).toEqual(proof.findings);
+  });
+});
+
 describe("a schedule's box takes in its grand total and footer notes", () => {
   const schedules = (gap: number) =>
     layoutAndProof((ctx) => {

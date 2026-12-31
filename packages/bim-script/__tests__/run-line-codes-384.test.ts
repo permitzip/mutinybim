@@ -43,3 +43,14 @@ it.each([
 ])("refuses %s", async (_n, body, why) => {
   await expect(reports(leg(body))).rejects.toThrow(why);
 });
+
+it("a route handle never labels another route with the same id prefix", async () => {
+  const out = await reports(leg((ctx) => {
+    const line = (id: string, y: number) => routes.along(ctx, { id, level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary", name: "Sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(y) }, { x: units.ft(20), y: units.ft(y) }] });
+    const first = line("drain", 30);
+    const other = line("drain-east", 40);
+    ctx.report("affected", routes.setLineCode(ctx, { handle: first, lineCode: "CD" }));
+    ctx.report("other", routes.lineCode(ctx, other.segment(1)).printed);
+  }));
+  expect(out).toEqual({ affected: ["drain-s1"], other: "SAN" });
+});

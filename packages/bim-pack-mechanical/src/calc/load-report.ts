@@ -30,7 +30,7 @@ import {
 } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { hourText, pointsByRoom, readSpaceThermalLoads } from "../blocks/thermal-loads-table";
-import { runDesignDayLoads, type DesignDayLoadsDetail, type DesignDaySpaceLoadRow, type IncompleteUnitLoadRow, type UnitPeakLoadRow } from "./thermal-loads-plugin";
+import { runDesignDayLoads, SEPARATED_WINDOW_WARNING, type DesignDayLoadsDetail, type DesignDaySpaceLoadRow, type IncompleteUnitLoadRow, type UnitPeakLoadRow } from "./thermal-loads-plugin";
 import { unitsServingSpaces } from "./unit-cooling";
 
 /**
@@ -297,7 +297,7 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   const basis = env.simulationBasis;
   const metric = unitSystemOf(model) === "metric";
   const difference = (deltaF: number): string => (metric ? `${round((deltaF * 5) / 9, 1)} K` : `${deltaF} °F`);
-  if (basis.locationAssumed) add("site", `The site has no location, so ${basis.latitudeDeg.toFixed(2)}, ${basis.longitudeDeg.toFixed(2)} is assumed. Set the site's location: it sets the sun and the air pressure.`);
+  if (basis.locationAssumed) add("site", `The site has no location, so ${basis.latitudeDeg.toFixed(2)}, ${basis.longitudeDeg.toFixed(2)} at sea level is assumed. Set the site's location: it sets the sun and the air pressure.`);
   if (env.compiled.defaultDesignDays) add("weather", "The site has no design conditions, so generic summer and winter days are used. Add the published design conditions for the nearest station.");
   if (basis.climateZoneSource === "assumed_default") add("weather", `The site has no climate zone and no known weather station is near it, so ${basis.climateZone} is assumed. Set the climate zone from the code's county table.`);
   if (basis.climateZoneSource === "nearest_reference_station" || basis.climateZoneSource === "weather_station") {
@@ -367,6 +367,8 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   const workedIds = new Set<string>(worked.map((r) => r.spaceId));
   const missing = [...wanted].filter((id) => !workedIds.has(id));
   if (missing.length > 0) add("rooms", "These rooms have no floor outline, so they are left out of every total.", missing.map(labelOf).sort(COLLATOR.compare));
+  const separated = rooms.flatMap((r) => r.separatedWindowIds ? [`${r.label} (${r.separatedWindowIds.join(", ")})`] : []);
+  if (separated.length) add("geometry", SEPARATED_WINDOW_WARNING, separated);
   const nonConvex = rooms.filter((r) => !r.isConvex).map((r) => r.label);
   if (nonConvex.length > 0) add("geometry", "These rooms have inside corners. EnergyPlus spreads sun differently in them, so its loads can differ more here.", nonConvex);
 
@@ -401,8 +403,13 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
     ...evaluatedIds.map((id) => id as ElementId),
     ...served.flatMap((s) => [s.unit.id, s.unit.typeId, ...s.zones.map((z) => z.id)]),
   ]);
+  // Count only selected, non-plenum leaf rooms. A zone can leave some of
+  // those rooms out of the totals, even on a building-wide report.
+  const scopeName = asked ? "Selected rooms" : scope.label;
+  const coverage = `${rooms.length} of ${inScope.length} rooms`;
+  const buildingScope = !asked && (options.scope?.kind ?? "model") === "model";
   return {
-    scopeLabel: scope.label,
+    scopeLabel: rooms.length === inScope.length ? scopeName : buildingScope ? coverage : `${scopeName} (${coverage})`,
     basis: {
       site: site.location?.label ?? "Site location not set",
       climateZone: basis.climateZone,

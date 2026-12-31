@@ -53,7 +53,9 @@ import {
   buildSiteImageryDrapeFromGeoBounds,
   buildSiteImageryDrapeFromProjectedBounds,
   demSurfaceProperties,
+  demTilesSurfaceProperties,
   ingestDemGridToLocalPoints,
+  ingestDemTilesToLocalPoints,
   prepareSiteMassingImport,
   mergeSiteMassing,
   normalizeSiteMassing,
@@ -87,14 +89,31 @@ import {
   type Space,
   type Vec2,
   STILL_RESOLUTION_PRESETS,
+  buildPresentationTemplateStoryboard,
   cameraPathDurationSec,
   cameraPathSchema,
+  cropBox3dSchema,
+  flythroughPresentationThemeSchema,
   flythroughSchema,
+  flythroughStateBadgeSchema,
   flythroughSummary,
+  PRESENTATION_CUT_MODES,
+  PRESENTATION_TEMPLATE_IDS,
   viewCamera3d,
+  VISUAL_STYLES,
+  type CropBox3d,
   type Flythrough,
+  type FlythroughPresentationTheme,
   type FlythroughShot,
+  type FlythroughStateBadge,
+  type PresentationComparisonOptions,
+  type PresentationComparisonSummary,
+  type PresentationCutMode,
+  type PresentationStateReference,
+  type PresentationTemplateId,
+  type PresentationTemplateTargetRoom,
   type ViewElement,
+  type VisualStyle,
   stillRenderSpecSchema,
   type CameraKeyframe,
   type CameraPath,
@@ -106,6 +125,8 @@ import {
   type View3dCamera,
   type WalkProfile,
   type WalkCourse,
+  walkMapAt,
+  walkStart as modelWalkStart,
   walkCourseSchema,
   walkProfileSchema,
   type ViewAtmosphere,
@@ -126,6 +147,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { firstIssue, glazingMaterialValue, materialFields, MATERIAL_SPEC_OPTIONS, mm, type MaterialSpec } from "./kit-material-spec";
 import { wornTypeId } from "./kit-parts";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { reviewAssetIntake, type AssetIntakeReview, type AssetIntakeSpec } from "./kit-asset-intake";
 import {
   RENDER_QUALITY_NOTE,
   RENDER_QUALITY_TIER,
@@ -139,10 +161,10 @@ import {
   type RenderLightInput,
   type RenderStillJob,
 } from "./render-job";
-import { editElementValues } from "./output";
+import { editElementValues, showcaseRequestSchema, type ShowcaseRequest } from "./output";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { mayBeScriptContext, onCompleteWorking, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { mayBeScriptContext, onCompleteWorking, onWorking, onWorkingIfAny, recordShowcase, sliceOf } from "./working";
 
 /**
  * `rendering`: script-first realistic rendering, PBR materials, visual asset
@@ -648,9 +670,42 @@ function prepareShowcase(ctx: ScriptContext) {
   });
 }
 
+type MeetingRequest = Extract<ShowcaseRequest, { action: "meetingLink" | "revokeMeetingLink" }>;
+function meetingLink(ctx: ScriptContext, request: MeetingRequest): void {
+  if (request.action !== "meetingLink" && request.action !== "revokeMeetingLink") throw new ScriptRunError("Choose meetingLink or revokeMeetingLink.");
+  showcaseRelease(ctx, request);
+}
+
+function showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void {
+  const result = showcaseRequestSchema.safeParse(request);
+  if (!result.success) {
+    const problems = result.error.issues.map(issue => `${issue.path.join(".") || "request"} — ${issue.message}`);
+    throw new ScriptRunError(`rendering.showcaseRelease needs a valid request. ${problems.join(". ")}`);
+  }
+  recordShowcase(ctx, result.data);
+}
+
+function walkStart(ctx: ScriptContext, place = 0) {
+  if (!Number.isSafeInteger(place) || place < 0) throw new ScriptRunError("Choose a whole Walk starting place of zero or more.");
+  return onCompleteWorking(ctx, "rendering.walkStart", ({ elements }) => modelWalkStart(elements, { place }));
+}
+
+function walkMap(ctx: ScriptContext, elevation: Measure) {
+  const feetMm = mm(elevation, "rendering.walkMap elevation");
+  return onCompleteWorking(ctx, "rendering.walkMap", ({ elements }) => walkMapAt(elements, feetMm));
+}
+
 export interface RenderingKit {
+  /** Propose creating or revoking a project booking link. */
+  meetingLink(request: MeetingRequest): void;
+  /** Default whole-building entry and facing point in plan millimetres. Requires reads: { all: true }. */
+  walkStart(place?: number): ReturnType<typeof walkStart>;
+  /** The same plan Walk shows at this elevation. Requires reads: { all: true }. */
+  walkMap(elevation: Measure): ReturnType<typeof walkMap>;
   /** Build a private snapshot for inspection. No host permissions are changed. */
   showcaseSnapshot(): ReturnType<typeof prepareShowcase>;
+  /** Ask the authenticated host for status or propose one release change, including automatic covers for authorized company listings. */
+  showcaseRelease(request: ShowcaseRequest): void;
   /** Lists registered `kernel.material` entries including full PBR & texture metadata. */
   materials(filter?: MaterialFilter): readonly RenderingMaterialInfo[];
   /** Looks up one registered material by id or case-insensitive name/alias (or `null`). */
@@ -712,16 +767,18 @@ export interface RenderingKit {
   renderStill(spec?: RenderStillSpec): RenderJobInfo;
   /** Render a camera path on the server as a ZIP of PNG frames (path traced), saved as an export file with a download link. */
   renderFlythrough(spec: RenderFlythroughSpec): RenderJobInfo;
-  /** Save a presentation flythrough (shots, captions, title cards, soundtrack) as a 3D view Render Export lists and exports. Returns the view id. */
+  /** Save a presentation flythrough (shots, captions, title cards, soundtrack, optional presentationTheme and per-shot reveal/stateBadge fields) as a 3D view Render Export lists and exports. Returns the view id. */
   saveFlythrough(spec: FlythroughSpecInput): string;
-  /** The model's saved flythroughs, with their shots, captions, title cards and soundtrack. */
+  /** Generate an editable presentation template storyboard (`"arrival"`, `"plan_to_room"`, `"drawing_to_building"`, or `"design_alternatives"`) from the native model's actual bounds, entrance, saved 3D views and rooms, with optional presentationTheme. Saves as a 3D view by default (`save: false` returns an editable draft without writing). Requires `reads: { all: true }`. */
+  presentationTemplate(spec: PresentationTemplateSpecInput): PresentationTemplateInfo;
+  /** The model's saved flythroughs, with their shots, captions, title cards, soundtrack and optional presentationTheme. */
   flythroughs(): readonly SavedFlythroughInfo[];
   /** Set or clear per-element texture UV scale, offset, and rotation overrides (`material.uv_*`) to align brick courses, tile joints, or wood grain. */
   setMaterialUv(elementIds: string | readonly string[], uv: MaterialUvInput | null): void;
   /** Ingest a WGS84 GeoJSON `FeatureCollection` of surrounding building footprints into `site.visualContext.surroundingMassing` anchored to the site's georeference. */
   importSiteBuildingsGeoJson(geojson: unknown, opts?: ImportSiteBuildingsGeoJsonOptions): { readonly count: number; readonly ids: readonly string[] };
-  /** Convert a georeferenced WGS84 DEM elevation grid into a native `civil.grading_surface` TIN via `civil.build_grading_surface`. */
-  importSiteDemGrid(demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number };
+  /** Convert one or more georeferenced WGS84 DEM elevation grids/tiles into a native `civil.grading_surface` TIN via `civil.build_grading_surface`. */
+  importSiteDemGrid(demGrid: DemElevationGrid | readonly DemElevationGrid[], opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number };
   /** Anchor a georeferenced aerial/ortho image URI + WGS84 bounding box to `site.visualContext.imageryDrape`. */
   setSiteImageryGeoBounds(spec: SiteImageryGeoBoundsSpec): SiteImageryDrape;
   /** Place or update a projected 3D surface decal (signage, artwork, striping, pavement marking) on `site.visualContext.decals`. */
@@ -749,8 +806,10 @@ export interface ImportSiteBuildingsGeoJsonOptions {
   readonly floorHeight?: Measure;
   /** Exclude footprints whose centroid is within this radius of the project origin. */
   readonly excludeRadius?: Measure;
-  /** Maximum footprints retained, nearest-first (default 250). */
+  /** Maximum footprints retained, nearest-first (default 250, up to 2000). */
   readonly maxFootprints?: number;
+  /** Simplify distant footprints by distance from site origin (default true when importing > 256 buildings). */
+  readonly lod?: boolean;
   /** Optional default material id for ingested massing blocks. */
   readonly defaultMaterialId?: string;
   /** Replace existing `surroundingMassing` instead of merging (default `false`). */
@@ -768,6 +827,8 @@ export interface ImportSiteDemGridOptions {
   readonly role?: "existing" | "proposed";
   /** Maximum samples per axis for untagged grids (default 24). Tagged grids keep every sample. */
   readonly maxGridDim?: number;
+  /** Maximum deduplicated elevation points when stitching multiple DEM tiles (default and max 4096). */
+  readonly maxTotalPoints?: number;
 }
 
 export interface SiteImageryGeoBoundsSpec extends SiteImageryCreditSpec {
@@ -950,6 +1011,14 @@ export interface FlythroughShotInput {
   /** Easing of the move that leaves this shot (default `ease_in_out`). */
   readonly easing?: CameraPathEasing;
   readonly atmosphere?: ViewAtmosphere;
+  /** Optional native 3D visual style applied during this shot (`"wireframe"` | `"hidden_line"` | `"shaded"` | `"shaded_edges"` | `"realistic"`). */
+  readonly visualStyle?: VisualStyle;
+  /** Optional native 3D section/crop box applied during this shot (interpolated smoothly between adjacent shots with `cropBox3d`). */
+  readonly cropBox3d?: CropBox3d;
+  /** Optional material finish reveal progress in `[0, 1]` (0 = clean drawing, 0.5 = shaded 3D geometry, 1 = real material finishes). */
+  readonly finishReveal?: number;
+  /** Optional explicit before/after/reference state badge metadata for revision/option comparison shots. */
+  readonly stateBadge?: FlythroughStateBadge;
 }
 
 /** A full-frame title card played before a shot (`atShot`, default 0) or at the end (`"end"`). */
@@ -984,8 +1053,64 @@ export interface FlythroughSpecInput {
   readonly shots: readonly FlythroughShotInput[];
   readonly titleCards?: readonly FlythroughTitleCardInput[];
   readonly soundtrack?: FlythroughSoundtrackInput | null;
+  /** Optional presentation theme (preset, typography, colour palette, title/caption placement, safe margin, reduced-motion mode). Omit or pass `null` to preserve classic styling. */
+  readonly presentationTheme?: FlythroughPresentationTheme | null;
   /** The view's own look between shots that set none. */
   readonly atmosphere?: ViewAtmosphere;
+}
+
+/** Input for `rendering.presentationTemplate(ctx, spec)`. */
+export interface PresentationTemplateSpecInput {
+  /** Native storyboard template: `"arrival"`, `"plan_to_room"`, `"drawing_to_building"`, or `"design_alternatives"`. */
+  readonly template: PresentationTemplateId;
+  /** Optional saved 3D view id when `save` is true (default). An existing 3D view with this id is replaced. */
+  readonly id?: string;
+  /** Optional saved storyboard name (defaults to `<title> — <Template>`). */
+  readonly name?: string;
+  /** Opening title card heading. */
+  readonly title?: string;
+  /** Opening title card subtitle. */
+  readonly subtitle?: string;
+  /** Closing title card heading. */
+  readonly closingTitle?: string;
+  /** Closing title card subtitle. */
+  readonly closingSubtitle?: string;
+  /** Target room/space id (for `"plan_to_room"`, `"arrival"`, `"drawing_to_building"`, or `"design_alternatives"`). */
+  readonly roomId?: string;
+  /** Target room/space name or number (case-insensitive; used when `roomId` is omitted). */
+  readonly roomName?: string;
+  /** Initial drawing cut mode for `"drawing_to_building"` (`"plan"` default, or `"section"`). */
+  readonly cutMode?: PresentationCutMode;
+  /** Explicit before/after saved state metadata required by `"design_alternatives"`. */
+  readonly comparison?: PresentationComparisonOptions;
+  /** Frame rate (10–60 fps, default 30). */
+  readonly fps?: number;
+  /** Presentation theme (defaults to `{ preset: "editorial_light" }`; pass `null` to preserve classic paper-and-ink styling). */
+  readonly presentationTheme?: FlythroughPresentationTheme | null;
+  /** Optional default atmosphere applied across generated shots. */
+  readonly atmosphere?: ViewAtmosphere;
+  /** Optional soundtrack reference carried on the generated storyboard. */
+  readonly soundtrack?: FlythroughSoundtrackInput | null;
+  /** Save the generated storyboard onto a 3D view (default `true`). Pass `false` to inspect or customize shots/captions before calling `rendering.saveFlythrough`. */
+  readonly save?: boolean;
+}
+
+/** Generated (and optionally saved) presentation template storyboard returned by `rendering.presentationTemplate`. */
+export interface PresentationTemplateInfo {
+  /** Saved 3D view id when `saved` is `true`. */
+  readonly id?: string;
+  readonly saved: boolean;
+  readonly template: PresentationTemplateId;
+  readonly name: string;
+  readonly fps: number;
+  readonly durationSec: number;
+  readonly presentationTheme?: FlythroughPresentationTheme;
+  readonly targetRoom?: PresentationTemplateTargetRoom;
+  readonly cutMode?: PresentationCutMode;
+  readonly comparisonSummary?: PresentationComparisonSummary;
+  readonly shots: SavedFlythroughInfo["shots"];
+  readonly titleCards: SavedFlythroughInfo["titleCards"];
+  readonly soundtrack?: FlythroughSoundtrackInput;
 }
 
 /** A saved flythrough as `rendering.flythroughs` reads it back. */
@@ -996,6 +1121,7 @@ export interface SavedFlythroughInfo {
   /** Video length, title cards and holds included. */
   readonly durationSec: number;
   readonly atmosphere?: ViewAtmosphere;
+  readonly presentationTheme?: FlythroughPresentationTheme;
   readonly shots: readonly {
     readonly label?: string;
     readonly caption?: string;
@@ -1004,6 +1130,10 @@ export interface SavedFlythroughInfo {
     readonly fovDeg: number;
     readonly easing?: CameraPathEasing;
     readonly atmosphere?: ViewAtmosphere;
+    readonly visualStyle?: VisualStyle;
+    readonly cropBox3d?: CropBox3d;
+    readonly finishReveal?: number;
+    readonly stateBadge?: FlythroughStateBadge;
     readonly eyeMm: { readonly x: number; readonly y: number; readonly z: number };
     readonly targetMm: { readonly x: number; readonly y: number; readonly z: number };
   }[];
@@ -1196,7 +1326,42 @@ const FLYTHROUGH_OPTIONS = knownOptionKeys<FlythroughSpecInput>({
   shots: true,
   titleCards: true,
   soundtrack: true,
+  presentationTheme: true,
   atmosphere: true,
+});
+
+const PRESENTATION_TEMPLATE_OPTIONS = knownOptionKeys<PresentationTemplateSpecInput>({
+  template: true,
+  id: true,
+  name: true,
+  title: true,
+  subtitle: true,
+  closingTitle: true,
+  closingSubtitle: true,
+  roomId: true,
+  roomName: true,
+  cutMode: true,
+  comparison: true,
+  fps: true,
+  presentationTheme: true,
+  atmosphere: true,
+  soundtrack: true,
+  save: true,
+});
+
+const PRESENTATION_COMPARISON_OPTIONS = knownOptionKeys<PresentationComparisonOptions>({
+  before: true,
+  after: true,
+  viewpointViewIds: true,
+  changeSummary: true,
+});
+
+const PRESENTATION_STATE_REF_OPTIONS = knownOptionKeys<PresentationStateReference>({
+  label: true,
+  stateRef: true,
+  revision: true,
+  branchName: true,
+  viewId: true,
 });
 
 const FLYTHROUGH_SHOT_OPTIONS = knownOptionKeys<FlythroughShotInput>({
@@ -1210,6 +1375,20 @@ const FLYTHROUGH_SHOT_OPTIONS = knownOptionKeys<FlythroughShotInput>({
   label: true,
   easing: true,
   atmosphere: true,
+  visualStyle: true,
+  cropBox3d: true,
+  finishReveal: true,
+  stateBadge: true,
+});
+
+const FLYTHROUGH_STATE_BADGE_OPTIONS = knownOptionKeys<FlythroughStateBadge>({
+  role: true,
+  label: true,
+  stateRef: true,
+  revision: true,
+  branchName: true,
+  viewId: true,
+  viewpointId: true,
 });
 
 const FLYTHROUGH_CARD_OPTIONS = knownOptionKeys<FlythroughTitleCardInput>({
@@ -2589,6 +2768,34 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
           }
           timeSec = Math.round((timeSec + travel) * 1000) / 1000;
         }
+        if (shot.visualStyle !== undefined && !(VISUAL_STYLES as readonly string[]).includes(shot.visualStyle)) {
+          throw new ScriptRunError(`${where}.visualStyle must be one of: ${VISUAL_STYLES.join(", ")}.`);
+        }
+        let cropBox3d: CropBox3d | undefined;
+        if (shot.cropBox3d !== undefined) {
+          const parsedBox = cropBox3dSchema.safeParse(shot.cropBox3d);
+          if (!parsedBox.success) {
+            const msg = parsedBox.error.issues.map((i) => `${i.path.join(".") || "cropBox3d"}: ${i.message}`).join("; ");
+            throw new ScriptRunError(`${where}.cropBox3d is invalid (${msg}).`);
+          }
+          cropBox3d = parsedBox.data;
+        }
+        if (shot.finishReveal !== undefined && (!Number.isFinite(shot.finishReveal) || shot.finishReveal < 0 || shot.finishReveal > 1)) {
+          throw new ScriptRunError(`${where}.finishReveal must be a finite number between 0 and 1.`);
+        }
+        let stateBadge: FlythroughStateBadge | undefined;
+        if (shot.stateBadge !== undefined) {
+          if (!shot.stateBadge || typeof shot.stateBadge !== "object") {
+            throw new ScriptRunError(`${where}.stateBadge must be an object.`);
+          }
+          assertKnownOptions(shot.stateBadge, FLYTHROUGH_STATE_BADGE_OPTIONS, `${where}.stateBadge`);
+          const parsedBadge = flythroughStateBadgeSchema.safeParse(shot.stateBadge);
+          if (!parsedBadge.success) {
+            const msg = parsedBadge.error.issues.map((i) => `${i.path.join(".") || "stateBadge"}: ${i.message}`).join("; ");
+            throw new ScriptRunError(`${where}.stateBadge is invalid (${msg}).`);
+          }
+          stateBadge = parsedBadge.data;
+        }
         return {
           timeSec,
           eyeMm,
@@ -2599,6 +2806,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
           ...(atmosphere !== undefined ? { atmosphere } : {}),
           ...(shot.holdSec !== undefined ? { holdSec: shot.holdSec } : {}),
           ...(shot.caption !== undefined ? { caption: shot.caption } : {}),
+          ...(shot.visualStyle !== undefined ? { visualStyle: shot.visualStyle } : {}),
+          ...(cropBox3d !== undefined ? { cropBox3d } : {}),
+          ...(shot.finishReveal !== undefined ? { finishReveal: shot.finishReveal } : {}),
+          ...(stateBadge !== undefined ? { stateBadge } : {}),
         };
       });
       return { shots, existing: existing && !existing.deleted ? existing : undefined };
@@ -2616,12 +2827,22 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       };
     });
     if (spec.soundtrack) assertKnownOptions(spec.soundtrack, FLYTHROUGH_SOUNDTRACK_OPTIONS, `${caller} soundtrack`);
+    let presentationTheme: FlythroughPresentationTheme | undefined;
+    if (spec.presentationTheme !== undefined && spec.presentationTheme !== null) {
+      const parsedTheme = flythroughPresentationThemeSchema.safeParse(spec.presentationTheme);
+      if (!parsedTheme.success) {
+        const msg = parsedTheme.error.issues.map((i) => `${i.path.join(".") || "presentationTheme"}: ${i.message}`).join("; ");
+        throw new ScriptRunError(`${caller}: invalid presentationTheme (${msg}).`);
+      }
+      presentationTheme = parsedTheme.data;
+    }
 
     const parsed = flythroughSchema.safeParse({
       fps: spec.fps ?? 30,
       shots: plan.shots,
       ...(titleCards.length > 0 ? { titleCards } : {}),
       ...(spec.soundtrack ? { soundtrack: spec.soundtrack } : {}),
+      ...(presentationTheme ? { presentationTheme } : {}),
     });
     if (!parsed.success) {
       const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "flythrough"}: ${i.message}`).join("; ");
@@ -2674,6 +2895,135 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     return viewId;
   }
 
+  function presentationTemplate(spec: PresentationTemplateSpecInput): PresentationTemplateInfo {
+    const caller = "rendering.presentationTemplate";
+    if (!spec || typeof spec !== "object") {
+      throw new ScriptRunError(`${caller} requires a template options object.`);
+    }
+    assertKnownOptions(spec, PRESENTATION_TEMPLATE_OPTIONS, caller);
+    if (!(PRESENTATION_TEMPLATE_IDS as readonly string[]).includes(spec.template)) {
+      throw new ScriptRunError(`${caller}: unknown template "${String(spec.template)}". Choose one of: ${PRESENTATION_TEMPLATE_IDS.join(", ")}.`);
+    }
+    if (spec.cutMode !== undefined && !(PRESENTATION_CUT_MODES as readonly string[]).includes(spec.cutMode)) {
+      throw new ScriptRunError(`${caller}: unknown cutMode "${String(spec.cutMode)}". Choose one of: ${PRESENTATION_CUT_MODES.join(", ")}.`);
+    }
+    if (spec.comparison !== undefined) {
+      if (!spec.comparison || typeof spec.comparison !== "object") {
+        throw new ScriptRunError(`${caller}: comparison must be an object with before and after states.`);
+      }
+      assertKnownOptions(spec.comparison, PRESENTATION_COMPARISON_OPTIONS, `${caller} comparison`);
+      if (spec.comparison.before && typeof spec.comparison.before === "object") {
+        assertKnownOptions(spec.comparison.before, PRESENTATION_STATE_REF_OPTIONS, `${caller} comparison.before`);
+      }
+      if (spec.comparison.after && typeof spec.comparison.after === "object") {
+        assertKnownOptions(spec.comparison.after, PRESENTATION_STATE_REF_OPTIONS, `${caller} comparison.after`);
+      }
+    }
+    if (spec.soundtrack) assertKnownOptions(spec.soundtrack, FLYTHROUGH_SOUNDTRACK_OPTIONS, `${caller} soundtrack`);
+    const atmosphere = spec.atmosphere !== undefined ? parseViewAtmosphereInput({ atmosphere: spec.atmosphere }, caller) : undefined;
+    let presentationTheme: FlythroughPresentationTheme | null | undefined = spec.presentationTheme;
+    if (spec.presentationTheme !== undefined && spec.presentationTheme !== null) {
+      const parsedTheme = flythroughPresentationThemeSchema.safeParse(spec.presentationTheme);
+      if (!parsedTheme.success) {
+        const msg = parsedTheme.error.issues.map((i) => `${i.path.join(".") || "presentationTheme"}: ${i.message}`).join("; ");
+        throw new ScriptRunError(`${caller}: invalid presentationTheme (${msg}).`);
+      }
+      presentationTheme = parsedTheme.data;
+    }
+
+    const generated = onCompleteWorking(ctx, caller, (model) => {
+      try {
+        return buildPresentationTemplateStoryboard(model, {
+          template: spec.template,
+          ...(spec.name !== undefined ? { name: spec.name } : {}),
+          ...(spec.title !== undefined ? { title: spec.title } : {}),
+          ...(spec.subtitle !== undefined ? { subtitle: spec.subtitle } : {}),
+          ...(spec.closingTitle !== undefined ? { closingTitle: spec.closingTitle } : {}),
+          ...(spec.closingSubtitle !== undefined ? { closingSubtitle: spec.closingSubtitle } : {}),
+          ...(spec.roomId !== undefined ? { roomId: spec.roomId } : {}),
+          ...(spec.roomName !== undefined ? { roomName: spec.roomName } : {}),
+          ...(spec.cutMode !== undefined ? { cutMode: spec.cutMode } : {}),
+          ...(spec.comparison !== undefined ? { comparison: spec.comparison } : {}),
+          ...(spec.fps !== undefined ? { fps: spec.fps } : {}),
+          ...(presentationTheme !== undefined ? { presentationTheme } : {}),
+          ...(atmosphere !== undefined ? { atmosphere } : {}),
+          ...(spec.soundtrack ? { soundtrack: spec.soundtrack } : {}),
+        });
+      } catch (err) {
+        throw new ScriptRunError(err instanceof Error ? `${caller}: ${err.message}` : `${caller}: could not build template.`);
+      }
+    });
+
+    const save = spec.save !== false;
+    let savedViewId: string | undefined;
+    if (save) {
+      const flythrough = generated.flythrough;
+      const [first] = flythrough.shots;
+      if (!first) throw new ScriptRunError(`${caller}: generated storyboard has no shots.`);
+      const dist = Math.hypot(first.targetMm.x - first.eyeMm.x, first.targetMm.y - first.eyeMm.y, first.targetMm.z - first.eyeMm.z);
+      const camera: View3dCamera = {
+        eye: first.eyeMm,
+        target: first.targetMm,
+        up: Math.abs((first.targetMm.z - first.eyeMm.z) / dist) > 0.999 ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 },
+        fovDeg: first.fovDeg,
+        orthoHeightMm: Math.min(MAX_CAMERA_MM, Math.max(1000, Math.round(cameraPoseHeightMm(first)))),
+      };
+      const existing = onWorking(ctx, caller, (model) => {
+        const el = spec.id?.trim() ? (model.elements[spec.id.trim()] as ViewElement | undefined) : undefined;
+        if (el && !el.deleted && (el.kind !== "view" || el.viewType !== "three_d")) {
+          throw new ScriptRunError(`${caller}: "${spec.id}" is not a 3D view, so it can't hold a flythrough. Pick another id.`);
+        }
+        return el && !el.deleted ? el : undefined;
+      });
+      const lookAtmosphere = atmosphere ?? first.atmosphere;
+      if (existing) {
+        savedViewId = existing.id;
+        if (existing.name !== generated.name) ctx.edit({ type: "rename_view", viewId: existing.id, name: generated.name });
+        ctx.edit({
+          type: "set_view_properties",
+          viewId: existing.id,
+          props: { flythrough, ...(lookAtmosphere ? { atmosphere: lookAtmosphere } : {}) },
+        });
+        ctx.edit({ type: "set_3d_view_camera", viewId: existing.id, camera, projection: "perspective" });
+      } else {
+        savedViewId = spec.id?.trim() || ctx.id("flythrough");
+        ctx.edit({
+          type: "create_view",
+          viewId: savedViewId,
+          name: generated.name,
+          viewType: "three_d",
+          props: {
+            visualStyle: "realistic",
+            projection: "perspective",
+            detailLevel: "fine",
+            cropView: false,
+            showCropBox: false,
+            flythrough,
+            ...(lookAtmosphere ? { atmosphere: lookAtmosphere } : {}),
+          },
+        });
+        ctx.edit({ type: "set_3d_view_camera", viewId: savedViewId, camera, projection: "perspective" });
+      }
+    }
+
+    const f = generated.flythrough;
+    return {
+      ...(savedViewId ? { id: savedViewId } : {}),
+      saved: save,
+      template: generated.template,
+      name: generated.name,
+      fps: f.fps,
+      durationSec: Math.round(flythroughSummary(f).durationSec * 1000) / 1000,
+      ...(f.presentationTheme ? { presentationTheme: { ...f.presentationTheme } } : {}),
+      ...(generated.targetRoom ? { targetRoom: generated.targetRoom } : {}),
+      ...(generated.cutMode ? { cutMode: generated.cutMode } : {}),
+      ...(generated.comparisonSummary ? { comparisonSummary: generated.comparisonSummary } : {}),
+      shots: f.shots.map((shot) => ({ ...shot })),
+      titleCards: (f.titleCards ?? []).map((card) => ({ ...card })),
+      ...(f.soundtrack ? { soundtrack: { ...f.soundtrack } } : {}),
+    };
+  }
+
   function flythroughs(): readonly SavedFlythroughInfo[] {
     return onWorking(ctx, "rendering.flythroughs", (model) =>
       elementsOfKind(model.elements, "view")
@@ -2686,6 +3036,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
             fps: f.fps,
             durationSec: Math.round(flythroughSummary(f).durationSec * 1000) / 1000,
             ...(v.props?.atmosphere ? { atmosphere: v.props.atmosphere } : {}),
+            ...(f.presentationTheme ? { presentationTheme: { ...f.presentationTheme } } : {}),
             shots: f.shots.map((shot) => ({ ...shot })),
             titleCards: (f.titleCards ?? []).map((card) => ({ ...card })),
             ...(f.soundtrack ? { soundtrack: { ...f.soundtrack } } : {}),
@@ -2757,6 +3108,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       ...(opts?.floorHeight ? { floorHeightMm: measureIn(opts.floorHeight, "mm") } : {}),
       ...(opts?.excludeRadius ? { excludeRadiusMm: measureIn(opts.excludeRadius, "mm") } : {}),
       ...(opts?.maxFootprints !== undefined ? { maxFootprints: opts.maxFootprints } : {}),
+      ...(opts?.lod !== undefined ? { lod: opts.lod } : {}),
       ...(opts?.defaultMaterialId ? { defaultMaterialId: opts.defaultMaterialId } : {}),
     });
     const existing = onWorking(
@@ -2776,21 +3128,30 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
   }
 
   function importSiteDemGrid(
-    demGrid: DemElevationGrid,
+    demGrid: DemElevationGrid | readonly DemElevationGrid[],
     opts?: ImportSiteDemGridOptions,
   ): { readonly surfaceId: string; readonly pointCount: number } {
     const origin = resolveGeoOrigin(opts?.origin, "rendering.importSiteDemGrid");
-    const sampled = ingestDemGridToLocalPoints(demGrid, origin, {
-      ...(opts?.maxGridDim !== undefined ? { maxGridDim: opts.maxGridDim } : {}),
-    });
+    const isTileArray = isReadonlyArray(demGrid);
+    const sampled = isTileArray
+      ? ingestDemTilesToLocalPoints(demGrid, origin, {
+          ...(opts?.maxGridDim !== undefined ? { maxGridDim: opts.maxGridDim } : {}),
+          ...(opts?.maxTotalPoints !== undefined ? { maxTotalPoints: opts.maxTotalPoints } : {}),
+        })
+      : ingestDemGridToLocalPoints(demGrid, origin, {
+          ...(opts?.maxGridDim !== undefined ? { maxGridDim: opts.maxGridDim } : {}),
+        });
     if (sampled.points.length < 3) {
       throw new ScriptRunError("rendering.importSiteDemGrid: DEM grid must produce at least 3 valid elevation points.");
     }
+    const surfaceProps = isTileArray
+      ? demTilesSurfaceProperties(demGrid, opts?.name)
+      : demSurfaceProperties(demGrid, opts?.name);
     const surfaceId = opts?.id ?? "dem-existing-ground";
     ctx.edit({
       type: "civil.build_grading_surface",
       id: surfaceId,
-      ...demSurfaceProperties(demGrid, opts?.name),
+      ...surfaceProps,
       role: opts?.role ?? "existing",
       featureLineIds: [],
       spotPoints: sampled.points.map((p) => ({
@@ -2940,7 +3301,11 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     attachVisualAsset,
     realisticView,
     walkthroughPreset,
+    walkStart: (place) => walkStart(ctx, place),
+    walkMap: (elevation) => walkMap(ctx, elevation),
     showcaseSnapshot: () => prepareShowcase(ctx),
+    meetingLink: (request) => meetingLink(ctx, request),
+    showcaseRelease: (request) => showcaseRelease(ctx, request),
     exportGlbSummary,
     visualAssets,
     visualAsset,
@@ -2953,6 +3318,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     renderStill,
     renderFlythrough,
     saveFlythrough,
+    presentationTemplate,
     flythroughs,
     setMaterialUv,
     importSiteBuildingsGeoJson,
@@ -2965,7 +3331,11 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
 }
 
 export interface RenderingNamespace {
+  walkStart(ctx: ScriptContext, place?: number): ReturnType<typeof walkStart>;
+  walkMap(ctx: ScriptContext, elevation: Measure): ReturnType<typeof walkMap>;
   showcaseSnapshot(ctx: ScriptContext): ReturnType<typeof prepareShowcase>;
+  meetingLink(ctx: ScriptContext, request: MeetingRequest): void;
+  showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void;
   (ctx: ScriptContext): RenderingKit;
   materials(ctx: ScriptContext, filter?: MaterialFilter): readonly RenderingMaterialInfo[];
   material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null;
@@ -2987,6 +3357,8 @@ export interface RenderingNamespace {
   visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[];
   visualAsset(ctx: ScriptContext, id: string): RenderingVisualAssetDetail | null;
   attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void;
+  /** Products and their pictures, looked over before anything goes into the model. Changes nothing. */
+  reviewAssetIntake(ctx: ScriptContext, spec: AssetIntakeSpec): AssetIntakeReview;
   solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition;
   setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext;
   setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void;
@@ -2995,10 +3367,11 @@ export interface RenderingNamespace {
   renderStill(ctx: ScriptContext, spec?: RenderStillSpec): RenderJobInfo;
   renderFlythrough(ctx: ScriptContext, spec: RenderFlythroughSpec): RenderJobInfo;
   saveFlythrough(ctx: ScriptContext, spec: FlythroughSpecInput): string;
+  presentationTemplate(ctx: ScriptContext, spec: PresentationTemplateSpecInput): PresentationTemplateInfo;
   flythroughs(ctx: ScriptContext): readonly SavedFlythroughInfo[];
   setMaterialUv(ctx: ScriptContext, elementIds: string | readonly string[], uv: MaterialUvInput | null): void;
   importSiteBuildingsGeoJson(ctx: ScriptContext, geojson: unknown, opts?: ImportSiteBuildingsGeoJsonOptions): { readonly count: number; readonly ids: readonly string[] };
-  importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number };
+  importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid | readonly DemElevationGrid[], opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number };
   setSiteImageryGeoBounds(ctx: ScriptContext, spec: SiteImageryGeoBoundsSpec): SiteImageryDrape;
   addSurfaceDecal(ctx: ScriptContext, spec: SurfaceDecalInput): SurfaceDecal;
   removeSurfaceDecal(ctx: ScriptContext, decalId: string): boolean;
@@ -3016,7 +3389,11 @@ export const rendering: RenderingNamespace = Object.assign((ctx: ScriptContext) 
   if (!mayBeScriptContext(ctx)) throw new ScriptRunError("rendering(ctx): the first argument must be the script context (ctx) your script's run was given. Pass ctx first: rendering(ctx).");
   return createRenderingKit(ctx);
 }, {
+  walkMap,
+  walkStart,
   showcaseSnapshot(ctx: ScriptContext) { return prepareShowcase(ctx); },
+  meetingLink,
+  showcaseRelease,
   materials(ctx: ScriptContext, filter?: MaterialFilter): readonly RenderingMaterialInfo[] {
     return createRenderingKit(ctx).materials(filter);
   },
@@ -3071,6 +3448,9 @@ export const rendering: RenderingNamespace = Object.assign((ctx: ScriptContext) 
   attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void {
     createRenderingKit(ctx).attachLibraryAsset(partTypeId, assetId, opts);
   },
+  reviewAssetIntake(ctx: ScriptContext, spec: AssetIntakeSpec): AssetIntakeReview {
+    return reviewAssetIntake(ctx, spec);
+  },
   solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition {
     return createRenderingKit(ctx).solarPosition(spec);
   },
@@ -3095,6 +3475,9 @@ export const rendering: RenderingNamespace = Object.assign((ctx: ScriptContext) 
   saveFlythrough(ctx: ScriptContext, spec: FlythroughSpecInput): string {
     return createRenderingKit(ctx).saveFlythrough(spec);
   },
+  presentationTemplate(ctx: ScriptContext, spec: PresentationTemplateSpecInput): PresentationTemplateInfo {
+    return createRenderingKit(ctx).presentationTemplate(spec);
+  },
   flythroughs(ctx: ScriptContext): readonly SavedFlythroughInfo[] {
     return createRenderingKit(ctx).flythroughs();
   },
@@ -3110,7 +3493,7 @@ export const rendering: RenderingNamespace = Object.assign((ctx: ScriptContext) 
   },
   importSiteDemGrid(
     ctx: ScriptContext,
-    demGrid: DemElevationGrid,
+    demGrid: DemElevationGrid | readonly DemElevationGrid[],
     opts?: ImportSiteDemGridOptions,
   ): { readonly surfaceId: string; readonly pointCount: number } {
     return createRenderingKit(ctx).importSiteDemGrid(demGrid, opts);

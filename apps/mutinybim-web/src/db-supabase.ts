@@ -6,7 +6,7 @@
  * app self-contained while letting hosted deployments store accounts, sessions,
  * shares and assistant state in managed Postgres instead of a single SQLite file.
  */
-import { isReadonlyArray } from "@permitzip/bim-kernel";
+import { isBranchId, isReadonlyArray } from "@permitzip/bim-kernel";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -34,10 +34,12 @@ import {
 } from "./db";
 import type { Fetch } from "./oauth";
 import { withinLimit } from "./answer-limit";
+import { hostedLibrary } from "./organization-library-store";
 import { hostedOrganizations } from "./organizations";
 import { ANSWERED_COLUMNS, invitationAnswer, invitationCard, invitationRow, normalizeInviteEmail } from "./model-invitations";
-import { answeredInvitationSchema, readRows, teamGrantSchema } from "./model-audience";
+import { answeredInvitationSchema, readRows, shareEventSchema, teamGrantSchema } from "./model-audience";
 import { modelFileId, modelFileRow, recordedFile } from "./model-files";
+import { createIssuedSheetShareResult, issuedSheetShareRow, normalizeShareEmail, revokeIssuedSheetShareResult } from "./issued-sheet-shares";
 import { transferResult, transferRow } from "./model-transfers";
 
 const REST_TIMEOUT_MS = 10_000;
@@ -161,6 +163,7 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
 
   return {
     organizations: hostedOrganizations(rpc),
+    organizationLibrary: hostedLibrary(rpc),
     transfers: {
       async forRecipient(id, person) {
         const row = await selectOne("model_transfers", { select: "*", id: eq(id), recipient_id: eq(person) });
@@ -231,6 +234,43 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
         return Array.isArray(rows) && rows[0] ? modelFileRow(rows[0]) : null;
       },
     },
+    issuedSheetShares: {
+      async create(input) {
+        return createIssuedSheetShareResult(await rpc("web_create_issued_sheet_share", {
+          p_id: input.id,
+          p_model: input.modelId,
+          p_file: input.fileId,
+          p_storage_key: input.storageKey,
+          p_file_name: input.fileName,
+          p_sheet_number: input.sheetNumber,
+          p_sha256: input.sha256,
+          p_size_bytes: input.sizeBytes,
+          p_model_revision: input.modelRevision,
+          p_linked_source_revisions: input.linkedSourceRevisions,
+          p_recipient_email: normalizeShareEmail(input.recipientEmail),
+          p_token_hash: input.tokenHash,
+          p_granted_by: input.grantedBy,
+          p_created_at: input.createdAt,
+          p_expires_at: input.expiresAt,
+        }));
+      },
+      async ofModel(modelId, fileId = null) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: modelId, p_file: fileId, p_id: null, p_token_hash: null });
+        if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected an issued sheet share list");
+        return rows.map(issuedSheetShareRow);
+      },
+      async byId(id) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: null, p_file: null, p_id: id, p_token_hash: null });
+        return Array.isArray(rows) && rows[0] ? issuedSheetShareRow(rows[0]) : null;
+      },
+      async byTokenHash(tokenHash) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: null, p_file: null, p_id: null, p_token_hash: tokenHash });
+        return Array.isArray(rows) && rows[0] ? issuedSheetShareRow(rows[0]) : null;
+      },
+      async revoke(id, modelId, actorId) {
+        return revokeIssuedSheetShareResult(await rpc("web_revoke_issued_sheet_share", { p_id: id, p_model: modelId, p_actor: actorId }));
+      },
+    },
     async close() {
       // Stateless HTTPS client; nothing to tear down.
     },
@@ -267,6 +307,18 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       await request("/rest/v1/main_review_markers?on_conflict=user_id,model_id", {
         method: "POST", prefer: "resolution=merge-duplicates",
         body: { user_id: userId, model_id: modelId, version_id: marker.versionId, revision: marker.revision },
+      });
+    },
+    async branchReviewMarker(userId, modelId, branchId) {
+      if (!isBranchId(branchId)) return null;
+      const row = await selectOne("branch_review_markers", { select: "versionId:version_id,revision", user_id: eq(userId), model_id: eq(modelId), branch_id: eq(branchId) });
+      return isMainReviewMarker(row) ? { versionId: row.versionId, revision: row.revision } : null;
+    },
+    async setBranchReviewMarker(userId, modelId, branchId, marker) {
+      if (!isBranchId(branchId)) throw new Error("Invalid branch id.");
+      await request("/rest/v1/branch_review_markers?on_conflict=user_id,model_id,branch_id", {
+        method: "POST", prefer: "resolution=merge-duplicates",
+        body: { user_id: userId, model_id: modelId, branch_id: branchId, version_id: marker.versionId, revision: marker.revision },
       });
     },
 
@@ -528,6 +580,15 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       }
       return out;
     },
+    async shareHistoryOf(modelId, ownerId, limit) {
+      const bounded = Math.max(0, Math.min(200, Math.trunc(limit)));
+      if (bounded === 0) return [];
+      return readRows(
+        shareEventSchema,
+        await rpc("web_model_share_events", { p_model: modelId, p_owner: ownerId, p_limit: bounded }),
+        "share history",
+      );
+    },
     async changeShareRole(modelId, userId, ownerId, grantId, role) {
       return (await rpc("web_update_model_share_role", {
         p_model: modelId, p_user: userId, p_owner: ownerId, p_grant: grantId, p_role: role,
@@ -732,8 +793,8 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
     async assistantApproval(id) {
       return toApproval(await selectOne("assistant_approvals", { select: "*", id: eq(id) }));
     },
-    async assistantApprovalsOf(userId) {
-      return (await selectRows("assistant_approvals", { select: "*", user_id: eq(userId), order: "created_at.desc" })).flatMap((r) => toApproval(r) ?? []);
+    async assistantApprovalsOf(userId, state) {
+      return (await selectRows("assistant_approvals", { select: "*", user_id: eq(userId), ...(state ? { state: eq(state) } : {}), order: "created_at.desc" })).flatMap((r) => toApproval(r) ?? []);
     },
     async expireAssistantApprovals(cutoff, dropBefore, outcome) {
       await request(`/rest/v1/assistant_approvals?${new URLSearchParams({ state: eq("waiting"), created_at: `lt.${cutoff}` })}`, {

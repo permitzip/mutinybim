@@ -9,23 +9,32 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { ifcOccurrenceKind, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { canonicalBytes, ifcOccurrenceKind, sha384Digest, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import type { LinkedPointSample } from "@permitzip/bim-script";
 import { CHILD_SHARES, execNodeWithin } from "../child-memory";
 import { ShortOfMemoryError } from "../render/words";
+import { MAX_ANSWER_BYTES } from "./answer";
 import { LINKED_READS_BUSY, ReadersBusy } from "./busy";
 import type { Column, Probe } from "./elevations";
+import { revitSystems } from "./revit-systems";
 
 type Index = { elements: LinkedSurfaceElement[]; skipped: number; columns?: Column[] };
 /** Reads one version. `signal` ends when the run's time is up, and the read must then give back what it holds. */
 export type Read = (id: string, bytes: number, adjustment: IfcReference["adjustment"], points?: readonly Probe[], signal?: AbortSignal) => Promise<Index>;
-type WorkerElement = Omit<LinkedSurfaceElement, "name" | "kind"> & { name?: string; roof?: 1 };
-const named = (v: unknown): boolean => typeof v === "object" && v !== null && "globalId" in v && typeof v.globalId === "string" && "ifcClass" in v && typeof v.ifcClass === "string" && (!("roof" in v) || v.roof === 1);
+type WorkerElement = Omit<LinkedSurfaceElement, "name" | "kind"> & { name?: string; roof?: 1; owner?: number };
+const named = (v: unknown): boolean => typeof v === "object" && v !== null && "globalId" in v && typeof v.globalId === "string" && "ifcClass" in v && typeof v.ifcClass === "string" && (!("roof" in v) || v.roof === 1) && (!("owner" in v) || typeof v.owner === "number");
+const revitWords = z.array(z.object({ set: z.string(), name: z.string(), value: z.string(), cut: z.literal(true).optional() }));
 /** What the worker prints. A slice's own schema checks each element's geometry before a script reads it. */
 const workerAnswerSchema = z.object({
   elements: z.array(z.custom<WorkerElement>(named)),
   skipped: z.number(),
+  /** What the elements' `owner` numbers stand for, each said once. */
+  owners: z.array(z.object({
+    typeClass: z.string().optional(), predefinedType: z.string().optional(),
+    systems: z.array(z.object({ name: z.string().optional(), predefinedType: z.string().optional(), objectType: z.string().optional() })).optional(),
+    revit: z.object({ own: revitWords, type: revitWords }).optional(),
+  })).optional(),
   columns: z.array(z.custom<Column>((v) => typeof v === "object" && v !== null && "hits" in v && Array.isArray(v.hits))).optional(),
 });
 /** A registered link whose geometry isn't in `sources`. Its revision keeps a recheck of the registration whole. */
@@ -100,15 +109,19 @@ export function fragmentReader(files: FragmentFiles): Read {
         if (points) await writeFile(probes, JSON.stringify(points), { flag: "wx", mode: 0o600 });
         const { stdout } = await execNodeWithin({ ...CHILD_SHARES.linkedSurfaces, signal },
           ["--max-old-space-size=1024", "--import", "tsx", worker, input, ...[x, y, z, rotationDeg].map(String), ...(points ? [probes] : [])], {
-            maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
+            maxBuffer: MAX_ANSWER_BYTES, env: { PATH: process.env.PATH, TMPDIR: folder },
           }).catch((err: unknown) => { throw err instanceof ShortOfMemoryError ? new ReadersBusy() : err; });
         // Keep the fragment worker independent of the full model runtime.
         const raw = workerAnswerSchema.parse(JSON.parse(stdout));
+        const owners = raw.owners?.map(({ revit, ...said }) => {
+          const named = revit ? revitSystems(revit.own, revit.type) : [];
+          return { ...said, ...(named.length > 0 ? { revitSystems: named } : {}) };
+        });
         return {
           skipped: raw.skipped, ...(raw.columns ? { columns: raw.columns } : {}),
           // A file that names an occurrence keeps that name. The class stands in only where it gives none.
-          elements: raw.elements.map(({ roof, ...el }) => ({
-            ...el, name: el.name || el.ifcClass, kind: ifcOccurrenceKind({ ifcClass: el.ifcClass, predefinedType: roof ? "ROOF" : null }),
+          elements: raw.elements.map(({ roof, owner, ...el }) => ({
+            ...el, ...(owner === undefined ? {} : owners?.[owner]), name: el.name || el.ifcClass, kind: ifcOccurrenceKind({ ifcClass: el.ifcClass, predefinedType: roof ? "ROOF" : null }),
           })),
         };
       } finally { await rm(folder, { recursive: true, force: true }); }
@@ -116,9 +129,45 @@ export function fragmentReader(files: FragmentFiles): Read {
   };
 }
 
+/** One canonical entry in the complete Main IFC registration manifest pin. */
+export interface LinkedRegistrationManifestEntry {
+  readonly linkId: string;
+  readonly sourceVersionId: string;
+  readonly placement: IfcReference["adjustment"];
+  readonly revision: string;
+}
+
 /** A link's revision: its model, its id, the version it shows and where it is placed. */
 export function sourceRevision(model: string, ref: IfcReference): string {
   return createHash("sha256").update(JSON.stringify([model, ref.id, ref.currentVersionId, ref.adjustment])).digest("hex");
+}
+
+/**
+ * Canonical CNSA 2.0 `sha384:` manifest pin digest for the complete Main IFC link set,
+ * bound deterministically to the model (project), link count, and every link's id, active
+ * source version, canonical placement, and revision. Sorted deterministically so reordered
+ * link sets match while partial, added, removed, re-versioned, or moved sets never match.
+ */
+export function linkedRegistrationManifestDigest(model: string, refs: readonly IfcReference[]): string {
+  const links: LinkedRegistrationManifestEntry[] = refs
+    .map((ref) => ({
+      linkId: ref.id,
+      sourceVersionId: ref.currentVersionId,
+      placement: {
+        x: ref.adjustment.x,
+        y: ref.adjustment.y,
+        z: ref.adjustment.z,
+        rotationDeg: ref.adjustment.rotationDeg,
+      },
+      revision: sourceRevision(model, ref),
+    }))
+    .sort((a, b) => a.linkId.localeCompare(b.linkId) || a.revision.localeCompare(b.revision));
+  return sha384Digest(canonicalBytes({
+    kind: "mutiny.linked-ifc-manifest/v1",
+    model,
+    count: links.length,
+    links,
+  }));
 }
 
 /** The revision of every linked file registered on `model`, to pin a read made for one of its copies. */
@@ -147,7 +196,7 @@ export function matchesRegistration(model: string, refs: readonly IfcReference[]
 export function hostedSurfaces(list: (model: string) => Promise<readonly IfcReference[]>, read: Read) {
   return async (model: string, allowed: () => Promise<boolean>, points?: readonly Probe[], expected?: readonly string[] | "current"): Promise<{
     sources: readonly LinkedSurfaceSource[]; note: string | null; samples?: readonly LinkedPointSample[]; verify?: () => Promise<boolean>;
-    currentRevisions?: readonly string[]; registrationEmpty?: true; unread?: readonly UnreadLink[];
+    manifestDigest?: string; currentRevisions?: readonly string[]; registrationEmpty?: true; unread?: readonly UnreadLink[];
   }> => {
     const time = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -157,6 +206,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       const samples = points?.map<LinkedPointSample>(({ xMm, yMm }) => ({ xMm, yMm, status: "no_hit", hits: [] }));
       const refs = await list(model);
       const snapshot = JSON.stringify(refs);
+      const manifestDigest = linkedRegistrationManifestDigest(model, refs);
       // The caller can pin an entire current registration. Never use a pin as
       // an object key or let it select a subset of the obstacles.
       // Access can change during the list. Recheck before returning even a stale pin's replacement revisions.
@@ -165,8 +215,13 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
         return { ...unavailable, currentRevisions: registeredRevisions(model, refs) };
       }
       const verify = async () => {
-        try { return await allowed() && snapshot === JSON.stringify(await list(model)) && await allowed(); }
-        catch { return false; }
+        try {
+          if (!await allowed()) return false;
+          const now = await list(model);
+          return linkedRegistrationManifestDigest(model, now) === manifestDigest &&
+            snapshot === JSON.stringify(now) &&
+            await allowed();
+        } catch { return false; }
       };
       const sources: LinkedSurfaceSource[] = [];
       const missed: (UnreadLink & { readonly why: Why })[] = [];
@@ -232,7 +287,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       if (gap && (!sources.length || (expected && expected !== "current"))) return await verify() ? { sources: [], unread, note: gap } : unavailable;
       // The unread link may be right over a sampled point.
       if (gap) samples?.forEach(sample => { sample.status = "partial"; });
-      const guard = { ...(expected ? { verify } : {}), ...(gap ? { unread } : {}) };
+      const guard = { ...(expected ? { verify, manifestDigest } : {}), ...(gap ? { unread } : {}) };
       const say = (words: string) => gap ? `${gap} ${words}` : words;
       // An empty registration is evidence too. On a copy it must stay empty through approval.
       if (!refs.length) return await allowed() ? { sources, ...guard, note: null, registrationEmpty: true } : unavailable;

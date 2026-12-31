@@ -12,7 +12,7 @@ import { webRest } from "../src/db-supabase";
 import { ifcReferences } from "../src/ifc-references";
 import { managedFiles } from "../src/managed-files";
 import { createUploads } from "../src/uploads";
-import { Elevations, OccurrenceFaces, fragmentReader, hostedSurfaces, registeredRevisions } from "@permitzip/bim-mcp/linked-ifc";
+import { Elevations, OccurrenceFaces, fragmentReader, hostedSurfaces, linkedRegistrationManifestDigest, registeredRevisions } from "@permitzip/bim-mcp/linked-ifc";
 
 const allow = async () => true;
 function fixture(id: string): IfcReference {
@@ -117,12 +117,13 @@ test("every link is named when none is read, and a long list is counted", async 
 });
 
 /** A host whose two read slots are both taken by files that never arrive. Its third read is refused. */
-function busyReader(): { read: ReturnType<typeof fragmentReader>; free: () => void } {
+function busyReader(): { read: ReturnType<typeof fragmentReader>; free: () => Promise<void> } {
   const held = new AbortController();
   const read = fragmentReader({ open: () => new Promise(() => {}) });
   const at = fixture("x").adjustment;
-  for (const id of ["one", "two"]) void read(id, 2, at, undefined, held.signal).catch(() => {});
-  return { read, free: () => held.abort() };
+  // A slot is released in finally, after asynchronous directory cleanup.
+  const finished = Promise.allSettled(["one", "two"].map(id => read(id, 2, at, undefined, held.signal)));
+  return { read, free: async () => { held.abort(); await finished; } };
 }
 
 test.each([[0], [1]])("a busy server is said of the server, not of a link (after %i links were read)", async readFirst => {
@@ -133,15 +134,14 @@ test.each([[0], [1]])("a busy server is said of the server, not of a link (after
   const got = await load("m-1", allow);
   expect(got).toEqual({ sources: [], note: "The server is busy reading other linked models, so none were read here. Linked clashes are unverified. Run it again in a minute." });
   expect(reads).toBe(readFirst + 1);
-  free();
+  await free();
 });
 
 test("a read stopped by its run gives its slot back, even while its file never arrives", async () => {
   const { read, free } = busyReader();
   const at = fixture("x").adjustment;
   await expect(read("three", 2, at)).rejects.toThrow("busy");
-  free();
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await free();
   const stop = new AbortController();
   const next = read("four", 2, at, undefined, stop.signal);
   stop.abort();
@@ -572,7 +572,7 @@ test("a stale or partial branch registration never opens IFC source bytes to cut
   await expect(hostedPlans(async () => [], { find, open: async () => null }, () => null)("m-1~copy", cut, allow)).rejects.toThrow("from its Main model");
   expect(find).not.toHaveBeenCalled();
   await expect(plans("m-1", cut, allow, pins)).rejects.toThrow("Missing IFC.");
-  expect(find).toHaveBeenCalledWith("m-1", "private");
+  expect(find).toHaveBeenCalledWith("m-1", "private", "edit");
 });
 
 test("a missing or over-budget instance part withholds the whole occurrence mesh", () => {
@@ -627,29 +627,99 @@ test("a single plan names its source budget only with a current grant and never 
   await expect(render()).resolves.toEqual({ v: [] });
 });
 
-test("two occupied plan slots advise waiting, hide that state after revocation, and release both slots", async () => {
+test("a burst of plans waits in order behind two cuts and checks access again before reading links", async () => {
   let release!: () => void, occupied!: () => void;
   const block = new Promise<void>(resolve => { release = resolve; });
   const ready = new Promise<void>(resolve => { occupied = resolve; });
-  let pending = 0;
-  const load = hostedPlans(async () => [fixture("a")], {
-    find: async () => {
-      if (++pending === 2) occupied();
+  const listed: string[] = [];
+  const opened: string[] = [];
+  const load = hostedPlans(async model => {
+    listed.push(model);
+    return [fixture("a")];
+  }, {
+    find: async model => {
+      opened.push(model);
+      if (opened.length === 2) occupied();
       await block;
       return null;
     },
     open: async () => null,
   }, () => null);
   const cut = { kind: "plan", level: "Level 1", cutHeightMm: 1200 };
-  const render = (check = allow) => load("m-1", cut, check);
-  const first = Promise.allSettled([render(), render()]);
+  const render = (model: string, check = allow) => load(model, cut, check).catch((e: Error) => e.message);
+  const first = Promise.all([render("first"), render("second")]);
   await ready;
+  let granted = true;
+  const next = Promise.all([render("third"), render("revoked", async () => granted), render("fourth")]);
   try {
-    await expect(render()).rejects.toThrow("renderer is busy");
-    await expect(render(async () => false)).rejects.toThrow("Plan unavailable.");
+    expect(await render("unrelated", async () => false)).toBe("Plan unavailable.");
+    expect(listed).toEqual(["first", "second"]);
+    granted = false;
   } finally {
     release();
     await first;
   }
-  await expect(render()).rejects.toThrow("Missing IFC.");
+  expect(await next).toEqual(["Missing IFC.", "Plan unavailable.", "Missing IFC."]);
+  expect(listed).toEqual(["first", "second", "third", "fourth"]);
+  expect(opened).toEqual(listed);
+});
+
+test("a full or expired plan queue reports busy and abandoned requests never open a file", async () => {
+  jest.useFakeTimers();
+  let release!: () => void;
+  const block = new Promise<void>(resolve => { release = resolve; });
+  const find = jest.fn(async () => { await block; return null; });
+  const load = hostedPlans(async () => [fixture("a")], { find, open: async () => null }, () => null);
+  const render = (check = allow) => load("m-1", { kind: "plan", level: "Level 1", cutHeightMm: 1200 }, check)
+    .catch((e: Error) => e.message);
+  const first = Promise.all([render(), render()]);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    let granted = true;
+    const revoked = render(async () => granted);
+    const waiting = Array.from({ length: 15 }, () => render());
+    await jest.advanceTimersByTimeAsync(0);
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(await render()).toContain("renderer is busy");
+    granted = false;
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(await revoked).toBe("Plan unavailable.");
+    for (const result of await Promise.all(waiting)) expect(result).toContain("renderer is busy");
+    const last = render();
+    await jest.advanceTimersByTimeAsync(0);
+    release();
+    await first;
+    expect(await last).toBe("Missing IFC.");
+    expect(find).toHaveBeenCalledTimes(3);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    release();
+    jest.useRealTimers();
+  }
+});
+
+test("linkedRegistrationManifestDigest pins the complete Main link set with CNSA 2.0 sha384, independent of list order", async () => {
+  const first = fixture("a");
+  const second = fixture("b");
+  const digest = linkedRegistrationManifestDigest("m-1", [first, second]);
+  expect(digest).toMatch(/^sha384:[a-f0-9]{96}$/);
+  // Reordered complete sets produce the identical canonical manifest digest.
+  expect(linkedRegistrationManifestDigest("m-1", [second, first])).toBe(digest);
+  // Any change to model, linkId, source version, placement, or link count changes the digest.
+  expect(linkedRegistrationManifestDigest("m-2", [first, second])).not.toBe(digest);
+  expect(linkedRegistrationManifestDigest("m-1", [first])).not.toBe(digest);
+  expect(linkedRegistrationManifestDigest("m-1", [first, { ...second, id: "c" }])).not.toBe(digest);
+  expect(linkedRegistrationManifestDigest("m-1", [first, { ...second, currentVersionId: "b-old" }])).not.toBe(digest);
+  expect(linkedRegistrationManifestDigest("m-1", [first, { ...second, adjustment: { ...second.adjustment, x: 1 } }])).not.toBe(digest);
+  expect(linkedRegistrationManifestDigest("m-1", [first, { ...second, adjustment: { ...second.adjustment, rotationDeg: 90 } }])).not.toBe(digest);
+
+  // hostedSurfaces exposes the sha384 manifestDigest on guarded reads and fails closed on drift.
+  let refs = [first, second];
+  const load = hostedSurfaces(async () => refs, async () => ({ elements: [wall("w")], skipped: 0 }));
+  const pins = registeredRevisions("m-1", refs);
+  const read = await load("m-1", allow, undefined, pins);
+  expect(read.manifestDigest).toBe(digest);
+  expect(await read.verify?.()).toBe(true);
+  refs = [first, { ...second, adjustment: { ...second.adjustment, z: 2 } }];
+  expect(await read.verify?.()).toBe(false);
 });

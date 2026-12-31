@@ -201,6 +201,7 @@ export interface BuildingModelRibbonContext {
   readonly ifcExportUnavailableReason?: string | null
   /** Why Print set and Issue set can't run where the editor runs (the host prints no sets), in words; null or absent when they can. */
   readonly drawingSetsUnavailableReason?: string | null
+  readonly browserPrintSets?: boolean
   /** Round 10 T10: Manage › Connect an agent (the core and each pack's connection). */
   readonly openConnectAgent?: () => void
   readonly addLevel: () => void
@@ -241,6 +242,8 @@ export interface BuildingModelRibbonContext {
   readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openTextStyles?: () => void; readonly openConstructionStages?: () => void; readonly openConstructionPlayback?: () => void; readonly openInstallStatusFilter?: () => void; readonly openPricing?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
   /** Jump to a section of the open view's properties; null when no saved view is open. `range`: plans only; `linked`: with linked models. */
   readonly viewGraphics: { readonly lines: () => void; readonly range: (() => void) | null; readonly linked: (() => void) | null } | null
+  /** Opt-in interactive plan overlay of design risk buckets (#2282). Off by default; floor plans only; never printed. */
+  readonly riskOverlay?: { readonly open: boolean; readonly available: boolean; readonly toggle: () => void }
   readonly coordinates: CoordinatesRibbon
   /** Create similar (C S): start the tool that makes another of the selection, set to match it (create-similar.ts). */
   readonly createSimilar?: () => void
@@ -593,6 +596,21 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             { id: 'view-lines', label: 'Lines and colours', icon: PenLine, description: 'Line weight for duct, pipe, walls and each linked model, hidden lines and visual style for the open view', keywords: ['line weight', 'pen', 'pen weight', 'halftone', 'linework'], disabledReason: ctx.viewGraphics ? null : 'Open a saved plan, section or 3D view to set how it draws.', run: ctx.viewGraphics?.lines, testId: 'ribbon-view-lines' },
             { id: 'view-range', label: 'What this view shows', icon: ArrowUpDown, description: 'The top, cut height, bottom and depth of the open plan, for our model and the linked models', keywords: ['cut plane', 'cut height', 'view depth', 'bottom', 'top'], disabledReason: ctx.viewGraphics?.range ? null : 'Open a saved floor or ceiling plan to set its top, cut and bottom.', run: ctx.viewGraphics?.range ?? undefined, testId: 'ribbon-view-range' },
             { id: 'view-linked', label: 'Linked model look', icon: Link2, description: 'Halftone, hide what is underneath, leave out small things, and pens for the linked models in the open view', keywords: ['halftone', 'underlay', 'linked models', 'architect', 'simplify', 'furniture'], disabledReason: ctx.viewGraphics?.linked ? null : ctx.viewGraphics ? 'This project has no linked models in view.' : 'Open a saved view to set how its linked models draw.', run: ctx.viewGraphics?.linked ?? undefined, testId: 'ribbon-view-linked' },
+            ...(ctx.riskOverlay
+              ? [
+                  {
+                    id: 'risk-buckets-overlay',
+                    label: 'Risk buckets',
+                    icon: ShieldAlert,
+                    description: 'Shade rooms on the active floor plan by finding density (counts & density side by side, no score; on-screen only, printed sheets stay black on white)',
+                    keywords: ['risk', 'risk buckets', 'risk report', 'design risk', 'clashes', 'density', 'overlay', 'findings', 'questions'],
+                    pressed: ctx.riskOverlay.open,
+                    disabledReason: ctx.riskOverlay.available ? null : 'Open a floor plan view to show the risk buckets overlay.',
+                    run: ctx.riskOverlay.toggle,
+                    testId: 'ribbon-risk-buckets-overlay',
+                  },
+                ]
+              : []),
             snapGridCommand(ctx, 'views'),
             angleSnapCommand(ctx, 'views'),
           ],
@@ -682,7 +700,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
               run: ctx.sheet?.print,
               testId: 'print-pdf',
             },
-            { id: 'print-set', label: 'Print set', icon: Printer, description: 'Print the drawing set to one PDF, a page per sheet, at scale', keywords: ['set', 'pdf', 'plot'], disabledReason: ctx.drawingSetsUnavailableReason ?? (ctx.hasSheets ? null : 'Make a sheet first: Views and sheets › +.'), run: () => ctx.request({ kind: 'print_set' }), testId: 'ribbon-print-set' },
+            { id: 'print-set', label: 'Print set', icon: Printer, description: 'Print the drawing set to one PDF, a page per sheet, at scale', keywords: ['set', 'pdf', 'plot'], disabledReason: (ctx.browserPrintSets ? null : ctx.drawingSetsUnavailableReason) ?? (ctx.hasSheets ? null : 'Make a sheet first: Views and sheets › +.'), run: () => ctx.request({ kind: 'print_set' }), testId: 'ribbon-print-set' },
             { id: 'issue-set', label: 'Issue set', icon: Stamp, description: 'Check the set against its last print, add the revision row and issue it', keywords: ['issue', 'revision', 'permit', 'transmittal'], disabledReason: ctx.drawingSetsUnavailableReason ?? (ctx.hasSheets ? ctx.editBlocked : 'Make a sheet first: Views and sheets › +.'), run: () => ctx.request({ kind: 'issue_set' }), testId: 'ribbon-issue-set' },
             {
               id: 'print-black-only',

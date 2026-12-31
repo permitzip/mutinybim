@@ -365,10 +365,12 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     coverage.set(key, { kind, status, occurrences: (existing?.occurrences ?? 0) + 1, ...(sampleHandle ? { sampleHandle } : {}) });
   };
   let has3d = false;
-  let truncatedSegments = false;
-  let truncatedTexts = false;
+  let droppedSegments = 0;
+  let droppedTexts = 0;
   let skippedFillPaths = 0;
   let skippedStackedLabels = 0;
+  const tooDeepInserts = new Set<Insert>();
+  const blocklessInserts = new Set<Insert>();
 
   let minX = Infinity;
   let minY = Infinity;
@@ -389,14 +391,14 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   };
 
   const addSeg = (aRaw: { x: number; y: number; z: number }, bRaw: { x: number; y: number; z: number }, layerIdx: number, xform: Transform3) => {
-    if (segments2d.length + segments3d.length >= maxSegments) {
-      truncatedSegments = true;
-      return;
-    }
     const a = applyTransform(aRaw, xform);
     const b = applyTransform(bRaw, xform);
     if (!Number.isFinite(a.x + a.y + a.z + b.x + b.y + b.z)) return;
     if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) < 1e-6) return;
+    if (segments2d.length + segments3d.length >= maxSegments) {
+      droppedSegments++;
+      return;
+    }
     track(a.x, a.y, a.z);
     track(b.x, b.y, b.z);
     if (Math.abs(a.z) > 1e-3 || Math.abs(b.z) > 1e-3) {
@@ -407,14 +409,14 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   };
 
   const addText = (posRaw: { x: number; y: number; z: number }, words: string, height: number, rotRad: number, layerIdx: number, xform: Transform3) => {
-    if (texts.length >= maxTexts) {
-      truncatedTexts = true;
-      return;
-    }
     const [cleaned] = labelPieces(words);
     if (!cleaned) return;
     const pos = applyTransform(posRaw, xform);
     if (!Number.isFinite(pos.x + pos.y + pos.z)) return;
+    if (texts.length >= maxTexts) {
+      droppedTexts++;
+      return;
+    }
     // In meters, a note's height is a few hundredths.
     const scaledH = Math.abs(height) * Math.max(Math.abs(xform.sx), Math.abs(xform.sy)) || 0.1;
     track(pos.x, pos.y, pos.z);
@@ -637,6 +639,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       const block = ent.block;
       if (!block) {
         if (ent instanceof TableEntity) noteCoverage(ent, "table", "not-read");
+        else blocklessInserts.add(ent);
         return;
       }
       const before = segments2d.length + segments3d.length + texts.length;
@@ -672,6 +675,10 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       }
     } else if (ent instanceof TableEntity) {
       noteCoverage(ent, "table", "not-read");
+    } else if (ent instanceof Insert) {
+      if (!ent.block) blocklessInserts.add(ent);
+      // An empty block, such as an external drawing that wasn't opened, leaves nothing out.
+      else if (ent.block.entities.count > 0) tooDeepInserts.add(ent);
     }
   };
 
@@ -681,13 +688,15 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   if (onPaper.length > 0) warnings.push("This file has nothing in model space, so its sheet was read instead, at its printed size.");
   for (const ent of [...inModel, ...onPaper]) visitEntity(ent, IDENTITY_TRANSFORM, 0, 0);
 
-  if (truncatedSegments) {
-    warnings.push(`CAD file exceeded ${maxSegments.toLocaleString("en-US")} vector segments; remaining segments were truncated.`);
+  if (droppedSegments > 0) {
+    warnings.push(`CAD file exceeded ${maxSegments.toLocaleString("en-US")} vector segments; ${droppedSegments.toLocaleString("en-US")} remaining ${droppedSegments === 1 ? "segment was" : "segments were"} truncated.`);
   }
   if (skippedFillPaths) warnings.push(`Skipped ${skippedFillPaths} solid fill ${skippedFillPaths === 1 ? "outline" : "outlines"}. Only closed polygons are supported. Check the source drawing.`);
   if (skippedStackedLabels) warnings.push(`Skipped ${skippedStackedLabels} ${skippedStackedLabels === 1 ? "label" : "labels"} with stacked text. Check fractions and tolerances in the source drawing.`);
-  if (truncatedTexts) {
-    warnings.push(`CAD file exceeded ${maxTexts.toLocaleString("en-US")} text annotations; remaining texts were truncated.`);
+  if (tooDeepInserts.size) warnings.push(`Skipped ${tooDeepInserts.size} block ${tooDeepInserts.size === 1 ? "insert" : "inserts"} past the limit of 8 nested blocks, with everything inside. Check the source drawing for what is missing.`);
+  if (blocklessInserts.size) warnings.push(`Skipped ${blocklessInserts.size} block ${blocklessInserts.size === 1 ? "insert" : "inserts"} whose block could not be read. Check the source drawing for what is missing.`);
+  if (droppedTexts > 0) {
+    warnings.push(`CAD file exceeded ${maxTexts.toLocaleString("en-US")} text annotations; ${droppedTexts.toLocaleString("en-US")} remaining ${droppedTexts === 1 ? "text was" : "texts were"} truncated.`);
   }
   const annotationCoverage = [...coverage].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row]) => row);
   const annotationNames: Record<CadAnnotationCoverage["kind"], string> = {
@@ -726,6 +735,8 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     ...(cadUnit ? { cadUnit } : {}),
     sourceVersion,
     ...(externalDrawingCount !== undefined ? { externalDrawingCount } : {}),
+    ...(droppedSegments > 0 ? { droppedSegments } : {}),
+    ...(droppedTexts > 0 ? { droppedTexts } : {}),
   };
 
   return {

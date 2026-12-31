@@ -303,6 +303,8 @@ export const sessionReportSchema = z.object({
 });
 export type SessionReport = z.infer<typeof sessionReportSchema>;
 
+export type WelcomeMessage = Extract<ServerMessage, { type: "welcome" }>;
+
 /**
  * Server messages are produced by our own trusted code, so they are typed
  * rather than validated; clients still check revision continuity.

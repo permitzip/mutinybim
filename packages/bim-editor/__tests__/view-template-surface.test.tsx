@@ -83,8 +83,13 @@ async function open(templateProps: object | null) {
       </EditorHostProvider>
     </MutinyThemeProvider>,
   )
-  await waitFor(() => expect(screen.getAllByTestId('atmosphere-controls-trigger').length).toBeGreaterThan(0), { timeout: 60_000 })
+  await waitFor(() => {
+    // The toolbar can render while the editor is still loading the viewer.
+    expect(session?.viewer).toBe(viewer)
+    expect(screen.getAllByTestId('atmosphere-controls-trigger').length).toBeGreaterThan(0)
+  }, { timeout: 60_000 })
   return {
+    viewerMethods: calls,
     style,
     submitted,
     said: () => mockToasts.mock.calls.map(([message]) => String(message)),
@@ -143,6 +148,19 @@ test('a template that sets the light: Save to View says why it saves nothing', a
   expect(said()).toEqual([WHY])
 }, 120_000)
 
+test('Save to View says why nothing was saved, and says it saved only when it did', async () => {
+  const { submitted, said, pressRealistic } = await open(null)
+  const save = (refusal: string | null) => {
+    submitted.mockReturnValue(refusal)
+    mockToasts.mockClear()
+    fireEvent.click(screen.getByTestId('atmosphere-save-to-view'))
+    return said()
+  }
+  await pressRealistic()
+  expect(save('That image address is too long.')).toEqual(['That image address is too long.'])
+  expect(save(null)).toContain('Saved atmosphere to "Frame"')
+}, 120_000)
+
 test('with no template both save on the view, as before', async () => {
   const { style, submitted, menu, pressRealistic } = await open(null)
   await pressRealistic()
@@ -151,4 +169,26 @@ test('with no template both save on the view, as before', async () => {
   submitted.mockClear()
   fireEvent.click(await menu())
   expect(submitted.mock.calls[0]?.[0]).toEqual({ type: 'set_view_properties', viewId: 'v', props: { hiddenCategories: ['walls'] } })
+}, 120_000)
+
+test('classic walk releases movement and look when a field consumes keyup', async () => {
+  const { viewerMethods } = await open(null)
+  const walkKey = jest.fn()
+  const lookKey = jest.fn(() => true)
+  Object.assign(viewerMethods, { walking: () => true, walkKey, lookKey })
+  const field = document.body.appendChild(document.createElement('input'))
+  try {
+    field.addEventListener('keyup', e => e.stopPropagation())
+    fireEvent.keyDown(document.body, { code: 'KeyW', key: 'w' })
+    fireEvent.keyDown(document.body, { code: 'ArrowLeft', key: 'ArrowLeft' })
+    expect(walkKey).toHaveBeenCalledWith('KeyW', true)
+    expect(lookKey).toHaveBeenCalledWith('ArrowLeft', true, false)
+    field.focus()
+    fireEvent.keyUp(field, { code: 'KeyW', key: 'w' })
+    fireEvent.keyUp(field, { code: 'ArrowLeft', key: 'ArrowLeft' })
+    expect(walkKey).toHaveBeenCalledWith('KeyW', false)
+    expect(lookKey).toHaveBeenCalledWith('ArrowLeft', false)
+  } finally {
+    field.remove()
+  }
 }, 120_000)

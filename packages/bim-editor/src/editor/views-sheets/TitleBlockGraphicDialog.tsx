@@ -101,21 +101,27 @@ function strokeInk(tone: Tone | undefined, color: string | undefined, monochrome
  */
 export function TitleBlockSvgPreview({
   definition,
+  sample,
+  stripOnly = false,
   monochrome = false,
   showDrawingArea = true,
   compact = false,
   className,
 }: {
   readonly definition: TitleBlockDefinition
+  readonly stripOnly?: boolean
+  readonly sample?: Parameters<typeof buildTitleBlockPreviewScene>[1]
   readonly monochrome?: boolean
   readonly showDrawingArea?: boolean
   readonly compact?: boolean
   readonly className?: string
 }) {
   const scene = useMemo(
-    () => buildTitleBlockPreviewScene(definition, { showDrawingArea }),
-    [definition, showDrawingArea],
+    () => buildTitleBlockPreviewScene(definition, { ...sample, showDrawingArea }),
+    [definition, sample, showDrawingArea],
   )
+  const frame = titleBlockStripFrame(definition)
+  const paper = sample ? 'var(--mutiny-paper)' : 'var(--mutiny-viewer-plan-background)'
   const fontById = useMemo(() => new Map((scene.fonts ?? []).map((f) => [f.id, f])), [scene.fonts])
   const clipBase = useId().replace(/[^a-zA-Z0-9_-]/g, '')
 
@@ -206,11 +212,13 @@ export function TitleBlockSvgPreview({
       <svg
         role="img"
         aria-label={`${definition.paperName} title block preview`}
-        viewBox={`0 0 ${scene.paper.x} ${scene.paper.y}`}
+        viewBox={stripOnly
+          ? `${frame.left - 1} ${frame.top - 1} ${frame.right - frame.left + 2} ${frame.bottom - frame.top + 2}`
+          : `0 0 ${scene.paper.x} ${scene.paper.y}`}
         className="block h-auto w-full border border-(--mutiny-border)"
-        style={{ background: 'var(--mutiny-viewer-plan-background)' }}
+        style={{ background: paper }}
       >
-        <rect x={0} y={0} width={scene.paper.x} height={scene.paper.y} fill="var(--mutiny-viewer-plan-background)" />
+        <rect x={0} y={0} width={scene.paper.x} height={scene.paper.y} fill={paper} />
         {/* Graphic panels' pictures sit under the linework, cut to their slot, as the sheet prints them. */}
         {(scene.images ?? []).map((im, idx) =>
           im.uri ? (
@@ -234,7 +242,7 @@ export function TitleBlockSvgPreview({
           ) : null,
         )}
         {scene.primitives.map(renderPrimitive)}
-        {!compact && definition.alignmentGuides && <AlignmentGuides grid={sheetAlignmentGuides({
+        {!compact && showDrawingArea && <AlignmentGuides grid={sheetAlignmentGuides({
           props: { titleBlockRow: { id: 'preview', name: 'Preview', revision: 1, definition }, showAlignmentGuides: true },
         })} />}
       </svg>
@@ -376,6 +384,35 @@ function defaultSlotForKind(kind: TitleBlockSlot['kind'], orientation: TitleBloc
     case 'footer':
       return { kind: 'footer', ...(orientation === 'bottom' ? { widthMm: 140 } : { heightMm: 12 }), text: 'Do not scale drawings; dimensions govern.' }
   }
+}
+
+// Keep partial digits local. Applying the minimum to the first keystroke
+// turns 840 into 5040 and changes the drawing area under the guides.
+function LayoutSizeInput({ id, step, value, min, max, onSize }: {
+  id: string
+  step: number
+  value: number
+  min: number
+  max?: number
+  onSize: (mm: number) => void
+}) {
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <Input
+      id={id} type="number" step={step} min={min} max={max} value={text ?? value}
+      onChange={event => {
+        const { value: raw, valueAsNumber: mm } = event.currentTarget
+        setText(raw)
+        if (Number.isFinite(mm) && mm >= min && (max === undefined || mm <= max)) onSize(mm)
+      }}
+      onBlur={event => {
+        const mm = event.currentTarget.valueAsNumber
+        setText(null)
+        if (mm < min) onSize(min)
+        else if (max !== undefined && mm > max) onSize(max)
+      }}
+    />
+  )
 }
 
 function numOr(raw: string, fallback: number): number {
@@ -683,7 +720,8 @@ export function TitleBlockGraphicDialog({
                     <Label htmlFor="tb-preset">Paper preset</Label>
                     <NativeSelect
                       id="tb-preset"
-                      value={PAPER_PRESETS.find((p) => p.paperName === draft.paperName)?.id ?? ''}
+                      value={PAPER_PRESETS.find(p => p.paperName === draft.paperName &&
+                        Math.abs(p.x - draft.paperMm.x) < 0.001 && Math.abs(p.y - draft.paperMm.y) < 0.001)?.id ?? ''}
                       onChange={(e) => applyPaperPreset(e.target.value)}
                     >
                       <option value="">Custom ({draft.paperName})</option>
@@ -707,26 +745,22 @@ export function TitleBlockGraphicDialog({
                 <div className="grid grid-cols-2 gap-2">
                   <Field>
                     <Label htmlFor="tb-paper-x">Paper width (mm)</Label>
-                    <Input
+                    <LayoutSizeInput
                       id="tb-paper-x"
-                      type="number"
-                      step="0.1"
+                      step={0.1}
+                      min={50}
                       value={draft.paperMm.x}
-                      onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, paperMm: { ...prev.paperMm, x: Math.max(50, numOr(e.target.value, prev.paperMm.x)) } }))
-                      }
+                      onSize={mm => setDraft(prev => ({ ...prev, paperMm: { ...prev.paperMm, x: mm } }))}
                     />
                   </Field>
                   <Field>
                     <Label htmlFor="tb-paper-y">Paper height (mm)</Label>
-                    <Input
+                    <LayoutSizeInput
                       id="tb-paper-y"
-                      type="number"
-                      step="0.1"
+                      step={0.1}
+                      min={50}
                       value={draft.paperMm.y}
-                      onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, paperMm: { ...prev.paperMm, y: Math.max(50, numOr(e.target.value, prev.paperMm.y)) } }))
-                      }
+                      onSize={mm => setDraft(prev => ({ ...prev, paperMm: { ...prev.paperMm, y: mm } }))}
                     />
                   </Field>
                 </div>
@@ -753,17 +787,15 @@ export function TitleBlockGraphicDialog({
                   <Label htmlFor="tb-strip-size">
                     {orientation === 'bottom' ? 'Strip height (mm)' : 'Strip width (mm)'}
                   </Label>
-                  <Input
+                  <LayoutSizeInput
                     id="tb-strip-size"
-                    type="number"
-                    step="1"
+                    step={1}
+                    min={10}
+                    max={400}
                     value={orientation === 'bottom' ? (draft.stripHeightMm ?? 56) : (draft.stripWidthMm ?? 92)}
-                    onChange={(e) => {
-                      const val = Math.max(10, Math.min(400, numOr(e.target.value, 60)))
-                      setDraft((prev) =>
-                        orientation === 'bottom' ? { ...prev, stripHeightMm: val } : { ...prev, stripWidthMm: val },
-                      )
-                    }}
+                    onSize={mm => setDraft(prev =>
+                      orientation === 'bottom' ? { ...prev, stripHeightMm: mm } : { ...prev, stripWidthMm: mm },
+                    )}
                   />
                 </Field>
 

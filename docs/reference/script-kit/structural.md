@@ -6,12 +6,23 @@ Read project-level Structural Load Criteria by stable model level ID through the
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`structural.steelJoist`](#structuralsteeljoist): Place one open-web steel joist or joist girder for coordination.
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
+- [`structural.rcBeamCheck`](#structuralrcbeamcheck): Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax.
+- [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.rcBeamTorsion`](#structuralrcbeamtorsion): Check a reinforced concrete rectangular or flanged L/T-spandrel beam for combined torsion and shear per ACI 318-19 §22.7, §9.5.4, §9.6.4, §9.7.5, and §9.7.6.3 (`struct.rc_beam_torsion`): threshold torsion Tth, cracking torsion Tcr, equilibrium vs compatibility torsion redistribution to phi*Tcr (§22.7.3.2), §9.2.4.4 flange overhang cap, solid-section crushing interaction (§22.7.7.1(a)), thin-walled tube closed transverse stirrups At/s + Av/(2s), smax = min(ph/8, 12 in), and longitudinal torsional steel Al with Al,min (§9.6.4.3).
+- [`structural.rcBeamTorsionBlock`](#structuralrcbeamtorsionblock): Build a live `struct.rc_beam_torsion` ACI 318-19 §22.7 RC beam combined torsion and shear calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.ndsTimberColumnCheck`](#structuralndstimbercolumncheck): Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda).
+- [`structural.ndsTimberColumnBlock`](#structuralndstimbercolumnblock): Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
+- [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
 - [`structural.equipmentMass`](#structuralequipmentmass): Read the effective operating mass of one modeled part using the structural frame's parameter rules.
 - [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
 - [`structural.simpleBeamFromCriteria`](#structuralsimplebeamfromcriteria): After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc.
+- [`structural.simpleBeamReactionBounds`](#structuralsimplebeamreactionbounds): Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities.
+- [`structural.seismicDriftCheck`](#structuralseismicdriftcheck): Run ASCE/SEI 7-22 §12.8.6 story drift (δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable` / `not_checked`), and amplified drift check a_d = 1/(1-θ) via `struct.asce7_seismic_drift`.
+- [`structural.seismicDriftBlock`](#structuralseismicdriftblock): Validate ASCE/SEI 7-22 §12.8.6–12.8.7 story drift & P-Delta inputs and build flat sheet block options (`template: "struct.asce7_seismic_drift"`, `title`, `options`, chunking `stories_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.
 - [`structural.padFootingAssembly`](#structuralpadfootingassembly): Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED).
 - [`structural.padFootingAssemblyFromModel`](#structuralpadfootingassemblyfrommodel): Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly.
 - [`structural.applyPadFootingAssembly`](#structuralapplypadfootingassembly): Write a calculated pad, bottom-bar note, linked base plate and rods.
@@ -26,7 +37,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.unsaveFloorFraming`](#structuralunsavefloorframing): Turn saved floor framing back into derived framing: deletes only the parts saved from this framing set and clears its saved record.
 - [`structural.designFloorMember`](#structuraldesignfloormember): Check one floor member (joist, tail joist, trimmer, header ply or girder ply) as a simply supported beam with struct.wood_floor_member (struct.wood_beam: bending with beam stability, shear, bearing and deflection; NDS ASD).
 - [`structural.frameRoof`](#structuralframeroof): Frame a roof in wood, or change its framing: one framing set per roof, updated in place.
-- [`structural.roofFraming`](#structuralroofframing): Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and bearing walls; findings; whether it is complete, saved and stale.
+- [`structural.roofFraming`](#structuralroofframing): Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and supporting walls or beams; findings; whether it is complete, saved and stale.
 - [`structural.designRafterTies`](#structuraldesignrafterties): Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge.
 - [`structural.proposeHouseFraming`](#structuralproposehouseframing): Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on.
 - [`structural.applyHouseFraming`](#structuralapplyhouseframing): Store a house framing proposal: each "frame" item becomes an ordinary framing set, which frameFloor, frameRoof and frameWall then change. include also stores named "manual" items, to finish by hand; skip leaves items out.
@@ -34,7 +45,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.unsaveRoofFraming`](#structuralunsaveroofframing): Turn saved roof framing back into derived framing: deletes only the parts saved from this framing set and clears its saved record.
 - [`structural.designRoofMember`](#structuraldesignroofmember): Check one sawn roof member (common rafter, tail rafter, trimmer, header or ridge beam piece) with struct.wood_roof_member: the member as the equivalent simply supported beam along its slope with struct.wood_beam (bending with beam stability, shear, bearing and deflection; NDS ASD).
 - [`structural.gravityTransfer`](#structuralgravitytransfer): Carry the gravity loads of a house's wood framing down to its foundations.
-- [`structural.gravityTransferOf`](#structuralgravitytransferof): Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed to steel or concrete members; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed).
+- [`structural.gravityTransferOf`](#structuralgravitytransferof): Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed).
 - [`structural.gravityTransfers`](#structuralgravitytransfers): Every gravity transfer set in the model, each read as structural.gravityTransferOf reads one.
 - [`structural.reviewGravityTransfer`](#structuralreviewgravitytransfer): Record an engineer's review of a gravity transfer path as the model is now: by, date, source (the calculation package reviewed) and verified, the supports on the path whose bearing they verified (or ["*"], refused while any load reaches no support).
 - [`structural.lateralSystem`](#structurallateralsystem): Lay out a house's lateral system: shear walls, braced wall lines and diaphragms.
@@ -83,10 +94,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.steelStrapWall`](#structuralsteelstrapwall): Check one story of a steel stud wall braced by flat diagonal tension straps: strap yielding, the strap's ends, chord studs, hold-down, track anchorage and drift. basis seismic follows AISI S400-15 E3, with everything but the strap holding the strap's expected strength; other follows S240 B5.3.
 - [`structural.steelSpans`](#structuralsteelspans): Check a lipped C-section joist, girt or stud over up to six spans, with overhangs, to AISI S100-16. patternPlf is placed on every combination of spans.
 - [`structural.steelBuiltUpColumn`](#structuralsteelbuiltupcolumn): Check two studs back to back as a column to AISI S100-16 I1.2. acts says whether the fasteners and tied ends make them one section; if not, they count as two side by side, and why says what was missing.
-- [`structural.steelHeader`](#structuralsteelheader): Check a box or back-to-back header to AISI S240 B3.3, the same rules in 2015 and 2020: bending, shear, webs under bearings and loads, the fasteners that join the pair, and deflection. detail names where the assembly is drawn as the standard shows it.
+- [`structural.steelHeader`](#structuralsteelheader): Check a box or back-to-back header to AISI S240 B3.3, the same rules in 2015 and 2020: bending, shear, webs under bearings and loads, the fasteners that join the pair, and deflection. concentrated.clearIn is how far the nearest such load is from a jack: under 1.5 webs the two press on the same web.
 - [`structural.steelTrack`](#structuralsteeltrack): Check a track in bending to AISI S100-16: use between_studs for a load that lands between two studs, between_anchors for a bottom track pulled up between its anchors, across_opening for a head or sill track.
 - [`structural.steelUplift`](#structuralsteeluplift): Follow net uplift down one stud: its screws, tear-out, the stud, the bottom track bending to its anchors, and the anchor or hold-down.
 - [`structural.steelConnector`](#structuralsteelconnector): Check one clip, hanger, strap, bridging connector, hold-down or anchor on cold-formed steel.
+- [`structural.steelBracing`](#structuralsteelbracing): What a brace of a lipped C-section has to hold at each flange, by AISI S100-16 C2: from a load off the shear center, loads at places, load across the member and compression, with the stiffness compression asks for. rule far_flange is a joist or rafter that deck holds on its other flange (S240 B2.6 and B4.5), and wall is S240 B3.4.1.
+- [`structural.steelBearing`](#structuralsteelbearing): Check a lipped C-section's web at one bearing. oppositeIn, the clear distance to the nearest load across from it, and endIn decide which of S100 G5's four cases it is. stiffener is a piece of stud or track fastened to the web (S100 F5.1 where it is thick enough, F5.2 where loads press on both flanges), and clipAngle a joist's end at its rim track (S240 B2.5.1).
 - [`structural.steelShearWall`](#structuralsteelshearwall): Check one story of a sheathed steel stud shear wall, Type I or Type II, to AISI S400 E1, E2 or E6 (basis seismic) or S240 B5.2 (basis other), 2015 or 2020. nominalPlf is typed in from the standard's table with the document, table, row and that row's limits; none is supplied here.
 - [`structural.steelPrescriptive`](#structuralsteelprescriptive): Say whether a building is inside the limits AISI S230-19 sets for prescriptive steel framing (stories, heights, wind, snow, seismic category, loads, roof slope, and the further limits for high seismic and high wind areas), and whether the thicknesses and spans the engineer read from its tables are met. scope adds floors and roof to the walls. picks names the lightest section long enough for each span, and missing lists what is still to state.
 - [`structural.steelProfiles`](#structuralsteelprofiles): The common cold-formed studs, tracks, channels and furring in the trade's designations, with dimensions, where each dimension comes from, gross area and inertia, and weight.
@@ -175,6 +188,54 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.applyHeaderDesign`](#structuralapplyheaderdesign): Write a saved header design's selected size into the framing as that opening's header override, keeping every other override and the header's member ids.
 - [`structural.woodDesigns`](#structuralwooddesigns): List the saved wood designs, for one framing set (its id or its wall's), one gravity transfer set or all, each with its status, selected size, governing check, whether the framing or the NDS Code of Record changed since it was saved (stale, with reasons), the NDS edition it ran under, and, for a header, whether the framing uses the selected size.
 
+## structural.steelJoist
+
+Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.joist_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.
+
+```ts
+steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
+```
+
+Topics: open web steel joist, joist girder, SJI, bar joist, OWSJ, steel roof joist, joist loads, panel point load, coordination envelope, steel joists
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two coordination envelopes. All loads and dimensions are synthetic. */
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "view", "element_type", "opening", "room"] },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Example joist roof", elevation: units.ft(25) });
+    const at = (x: number, y: number) => ({ x: units.ft(850 + x), y: units.ft(710 + y) });
+    const girder = structural.steelJoist(ctx, {
+      level, role: "girder", mark: "JG-1", from: at(0, 0), to: at(30, 0),
+      width: units.in(12), depth: units.in(36),
+      totalLoad: units.of("force", 8, "kip"), liveLoad: units.of("force", 3, "kip"),
+    });
+    const joist = structural.steelJoist(ctx, {
+      level, role: "joist", mark: "J-1", from: at(15, 0), to: at(15, 40),
+      width: units.in(6), depth: units.in(24), startOffset: units.in(24),
+      totalLoad: units.of("line_load", 400, "plf"), liveLoad: units.of("line_load", 150, "plf"),
+    });
+    const name = "Example open-web steel joists";
+    documents.schedule(ctx, {
+      name, classes: ["struct.steel_joist", "struct.joist_girder"],
+      columns: ["mark", "depth", "qto.length", "struct.joist_total", "struct.joist_live", "struct.panel_total", "struct.panel_live"],
+      sort: ["mark"],
+    });
+    ctx.report("Specified gravity loads", { joist, girder, rows: documents.scheduleRows(ctx, name).rows.map(r => r.cells) });
+    ctx.note({ publicNote: "Show a joist and girder as clearance envelopes. Loads are stated for coordination only." });
+    ctx.label("Open-web steel joists and specified loads");
+  },
+});
+```
+
+</details>
+
 ## structural.metalDeckChecks
 
 Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span. Each result is `ok`, `over` or `not_checked` with the reason; a missing value or source is `not_checked`, never a pass. Wind uplift and diaphragm shear are never checked. Include beams and slabs in the script's reads.
@@ -195,6 +256,240 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.report("Deck checks", structural.metalDeckChecks(ctx));
+  },
+});
+```
+
+</details>
+
+## structural.rcBeamCheck
+
+Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax. Requires `{ value, source }` provenance on fc_psi and fy_psi (and optional stirrups.fyt_psi). Read-only.
+
+```ts
+rcBeamCheck(ctx: ScriptContext, spec: RcBeamCheckSpec): RcBeamCheckResult
+```
+
+Topics: structural, concrete, reinforced concrete, rc beam, t-beam, flanged beam, ACI 318, ACI 318-19, flexure, one-way shear, stirrups, whitney stress block, ductility, beta1, size effect, struct.rc_beam
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.rcBeamCheck(ctx, {
+      mark: "B-101",
+      bw_in: 14,
+      h_in: 24,
+      d_in: 21.5,
+      fc_psi: { value: 4000, source: "Synthetic structural notes" },
+      fy_psi: { value: 60000, source: "ASTM A615 Grade 60" },
+      tension_bars: { count: 4, bar_size: "#8" },
+      stirrups: { legs: 2, bar_size: "#3", spacing_in: 8 },
+      mu_kip_ft: 240,
+      vu_kip: 45,
+    });
+    ctx.report("RC beam check", { status: res.status, phiMnKipFt: res.detail.phiMnKipFt, phiVnKip: res.detail.phiVnKip });
+  },
+});
+```
+
+</details>
+
+## structural.rcBeamBlock
+
+Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates all geometry, sourced material strengths (fc_psi, fy_psi), reinforcement, optional T-beam flange, compression steel, and stirrups upfront before placing on a sheet.
+
+```ts
+rcBeamBlock(spec: RcBeamCheckSpec): RcBeamBlockResult
+```
+
+Topics: structural, concrete, rc beam, t-beam, ACI 318-19, calc block, live block, sheet, placeCalcBlock, struct.rc_beam
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.rcBeamBlock({
+      mark: "B-101",
+      bw_in: 14,
+      h_in: 24,
+      d_in: 21.5,
+      fc_psi: { value: 4000, source: "Synthetic structural notes" },
+      fy_psi: { value: 60000, source: "ASTM A615 Grade 60" },
+      tension_bars: { count: 4, bar_size: "#8" },
+      stirrups: { legs: 2, bar_size: "#3", spacing_in: 8 },
+      mu_kip_ft: 240,
+      vu_kip: 45,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-710", name: "RC BEAM CALCULATION" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(30), y: units.mm(30) }, { title: "RC BEAM B-101 (ACI 318-19)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.rcBeamTorsion
+
+Check a reinforced concrete rectangular or flanged L/T-spandrel beam for combined torsion and shear per ACI 318-19 §22.7, §9.5.4, §9.6.4, §9.7.5, and §9.7.6.3 (`struct.rc_beam_torsion`): threshold torsion Tth, cracking torsion Tcr, equilibrium vs compatibility torsion redistribution to phi*Tcr (§22.7.3.2), §9.2.4.4 flange overhang cap, solid-section crushing interaction (§22.7.7.1(a)), thin-walled tube closed transverse stirrups At/s + Av/(2s), smax = min(ph/8, 12 in), and longitudinal torsional steel Al with Al,min (§9.6.4.3). Read-only.
+
+```ts
+rcBeamTorsion(ctx: ScriptContext, spec: RcBeamTorsionSpec): RcBeamTorsionCheckResult
+```
+
+Topics: structural, concrete, concrete beam torsion, rc beam torsion, spandrel beam, torsion, combined torsion and shear, ACI 318, ACI 318-19, 22.7, threshold torsion, cracking torsion, compatibility torsion, equilibrium torsion, closed stirrups, thin-walled tube, longitudinal torsional steel, section crushing, struct.rc_beam_torsion
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.rcBeamTorsion(ctx, {
+      mark: "SP-1",
+      web_width_in: 18,
+      total_depth_in: 30,
+      effective_depth_in: 27.5,
+      fc_psi: 5000,
+      vu_kips: 45,
+      tu_kip_ft: 35,
+      torsion_type: "equilibrium",
+      provided_stirrup_spacing_in: 6,
+      provided_stirrup_leg_area_in2: 0.2,
+      provided_al_in2: 2.2, provided_al_bar_dia_in: 0.5, provided_al_spacing_in: 9,
+    });
+    ctx.report("RC beam torsion", { status: res.status, crushingDc: res.detail.section_crushing_dc, alReqIn2: res.detail.al_req_in2 });
+  },
+});
+```
+
+</details>
+
+## structural.rcBeamTorsionBlock
+
+Build a live `struct.rc_beam_torsion` ACI 318-19 §22.7 RC beam combined torsion and shear calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates web/flange geometry, concrete/steel strengths, shear/torsion demands, and closed stirrup / longitudinal torsion reinforcement upfront.
+
+```ts
+rcBeamTorsionBlock(spec: RcBeamTorsionBlockSpec): RcBeamTorsionBlockResult
+```
+
+Topics: structural, concrete, concrete beam torsion, rc beam torsion, spandrel beam, torsion, ACI 318-19, calc block, live block, sheet, placeCalcBlock, struct.rc_beam_torsion
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.rcBeamTorsionBlock({
+      mark: "SP-1",
+      web_width_in: 18,
+      total_depth_in: 30,
+      effective_depth_in: 27.5,
+      fc_psi: 5000,
+      vu_kips: 45,
+      tu_kip_ft: 35,
+      torsion_type: "equilibrium",
+      provided_stirrup_spacing_in: 6,
+      provided_stirrup_leg_area_in2: 0.2,
+      provided_al_in2: 2.2, provided_al_bar_dia_in: 0.5, provided_al_spacing_in: 9,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-797", name: "RC BEAM TORSION & SHEAR" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(32), y: units.mm(30) }, { title: block.title, options: block.options });
+    ctx.report("RC beam torsion block", { template: block.template, title: block.title });
+  },
+});
+```
+
+</details>
+
+## structural.ndsTimberColumnCheck
+
+Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda). Supports built-in NDS species/grade presets (`df_larch_no1`, `sp_no2`, `glulam_24f_v4_df`, `psl_2_0e`, etc.) and explicit custom reference values (`Fc_psi`, `Fb_psi`, `E_min_psi`, `Fv_psi`). Read-only.
+
+```ts
+ndsTimberColumnCheck(ctx: ScriptContext, spec: NdsTimberColumnCheckSpec): NdsTimberColumnCheckResult
+```
+
+Topics: structural, timber column, wood column, glulam column, sawn lumber column, column buckling, column stability, CP, NDS, NDS 2024, NDS-2024, Eq. 3.7-1, Eq. 3.9-3, combined axial and bending, biaxial bending, slenderness, beam-column, struct.nds_timber_column
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.ndsTimberColumnCheck(ctx, {
+      mark: "GLC-2",
+      design_basis: "ASD",
+      preset: "glulam_24f_v4_df",
+      b_in: 6.75,
+      d_in: 12,
+      lx_ft: 16,
+      ly_ft: 8,
+      P_kips: 45,
+      Mx_kip_ft: 12,
+      CD: 1.6,
+    });
+    ctx.report("Timber column", { status: res.status, cp: res.detail.factors.CP, combinedDcr: res.detail.combinedDcr });
+  },
+});
+```
+
+</details>
+
+## structural.ndsTimberColumnBlock
+
+Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates section dimensions, unbraced lengths, preset or custom reference values, ASD/LRFD adjustment factors, and axial/bending demands upfront.
+
+```ts
+ndsTimberColumnBlock(spec: NdsTimberColumnBlockSpec): NdsTimberColumnBlockResult
+```
+
+Topics: structural, timber column, wood column, glulam column, NDS-2024, column buckling, calc block, live block, sheet, placeCalcBlock, struct.nds_timber_column
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.ndsTimberColumnBlock({
+      mark: "GLC-2",
+      design_basis: "ASD",
+      preset: "glulam_24f_v4_df",
+      b_in: 6.75,
+      d_in: 12,
+      lx_ft: 16,
+      ly_ft: 8,
+      P_kips: 45,
+      Mx_kip_ft: 12,
+      CD: 1.6,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-795", name: "NDS-2024 TIMBER COLUMN CHECK" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });
   },
 });
 ```
@@ -222,6 +517,73 @@ export default defineScript({
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);
     ctx.report("Structural load criteria and recorded loading standard", criteria);
+  },
+});
+```
+
+</details>
+
+## structural.serviceability
+
+Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`). Never ships copyrighted tables and explicitly distinguishes `unavailable_library`, `missing_table`, and `invalid_table` instead of silently passing. Declare `reads: { levels: true, kinds: ["beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "determination"] }`.
+
+```ts
+serviceability(ctx: ScriptContext, spec?: StructuralServiceabilityInput): StructuralServiceabilityReadResult
+```
+
+Topics: structural, serviceability, deflection, deflection limit, deflection limits, policy context, lookup_table, struct.deflection_limits, design_limit, code_of_record.structural, L/360, L/240, creep, Kcr, beam deflection, span ratio, unavailable_library, missing_table, invalid_table
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Policy-driven structural beam serviceability evaluation.
+ *
+ * Reads the host's shared firm/project policy context (`struct.deflection_limits`
+ * lookup table, `design_limit` records, `code_of_record.structural`, and
+ * explicit member criteria) via `structural.serviceability(ctx)`.
+ *
+ * When no policy library or `struct.deflection_limits` table is configured,
+ * every beam is explicitly reported as unevaluated (`unavailable_library`,
+ * `missing_table`, or `invalid_table`) rather than silently passing.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "determination"],
+  },
+  parameters: {
+    beamId: { type: "text", label: "Optional beam element ID", default: "" },
+  },
+  run(ctx, params) {
+    const beamId = typeof params.beamId === "string" && params.beamId.trim() ? params.beamId.trim() : undefined;
+    const report = structural.serviceability(ctx, beamId ? { beamId } : {});
+    ctx.report("Structural serviceability", {
+      policyScopeKey: report.policyScopeKey,
+      policyRevision: report.policyRevision,
+      policyAvailability: report.policyAvailability,
+      tableStatus: report.tableStatus,
+      tableName: report.tableName,
+      tableLayer: report.tableLayer,
+      tableCitation: report.tableCitation,
+      tableReason: report.tableReason,
+      codeOfRecord: report.codeOfRecord,
+      beamCount: report.beams.length,
+      beams: report.beams.slice(0, 20).map((b) => ({
+        beamId: b.beamId,
+        mark: b.mark,
+        memberApplication: b.memberApplication,
+        status: b.status,
+        missingDataState: b.missingDataState,
+        statusLabel: b.statusLabel,
+        reason: b.reason,
+        governing: b.governing,
+      })),
+    });
   },
 });
 ```
@@ -464,6 +826,308 @@ export default defineScript({
       calculationIssues: calculation.run.issues,
     });
     ctx.label(`Explicit ${result.criterion} check: ${result.lineLoadPlf} plf on ${result.spanFt} ft`);
+  },
+});
+```
+
+</details>
+
+## structural.simpleBeamReactionBounds
+
+Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities. Accounts for unit conversion to coherent SI, equilibrium arithmetic and load accumulation so both the exact real reaction and the companion unrounded scalar lie inside `[lo, hi]`. Pass `startReactionN` or `endReactionN` directly into `checks.loadedHandover`'s `loadN` interval so mirrored beams never disagree at equality (straddling yields `not_proven`, never a guessed epsilon or display rounding). Synthetic service-level statics only; no load factors, combinations, equipment ratings or approval claims. Read only.
+
+```ts
+simpleBeamReactionBounds(input: SimpleBeamReactionBoundsInput): SimpleBeamReactionBoundsResult
+```
+
+Topics: structural, simple beam, reaction bounds, reaction interval, outward interval, enclosure, provenance, loaded handover, loadN, mirror symmetry, unit conversion, statics, checks.loadedHandover, read only
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Carry outward-rounded structural simple-beam reaction bounds into Moves
+ * `checks.loadedHandover` without relaxing strict capacity checks.
+ *
+ * Synthetic 740 mm simple span with a 3,600 N point load at 185 mm or its
+ * mirror 555 mm (exact heavy reaction = 2,700 N in both orientations).
+ * At declared capacity 2,700 N, both orientations report `not_proven`
+ * (straddling enclosure, zero mirror asymmetry); at 2,699 N both report
+ * `short`; at 2,701 N both report `met`. Replays each receipt against its
+ * exact request. Synthetic statics and declared holder capacity only; no
+ * load factors, real equipment ratings, dynamic support, or approval claims.
+ *
+ * Run: npm run example -- structural-reaction-bounds-handover --showcase
+ */
+import { checks, defineScript, structural } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Carry outward-rounded simple-beam reaction bounds into Moves loaded handover." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const cases: {
+      readonly atMm: number;
+      readonly heavyEnd: "start" | "end";
+      readonly boundsN: readonly [number, number];
+      readonly scalarN: number;
+      readonly widthN: number;
+      readonly verdicts: Record<string, { readonly verdict: string; readonly stop: string | null; readonly replayed: boolean }>;
+    }[] = [];
+
+    for (const atMm of [185, 555] as const) {
+      const bounds = structural.simpleBeamReactionBounds({
+        span: { value: 740, unit: "mm" },
+        uniform: { value: 0, unit: "N/m" },
+        pointLoads: [{ load: { value: 3600, unit: "N" }, at: { value: atMm, unit: "mm" } }],
+      });
+      const heavyEnd = atMm === 185 ? "start" : "end";
+      const heavy = heavyEnd === "start" ? bounds.start : bounds.end;
+      const verdicts: Record<string, { readonly verdict: string; readonly stop: string | null; readonly replayed: boolean }> = {};
+      for (const capN of [2699, 2700, 2701] as const) {
+        const request = {
+          domain: [0, 1] as const,
+          loadN: heavy.boundsN,
+          holders: [{ id: "shoe", engages: [0, 0] as const, releases: [1, 1] as const, capacityN: [capN, capN] as const }],
+        };
+        const { witness } = await checks.loadedHandover(request);
+        const { check } = await checks.loadedHandover(request, { witness });
+        if (!check.accepted) throw new Error(`Loaded handover replay rejected: ${check.reason ?? "unknown"}`);
+        verdicts[`${capN}N`] = { verdict: check.verdict, stop: check.stop, replayed: check.accepted };
+      }
+      cases.push({
+        atMm,
+        heavyEnd,
+        boundsN: heavy.boundsN,
+        scalarN: heavy.scalarN,
+        widthN: heavy.widthN,
+        verdicts,
+      });
+    }
+
+    ctx.report("Mirrored simple-beam reaction bounds to Moves loaded handover", {
+      exactHeavyReactionN: 2700,
+      mirroredVerdictsMatch: JSON.stringify(cases[0]?.verdicts) === JSON.stringify(cases[1]?.verdicts),
+      cases,
+      limits: [
+        "Synthetic statics and declared holder capacity only.",
+        "No load factors, real equipment ratings, dynamic support, or field/design approval claims.",
+      ],
+    });
+  },
+});
+```
+
+</details>
+
+## structural.seismicDriftCheck
+
+Run ASCE/SEI 7-22 §12.8.6 story drift (δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable` / `not_checked`), and amplified drift check a_d = 1/(1-θ) via `struct.asce7_seismic_drift`. Every code coefficient (`cd`, `ie`, optional `allowable_drift_ratio`, optional `beta`) carries `{ value, source }`; omitted `beta` defaults explicitly to 1.0 per §12.8.7; omitted `allowable_drift_ratio` or per-story P_x/V_x returns null / `not_checked` with explicit Not checked warnings. Refuses non-monotonic elastic displacements and unknown options. Read only.
+
+```ts
+seismicDriftCheck(ctx: ScriptContext, spec: SeismicDriftCheckSpec): SeismicDriftCheckResult
+```
+
+Topics: structural, seismic, story drift, seismic drift, p-delta, pdelta, stability coefficient, theta, theta_max, amplification factor, ASCE 7-22, ASCE 7, 12.8.6, 12.8.7, Table 12.12-1, Eq. 12.8-15, Eq. 12.8-16, Eq. 12.8-17, struct.asce7_seismic_drift, drift ratio, lateral, read only
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 §12.8.6 story drift, Table 12.12-1 allowable drift check, and
+ * §12.8.7 P-Delta stability coefficient (`struct.asce7_seismic_drift`) via
+ * `structural.seismicDriftCheck` and `structural.seismicDriftBlock`, plus a
+ * live calculation block placed on a new sheet.
+ *
+ * Every code/table coefficient (`cd`, `ie`, optional `allowable_drift_ratio`,
+ * optional `beta`) goes in with its explicit `{ value, source }`; none are
+ * hardcoded from tables silently. Omitting `allowable_drift_ratio` or per-story
+ * `gravity_load_px_kip` / `story_shear_vx_kip` returns `null` / `"not_checked"`
+ * with explicit `"Not checked"` warnings, never silent zero.
+ *
+ * Run it: `npm run example -- seismic-drift-pdelta`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame basis (use project structural analysis and ASCE 7-22 tables)";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Seismic story drift and P-Delta stability on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 §12.8.6 story drift and §12.8.7 P-Delta stability checks via structural.seismicDriftCheck on synthetic 3-story inputs, demonstrate amplify and drift-only (Not checked) cases, and place the live calculation block on a new sheet.",
+    });
+
+    const passingInputs = {
+      cd: { value: 4.0, source: "ASCE 7-22 Table 12.2-1 (example C_d = 4.0)" },
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II (example value)" },
+      allowable_drift_ratio: { value: 0.02, source: "ASCE 7-22 Table 12.12-1, Risk Category II other structures (0.020 h_sx)" },
+      stories: [
+        { name: "Story 1", story_height_ft: 15, elastic_displacement_in: 0.45, gravity_load_px_kip: 1500, story_shear_vx_kip: 300 },
+        { name: "Story 2", story_height_ft: 12, elastic_displacement_in: 0.9, gravity_load_px_kip: 1000, story_shear_vx_kip: 240 },
+        { name: "Story 3 (Roof)", story_height_ft: 12, elastic_displacement_in: 1.26, gravity_load_px_kip: 500, story_shear_vx_kip: 120 },
+      ],
+    };
+
+    const passing = structural.seismicDriftCheck(ctx, passingInputs);
+    const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_drift")?.references.count ?? 0;
+
+    ctx.report("Seismic drift & P-Delta (ASCE 7-22 §12.8.6 & §12.8.7)", {
+      passes: passing.passes,
+      governing_pdelta_status: passing.governingPDeltaStatus,
+      theta_max: passing.detail.thetaMax,
+      max_drift_ratio: passing.detail.maxDriftRatio,
+      max_drift_utilization: passing.detail.maxDriftUtilization,
+      max_theta: passing.detail.maxTheta,
+      stories: passing.detail.stories.map((st) => ({
+        name: st.name,
+        delta_x_in: st.amplifiedDisplacementIn,
+        drift_in: st.driftIn,
+        drift_ratio: st.driftRatio,
+        theta: st.theta,
+        pdelta_status: st.pdeltaStatus,
+        drift_pass: st.driftPass,
+      })),
+      reference_cases: checked,
+    });
+
+    // Drift-only run omitting allowable_drift_ratio and P_x/V_x: honest "Not checked" warnings, zero fabricated values.
+    const driftOnly = structural.seismicDriftCheck(ctx, {
+      cd: { value: 5.5, source: `${BASIS}: ASCE 7-22 Table 12.2-1` },
+      ie: { value: 1.0, source: `${BASIS}: ASCE 7-22 Table 1.5-2` },
+      stories: [
+        { name: "Level 2", story_height_ft: 14, elastic_displacement_in: 0.35 },
+        { name: "Roof", story_height_ft: 12, elastic_displacement_in: 0.65 },
+      ],
+    });
+    ctx.report("Drift-only (unchecked allowable & P-Delta)", {
+      passes: driftOnly.passes,
+      governing_pdelta_status: driftOnly.governingPDeltaStatus,
+      max_drift_ratio: driftOnly.detail.maxDriftRatio,
+      max_theta: driftOnly.detail.maxTheta,
+      warnings: driftOnly.calculation.ok ? driftOnly.calculation.run.issues.filter((i) => i.severity === "warning").map((i) => i.message) : [],
+    });
+
+    // Place the live calculation sheet block via structural.seismicDriftBlock + documents.placeCalcBlock.
+    const block = structural.seismicDriftBlock({ ...passingInputs, mark: "Synthetic 3-story frame" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC DRIFT & P-DELTA (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.seismicDriftBlock
+
+Validate ASCE/SEI 7-22 §12.8.6–12.8.7 story drift & P-Delta inputs and build flat sheet block options (`template: "struct.asce7_seismic_drift"`, `title`, `options`, chunking `stories_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.
+
+```ts
+seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOptions
+```
+
+Topics: structural, seismic, story drift, seismic drift, p-delta, pdelta, calc block, sheet block, ASCE 7-22, 12.8.6, 12.8.7, struct.asce7_seismic_drift, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 §12.8.6 story drift, Table 12.12-1 allowable drift check, and
+ * §12.8.7 P-Delta stability coefficient (`struct.asce7_seismic_drift`) via
+ * `structural.seismicDriftCheck` and `structural.seismicDriftBlock`, plus a
+ * live calculation block placed on a new sheet.
+ *
+ * Every code/table coefficient (`cd`, `ie`, optional `allowable_drift_ratio`,
+ * optional `beta`) goes in with its explicit `{ value, source }`; none are
+ * hardcoded from tables silently. Omitting `allowable_drift_ratio` or per-story
+ * `gravity_load_px_kip` / `story_shear_vx_kip` returns `null` / `"not_checked"`
+ * with explicit `"Not checked"` warnings, never silent zero.
+ *
+ * Run it: `npm run example -- seismic-drift-pdelta`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame basis (use project structural analysis and ASCE 7-22 tables)";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Seismic story drift and P-Delta stability on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 §12.8.6 story drift and §12.8.7 P-Delta stability checks via structural.seismicDriftCheck on synthetic 3-story inputs, demonstrate amplify and drift-only (Not checked) cases, and place the live calculation block on a new sheet.",
+    });
+
+    const passingInputs = {
+      cd: { value: 4.0, source: "ASCE 7-22 Table 12.2-1 (example C_d = 4.0)" },
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II (example value)" },
+      allowable_drift_ratio: { value: 0.02, source: "ASCE 7-22 Table 12.12-1, Risk Category II other structures (0.020 h_sx)" },
+      stories: [
+        { name: "Story 1", story_height_ft: 15, elastic_displacement_in: 0.45, gravity_load_px_kip: 1500, story_shear_vx_kip: 300 },
+        { name: "Story 2", story_height_ft: 12, elastic_displacement_in: 0.9, gravity_load_px_kip: 1000, story_shear_vx_kip: 240 },
+        { name: "Story 3 (Roof)", story_height_ft: 12, elastic_displacement_in: 1.26, gravity_load_px_kip: 500, story_shear_vx_kip: 120 },
+      ],
+    };
+
+    const passing = structural.seismicDriftCheck(ctx, passingInputs);
+    const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_drift")?.references.count ?? 0;
+
+    ctx.report("Seismic drift & P-Delta (ASCE 7-22 §12.8.6 & §12.8.7)", {
+      passes: passing.passes,
+      governing_pdelta_status: passing.governingPDeltaStatus,
+      theta_max: passing.detail.thetaMax,
+      max_drift_ratio: passing.detail.maxDriftRatio,
+      max_drift_utilization: passing.detail.maxDriftUtilization,
+      max_theta: passing.detail.maxTheta,
+      stories: passing.detail.stories.map((st) => ({
+        name: st.name,
+        delta_x_in: st.amplifiedDisplacementIn,
+        drift_in: st.driftIn,
+        drift_ratio: st.driftRatio,
+        theta: st.theta,
+        pdelta_status: st.pdeltaStatus,
+        drift_pass: st.driftPass,
+      })),
+      reference_cases: checked,
+    });
+
+    // Drift-only run omitting allowable_drift_ratio and P_x/V_x: honest "Not checked" warnings, zero fabricated values.
+    const driftOnly = structural.seismicDriftCheck(ctx, {
+      cd: { value: 5.5, source: `${BASIS}: ASCE 7-22 Table 12.2-1` },
+      ie: { value: 1.0, source: `${BASIS}: ASCE 7-22 Table 1.5-2` },
+      stories: [
+        { name: "Level 2", story_height_ft: 14, elastic_displacement_in: 0.35 },
+        { name: "Roof", story_height_ft: 12, elastic_displacement_in: 0.65 },
+      ],
+    });
+    ctx.report("Drift-only (unchecked allowable & P-Delta)", {
+      passes: driftOnly.passes,
+      governing_pdelta_status: driftOnly.governingPDeltaStatus,
+      max_drift_ratio: driftOnly.detail.maxDriftRatio,
+      max_theta: driftOnly.detail.maxTheta,
+      warnings: driftOnly.calculation.ok ? driftOnly.calculation.run.issues.filter((i) => i.severity === "warning").map((i) => i.message) : [],
+    });
+
+    // Place the live calculation sheet block via structural.seismicDriftBlock + documents.placeCalcBlock.
+    const block = structural.seismicDriftBlock({ ...passingInputs, mark: "Synthetic 3-story frame" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC DRIFT & P-DELTA (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
   },
 });
 ```
@@ -1272,7 +1936,7 @@ export default defineScript({
 
 ## structural.frameFloor
 
-Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists bear on (supports, never inferred), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the floor's holes (drawn, or cut by what it hosts), per-hole plies, blocking at supports, blocking and bridging rows, cantilevers (each support the joists run over to a free end, with their backspan), and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a cantilever nobody stated or without its backspan, a hole that reaches an edge, a girder or another hole, an edge in short facets (a curve) with no curvedRim stated, an edge nearly along the joists, a thickened slab. curvedRim "segments" cuts the rim in the curve's own straight pieces and each joist to the piece in front of it. A hole that is not a rectangle square to the joists is framed as the smallest one around it, and says so; openings: { hole1: { follow: true } } adds a header along each angled edge and short joists to it. Along an angled edge the rim follows the edge and the joists are cut to it. A sloped floor is framed as a plane, with structural.frameRoof. Nothing is sized. Read slab, wall, beam, component and part.
+Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists or girder ends bear on (supports, never inferred, including flat wall pockets), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the floor's holes (drawn, or cut by what it hosts), per-hole plies, blocking at supports, blocking and bridging rows, cantilevers (each support the joists run over to a free end, with their backspan), and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a cantilever nobody stated or without its backspan, a hole that reaches an edge, a girder or another hole, an edge in short facets (a curve) with no curvedRim stated, an edge nearly along the joists, a thickened slab. curvedRim "segments" cuts the rim in the curve's own straight pieces and each joist to the piece in front of it. A hole that is not a rectangle square to the joists is framed as the smallest one around it, and says so; openings: { hole1: { follow: true } } adds a header along each angled edge and short joists to it. Along an angled edge the rim follows the edge and the joists are cut to it. A sloped floor is framed as a plane, with structural.frameRoof. Nothing is sized. Read slab, wall, beam, component and part.
 
 ```ts
 frameFloor(ctx: ScriptContext, spec: FrameFloorSpec): string
@@ -1290,7 +1954,7 @@ Topics: structural, wood, floor framing, joist, joists, rim joist, band joist, h
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1320,7 +1984,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1330,6 +1994,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1338,8 +2004,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1417,7 +2083,7 @@ Topics: structural, wood, floor framing, schedule, cut list, quantities, members
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1447,7 +2113,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1457,6 +2123,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1465,8 +2133,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1544,7 +2212,7 @@ Topics: structural, wood, floor framing, save, parts, idempotent, stale
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1574,7 +2242,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1584,6 +2252,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1592,8 +2262,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1671,7 +2341,7 @@ Topics: structural, wood, floor framing, unsave, derived, parts
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1701,7 +2371,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1711,6 +2381,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1719,8 +2391,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1798,7 +2470,7 @@ Topics: structural, wood, floor framing, joist, header, trimmer, girder, design,
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1828,7 +2500,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1838,6 +2510,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1846,8 +2520,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1907,13 +2581,13 @@ export default defineScript({
 
 ## structural.frameRoof
 
-Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls the rafters bear on (supports, never inferred), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system "trusses" with the placed truss parts, which are checked for fit (bearing on a listed wall, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, "rafters" (a valley rafter up each valley carries the jacks of both roofs) or "overbuilt" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Where a roof changes pitch (a gambrel, a mansard, the end planes of a Dutch hip: building.roof's shape) both sets of rafters bear on a break beam: breaks gives its size and posts, postsByBreak one break's own; flatDirectionDeg runs the joists of a flat top. roof may also be a sloped floor (a slab with a slope), framed as one plane; its loads are then the floor's. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a wall top that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, component and part.
+Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls or beams the rafters bear on (supports, never inferred, with ids distinct from framing keys such as RG1 or R1), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system "trusses" with the placed truss parts, which are checked for fit (bearing width and seat height on a listed wall or beam, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, "rafters" (a valley rafter up each valley carries the jacks of both roofs) or "overbuilt" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Where a roof changes pitch (a gambrel, a mansard, the end planes of a Dutch hip: building.roof's shape) both sets of rafters bear on a break beam: breaks gives its size and posts, postsByBreak one break's own; flatDirectionDeg runs the joists of a flat top. roof may also be a sloped floor (a slab with a slope), framed as one plane; its loads are then the floor's. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a support that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, beam, component and part.
 
 ```ts
 frameRoof(ctx: ScriptContext, spec: FrameRoofSpec): string
 ```
 
-Topics: structural, wood, roof framing, rafter, rafters, common rafter, jack rafter, hip rafter, ridge board, ridge beam, post, birdsmouth, seat cut, heel, skylight, roof opening, header, trimmer, tail rafter, blocking, valley, valley rafter, intersecting roofs, cross gable, dormer, overbuilt, rafter tie, collar tie, purlin, gambrel, mansard, dutch hip, dutch gable, roof break, curb, flat top, sloped floor, ramp, trusses, truss fit, residential, derived, regenerate
+Topics: structural, wood, roof framing, beam support, rafter, rafters, common rafter, jack rafter, hip rafter, ridge board, ridge beam, post, birdsmouth, seat cut, heel, skylight, roof opening, header, trimmer, tail rafter, blocking, valley, valley rafter, intersecting roofs, cross gable, dormer, overbuilt, rafter tie, collar tie, purlin, gambrel, mansard, dutch hip, dutch gable, roof break, curb, flat top, sloped floor, ramp, trusses, truss fit, residential, derived, regenerate
 
 <details><summary>Example script</summary>
 
@@ -1924,12 +2598,12 @@ Topics: structural, wood, roof framing, rafter, rafters, common rafter, jack raf
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -1956,7 +2630,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -1964,11 +2638,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2042,7 +2720,7 @@ export default defineScript({
 
 ## structural.roofFraming
 
-Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and bearing walls; findings; whether it is complete, saved and stale. Read only.
+Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and supporting walls or beams; findings; whether it is complete, saved and stale. Read only.
 
 ```ts
 roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
@@ -2059,12 +2737,12 @@ Topics: structural, wood, roof framing, schedule, cut list, pitch, seat, heel, m
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2091,7 +2769,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2099,11 +2777,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2521,12 +3203,12 @@ Topics: structural, wood, roof framing, save, parts, idempotent, stale
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2553,7 +3235,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2561,11 +3243,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2656,12 +3342,12 @@ Topics: structural, wood, roof framing, unsave, derived, parts
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2688,7 +3374,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2696,11 +3382,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2791,12 +3481,12 @@ Topics: structural, wood, roof framing, rafter, ridge beam, header, trimmer, des
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2823,7 +3513,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2831,11 +3521,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2909,7 +3603,7 @@ export default defineScript({
 
 ## structural.gravityTransfer
 
-Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions to steel or concrete members handed off. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.
+Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions handed off to modeled beams or columns. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.
 
 ```ts
 gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string
@@ -3057,7 +3751,7 @@ export default defineScript({
 
 ## structural.gravityTransferOf
 
-Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed to steel or concrete members; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.
+Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.
 
 ```ts
 gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo
@@ -7116,7 +7810,7 @@ export default defineScript({
 
 ## structural.steelWall
 
-Frame a straight wall in cold-formed steel. layout states the stud and track (600S162-54, 600T125-54), spacingMm, bearing (bearing or non_bearing: never assumed), and optionally layoutFrom, slipGapMm (a non-bearing top slip track), header (a C-section, used in pairs), jacks, kings, coating, punchouts, bridging (channel through the punchouts, or strap on both faces, at maxSpacingMm or by rule: height) and openings by id. design states the method, material, axial load on each stud, transverse psf and header plf, each with its source; without it nothing is checked. directStrength: {} in design checks studs, kings, jacks and headers by the Direct Strength Method. seat states the gap between stud and track; bracing states what the bridging and its anchors are good for, and drawn bridging without it braces nothing; members gives one member its own loads; separately names where connections, anchorage, track, uplift and the lateral system are worked out. products (selected: true makes the wall drawn, checked and weighed as that product) and rollFormer record makers' own data, verified or unverified. fasteners states screws and sheets to count. The members come from the wall and its openings on every read. A wall framed in wood is refused, and a wood wall may meet a steel one. Calling it again for a framed wall rewrites that set. Read wall, opening, component and determination.
+Frame a straight wall in cold-formed steel. layout states the stud and track (600S162-54, 600T125-54), spacingMm, bearing (bearing or non_bearing: never assumed), and optionally layoutFrom, slipGapMm (a non-bearing top slip track), header (a C-section, used in pairs), jacks, kings, coating, punchouts, bridging (channel through the punchouts, or strap on both faces, at maxSpacingMm or by rule: height) and openings by id. design states the method, material, axial load on each stud, transverse psf and header plf, each with its source; without it nothing is checked. directStrength: {} in design checks studs, kings, jacks and headers by the Direct Strength Method. seat states the gap between stud and track; bracing states what the bridging and its anchors are good for, and drawn bridging without it braces nothing; members gives one member its own loads; separately names where connections, anchorage, track, uplift and the lateral system are worked out. products (selected: true makes the wall drawn, checked and weighed as that product) and rollFormer record makers' own data, verified or unverified. fasteners states screws and sheets to count. The members come from the wall and its openings on every read. A wall framed in wood is refused, and a wood wall may meet a steel one. Calling it again for a framed wall rewrites that set. Read wall, opening, component and determination. The block struct.cfs_wall_schedule prints the wall's schedule and checks, or with the option part: "headers" its assembled headers alone, with how each splits its load and what its web holds by ASD and LRFD.
 
 ```ts
 steelWall(ctx: ScriptContext, spec: SteelWallSpec): string
@@ -7204,7 +7898,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -7405,7 +8099,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -7606,7 +8300,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -7719,7 +8413,7 @@ export default defineScript({
 
 ## structural.acceptSteelWall
 
-Record that a steel wall's sizes are accepted for its loads, products and geometry as they are now. A later change to any of them makes the acceptance stale. Refused while the framing is incomplete, a member is over or not fully checked, or connections, anchorage, track, uplift or the lateral system have no stated answer in design.separately. despite gives the engineer's reason to accept it anyway: the reason is kept and printed with what was open.
+Record that a steel wall's sizes are accepted for its loads, products and geometry as they are now. A later change to any of them makes the acceptance stale (finding choice-stale). An acceptance from before 2026-12-30 is stale too where a cripple stands within 1.5 webs of a jack, since that header's strength was corrected (finding choice-corrected): check the headers and accept the wall again. Refused while the framing is incomplete, a member is over or not fully checked, or connections, anchorage, track, uplift or the lateral system have no stated answer in design.separately. despite gives the engineer's reason to accept it anyway: the reason is kept and printed with what was open.
 
 ```ts
 acceptSteelWall(ctx: ScriptContext, id: string, options?: { readonly despite?: string }): void
@@ -7807,7 +8501,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -8008,7 +8702,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -8209,7 +8903,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -8410,7 +9104,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -8611,7 +9305,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -8812,7 +9506,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -11209,7 +11903,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -11410,7 +12104,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -11523,7 +12217,7 @@ export default defineScript({
 
 ## structural.steelSpans
 
-Check a lipped C-section joist, girt or stud over up to six spans, with overhangs, to AISI S100-16. patternPlf is placed on every combination of spans. Gives moments both ways, shear, the web at every support with the moment there, uplift at a support, deflection and each reaction. directStrength: {} uses the Direct Strength Method. The same check as calc struct.cfs_spans.
+Check a lipped C-section joist, girt or stud over up to six spans, with overhangs, to AISI S100-16. patternPlf is placed on every combination of spans. Gives moments both ways, shear, the web at every support with the moment there, uplift at a support, deflection and each reaction. Say how long each load at a place bears on the flange (bearingIn), or that it comes in through a connection to the web, and the web is checked under it, and as pressed from both sides where a support is within 1.5 webs. directStrength: {} uses the Direct Strength Method. The same check as calc struct.cfs_spans.
 
 ```ts
 steelSpans(input: SteelSpansInput): SteelSpansResult
@@ -11608,7 +12302,7 @@ export default defineScript({
     const chord = { gravityLb: 800, leastGravityLb: 300, lyIn: 48, ltIn: 48, bracingSource: "SAMPLE: bridging at 48 in", end: { kind: "connector" as const, source: "SAMPLE: hold-down on each chord" } };
     const spec = (joistsFromIn: number, upliftLb: number) => ({
       wallId: wall, products,
-      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
+      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         method: "ASD" as const, combination: "SAMPLE: D + L, and D + 0.6W taken together", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: "SAMPLE: ASTM A1003 ST50H",
         studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 450 }, headerServicePlf: { "*": 360 }, seat: { gapIn: 0.125, source: SAMPLE },
@@ -11670,6 +12364,9 @@ export default defineScript({
     const pair = { ...steel, designation: "600S162-54", heightFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, axialLb: 9000, ends: { kind: "seated" as const, gapIn: 0.0625, source: SAMPLE } };
     const together = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 12, availableLb: 900, source: "SAMPLE, from no maker" } });
     const apart = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 48, availableLb: 900, source: "SAMPLE, from no maker" } });
+    // Back to back, with a load 4 in clear of a jack: open until someone says what shows each web takes half of it.
+    const backToBack = { ...steel, designation: "800S162-54", assembly: "back_to_back" as const, detail: "SAMPLE: detail 6/S-900", spanFt: 5, uniformPlf: 200, bearingIn: 1.625, concentrated: { loadLb: 270, lengthIn: 1.625, clearIn: 4 }, fasteners: { spacingIn: 3, gaugeIn: 5, tensionLb: 3000, source: SAMPLE }, service: { uniformPlf: 150, spanOver: 360, source: SAMPLE } };
+    const pairedHeaders = [structural.steelHeader(backToBack), structural.steelHeader({ ...backToBack, webShare: { each: "half", flanges: "fastened", source: "SAMPLE: detail 6/S-900" } })].map((r) => { const end = r.checks.find((c) => c.key === "end"); return end?.capacity ? `end holds ${Math.round(end.capacity)} lb` : `end ${end?.status ?? "missing"}`; });
     const header = structural.steelHeader({ ...steel, designation: "1000S162-54", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 450, bearingIn: 3, concentrated: { loadLb: 600, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" }, service: { uniformPlf: 600, spanOver: 360, source: SAMPLE } });
     const track = structural.steelTrack({ ...steel, designation: "600T150-54", use: "between_studs", spanIn: 16, spans: 3, points: [{ atIn: 5, loadLb: 250 }] });
     const uplift = structural.steelUplift({
@@ -11712,7 +12409,7 @@ export default defineScript({
     const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
     const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
-      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
+      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), pairedHeaders, track: say(track), uplift: say(uplift),
       clip: say(clip(68)), clipOnThinSteel: say(clip(33)),
       typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, seismicWall: quakes.map((r) => `S400-${r.edition.slice(2)}: chords and hold-downs hold ${Math.round(r.designShearLb)} lb${r.expected ? `, ${r.expected.factor.toFixed(3)} times nominal` : ""}, ${say(r)}`), studEndInTrack: [seated("2015"), seated("2020"), paired("back_to_back"), paired("back_to_back_jamb")].map((c) => `${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`), loadedEndBesideOpening: (["ASD", "LRFD"] as const).map((m) => { const c = jambEnd(m); return `${m}, ${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`; }),
       studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
@@ -11820,7 +12517,7 @@ export default defineScript({
     const chord = { gravityLb: 800, leastGravityLb: 300, lyIn: 48, ltIn: 48, bracingSource: "SAMPLE: bridging at 48 in", end: { kind: "connector" as const, source: "SAMPLE: hold-down on each chord" } };
     const spec = (joistsFromIn: number, upliftLb: number) => ({
       wallId: wall, products,
-      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
+      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         method: "ASD" as const, combination: "SAMPLE: D + L, and D + 0.6W taken together", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: "SAMPLE: ASTM A1003 ST50H",
         studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 450 }, headerServicePlf: { "*": 360 }, seat: { gapIn: 0.125, source: SAMPLE },
@@ -11882,6 +12579,9 @@ export default defineScript({
     const pair = { ...steel, designation: "600S162-54", heightFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, axialLb: 9000, ends: { kind: "seated" as const, gapIn: 0.0625, source: SAMPLE } };
     const together = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 12, availableLb: 900, source: "SAMPLE, from no maker" } });
     const apart = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 48, availableLb: 900, source: "SAMPLE, from no maker" } });
+    // Back to back, with a load 4 in clear of a jack: open until someone says what shows each web takes half of it.
+    const backToBack = { ...steel, designation: "800S162-54", assembly: "back_to_back" as const, detail: "SAMPLE: detail 6/S-900", spanFt: 5, uniformPlf: 200, bearingIn: 1.625, concentrated: { loadLb: 270, lengthIn: 1.625, clearIn: 4 }, fasteners: { spacingIn: 3, gaugeIn: 5, tensionLb: 3000, source: SAMPLE }, service: { uniformPlf: 150, spanOver: 360, source: SAMPLE } };
+    const pairedHeaders = [structural.steelHeader(backToBack), structural.steelHeader({ ...backToBack, webShare: { each: "half", flanges: "fastened", source: "SAMPLE: detail 6/S-900" } })].map((r) => { const end = r.checks.find((c) => c.key === "end"); return end?.capacity ? `end holds ${Math.round(end.capacity)} lb` : `end ${end?.status ?? "missing"}`; });
     const header = structural.steelHeader({ ...steel, designation: "1000S162-54", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 450, bearingIn: 3, concentrated: { loadLb: 600, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" }, service: { uniformPlf: 600, spanOver: 360, source: SAMPLE } });
     const track = structural.steelTrack({ ...steel, designation: "600T150-54", use: "between_studs", spanIn: 16, spans: 3, points: [{ atIn: 5, loadLb: 250 }] });
     const uplift = structural.steelUplift({
@@ -11924,7 +12624,7 @@ export default defineScript({
     const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
     const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
-      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
+      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), pairedHeaders, track: say(track), uplift: say(uplift),
       clip: say(clip(68)), clipOnThinSteel: say(clip(33)),
       typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, seismicWall: quakes.map((r) => `S400-${r.edition.slice(2)}: chords and hold-downs hold ${Math.round(r.designShearLb)} lb${r.expected ? `, ${r.expected.factor.toFixed(3)} times nominal` : ""}, ${say(r)}`), studEndInTrack: [seated("2015"), seated("2020"), paired("back_to_back"), paired("back_to_back_jamb")].map((c) => `${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`), loadedEndBesideOpening: (["ASD", "LRFD"] as const).map((m) => { const c = jambEnd(m); return `${m}, ${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`; }),
       studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
@@ -11947,7 +12647,7 @@ export default defineScript({
 
 ## structural.steelHeader
 
-Check a box or back-to-back header to AISI S240 B3.3, the same rules in 2015 and 2020: bending, shear, webs under bearings and loads, the fasteners that join the pair, and deflection. detail names where the assembly is drawn as the standard shows it. The same check as calc struct.cfs_header.
+Check a box or back-to-back header to AISI S240 B3.3, the same rules in 2015 and 2020: bending, shear, webs under bearings and loads, the fasteners that join the pair, and deflection. concentrated.clearIn is how far the nearest such load is from a jack: under 1.5 webs the two press on the same web. A back-to-back header there is checked as two single webs, and only where webShare says what shows each web takes half; without it the check stays open. detail names where the assembly is drawn as the standard shows it. The same check as calc struct.cfs_header.
 
 ```ts
 steelHeader(input: SteelHeaderInput): SteelHeaderResult
@@ -12032,7 +12732,7 @@ export default defineScript({
     const chord = { gravityLb: 800, leastGravityLb: 300, lyIn: 48, ltIn: 48, bracingSource: "SAMPLE: bridging at 48 in", end: { kind: "connector" as const, source: "SAMPLE: hold-down on each chord" } };
     const spec = (joistsFromIn: number, upliftLb: number) => ({
       wallId: wall, products,
-      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
+      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         method: "ASD" as const, combination: "SAMPLE: D + L, and D + 0.6W taken together", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: "SAMPLE: ASTM A1003 ST50H",
         studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 450 }, headerServicePlf: { "*": 360 }, seat: { gapIn: 0.125, source: SAMPLE },
@@ -12094,6 +12794,9 @@ export default defineScript({
     const pair = { ...steel, designation: "600S162-54", heightFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, axialLb: 9000, ends: { kind: "seated" as const, gapIn: 0.0625, source: SAMPLE } };
     const together = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 12, availableLb: 900, source: "SAMPLE, from no maker" } });
     const apart = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 48, availableLb: 900, source: "SAMPLE, from no maker" } });
+    // Back to back, with a load 4 in clear of a jack: open until someone says what shows each web takes half of it.
+    const backToBack = { ...steel, designation: "800S162-54", assembly: "back_to_back" as const, detail: "SAMPLE: detail 6/S-900", spanFt: 5, uniformPlf: 200, bearingIn: 1.625, concentrated: { loadLb: 270, lengthIn: 1.625, clearIn: 4 }, fasteners: { spacingIn: 3, gaugeIn: 5, tensionLb: 3000, source: SAMPLE }, service: { uniformPlf: 150, spanOver: 360, source: SAMPLE } };
+    const pairedHeaders = [structural.steelHeader(backToBack), structural.steelHeader({ ...backToBack, webShare: { each: "half", flanges: "fastened", source: "SAMPLE: detail 6/S-900" } })].map((r) => { const end = r.checks.find((c) => c.key === "end"); return end?.capacity ? `end holds ${Math.round(end.capacity)} lb` : `end ${end?.status ?? "missing"}`; });
     const header = structural.steelHeader({ ...steel, designation: "1000S162-54", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 450, bearingIn: 3, concentrated: { loadLb: 600, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" }, service: { uniformPlf: 600, spanOver: 360, source: SAMPLE } });
     const track = structural.steelTrack({ ...steel, designation: "600T150-54", use: "between_studs", spanIn: 16, spans: 3, points: [{ atIn: 5, loadLb: 250 }] });
     const uplift = structural.steelUplift({
@@ -12136,7 +12839,7 @@ export default defineScript({
     const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
     const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
-      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
+      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), pairedHeaders, track: say(track), uplift: say(uplift),
       clip: say(clip(68)), clipOnThinSteel: say(clip(33)),
       typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, seismicWall: quakes.map((r) => `S400-${r.edition.slice(2)}: chords and hold-downs hold ${Math.round(r.designShearLb)} lb${r.expected ? `, ${r.expected.factor.toFixed(3)} times nominal` : ""}, ${say(r)}`), studEndInTrack: [seated("2015"), seated("2020"), paired("back_to_back"), paired("back_to_back_jamb")].map((c) => `${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`), loadedEndBesideOpening: (["ASD", "LRFD"] as const).map((m) => { const c = jambEnd(m); return `${m}, ${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`; }),
       studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
@@ -12244,7 +12947,7 @@ export default defineScript({
     const chord = { gravityLb: 800, leastGravityLb: 300, lyIn: 48, ltIn: 48, bracingSource: "SAMPLE: bridging at 48 in", end: { kind: "connector" as const, source: "SAMPLE: hold-down on each chord" } };
     const spec = (joistsFromIn: number, upliftLb: number) => ({
       wallId: wall, products,
-      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
+      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         method: "ASD" as const, combination: "SAMPLE: D + L, and D + 0.6W taken together", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: "SAMPLE: ASTM A1003 ST50H",
         studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 450 }, headerServicePlf: { "*": 360 }, seat: { gapIn: 0.125, source: SAMPLE },
@@ -12306,6 +13009,9 @@ export default defineScript({
     const pair = { ...steel, designation: "600S162-54", heightFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, axialLb: 9000, ends: { kind: "seated" as const, gapIn: 0.0625, source: SAMPLE } };
     const together = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 12, availableLb: 900, source: "SAMPLE, from no maker" } });
     const apart = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 48, availableLb: 900, source: "SAMPLE, from no maker" } });
+    // Back to back, with a load 4 in clear of a jack: open until someone says what shows each web takes half of it.
+    const backToBack = { ...steel, designation: "800S162-54", assembly: "back_to_back" as const, detail: "SAMPLE: detail 6/S-900", spanFt: 5, uniformPlf: 200, bearingIn: 1.625, concentrated: { loadLb: 270, lengthIn: 1.625, clearIn: 4 }, fasteners: { spacingIn: 3, gaugeIn: 5, tensionLb: 3000, source: SAMPLE }, service: { uniformPlf: 150, spanOver: 360, source: SAMPLE } };
+    const pairedHeaders = [structural.steelHeader(backToBack), structural.steelHeader({ ...backToBack, webShare: { each: "half", flanges: "fastened", source: "SAMPLE: detail 6/S-900" } })].map((r) => { const end = r.checks.find((c) => c.key === "end"); return end?.capacity ? `end holds ${Math.round(end.capacity)} lb` : `end ${end?.status ?? "missing"}`; });
     const header = structural.steelHeader({ ...steel, designation: "1000S162-54", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 450, bearingIn: 3, concentrated: { loadLb: 600, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" }, service: { uniformPlf: 600, spanOver: 360, source: SAMPLE } });
     const track = structural.steelTrack({ ...steel, designation: "600T150-54", use: "between_studs", spanIn: 16, spans: 3, points: [{ atIn: 5, loadLb: 250 }] });
     const uplift = structural.steelUplift({
@@ -12348,7 +13054,7 @@ export default defineScript({
     const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
     const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
-      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
+      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), pairedHeaders, track: say(track), uplift: say(uplift),
       clip: say(clip(68)), clipOnThinSteel: say(clip(33)),
       typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, seismicWall: quakes.map((r) => `S400-${r.edition.slice(2)}: chords and hold-downs hold ${Math.round(r.designShearLb)} lb${r.expected ? `, ${r.expected.factor.toFixed(3)} times nominal` : ""}, ${say(r)}`), studEndInTrack: [seated("2015"), seated("2020"), paired("back_to_back"), paired("back_to_back_jamb")].map((c) => `${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`), loadedEndBesideOpening: (["ASD", "LRFD"] as const).map((m) => { const c = jambEnd(m); return `${m}, ${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`; }),
       studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
@@ -12456,7 +13162,7 @@ export default defineScript({
     const chord = { gravityLb: 800, leastGravityLb: 300, lyIn: 48, ltIn: 48, bracingSource: "SAMPLE: bridging at 48 in", end: { kind: "connector" as const, source: "SAMPLE: hold-down on each chord" } };
     const spec = (joistsFromIn: number, upliftLb: number) => ({
       wallId: wall, products,
-      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
+      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         method: "ASD" as const, combination: "SAMPLE: D + L, and D + 0.6W taken together", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: "SAMPLE: ASTM A1003 ST50H",
         studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 450 }, headerServicePlf: { "*": 360 }, seat: { gapIn: 0.125, source: SAMPLE },
@@ -12518,6 +13224,9 @@ export default defineScript({
     const pair = { ...steel, designation: "600S162-54", heightFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, axialLb: 9000, ends: { kind: "seated" as const, gapIn: 0.0625, source: SAMPLE } };
     const together = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 12, availableLb: 900, source: "SAMPLE, from no maker" } });
     const apart = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 48, availableLb: 900, source: "SAMPLE, from no maker" } });
+    // Back to back, with a load 4 in clear of a jack: open until someone says what shows each web takes half of it.
+    const backToBack = { ...steel, designation: "800S162-54", assembly: "back_to_back" as const, detail: "SAMPLE: detail 6/S-900", spanFt: 5, uniformPlf: 200, bearingIn: 1.625, concentrated: { loadLb: 270, lengthIn: 1.625, clearIn: 4 }, fasteners: { spacingIn: 3, gaugeIn: 5, tensionLb: 3000, source: SAMPLE }, service: { uniformPlf: 150, spanOver: 360, source: SAMPLE } };
+    const pairedHeaders = [structural.steelHeader(backToBack), structural.steelHeader({ ...backToBack, webShare: { each: "half", flanges: "fastened", source: "SAMPLE: detail 6/S-900" } })].map((r) => { const end = r.checks.find((c) => c.key === "end"); return end?.capacity ? `end holds ${Math.round(end.capacity)} lb` : `end ${end?.status ?? "missing"}`; });
     const header = structural.steelHeader({ ...steel, designation: "1000S162-54", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 450, bearingIn: 3, concentrated: { loadLb: 600, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" }, service: { uniformPlf: 600, spanOver: 360, source: SAMPLE } });
     const track = structural.steelTrack({ ...steel, designation: "600T150-54", use: "between_studs", spanIn: 16, spans: 3, points: [{ atIn: 5, loadLb: 250 }] });
     const uplift = structural.steelUplift({
@@ -12560,7 +13269,7 @@ export default defineScript({
     const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
     const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
-      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
+      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), pairedHeaders, track: say(track), uplift: say(uplift),
       clip: say(clip(68)), clipOnThinSteel: say(clip(33)),
       typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, seismicWall: quakes.map((r) => `S400-${r.edition.slice(2)}: chords and hold-downs hold ${Math.round(r.designShearLb)} lb${r.expected ? `, ${r.expected.factor.toFixed(3)} times nominal` : ""}, ${say(r)}`), studEndInTrack: [seated("2015"), seated("2020"), paired("back_to_back"), paired("back_to_back_jamb")].map((c) => `${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`), loadedEndBesideOpening: (["ASD", "LRFD"] as const).map((m) => { const c = jambEnd(m); return `${m}, ${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`; }),
       studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
@@ -12668,7 +13377,7 @@ export default defineScript({
     const chord = { gravityLb: 800, leastGravityLb: 300, lyIn: 48, ltIn: 48, bracingSource: "SAMPLE: bridging at 48 in", end: { kind: "connector" as const, source: "SAMPLE: hold-down on each chord" } };
     const spec = (joistsFromIn: number, upliftLb: number) => ({
       wallId: wall, products,
-      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
+      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         method: "ASD" as const, combination: "SAMPLE: D + L, and D + 0.6W taken together", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: "SAMPLE: ASTM A1003 ST50H",
         studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 450 }, headerServicePlf: { "*": 360 }, seat: { gapIn: 0.125, source: SAMPLE },
@@ -12730,6 +13439,9 @@ export default defineScript({
     const pair = { ...steel, designation: "600S162-54", heightFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, axialLb: 9000, ends: { kind: "seated" as const, gapIn: 0.0625, source: SAMPLE } };
     const together = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 12, availableLb: 900, source: "SAMPLE, from no maker" } });
     const apart = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 48, availableLb: 900, source: "SAMPLE, from no maker" } });
+    // Back to back, with a load 4 in clear of a jack: open until someone says what shows each web takes half of it.
+    const backToBack = { ...steel, designation: "800S162-54", assembly: "back_to_back" as const, detail: "SAMPLE: detail 6/S-900", spanFt: 5, uniformPlf: 200, bearingIn: 1.625, concentrated: { loadLb: 270, lengthIn: 1.625, clearIn: 4 }, fasteners: { spacingIn: 3, gaugeIn: 5, tensionLb: 3000, source: SAMPLE }, service: { uniformPlf: 150, spanOver: 360, source: SAMPLE } };
+    const pairedHeaders = [structural.steelHeader(backToBack), structural.steelHeader({ ...backToBack, webShare: { each: "half", flanges: "fastened", source: "SAMPLE: detail 6/S-900" } })].map((r) => { const end = r.checks.find((c) => c.key === "end"); return end?.capacity ? `end holds ${Math.round(end.capacity)} lb` : `end ${end?.status ?? "missing"}`; });
     const header = structural.steelHeader({ ...steel, designation: "1000S162-54", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 450, bearingIn: 3, concentrated: { loadLb: 600, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" }, service: { uniformPlf: 600, spanOver: 360, source: SAMPLE } });
     const track = structural.steelTrack({ ...steel, designation: "600T150-54", use: "between_studs", spanIn: 16, spans: 3, points: [{ atIn: 5, loadLb: 250 }] });
     const uplift = structural.steelUplift({
@@ -12772,7 +13484,7 @@ export default defineScript({
     const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
     const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
-      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
+      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), pairedHeaders, track: say(track), uplift: say(uplift),
       clip: say(clip(68)), clipOnThinSteel: say(clip(33)),
       typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, seismicWall: quakes.map((r) => `S400-${r.edition.slice(2)}: chords and hold-downs hold ${Math.round(r.designShearLb)} lb${r.expected ? `, ${r.expected.factor.toFixed(3)} times nominal` : ""}, ${say(r)}`), studEndInTrack: [seated("2015"), seated("2020"), paired("back_to_back"), paired("back_to_back_jamb")].map((c) => `${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`), loadedEndBesideOpening: (["ASD", "LRFD"] as const).map((m) => { const c = jambEnd(m); return `${m}, ${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`; }),
       studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
@@ -12787,6 +13499,200 @@ export default defineScript({
     const first = structural.steelPrescriptive(house);
     ctx.report("5. Prescriptive", { verdict: first.verdict, joist: first.picks[0]?.lightest, missing: first.missing, withFourStories: structural.steelPrescriptive({ ...house, stories: 4 }).verdict });
     ctx.label(`Steel wall and its systems: ${read.engineering}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.steelBracing
+
+What a brace of a lipped C-section has to hold at each flange, by AISI S100-16 C2: from a load off the shear center, loads at places, load across the member and compression, with the stiffness compression asks for. rule far_flange is a joist or rafter that deck holds on its other flange (S240 B2.6 and B4.5), and wall is S240 B3.4.1. Each is compared with the piece's own strength, its connection, its stiffness and where a line of braces is anchored. What you leave out stays open: a piece that is only drawn braces nothing. The same check as calc struct.cfs_bracing.
+
+```ts
+steelBracing(input: SteelBracingInput): SteelBracingResult
+```
+
+Topics: structural, cold-formed steel, light gauge, steel stud, metal stud, CFS, AISI S100, AISI S240, bracing, bridging, blocking, torsion, twist, unbraced length, anchorage, stiffness
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A steel floor girder and the things that decide whether it works besides its
+ * own bending: the braces, the webs where loads land, and the joints.
+ *
+ * 1. The girder over two spans with joists sitting on it (structural.steelSpans).
+ *    Each joist says how long it bears, so the web under it is checked. One
+ *    lands close to a support, where the two press on the same web.
+ * 2. That bearing alone, bare and with a piece of stud fastened to the web
+ *    (structural.steelBearing), then a joist's end with a clip angle to its rim.
+ * 3. The blocking that braces the girder (structural.steelBracing): the force at
+ *    each brace, its connection and its anchorage. Then the same blocking only
+ *    drawn, which stays open.
+ * 4. A flat strap screwed to the girder with screws close together
+ *    (structural.steelScrews), told apart as screw, sheet and strap.
+ * 5. A hold-down to concrete by its document's limits, with the result of the
+ *    anchorage calculation behind it (structural.steelConnector).
+ *
+ * Every load and every stated strength is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-bracing-and-bearing`.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  notes: { publicNote: "Check a steel girder's braces, bearings and joints from stated SAMPLE loads. It places nothing." },
+  run(ctx) {
+    const said = { fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 Grade 50", method: "ASD" as const, combination: "D + L", loadSource: "SAMPLE: floor take-down" };
+    const girder = { ...said, designation: "1200S250-97" };
+    const short = (r: { checks: readonly { label: string; status: string; ratio: number | null }[] }) => r.checks.map((c) => `${c.label}: ${c.ratio === null ? c.status : c.ratio.toFixed(2)}`);
+
+    // 1. Joists 16 in apart, their 1-5/8 in flanges on the girder's.
+    const joists = Array.from({ length: 14 }, (_, i) => ({ atFt: 1 + (i * 16) / 12, loadLb: 260, bearingIn: 1.625 }));
+    const span = structural.steelSpans({
+      ...girder, spansFt: [10, 9], bearingIn: [3.5, 5.5, 3.5], steadyPlf: 8, points: joists,
+      braces: { topIn: 48, bottomIn: 48, source: "SAMPLE: blocking at 4 ft, detail 7/S-900" }, service: { steadyPlf: 8, points: joists.map(({ atFt }) => ({ atFt, loadLb: 180 })), spanOver: 360, source: "SAMPLE" },
+    });
+    ctx.report("1. Girder", { passes: span.passes, complete: span.complete, worst: span.worst, checks: short(span).slice(0, 12) });
+
+    // 2. The middle support, with a joist straight over it.
+    const middle = { ...girder, loadLb: span.reactions[1]?.mostLb ?? 0, bearingIn: 5.5, endIn: 100, oppositeIn: 0 };
+    const stiffener = { designation: "362S162-54", fyKsi: 50, lengthIn: 11.75, fasteners: 4, firstFastenerIn: 1.5, fullBearing: true, source: "SAMPLE: detail 8/S-900" };
+    const [bare, stiff] = [structural.steelBearing(middle), structural.steelBearing({ ...middle, stiffener })];
+    const rim = structural.steelBearing({
+      ...said, designation: "1000S162-54", loadLb: 1500, bearingIn: 1.5, endIn: 0, oppositeIn: 0,
+      clipAngle: { legIn: 1.5, thicknessIn: 0.0566, fyKsi: 33, lengthIn: 9.75, screwNo: 8, screwsPerLeg: 3, rim: { designation: "1000T125-54", fyKsi: 50, source: "SAMPLE" }, source: "SAMPLE: detail 9/S-900" },
+    });
+    ctx.report("2. Bearings", { case: bare.at, bare: short(bare), stiffened: short(stiff), joistAtRim: short(rim) });
+
+    // 3. A line of blocking between two girders, anchored to the wall beside them.
+    const bracing = {
+      designation: girder.designation, method: said.method, combination: said.combination, loadSource: said.loadSource, rule: "both_flanges" as const, lengthFt: 10, bracesFt: [4, 8],
+      uniformPlf: 8, points: joists.filter((p) => p.atFt < 10).map(({ atFt, loadLb }) => ({ atFt, loadLb })),
+    };
+    const built = { kind: "1000S162-54 blocking, clipped at both ends", strengthLb: 1200, connectionLb: 800, membersPerAnchor: 2, anchorLb: 900, holds: true, source: "SAMPLE: detail 7/S-900" };
+    const held = structural.steelBracing({ ...bracing, brace: built });
+    const drawn = structural.steelBracing({ ...bracing, brace: { kind: "blocking, drawn only", source: "SAMPLE: plan S-201" } });
+    ctx.report("3. Bracing", { atEachFlangeLb: Math.round(held.forceLb), gatheredLb: Math.round(held.gatheredLb ?? 0), passes: held.passes, checks: short(held), drawnOnly: { complete: drawn.complete, open: drawn.checks.filter((c) => c.status === "not_checked").map((c) => c.label) } });
+
+    // 4. Six screws two by two, closer than three diameters.
+    const joint = structural.steelScrews({
+      head: { thicknessIn: 0.0451, fyKsi: 50, fuKsi: 65 }, far: { thicknessIn: 0.1017, fyKsi: 50, fuKsi: 65 }, screw: { size: "No. 10", diameterIn: 0.19, nominalShearLb: 1400, source: "SAMPLE, from no maker" },
+      count: 6, shearLb: 1100, spacingIn: 0.5, edgeIn: 0.6, endIn: 0.75, spacingRule: "framing", strap: { of: "head", widthIn: 2, across: 2 }, loadSource: said.loadSource, method: said.method,
+    });
+    ctx.report("4. Strap and screws", { passes: joint.passes, checks: short({ checks: joint.joint }) });
+
+    // 5. The product covers its own steel and screws, and the anchorage calculation covers the concrete.
+    const holdDown = structural.steelConnector({
+      method: said.method, combination: "0.6D + 0.6W", loadSource: said.loadSource, demand: { upLb: 2100 },
+      product: { kind: "hold_down", name: "SAMPLE hold-down, from no maker", document: "SAMPLE: project calculation H-2", evidence: "calculated", method: said.method, strengths: { upLb: 3000 }, limits: { substrate: "concrete", memberMils: 54, supportPsi: 2500, embedmentIn: 6, edgeIn: 2.5 } },
+      installed: { substrate: "concrete", memberMils: 97, supportPsi: 3000, embedmentIn: 7, edgeIn: 2.75, source: "SAMPLE: detail 10/S-900" },
+      substrateCheck: { calc: "struct.anchorage", ratio: 0.72, source: "SAMPLE: calculation A-4" },
+    });
+    ctx.report("5. Hold-down", { passes: holdDown.passes, checks: short(holdDown), stillToSettle: holdDown.external });
+    ctx.label(`Steel girder: ${span.passes && stiff.passes && held.passes ? "its members, bearings and braces pass" : "see the report"}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.steelBearing
+
+Check a lipped C-section's web at one bearing. oppositeIn, the clear distance to the nearest load across from it, and endIn decide which of S100 G5's four cases it is. stiffener is a piece of stud or track fastened to the web (S100 F5.1 where it is thick enough, F5.2 where loads press on both flanges), and clipAngle a joist's end at its rim track (S240 B2.5.1). A stiffener no rule covers is said to be so and not counted. The same check as calc struct.cfs_bearing.
+
+```ts
+steelBearing(input: SteelBearingInput): SteelBearingResult
+```
+
+Topics: structural, cold-formed steel, light gauge, steel stud, metal stud, CFS, AISI S100, AISI S240, web crippling, bearing, bearing stiffener, web stiffener, clip angle, rim track, joist
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A steel floor girder and the things that decide whether it works besides its
+ * own bending: the braces, the webs where loads land, and the joints.
+ *
+ * 1. The girder over two spans with joists sitting on it (structural.steelSpans).
+ *    Each joist says how long it bears, so the web under it is checked. One
+ *    lands close to a support, where the two press on the same web.
+ * 2. That bearing alone, bare and with a piece of stud fastened to the web
+ *    (structural.steelBearing), then a joist's end with a clip angle to its rim.
+ * 3. The blocking that braces the girder (structural.steelBracing): the force at
+ *    each brace, its connection and its anchorage. Then the same blocking only
+ *    drawn, which stays open.
+ * 4. A flat strap screwed to the girder with screws close together
+ *    (structural.steelScrews), told apart as screw, sheet and strap.
+ * 5. A hold-down to concrete by its document's limits, with the result of the
+ *    anchorage calculation behind it (structural.steelConnector).
+ *
+ * Every load and every stated strength is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-bracing-and-bearing`.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  notes: { publicNote: "Check a steel girder's braces, bearings and joints from stated SAMPLE loads. It places nothing." },
+  run(ctx) {
+    const said = { fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 Grade 50", method: "ASD" as const, combination: "D + L", loadSource: "SAMPLE: floor take-down" };
+    const girder = { ...said, designation: "1200S250-97" };
+    const short = (r: { checks: readonly { label: string; status: string; ratio: number | null }[] }) => r.checks.map((c) => `${c.label}: ${c.ratio === null ? c.status : c.ratio.toFixed(2)}`);
+
+    // 1. Joists 16 in apart, their 1-5/8 in flanges on the girder's.
+    const joists = Array.from({ length: 14 }, (_, i) => ({ atFt: 1 + (i * 16) / 12, loadLb: 260, bearingIn: 1.625 }));
+    const span = structural.steelSpans({
+      ...girder, spansFt: [10, 9], bearingIn: [3.5, 5.5, 3.5], steadyPlf: 8, points: joists,
+      braces: { topIn: 48, bottomIn: 48, source: "SAMPLE: blocking at 4 ft, detail 7/S-900" }, service: { steadyPlf: 8, points: joists.map(({ atFt }) => ({ atFt, loadLb: 180 })), spanOver: 360, source: "SAMPLE" },
+    });
+    ctx.report("1. Girder", { passes: span.passes, complete: span.complete, worst: span.worst, checks: short(span).slice(0, 12) });
+
+    // 2. The middle support, with a joist straight over it.
+    const middle = { ...girder, loadLb: span.reactions[1]?.mostLb ?? 0, bearingIn: 5.5, endIn: 100, oppositeIn: 0 };
+    const stiffener = { designation: "362S162-54", fyKsi: 50, lengthIn: 11.75, fasteners: 4, firstFastenerIn: 1.5, fullBearing: true, source: "SAMPLE: detail 8/S-900" };
+    const [bare, stiff] = [structural.steelBearing(middle), structural.steelBearing({ ...middle, stiffener })];
+    const rim = structural.steelBearing({
+      ...said, designation: "1000S162-54", loadLb: 1500, bearingIn: 1.5, endIn: 0, oppositeIn: 0,
+      clipAngle: { legIn: 1.5, thicknessIn: 0.0566, fyKsi: 33, lengthIn: 9.75, screwNo: 8, screwsPerLeg: 3, rim: { designation: "1000T125-54", fyKsi: 50, source: "SAMPLE" }, source: "SAMPLE: detail 9/S-900" },
+    });
+    ctx.report("2. Bearings", { case: bare.at, bare: short(bare), stiffened: short(stiff), joistAtRim: short(rim) });
+
+    // 3. A line of blocking between two girders, anchored to the wall beside them.
+    const bracing = {
+      designation: girder.designation, method: said.method, combination: said.combination, loadSource: said.loadSource, rule: "both_flanges" as const, lengthFt: 10, bracesFt: [4, 8],
+      uniformPlf: 8, points: joists.filter((p) => p.atFt < 10).map(({ atFt, loadLb }) => ({ atFt, loadLb })),
+    };
+    const built = { kind: "1000S162-54 blocking, clipped at both ends", strengthLb: 1200, connectionLb: 800, membersPerAnchor: 2, anchorLb: 900, holds: true, source: "SAMPLE: detail 7/S-900" };
+    const held = structural.steelBracing({ ...bracing, brace: built });
+    const drawn = structural.steelBracing({ ...bracing, brace: { kind: "blocking, drawn only", source: "SAMPLE: plan S-201" } });
+    ctx.report("3. Bracing", { atEachFlangeLb: Math.round(held.forceLb), gatheredLb: Math.round(held.gatheredLb ?? 0), passes: held.passes, checks: short(held), drawnOnly: { complete: drawn.complete, open: drawn.checks.filter((c) => c.status === "not_checked").map((c) => c.label) } });
+
+    // 4. Six screws two by two, closer than three diameters.
+    const joint = structural.steelScrews({
+      head: { thicknessIn: 0.0451, fyKsi: 50, fuKsi: 65 }, far: { thicknessIn: 0.1017, fyKsi: 50, fuKsi: 65 }, screw: { size: "No. 10", diameterIn: 0.19, nominalShearLb: 1400, source: "SAMPLE, from no maker" },
+      count: 6, shearLb: 1100, spacingIn: 0.5, edgeIn: 0.6, endIn: 0.75, spacingRule: "framing", strap: { of: "head", widthIn: 2, across: 2 }, loadSource: said.loadSource, method: said.method,
+    });
+    ctx.report("4. Strap and screws", { passes: joint.passes, checks: short({ checks: joint.joint }) });
+
+    // 5. The product covers its own steel and screws, and the anchorage calculation covers the concrete.
+    const holdDown = structural.steelConnector({
+      method: said.method, combination: "0.6D + 0.6W", loadSource: said.loadSource, demand: { upLb: 2100 },
+      product: { kind: "hold_down", name: "SAMPLE hold-down, from no maker", document: "SAMPLE: project calculation H-2", evidence: "calculated", method: said.method, strengths: { upLb: 3000 }, limits: { substrate: "concrete", memberMils: 54, supportPsi: 2500, embedmentIn: 6, edgeIn: 2.5 } },
+      installed: { substrate: "concrete", memberMils: 97, supportPsi: 3000, embedmentIn: 7, edgeIn: 2.75, source: "SAMPLE: detail 10/S-900" },
+      substrateCheck: { calc: "struct.anchorage", ratio: 0.72, source: "SAMPLE: calculation A-4" },
+    });
+    ctx.report("5. Hold-down", { passes: holdDown.passes, checks: short(holdDown), stillToSettle: holdDown.external });
+    ctx.label(`Steel girder: ${span.passes && stiff.passes && held.passes ? "its members, bearings and braces pass" : "see the report"}. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -12880,7 +13786,7 @@ export default defineScript({
     const chord = { gravityLb: 800, leastGravityLb: 300, lyIn: 48, ltIn: 48, bracingSource: "SAMPLE: bridging at 48 in", end: { kind: "connector" as const, source: "SAMPLE: hold-down on each chord" } };
     const spec = (joistsFromIn: number, upliftLb: number) => ({
       wallId: wall, products,
-      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
+      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54", products), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         method: "ASD" as const, combination: "SAMPLE: D + L, and D + 0.6W taken together", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: "SAMPLE: ASTM A1003 ST50H",
         studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 450 }, headerServicePlf: { "*": 360 }, seat: { gapIn: 0.125, source: SAMPLE },
@@ -12942,6 +13848,9 @@ export default defineScript({
     const pair = { ...steel, designation: "600S162-54", heightFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, axialLb: 9000, ends: { kind: "seated" as const, gapIn: 0.0625, source: SAMPLE } };
     const together = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 12, availableLb: 900, source: "SAMPLE, from no maker" } });
     const apart = structural.steelBuiltUpColumn({ ...pair, fasteners: { spacingIn: 48, availableLb: 900, source: "SAMPLE, from no maker" } });
+    // Back to back, with a load 4 in clear of a jack: open until someone says what shows each web takes half of it.
+    const backToBack = { ...steel, designation: "800S162-54", assembly: "back_to_back" as const, detail: "SAMPLE: detail 6/S-900", spanFt: 5, uniformPlf: 200, bearingIn: 1.625, concentrated: { loadLb: 270, lengthIn: 1.625, clearIn: 4 }, fasteners: { spacingIn: 3, gaugeIn: 5, tensionLb: 3000, source: SAMPLE }, service: { uniformPlf: 150, spanOver: 360, source: SAMPLE } };
+    const pairedHeaders = [structural.steelHeader(backToBack), structural.steelHeader({ ...backToBack, webShare: { each: "half", flanges: "fastened", source: "SAMPLE: detail 6/S-900" } })].map((r) => { const end = r.checks.find((c) => c.key === "end"); return end?.capacity ? `end holds ${Math.round(end.capacity)} lb` : `end ${end?.status ?? "missing"}`; });
     const header = structural.steelHeader({ ...steel, designation: "1000S162-54", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 450, bearingIn: 3, concentrated: { loadLb: 600, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" }, service: { uniformPlf: 600, spanOver: 360, source: SAMPLE } });
     const track = structural.steelTrack({ ...steel, designation: "600T150-54", use: "between_studs", spanIn: 16, spans: 3, points: [{ atIn: 5, loadLb: 250 }] });
     const uplift = structural.steelUplift({
@@ -12984,7 +13893,7 @@ export default defineScript({
     const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
     const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
-      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
+      joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), pairedHeaders, track: say(track), uplift: say(uplift),
       clip: say(clip(68)), clipOnThinSteel: say(clip(33)),
       typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, seismicWall: quakes.map((r) => `S400-${r.edition.slice(2)}: chords and hold-downs hold ${Math.round(r.designShearLb)} lb${r.expected ? `, ${r.expected.factor.toFixed(3)} times nominal` : ""}, ${say(r)}`), studEndInTrack: [seated("2015"), seated("2020"), paired("back_to_back"), paired("back_to_back_jamb")].map((c) => `${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`), loadedEndBesideOpening: (["ASD", "LRFD"] as const).map((m) => { const c = jambEnd(m); return `${m}, ${c?.clause}: ${Math.round(c?.capacity ?? 0)} lb`; }),
       studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
@@ -13095,7 +14004,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -13296,7 +14205,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -13497,7 +14406,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -13698,7 +14607,7 @@ export default defineScript({
 
     // 2. The walls. Punchouts and bridging as the engineer states them; bearing is stated, never assumed.
     const layout = {
-      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-54", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
+      stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing" as const, header: "800S162-68", jacks: 1, kings: 1, coating: "G60 (SAMPLE)",
       punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel" as const, designation: "150U050-54", maxSpacingMm: 48 * IN },
     };
     const design = (transversePsf: number) => ({
@@ -23299,7 +24208,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -23494,7 +24404,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -23689,7 +24600,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -23884,7 +24796,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -25339,7 +26252,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -25534,7 +26448,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -25729,7 +26644,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -25924,7 +26840,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });

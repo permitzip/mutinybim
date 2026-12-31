@@ -1,12 +1,13 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { mkdtemp, access, rm } from "node:fs/promises";
+import { mkdtemp, access, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { createApp, type App, type VerifiedWebSession } from "../src/app";
+import { assistantTokenDigest, digest } from "../src/secrets";
 import { openDb } from "../src/db";
 import type { WebConfig } from "../src/config";
 import { createLocalWebStorage } from "../src/web-storage";
@@ -19,6 +20,38 @@ const config = (dataDir: string): WebConfig => ({
 });
 beforeEach(async () => { root = await mkdtemp(path.join(os.tmpdir(), "web-records-")); });
 afterEach(async () => { await app?.close(); app = undefined; await rm(root, { recursive: true, force: true }); });
+
+test.each([true, false])("public editor files do not query the account store (verified session adapter %s)", async verified => {
+  jest.replaceProperty(process, "env", { ...process.env, MUTINYBIM_WEB_BUILD: undefined, MUTINYBIM_OPT_IN_ADDONS: undefined });
+  const out = path.join(root, "editor-build");
+  await mkdir(path.join(out, "chunks"), { recursive: true });
+  await writeFile(path.join(out, "report.json"), JSON.stringify({ builtAt: new Date().toISOString(), inputs: [] }));
+  await writeFile(path.join(out, "build.json"), "{}");
+  await writeFile(path.join(out, "app.js"), "export {}");
+  await writeFile(path.join(out, "styles.css"), "body {}");
+  await writeFile(path.join(out, "chunks/study-ABC12345.js"), "export const study = 1");
+  app = createApp(config(root), verified ? { editor: true, withVerifiedSession: (_session, action) => action() } : { editor: true });
+  await app.listen();
+  const address = app.server.address();
+  if (!address || typeof address === "string") throw new Error("Missing listener");
+  const base = `http://127.0.0.1:${address.port}`;
+  const session = jest.spyOn(app.db, "session"), user = jest.spyOn(app.db, "userBySession");
+  const cookie = "mutinybim_session=expired";
+  const get = (file: string, headers: Record<string, string> = {}) => fetch(base + file, { headers: { cookie, ...headers } });
+  const js = await get("/dist/app.js");
+  expect(await js.text()).toBe("export {}");
+  expect(js.headers.get("cache-control")).toBe("private, no-cache");
+  expect((await get("/dist/app.js", { "if-none-match": js.headers.get("etag")! })).status).toBe(304);
+  expect(await (await get("/dist/chunks/study-ABC12345.js")).text()).toBe("export const study = 1");
+  expect(await (await get("/dist/styles.css")).text()).toBe("body {}");
+  expect((await get("/assets/bim-ui/mutiny-icon.svg")).headers.get("content-type")).toContain("image/svg+xml");
+  expect(session).not.toHaveBeenCalled();
+  expect(user).not.toHaveBeenCalled();
+  // A normalized URL outside the public directory must take the regular route.
+  expect((await get("/dist/../api/projects/private/building-model")).status).toBe(401);
+  expect(user).toHaveBeenCalledTimes(1);
+  expect(session).toHaveBeenCalledTimes(verified ? 1 : 0);
+});
 
 test("an explicit records store is shared with storage and owns account requests and cleanup", async () => {
   const settings = config(path.join(root, "app"));
@@ -102,7 +135,10 @@ test("a failed session lookup closes a joined socket and stops queued messages",
   } finally { socket.terminate(); }
 });
 
-test.each(["summaryOf", "head"] as const)("verified native session context stays with each HTTP operation and socket message via %s", async (method) => {
+test.each([
+  ["summaryOf", "current"], ["head", "current"],
+  ["summaryOf", "legacy"], ["head", "legacy"],
+] as const)("verified native session context stays with each HTTP operation and socket message via %s (%s)", async (method, format) => {
   const scope = new AsyncLocalStorage<VerifiedWebSession | null>();
   const observed: { read: "summaryOf" | "head"; model: string; user: string | null }[] = [];
   const sockets: WebSocket[] = [];
@@ -180,15 +216,18 @@ test.each(["summaryOf", "head"] as const)("verified native session context stays
   expect(observed.every(({ model, user }) => users.some((record) => record.model === model && record.id === user))).toBe(true);
   // A cookie must never lend native-human authority to another person's bearer.
   const token = "synthetic-assistant-access-token";
+  const current = assistantTokenDigest(token);
+  const accessHash = format === "current" ? current : digest(token);
   await app.db.saveAssistantClient({ clientId: "mixed-credentials", clientName: "Mixed fixture", redirectUris: ["https://example.test/callback"], kind: "registered" });
   await app.db.createAssistantGrant({ id: randomUUID(), userId: users[1]!.id, clientId: "mixed-credentials", clientName: "Mixed fixture",
-    resource: settings.origin + "/mcp", scope: "models", accessHash: createHash("sha256").update(token).digest("hex"),
+    resource: settings.origin + "/mcp", scope: "models", accessHash,
     accessExpiresAt: new Date(Date.now() + 60000), refreshHash: "synthetic-refresh-digest", refreshExpiresAt: new Date(Date.now() + 60000) });
   const lookup = app.db.assistantGrantByAccess.bind(app.db);
   const verifiedAssistant = jest.spyOn(app.db, "assistantGrantByAccess").mockImplementation(async (hash) => {
     expect(scope.getStore()).toBeNull();
     const found = await lookup(hash);
-    expect(found?.user.id).toBe(users[1]!.id);
+    if (format === "legacy" && hash === current) expect(found).toBeNull();
+    else expect(found?.user.id).toBe(users[1]!.id);
     return found;
   });
   const nativeReads = jest.spyOn(app.db, "session");
@@ -198,7 +237,7 @@ test.each(["summaryOf", "head"] as const)("verified native session context stays
   expect(mixed.status).toBe(400); // The token was accepted, but {} is not a session initializer.
   expect(nativeReads).not.toHaveBeenCalled();
   expect(nativeReviews).not.toHaveBeenCalled();
-  expect(verifiedAssistant).toHaveBeenCalledTimes(1);
+  expect(verifiedAssistant.mock.calls).toEqual(format === "current" ? [[current]] : [[current], [accessHash]]);
   const first = users[0]!;
   const socket = new WebSocket(base.replace("http", "ws") + "/sync", { headers: { cookie: first.cookie } });
   sockets.push(socket);

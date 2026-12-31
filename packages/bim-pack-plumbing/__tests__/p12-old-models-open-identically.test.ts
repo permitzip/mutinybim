@@ -36,7 +36,7 @@ import {
 import { installFirstPartyPacks } from "@permitzip/bim-kernel/packs";
 import { MECHANICAL_PACK } from "@permitzip/bim-pack-mechanical";
 import { PLUMBING_GAS_PACK, REGULATOR_PARAMS } from "../src";
-import { pipeReadings, type PipeReading } from "../../bim-kernel/__tests__/fixtures/p10-pipe-readings";
+import { expectedPipeReadings, pipeReadings, type PipeReading } from "../../bim-kernel/__tests__/fixtures/p10-pipe-readings";
 import { matrices } from "./fixtures/p12-family-matrices";
 
 interface R11 {
@@ -112,6 +112,7 @@ describe("p12-old-models-open-identically", () => {
   it.each(stored.map((f) => [f.scenario, f] as const))("%s: every pipe and fitting reads as round 9 read it", (_name, fx) => {
     const now = pipeReadings(fx.head);
     expect(Object.keys(now.elements)).toEqual(Object.keys(fx.expected.elements));
-    for (const [id, want] of Object.entries(fx.expected.elements)) expect({ id, ...now.elements[id] }).toEqual({ id, ...want });
+    const expectedElements = expectedPipeReadings(fx.scenario, fx.head, fx.expected.elements);
+    for (const [id, want] of Object.entries(expectedElements)) expect({ id, ...now.elements[id] }).toEqual({ id, ...want });
   });
 });

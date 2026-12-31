@@ -119,9 +119,9 @@ class Entry extends Bounds {
       source.getMatrixAt(instance, world);
       const collider = standIn(source, source.geometry, source.material, world.premultiply(source.matrixWorld));
       instanceOwners.set(collider, { object: source, piece: instance });
-      return [collider];
+      return wholeTargets(collider);
     }
-    return [source];
+    return wholeTargets(source);
   }
 }
 
@@ -146,10 +146,30 @@ export function forEachColliderRange(mesh: THREE.Mesh, count: number, visit: (fi
     return;
   }
   for (const group of geometry.groups) {
-    const assigned = material[group.materialIndex ?? 0];
+    const assigned = group.materialIndex === undefined ? undefined : material[group.materialIndex];
     const from = Math.max(first, group.start), to = Math.min(last, group.start + group.count);
     if (assigned && from < to) visit(from, to, assigned);
   }
+}
+
+/** Three draws only groups with a material, but Mesh.raycast reads every group's
+ * material.side. A linked tile can have an unassigned group. Keep intact meshes
+ * whole and use the same drawn ranges as a split storey for incomplete ones. */
+function wholeTargets(mesh: THREE.Mesh): THREE.Mesh[] {
+  const { geometry, material } = mesh;
+  if (!Array.isArray(material) || mesh.raycast !== THREE.Mesh.prototype.raycast ||
+      geometry.morphAttributes.position?.length ||
+      !geometry.groups.some(({ materialIndex }) => materialIndex === undefined || !material[materialIndex])) return [mesh];
+  const index = geometry.getIndex();
+  const targets: THREE.Mesh[] = [];
+  forEachColliderRange(mesh, index?.count ?? geometry.getAttribute("position").count, (first, last, assigned) => {
+    const count = Math.floor((last - first) / 3);
+    if (!count) return;
+    const corners = Array.from({ length: count * 3 }, (_, i) => index?.getX(first + i) ?? first + i);
+    const faces = Array.from({ length: count }, (_, i) => Math.floor(first / 3) + i);
+    for (const piece of pieces(mesh, assigned, corners, faces)) targets.push(piece);
+  });
+  return targets;
 }
 
 /** One piece of a batch as a mesh of its own. */
@@ -437,7 +457,7 @@ function runsOf(mesh: THREE.Mesh, drawn: Entry, cache: RunCache): Bundle[] {
   forEachColliderRange(mesh, index?.count ?? position.count, (first, last, material) => {
     for (let from = first; from + 2 < last; from += 3 * BUNDLE_TRIANGLES) {
       const to = Math.min(last, from + 3 * BUNDLE_TRIANGLES);
-      const run = new Bundle(drawn, () => ({ chunks: chunksOf(mesh, material, at, corner, from, to) }));
+      const run: Bundle = new Bundle(drawn, () => ({ chunks: chunksOf(mesh, material, at, corner, from, to, run) }));
       // Groups can change without a vertex or index edit. Use the actual drawn range and current material.
       const saved = held?.bounds[slot];
       if (saved && saved.from === from && saved.to === to) {
@@ -466,7 +486,12 @@ function runsOf(mesh: THREE.Mesh, drawn: Entry, cache: RunCache): Bundle[] {
 }
 
 /** Some triangles of one mesh grouped by plan cell. A bigger triangle goes in a bigger cell, so every chunk stays near its triangles. */
-function chunksOf(mesh: THREE.Mesh, material: THREE.Material, project: (i: number) => { x: number; z: number }, corner: (i: number) => number, from: number, to: number): Entry[] {
+function chunksOf(mesh: THREE.Mesh, material: THREE.Material, project: (i: number) => { x: number; z: number }, corner: (i: number) => number, from: number, to: number, bounds: Bounds): Entry[] {
+  // For dense detail, using a whole four-metre cell makes the first footstep
+  // sort and build ray targets for nearly the whole mesh. Use smaller buckets
+  // within a run, keeping the original broad-phase grid and exact bounds.
+  const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+  const cell = span <= 2 * CELL_M && to - from >= SPLIT_TRIANGLES * 3 ? Math.max(0.5, span / 8) : CELL_M;
   const chunks = new Map<number, Entry>();
   for (let i = from; i + 2 < to; i += 3) {
     const a = corner(i), b = corner(i + 1), c = corner(i + 2);
@@ -477,8 +502,8 @@ function chunksOf(mesh: THREE.Mesh, material: THREE.Material, project: (i: numbe
     const minZ = Math.min(az, bz, cz), maxZ = Math.max(az, bz, cz);
     const extent = Math.max(maxX - minX, maxZ - minZ);
     if (!Number.isFinite(extent) || !Number.isFinite(minX + minZ)) continue;
-    const level = extent <= CELL_M ? 0 : Math.min(MAX_CHUNK_LEVEL, Math.ceil(Math.log2(extent / CELL_M)));
-    const size = CELL_M * 2 ** level;
+    const level = extent <= cell ? 0 : Math.min(MAX_CHUNK_LEVEL, Math.ceil(Math.log2(extent / cell)));
+    const size = cell * 2 ** level;
     const key = cellKey(Math.floor((minX + maxX) / 2 / size), Math.floor((minZ + maxZ) / 2 / size)) * 32 + level;
     let chunk = chunks.get(key);
     if (!chunk) chunks.set(key, (chunk = new Entry(mesh, -1, [], material)));
@@ -521,6 +546,8 @@ export class ColliderSpatialIndex {
   private readonly ahead = new NearestFirst();
   private stamp = 0;
   private meshCount = 0;
+  private lowestY = Infinity;
+  private readonly moverBox = new THREE.Box3();
   /** How many times this index has been built. */
   builds = 0;
   /** Meshes that move between rebuilds. Few: the parts someone has used in this walk. */
@@ -540,6 +567,18 @@ export class ColliderSpatialIndex {
     this.closed.clear();
     this.ahead.clear();
     this.meshCount = 0;
+    this.lowestY = Infinity;
+  }
+
+  /** True only once gravity has taken the feet below every possible landing. */
+  belowModel(y: number): boolean {
+    if (!(y < this.lowestY)) return false;
+    // Moving platforms can be lower than anything in the static index.
+    for (const mover of this.movers) {
+      const bounds = collisionBounds(mover.geometry);
+      if (!bounds || !(y < this.moverBox.copy(bounds).applyMatrix4(mover.matrixWorld).min.y)) return false;
+    }
+    return true;
   }
 
   /** Meshes and instances indexed, and movers. */
@@ -603,6 +642,7 @@ export class ColliderSpatialIndex {
     const pieceBox = new THREE.Box3();
     const instance = new THREE.Matrix4();
     const lookInside = (bundle: Bundle, bounds: THREE.Box3) => {
+      this.lowestY = Math.min(this.lowestY, bounds.min.y);
       // Bounds that aren't numbers can't say who is near, so every query looks inside.
       const known = [bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z].every(Number.isFinite);
       bundle.include(known ? bounds.min.x : -Infinity, known ? bounds.min.z : -Infinity);
@@ -612,6 +652,7 @@ export class ColliderSpatialIndex {
     };
     const whole = (mesh: THREE.Mesh, at: number, bounds: THREE.Box3, world: THREE.Matrix4) => {
       box.copy(bounds).applyMatrix4(world);
+      this.lowestY = Math.min(this.lowestY, box.min.y);
       const entry = new Entry(mesh, at);
       entry.include(box.min.x, box.min.z);
       entry.include(box.max.x, box.max.z);

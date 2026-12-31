@@ -11,6 +11,13 @@ const RACEWAY_HINT = 'Enter a trade size and raceway (2-1/2 in RMC or 3 in PVC S
 /** Invert the schedule's count, never the breaker. Only a matching neutral folds into the phase count. */
 function readConductors(entry: FeederTypeEntry, text: string): Conductors | string {
   const old = entry.conductors;
+  // Accept only one complete group. A trailing ground outside the brackets
+  // would leave it unclear whether each raceway has its own ground.
+  if (text.includes("[") || text.includes("]")) {
+    const grouped = /^(?:(\d+\s+sets?\s+of\s+))?\[\s*(\d+\s*#[^\[\]]+)\]$/i.exec(text);
+    if (!grouped) return "Enclose the whole set, for example 2 sets of [4#250, #2 G].";
+    text = (grouped[1] ?? "") + grouped[2];
+  }
   const bare = parseConductorSize(text);
   if (bare) return { ...old, phaseSize: bare };
 
@@ -31,9 +38,9 @@ function readConductors(entry: FeederTypeEntry, text: string): Conductors | stri
   let neutral = false;
   let ground = false;
   for (const extra of extras) {
-    const [, extraSize, role] = /^#([^#]+?)\s+([NG])$/i.exec(extra) ?? [];
+    const [, extraSize, role] = /^#([^#]+?)\s+(N|G|EGC|SSBJ)$/i.exec(extra) ?? [];
     const size = extraSize === undefined ? null : parseConductorSize(extraSize);
-    if (!role || !size) return "Use #4/0 N for a separate neutral or #4 G for the ground.";
+    if (!role || !size) return "Use #4/0 N for a neutral, #4 G or #4 EGC for a ground, or #4 SSBJ for a bonding jumper.";
     if (role.toUpperCase() === "N") {
       if (neutral || folded) return "The conductor count already includes a neutral. Specify it only once.";
       neutral = true;
@@ -42,6 +49,9 @@ function readConductors(entry: FeederTypeEntry, text: string): Conductors | stri
       if (ground) return "Specify the ground only once.";
       ground = true;
       next.groundSize = size;
+      if (role.toUpperCase() === "SSBJ") next.groundRole = "ssbj";
+      else if (role.toUpperCase() === "EGC") next.groundRole = "egc";
+      else if (old.groundRole === "ssbj") return "Specify EGC or SSBJ explicitly when editing a bonding jumper.";
     }
   }
   if (!folded && !neutral && next.neutralSize === phaseSize) {
@@ -111,11 +121,15 @@ export function feederCellEdit(elements: Readonly<Record<string, BimElement>>, m
           const size = parseConductorSize(draft);
           if (!size) return "Enter a ground size such as #4 or clear to remove.";
           conductors.groundSize = size;
-        } else delete conductors.groundSize;
+        } else {
+          delete conductors.groundSize;
+          delete conductors.groundRole;
+        }
         return save({ conductors });
       } };
     case "conductors":
-      return { rawValue: scheduleConductorText(c, entry.poles, Boolean(c.neutralSize)), hint: WIRE_HINT, command(draft) {
+    case "conductors_bracketed":
+      return { rawValue: scheduleConductorText(c, entry.poles, Boolean(c.neutralSize), field === "conductors_bracketed"), hint: WIRE_HINT, command(draft) {
         const conductors = readConductors(entry, draft.trim());
         return typeof conductors === "string" ? conductors : save({ conductors });
       } };

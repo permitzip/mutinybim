@@ -14,6 +14,7 @@ import type { RouteSpec } from "./kit-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import type { LinkedModelElement } from "./slice";
+import { routeLinkLimits } from "./route-link-coverage";
 import { onCompleteWorking } from "./working";
 
 /**
@@ -188,39 +189,44 @@ function readEnd(model: ModelState, given: ConduitRouteEnd, name: "start" | "end
 type Piece = Extract<BimElement, { kind: "run_segment" | "run_fitting" }>;
 const isPiece = (el: BimElement | undefined): el is Piece => el?.kind === "run_segment" || el?.kind === "run_fitting";
 
-interface Trial { readonly model: ModelState; readonly pieces: readonly Piece[]; readonly bendDeg: number; readonly lengthMm: number }
+export interface Trial { readonly model: ModelState; readonly pieces: readonly Piece[]; readonly bendDeg: number; readonly lengthMm: number; readonly straightMm: number }
 
-/** Builds one route on a copy. An end piece the route carried straight on counts by how much it grew. */
-function build(model: ModelState, cmd: RouteRun): Trial | { readonly refused: string } {
+/** Builds one route on a copy. An end piece the route carried straight on counts by how much it grew. `routes.comparePreview` builds its choices with it too. */
+export function buildRouteTrial(model: ModelState, cmd: RouteRun): Trial | { readonly refused: string } {
   const r = executeCommand(model, cmd);
   if (!r.ok) return { refused: r.error.message };
   const pieces: Piece[] = [];
-  let bendDeg = 0, lengthMm = 0;
+  let bendDeg = 0, lengthMm = 0, straightMm = 0;
   for (const id of r.changedIds) {
     const el = r.model.elements[id], before = model.elements[id];
     if (!isPiece(el)) continue;
     if (el.kind === "run_segment") {
       const grown = straightPiece(r.model.elements, el).lengthMm - (before?.kind === "run_segment" ? straightPiece(model.elements, before).lengthMm : 0);
       if (before && Math.abs(grown) < 1e-3) continue;
+      straightMm += grown;
       lengthMm += grown;
     } else {
       if (before) continue;
       const frame = elbowFrame(el, r.model.elements);
-      if (frame) {
-        bendDeg += frame.turnDeg;
+      if (frame) bendDeg += frame.turnDeg;
+      // Mitred profile bends have no elbow frame. Follow their centreline to
+      // the corner from each face, using the actual fitting takeoffs.
+      if (frame || cmd.domain === "profile") {
         const body = fittingBody(r.model.elements, el);
-        lengthMm += body.radiusMm === undefined ? Object.values(body.takeoffs).reduce((a, b) => a + b, 0) : body.radiusMm * frame.turnDeg * (Math.PI / 180);
+        lengthMm += frame && body.radiusMm !== undefined && body.radiusMm > 0
+          ? body.radiusMm * frame.turnDeg * (Math.PI / 180)
+          : Object.values(body.takeoffs).reduce((a, b) => a + b, 0);
       }
     }
     pieces.push(el);
   }
-  return { model: r.model, pieces, bendDeg, lengthMm };
+  return { model: r.model, pieces, bendDeg, lengthMm, straightMm };
 }
 
 /** The bend the kernel would place, read off a trial corner with long legs. */
 function bendRadius(model: ModelState, cmd: RouteRun): number | { readonly refused: string } {
   const { from: _from, to: _to, ...free } = cmd;
-  const trial = build(model, { ...free, points: [{ x: 0, y: 0 }, { x: 30_000, y: 0 }, { x: 30_000, y: 30_000 }] });
+  const trial = buildRouteTrial(model, { ...free, points: [{ x: 0, y: 0 }, { x: 30_000, y: 0 }, { x: 30_000, y: 30_000 }] });
   if ("refused" in trial) return trial;
   const bend = trial.pieces.find((p) => p.kind === "run_fitting" && elbowFrame(p, trial.model.elements));
   const takeoffs = bend?.kind === "run_fitting" ? Object.values(fittingBody(trial.model.elements, bend).takeoffs) : [];
@@ -275,6 +281,7 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
   const unreadLinks = ctx.model.linkedModels()
     .filter((l) => l.source !== "host" || !l.elementCount || !loaded.get(l.id)?.has(l.linkedPlacementId ?? l.id))
     .map((l) => l.linkedPlacementId ? `${l.name} (${l.linkedPlacementId})` : l.name);
+  const linkLimits = routeLinkLimits(ctx, unreadLinks);
 
   return onCompleteWorking(ctx, "routes.suggestConduit", (model) => {
     const units = unitSystemOf(model);
@@ -331,7 +338,7 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
     const tried = paths.map((path): { candidate: Omit<ConduitRouteCandidate, "rank">; lengthMm: number } => {
       const route = routeSpec(path.points, start, end);
       const base = { points: path.points.map(planPoint), bends: path.bends, route };
-      const trial = build(model, trialOf(route));
+      const trial = buildRouteTrial(model, trialOf(route));
       if ("refused" in trial) return { lengthMm: path.lengthMm, candidate: { ...base, status: "refused", length: len(path.lengthMm), bendDeg: path.bends * 90, reasons: [trial.refused], near: [] } };
       const judged = judge(trial, start, end);
       return { lengthMm: trial.lengthMm, candidate: { ...base, ...judged, length: len(trial.lengthMm), bendDeg: Math.round(trial.bendDeg * 100) / 100 } };
@@ -386,7 +393,7 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
       if (!blocked.length && !close.length) {
         for (const f of evaluateClashes(trial.model, { ids: [...ids], types: ["hard", "clearance", "dedicated_space"], includeLinked: false })) (isNotChecked(f) ? unknown : blocked).push(f.message);
       }
-      if (unreadLinks.length) unknown.push(`Linked models weren't read: ${unreadLinks.join(", ")}. Set reads.linked to true, and check that they are loaded.`);
+      unknown.push(...linkLimits);
       const status = blocked.length ? "blocked" : close.length ? "too_close" : unknown.length ? "unknown" : "clear";
       return {
         status, reasons: [...new Set([...blocked, ...close, ...unknown])],
@@ -407,7 +414,7 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
     const notChecked = [
       "Routes at another height, off square, with a rise or drop, or through a wall or floor weren't tried.",
       ...(found.unplaced.length ? [`${found.unplaced.length} planned part${found.unplaced.length === 1 ? " has" : "s have"} no place yet, so ${found.unplaced.length === 1 ? "it wasn't" : "they weren't"} measured.`] : []),
-      ...(unreadLinks.length ? [`Linked models weren't read: ${unreadLinks.join(", ")}.`] : []),
+      ...linkLimits,
       ...(linked.length ? ["Linked models were measured by the box round each element, so a route near one can't be shown to be clear."] : []),
     ];
     const more = {

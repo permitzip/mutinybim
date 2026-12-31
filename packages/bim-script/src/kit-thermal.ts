@@ -24,26 +24,36 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   BUILT_IN_WEATHER_STATIONS,
+  ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid,
+  mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
+  motorHeatBalance, type MotorHeatBalanceSpec, type MotorHeatBalanceResult,
   designDayImport,
   designDayImportKeys,
   type VelocityPlaybackInput,
   velocityPlaybackKeys,
   velocityPlaybackCommand,
   type DesignDayImport,
+  checkCfdMeshes, type CheckCfdMeshesSpec, type CheckCfdMeshesResult,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
+  occupiedAirSpeed, type OccupiedAirSpeedSpec, type OccupiedAirSpeedResult,
   RETURN_AIR_PATH_PARAM,
+  hoodTracerBalance, type HoodTracerBalanceSpec, type HoodTracerBalanceResult,
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
+  rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
+  optimizePlacement, type OptimizePlacementSpec, type OptimizePlacementResult,
+  rankSupplyLayouts, type RankSupplyLayoutsSpec, type RankSupplyLayoutsResult,
   STAGED_UNIT_CHART_ID,
   RunInputRefusal,
   UNIT_VENTILATION_CHART_ID,
+  allocateSeatingGains, type AllocateSeatingGainsSpec, type AllocateSeatingGainsResult,
   buildApplyScenarioCommands,
-  compareScenarios,
+  compareScenarios, energyPerformance, type EnergyPerformance,
   compileModelToEpJson,
   resolveAnnualStarterWeather,
   iecc2021EnvelopeLimits,
@@ -84,6 +94,7 @@ import {
   type EpJsonSplitRoom,
   type EnvelopeCodeBasis,
   type EnvelopeCodeLimitSet,
+  rankReturnSites, type RankReturnSitesSpec, type RankReturnSitesResult,
   type EnvelopeOccupancy,
   type HvacTopologyOptions,
   type ResolvedSiteClimate,
@@ -101,9 +112,22 @@ import {
   type SavedVentilation,
   type StagedUnitChartShows,
   type StagedUnitRunOptions,
+  planSensorCoverage, type PlanSensorCoverageSpec, type PlanSensorCoverageResult,
   type UnitOperatingModel,
   type VentilationChartShows,
   type VentilationRunOptions,
+  simulatePvBatteryHeatPump,
+  compareEnergySystemScenarios,
+  optimizePvBatterySystem,
+  pvGenerationBenchmark,
+  PV_BATTERY_HEAT_PUMP_SHEET_ID,
+  type CompareEnergySystemScenariosOptions,
+  type EnergySystemScenarioComparison,
+  type OptimizePvBatteryOptions,
+  type PvBatteryHeatPumpOptions,
+  type PvBatteryHeatPumpResult,
+  type PvBatteryOptimizationResult,
+  type PvBenchmarkSpec,
 } from "@permitzip/bim-pack-thermal";
 import { measureIn, qty, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -112,8 +136,8 @@ import { building, type PlanPoint } from "./kit-building";
 import { documents } from "./kit-documents";
 import type { ScriptAnalysisRequest, ScriptExportRequest } from "./output";
 import { onCompleteWorking, onWorking, onWorkingIfAny, sliceOf } from "./working";
-import { compareMeasured, type CompareMeasuredSpec } from "./kit-measured-energy";
-import type { MeasuredEnergyComparison } from "@permitzip/bim-pack-thermal";
+import { compareMeasured, listMeasuredSeries, saveMeasuredSeries, type CompareMeasuredSpec, type SaveMeasuredSeriesSpec, type SavedMeasuredSeriesResult } from "./kit-measured-energy";
+import type { MeasuredEnergyComparison, MeasuredEnergyRecord } from "@permitzip/bim-pack-thermal";
 
 export type {
   VelocityPlaybackInput,
@@ -153,7 +177,44 @@ export type {
   VentilationChartShows,
   VentilationControl,
   VentilationRunOptions,
+  BatteryConfig,
+  BatteryDispatchStrategy,
+  BatterySummary,
+  CompareEnergySystemScenariosOptions,
+  EconomicsConfig,
+  EnergyBalanceTotals,
+  EnergyPlusHourlyInput,
+  EnergySystemScenarioComparison,
+  EnergySystemScenarioRow,
+  EnergySystemScenarioSpec,
+  ExternalCostAdjustment,
+  HeatPumpBackupType,
+  HeatPumpConfig,
+  HeatPumpMode,
+  HeatPumpSummary,
+  Hourly24RateSchedule,
+  HourlyTimelineSeries,
+  HourlyWeatherPoint,
+  HourlyWeatherSeries,
+  LifetimeEconomicsSummary,
+  MonthlyEnergyBalanceRow,
+  OptimizationCandidateRow,
+  OptimizePvBatteryOptions,
+  PvArraySpec,
+  PvBatteryHeatPumpOptions,
+  PvBatteryHeatPumpResult,
+  PvBatteryOptimizationResult,
+  PvBenchmarkSpec,
+  PvConfig,
+  ResolvedPvArray,
+  SystemOptimizationObjective,
+  TariffConfig,
+  TariffCostSummary,
+  TariffRateSchedule,
+  TouRateSchedule,
 } from "@permitzip/bim-pack-thermal";
+
+export { PV_BATTERY_HEAT_PUMP_SHEET_ID };
 
 export type {
   DesignOutdoorAirSource,
@@ -173,6 +234,7 @@ export type {
   HvacTopologySummary,
   OperatingSchedule,
   PerformanceCurve,
+  EnergyPerformance,
   ScenarioComparisonReport,
   ScenarioComparisonRow,
   ScenarioEvaluationEntry,
@@ -198,6 +260,52 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
+export interface RoomExchangeSpec {
+  readonly withTerminals?: boolean;
+  readonly spaceId: string;
+  readonly caseId: string;
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type RoomExchangePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly spec: RoomExchangeSpec;
+  readonly revision: number;
+  readonly originM: readonly number[];
+  readonly dimensionsM: readonly number[];
+  readonly counts: readonly number[];
+  readonly cells: number;
+  readonly review: readonly string[];
+};
+
+const roomExchangeOptions = knownOptionKeys<RoomExchangeSpec>({
+  withTerminals: true,
+  spaceId: true, caseId: true, maxCellM: true, start: true, intervals: true, substeps: true,
+});
+
+const roomMeshOptions = knownOptionKeys<RoomMeshSpec>({
+  spaceId: true, maxCellM: true, maxCells: true,
+});
+
+export interface RoomMeshSpec {
+  readonly spaceId: string;
+  readonly maxCellM: number;
+  readonly maxCells: number;
+}
+export interface RoomMeshResult {
+  readonly refused?: string;
+  readonly mesh?: {
+    readonly spaceId: string;
+    readonly originM: readonly number[];
+    readonly dimensionsM: readonly number[];
+    readonly counts: readonly number[];
+    readonly cells: number;
+    readonly blockMeshDict: string;
+  };
+}
+
 export interface CompileEpJsonAnnualSpec {
   /** Built-in weather station ref, WMO id, ASHRAE climate zone (e.g. `"4A"`), or city name (defaults to site's climate zone or `"4A"`). */
   readonly weatherRef?: string;
@@ -206,6 +314,8 @@ export interface CompileEpJsonAnnualSpec {
   readonly endMonth?: number;
   readonly endDay?: number;
 }
+
+export type { MapRoomBoundariesSpec, MapRoomBoundariesResult };
 
 export interface CompileEpJsonSpec {
   /** Trial envelope ACH (0–50). Zero excludes infiltration, leaving ventilation unchanged. */
@@ -337,6 +447,32 @@ export interface CompileEpJsonSummary {
   readonly designOutdoorAirM3PerS: number;
 }
 
+const diffuserJetsOptions = knownOptionKeys<DiffuserJetsSpec>({
+  elementId: true, connectorId: true, typeId: true,
+  manufacturer: true, product: true, source: true,
+  minM3s: true, maxM3s: true, jets: true,
+});
+const jetOptions = knownOptionKeys<DiffuserJetsSpec["jets"][number]>({
+  fraction: true, effectiveAreaM2: true, localDirection: true,
+});
+
+export interface DiffuserJetsSpec {
+  readonly elementId: string; readonly connectorId: string; readonly typeId: string;
+  readonly manufacturer: string; readonly product: string; readonly source: string;
+  readonly minM3s: number; readonly maxM3s: number;
+  readonly jets: readonly {
+    readonly fraction: number; readonly effectiveAreaM2: number; readonly localDirection: readonly [number,number,number];
+  }[];
+}
+export interface DiffuserJetsResult {
+  readonly refused?: string;
+  readonly profile?: {
+    readonly elementId: string; readonly connectorId: string; readonly manufacturer: string; readonly product: string;
+    readonly source: string; readonly flowM3s: number;
+    readonly jets: readonly { readonly flowM3s: number; readonly localVelocityMps: readonly number[] }[];
+  };
+}
+
 export interface CompileEpJsonResult {
   readonly epJson?: Record<string, unknown>;
   readonly summary: CompileEpJsonSummary;
@@ -344,6 +480,8 @@ export interface CompileEpJsonResult {
   readonly surfaceThermalAssemblies: Readonly<Record<string, CompiledSurfaceThermalAssemblySummary>>;
   readonly buildingNorthAxisDeg: number;
 }
+
+export type { CheckCfdMeshesSpec, CheckCfdMeshesResult };
 
 /** The hours of rooms' people, lights and equipment (`thermal.roomGainSchedule`). */
 export interface RoomGainScheduleSpec {
@@ -353,6 +491,8 @@ export interface RoomGainScheduleSpec {
   /** Only the people, the lights or the equipment. With null they follow the room's shared hours again. Left out: the shared hours of all three. */
   readonly only?: "people" | "lighting" | "equipment";
 }
+
+export type { OccupiedAirSpeedSpec, OccupiedAirSpeedResult };
 
 /** A ceiling return plenum over rooms on one level (`thermal.returnPlenum`). */
 export interface ReturnPlenumSpec {
@@ -397,6 +537,8 @@ export interface EnergyPlusRunPeriodSpec {
   readonly endMonth: number;
   readonly endDay: number;
 }
+
+export type { RankThermostatsSpec, RankThermostatsResult };
 
 export interface RunEnergyPlusSpec {
   /** Optional human-readable label for the simulation run. */
@@ -459,6 +601,13 @@ export interface RunEnergyPlusSpec {
   readonly writeback?: boolean;
 }
 
+export type { OptimizePlacementSpec, OptimizePlacementResult };
+const placementKeys = knownOptionKeys<OptimizePlacementSpec>({
+  diffuserCount: true, minSpacingMm: true, minSensorDistanceMm: true, maxSpeedMps: true, toleranceK: true,
+  maxBiasK: true, supplies: true, thermostats: true, seatIds: true, cases: true, runs: true,
+});
+export type { RankSupplyLayoutsSpec, RankSupplyLayoutsResult };
+
 /** What `placeVentilationChart` draws. */
 export interface VentilationChartSpec {
   readonly unit: string | { readonly id: string };
@@ -470,11 +619,57 @@ export interface VentilationChartSpec {
   readonly title?: string;
 }
 
+export type { MotorHeatBalanceSpec, MotorHeatBalanceResult };
+const motorHeatBalanceKeys = knownOptionKeys<MotorHeatBalanceSpec>({
+  equipmentId: true, source: true, interval: true, shaftW: true, efficiency: true, casingTo: true, shaftTo: true, roomId: true,
+});
 const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
+const rankThermostatsKeys = {
+  input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
+  cases: knownOptionKeys<RankThermostatsSpec["cases"][number]>({ id: true, runId: true, occupiedC: true, weight: true }),
+  sites: knownOptionKeys<RankThermostatsSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, readingsC: true }),
+};
 const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
+export type { HoodTracerBalanceSpec, HoodTracerBalanceResult };
+const hoodTracerBalanceKeys = knownOptionKeys<HoodTracerBalanceSpec>({
+  hoodId: true, applianceId: true, source: true, basis: true, interval: true, durationS: true, emittedG: true, capturedG: true, escapedG: true, initialG: true, finalG: true, toleranceG: true,
+});
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
+const rankSupplyLayoutsKeys = {
+  input: knownOptionKeys<RankSupplyLayoutsSpec>({ maxSpeedMps: true, toleranceK: true, probes: true, layouts: true }),
+  probes: knownOptionKeys<RankSupplyLayoutsSpec["probes"][number]>({ id: true, caseId: true, targetC: true }),
+  layouts: knownOptionKeys<RankSupplyLayoutsSpec["layouts"][number]>({
+    id: true, blockers: true, diffusers: true, observations: true,
+  }),
+  diffusers: knownOptionKeys<RankSupplyLayoutsSpec["layouts"][number]["diffusers"][number]>({ id: true, xyzMm: true }),
+  observations: knownOptionKeys<RankSupplyLayoutsSpec["layouts"][number]["observations"][string]>({
+    runId: true, speedMps: true, operativeC: true,
+  }),
+};
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
+const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
+const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
+export type { AllocateSeatingGainsSpec, AllocateSeatingGainsResult };
+const allocateSeatingGainsKeys = knownOptionKeys<AllocateSeatingGainsSpec>({
+  spaceId: true, interval: true, source: true, people: true, totalWPerPerson: true, sensibleWPerPerson: true, lightingW: true, areas: true,
+});
+const seatingAreaKeys = knownOptionKeys<AllocateSeatingGainsSpec["areas"][number]>({ id: true, people: true, lightingW: true });
+const planSensorCoverageKeys = {
+  input: knownOptionKeys<PlanSensorCoverageSpec>({
+    maxPpmError: true, maxRhPointError: true, runIds: true, targets: true, sites: true,
+  }),
+  targets: knownOptionKeys<PlanSensorCoverageSpec["targets"][number]>({ id: true, samples: true }),
+  sites: knownOptionKeys<PlanSensorCoverageSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, samples: true }),
+};
+const rankReturnSitesKeys = {
+  input: knownOptionKeys<RankReturnSitesSpec>({ caseIds: true, maxImbalanceFraction: true, minimumEffectiveness: true, sites: true }),
+  sites: knownOptionKeys<RankReturnSitesSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, cases: true }),
+  cases: knownOptionKeys<RankReturnSitesSpec["sites"][number]["cases"][string]>({
+    runId: true, supplyM3s: true, supplyPpm: true, occupiedPpm: true, outlets: true,
+  }),
+  outlets: knownOptionKeys<RankReturnSitesSpec["sites"][number]["cases"][string]["outlets"][number]>({ flowM3s: true, ppm: true }),
+};
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
 /** What `placeStagedRunChart` draws. */
@@ -522,11 +717,15 @@ export interface WeatherStationDescriptor {
   readonly longitudeDeg: number;
 }
 
+export type { RankReturnSitesSpec, RankReturnSitesResult };
+
 export interface ApplyScenarioResult {
   readonly scenarioId: string;
   readonly label: string;
   readonly appliedSteps: number;
 }
+
+export type { PlanSensorCoverageSpec, PlanSensorCoverageResult };
 
 export interface UpsertScheduleResult {
   readonly key: string;
@@ -661,7 +860,206 @@ function ensureEpJsonFileName(raw: string): string {
   return trimmed.toLowerCase().endsWith(".epjson") ? trimmed : `${trimmed}.epjson`;
 }
 
+export interface EnergyPerformanceOptions {
+  readonly scenario?: ScenarioOverlay;
+  readonly meterCsv?: string;
+}
+const performanceKeys = knownOptionKeys<EnergyPerformanceOptions>({ scenario: true, meterCsv: true });
+
+const pvBatteryHeatPumpKeys = knownOptionKeys<PvBatteryHeatPumpOptions>({
+  weatherRef: true,
+  epwText: true,
+  weather: true,
+  latitudeDeg: true,
+  longitudeDeg: true,
+  timeZoneOffsetHours: true,
+  trueNorthDeg: true,
+  energyPlus: true,
+  pv: true,
+  heatPump: true,
+  battery: true,
+  tariff: true,
+  economics: true,
+  includeHourlySeries: true,
+});
+
+const compareEnergySystemsKeys = knownOptionKeys<CompareEnergySystemScenariosOptions>({
+  weatherRef: true,
+  epwText: true,
+  weather: true,
+  latitudeDeg: true,
+  longitudeDeg: true,
+  timeZoneOffsetHours: true,
+  trueNorthDeg: true,
+  energyPlus: true,
+  pv: true,
+  heatPump: true,
+  battery: true,
+  tariff: true,
+  economics: true,
+  includeHourlySeries: true,
+  scenarios: true,
+});
+
+const optimizePvBatteryKeys = knownOptionKeys<OptimizePvBatteryOptions>({
+  weatherRef: true,
+  epwText: true,
+  weather: true,
+  latitudeDeg: true,
+  longitudeDeg: true,
+  timeZoneOffsetHours: true,
+  trueNorthDeg: true,
+  energyPlus: true,
+  pv: true,
+  heatPump: true,
+  battery: true,
+  tariff: true,
+  economics: true,
+  pvSizesKw: true,
+  batterySizesKwh: true,
+  strategies: true,
+  heatPumpOptions: true,
+  objective: true,
+  maxNetCapex: true,
+  maxSimplePaybackYears: true,
+});
+
+const pvBenchmarkKeys = knownOptionKeys<PvBenchmarkSpec>({
+  latitudeDeg: true,
+  longitudeDeg: true,
+  timeZoneOffsetHours: true,
+  trueNorthDeg: true,
+  weather: true,
+  arrays: true,
+  electricLoadKw: true,
+  heatingThermalKw: true,
+  coolingThermalKw: true,
+  dhwThermalKw: true,
+  heatPump: true,
+  battery: true,
+  tariff: true,
+  economics: true,
+  windCooling: true,
+  includeHourlySeries: true,
+});
+
 export const thermal = {
+  /**
+   * Simulate integrated rooftop PV generation, building electricity demand,
+   * outdoor-temperature-dependent heat pump electric coupling, and battery storage
+   * dispatch on a shared hourly timeline. Reuses model roof geometry, 3D shading,
+   * site weather/EPW, and analytical or EnergyPlus hourly outputs. Read-only.
+   */
+  pvBatteryHeatPump(ctx: ScriptContext, options: PvBatteryHeatPumpOptions = {}): PvBatteryHeatPumpResult {
+    const helper = "thermal.pvBatteryHeatPump";
+    assertKnownOptions(options, pvBatteryHeatPumpKeys, helper);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return simulatePvBatteryHeatPump(model, options);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : "Check PV, battery, heat pump, and weather inputs."}`);
+      }
+    });
+  },
+
+  /**
+   * Compare energy system configurations (default: Baseline, PV Only, PV + Heat Pump,
+   * PV + Heat Pump + Battery) on one shared hourly timeline for self-consumption,
+   * self-sufficiency, grid import/export, Year 1 tariff bill, and lifetime NPV cost.
+   */
+  compareEnergySystems(ctx: ScriptContext, options: CompareEnergySystemScenariosOptions = {}): EnergySystemScenarioComparison {
+    const helper = "thermal.compareEnergySystems";
+    assertKnownOptions(options, compareEnergySystemsKeys, helper);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return compareEnergySystemScenarios(model, options);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : "Check scenario, tariff, and weather inputs."}`);
+      }
+    });
+  },
+
+  /**
+   * Sweep PV capacity, battery storage size, dispatch strategy (`self_consumption`,
+   * `tou_arbitrage`, `peak_shaving`), and heat pump options to recommend the optimal
+   * system under configurable tariffs, lifetime economics, and optional budget/payback bounds.
+   */
+  optimizePvBattery(ctx: ScriptContext, options: OptimizePvBatteryOptions = {}): PvBatteryOptimizationResult {
+    const helper = "thermal.optimizePvBattery";
+    assertKnownOptions(options, optimizePvBatteryKeys, helper);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return optimizePvBatterySystem(model, options);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : "Check optimization sweep inputs."}`);
+      }
+    });
+  },
+
+  /**
+   * Pure deterministic PV generation, heat pump COP coupling, battery dispatch,
+   * and exact hourly energy-balance benchmark requiring no model context.
+   */
+  pvGenerationBenchmark(spec: PvBenchmarkSpec): PvBatteryHeatPumpResult {
+    const helper = "thermal.pvGenerationBenchmark";
+    assertKnownOptions(spec, pvBenchmarkKeys, helper);
+    try {
+      return pvGenerationBenchmark(spec);
+    } catch (error) {
+      throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : "Check benchmark inputs."}`);
+    }
+  },
+
+  /** Annual client report from the whole model, a design option or a verified EnergyPlus meter file. */
+  energyPerformance(ctx: ScriptContext, options: EnergyPerformanceOptions = {}): EnergyPerformance {
+    const helper = "thermal.energyPerformance";
+    assertKnownOptions(options, performanceKeys, helper);
+    return onCompleteWorking(ctx, helper, model => {
+      const report = compareScenarios(model, options.scenario ? [options.scenario] : []);
+      return energyPerformance(report, report.scenarios[0], options.meterCsv);
+    });
+  },
+
+  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. The host verifies the mesh and needs human approval to run either solver. */
+  planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
+    assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
+    const { spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals } = spec;
+    if (withTerminals !== undefined && typeof withTerminals !== "boolean") {
+      return { refused: "Choose a sealed room or a host case with balanced terminals." };
+    }
+    if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
+        !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
+        !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
+        !Number.isInteger(substeps) || substeps < 1 || substeps > 1000) {
+      return { refused: "Specify a room, thermal case, positive cell size, start index 0–1439, 1–48 intervals and 1–1000 substeps." };
+    }
+    if (ctx.model.find(spaceId)?.kind !== "space") {
+      return { refused: "Select a sealed rectangular space in this model and supply its space ID." };
+    }
+    const { mesh, refused } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
+    if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
+    const { originM, dimensionsM } = mesh;
+    // Report the largest grid in the host's 4-layer / 6-layer comparison.
+    const grid = roomExchangeGrid(dimensionsM, mesh.counts, 6);
+    if ("refused" in grid) return grid;
+    const { counts, cells } = grid;
+    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(withTerminals && { withTerminals }) },
+      revision: ctx.model.revision, originM, dimensionsM, counts, cells,
+      review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
+        "Match all six opaque faces and the zone clock to the selected thermal case.",
+        withTerminals
+          ? "Verify terminal IDs, locations, supply temperatures, balanced return and exhaust flows in the trusted case."
+          : "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
+        "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
+    };
+  },
+
+  /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
+  roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
+    assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
+    return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);
+  },
+
   /**
    * Draws a ceiling return plenum over rooms: a space on a ceiling level, with
    * the role `"plenum"`. Check the compiled return path separately from
@@ -714,6 +1112,11 @@ export const thermal = {
     if (pct !== undefined) ctx.edit({ type: "set_element_values", elementIds: spec.rooms.map(asElementId), values: { [SPACE_THERMAL_PARAM.lightingToReturnPct]: pct } });
     return { spaceId, levelId };
   },
+  /** Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m³/s using the supplied density. Review the mapping before solving. */
+  mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult {
+    return mapRoomBoundaries(spec);
+  },
+
   /**
    * Sets when rooms' people, lights and equipment run on a cooling design day
    * and in a weather-file run. Rooms without a setting follow the operating schedule of the unit their
@@ -868,6 +1271,12 @@ export const thermal = {
     });
   },
 
+  /** Route shaft work and casing losses to named destinations at a stated operating point. Report electrical demand and watts entering the selected room, with the source and operating interval for review. Shaft output must be mechanical watts at that load. */
+  motorHeatBalance(spec: MotorHeatBalanceSpec): MotorHeatBalanceResult {
+    assertKnownOptions(spec, motorHeatBalanceKeys, "thermal.motorHeatBalance");
+    return motorHeatBalance(spec);
+  },
+
   /**
    * Queues an EnergyPlus 26.1 epJSON file export (`target: "epjson"`) through
    * `EXPORT_TARGET_POINT` so the host writes and returns a downloadable `.epjson`
@@ -911,6 +1320,19 @@ export const thermal = {
     };
     ctx.export(req);
     return req;
+  },
+
+  /** Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use. */
+  diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult {
+    assertKnownOptions(spec, diffuserJetsOptions, "thermal.diffuserJets");
+    const invalid = { refused: "Supply 1–32 discharge fractions summing to one." };
+    if (!spec.jets?.length || spec.jets.length > 32) return invalid;
+    for (let i = 0; i < spec.jets.length; i++) {
+      const jet = spec.jets[i];
+      if (!Object.hasOwn(spec.jets, i) || !jet) return invalid;
+      assertKnownOptions(jet, jetOptions, `thermal.diffuserJets jets[${i}]`);
+    }
+    return ctx.read<DiffuserJetsResult>("mechanical.diffuser-jets", spec);
   },
 
   /**
@@ -1004,6 +1426,12 @@ export const thermal = {
     });
   },
 
+  /** Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only. */
+  checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult {
+    assertKnownOptions(spec, CFD_MESH_CHECK_OPTIONS, "thermal.checkCfdMeshes");
+    return checkCfdMeshes(spec);
+  },
+
   /** Store supplied XYZ samples on a dedicated plan. Scrubbing in Thermal Loads leaves the print selection unchanged. */
   importVelocityFrames(ctx: ScriptContext, viewId: string, spec: VelocityPlaybackInput): void {
     const what = "thermal.importVelocityFrames";
@@ -1016,6 +1444,12 @@ export const thermal = {
       }
     });
     ctx.edit(command);
+  },
+
+  /** Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result. */
+  hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanceResult {
+    assertKnownOptions(spec, hoodTracerBalanceKeys, "thermal.hoodTracerBalance");
+    return hoodTracerBalance(spec);
   },
 
   /**
@@ -1039,6 +1473,12 @@ export const thermal = {
     });
     ctx.edit(plan.command);
     return plan.data;
+  },
+
+  /** Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance. */
+  occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult {
+    assertKnownOptions(spec, OCCUPIED_AIR_SPEED_OPTIONS, "thermal.occupiedAirSpeed");
+    return onCompleteWorking(ctx, "thermal.occupiedAirSpeed", model => occupiedAirSpeed(model, spec));
   },
 
   /**
@@ -1100,6 +1540,27 @@ export const thermal = {
       ...(spec.title !== undefined ? { title: spec.title } : {}),
       params: { unit: typeof spec.unit === "string" ? spec.unit : spec.unit.id, show: spec.show, ...(spec.designDay !== undefined ? { designDay: spec.designDay } : {}) },
     });
+  },
+
+  /** Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits. */
+  optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult {
+    assertKnownOptions(spec, placementKeys, "thermal.optimizePlacement");
+    return optimizePlacement(spec);
+  },
+
+  /** Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. */
+  rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult {
+    const label = "thermal.rankThermostats";
+    assertKnownOptions(spec, rankThermostatsKeys.input, label);
+    if (spec.cases?.length <= 32) for (const row of spec.cases) {
+      if (!row) continue;
+      assertKnownOptions(row, rankThermostatsKeys.cases, label + ".cases");
+    }
+    if (spec.sites?.length <= 128) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, rankThermostatsKeys.sites, label + ".sites");
+    }
+    return rankThermostats(spec);
   },
 
   /**
@@ -1167,6 +1628,29 @@ export const thermal = {
     ctx.edit(cmd);
   },
 
+  /** Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves. */
+  rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult {
+    const label = "thermal.rankSupplyLayouts";
+    assertKnownOptions(spec, rankSupplyLayoutsKeys.input, label);
+    if (spec.probes?.length <= 512) for (const row of spec.probes) {
+      if (!row) continue;
+      assertKnownOptions(row, rankSupplyLayoutsKeys.probes, label + ".probes");
+    }
+    if (spec.layouts?.length <= 64) for (const row of spec.layouts) {
+      if (!row) continue;
+      assertKnownOptions(row, rankSupplyLayoutsKeys.layouts, label + ".layouts");
+      if (row.diffusers?.length <= 128) for (const diffuser of row.diffusers) {
+        if (diffuser) assertKnownOptions(diffuser, rankSupplyLayoutsKeys.diffusers, label + ".diffusers");
+      }
+      if (spec.probes?.length <= 512) for (const probe of spec.probes) {
+        if (!probe || !row.observations || !Object.hasOwn(row.observations, probe.id)) continue;
+        const observation = row.observations[probe.id];
+        if (observation) assertKnownOptions(observation, rankSupplyLayoutsKeys.observations, label + ".observations");
+      }
+    }
+    return rankSupplyLayouts(spec);
+  },
+
   /**
    * Synchronously verifies every `PerformanceCurve` authored on a `part_type` and
    * its composable `sections` (structural validity, physical bounds, monotonicity,
@@ -1191,6 +1675,15 @@ export const thermal = {
    * descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`,
    * `longitudeDeg`).
    */
+  /** Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals. */
+  allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult {
+    assertKnownOptions(spec, allocateSeatingGainsKeys, "thermal.allocateSeatingGains");
+    if (Array.isArray(spec.areas) && spec.areas.length <= 256) {
+      for (const area of spec.areas) if (area) assertKnownOptions(area, seatingAreaKeys, "thermal.allocateSeatingGains.areas");
+    }
+    return allocateSeatingGains(spec);
+  },
+
   /**
    * The site's climate zone and where it came from: authored, the pinned
    * built-in weather station, the nearest built-in reference station to the
@@ -1199,6 +1692,26 @@ export const thermal = {
    */
   siteClimate(ctx: ScriptContext): ResolvedSiteClimate {
     return onWorking(ctx, "thermal.siteClimate", (model) => resolveSiteClimate(model));
+  },
+
+  /** Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles. */
+  rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult {
+    const label = "thermal.rankReturnSites";
+    assertKnownOptions(spec, rankReturnSitesKeys.input, label);
+    if (spec.sites?.length <= 128) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, rankReturnSitesKeys.sites, label + ".sites");
+      if (spec.caseIds?.length <= 32) for (const id of spec.caseIds) {
+        if (!row.cases || !Object.hasOwn(row.cases, id)) continue;
+        const input = row.cases[id];
+        if (!input) continue;
+        assertKnownOptions(input, rankReturnSitesKeys.cases, label + ".cases");
+        if (input.outlets?.length <= 64) for (const outlet of input.outlets) {
+          if (outlet) assertKnownOptions(outlet, rankReturnSitesKeys.outlets, label + ".outlets");
+        }
+      }
+    }
+    return rankReturnSites(spec);
   },
 
   /**
@@ -1254,18 +1767,31 @@ export const thermal = {
   },
 
   /**
-   * Measured energy against predicted, month by month and per fuel (#2297). `predicted` is a named run's monthly
-   * results per fuel (its weather file and year stated), or `"model_estimate"` for the model's analytical annual
-   * estimate (reads the whole model). Each `measured` series is a meter (a label, or `{ element }` for a meter in the
-   * model), a fuel, a unit (kWh, MWh, MJ, GJ, therm, kBtu, MMBtu) and `"YYYY-MM"` readings of one calendar year, each
-   * with a source (a bill page, or an export file and its sha384 digest). Gives each month's predicted, measured,
-   * difference and percent in kWh, the totals of the months compared, `skippedMonths` with the reason for each (a
-   * missing month is never zero), `withheld` fuels (no prediction, or a meter that measures something other than the
-   * prediction covers) and `weatherMismatch` when a typical-year or other-year run is compared with the measured year.
-   * Nothing is adjusted for weather and nothing is written.
+   * Measured energy against predicted, month by month and per fuel (#2297). Accepts inline `measured` series and/or
+   * stored versioned `mechanical.measured_energy` model records (`recordIds` or `includeStored: true`), optional
+   * opt-in degree-day weather normalization (`weatherNormalization` with caller-supplied HDD/CDD), and reports
+   * per-meter and per-`mep_system` breakdowns (`byMeter`, `bySystem`, `sharedMeters`, `unlinkedMeters`).
+   * Missing months are skipped and named, never counted as zero. Nothing is written.
    */
   compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison {
     return compareMeasured(ctx, spec);
+  },
+
+  /**
+   * Saves or updates a versioned `mechanical.measured_energy` record in the model (#2297).
+   * Increments `recordVersion`, appends a digest entry to `revisionHistory`, preserves every reading's source pointer
+   * and explicit `null` missing months (never converting missing months to zero), and supports `expectedVersion`
+   * optimistic concurrency checks.
+   */
+  saveMeasuredSeries(ctx: ScriptContext, spec: SaveMeasuredSeriesSpec): SavedMeasuredSeriesResult {
+    return saveMeasuredSeries(ctx, spec);
+  },
+
+  /**
+   * Lists all live versioned `mechanical.measured_energy` records stored in the model, in deterministic ID order.
+   */
+  listMeasuredSeries(ctx: ScriptContext): readonly MeasuredEnergyRecord[] {
+    return listMeasuredSeries(ctx);
   },
 
   /**
@@ -1294,6 +1820,21 @@ export const thermal = {
       label: overlay.scenario.label,
       appliedSteps,
     };
+  },
+
+  /** Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO₂ and RH tolerances. Report coverage gaps without placing devices. */
+  planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult {
+    const label = "thermal.planSensorCoverage";
+    assertKnownOptions(spec, planSensorCoverageKeys.input, label);
+    if (spec.targets?.length <= 128) for (const row of spec.targets) {
+      if (!row) continue;
+      assertKnownOptions(row, planSensorCoverageKeys.targets, label + ".targets");
+    }
+    if (spec.sites?.length <= 12) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, planSensorCoverageKeys.sites, label + ".sites");
+    }
+    return planSensorCoverage(spec);
   },
 
   /**

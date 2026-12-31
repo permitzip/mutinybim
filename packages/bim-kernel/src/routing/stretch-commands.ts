@@ -14,13 +14,17 @@ import { refitForSize } from "./fitting-follow";
 import { familyMismatch, fittingFamily, paramIssue, resolveParams } from "./fittings/library";
 import { fittingBody, hostedBranchFitTarget, segmentCutback, straightPiece, takeoffRimSpan } from "./fittings/geometry";
 import { isBranchTakeoff } from "./topology";
-import { add3, angleBetween, connectorRunFit, dot3, len3, partConnector, p3, round3, scale3, segmentAxis, sub3, withLink } from "./geometry";
+import { add3, angleBetween, connectorRunFit, dot3, isPlumbLeg, len3, partConnector, p3, round3, scale3, segmentAxis, sub3, withLink } from "./geometry";
+import { branchSizeAdvice } from "./pipe/branch-size-advice";
+import { isGravity } from "./pipe/design";
 import { shortestStraightMm } from "./pipe/geometry";
+import { isPumpedSegment } from "./pipe/gravity";
 import { RunPropagator, settleTransitionShifts, settledShiftWords } from "./propagate";
 import { branchFitMessage, systemRules, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
-import { branchClearance, partLabelOf, runLabel } from "./validate";
+import { isListedSlope } from "./pipe/turn-angles";
+import { RUN_LEVEL_MM, branchClearance, partLabelOf, runLabel } from "./validate";
 import { hostedPipeLayout, hostedSlidePlan, hostedSlideWords, type HostedPipeSlide, type HostedSlidePlan } from "./pipe/run-checks";
-import { runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
+import { AIR_RUN_DOMAIN, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
 /**
@@ -513,7 +517,7 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
         const host = current(ctx, other.host.segmentId);
         if (host.kind === "run_segment") {
           const issue = branchTooBig(ctx, systemOf(ctx, seg), size, host, other.host);
-          if (issue) refuse("profile_incompatible", `The ${runLabel(ctx.working, seg)} can't be ${sizeLabel(size)}: ${issue}; make the branch smaller or the trunk bigger`, [seg.id, host.id]);
+          if (issue) refuse("profile_incompatible", `The ${runLabel(ctx.working, seg)} can't be ${sizeLabel(size)}: ${issue}; ${branchSizeAdvice(size, host.size, isGravity(systemOf(ctx, seg).systemKind) && !isPumpedSegment(seg), "make the branch smaller or the trunk bigger")}`, [seg.id, host.id]);
         }
         put(ctx, follow({ ...other, ports: other.ports.map((p) => (p.id === link.port ? { ...p, size } : p)) }, host.kind === "run_segment" ? host.size : undefined));
         continue;
@@ -825,6 +829,10 @@ function tryAutoJogDrag(model: ModelState, cmd: DragCommand): ExecuteResult | nu
     }
   }
   if (blockedEnds.length === 0) return null;
+  // The jog runs the way the piece is dragged, and nobody drew that slope.
+  if (rawEl.domain === AIR_RUN_DOMAIN && Math.abs(d.z) >= RUN_LEVEL_MM && !isPlumbLeg(d) && !isListedSlope(d)) {
+    refuse("unsupported_geometry", `The ${runLabel(model.elements, rawEl)} is joined to something that stays, and the piece added between them would slope the way it's dragged. Drag it level, or straight up or down`, [rawEl.id]);
+  }
 
   // Deterministic full-ID hash + collision-free suffix so long segment IDs and multi-step batch_edits never collide.
   let h = 2166136261;

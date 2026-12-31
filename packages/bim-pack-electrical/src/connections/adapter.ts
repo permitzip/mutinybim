@@ -32,6 +32,15 @@ export const electricalAdapter: TradeAdapter = {
     return electricalConnectorIds(elements, part);
   },
 
+  // An outgoing secondary does not make the transformer's supply ambiguous.
+  // Use the same input as the network reader. Multi-source gear still needs a choice.
+  inferMemberConnector(elements, _source, member) {
+    const gear = distributionOf(elements, member);
+    if (gear?.kind !== "transformer" || gear.input !== "primary") return undefined;
+    const ids = electricalConnectorIds(elements, member);
+    return ids.length === 2 && ids.includes("secondary") ? gear.input : undefined;
+  },
+
   positionsNeeded(elements, member, role) {
     if (role === "feeder") {
       const d = distributionOf(elements, member.part);

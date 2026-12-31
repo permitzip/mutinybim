@@ -7,7 +7,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
-  buildSheetSceneFor, executeCommand, quantityHandoff, sceneToSvg, sheetProof, withUpgradePolicy, type DrawingUnderlay, type ModelState,
+  buildSheetSceneFor, executeCommand, quantityHandoff, sceneToSvg, sheetProof, resolveUnderlayVectors, UNDERLAYS_VECTOR_RECORDS_FEATURE, withUpgradePolicy, type DrawingUnderlay, type ModelState,
   REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE,
 } from "@permitzip/bim-kernel";
 import {
@@ -15,7 +15,7 @@ import {
   REFERENCE_REGIONS_SHAFT, REFERENCE_REGIONS_SHAFT_TABLE, REFERENCE_REGIONS_SHEET, REFERENCE_REGIONS_UNDERLAY,
 } from "@permitzip/bim-first-party/seed";
 import { cutTo, withShowcaseFixture } from "../../bim-first-party/testing/showcase";
-import { runScript, sliceModel } from "../src";
+import { defineScript, documents, runScript, sliceModel } from "../src";
 import example from "../examples/reference-region-scale";
 
 installFirstPartyAddOns();
@@ -23,6 +23,8 @@ const showcase = withShowcaseFixture();
 
 function print(model: ModelState) {
   const sheet = cutTo(model, [REFERENCE_REGIONS_SHEET, REFERENCE_REGIONS_ROOM_TABLE, REFERENCE_REGIONS_SHAFT_TABLE, REFERENCE_REGIONS_UNDERLAY, "vp-g956-reference-page", "note-g956-reference-regions"]);
+  const page = sheet.elements[REFERENCE_REGIONS_UNDERLAY] as DrawingUnderlay;
+  expect(resolveUnderlayVectors(sheet.elements, page)).toMatchObject({ status: "ready", source: "record" });
   const scene = buildSheetSceneFor(sheet, REFERENCE_REGIONS_SHEET, { projectName: "MutinyBIM Showcase" });
   expect(sheetProof(sheet, REFERENCE_REGIONS_SHEET).findings).toEqual([]);
   return sceneToSvg(scene).replace(/\u00a0/g, " ").replaceAll("&#39;", "'").replaceAll("&apos;", "'").replaceAll("&quot;", "\"");
@@ -59,7 +61,7 @@ it("refuses a measurement across the detail's edge on the seeded page", () => {
 });
 
 it("marks the detail's measurement stale when the detail is recalibrated, and leaves the plan's alone", () => {
-  const unlocked = executeCommand(showcase(), { type: "edit_underlay", underlayId: REFERENCE_REGIONS_UNDERLAY, locked: false });
+  const unlocked = withUpgradePolicy(feature => feature === UNDERLAYS_VECTOR_RECORDS_FEATURE, () => executeCommand(showcase(), { type: "edit_underlay", underlayId: REFERENCE_REGIONS_UNDERLAY, locked: false }));
   if (!unlocked.ok) throw new Error(unlocked.error.message);
   const recalibrated = withUpgradePolicy(() => true, () => executeCommand(unlocked.model, {
     type: "calibrate_reference_region", underlayId: REFERENCE_REGIONS_UNDERLAY, regionId: REFERENCE_REGIONS_DETAIL, name: "Detail 3",
@@ -73,10 +75,28 @@ it("marks the detail's measurement stale when the detail is recalibrated, and le
 });
 
 it("the example measures shaft S1's width inside Detail 3 at the detail's scale", async () => {
-  const out = await runScript(example, { slice: sliceModel(showcase(), example.manifest.reads, [], [REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE]), values: {}, scriptHash: "sha256:g956" });
+  const out = await runScript(example, { slice: sliceModel(showcase(), example.manifest.reads, [], [REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE, UNDERLAYS_VECTOR_RECORDS_FEATURE]), values: {}, scriptHash: "sha256:g956" });
   if (out.kind !== "edits") throw new Error("expected edits");
   expect(out.report?.[0]?.value).toEqual({ region: "Detail 3", scale: "1:57", mmPerPageUnit: 20, widthM: 1.4, review: "pending" });
   const sent = JSON.stringify(out.batches);
   expect(sent.match(/"type":"record_reference_measurement"/g)).toHaveLength(1);
   expect(sent).not.toContain("calibrate_reference_region");
+});
+
+it("lists every reference measurement on the page with documents.referenceMeasurements", async () => {
+  const script = defineScript({
+    kind: "layout",
+    reads: { ids: [REFERENCE_REGIONS_UNDERLAY] },
+    parameters: {},
+    run(ctx) {
+      const rows = documents.referenceMeasurements(ctx, REFERENCE_REGIONS_UNDERLAY);
+      ctx.report("All measurements", rows.map((r) => ({ id: r.id, label: r.label, region: r.region?.name ?? null, value: r.quantity.value })));
+    },
+  });
+  const out = await runScript(script, { slice: sliceModel(showcase(), script.manifest.reads), values: {}, scriptHash: "sha256:g956-list" });
+  if (out.kind !== "edits") throw new Error("expected report");
+  expect(out.report?.[0]?.value).toEqual([
+    { id: REFERENCE_REGIONS_ROOM, label: "Room 101 floor, on the plan", region: null, value: 150 },
+    { id: REFERENCE_REGIONS_SHAFT, label: "Shaft S1 opening, in Detail 3", region: "Detail 3", value: 1.68 },
+  ]);
 });

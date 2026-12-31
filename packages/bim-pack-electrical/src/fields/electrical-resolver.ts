@@ -1,6 +1,7 @@
+import { assemblyRatingKA, deviceRating } from "../calc/equipment-ratings";
 import { parseConductorSize } from "@permitzip/bim-calc";
 import { projectBranchMinimum } from "../circuiting/wire-settings";
-import { faultCurrentKA, interruptingRatingA } from "../calc/fault-current";
+import { faultCurrentKA } from "../calc/fault-current";
 import { equipmentRole } from "../connections/equipment-role";
 import { hasIncompleteLoad } from "../connections/engine";
 import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
@@ -95,7 +96,10 @@ export const ELECTRICAL_FIELD_PATHS: readonly FieldPathInfo[] = [
   { path: "primary_system", label: "Transformer primary", on: "panel", example: "480V Δ" },
   { path: "secondary_system", label: "Transformer secondary", on: "panel", example: "208Y/120V" },
   { path: "kva", label: "Transformer rating, kVA", on: "panel", example: "75" },
-  { path: "kaic", label: "Short-circuit rating", on: "panel", example: "22 kAIC" },
+  { path: "kaic", label: "Device interrupting rating", on: "panel", example: "22 kAIC" },
+  { path: "required_sccr_ka", label: "Required assembly SCCR (kA)", on: "panel", example: "65 kA SCCR required" },
+  { path: "verified_sccr_ka", label: "Verified assembly SCCR (kA)", on: "panel", example: "65 kA SCCR verified" },
+  { path: "rating_review", label: "Legacy rating review", on: "panel", example: "Check legacy SCCR and units" },
   { path: "mounting", label: "Mounting", on: "panel", example: "Surface" },
   { path: "spaces", label: "Circuits / spaces", on: "panel", example: "42" },
   { path: "connected_kva", label: "Connected load (kVA)", on: "panel", example: "48.20" },
@@ -177,16 +181,28 @@ function enclosureText(v: FieldScalar): string {
   return /^NEMA/.test(t) ? t.replace(/^NEMA\s*/, "NEMA ") : `NEMA ${t.replace(/^TYPE\s*/, "")}`;
 }
 
-/** Conductors as a schedule writes them: "3#10, #10 G", "2 sets of 4#250, #2 G". Material prints in its own column. */
-export function scheduleConductorText(c: ConductorSet, hots: number, neutral: boolean): string {
-  const sets = Math.max(1, c.sets);
+function groundLabel(c: ConductorSet): string {
+  return c.groundRole?.toUpperCase() ?? "G";
+}
+
+/** Only a matching neutral joins the phase-size count. A different wire
+ * gets its own quantity on schedules, one-lines and equipment tags. */
+function phaseGroup(c: ConductorSet, hots: number, neutral: boolean) {
   const phase = parseConductorSize(c.phaseSize) ?? c.phaseSize;
   const n = c.neutralSize ? parseConductorSize(c.neutralSize) ?? c.neutralSize : neutral ? phase : undefined;
   const count = Math.max(1, hots) + (n && n === phase ? 1 : 0);
-  const parts = [`${count}#${phase}`];
-  if (n && n !== phase) parts.push(`#${n} N`);
-  if (c.groundSize) parts.push(`#${parseConductorSize(c.groundSize) ?? c.groundSize} G`);
-  return `${sets > 1 ? `${sets} sets of ` : ""}${parts.join(", ")}`;
+  return { group: `${count}#${phase}`, separateNeutral: n !== phase ? n : undefined };
+}
+
+/** Conductors as a schedule writes them: "3#10, #10 G", "2 sets of 4#250, #2 G". Material prints in its own column. */
+export function scheduleConductorText(c: ConductorSet, hots: number, neutral: boolean, bracketed = false): string {
+  const sets = Math.max(1, c.sets);
+  const { group: phase, separateNeutral } = phaseGroup(c, hots, neutral);
+  const parts = [phase];
+  if (separateNeutral) parts.push(`#${separateNeutral} N`);
+  if (c.groundSize) parts.push(`#${parseConductorSize(c.groundSize) ?? c.groundSize} ${groundLabel(c)}`);
+  const group = parts.join(", ");
+  return `${sets > 1 ? `${sets} sets of ` : ""}${bracketed ? `[${group}]` : group}`;
 }
 
 /** Conductors as one-lines print them: "4#4/0 AL, 1#4 AL G", "(2) SETS 4#350 CU, 1#1/0 G". `poles` is the breaker's poles (hot conductors). */
@@ -196,9 +212,11 @@ export function printedConductors(c: ConductorSet, poles: number): string {
 
 /** Conductors as the one-line writes them, material included: "4#4/0 CU, 1#4 G", "(2) SETS 4#250 AL…". */
 export function oneLineConductorText(c: ConductorSet, hots: number): string {
-  const phase = `${hots + (c.neutralSize ? 1 : 0)}#${c.phaseSize} ${c.material.toUpperCase()}`;
-  const ground = c.groundSize ? `, 1#${c.groundSize} G` : "";
-  return `${c.sets > 1 ? `(${c.sets}) SETS ` : ""}${phase}${c.neutralSize && c.neutralSize !== c.phaseSize ? ` (N #${c.neutralSize})` : ""}${ground}`;
+  const { group, separateNeutral } = phaseGroup(c, hots, false);
+  const phase = `${group} ${c.material.toUpperCase()}`;
+  const neutral = separateNeutral ? `, 1#${separateNeutral} N` : "";
+  const ground = c.groundSize ? `, 1#${c.groundSize} ${groundLabel(c)}` : "";
+  return `${c.sets > 1 ? `(${c.sets}) SETS ` : ""}${phase}${neutral}${ground}`;
 }
 
 // ------------------------------------------------------------------ supply.* (the feeder that serves a part, as the one-line prints it)
@@ -334,12 +352,6 @@ function ownDistributionField(elements: Elements, part: PartInstance, info: Dist
     }
     case "spaces":
       return info?.spaces ?? null;
-    case "kaic": {
-      const rating = interruptingRatingA(elements, part);
-      if (rating !== null) return rating / 1000;
-      const text = rawParam(elements, part, "aic", "sccr", "kaic", "aic_rating");
-      return typeof text === "string" ? text : null;
-    }
     default:
       return undefined;
   }
@@ -371,10 +383,24 @@ function ownField(elements: Elements, part: PartInstance, path: string, opts: Fi
       const v = rawParam(elements, part, "service");
       return out(typeof v === "string" ? v.toLowerCase() : null);
     }
+    case "rating_review": {
+      const issues: string[] = [];
+      if (rawParam(elements, part, "sccr") !== null) issues.push("Check legacy SCCR and units");
+      if (deviceRating(elements, part).review) issues.push("Check device interrupting rating and units");
+      return out(issues.join(". ") || null);
+    }
+    case "required_sccr_ka":
+    case "verified_sccr_ka": {
+      // Explicitly unit-bearing fields only. Neither is evidence for a device AIC.
+      const ka = assemblyRatingKA(elements, part, path);
+      if (ka === null) return out(null);
+      return out(ka, String(ka) + " kA SCCR " + (path === "required_sccr_ka" ? "required" : "verified"));
+    }
     case "kaic":
     case "aic": {
-      const v = ownDistributionField(elements, part, distributionOf(elements, part), "kaic") ?? null;
-      return out(v, typeof v === "number" ? `${faultCurrentKA(v * 1000)} kAIC` : v === null ? "" : String(v));
+      const { amps, review } = deviceRating(elements, part);
+      if (amps === null) return out(null);
+      return out(amps / 1000, `${faultCurrentKA(amps)} kAIC${review ? " (verify units)" : ""}`);
     }
   }
   const info = distributionOf(elements, part);
@@ -716,10 +742,11 @@ function ftypeField(elements: Elements, r: FeederTypeRow, field: string): FieldV
       return { text: r.mark };
     case "description":
       return { text: r.description ?? "" };
-    case "conductors": {
+    case "conductors":
+    case "conductors_bracketed": {
       if (!r.conductors) return EMPTY;
       const poles = feederRowPoles(elements, r);
-      return { text: poles === null ? "Check feeder poles" : scheduleConductorText(r.conductors, poles, Boolean(r.conductors.neutralSize)) };
+      return { text: poles === null ? "Check feeder poles" : scheduleConductorText(r.conductors, poles, Boolean(r.conductors.neutralSize), field === "conductors_bracketed") };
     }
     case "material":
       return r.conductors ? { text: r.conductors.material.toUpperCase() } : EMPTY;
@@ -809,7 +836,7 @@ function resolveDepth(elements: Elements, elementId: string, path: string, opts:
   return none(path);
 }
 
-/** A field of a feeder type by mark (the feeder schedule's rows): mark, conductors, material, ground, conduit_below_grade, conduit_above_grade, feeders. */
+/** A field of a feeder type by mark (the feeder schedule's rows): mark, conductors, conductors_bracketed, material, ground, conduit_below_grade, conduit_above_grade, feeders. */
 export function feederTypeField(elements: Elements, mark: string, field: string): ResolvedField {
   const row = feederTypeByMark(elements, mark);
   return row ? fromScalar(field, ftypeField(elements, row, field)) : none(field);
@@ -832,7 +859,7 @@ function resolvableHere(path: string): boolean {
 const COMPUTED_BARE = new Set([
   "circuit", "panel", "feeder", "source", "supply_from", "fed_from", "load", "load_va", "load_kva", "load_class", "voltage_phase",
   "bus", "bus_rating", "main_rating", "mains", "mains_text", "volts", "voltage_system", "primary_system", "secondary_system",
-  "wireway_size", "kaic", "phases_wires", "connected_kva", "demand_kva", "connected_a", "demand_a", "capacity_a",
+  "wireway_size", "kaic", "required_sccr_ka", "verified_sccr_ka", "rating_review", "phases_wires", "connected_kva", "demand_kva", "connected_a", "demand_a", "capacity_a",
 ]);
 
 // ------------------------------------------------------------------ the row

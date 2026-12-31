@@ -8,10 +8,12 @@ import * as esbuild from "esbuild";
 
 const guards = [
   ".github/scripts/__tests__/energyplus-ci.test.js",
+  ".github/scripts/__tests__/formal-verification-workflow.test.js",
   ".github/scripts/__tests__/secret-scan.test.js",
   "eslint/__tests__/typechecked-files.test.ts",
   "packages/bim-agent/__tests__/layer-guard.test.ts",
   "packages/bim-ai/__tests__/layer-guard.test.ts",
+  "packages/bim-cli/__tests__/headless-image.test.ts",
   "packages/bim-devserver/__tests__/demo-scripts-cross-platform.test.ts",
   "packages/bim-devserver/__tests__/start-bundle-paths.test.ts",
   "packages/bim-editor/__tests__/one-walk.test.ts",

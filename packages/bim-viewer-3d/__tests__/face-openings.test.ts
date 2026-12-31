@@ -130,6 +130,29 @@ test("the only open edges are on the two projected cut lines", () => {
   }
 });
 
+test("a graded drain stops at both trap faces in the viewer and exported mesh", () => {
+  const m: ModelState = { modelId: "traps", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const level = edit(m, { type: "create_level", levelId: "L", name: "Level", elevationMm: 3700 });
+  const bare = edit(level, { type: "route_run", idPrefix: "run", levelId: "L", size: { shape: "pipe", nominalMm: 38.1, material: "pvc" },
+    elevationMm: 3000, domain: "pipe", points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }], system: { id: "san", kind: "sanitary" } });
+  const trapped = edit(bare, { type: "place_run_accessory", segmentId: id, accessoryId: "trap", atMm: 2500, family: "dwv.p_trap" });
+  const seg = trapped.elements[id];
+  if (seg?.kind !== "run_segment") throw new Error("Missing drain");
+  expect(seg.start.z).not.toBe(seg.end.z);
+  const span = Math.hypot(seg.end.x, seg.end.z - seg.start.z);
+  const rise = (seg.end.z - seg.start.z) / span;
+  const host = modelSolids(trapped).find(s => s.elementId === id)!;
+  for (const mesh of [exported(trapped), world(host)]) {
+    const pipeAt = (s: number) => hit(mesh, s * seg.end.x / span, seg.start.z - 3000 + s * rise);
+    // 1½ inch PVC has a 48.26 mm OD. The generic trap occupies three outside diameters.
+    expect(pipeAt(2500)).toBe(false);
+    for (const sign of [-1, 1]) {
+      expect(pipeAt(2500 + sign * 72)).toBe(false);
+      expect(pipeAt(2500 + sign * 73)).toBe(true);
+    }
+  }
+});
+
 const lock = {
   "kernel.spiral_pitch_mm": 100, "kernel.spiral_width_mm": 8, "kernel.spiral_rise_mm": 2,
   "kernel.spiral_seat_mm": 25, "kernel.spiral_phase_mm": 0,

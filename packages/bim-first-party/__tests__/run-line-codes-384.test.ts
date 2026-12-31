@@ -154,3 +154,12 @@ it("refuses a system, and an older server that would print SAN; clearing always 
   expect(refused.ok ? "" : refused.error.message).toMatch(/older version/);
   expect(run(done(m, setCode([LEG], "CD")), setCode([LEG], null), old).ok).toBe(true);
 });
+
+it.each(["C\u2028D", "C\u2029D", "C\u0000D", "C\nD"])("rejects multiline and control codes on systems and pieces and ignores malformed saved values (%j)", (bad) => {
+  const m = drains();
+  const leg = m.elements[LEG];
+  if (leg?.kind !== "run_segment") throw new Error("no leg");
+  expect(run(m, setCode([LEG], bad)).ok).toBe(false);
+  expect(commandSchema.safeParse({ type: "set_system_graphics", systemId: leg.systemId, lineCode: bad }).success).toBe(false);
+  expect(runLineCode(m.elements, { systemId: leg.systemId, values: { [RUN_LINE_CODE_KEY]: bad } })).toBe("SAN");
+});

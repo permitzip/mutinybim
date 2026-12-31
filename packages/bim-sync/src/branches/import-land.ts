@@ -6,6 +6,7 @@ import {
   canonicalJson,
   checkImportFields,
   classificationWritable,
+  constructionStagesWritable,
   importObjectCheckRows,
   isObjectCheckProbe,
   disciplineLabel,
@@ -58,7 +59,8 @@ import { landFloorPlans, withFloorPlans } from "./import-floor-plans";
  * between chunks closes the half-made branch, and Main never changes. One more
  * revision adds the import's own record (`ifc_import`), and a last one the
  * floor plans, when they are asked for; failing at either doesn't fail the
- * import.
+ * import. All of them share one session, so the person can undo the whole
+ * import in one step (`undo` with `wholeImport`).
  */
 
 export interface ImportLandDeps {
@@ -68,8 +70,13 @@ export interface ImportLandDeps {
   /**
    * Where this host keeps the model's mesh files (`MeshFileStore`). With one, a product whose shape is a free-form mesh
    * may convert: every file the plan names is stored before any record lands. Without one, it stays linked.
+   *
+   * Hosts with quota or atomic batch storage may supply `putAll`, which receives every planned mesh file together (along
+   * with the importing actor) so quota is reserved across all files before any write and rolled back completely on failure.
    */
-  readonly meshFiles?: Pick<MeshFileStore, "put">;
+  readonly meshFiles?: Pick<MeshFileStore, "put"> & {
+    putAll?(files: ReadonlyMap<string, Uint8Array>, modelId: string, actor: Actor): Promise<void>;
+  };
   /** Nothing is kept (`previewImport`), so an import without a record isn't worth a line in the log. */
   readonly preview?: true;
 }
@@ -177,6 +184,9 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     // Classification codes (#2145): a peer that doesn't store them yet would lose them, so the report says why they are left out.
     const codesBlocked = (plan.report.classification?.stored ?? 0) > 0 && !withUpgradePolicy(reads, classificationWritable, thisServerReads)
       ? `the server can't store classification codes yet. Try again once it is updated` : undefined;
+    // Construction stages (#2306): a peer that doesn't store them yet would reject them, so the report says why they are left out.
+    const stagesBlocked = (plan.report.workSchedule?.stages ?? 0) > 0 && !withUpgradePolicy(reads, constructionStagesWritable, thisServerReads)
+      ? `the server can't store construction stages yet. Try again once it is updated` : undefined;
     const checked = new Set<string>();
     for (const record of plan.records) {
       if (record.kind !== "part") continue;
@@ -190,8 +200,8 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     // Recesses in walls: a wall landed without its own would be drawn whole, so it stays linked instead.
     const wallCutsBlocked = plan.records.some((r) => r.kind === "wall" && r.cuts && r.cuts.length > 0) && !reads(WALLS_CUTS_FEATURE)
       ? "the server can't store recesses in walls yet. Try again once it is updated" : undefined;
-    if (blockedPartDisciplines.size || codesBlocked || wallCutsBlocked) {
-      plan = planIfcImport(input.source, { ...options, ...(wallCutsBlocked ? { wallCutsBlocked } : {}), ...(blockedPartDisciplines.size ? { blockedPartDisciplines } : {}), ...(codesBlocked ? { classificationBlocked: codesBlocked } : {}) });
+    if (blockedPartDisciplines.size || codesBlocked || stagesBlocked || wallCutsBlocked) {
+      plan = planIfcImport(input.source, { ...options, ...(wallCutsBlocked ? { wallCutsBlocked } : {}), ...(blockedPartDisciplines.size ? { blockedPartDisciplines } : {}), ...(codesBlocked ? { classificationBlocked: codesBlocked } : {}), ...(stagesBlocked ? { stagesBlocked } : {}) });
       if (plan.report.converted === 0 || plan.records.length === 0) {
         await closeQuietly(deps, branch.modelId);
         return { status: "nothing", report: withObjectEvidence(plan, plan.report, [], false) };
@@ -199,14 +209,23 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     }
   }
   // Every mesh file first: no part may land naming a file that isn't kept. A file that can't be stored stops the import.
-  if (plan.meshFiles && deps.meshFiles) {
-    for (const [digest, bytes] of plan.meshFiles) {
-      try {
-        await deps.meshFiles.put(digest, bytes, input.main.modelId);
-      } catch (err) {
-        await closeQuietly(deps, branch.modelId);
-        throw new ImportRefusal(`A mesh file couldn't be stored (${err instanceof Error ? err.message : String(err)}), so nothing was imported`);
+  if (plan.meshFiles?.size && deps.meshFiles) {
+    if (await input.isCancelled?.()) {
+      await closeQuietly(deps, branch.modelId);
+      return { status: "cancelled", report: plan.report, landed: 0 };
+    }
+    try {
+      if (deps.meshFiles.putAll) {
+        await deps.meshFiles.putAll(plan.meshFiles, input.main.modelId, input.actor);
+      } else {
+        for (const [digest, bytes] of plan.meshFiles) {
+          await deps.meshFiles.put(digest, bytes, input.main.modelId);
+        }
       }
+    } catch (err) {
+      await closeQuietly(deps, branch.modelId);
+      if (err instanceof ImportRefusal) throw err;
+      throw new ImportRefusal(`A mesh file couldn't be stored (${err instanceof Error ? err.message : String(err)}), so nothing was imported`);
     }
   }
   const session = `import-${globalThis.crypto.randomUUID()}`;
@@ -216,6 +235,7 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
   const needing: ImportSetAside[] = [];
   let landed = 0;
   let revisions = 0;
+  let firstRevision: number | undefined;
   let landedRevision: number | undefined;
   input.onProgress?.({ landed, total: plan.records.length, branch });
   for (const [i, chunk] of chunks.entries()) {
@@ -235,13 +255,18 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
           baseRevision: head.revision,
           actor: input.actor,
           clientSessionId: session,
-          command: { type: "import_elements", sourceId: input.source.id.slice(0, 200), label: `Import ${input.source.label}`.slice(0, 160), chunk: i + 1, of: chunks.length },
+          command: {
+            type: "import_elements", sourceId: input.source.id.slice(0, 200), label: `Import ${input.source.label}`.slice(0, 160), chunk: i + 1, of: chunks.length,
+            // An earlier planned chunk may have been set aside in full.
+            ...(firstRevision === undefined ? { startsImport: true as const } : {}),
+          },
         },
         { writerReads: thisServerReads, importLanding: { records: pending } },
       );
       if (outcome.status === "committed") {
         landed += pending.length;
         revisions += 1;
+        firstRevision ??= outcome.revision;
         landedRevision = outcome.revision;
         break;
       }
@@ -289,6 +314,7 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     revisions += plans.revisions;
     landedRevision = plans.landedRevision;
   }
+  if (!deps.preview && firstRevision !== undefined) told = { ...told, firstSave: { modelId: branch.modelId, revision: firstRevision } };
   // A stop can arrive while the final submission or the field check is in flight.
   if (await input.isCancelled?.()) {
     await closeQuietly(deps, branch.modelId);

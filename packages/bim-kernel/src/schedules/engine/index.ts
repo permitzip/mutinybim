@@ -13,6 +13,7 @@ import type { TypeEditDraft, ScheduleCellEdit, CellEditPlan } from "./edit";
 import type { RowSet, ScheduleProblem } from "./types";
 
 export type * from "./types";
+export { storedScheduleQuantityField } from "./fields";
 export { scheduleRowsOf } from "../rows";
 export { cellAt as scheduleCellAt } from "./column-values";
 export { gridColumnDisplay } from "./cell-text";
@@ -102,6 +103,7 @@ export {
   csvRunsAsFormula,
   scheduleCsvDefinitionOf,
   scheduleCsvFillMap,
+  scheduleCsvHash,
   scheduleCsvViewOf,
   ScheduleCsvExportError,
   SCHEDULE_CSV_EXPORT_MAX_ROWS,
@@ -119,3 +121,17 @@ export { mapConstructionActivities, type ActivityModelCoverage, type ActivityQua
 export { nativeStageDateRebaseInput, reviewNativeStageDateRebase, type NativeStageDateRebaseReview } from "../../construction/date-rebase";
 export { pinApprovedSchedule, previewScheduleRebase, type ScheduleBaselinePin, type ScheduleCalendarWindow, type ScheduleRebaseBand, type ScheduleRebaseChange, type ScheduleRebaseLane, type ScheduleRebasePreview } from "../baseline-rebase";
 export { ganttCellAddress, ganttCellPosition, ganttRangeBounds, readStyledGanttCells, readStyledGanttLayout, reviewStyledGantt, styledGanttSelection, type GanttBand, type GanttCellFill, type GanttCellReview, type GanttCellValue, type StyledGanttEvidence, type StyledGanttLayout, type StyledGanttReview } from "../styled-gantt";
+export {
+  pdfGanttSourceOf,
+  reviewPdfGantt,
+  suggestPdfGanttBands,
+  type PdfGanttBandSuggestion,
+  type PdfGanttEndpoint,
+  type PdfGanttPageRegion,
+  type PdfGanttReview,
+  type PdfGanttRowReview,
+  type PdfGanttRowStatus,
+  type PdfGanttSource,
+  type PdfGanttSuggestedBand,
+  type SuggestPdfGanttBandsOptions,
+} from "../pdf-gantt";

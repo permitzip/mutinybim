@@ -9,10 +9,11 @@
  *   5. DHWR recirculation solver & loop sizing (`domestic_hot_water_return`, heat loss/ΔT + explicit GPM, pump curve & buffer tank)
  *   6. Hydrant/service flow-test N^1.85 curve, inline device ΔP & EnergyPlus #190 Table:Lookup curves, main vs. branch Hunter notes
  *   7. Live gas sizing calc sheet: built-in IFGC fallback, `branch_length`, multi-segment / multi-zone summary
- *   8. Built-in IPC 912.3 wet-vent fallback & configurable per-size cleanout spacing (50 ft <= 3", 100 ft >= 4", overridable)
+ *   8. Built-in IPC 912.3 wet-vent fallback & configurable per-size cleanout spacing (IPC 2021 default 100 ft, overridable)
  */
 import {
   DEFAULT_SETTINGS,
+  insertPartOnRun,
   planCommit,
   resolveConnectors,
   runNeighbours,
@@ -30,6 +31,7 @@ import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import {
   builtinIfgcGasTable,
   cleanoutSpacingForSizeFt,
+  evaluateDevicePressureDrop,
   evaluateGasSizingSheet,
   evaluatePerformanceCurve,
   evaluatePumpCurve,
@@ -752,6 +754,54 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     return { report, sizing: runSizeSystem(model, "sys-dhwr") };
   }
 
+  it("withholds pump approval in both return calculations outside an inline device's curve", () => {
+    const loop = buildDhwr(50, { designFlowGpm: 2, maxVelocityFps: 10 });
+    const device: PartTypeDefinition = {
+      ...RECIRC_PUMP(50),
+      familyName: "Inline strainer",
+      category: "pipe_accessory",
+      connectors: RECIRC_PUMP(50).connectors.map(c => ({ ...c, diameter: 0.5 * IN, flowDirection: "bidirectional" as const })),
+      typeParams: [{ name: "pressure_drop_curve", label: "Loss", kind: "text" }],
+      typeValues: { pressure_drop_curve: "[[0,0],[1,1]]" },
+    };
+    const plan = insertPartOnRun(loop, { runId: "dhwr-s1" as ElementId, atMm: 50 * FT, partDefinitionId: "strainer", partType: device });
+    if ("refused" in plan) throw Error(plan.refused);
+    const model = apply(loop, plan);
+    const report = pipeSystemReportOf(model.elements, "sys-dhwr");
+    if (report?.kind !== "water") throw Error("Expected a return pressure report");
+    expect(report.dhwr?.pump?.elementId).toBe("p1");
+    expect(report.dhwr?.pump?.meetsDuty).toBeNull();
+    expect(report.unverified).toContainEqual(expect.stringMatching(/outside.*pressure.drop curve/i));
+    const sizing = runSizeSystem(model, "sys-dhwr");
+    expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+    expect(sizing.dhwr?.incompleteHead).toBe(true);
+    expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "missing_device_loss" }));
+  });
+
+  it("withholds a pump pass when no listed return size can meet the velocity limit", () => {
+    const rating = { rated_gpm: 2, rated_head_ft: 30 };
+    // At 2 gpm even the largest listed copper bore exceeds 0.001 ft/s.
+    const { sizing } = ratedLoop(rating, 0.001);
+    expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "no_size_fits", severity: "error" }));
+    expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+    expect(ratedLoop({ ...rating, rated_gpm: 1 }, 0.001).sizing.dhwr?.pump?.meetsDuty).toBe(false);
+    expect(ratedLoop(rating).sizing.dhwr?.pump?.meetsDuty).toBe(true);
+  });
+
+  it("marks the loop head incomplete if a saved return pipe product is unavailable", () => {
+    const m = buildDhwr(25, { designFlowGpm: 2 });
+    const seg = m.elements["dhwr-s1"];
+    if (seg?.kind !== "run_segment" || seg.size.shape !== "pipe") throw Error("Expected a return pipe");
+    const model = { ...m, elements: { ...m.elements, [seg.id]: { ...seg, size: { ...seg.size, spec: "unavailable.product" } } } };
+    const result = registry.run({ calc: "plumbing.size_system", inputs: { system_id: "sys-dhwr" }, model, state: "VA" });
+    if (!result.ok) throw Error(result.reason);
+    const sizing = result.run.detail as PipeSystemSizing;
+    expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "no_size_fits", severity: "warning" }));
+    expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+    expect(result.run.values.find(v => v.key === "loop_head_ft")?.label).toMatch(/incomplete/i);
+    expect(result.run.steps.find(s => s.label === "Loop head & pump duty")?.detail).toMatch(/incomplete/i);
+  });
+
   it("requires the pump curve to cover the design flow, including its endpoints", () => {
     const check = (lo: number, hi: number) => ratedLoop({
       pump_curve: JSON.stringify({ kind: "table_lookup", independent: [lo, hi], dependent: [35, 30], interpolation: "linear" }),
@@ -765,6 +815,21 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     }
     expect(check(0, 2).report.pass).toBe(true);
     expect(check(2, 4).report.pass).toBe(true);
+  });
+
+  it("requires pump curves to map gpm to feet of head when the axes are declared", () => {
+    const curve = (independentVar: string, dependentVar: string) => JSON.stringify({
+      kind: "table_lookup", independentVar, dependentVar, independent: [0, 5], dependent: [80, 60],
+    });
+    for (const pump_curve of [curve("flow_gpm", "power_w"), curve("flow_lps", "head_ft")]) {
+      const { report, sizing } = ratedLoop({ pump_curve });
+      expect(report.pass).toBeNull();
+      expect(report.dhwr?.pump?.availableHeadAtDutyFt).toBeNull();
+      expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+      expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "pump_duty_unknown" }));
+      expect(ratedLoop({ pump_curve, rated_gpm: 1, rated_head_ft: 50 }).report.pass).toBe(false);
+    }
+    expect(ratedLoop({ pump_curve: curve("flow_gpm", "head_ft") }).report.dhwr?.pump?.availableHeadAtDutyFt).toBe(72);
   });
 
   it("withholds a pass for a connected pump with no curve or complete duty rating", () => {
@@ -887,6 +952,37 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     expect(prop!.velocityFps!).toBeLessThanOrEqual(3 + 1e-6);
   });
 
+  it("reports the same return velocity limit that the segment check and pipe sizing use", () => {
+    const settings = {
+      type: "plumbing_settings", name: PLUMBING_SETTINGS_NAME, sizingMode: "check",
+      codeRules: { water: { maxDhwrVelocityFps: 1 } },
+    } as const;
+    const project = apply(buildDhwr(25, {}), [
+      { type: "save_catalog_entry", entry: { ...settings, dhwrBySystem: { "sys-dhwr": { designFlowGpm: 2 } } } },
+    ]);
+    // 2 gpm in the drawn half-inch copper line is above 1 ft/s but below 4 ft/s.
+    const check = (model: ModelState, limit: number, over: boolean) => {
+      const report = pipeSystemReportOf(model.elements, "sys-dhwr");
+      if (report?.kind !== "water") throw Error("Expected a return pressure report");
+      expect(report.segments.map(s => s.overVelocity)).toEqual([over]);
+      expect(runSizeSystem(model, "sys-dhwr").dhwr?.maxVelocityFps).toBe(limit);
+      expect(report.dhwr?.maxVelocityFps).toBe(limit);
+      if (over) {
+        const warning = report.warnings.find(w => w.message.includes(`${limit} ft/s limit`));
+        expect(warning).toBeDefined();
+        expect(warning?.message).not.toContain("typical");
+      }
+    };
+    check(project, 1, true);
+    const system = apply(project, [
+      { type: "set_system_design", systemId: "sys-dhwr", design: { pipe: { maxVelocityFps: 4 } } },
+    ]);
+    check(system, 4, false);
+    check(apply(system, [
+      { type: "save_catalog_entry", entry: { ...settings, dhwrBySystem: { "sys-dhwr": { designFlowGpm: 2, maxVelocityFps: 2 } } } },
+    ]), 2, true);
+  });
+
   it("charges a return shutoff for its pressure loss without adding another loop of flow", () => {
     const base = buildDhwr(25, { designFlowGpm: 2 });
     const valved = apply(base, [
@@ -993,13 +1089,13 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
     expect(ev.meetsDuty).toBe(true);
   });
 
-  it("applies inline device fixed ΔP (RPZ) and manufacturer curve (water meter), flow-test supply, and exposes main vs. branch Hunter notes", () => {
+  function meteredSupply(curve?: string, fixedLossPsi = 10) {
     const INLINE_RPZ: PartTypeDefinition = {
       familyName: "RPZ Backflow Preventer",
       typeName: "1 in",
       category: "pipe_accessory",
       typeParams: [{ name: "pressure_drop_psi", label: "Fixed ΔP (psi)", kind: "number", unit: "none" }],
-      typeValues: { pressure_drop_psi: 10 },
+      typeValues: { pressure_drop_psi: fixedLossPsi },
       instanceParams: [],
       connectors: [
         { id: "in", label: "In", domain: "pipe", systemKind: "domestic_cold_water", position: [-100, 0, 0], direction: [-1, 0, 0], shape: "round", diameter: 1 * IN, flowDirection: "in" },
@@ -1016,7 +1112,7 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
       category: "pipe_accessory",
       typeParams: [{ name: "pressure_drop_curve", label: "ΔP Curve", kind: "text" }],
       typeValues: {
-        pressure_drop_curve: JSON.stringify({
+        pressure_drop_curve: curve ?? JSON.stringify({
           kind: "table_lookup",
           independentVar: "flow_gpm",
           dependentVar: "pressure_drop_psi",
@@ -1039,7 +1135,7 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
       source: BUILTIN,
     };
 
-    const m = apply(emptyModel("ws1-dev-dp"), [
+    return apply(emptyModel("ws1-dev-dp"), [
       { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
       { type: "place_part", partId: "src", typeId: "t:src", partType: WATER_SOURCE, levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 0, mark: "MAIN" },
       { type: "place_part", partId: "mtr", typeId: "t:mtr", partType: INLINE_METER, levelId: "L1", position: { x: 5 * FT, y: 0 }, offsetMm: 0, mark: "WM-1" },
@@ -1117,7 +1213,48 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
         },
       },
     ]);
+  }
 
+  it("withholds a pressure pass when a meter supplies head instead of pressure loss and has no fixed loss", () => {
+    const m = meteredSupply(JSON.stringify({ kind: "quadratic", dependentVar: "head_ft", coefficients: [1, 0, 0] }));
+    const meter = m.elements.mtr as PartInstance;
+    expect(evaluateDevicePressureDrop(m.elements, meter, 3)).toBeNull();
+    const report = pipeSystemReportOf(m.elements, "sys-cw");
+    if (report?.kind !== "water") throw Error("Expected a supply pressure report");
+    expect(report.pass).toBeNull();
+    expect(report.unverified).toContainEqual(expect.stringMatching(/pressure.drop curve/i));
+    expect(runSizeSystem(m, "sys-cw").findings).toContainEqual(expect.objectContaining({ elementId: "mtr", code: "missing_device_loss" }));
+    expect(evaluateDevicePressureDrop(m.elements, { ...meter, values: { pressure_drop_psi: 2 } }, 3))
+      .toMatchObject({ basis: "fixed", lossPsi: 2 });
+  });
+
+  it.each([
+    ["negative fixed loss", undefined, -1, "rpz"],
+    ["negative curve loss", "[[0,-1],[100,-1]]", 10, "mtr"],
+    ["clamped table", "[[0,0],[1,1]]", 10, "mtr"],
+    ["out-of-range polynomial", '{"kind":"quadratic","coefficients":[0,1,0],"maxX":1}', 10, "mtr"],
+  ] as const)("withholds a water pressure verdict for %s", (_, curve, fixed, elementId) => {
+    const m = meteredSupply(curve, fixed);
+    const report = pipeSystemReportOf(m.elements, "sys-cw");
+    if (report?.kind !== "water") throw Error("Expected a supply pressure report");
+    expect(report.pass).toBeNull();
+    expect(report.unverified).toContainEqual(expect.stringMatching(/pressure.drop curve/i));
+    expect(runSizeSystem(m, "sys-cw").findings).toContainEqual(expect.objectContaining({ elementId, code: "missing_device_loss" }));
+  });
+
+  it("uses the fixed type loss outside the curve and accepts zero loss and the curve endpoint", () => {
+    const m = meteredSupply(undefined, 0);
+    const rpz = m.elements.rpz as PartInstance;
+    const part = { ...rpz, values: { pressure_drop_curve: "[[0,0],[1,1]]" } };
+    const meter = m.elements.mtr as PartInstance;
+    expect(evaluateDevicePressureDrop(m.elements, meter, 101)).toMatchObject({ lossPsi: 15, extrapolated: true });
+    expect(evaluateDevicePressureDrop(m.elements, part, 1)).toMatchObject({ basis: "curve", lossPsi: 1 });
+    expect(evaluateDevicePressureDrop(m.elements, part, 2)).toMatchObject({ basis: "fixed", lossPsi: 0 });
+    expect(pipeSystemReportOf(m.elements, "sys-cw")).toMatchObject({ kind: "water", pass: true });
+  });
+
+  it("applies inline device fixed ΔP (RPZ) and manufacturer curve (water meter), flow-test supply, and exposes main vs. branch Hunter notes", () => {
+    const m = meteredSupply();
     const rep = pipeSystemReportOf(m.elements, "sys-cw");
     expect(rep?.kind).toBe("water");
     if (rep?.kind !== "water") return;
@@ -1302,9 +1439,9 @@ describe("WS-1.8: Built-in IPC 912.3 wet-vent fallback & configurable per-size c
     }
   });
 
-  it("proposes cleanouts every 50 ft on <= 3\" drains and every 100 ft on >= 4\" drains, with options & project overrides", () => {
-    expect(cleanoutSpacingForSizeFt(2)).toBe(50);
-    expect(cleanoutSpacingForSizeFt(3)).toBe(50);
+  it("uses 100 ft on IPC 2021 horizontal drains of all sizes, with options & project overrides", () => {
+    expect(cleanoutSpacingForSizeFt(2)).toBe(100);
+    expect(cleanoutSpacingForSizeFt(3)).toBe(100);
     expect(cleanoutSpacingForSizeFt(4)).toBe(100);
     expect(cleanoutSpacingForSizeFt(6)).toBe(100);
     expect(cleanoutSpacingForSizeFt(3, { spacingFt: 75 })).toBe(75);
@@ -1325,12 +1462,12 @@ describe("WS-1.8: Built-in IPC 912.3 wet-vent fallback & configurable per-size c
         },
       ]);
 
-    // 80 ft 3" drain -> gets a 50 ft spacing cleanout
+    // 80 ft 3" drain is below the 100 ft threshold.
     const m3 = buildDrain(3, 80);
     const ans3 = proposeCleanouts(m3, { roomIds: ["dr-s1"] });
     expect("refused" in ans3).toBe(false);
     if (!("refused" in ans3)) {
-      expect(ans3.ghosts.filter((g) => g.spot === "spacing")).toHaveLength(1);
+      expect(ans3.ghosts.filter((g) => g.spot === "spacing")).toHaveLength(0);
     }
 
     // 80 ft 4" drain -> 100 ft spacing -> 0 spacing cleanouts

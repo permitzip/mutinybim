@@ -22,6 +22,12 @@ export const SLABS_EDGE_THICKENING_FEATURE = "slabs:edge_thickening";
 /** Cuts part way into a wall (`Wall.cuts`, `set_wall_cut`). A peer without it can draw the wall whole, so `set_wall_cut` is refused; an undo, a copy of the wall and a branch merge still land. */
 export const WALLS_CUTS_FEATURE = "walls:cuts";
 
+/** Explicit bevel or shoulder-notch cut at a column's top end (`Column.headCut`, `set_column_head_cut`). A peer without it draws a flat head, so `set_column_head_cut` is refused until every connected peer supports it. */
+export const COLUMNS_HEAD_CUT_FEATURE = "columns:head_cut";
+
+/** Plan mitre angle cuts at a rectangular beam's start and/or end (`Beam.startCutDeg`, `Beam.endCutDeg`, `set_beam_end_cuts`). A peer without it draws square ends, so writers refuse until every connected peer supports it. */
+export const BEAMS_END_CUTS_FEATURE = "beams:end_cuts";
+
 /**
  * Associative placement: a component's `anchor` (what its plan position follows: an element, the centroid of several,
  * a grid intersection or a point on a grid line) and its `supports` (what it is built to carry, bookkeeping only),
@@ -54,3 +60,11 @@ export const LEADER_ROUTING_FEATURE = "annotation:leader_routing";
  * any named element is deleted. A peer without it would drop the field, so writers refuse while one is connected.
  */
 export const NOTE_ABOUT_ELEMENTS_FEATURE = "annotation:note_about_elements";
+
+/**
+ * Explicit named alignment group for separately editable text notes scoped to one view or sheet
+ * (`DrawingItem.alignGroup`, `set_note_align_group`). Members align wrapped lines to the group's widest marker while
+ * keeping independent identity, owner, width, leaders and editability. A peer without it would drop the field, so
+ * writers refuse while one is connected.
+ */
+export const NOTE_ALIGN_GROUP_FEATURE = "annotation:note_align_group";

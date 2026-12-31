@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { collectRunElements, ownLineCode, RUN_LINE_CODE_KEY, RUN_LINE_CODE_MAX, runLineCode, systemLineCode, type Command, type ModelState, type RunSegment } from '@permitzip/bim-kernel'
+import { useMemo, useState } from 'react'
+import { connectedRunPieces, ownLineCode, RUN_LINE_CODE_KEY, RUN_LINE_CODE_MAX, runLineCode, systemLineCode, type Command, type ModelState, type RunSegment } from '@permitzip/bim-kernel'
 import { Button } from '../ui/button'
 import { Field, FieldDescription, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
@@ -20,10 +20,7 @@ export function RunLineCode({ element: el, model, canEdit, onCommand }: { elemen
   const [code, setCode] = useState(own ?? '')
   const [scope, setScope] = useState<'piece' | 'run'>('run')
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
-  const pieces = scope === 'piece' ? [el] : collectRunElements(model.elements, { segmentId: el.id, includeSubBranches: false }).segmentIds.flatMap((id) => {
-    const piece = model.elements[id]
-    return piece?.kind === 'run_segment' && piece.systemId === el.systemId ? [piece] : []
-  })
+  const pieces = useMemo(() => scope === 'piece' ? [el] : connectedRunPieces(model.elements, el), [scope, el, model.elements])
   const send = (value: string | null, done: string) => {
     const err = onCommand({ type: 'set_element_values', elementIds: pieces.map((piece) => piece.id), values: { [RUN_LINE_CODE_KEY]: value } })
     setMessage(err ? { error: true, text: err } : { error: false, text: done })
