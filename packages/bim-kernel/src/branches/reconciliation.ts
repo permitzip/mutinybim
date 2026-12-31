@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { sha384Digest } from "@permitzip/bim-authorship";
 import { designFields } from "../elements/design-fields";
+import { topTieRow, tiedHeightMm } from "../placement/top-tie";
 import { canonicalJson } from "../canonical";
 import { withModelStatePacks } from "../packs/scope";
 import { surfaceFaceRow } from "../surfaces/faces";
@@ -33,6 +34,21 @@ function point(o: unknown) {
   return typeof x === "number" && typeof y === "number" ? { x, y } : undefined;
 }
 
+/** Compare bases in the level's local frame. The level elevations are checked separately. */
+function verticalPlacement(el: BimElement, all: Map<string, BimElement>) {
+  const p = "placement" in el ? el.placement : null;
+  if (!p || (p.kind !== "line" && p.kind !== "point") || (p.kind === "line" && p.baseSurface)) return;
+  const row = topTieRow(el.kind);
+  if (!row) return;
+  const base = p.kind === "point" ? p.offsetMm : Math.min(p.startOffsetMm, p.endOffsetMm);
+  if (!Number.isFinite(base)) return;
+  const height = tiedHeightMm(p, id => {
+    const level = all.get(id);
+    return level?.kind === "level" ? level.elevationMm : null;
+  }) ?? row.height(el);
+  return { base, height: height && Number.isFinite(height) && height > 0 ? height : null };
+}
+
 function signature(el: BimElement, all: Map<string, BimElement>) {
   const bounds = field(el, "bounds");
   const polygon = field(el, "outline") ?? field(bounds, "outline");
@@ -59,7 +75,7 @@ function signature(el: BimElement, all: Map<string, BimElement>) {
     return key(String(field(ref, "number") ?? field(ref, "name") ?? field(field(ref, "definition"), "typeName") ?? ""));
   });
   const datum = el.kind === "level" && Number.isFinite(el.elevationMm) ? el.elevationMm : undefined;
-  return { el, context, center, length, datum, label: key(label), name: label || el.id, classification: field(el, "classId") ?? field(el, "openingType") };
+  return { el, context, center, length, datum, vertical: verticalPlacement(el, all), label: key(label), name: label || el.id, classification: field(el, "classId") ?? field(el, "openingType") };
 }
 
 type Signature = ReturnType<typeof signature>;
@@ -77,6 +93,12 @@ function buckets(s: Signature, search: boolean) {
 
 function evidence(a: Signature, b: Signature) {
   if (a.classification && b.classification && a.classification !== b.classification) return 0;
+  // A full storey and a parapet can have the same centreline and even overlap at the eave.
+  // Keep the candidate for manual review if its base has shifted by a whole member height.
+  const av = a.vertical, bv = b.vertical;
+  const shifted = av && bv
+    ? Math.abs(av.base - bv.base) >= Math.min(av.height ?? Infinity, bv.height ?? Infinity)
+    : ((av ?? bv)?.base ?? 0) !== 0;
   let score = a.label && a.label === b.label ? 6 : 0;
   if (a.datum !== undefined && a.datum === b.datum) score += 7;
   if (a.center && b.center) {
@@ -88,7 +110,11 @@ function evidence(a: Signature, b: Signature) {
   }
   if (a.context[0] && b.context[0] && a.context[0] !== b.context[0]) return 0;
   if (score) for (const [i, ref] of a.context.entries()) if (ref && ref === b.context[i]) score += 2;
-  return score;
+  // A single segment of a split run can share the centre of the entire run.
+  // A span under half its counterpart outside the length tolerance needs review.
+  const partial = a.length !== undefined && b.length !== undefined &&
+    Math.abs(a.length - b.length) >= 150 && 2 * Math.min(a.length, b.length) < Math.max(a.length, b.length);
+  return shifted || partial ? Math.min(score, 1) : score;
 }
 
 /** Index candidates once. Equal evidence and competing sources require an explicit choice. */
@@ -154,13 +180,42 @@ export function reconciliationRefs(el: BimElement, model: ModelState) {
   return [...ids];
 }
 
-export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[]) {
-  return withModelStatePacks(local, () => planInDestination(local, incoming, choices));
+/** Only resolve sources already visible to the caller. No mapping grants access.
+ * Baselines belong to individual objects and may span many upstream revisions. */
+export function reconciliationBaselines(local: ModelState, accessible: readonly string[]) {
+  const names = new Map<string, string>(accessible.map(id => [hash([local.modelId, id]), id]));
+  const result = new Map<string, { earliest: number; latest: number; objects: number }>();
+  for (const el of elementValues(local.elements)) {
+    if (!isLiveElement(el)) continue;
+    for (const m of (el as Tracked).reconciliation ?? []) {
+      const name = names.get(m.source);
+      if (!name) continue;
+      const pin = result.get(name) ?? { earliest: m.revision, latest: m.revision, objects: 0 };
+      pin.earliest = Math.min(pin.earliest, m.revision);
+      pin.latest = Math.max(pin.latest, m.revision);
+      pin.objects++;
+      result.set(name, pin);
+    }
+  }
+  return result;
 }
 
-function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[]) {
-  if (local.modelId === incoming.modelId) throw Error("Choose an independent model.");
-  const source = hash([local.modelId, incoming.modelId]);
+/** The host may attest the immutable snapshot that created an independent copy.
+ * This selects a correspondence namespace, never a branch parent or a permission. */
+export interface ReconciliationOrigin {
+  readonly modelId: string;
+  readonly revision: number;
+}
+
+export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[], origin?: ReconciliationOrigin) {
+  if (origin && (incoming.revision !== 0 || !origin.modelId || origin.modelId === incoming.modelId ||
+      !Number.isSafeInteger(origin.revision) || origin.revision < 0)) throw Error("Only an original fork snapshot can represent an upstream revision.");
+  return withModelStatePacks(local, () => planInDestination(local, incoming, choices, origin ?? incoming));
+}
+
+function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[], identity: ReconciliationOrigin) {
+  if (local.modelId === incoming.modelId || local.modelId === identity.modelId) throw Error("Choose an independent model.");
+  const source = hash([local.modelId, identity.modelId]);
   const objects = elementValues(incoming.elements).filter(isLiveElement);
   const current: Tracked[] = elementValues(local.elements).filter(isLiveElement);
   const decisions = new Map(choices.map(c => [c.id, c]));
@@ -206,7 +261,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     const state = base ? changed ? edited ? "conflict" : "updated" : edited ? "local edits" : "accepted"
       : ambiguous ? "ambiguous" : target ? "match" : "new";
     const out = target ?? asElementId("rc-" + hash([source, el.id]).slice(7, 39));
-    const blocked = (!allowed.has(el.kind) && !surfaceFaceRow(el.kind)) || !!(base && incoming.revision < base.revision) ||
+    const blocked = (!allowed.has(el.kind) && !surfaceFaceRow(el.kind)) || !!(base && identity.revision < base.revision) ||
       (!target && Object.hasOwn(local.elements, out)) || !!destination?.reconciliation?.some(m => m.source === source && m.object !== el.id);
     if (action !== "defer") {
       if (blocked || ambiguous || (!target && action === "keep")) throw Error("Resolve or defer " + el.id);
@@ -247,7 +302,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     }) : old;
     if (!next) throw Error("Choose an existing record to keep.");
     const record = { ...next, id, version: old?.version ?? 0, authoredRev: old?.authoredRev ?? {} };
-    const baseline = { source, object: el.id, revision: incoming.revision, incoming: stamp(el), local: stamp(record) };
+    const baseline = { source, object: el.id, revision: identity.revision, incoming: stamp(el), local: stamp(record) };
     const tracked: Tracked = { ...record, reconciliation: [...(old?.reconciliation ?? []).filter(m => m.source !== source), baseline] };
     if (take) changes.push(tracked);
     writes.push({ elementId: id, record: tracked });
@@ -288,20 +343,50 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
   return { rows, writes, add, changes, missing: [...missing], problems, removed };
 }
 
+interface ImpactBounds {
+  readonly ids: ReadonlySet<ElementId>;
+  readonly boxes: readonly PlanBox[];
+}
+
+function collectBounds(model: ModelState, ids: ReadonlySet<ElementId>, boxes: PlanBox[]) {
+  for (const id of ids) {
+    const el = model.elements[id];
+    const box = el && isLiveElement(el) && elementPlanBox(model, el);
+    if (box) boxes.push(box);
+  }
+}
+
+/** Before decisions, check only reviewed correspondences. Resolve bounds in each model's
+ * own type and host graph, then traverse sibling references using destination IDs only. */
+export function reconciliationImpactScope(local: ModelState, incoming: ModelState,
+  plan: ReturnType<typeof planReconciliation>, choices: readonly ReconcileChoice[]) {
+  if (choices.length) return { kind: "adopted" as const, objects: plan.changes.length, changes: plan.changes };
+  const ids = new Set(plan.removed);
+  const sourceIds = new Set<ElementId>();
+  for (const row of plan.rows) {
+    if (!row.target || (row.state !== "updated" && row.state !== "conflict")) continue;
+    ids.add(row.target);
+    sourceIds.add(row.id);
+  }
+  const boxes: PlanBox[] = [];
+  withModelStatePacks(local, () => collectBounds(local, ids, boxes));
+  withModelStatePacks(incoming, () => collectBounds(incoming, sourceIds, boxes));
+  return { kind: "mapped" as const, objects: ids.size, changes: { ids, boxes } };
+}
+
 /** Plan overlap is a coordination hint, never proof of a clash or a reason to edit a sibling. */
-export function reconciliationImpact(model: ModelState, changes: readonly BimElement[]) {
+export function reconciliationImpact(model: ModelState, changes: readonly BimElement[] | ImpactBounds) {
   return withModelStatePacks(model, () => impactInBranch(model, changes));
 }
 
-function impactInBranch(model: ModelState, changes: readonly BimElement[]) {
+function impactInBranch(model: ModelState, changes: readonly BimElement[] | ImpactBounds) {
   const reverse = new Map<ElementId, ElementId[]>();
-  const affected = new Set(changes.map(el => el.id));
-  const boxes: PlanBox[] = [];
-  for (const change of changes) {
-    for (const el of [model.elements[change.id], change]) if (el) {
-      const box = elementPlanBox(model, el);
-      if (box) boxes.push(box);
-    }
+  const affected = "ids" in changes ? changes.ids : new Set(changes.map(el => el.id));
+  const boxes = "boxes" in changes ? [...changes.boxes] : [];
+  collectBounds(model, affected, boxes);
+  if (!("ids" in changes)) for (const change of changes) {
+    const box = elementPlanBox(model, change);
+    if (box) boxes.push(box);
   }
   const nearby = new Set<ElementId>();
   for (const el of elementValues(model.elements)) {
