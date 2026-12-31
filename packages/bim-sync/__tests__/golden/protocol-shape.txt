@@ -93,6 +93,7 @@ meetings = presence:meetings
 modelPerformanceData = organization:performance_data_1
 modelWriteAccess = model:write_access
 noteAboutElements = annotation:note_about_elements
+noteAlignGroup = annotation:note_align_group
 noteLeaderRefs = annotation:leader_refs
 organizationElementLocks = organization:element_locks
 organizationSetup = organization:setup
@@ -182,6 +183,7 @@ spacesParameterRates = spaces:parameter_rates
 spacesReferenceAreaDeductions = spaces:reference-area-deductions
 spacesReferenceMeasurements = spaces:reference-measurements
 spacesReferenceRegions = spaces:reference-regions
+spacesReferenceStretchedScale = spaces:reference-stretched-scale
 spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
 submittalsRecords = submittals:records
@@ -220,6 +222,7 @@ viewsHashMarks = views:hash_marks
 viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
 viewsHideUnplacedMarks = views:hide_unplaced_marks
+viewsInstallStatusFilter = views:install_status_filter
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
@@ -255,6 +258,7 @@ annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
 annotation:note_about_elements
+annotation:note_align_group
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -422,6 +426,7 @@ spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
 spaces:reference-regions
+spaces:reference-stretched-scale
 spaces:separators
 submittals:divergence
 submittals:records
@@ -444,6 +449,7 @@ views:hash_marks
 views:hatched_elements
 views:hidden_elements
 views:hide_unplaced_marks
+views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
@@ -477,6 +483,7 @@ annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
 annotation:note_about_elements
+annotation:note_align_group
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -648,6 +655,7 @@ spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
 spaces:reference-regions
+spaces:reference-stretched-scale
 spaces:separators
 submittals:divergence
 submittals:records
@@ -670,6 +678,7 @@ views:hash_marks
 views:hatched_elements
 views:hidden_elements
 views:hide_unplaced_marks
+views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
