@@ -114,6 +114,8 @@ const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall
 /** The Architecture add-on's door clearance check (MEP and components in a door's swing or landing), in the coordination group after the stair arrival. */
 // A typed wall checked against its type's thickness: after the door clearance rules, before the 1300 add-on group.
 const ADDED_TYPE_SIZES = ["wall-thickness-differs-from-type"];
+/** #2279: constructability-only rules for unsupported long runs and ceiling/suspended parts with no structure above within reach. */
+const ADDED_CONSTRUCTABILITY = ["unsupported-run", "ceiling-no-structure-above"];
 const ADDED_DOOR_CLEARANCE = ["architecture.door_clearance", "architecture.exterior_door_landing", "architecture.door_landing_side"];
 
 /** The Architecture add-on's check that a hollow metal frame was worked for the wall it stands in, after the door clearance rules. */
@@ -219,6 +221,7 @@ describe("c6x-lint-order", () => {
       .filter((r) => r.id !== DUPLICATE_FOOTPRINT && r.id !== CLASH_OUTLINE)
       .filter((r) => !ADDED_DOOR_CLEARANCE.includes(r.id) && r.id !== HOLLOW_METAL_WALL && r.id !== OPENING_RATING)
       .filter((r) => !ADDED_TYPE_SIZES.includes(r.id))
+      .filter((r) => !ADDED_CONSTRUCTABILITY.includes(r.id))
       .filter((r) => !ADDED_BARRIERS.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
     expect(activeLintRules().filter((r) => r.id === "feeder-raceway").map(lintRuleRank)).toEqual([710]);
@@ -285,9 +288,10 @@ describe("c6x-lint-order", () => {
     const planSymbol: Row = ["lighting-control-plan-symbol", "warning", "placement", 1, undefined, "A lighting control with no plan symbol at any detail level"];
     const slabOpening: Row = [SLAB_OPENING_INVALID, "warning", "placement", 1, undefined, "A slab opening outside the slab, duplicated, overlapping another or crossing itself"];
     const symbolReview: Row = ["electrical-plan-symbol-review", "warning", "placement", 2, undefined, "A wall outlet resembling a floor box, a boxed disconnect label or a fixture drawn over a downlight"];
+    const controlHost: Row = ["wall-control-host", "warning", "placement", 1, undefined, "A wall lighting control with no attached host"];
     const wallHost: Row = ["wall-receptacle-host", "warning", "placement", 1, undefined, "A wall receptacle with no attached host"];
     const wireReview: Row = ["branch-wire-review", "warning", "electrical", 1, ["determination", "part", "part_type"], "Branch conductors differ from project defaults or exceed the voltage drop target"];
-    const ranked = [...expected.slice(0, firstLoad), planSymbol, symbolReview, wallHost, ...conduit, ...expected.slice(firstLoad).flatMap((row) => row[0] === "load-voltage-mismatch" ? [row, wireReview] : [row])];
+    const ranked = [...expected.slice(0, firstLoad), planSymbol, symbolReview, wallHost, controlHost, ...conduit, ...expected.slice(firstLoad).flatMap((row) => row[0] === "load-voltage-mismatch" ? [row, wireReview] : [row])];
     expect(now).toEqual(ranked.flatMap((row) => row[0] === "makeup-air-tempering-unknown" ? [row, ...controls] : row[0] === "no-host" ? [row, slabOpening] : [row]));
     expect(activeLintRules().filter((r) => conduit.some(([id]) => r.id === id)).map(lintRuleRank)).toEqual([650, 650, 650, 650]);
   });
@@ -308,6 +312,15 @@ describe("c6x-lint-order", () => {
     expect(group.map((r) => [r.pack, r.version])).toEqual(ADDED_BARRIERS.map(() => ["coordination", 1]));
   });
 
+  it("runs the constructability-only support rules together at rank 1298", () => {
+    const rules = activeLintRules().filter((r) => ADDED_CONSTRUCTABILITY.includes(r.id));
+    expect(rules.map((r) => r.id)).toEqual(ADDED_CONSTRUCTABILITY);
+    expect(rules.map((r) => [r.pack, r.version, lintRuleRank(r)])).toEqual([
+      ["constructability", 1, 1298],
+      ["constructability", 1, 1298],
+    ]);
+  });
+
   it("runs the rules added after 5c together, after the typicals' group", () => {
     const ids = activeLintRules().map((r) => r.id);
     const at = ids.indexOf(ADDED_AFTER_5C[0] as string);
@@ -321,7 +334,7 @@ describe("c6x-lint-order", () => {
     const anchor = ALL_RULES.findIndex((r) => r.id === LOST_ANCHOR[0]);
     expect(ALL_RULES[anchor - 1]?.id).toBe("linked-detail-stale");
     expect(ALL_RULES.filter((r) => r.id === LOST_ANCHOR[0]).map(lintRuleRank)).toEqual([500]);
-    expect(ALL_RULES.map((r) => r.id).filter((id) => id !== "client-layout-drift" && !ADDED_AFTER_5C.includes(id) && !ADDED_LEADER_REFS.includes(id) && !ADDED_WS6.includes(id) && !ADDED_PRINT_PROOF.includes(id) && id !== OPEN_RUN_END && id !== OPEN_PART_CONNECTOR && id !== ORPHANED_FITTING && id !== PENETRATION && id !== DUPLICATE_FOOTPRINT && id !== CLASH_OUTLINE && id !== SLAB_OPENING_INVALID && !ADDED_ENVELOPE.includes(id) && !ADDED_JUNCTIONS.includes(id) && !ADDED_DRAWINGS.includes(id) && !ADDED_TYPE_SIZES.includes(id))).toEqual(WITH_LOST_ANCHOR.map(([id]) => id).filter((id) => builtin.has(id)));
+    expect(ALL_RULES.map((r) => r.id).filter((id) => id !== "client-layout-drift" && !ADDED_AFTER_5C.includes(id) && !ADDED_LEADER_REFS.includes(id) && !ADDED_WS6.includes(id) && !ADDED_PRINT_PROOF.includes(id) && id !== OPEN_RUN_END && id !== OPEN_PART_CONNECTOR && id !== ORPHANED_FITTING && id !== PENETRATION && id !== DUPLICATE_FOOTPRINT && id !== CLASH_OUTLINE && id !== SLAB_OPENING_INVALID && !ADDED_ENVELOPE.includes(id) && !ADDED_JUNCTIONS.includes(id) && !ADDED_DRAWINGS.includes(id) && !ADDED_TYPE_SIZES.includes(id) && !ADDED_CONSTRUCTABILITY.includes(id))).toEqual(WITH_LOST_ANCHOR.map(([id]) => id).filter((id) => builtin.has(id)));
     expect(ALL_RULES.map((r) => r.id)).not.toContain("not-fed");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("sewer-floor-needs-pump");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("zone-pressure-off-target");
