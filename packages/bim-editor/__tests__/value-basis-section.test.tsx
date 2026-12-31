@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { createShowcaseDemoModel } from '@permitzip/bim-first-party/seed'
 import {
   asElementId,
+  asRevision,
+  DEFAULT_SETTINGS,
   executeCommand,
   withUpgradePolicy,
   type Command,
@@ -374,5 +376,64 @@ describe('ValueBasisSection (#2315)', () => {
     const clearCmd = buildClearBasisCommand('w1', 'height')
     expect(clearCmd.command).toEqual({ type: 'set_element_basis', elementId: 'w1', key: 'height', basis: null })
     expect(clearCmd.undoLabel).toBe('clear height basis')
+  })
+})
+
+describe('Value basis when the stored source changes', () => {
+  const id = asElementId('basis-wall')
+  const wall = (ref: string, confidence = 'high'): ModelState => {
+    const basis = { maturity: 'measured', source: { kind: 'survey', ref }, confidence }
+    const item: Wall = {
+      id, kind: 'wall', version: 1, authoredRev: {},
+      start: { x: 0, y: 0 }, end: { x: 2000, y: 0 }, thickness: 150, height: 3000, wallType: 'Partition',
+      provenance: { basis }, valueBasis: { height: basis },
+    }
+    return { modelId: 'basis-refresh', revision: asRevision(1), elements: { [id]: item }, connections: [], settings: DEFAULT_SETTINGS }
+  }
+
+  it.each(['record-edit', 'edit-height'])('refuses a stale %s draft without losing it', (control) => {
+    const submit = jest.fn(() => null)
+    const draw = (model: ModelState) => (
+      <ValueBasisSection model={model} elementId={id} canEdit blockedReason="" submit={submit} />
+    )
+    const view = render(draw(wall('Survey A')))
+    fireEvent.click(screen.getByTestId('value-basis-' + control))
+    fireEvent.change(screen.getByTestId('value-basis-source-ref-input'), { target: { value: 'My edit' } })
+    view.rerender(draw(wall('Survey B')))
+    fireEvent.click(screen.getByTestId('value-basis-save'))
+    expect(submit).not.toHaveBeenCalled()
+    expect(screen.getByTestId('value-basis-validation-error')).toHaveTextContent(/changed/)
+    expect(screen.getByTestId('value-basis-source-ref-input')).toHaveValue('My edit')
+    fireEvent.click(screen.getByTestId('value-basis-cancel'))
+    fireEvent.click(screen.getByTestId('value-basis-' + control))
+    expect(screen.getByTestId('value-basis-source-ref-input')).toHaveValue('Survey B')
+    view.rerender(draw({ ...wall('Survey B'), revision: asRevision(3) }))
+    fireEvent.click(screen.getByTestId('value-basis-save'))
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires a choice before replacing unknown confidence', () => {
+    const submit = jest.fn(() => null)
+    render(<ValueBasisSection model={wall('Survey A', 'legacy.covered')} elementId={id} canEdit blockedReason="" submit={submit} />)
+    fireEvent.click(screen.getByTestId('value-basis-edit-height'))
+    fireEvent.change(screen.getByTestId('value-basis-source-ref-input'), { target: { value: 'Updated' } })
+    fireEvent.click(screen.getByTestId('value-basis-save'))
+    expect(submit).not.toHaveBeenCalled()
+    expect(screen.getByTestId('value-basis-validation-error')).toHaveTextContent('legacy.covered')
+    selectOption(screen.getByTestId('value-basis-confidence-select'), 'Low')
+    fireEvent.click(screen.getByTestId('value-basis-save'))
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'set_element_basis', key: 'height',
+      basis: expect.objectContaining({ confidence: 'low', source: { kind: 'survey', ref: 'Updated' } }),
+    }), expect.any(String))
+  })
+
+  it('does not truncate an existing source reference', () => {
+    const submit = jest.fn(() => null)
+    render(<ValueBasisSection model={wall('A'.repeat(501))} elementId={id} canEdit blockedReason="" submit={submit} />)
+    fireEvent.click(screen.getByTestId('value-basis-record-edit'))
+    fireEvent.click(screen.getByTestId('value-basis-save'))
+    expect(submit).not.toHaveBeenCalled()
+    expect(screen.getByTestId('value-basis-validation-error')).toHaveTextContent(/500/)
   })
 })

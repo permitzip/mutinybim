@@ -41,6 +41,7 @@ export interface BasisDraft {
   readonly sourceKind: string
   readonly sourceRef: string
   readonly confidence: '' | BasisConfidenceChoice
+  readonly otherConfidence?: string
   readonly at?: string
 }
 
@@ -351,6 +352,7 @@ export function draftFromBasis(basis: ValueBasis | null, rows: readonly BasisRow
     sourceKind: basis?.source?.kind ?? '',
     sourceRef: basis?.source?.ref ?? '',
     confidence,
+    ...(basis?.confidence && !confidence ? { otherConfidence: basis.confidence } : {}),
     ...(basis?.at ? { at: basis.at } : {}),
   }
 }

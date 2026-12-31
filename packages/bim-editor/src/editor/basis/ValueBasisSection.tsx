@@ -151,6 +151,8 @@ function BasisEditorForm({
     suggestedKeys[0]?.key ?? CUSTOM_KEY_OPTION,
   )
   const [customKey, setCustomKey] = useState('')
+  const [opened] = useState(initial)
+  const [chooseConfidence, setChooseConfidence] = useState(Boolean(initial.otherConfidence))
   const [maturity, setMaturity] = useState(initial.maturity)
   const [sourceKind, setSourceKind] = useState(initial.sourceKind)
   const [sourceRef, setSourceRef] = useState(initial.sourceRef)
@@ -171,6 +173,22 @@ function BasisEditorForm({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (disabled) return
+    if (!askKey && (
+      opened.maturity !== initial.maturity || opened.sourceKind !== initial.sourceKind ||
+      opened.sourceRef !== initial.sourceRef || opened.confidence !== initial.confidence ||
+      opened.otherConfidence !== initial.otherConfidence || opened.at !== initial.at
+    )) {
+      setValidationError('This basis changed while you were editing. Cancel and reopen it to review the latest source.')
+      return
+    }
+    if (chooseConfidence) {
+      setValidationError(`Choose a confidence or Not specified to replace the stored confidence “${opened.otherConfidence}”.`)
+      return
+    }
+    if (sourceKind && sourceRef.trim().length > MAX_BASIS_SOURCE_REF_LENGTH) {
+      setValidationError(`Shorten the source reference to ${MAX_BASIS_SOURCE_REF_LENGTH} characters before saving.`)
+      return
+    }
     if (askKey) {
       const problem = validateBasisKey(resolvedKey ?? '')
       if (problem) {
@@ -323,9 +341,12 @@ function BasisEditorForm({
         <Field className="gap-1">
           <FieldLabel htmlFor={`${formId}-confidence`} className="text-xs">Confidence</FieldLabel>
           <Select
-            value={confidence || NONE_OPTION}
+            value={chooseConfidence ? '__stored_confidence__' : confidence || NONE_OPTION}
             disabled={disabled}
-            onValueChange={(value) => setConfidence(value === NONE_OPTION ? '' : (value as BasisConfidenceChoice))}
+            onValueChange={(value) => {
+              setChooseConfidence(false)
+              setConfidence(value === NONE_OPTION ? '' : (value as BasisConfidenceChoice))
+            }}
           >
             <SelectTrigger id={`${formId}-confidence`} size="sm" aria-label="Confidence" data-testid="value-basis-confidence-select">
               <SelectValue placeholder="Not specified" />
@@ -334,6 +355,9 @@ function BasisEditorForm({
               <SelectGroup>
                 <SelectItem value={NONE_OPTION}>Not specified</SelectItem>
                 <SelectSeparator />
+                {chooseConfidence && (
+                  <SelectItem value="__stored_confidence__" disabled>{opened.otherConfidence}</SelectItem>
+                )}
                 {KNOWN_BASIS_CONFIDENCES.map((level) => (
                   <SelectItem key={level} value={level}>
                     {confidenceLabel(level)}
@@ -495,7 +519,7 @@ export function ValueBasisSection({
 
         {editing?.kind === 'record' ? (
           <BasisEditorForm
-            key={`record:${el.id}:${snapshot.storedRecordBasis?.maturity ?? 'none'}`}
+            key={`record:${el.id}`}
             formId={`basis-record-${el.id}`}
             heading="Whole-element basis"
             rows={snapshot.rows}
@@ -578,7 +602,7 @@ export function ValueBasisSection({
 
               {isEditingThis ? (
                 <BasisEditorForm
-                  key={`value:${el.id}:${entry.key}:${entry.basis.maturity}`}
+                  key={`value:${el.id}:${entry.key}`}
                   formId={`basis-val-${el.id}-${entry.key}`}
                   heading={`Edit basis for ${entry.key}`}
                   rows={snapshot.rows}
