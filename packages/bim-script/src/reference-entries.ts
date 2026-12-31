@@ -4358,10 +4358,10 @@ export default defineScript({
   },
   {
     name: "documents.issueVariantPlan",
-    summary: "Preview the named inclusion list of native plan walls and static paper notes on the working model. The saved-snapshot CLI independently verifies and draws the two PDFs. Scripts cannot pin, print, sign or issue the model.",
+    summary: "Preview the named inclusion list of native plan walls (including validated wall recesses) and static paper notes on the working model. The saved-snapshot CLI independently verifies and draws the two PDFs. Scripts cannot pin, print, sign or issue the model.",
     signature: "issueVariantPlan(ctx: ScriptContext, selection: IssueVariantSelection): IssueVariantPlan",
     example: kitExampleSource("issue-variants"),
-    topics: ["issue variants", "owner", "submission", "drawing set", "scope", "preflight"],
+    topics: ["issue variants", "owner", "submission", "drawing set", "scope", "preflight", "wall recess"],
   },
   {
     name: "documents.recordSetPlan",
