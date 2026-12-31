@@ -7808,8 +7808,8 @@ export default defineScript({
   reads: { levels: true, kinds: ["drawing_underlay"] },
   parameters: {},
   run(ctx) {
-    const l1 = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
-    const l2 = building.level(ctx, { id: "L2", name: "Level 2", elevation: units.mm(3600) });
+    const l1 = building.level(ctx, { id: "PS-L1", name: "Plan Set Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { id: "PS-L2", name: "Plan Set Level 2", elevation: units.mm(3600) });
     const box = [
       { x1: -100, y1: -100, x2: 6100, y2: -100 }, { x1: 100, y1: 100, x2: 5900, y2: 100 },
       { x1: -100, y1: 4100, x2: 6100, y2: 4100 }, { x1: 100, y1: 3900, x2: 5900, y2: 3900 },

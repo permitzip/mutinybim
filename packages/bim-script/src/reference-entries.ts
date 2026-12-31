@@ -6164,8 +6164,8 @@ export default defineScript({
     name: "documents.readPlanSet",
     summary: "Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one read-only call, checking shared or per-level grid controls and returning a grid residual per level (maxMm, rmsMm, perPointMm, withinLimit, limitMm), per-level wall/door/window/room candidates ordered by elevation, summary counts with exceededLevelIds and worstResidualMm, and cross-level verticalAlignment comparing stacked vs offset high-confidence walls between adjacent levels. Places nothing. Refuses empty or >32 sets, duplicate levels or underlays, and sheets hosted on the wrong level.",
     signature: "readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead",
-    example: layout(`    const l1 = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
-    const l2 = building.level(ctx, { id: "L2", name: "Level 2", elevation: units.mm(3600) });
+    example: layout(`    const l1 = building.level(ctx, { id: "PS-L1", name: "Plan Set Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { id: "PS-L2", name: "Plan Set Level 2", elevation: units.mm(3600) });
     const box = [
       { x1: -100, y1: -100, x2: 6100, y2: -100 }, { x1: 100, y1: 100, x2: 5900, y2: 100 },
       { x1: -100, y1: 4100, x2: 6100, y2: 4100 }, { x1: 100, y1: 3900, x2: 5900, y2: 3900 },
