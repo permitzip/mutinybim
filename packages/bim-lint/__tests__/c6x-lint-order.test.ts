@@ -79,8 +79,8 @@ const ADDED_CIVIL = [
 
 /** WS-6 (#210) kernel-neutral governance lint rules: stale linked details and equipment requirements drift. */
 const ADDED_WS6 = ["linked-detail-stale", "equipment-requirements-drift"];
-/** Print Proof: printed labels that collide on a sheet (documents pack, after the viewport check). */
-const ADDED_PRINT_PROOF = ["labels-collide-on-sheet"];
+/** Print Proof: printed labels that collide on a sheet or land outside their room (documents pack, after the viewport check). */
+const ADDED_PRINT_PROOF = ["labels-collide-on-sheet", "label-outside-room"];
 /** Phase 5B-2: note leaders that follow something. Appended after every older document rule, so it changes no earlier row. */
 const ADDED_LEADER_REFS = ["annotation-leader-unresolved"];
 const OPEN_RUN_END = "open-run-end";

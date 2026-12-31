@@ -4617,6 +4617,8 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "Join the west and south partitions at the southwest corner." }] },
         { runs: [{ text: "CAD reference · A-101_Arch_Floor_Plan.dwg" }] },
         { runs: [{ text: "Run view-annotations with sheet-a101 to list these notes." }] },
+        { runs: [{ text: "Checks: move the 105 occupancy tag into 104 without a leader." }] },
+        { runs: [{ text: "Print Proof flags the stray tag too. Undo to clear both." }] },
       ],
     },
 
