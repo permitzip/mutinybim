@@ -324,8 +324,8 @@ export function collectBranchElements(
   };
 }
 
-/** The straight pieces of one continuous run. A vent continuing a drain is a
- * separate system. Two branches sharing a double takeoff are separate runs. */
+/** The straight pieces of one continuous run. A change of system starts a new
+ * run. Two branches sharing a double takeoff are also separate runs. */
 export function connectedRunPieces(elements: Elements, seed: RunSegment): RunSegment[] {
   const branch = collectBranchElements(elements, seed.id, { includeSubBranches: false, keepTakeoffs: true });
   return branch.segmentIds.flatMap((id) => {
