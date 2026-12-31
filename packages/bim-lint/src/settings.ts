@@ -1,6 +1,7 @@
 import { MAX_CHECK_RULE_OVERRIDES, isReadonlyArray, lintSettingsElementId, lintSettingsEntrySchema, storedCheckRuleOverrides, type BimElement, type LintSettingsEntry, type LintSettingsLayer } from "@permitzip/bim-kernel";
+import { basisInputOf, basisWordsOf, rollupBasis, valueBasisProblem, type BasisInput, type BasisRollup, type ValueBasis } from "@permitzip/bim-kernel/basis";
 import type { LintConfig, Severity } from "./types";
-import { citesCodeClause, inspectLintRules, mergeRuleOverrides, ruleOverrideProblems, severityLowered, type RuleDef, type RuleOverride, type RuleOverrideMap, type RuleParamValue, type RuleSettingSource } from "./rules/registry";
+import { citesCodeClause, effectiveRuleParams, inspectLintRules, mergeRuleOverrides, ruleOverrideProblems, severityLowered, type RuleDef, type RuleOverride, type RuleOverrideMap, type RuleParamValue, type RuleSettingSource } from "./rules/registry";
 
 /**
  * Per-rule settings in three layers, lowest first:
@@ -89,6 +90,8 @@ export interface RuleSettingPatch {
   readonly enabled?: boolean | null;
   readonly severity?: Severity | null;
   readonly params?: Readonly<Record<string, RuleParamValue | null>>;
+  /** Optional per-parameter `ValueBasis` (`null` clears this layer's basis for that parameter). */
+  readonly paramBasis?: Readonly<Record<string, ValueBasis | null>>;
   /**
    * Why the rule departs from how it ships: the approval, variance or standard.
    * Required when a rule whose title cites a code clause is turned off or made
@@ -128,9 +131,23 @@ const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON
 
 function patched(prior: RuleOverride | undefined, patch: RuleSettingPatch): RuleOverride | undefined {
   const params: Record<string, RuleParamValue> = { ...(prior?.params ?? {}) };
+  const paramBasis: Record<string, ValueBasis> = { ...(prior?.paramBasis ?? {}) };
   for (const [name, value] of Object.entries(patch.params ?? {})) {
-    if (value === null) delete params[name];
-    else params[name] = value;
+    if (value === null) {
+      delete params[name];
+      if (!patch.paramBasis || !Object.hasOwn(patch.paramBasis, name)) delete paramBasis[name];
+    } else {
+      const valueChanged = !sameJson(prior?.params?.[name], value);
+      params[name] = value;
+      // A changed parameter value must not silently keep stale provenance from an earlier value.
+      if (valueChanged && (!patch.paramBasis || !Object.hasOwn(patch.paramBasis, name))) {
+        delete paramBasis[name];
+      }
+    }
+  }
+  for (const [name, basis] of Object.entries(patch.paramBasis ?? {})) {
+    if (basis === null) delete paramBasis[name];
+    else paramBasis[name] = basis;
   }
   const enabled = patch.enabled === null ? undefined : (patch.enabled ?? prior?.enabled);
   const severity = patch.severity === null ? undefined : (patch.severity ?? prior?.severity);
@@ -142,6 +159,7 @@ function patched(prior: RuleOverride | undefined, patch: RuleSettingPatch): Rule
     ...(enabled !== undefined ? { enabled } : {}),
     ...(severity !== undefined ? { severity } : {}),
     ...(Object.keys(params).length > 0 ? { params } : {}),
+    ...(Object.keys(paramBasis).length > 0 ? { paramBasis } : {}),
   };
   // A note alone sets nothing.
   if (Object.keys(next).length > 0 && note) return { ...next, note };
@@ -178,12 +196,20 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
       delete next[ruleId];
       continue;
     }
-    if (!isSettingsMap(patch)) return { ok: false, problem: `${ruleId} takes { enabled?, severity?, params?, note? } or null` };
-    const unknown = Object.keys(patch).find((key) => key !== "enabled" && key !== "severity" && key !== "params" && key !== "note");
-    if (unknown !== undefined) return { ok: false, problem: `${ruleId} has no setting "${unknown}" (use enabled, severity, params or note)` };
+    if (!isSettingsMap(patch)) return { ok: false, problem: `${ruleId} takes { enabled?, severity?, params?, paramBasis?, note? } or null` };
+    const unknown = Object.keys(patch).find((key) => key !== "enabled" && key !== "severity" && key !== "params" && key !== "paramBasis" && key !== "note");
+    if (unknown !== undefined) return { ok: false, problem: `${ruleId} has no setting "${unknown}" (use enabled, severity, params, paramBasis or note)` };
     if (patch.note !== undefined && patch.note !== null && typeof patch.note !== "string") return { ok: false, problem: `${ruleId} note must be text` };
     if (noteTooLong(patch.note)) return { ok: false, problem: `${ruleId} note can have at most 240 characters` };
     if (patch.params !== undefined && !isSettingsMap(patch.params)) return { ok: false, problem: `${ruleId} params must be an object keyed by parameter name` };
+    if (patch.paramBasis !== undefined) {
+      if (!isSettingsMap(patch.paramBasis)) return { ok: false, problem: `${ruleId} paramBasis must be an object keyed by parameter name` };
+      for (const [name, basis] of Object.entries(patch.paramBasis)) {
+        if (basis === null) continue;
+        const problem = valueBasisProblem(basis);
+        if (problem) return { ok: false, problem: `${ruleId} paramBasis.${name}: ${problem}` };
+      }
+    }
     if (patch.severity !== undefined && patch.severity !== null && !SEVERITIES.has(patch.severity)) return { ok: false, problem: `${ruleId} severity is "error", "warning" or "info"; "${String(patch.severity)}" was given` };
     if (patch.enabled !== undefined && patch.enabled !== null && typeof patch.enabled !== "boolean") return { ok: false, problem: `${ruleId} enabled is true or false` };
     // Validate the supplied values, leaving untouched parameters from newer add-ons intact.
@@ -216,6 +242,21 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
       ...(override.enabled !== undefined ? { enabled: override.enabled } : {}),
       ...(override.severity !== undefined ? { severity: override.severity } : {}),
       ...(override.params ? { params: Object.fromEntries(Object.entries(override.params).map(([k, v]) => [k, isReadonlyArray(v) ? [...v] : v])) } : {}),
+      ...(override.paramBasis
+        ? {
+            paramBasis: Object.fromEntries(
+              Object.entries(override.paramBasis).map(([k, v]) => [
+                k,
+                {
+                  maturity: v.maturity,
+                  ...(v.source ? { source: { kind: v.source.kind, ...(v.source.ref !== undefined ? { ref: v.source.ref } : {}) } } : {}),
+                  ...(v.confidence !== undefined ? { confidence: v.confidence as "high" | "medium" | "low" } : {}),
+                  ...(v.at !== undefined ? { at: v.at } : {}),
+                },
+              ]),
+            ),
+          }
+        : {}),
       ...(override.note ? { note: override.note } : {}),
     };
   }
@@ -235,7 +276,8 @@ export function ruleSettingsEntryProblem(model: { readonly elements: Elements },
     const before = stored[id];
     if (sameJson(before, setting)) continue;
     const params = Object.fromEntries(Object.entries(setting.params ?? {}).filter(([key, value]) => !sameJson(before?.params?.[key], value)));
-    changed.set(id, { ...setting, params });
+    const paramBasis = Object.fromEntries(Object.entries(setting.paramBasis ?? {}).filter(([key, value]) => !sameJson(before?.paramBasis?.[key], value)));
+    changed.set(id, { ...setting, params, ...(Object.keys(paramBasis).length > 0 ? { paramBasis } : {}) });
   }
   const plan = planRuleSettings(model, rules, { layer: entry.name, replace: true, rules: Object.fromEntries(changed) });
   return plan.ok ? null : plan.problem;
@@ -281,4 +323,76 @@ export function rulesTurnedOff(model: { readonly elements: Elements }, config: L
 export function severitySetBy(source: RuleSettingSource, ruleId: string, model: { readonly elements: Elements }, config: Pick<LintConfig, "rule_overrides">): boolean {
   if (source === "session") return config.rule_overrides?.[ruleId]?.severity !== undefined;
   return storedRuleOverrides(model)[source][ruleId]?.severity !== undefined;
+}
+
+/** One rule parameter override evaluated in a check, with its `ValueBasis` provenance (#2315). */
+export interface RuleParamBasisEntry {
+  readonly rule: string;
+  readonly parameter: string;
+  readonly value: RuleParamValue;
+  /** The highest layer that supplied this parameter value (or its basis). */
+  readonly setBy: RuleSettingSource;
+  /** Null when no `ValueBasis` was recorded for this parameter override. */
+  readonly basis: ValueBasis | null;
+  /** Rung label ("Assumed", "Measured"), unknown rung id as stored, or "not recorded". */
+  readonly words: string;
+}
+
+/** Parameter provenance rolled up across the rules evaluated in a lint check. */
+export interface LintRuleBasisReport {
+  readonly parameters: readonly RuleParamBasisEntry[];
+  readonly summary: BasisRollup;
+}
+
+/**
+ * Roll up `ValueBasis` provenance across parameter overrides on `rules`.
+ * Returns null when no evaluated rule carries any `paramBasis` so default
+ * checks stay unchanged; once any parameter carries a basis, every overridden
+ * parameter on the evaluated rules is listed honestly (unstated ones stay
+ * `basis: null` / `"not recorded"`).
+ */
+export function evaluateRuleParamBasis(
+  model: { readonly elements: Elements },
+  config: LintConfig,
+  rules: readonly RuleDef[],
+): LintRuleBasisReport | null {
+  const { firm, project } = storedRuleOverrides(model);
+  const session = config.rule_overrides ?? {};
+  const effective = effectiveLintConfig(model, config);
+  const overrides = effective.rule_overrides ?? {};
+  const entries: RuleParamBasisEntry[] = [];
+  const inputs: BasisInput[] = [];
+  let hasAnyBasis = false;
+
+  for (const rule of rules) {
+    const override = overrides[rule.id];
+    if (!override) continue;
+    const paramNames = new Set<string>([
+      ...Object.keys(override.params ?? {}),
+      ...Object.keys(override.paramBasis ?? {}),
+    ]);
+    if (paramNames.size === 0) continue;
+    const resolved = effectiveRuleParams(rule, override.params);
+    const f = firm[rule.id];
+    const p = project[rule.id];
+    const s = session[rule.id];
+    for (const name of [...paramNames].sort()) {
+      if (!Object.hasOwn(resolved, name)) continue;
+      const value = resolved[name] as RuleParamValue;
+      const basis = override.paramBasis?.[name] ?? null;
+      if (basis !== null) hasAnyBasis = true;
+      const setBy: RuleSettingSource =
+        (s?.params && Object.hasOwn(s.params, name)) || (s?.paramBasis && Object.hasOwn(s.paramBasis, name))
+          ? "session"
+          : (p?.params && Object.hasOwn(p.params, name)) || (p?.paramBasis && Object.hasOwn(p.paramBasis, name))
+            ? "project"
+            : "firm";
+      const words = basisWordsOf(basis);
+      entries.push({ rule: rule.id, parameter: name, value, setBy, basis, words });
+      inputs.push(basisInputOf({ elementId: rule.id, key: name, kind: "lint_rule_param" }, basis));
+    }
+  }
+
+  if (!hasAnyBasis) return null;
+  return { parameters: entries, summary: rollupBasis(inputs) };
 }

@@ -2,6 +2,7 @@ import type { ProjectLayerSetEntry, ProjectMaterialEntry } from "../materials/pr
 import { z } from "zod";
 import type { ModelElementBase } from "../types";
 import { withConnectionFieldDefaults, type ConnectionTypeFields } from "./connection-field-point";
+import { valueBasisSchema } from "../basis/types";
 import { quantityBagSchema } from "../quantities";
 
 export { ELECTRICAL_LOAD_CLASSES, type ElectricalLoadClass } from "./load-classes";
@@ -142,6 +143,8 @@ export const checkRuleOverrideSchema = z
     enabled: z.boolean().optional(),
     severity: z.enum(CHECK_RULE_SEVERITIES).optional(),
     params: z.record(z.string().min(1).max(60), checkRuleParamValueSchema).optional(),
+    /** Optional per-parameter value basis (shared `ValueBasis` schema, #2315). */
+    paramBasis: z.record(z.string().min(1).max(60), valueBasisSchema).optional(),
     /** Why this rule departs from how it ships: the approval, variance or standard that allows it. Required when a rule that cites a code clause is turned off or made less serious. */
     note: z.string().trim().min(1).max(240).optional(),
   })

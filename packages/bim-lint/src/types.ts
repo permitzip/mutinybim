@@ -1,4 +1,5 @@
 import { checkRuleOverridesSchema, linkedServiceKind, type LinkedStraightBody, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import type { ValueBasis } from "@permitzip/bim-kernel/basis";
 import { z } from "zod";
 import type { Aabb, Convex, P3 } from "./geometry/convex";
 import { RULESETS } from "./rulesets";
@@ -93,6 +94,8 @@ export interface LintRuleOverride {
   readonly enabled?: boolean;
   readonly severity?: Severity;
   readonly params?: Readonly<Record<string, number | string | boolean | readonly string[]>>;
+  /** Per-parameter value basis (shared `ValueBasis` schema, #2315). */
+  readonly paramBasis?: Readonly<Record<string, ValueBasis>>;
   readonly note?: string;
 }
 export type LintConfig = Omit<z.infer<typeof lintConfigSchema>, "rule_overrides"> & { readonly rule_overrides?: Readonly<Record<string, LintRuleOverride>> };
