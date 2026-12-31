@@ -4916,6 +4916,8 @@ export default defineScript({
         decidedBy: "J. Reviewer",
         expectedBasisDigest: pair.basisDigest,
       });
+    } else {
+      ctx.report("Duplicates", { pairs: report.pairs.length });
     }`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
     topics: ["PDF", "takeoff", "duplicates", "decide duplicate", "exclude duplicate", "count primary", "keep both", "cross-sheet duplicates", "quantity handoff"],
     searchPhrases: ["record human decision for overlapping pdf measurements", "exclude duplicate measurement on overall plan pdf", "resolve cross-sheet takeoff duplicate"],

@@ -5440,6 +5440,8 @@ export default defineScript({
         decidedBy: "J. Reviewer",
         expectedBasisDigest: pair.basisDigest,
       });
+    } else {
+      ctx.report("Duplicates", { pairs: report.pairs.length });
     }
   },
 });
