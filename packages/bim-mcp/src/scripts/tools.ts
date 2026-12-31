@@ -3843,7 +3843,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             "Without discover, pass "
           : "Start with no arguments for the kit index. Use ") +
         "search for keywords, topic for a name, example for runnable source or command for edit fields. " +
-        "Use stage for recipes or namespace for functions. Narrow either with search. For a recent script, pass script_id. For saved scripts, use library with list or read with key. The server rejects script_id and library together.",
+        "Filter recipes by stage or functions by namespace, optionally with search. Use script_id for recent scripts OR library (list, or read with key) for saved scripts.",
       inputSchema: {
         ...(programmable ? { discover: z.string().trim().min(1).max(3000).optional() } : {}),
         example: z.string().min(1).max(80).optional(),
@@ -3991,8 +3991,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       title: "Check a script",
       annotations: READ_ONLY_TOOL,
       description:
-        "Before preview, check source without running it or saving changes. Get syntax and lint findings by line and warnings for unknown kit calls or commands. " +
-        "With project_id and model_id, see what reads would send, with strict-provenance notes, or get kernel checks on output. Without a model, output is only parsed. If status is has_issues, fix the findings. Reuse the returned script_id.",
+        "Check syntax, lint and unknown kit calls or commands by line without running or saving the script. " +
+        "With project_id and model_id, preview reads and strict-provenance notes or check output in the kernel. Without a model, only parse output. Fix has_issues findings and reuse script_id.",
       inputSchema: { project_id: target.project_id.optional(), model_id: target.model_id.optional(), ...BRANCH_ARG, ...area, script: scriptArg.optional(), selection: selectionArg, output: z.record(z.string(), z.unknown()).optional() },
     },
     async (args, extra) => {

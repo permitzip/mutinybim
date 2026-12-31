@@ -522,6 +522,8 @@ cost.checkReport :: checkReport(report: CostReport, options: { readonly rounding
 cost.coatingQuantities :: coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[]
 cost.compareBids :: compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison
 cost.compareGates :: compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison
+cost.constructionAllowances :: constructionAllowances(currency: string, quantity: number, rates: readonly ConstructionCostRow[]): ConstructionCostSummary
+cost.constructionSummary :: constructionSummary(priced: PricedTakeoff): ConstructionCostSummary
 cost.convertCurrency :: convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView
 cost.earnedValue :: earnedValue(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options: EarnedValueOptions): EarnedValueReport
 cost.finishAssembly :: finishAssembly(ctx: ScriptContext, spec: FinishAssemblySpec): FinishAssemblyTakeoff
@@ -1168,6 +1170,7 @@ rendering.layerSets :: layerSets(ctx: ScriptContext, filter?: RenderingLayerSetF
 rendering.libraryEntry :: libraryEntry(ctx: ScriptContext, id: string, opts?: RenderingLibraryEntryOptions): Readonly<Record<string, unknown>>
 rendering.material :: material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null
 rendering.materials :: materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]
+rendering.meetingLink :: meetingLink(ctx: ScriptContext, request: Extract<ShowcaseRequest, { action: "meetingLink" | "revokeMeetingLink" }>): void
 rendering.realisticView :: realisticView(ctx: ScriptContext, spec: RenderingRealisticViewSpec): string
 rendering.removeLayerSet :: removeLayerSet(ctx: ScriptContext, id: string): void
 rendering.removeMaterial :: removeMaterial(ctx: ScriptContext, id: string): void
