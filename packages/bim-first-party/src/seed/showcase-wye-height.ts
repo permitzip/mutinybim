@@ -7,6 +7,7 @@ import { showcaseLengthField as len, showcaseTable } from "./showcase-table";
  * The wye slid along its trunk and its leg got shorter; nothing turned. Synthetic, shown only on P-172.
  */
 export const WYE_HEIGHT = { sheetId: "sheet-p172", groupId: "group-p172", systemId: "sys-p172", drainSystemId: "sys-p172-drain", riseMm: 200 } as const;
+export const WYE_HEIGHT_SYSTEMS = [WYE_HEIGHT.systemId, WYE_HEIGHT.drainSystemId] as const;
 const { sheetId, groupId, systemId, riseMm } = WYE_HEIGHT;
 const LOW = 2_500;
 const AT = [["a", 0], ["b", 11_000]] as const;
@@ -23,8 +24,30 @@ export const showcaseWyeHeightRuns = (): readonly Command[] => AT.flatMap(([key,
 });
 
 /** Branch B's top run raised the way `routes.changeHeight` raises it, with only that run named. */
-export const showcaseWyeHeightRaise = (model: ModelState): readonly Command[] =>
-  [{ type: "move_elements", ids: [...collectHeightChange(model.elements, ["p172-b-s3"]).elementIds], delta: { x: 0, y: 0 }, dzMm: riseMm }];
+export function showcaseWyeHeightRaise(model: ModelState): readonly Command[] {
+  // Finish both ends of each worked example in open air after the height edit.
+  // A horizontal vent ending below the level above would leave an actual open vent indoors.
+  const roof = model.elements.ROOF;
+  if (roof?.kind !== "level") throw new Error("Showcase P-172: missing roof level");
+  const terminal = roof.elevationMm + 600;
+  const upright = (idPrefix: string, elementId: string, port: "start" | "end"): Command => {
+    const segment = model.elements[elementId];
+    if (segment?.kind !== "run_segment") throw new Error(`Showcase P-172: missing ${elementId}`);
+    const { x, y } = segment[port];
+    return {
+      type: "route_run", idPrefix, levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: 101.6, material: "pvc" },
+      system: { id: systemId, kind: "vent", name: "Vent (P-172 demo)" },
+      from: { kind: "run_end", elementId, port }, turnAtStart: true, points: [{ x, y, elevationMm: terminal }],
+    };
+  };
+  return [
+    { type: "move_elements", ids: [...collectHeightChange(model.elements, ["p172-b-s3"]).elementIds], delta: { x: 0, y: 0 }, dzMm: riseMm },
+    ...AT.flatMap(([key]) => [
+      upright(`p172-${key}-up-main`, `p172-${key}-main-s1`, "start"),
+      upright(`p172-${key}-up-branch`, `p172-${key}-s3`, "end"),
+    ]),
+  ];
+}
 
 /** Each branch as it is stored: how far along its trunk the wye is, how long the leg out of it is, and how high the top run is. */
 export function showcaseWyeHeightRows(model: ModelState): { readonly wye: number; readonly leg: number; readonly top: number }[] {
