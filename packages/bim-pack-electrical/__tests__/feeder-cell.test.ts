@@ -111,6 +111,15 @@ describe("feeder schedule cells", () => {
     expect(edit("conductors", "3#4, #8 G")?.conductors).toEqual({ sets: 1, phaseSize: "4", neutralSize: "4", groundSize: "8", material: "cu" });
   });
 
+  it("does not mistake a trailing fraction for a raceway type", () => {
+    const { cell, edit } = fixture();
+    for (const draft of ["2 1/2", "2 1/0 EMT", "2 1/2 in.", "2 1/2″"]) {
+      expect(cell("conduit").command(draft)).toEqual(expect.any(String));
+    }
+    expect(edit("conduit", "2 1/2 in EMT")?.conduit).toEqual({ tradeSize: "2 1/2", type: "EmT" });
+    expect(edit("conduit_below_grade", "1 1/4 PVC Sch 80")?.conduitBelowGrade).toEqual({ tradeSize: "1 1/4", type: "pvc80" });
+  });
+
   it("rejects malformed drafts and ambiguous counts without changing the model", () => {
     const { b, cell } = fixture();
     const model = b.head;
