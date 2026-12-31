@@ -324,8 +324,13 @@ const wall: ImportRuleDef = {
   },
 };
 
+/** Why a body whose outline was read only as its outside size (`outerBound`) stays linked: solid and square-cornered would not be the file's. */
+export const OUTSIDE_EDGE_ONLY = "only the outside size of its hollow, rounded or rolled profile was read from the file";
+export const outsideEdgeOnly = (p: ImportProduct): boolean => p.geometry.extrusions.some((x) => x.outerBound);
+
 /** Resolve both edges before deciding how much material a wall can lose. */
 function straightWallFrom(p: ImportProduct, ctx: ImportRuleContext, level: Level): ImportRuleResult {
+  if (outsideEdgeOnly(p)) return fail(OUTSIDE_EDGE_ONLY);
   // Planes cutting its top or its foot off: read as the solid without them, its top and foot then taken from them.
   const uncut = p.geometry.unread === TOP_CUTS || p.geometry.unread === FOOT_CUTS ? withoutTopCuts(p.geometry) : null;
   const cuts = uncut && uncut.cuts.length > 0 ? uncut.cuts : null;
@@ -955,6 +960,7 @@ const slab: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
+    if (outsideEdgeOnly(p)) return fail(OUTSIDE_EDGE_ONLY);
     const prism = slabPrism(p.geometry);
     // IfcRelVoidsElement can remove material even when the slab's own profile is complete: each opening must be a
     // hole the slab can keep, or it stays linked.
@@ -1052,7 +1058,7 @@ const ceiling: ImportRuleDef = {
     const [shape] = p.geometry.extrusions;
     // A ceiling is its plan outline, so a footprint read only as a size or as a sampled circle isn't one to take.
     if (shape?.circle) return fail("its outline is a circle, and a ceiling here has straight edges");
-    if (shape?.outerBound) return fail("its shape is a hollow or rolled section, and only the outside edge of those is read from the file");
+    if (shape?.outerBound) return fail(OUTSIDE_EDGE_ONLY);
     // An opening cut as its own element leaves the outline whole, so the outline alone would bring the ceiling in filled.
     if ((p.openings ?? 0) > 0) return fail("it has openings cut through it, and those aren't read from the file yet");
     const drawn = prism.outline.map(roundPlan);
@@ -1091,6 +1097,7 @@ const room: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
+    if (outsideEdgeOnly(p)) return fail(OUTSIDE_EDGE_ONLY);
     // #61: a room's shafts come back with it, as the area placement's holes, so its floor area stays net.
     const prism = holedPrism(p.geometry);
     if (!prism) {
