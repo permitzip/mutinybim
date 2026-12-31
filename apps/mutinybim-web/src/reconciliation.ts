@@ -71,7 +71,9 @@ async function prepareReconciliation(models: WebModels, actor: Actor, destinatio
       const projected = projectModelForAudience(other);
       const counts = new Map<string, number>();
       const affected = reconciliationImpact(projected, plan.changes).map(({ id, nearby }) => {
-        const kind = projected.elements[id]!.kind;
+        const element = projected.elements[id];
+        if (!element) throw Error("Cannot verify branch impacts. Compare again.");
+        const kind = element.kind;
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
         return { id, kind, nearby };
       });
