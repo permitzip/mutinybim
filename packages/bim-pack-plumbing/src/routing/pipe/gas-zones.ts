@@ -383,7 +383,8 @@ export function gasNetwork(model: Pick<ModelState, "elements">, systemId: string
       outlet(here, {
         elementId: el.id,
         label: partLabelOf(elements, el),
-        mark: el.mark ?? null,
+        // Keep an empty grouping key for unmarked parts, including stored whitespace.
+        mark: el.mark?.trim() ? el.mark : "",
         description,
         mbh: input.mbh,
         minInletInWc: partPressure(elements, el, ["min_inlet_in_wc", "min_inlet_pressure_in_wc", "min_inlet_pressure_psi"]),

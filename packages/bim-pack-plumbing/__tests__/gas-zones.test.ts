@@ -14,6 +14,7 @@
  */
 import { DEFAULT_SETTINGS, builtinFormTemplate, diagramNodes, evaluateFormSchedule, planCommit, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { gasNetwork, plumbingDiagramGraph, PipeHydraulicsEngine } from "../src";
+import { gasTableOf } from "../src/blocks/gas-table";
 import { gasConnectionRowsOf } from "../src/routing/pipe/gas-connections";
 import { buildSampleMarketGas, sampleMarketGasCommands, SAMPLE_MARKET_GAS_SYSTEM, SAMPLE_MARKET_GAS_TOTAL_MBH } from "../../bim-kernel/__tests__/fixtures/sample-market-gas";
 
@@ -48,11 +49,11 @@ const SHEET_SIZES = [
   { segmentId: "k08-b-s2", nominalIn: 1 },
 ];
 
-it("names an unmarked appliance, and the regulator that serves only it, by the appliance's type", () => {
+it.each([["missing mark", undefined], ["whitespace mark", "  "]] as const)("names an appliance with a %s and its dedicated regulator by type", (_case, blank) => {
   const unmarked = new Set(["gwh", "k09a", "k09b"]);
   let m: ModelState = { modelId: "unmarked-gas", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   for (const c of sampleMarketGasCommands()) {
-    if (c.type === "place_part" && unmarked.has(c.partId ?? "")) m = commit(m, { ...c, mark: undefined });
+    if (c.type === "place_part" && unmarked.has(c.partId ?? "")) m = commit(m, { ...c, mark: c.partId === "k09a" ? undefined : blank });
     // An id that is no tag, as the editor makes them, so the regulator takes its appliance's name.
     else if (c.type === "place_run_accessory" && c.accessoryId === "AR-GWH") m = commit(m, { ...c, accessoryId: "example.reg.1" });
     else m = commit(m, c);
@@ -61,7 +62,9 @@ it("names an unmarked appliance, and the regulator that serves only it, by the a
   expect(net.regulators.find((r) => r.elementId === "example.reg.1")?.label).toBe("Appliance regulator for Water heater");
   const marks = Object.fromEntries(gasConnectionRowsOf(net).map((r) => [r.elementId, r.mark]));
   expect(marks).toEqual({ doas: "DOAS-1", gwh: "Water heater", k07: "K07", k08: "K08", k09a: "Gas fryer", k09b: "Gas fryer" });
-  // Two alike with no mark still share one equipment row.
+  const table = gasTableOf(m, { kind: "gas", scope: { kind: "model" } });
+  expect(table.rows.map((row) => row.mark).sort()).toEqual(Object.values(marks).sort());
+  // A missing mark and a whitespace-only mark still share one equipment row.
   const form = evaluateFormSchedule(m, { kind: "gas_equipment", template: builtinFormTemplate("gas_equipment") });
   expect(form.grid.rows.filter((r) => /fryer/i.test(r[2] ?? "")).map((r) => r[1])).toEqual(["2"]);
 });
