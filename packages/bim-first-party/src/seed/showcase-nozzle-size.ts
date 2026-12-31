@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, builtinPartType, paramValue, resolveConnectors, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, builtinPartType, paramValue, resolveConnectors, unitSystemOf, type Command, type LengthLabel, type ModelState } from "@permitzip/bim-kernel";
 import { RUN_PARTS_GROUP, RUN_PARTS_STORM_SYSTEM } from "./showcase-run-parts";
 
 /**
@@ -53,17 +53,24 @@ const COLUMNS = [
 ];
 
 /** What each nozzle is, read back from the model: its port, not the number typed. */
-export function showcaseNozzleSizeRows(model: ModelState): Record<string, string>[] {
-  const inches = (mm: unknown) => (typeof mm === "number" ? `${Math.round((mm / IN) * 100) / 100}"` : "—");
+export function showcaseNozzleSizeRows(model: ModelState) {
+  // Keep nominal connections distinct from the measured projection. Both are
+  // formatted at display time so changing the model units updates the same sheet.
+  const length = (mm: unknown): LengthLabel | null => typeof mm === "number"
+    ? { kind: "length", format: "size", mm, units: unitSystemOf(model), prefix: "", suffix: "" } : null;
   return NOZZLE_SIZE_SHOWCASE.map(({ id, mark }) => {
     const part = model.elements[id];
     const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
     if (part?.kind !== "part" || type?.kind !== "part_type") throw new Error(`Showcase P-167: ${id} is missing`);
     const linked = model.elements[part.links?.in?.elementId ?? ""];
     const port = resolveConnectors(type.definition, part.values)[0];
+    const leader = linked?.kind === "run_segment" && linked.size.shape === "pipe" ? linked.size : null;
+    const connection = (mm: unknown) => leader && typeof mm === "number"
+      ? { kind: "run_size" as const, size: { ...leader, nominalMm: mm } } : length(mm);
     return {
-      mark, type: inches(type.definition.typeValues.connection_size), port: inches(port?.diameter), projection: inches(paramValue(type.definition, part.values, "nozzle_projection")),
-      joined: linked?.kind === "run_segment" && linked.size.shape === "pipe" ? inches(linked.size.nominalMm) : "—",
+      mark, type: connection(type.definition.typeValues.connection_size), port: connection(port?.diameter),
+      projection: length(paramValue(type.definition, part.values, "nozzle_projection")),
+      joined: leader ? { kind: "run_size" as const, size: leader } : null,
     };
   });
 }
@@ -75,7 +82,7 @@ export function showcaseNozzleSizeSheet(model: ModelState): Command[] {
   return [
     { type: "create_group", groupId: GROUP, name: "Overflow nozzles on P-167", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: GROUP },
-    { type: "create_sheet", sheetId: SHEET, number: "P-167", name: "OVERFLOW NOZZLES SIZED ONE AT A TIME", discipline: "plumbing", group: "Plumbing", sortOrder: 767, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "P-167", name: "OVERFLOW NOZZLES", discipline: "plumbing", group: "Plumbing", sortOrder: 767, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_view", viewId: PLAN, name: "Overflow leaders through a parapet", viewType: "floor_plan", crop: { min: at(-300, -1_700), max: at(5_100, 700) },
       props: { level: "Level 1", discipline: "plumbing", scale: 24, viewDepthMm: 3_500, showLineCodes: true, detailLevel: "fine", groupDisplay: { [GROUP]: "show", [RUN_PARTS_GROUP]: "hide" } },
@@ -95,7 +102,7 @@ export function showcaseNozzleSizeSheet(model: ModelState): Command[] {
       type: "create_text_note", itemId: "note-p167-nozzle-size", ownerId: SHEET, at: { x: 19, y: 19 }, width: 318, textSize: 2.4,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: ONE NOZZLE'S SIZE, WITHOUT EDITING ITS TYPE", bold: true }] },
-        { runs: [{ text: "DN-2 and DN-3 are the same generic type. DN-2 takes the type's connection. DN-3 states its own 5 in. connection and longer mouth, so a 5 in. leader joins it. The port, the shape and the values all read the same number." }] },
+        { runs: [{ text: "DN-2 and DN-3 are the same generic type. DN-2 takes the type's connection. DN-3 has a larger connection, a longer mouth and a matching leader. The port, the shape and the values all read the same number." }] },
         { runs: [{ text: "Script: plumbing.placeRoofScupper(ctx, { kind: \"nozzle\", connection: units.in(5), projection: units.in(8), ... }). See the overflow-nozzle-size example. Not checked: overflow height, flow, flashing." }] },
       ],
     },
