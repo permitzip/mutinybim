@@ -1,4 +1,7 @@
 import {
+  livePartType,
+  measureOneLineText,
+  ONE_LINE_MASK_PAD_MM,
   ONE_LINE_TEXT_MM,
   oneLineItemsExtent,
   oneLineTextHeight,
@@ -61,8 +64,7 @@ const PROTOCOL_WIRE_LABELS: Readonly<Record<string, string>> = {
 };
 
 function partTypeOf(elements: Elements, part: PartInstance): PartTypeElement | null {
-  const t = elements[part.typeId];
-  return t?.kind === "part_type" ? t : null;
+  return livePartType(elements, part) ?? null;
 }
 
 function partMark(part: PartInstance): string {
@@ -224,7 +226,7 @@ export function lightingControlsDiagramGraph(elements: Elements, hints: DiagramH
   const standalone: DiagramNode[] = [];
   for (const z of zones) {
     const leadPart = z.controllers[0] ?? z.loads[0] ?? null;
-    const ctrlText = z.controllers.map(partMark).join(", ") || "UNSWITCHED";
+    const ctrlText = z.controllers.map(partMark).join(", ") || (z.isEmergencyOnly ? "UNSWITCHED" : "VERIFY CONTROL");
     const loadText = z.loads.map(partMark).join(", ") || "NO LOADS";
     const node: DiagramNode = {
       id: `zone:${z.key}`,
@@ -331,9 +333,16 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
   const headerH = 8.5 + maxRoomLines * 4.2;
 
   // Individual home-run lanes between the panel bus bar and the control zone cards so home runs never collapse onto one line.
+  // Reserve the full printed badge above the card, including wrapped circuit lists.
+  const badges = zones.map(z => {
+    const label = [{ text: z.circuits.join(", ") || "CKT TBD" }];
+    const width = Math.min(COL_W - 4, Math.max(18, oneLineTextWidth(label) + 4));
+    const lines = measureOneLineText(label, width);
+    return { zone: z, width, lines, rise: oneLineTextHeight(lines, width) + ONE_LINE_MASK_PAD_MM };
+  });
   const laneStep = 3.2;
   const feedCount = zones.reduce((sum, z) => sum + z.feeds.length, 0);
-  const laneBandH = Math.max(16, (feedCount + 1) * laneStep + 8);
+  const laneBandH = Math.max(16, (feedCount + 1) * laneStep + 8) + Math.max(...badges.map(b => b.rise)) - 5.8;
   const LOAD_Y = 0;
   const LOAD_H = 26;
   const CTRL_Y = 46;
@@ -390,7 +399,8 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
 
   let lane = 0;
   // Per-zone columns
-  zones.forEach((z, idx) => {
+  badges.forEach((badge, idx) => {
+    const z = badge.zone;
     const x = originX + idx * (COL_W + COL_GAP);
     const cx = x + COL_W / 2;
     const nodeId = `zone:${z.key}`;
@@ -421,10 +431,7 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
         });
       }
     }
-    const cktTag = z.circuits.join(", ") || "CKT TBD";
-    const cktW = Math.min(COL_W - 4, Math.max(18, oneLineTextWidth([{ text: cktTag }]) + 4));
-    // Opaque-masked circuit badge centered cleanly above the zone card so linework never strikes through it
-    items.push(textBox(nodeId, cx - cktW / 2, cardTop + 5.8, cktW, [{ text: cktTag }], "center", true));
+    items.push(textBox(nodeId, cx - badge.width / 2, cardTop + badge.rise, badge.width, badge.lines, "center", true));
 
     // Tier 2: Control Zone / Controller card
     items.push(rectPoly(nodeId, x, CTRL_Y, COL_W, CTRL_H, z.isEmergencyOnly ? "heavy" : "medium", z.isEmergencyOnly));
@@ -454,7 +461,9 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
             ...(ctrlMarks.length > 2 ? [{ text: `+${ctrlMarks.length - 2} MORE` }] : []),
             { text: PROTOCOL_LABELS[z.protocol] ?? z.protocol.toUpperCase() },
           ]
-        : [{ text: "UNSWITCHED FEED" }, { text: "CONSTANT HOT / EM" }];
+        : z.isEmergencyOnly
+          ? [{ text: "UNSWITCHED FEED" }, { text: "CONSTANT HOT / EM" }]
+          : [{ text: "VERIFY CONTROL" }];
     items.push(textBox(nodeId, x + 2, CTRL_Y + CTRL_H - headerH - 2.0, COL_W - 4, ctrlLines, "center"));
 
     // Control wiring drop between controller block and controlled loads block

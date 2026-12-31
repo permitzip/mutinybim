@@ -4,8 +4,8 @@ import { withoutOpenEndMark } from "../connections/open-end-keys";
 import { z } from "zod";
 import { lengthText, unitSystemOf } from "../display-units";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
-import { KernelError, TrackedReader } from "../model";
-import { draftElements, isLiveElement } from "../store";
+import { KernelError, TrackedReader, requireLivePartType } from "../model";
+import { draftElements } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
 import { partTypeDefinitionSchema } from "../parts";
 import { partTypeFor, retypeParts } from "../part-retype";
@@ -497,18 +497,7 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
         continue;
       }
       if (other.kind === "part") {
-        const type = current(ctx, other.typeId);
-        const typeIsPartType = type.kind === "part_type";
-        if (!isLiveElement(type)) {
-          refuse(
-            "element_not_found",
-            typeIsPartType
-              ? `Part type ${other.typeId} was deleted. Restore it before resizing the connected run.`
-              : `Element ${other.typeId} does not exist`,
-            [other.typeId],
-          );
-        }
-        if (type.kind !== "part_type") continue;
+        const type = requireLivePartType(current(ctx, other.typeId), `resizing the connected run`);
         const conn = partConnector(other, type, link.port);
         if (!conn) continue;
         const fit = connectorRunFit(conn.connector, size);

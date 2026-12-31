@@ -1,4 +1,4 @@
-import { paramValue, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { livePartType, paramValue, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { CONTROL_ZONE_PROTOCOLS, readControlProtocol, readSwitchLeg } from "./values";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -25,8 +25,7 @@ export function isLightingController(part: PartInstance, type: PartTypeElement |
 }
 
 export function isLowVoltageControl(elements: Elements, part: PartInstance): boolean {
-  const type = elements[part.typeId];
-  const proto = readControlProtocol(part, type?.kind === "part_type" ? type : null);
+  const proto = readControlProtocol(part, livePartType(elements, part));
   return proto === "0-10v" || proto === "dali" || proto === "low_voltage";
 }
 

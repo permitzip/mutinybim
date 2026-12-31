@@ -2,7 +2,7 @@ import { canonicalJson } from "../canonical";
 import { z } from "zod";
 import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { finish, guard, refuse, registerEditHook, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
-import { KernelError, TrackedReader, requireKind } from "../model";
+import { KernelError, TrackedReader, requireKind, requireLivePartType } from "../model";
 import { systemKindSchema, type SystemKind } from "../parts";
 import { DISCIPLINES_REGISTRY_FEATURE } from "../disciplines/types";
 import { GLOBAL_PARTITION, PARTITION_DISCIPLINES_FEATURE, storedDiscipline } from "../partition";
@@ -11,7 +11,7 @@ import { ROUTING_TAP_FACES_FEATURE, ROUTING_TAP_OFFSET_FEATURE } from "../connec
 import { PUMPED_SEGMENT_KEY } from "../connections/regimes/from-model";
 import { activeServiceRegistry, serviceById } from "../services/registry";
 import { isUprightTop, serviceBranchesFrom, serviceContinuesFrom } from "./service-branch";
-import { draftElements, elementsOfKind, isLiveElement } from "../store";
+import { draftElements, elementsOfKind } from "../store";
 import { asElementId, type BimElement, type ElementId, type Level, type ModelState, type Partition, type Vec2 } from "../types";
 import {
   MIN_LEAN_DEG,
@@ -311,18 +311,7 @@ class RouteBuilder {
         }
         const part = requireKind(target, "part");
         const name = partLabelOf(this.working, part);
-        const rawType = this.reader.get(part.typeId);
-        const rawTypeIsPartType = rawType.kind === "part_type";
-        if (!isLiveElement(rawType)) {
-          refuse(
-            "element_not_found",
-            rawTypeIsPartType
-              ? `Part type ${part.typeId} was deleted. Restore it before routing from ${name}.`
-              : `Element ${part.typeId} does not exist`,
-            [part.typeId],
-          );
-        }
-        const type = requireKind(rawType, "part_type");
+        const type = requireLivePartType(this.reader.get(part.typeId), `routing from ${name}`);
         const w = this.inFrame(partConnector(part, type, ep.connectorId), part.levelId, level);
         if (!w) refuse("element_not_found", `${name} has no connector ${ep.connectorId}`, [part.id]);
         const conn = w.connector;

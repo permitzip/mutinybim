@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { lengthText, unitSystemOf } from "../display-units";
 import { finish, refuse, type ExecuteResult } from "../command-core";
-import { TrackedReader, requireKind } from "../model";
-import { draftElements, isLiveElement } from "../store";
+import { TrackedReader, requireKind, requireLivePartType } from "../model";
+import { draftElements } from "../store";
 import { asElementId, type ElementId, type ModelState } from "../types";
 import { flexCurve, flexLengthMm } from "./flex-path";
 import { connectorSize, dot3, len3, p3, partConnector, portInfo, round3, sub3, withLink } from "./geometry";
@@ -70,18 +70,7 @@ function routeFlex(model: ModelState, cmd: FlexCommand): ExecuteResult {
   if (from.link) refuse("already_exists", `That end of ${runLabel(working, fromEl)} is already connected`, [fromEl.id]);
   const part = requireKind(reader.get(asElementId(cmd.to.partId)), "part");
   const name = partLabelOf(working, part);
-  const rawType = reader.get(part.typeId);
-  const rawTypeIsPartType = rawType.kind === "part_type";
-  if (!isLiveElement(rawType)) {
-    refuse(
-      "element_not_found",
-      rawTypeIsPartType
-        ? `Part type ${part.typeId} was deleted. Restore it before routing flex to ${name}.`
-        : `Element ${part.typeId} does not exist`,
-      [part.typeId],
-    );
-  }
-  const type = requireKind(rawType, "part_type");
+  const type = requireLivePartType(reader.get(part.typeId), `routing flex to ${name}`);
   const neck = partConnector(part, type, cmd.to.connectorId);
   if (!neck) refuse("element_not_found", `${name} has no connector ${cmd.to.connectorId}`, [part.id]);
   const neckName = `${name}'s ${neck.connector.label.toLowerCase()}`;
