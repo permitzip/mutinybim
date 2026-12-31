@@ -7311,6 +7311,58 @@ export default defineScript({
 });
 ```
 
+## Opposed pipe branches on one cross
+
+Routes a 2" gas main and a 4" sprinkler main, each with two branches of different sizes leaving opposite sides at one point. The second branch turns the first one's tee into a cross, reported with both openings.
+
+Run it: `npm run example -- opposed-pipe-branches`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opposed-pipe-branches.ts`](../../packages/bim-script/examples/opposed-pipe-branches.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two pipe branches leaving opposite sides of a main at one point (#418).
+ *
+ * Route the first with `routes.branch`, then the second from the same point
+ * to the other side. The tee becomes the fitting that takes both: a cross on
+ * water, fuel gas and sprinkler mains, and a double sanitary fitting or double
+ * wye on drains (see `dwv-fitting-rules`). Either branch can come first, and
+ * the two can be different sizes. A service with no such fitting refuses the
+ * second branch and says why.
+ *
+ * Run it: `npm run example -- opposed-pipe-branches`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Join two opposed branches to a gas main and a sprinkler main, each pair on one cross." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const steel = (inches: number) => routes.pipe(units.in(inches), "black_steel");
+
+    const pair = (id: string, y: number, system: { id: string; kind: "natural_gas" | "fire_protection_wet"; name: string }, mainIn: number, northIn: number, southIn: number) => {
+      const base = { level, domain: "pipe" as const, system, height: ft(9) };
+      const main = routes.along(ctx, { ...base, id: `${id}-main`, size: steel(mainIn), points: [at(0, y), at(20, y)] });
+      const trunk = main.segment(1);
+      routes.branch(ctx, { ...base, id: `${id}-north`, trunk, size: steel(northIn), points: [at(10, y), at(10, y + 6)] });
+      // Same point, other side: the tee becomes a cross.
+      routes.branch(ctx, { ...base, id: `${id}-south`, trunk, size: steel(southIn), points: [at(10, y), at(10, y - 6)] });
+      return routes.hostedOn(ctx, trunk);
+    };
+
+    const gas = pair("opposed-gas", 0, { id: ctx.id("opposed-gas"), kind: "natural_gas", name: "Opposed gas branches" }, 2, 1, 0.75);
+    const wet = pair("opposed-wet", 20, { id: ctx.id("opposed-wet"), kind: "fire_protection_wet", name: "Opposed sprinkler branches" }, 4, 2, 1.5);
+    ctx.report("One fitting on each main", { gas, wet });
+    ctx.label("Opposed pipe branches on one cross");
+  },
+});
+```
+
 ## Duct riser with opposed branches
 
 Routes an 8x8 exhaust riser in a shaft with unit 1 (north) and unit 2 (south) bath exhaust branches leaving opposite faces at the same 8'-6" height, a third branch off its east face at that height (clears the corner), and opposed side takeoffs on a level main that the duct-opposed-takeoffs check flags as a warning.
@@ -16584,6 +16636,13 @@ export default defineScript({
     const source = "survey-example";
     const destination = "design-example";
     ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
+    ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, markReviewed: true,
+    }));
+    ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
+    }));
     ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
       source, revision: 7, destination: 12, name: "Survey review",
       choices: [
@@ -26326,6 +26385,55 @@ export default defineScript({
 
     ctx.report("Water service", { rpz: rpz.partTypeId, valve: valve.family, returnPieces: own.elementIds.length, plan });
     ctx.label("4 in. water service and hot water return");
+  },
+});
+```
+
+## Give one overflow nozzle a 5 in. connection without editing its type
+
+Two overflow nozzles of one generic type through a parapet. One takes the type's 4 in. connection; the other states its own 5 in. connection and 8 in. projection, and a 5 in. leader joins it. As sheet P-167 shows.
+
+Run it: `npm run example -- overflow-nozzle-size`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/overflow-nozzle-size.ts`](../../packages/bim-script/examples/overflow-nozzle-size.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Give one overflow nozzle a 5 in. connection without editing its type.
+ *
+ * Two nozzles of the same generic type go through a parapet. The first takes
+ * the type's 4 in. connection. The second states its own connection and
+ * projection, so a 5 in. leader joins it. Nothing about the type or the first
+ * nozzle changes. Overflow height, flow and flashing aren't checked.
+ *
+ * To change a nozzle already placed, set `own_connection_size` (mm) on it with
+ * `set_parameters`, scope "instance"; null goes back to the type's.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- overflow-nozzle-size`.
+ */
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Two overflow nozzles of one type, 4 in. and 5 in., each with a leader its own size." });
+    const level = building.level(ctx, { name: "Roof overflow study", elevation: ft(440), buildingStory: false });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(10), height: inch(42) });
+    const overflow = { id: "nozzle-overflow", kind: "storm", name: "Overflow storm (study)" } as const;
+    const nozzle = (along: number, mark: string, size: number, own: { connection?: ReturnType<typeof inch>; projection?: ReturnType<typeof inch> }) => {
+      const placed = plumbing.placeRoofScupper(ctx, { level, wall, along: ft(along), outside: { x: ft(along), y: ft(-10) }, kind: "nozzle", height: inch(20), mark, ...own });
+      routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(size), "cast_iron"), system: overflow, to: placed.leader, points: [{ x: ft(along), y: ft(8) }, { x: ft(along), y: ft(5 / 12) }] });
+      return placed.id;
+    };
+    const asType = nozzle(5, "DN-1", 4, {});
+    const own = nozzle(14, "DN-2", 5, { connection: inch(5), projection: inch(8) });
+    ctx.report("Nozzles", { asType, own });
+    ctx.label("Overflow nozzles, 4 in. and 5 in., of one type");
   },
 });
 ```
@@ -37857,6 +37965,8 @@ Run it: `npm run example -- model-access`, or paste it to an assistant connected
 // and use bim_apply_output with its apply_with.args only after approval.
 // Keep the same requestId and values for a creation or fork retry. Use forkStatus
 // on the source Main first. A recipient must supply the permission for that revision.
+// Run forkStatus again on your copy to read modelAccess.upstream. Compare the
+// original revision and latest Main head. Neither model changes in this check.
 // Owners use outgoing on Main. Recipients use inbox with modelId "new".
 // Choose an invitationId from that account's response. Never paste an invitation link.
 import { branches, defineScript } from "@permitzip/bim-script";
@@ -37877,7 +37987,7 @@ export default defineScript({
         { value: "cancelInvite", label: "Cancel a pending invitation" },
         { value: "inbox", label: "List invitations to my account" },
         { value: "answerInvite", label: "Accept or decline an invitation" },
-        { value: "forkStatus", label: "Check permission to fork this Main" },
+        { value: "forkStatus", label: "Check fork permission or upstream changes" },
         { value: "allowFork", label: "Allow a person to keep an independent copy" },
         { value: "stopFork", label: "Stop future forks for this person" },
         { value: "fork", label: "Make a private copy in My models" },

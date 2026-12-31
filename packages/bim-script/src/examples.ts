@@ -346,6 +346,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "flat-top-reducers", title: "Supply trunk stepping down flat on top",
     builds: "A 30x16 supply trunk that steps down to 24x14, 18x12 and 12x10 with the top of duct held at 10'-8\": three eccentric reducers, flat on top, asked for three ways (fittings.transition on routes.along, swap_fitting on a reducer drawn concentric, transition on routes.resize), with a 10x6 tap on one side of each of the first three sizes. The duct beyond each reducer sits on its shifted centreline, and a swap moves what is beyond it. Checks the top of duct and each joint.",
     topics: ["eccentric reducer", "eccentric transition", "flat top", "flat on top", "flat bottom", "flat side", "flat left", "flat right", "top of duct", "TOD", "bottom of duct", "reducer", "transition", "step down", "trunk reduces", "swap_fitting", "swap fitting", "duct.transition.eccentric", "tight to structure", "under structure", "shifted centreline", "offset centreline", "mirror reducer", "reducer off the duct", "reducer misaligned"] },
+  { name: "opposed-pipe-branches", title: "Opposed pipe branches on one cross",
+    builds: "Routes a 2\" gas main and a 4\" sprinkler main, each with two branches of different sizes leaving opposite sides at one point. The second branch turns the first one's tee into a cross, reported with both openings.",
+    topics: ["cross", "pipe cross", "opposed branches", "opposite sides", "same point", "same station", "staggered branches", "gas", "sprinkler", "fire protection", "tee", "four-way", "branch"] },
   { name: "duct-riser-opposed-branches", title: "Duct riser with opposed branches",
     builds: "Routes an 8x8 exhaust riser in a shaft with unit 1 (north) and unit 2 (south) bath exhaust branches leaving opposite faces at the same 8'-6\" height, a third branch off its east face at that height (clears the corner), and opposed side takeoffs on a level main that the duct-opposed-takeoffs check flags as a warning.",
     topics: ["duct", "riser", "shaft", "exhaust", "bath exhaust", "opposed takeoff", "opposite faces", "same height", "tap spacing", "tap_spacing", "branch spacing", "takeoff spacing", "closer than", "face", "bullhead", "duct-opposed-takeoffs", "SMACNA", "branch"] },
@@ -986,6 +989,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A 4 in. water service with an RPZ, and a hot water return on its own system",
     builds: "A 4 in. copper cold water service with a 4 in. reduced pressure backflow preventer, a hot water main, and a return that is drawn on the supply's system and then moved to its own, with a balancing valve. A booster made as mechanical equipment is made plumbing so it prints in full. The plan carries a note and prints CW, HW and HWR, with one CW code moved along its pipe.",
     topics: ["rpz", "backflow preventer", "4 inch", "water service", "balancing valve", "circuit setter", "hot water return", "hwr", "recirculation", "branch system", "discipline", "booster pump", "halftone", "move pipe label", "pipe label overlap", "line code", "plan note"],
+  },
+  {
+    name: "overflow-nozzle-size",
+    title: "Give one overflow nozzle a 5 in. connection without editing its type",
+    builds: "Two overflow nozzles of one generic type through a parapet. One takes the type's 4 in. connection; the other states its own 5 in. connection and 8 in. projection, and a 5 in. leader joins it. As sheet P-167 shows.",
+    topics: ["overflow nozzle", "downspout nozzle", "nozzle size", "5 in. leader", "instance size", "connection size", "nozzle projection", "roof drainage", "storm"],
   },
   {
     name: "roof-drain-and-scupper",
