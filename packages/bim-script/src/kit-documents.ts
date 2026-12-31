@@ -129,7 +129,8 @@ import {
   findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
   traceUnderlayPolyline, type UnderlayPolylineTrace, type UnderlayPolylineTraceSpec, type UnderlayTraceMode,
   searchUnderlayText, type UnderlayTextBounds, type UnderlayTextMatchMode, type UnderlayTextSearch, type UnderlayTextSearchSpec,
-  readRegisteredPlan, type PlanFrame,
+  readRegisteredPlan, readPlanSet, vectorsForPlanRead,
+  type PlanFrame, type PlanSetEntrySpec, type PlanSetRead, type PlanSetSpec,
   crossCheckUnderlayPair,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
@@ -686,13 +687,20 @@ import { ffeScheduleView } from "./kit-ffe";
 import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
 import { spoolInstallSequenceRead, spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
-import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
+import {
+  commissioningChecklistBlock,
+  commissioningChecklistRead,
+  commissioningSummaryBlock,
+  commissioningSummaryRead,
+  recordCommissioningResult,
+} from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
 import { checklistRead, checklistRollupBlock, checklistRollupRead, checklistSchedule } from "./kit-checklists";
 import { installSequenceRead, installSheet, proposeInstallSequenceRead } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 import { checkedMetricSections, checkedMetricSet, metricsPackageRead, metricsSeriesRead, verifySignedMetricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
 import { metricsPackageSeriesIntact, type MetricSet, type MetricsPackageSeries, type MetricsSectionRequest } from "@permitzip/bim-kernel";
+import { anonymisedFactsRead } from "./kit-anonymised-facts";
 export type {
   DrawingTag,
   DrawingTagRead,
@@ -727,7 +735,7 @@ const REVIEW_ASSIGNMENTS_OPTIONS = new Set(["template", "assignments", "deliveri
 const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arrivals", "responses"]);
 const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
 const SUGGEST_PDF_GANTT_BANDS_OPTIONS = knownOptionKeys<SuggestPdfGanttBandsOptions>({ layers: true, maxBands: true });
-const CAD_UNIT_BY_MM: Readonly<Record<number, CadUnit>> = { 1: "mm", 10: "cm", 1000: "m", 25.4: "in", 304.8: "ft" };
+
 
 const PLAN_FRAME_OPTIONS = knownOptionKeys<ReadPlanFrame>({
   crop: true,
@@ -746,6 +754,38 @@ const PLAN_FRAME_OPTIONS = knownOptionKeys<ReadPlanFrame>({
 });
 const PLAN_CROP_OPTIONS = knownOptionKeys<PlanFrame["crop"]>({ minX: true, minY: true, maxX: true, maxY: true });
 const PLAN_CONTROL_OPTIONS = knownOptionKeys<PlanFrame["controls"][number]>({ sheet: true, modelMm: true });
+const PLAN_SET_OPTIONS = knownOptionKeys<PlanSetSpec>({
+  plans: true,
+  crop: true,
+  controls: true,
+  maxResidualMm: true,
+  layers: true,
+  doorLayers: true,
+  windowLayers: true,
+  wallThicknessMm: true,
+  doorWidthMm: true,
+  windowWidthMm: true,
+  maxGapMm: true,
+  assumedThicknessMm: true,
+  includeOpenings: true,
+  stackToleranceMm: true,
+});
+const PLAN_SET_ENTRY_OPTIONS = knownOptionKeys<PlanSetEntrySpec>({
+  level: true,
+  underlayId: true,
+  crop: true,
+  controls: true,
+  maxResidualMm: true,
+  layers: true,
+  doorLayers: true,
+  windowLayers: true,
+  wallThicknessMm: true,
+  doorWidthMm: true,
+  windowWidthMm: true,
+  maxGapMm: true,
+  assumedThicknessMm: true,
+  includeOpenings: true,
+});
 
 export type {
   AudienceCalendarInput,
@@ -4489,7 +4529,7 @@ export interface ExportModelSpec {
   readonly recordEvidenceIds?: readonly string[];
   /** IFC only. IFC4 requires the whole model or one level (`scope: { level }`) and a supported coordination profile. Defaults to IFC4X3_ADD2. */
   readonly schema?: "IFC4" | "IFC4X3_ADD2";
-  /** IFC only, the whole model in IFC4X3_ADD2: also write the construction stages as a work schedule (tasks, dates, links and assigned elements). `metadata.counts` gains `tasks`, `milestones`, `taskSequences` and `taskAssignments`. */
+  /** IFC only (IFC4X3_ADD2 model/level/view/elements, or IFC4 model/level): also write the construction stages as IFC work schedules (planned + baseline, dates, Completion, nested split segments, links and exported assigned elements). `metadata.counts` gains `workSchedules`, `tasks`, `milestones`, `nestedTasks`, `baselineTasks`, `taskSequences` and `taskAssignments`. */
   readonly include4d?: boolean;
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
@@ -4509,7 +4549,7 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
-  /** `site-zones-geojson` only: the zones to write, the result of `civil.safetyZones`, a period of `civil.safetyZoneSeries`, or their `items`. */
+  /** `site-zones-geojson` or `kml-zones` only: the zones to write, the result of `civil.safetyZones`, a period of `civil.safetyZoneSeries`, or their `items`. */
   readonly zones?: SafetyZoneSet | SafetyZonePeriod | readonly ScriptSiteZone[];
   /** `bcf` only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question in the model; an empty list is refused. */
   readonly questions?: readonly string[];
@@ -5664,11 +5704,17 @@ export const documents = {
   checklistRollup: checklistRollupRead,
   /** A live checklist rollup block for `documents.placeCalcBlock`: stores the template (and optional `on` day) and reads per-level and per-stage counts live on every draw. */
   checklistRollupBlock,
-  /** A commissioning checklist from supplied templates: one row per placed part and step that applies, each design target read from the model (or MISSING), and every step that dropped out with the reason. */
+  /** A commissioning checklist from supplied templates: one row per placed part and step that applies, each design target read from the model (or MISSING), any recorded field result with deviation & tolerance check, and every step that dropped out with the reason. */
   commissioningChecklist: commissioningChecklistRead,
+  /** Record or update a commissioning test result (`pass`, `fail`, `not_tested`, optional measured value, unit, tolerance, recorder, date, note) on a placed part's step. */
+  recordCommissioningResult,
+  /** Commissioning step counts grouped by system (`mep_system` and served-from supply links, plus `"Unassigned"` for unlinked equipment). Pure counts, no pass grade. */
+  commissioningSummary: commissioningSummaryRead,
   /** A live commissioning checklist block for `documents.placeCalcBlock`: stores one template (and optionally the parts) and reads the model each time the sheet draws. */
   commissioningChecklistBlock,
-  /** Proposes a deterministic, connection-based install order for an assembly for human review (writes nothing; surfaces disconnected and cyclic items explicitly). */
+  /** A live commissioning summary block by system for `documents.placeCalcBlock`: stores one or several templates (and optionally parts) and reads live systems and results each draw. */
+  commissioningSummaryBlock,
+    /** Proposes a deterministic, connection-based install order for an assembly for human review (writes nothing; surfaces disconnected and cyclic items explicitly). */
   proposeInstallSequence: proposeInstallSequenceRead,
   /** Reads an assembly's install sequence against the model: each step's parts list, live inspection checkpoints, and what doesn't add up. */
   installSequence: installSequenceRead,
@@ -8025,6 +8071,10 @@ export const documents = {
    */
   verifySignedMetricsPackage: verifySignedMetricsPackageRead,
   /**
+   * Generate a strictly local, read-only anonymised model fact sheet (#2299, first slice).
+   */
+  anonymisedFacts: anonymisedFactsRead,
+  /**
    * What a BCF 3.0 file would do to this model, topic by topic, without changing it (#2273). `file` is the file's
    * bytes, its base64, or a `data:` URI with base64 (at most 8 MB). Each topic maps to an existing question by its
    * GUID (the one an earlier import stored, or the one documents.exportModel's bcf file gave it) or becomes a new
@@ -10259,9 +10309,9 @@ export const documents = {
     if (target !== "layout-points-csv" && spec.columns !== undefined) throw new ScriptRunError('columns is for format "layout-points-csv" only.');
     if (isPointFile && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError("A layout point file writes the points it is given, not a part of the model: leave scope out.");
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
-    const isZoneFile = target === "site-zones-geojson";
-    if (isZoneFile && spec.zones === undefined) throw new ScriptRunError('A site zone file needs its zones: documents.exportModel(ctx, { format: "site-zones-geojson", zones: civil.safetyZones(ctx) }).');
-    if (!isZoneFile && spec.zones !== undefined) throw new ScriptRunError('zones is for format "site-zones-geojson" only.');
+    const isZoneFile = target === "site-zones-geojson" || target === "kml-zones";
+    if (isZoneFile && spec.zones === undefined) throw new ScriptRunError(`A site zone file needs its zones: documents.exportModel(ctx, { format: "${target}", zones: civil.safetyZones(ctx) }).`);
+    if (!isZoneFile && spec.zones !== undefined) throw new ScriptRunError('zones is for format "site-zones-geojson" or "kml-zones" only.');
     if (isZoneFile && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError("A site zone file writes the zones it is given, not a part of the model: leave scope out.");
     const zones = spec.zones === undefined ? undefined : safetyZonesForExport(spec.zones);
     const isBcf = target === "bcf";
@@ -11051,15 +11101,45 @@ export const documents = {
       if (resolved.status === "none") throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
       if (underlay.placement && underlay.placement.kind !== "level")
         throw new ScriptRunError(`documents.readPlan: "${id}" is hosted on a ${underlay.placement.kind.replace("_", " ")}, not a level. Read a plan linked to a level.`);
-      // Carry the calibrated CAD unit into the reader when a DWG/DXF underlay omitted vectors.cadUnit.
-      const inferredCadUnit =
-        underlay.source.format !== "pdf" && !resolved.vectors.cadUnit
-          ? (underlay.calibration?.method === "cad_units" ? CAD_UNIT_BY_MM[underlay.calibration.mmPerUnit] : undefined) ?? "mm"
-          : undefined;
-      const vectors = inferredCadUnit ? { ...resolved.vectors, cadUnit: inferredCadUnit } : resolved.vectors;
+      const vectors = vectorsForPlanRead(underlay, resolved.vectors);
       const basePlan = readRegisteredPlan(vectors, frame, unitSystemOf(model));
       return joinPlanTagsAndFixtures(model, underlay, vectors, frame, basePlan);
     });
+  },
+  /**
+   * Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one call, checking each sheet's grid
+   * controls and reporting a grid residual per level (`maxMm`, `rmsMm`, `perPointMm`, `withinLimit`, `limitMm`)
+   * plus cross-level vertical wall alignment (`verticalAlignment`) and set summary (`exceededLevelIds`,
+   * `worstResidualMm`, `worstLevelId`, candidate counts). Strictly read-only: places nothing and never mutates
+   * the model. Refuses empty or oversized (> 32) sets, duplicate levels or underlays, unknown levels/underlays,
+   * and underlays hosted on the wrong level.
+   */
+  readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead {
+    assertKnownOptions(spec, PLAN_SET_OPTIONS, "documents.readPlanSet");
+    if (spec.crop && typeof spec.crop === "object") assertKnownOptions(spec.crop, PLAN_CROP_OPTIONS, "documents.readPlanSet.crop");
+    if (Array.isArray(spec.controls as unknown)) {
+      spec.controls?.forEach((control, index) => {
+        if (control && typeof control === "object") assertKnownOptions(control, PLAN_CONTROL_OPTIONS, `documents.readPlanSet.controls[${index}]`);
+      });
+    }
+    if (Array.isArray(spec.plans as unknown)) {
+      spec.plans.forEach((entry, index) => {
+        if (entry && typeof entry === "object") {
+          assertKnownOptions(entry, PLAN_SET_ENTRY_OPTIONS, `documents.readPlanSet.plans[${index}]`);
+          if (entry.crop && typeof entry.crop === "object") {
+            assertKnownOptions(entry.crop, PLAN_CROP_OPTIONS, `documents.readPlanSet.plans[${index}].crop`);
+          }
+          if (Array.isArray(entry.controls as unknown)) {
+            entry.controls?.forEach((control, cIdx) => {
+              if (control && typeof control === "object") {
+                assertKnownOptions(control, PLAN_CONTROL_OPTIONS, `documents.readPlanSet.plans[${index}].controls[${cIdx}]`);
+              }
+            });
+          }
+        }
+      });
+    }
+    return onWorking(ctx, "documents.readPlanSet", (model) => readPlanSet(model, spec));
   },
   /**
    * Compares the stored linework and vector text of two placed drawing underlays, without editing either.
