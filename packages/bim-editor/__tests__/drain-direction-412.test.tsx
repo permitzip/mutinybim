@@ -13,7 +13,7 @@ import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
 
 const route = (idPrefix: string, more: object) => ({
-  type: 'route_run', levelId: 'lvl-1', idPrefix, domain: 'pipe', elevationMm: -FT, slopeInPerFt: 0.125,
+  type: 'route_run', levelId: 'lvl-1', idPrefix, domain: 'pipe', elevationMm: -FT, ...('pumped' in more ? {} : { slopeInPerFt: 0.125 }),
   system: { id: 'san', kind: 'sanitary', name: 'Sanitary' }, size: { shape: 'pipe', nominalMm: 101.6, material: 'pvc' }, ...more,
 }) as Command
 
@@ -49,4 +49,13 @@ it('says so when only its own fall shows the way', () => {
   show(b, 'br-s1')
   expect(screen.getByTestId('pipe-drains-toward')).toHaveTextContent('East end (end)')
   expect(screen.getByTestId('pipe-slope')).toHaveTextContent('Nothing it joins says which way it should drain.')
+})
+
+it('does not ask for a gravity minimum or direction on a pumped discharge', () => {
+  const b = new DrainageBuilding()
+  b.ok(route('pump', { pumped: true, points: [{ x: 0, y: 0 }, { x: 12 * FT, y: 0 }] }))
+  show(b, 'pump-s1')
+  expect(screen.queryByTestId('pipe-drains-toward')).toBeNull()
+  expect(screen.getByTestId('pipe-slope')).toHaveTextContent('Pumped discharge')
+  expect(screen.getByTestId('pipe-slope')).not.toHaveTextContent('needs at least')
 })

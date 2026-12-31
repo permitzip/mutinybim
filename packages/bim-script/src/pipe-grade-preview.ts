@@ -168,7 +168,7 @@ export function previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): Pip
     for (const step of order) {
       const segment = candidate.elements[step.id] as RunSegment;
       const downstream = step.toward ?? pipeSlopeDownstream(candidate.elements, segment);
-      const command = slopeCommand(segment, step, inPerFt, keep, downstream);
+      const command = slopeCommand(segment, step, inPerFt, keep, downstream, candidate.settings.connectorToleranceMm);
       if (downstream === null) return stop("refused", `${step.id} could drain either way: what its two ends join doesn't agree. Give toward: "start" or "end".`, [step.id]);
       steps.push({ segmentId: step.id, downstream, graded: command !== null });
       if (!command) continue;

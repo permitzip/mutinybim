@@ -392,6 +392,16 @@ function turnUpstreamLegs(reader: TrackedReader, working: Record<string, BimElem
 }
 
 
+/** A matching grade must also put the end at the right height. A small
+ * difference in inches per foot can add up to a substantial miss on a long run. */
+export function pipeSlopeMatches(seg: RunSegment, downstream: "start" | "end", inPerFt: number, toleranceMm: number): boolean {
+  const plan = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y);
+  const upstream = downstream === "start" ? "end" : "start";
+  const fall = seg[upstream].z - seg[downstream].z;
+  const miss = Math.round((fall - (inPerFt / 12) * plan) * 1000) / 1000;
+  return Math.abs(miss) <= toleranceMm && Math.abs((fall / plan) * 12 - inPerFt) < 1e-3;
+}
+
 function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slope" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const seg = requireKind(reader.get(asElementId(cmd.segmentId)), "run_segment");
@@ -435,7 +445,7 @@ function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slop
   const dz = Math.round((newZ - seg[movingEnd].z) * 1000) / 1000;
   // Signed: a pipe that rises toward its downstream end is wrong however well the size of its slope matches.
   const falls = ((seg[upstream].z - seg[downstream].z) / plan) * 12;
-  if (Math.abs(dz) <= model.settings.connectorToleranceMm && Math.abs(falls - target) < 1e-3) {
+  if (pipeSlopeMatches(seg, downstream, target, model.settings.connectorToleranceMm)) {
     const other = gravity && target > 0 && cmd.flow === undefined && drainDirection(working, seg, reader) === null
       ? `. Nothing it joins says which way it should drain; if that is backward, give flow: toward_${upstream}` : "";
     refuse("invalid_value", `${name} already slopes ${inPerFtLabel(target, unitSystemOf(model))}${target > 0 ? ` towards its ${downstream}` : ""}${other}`, [seg.id]);
