@@ -37,7 +37,7 @@ describe("struct.aci_punching_shear calculation physics & ACI 318-19 equations",
         expect(row).toBeDefined();
         if (typeof expected.value === "number") {
           expect(typeof row?.value).toBe("number");
-          expect(Math.abs((row?.value as number) - expected.value)).toBeLessThanOrEqual(expected.tol ?? 0);
+          expect(Math.abs((row?.value as number) - expected.value)).toBeLessThanOrEqual("tol" in expected ? (expected.tol ?? 0) : 0);
           if ("unit" in expected) expect(row?.unit).toBe(expected.unit);
         } else {
           expect(row?.value).toBe(expected.value);
