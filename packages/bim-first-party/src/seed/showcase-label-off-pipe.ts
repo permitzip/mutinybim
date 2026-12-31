@@ -48,7 +48,7 @@ export function showcaseLabelOffPipe(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "THE SAME FOUR PIPES ON TWO PLANS", bold: true }] },
         { runs: [{ text: "At left a plan prints each code in its pipe's line. The short pipe has no room for one. At right the codes were moved off the pipes, on that plan only: the lines are whole, and the short pipe has a code beside it." }] },
-        { runs: [{ text: "A moved code always prints unless it was put outside the view's crop, and Print Proof says when that happens. No pipe moved." }] },
+        { runs: [{ text: "A code needs a visible pipe in the plan. Print Proof flags a moved code outside the crop. No pipe moved." }] },
         { runs: [{ text: "Run the pipe-label-off-line script to try it. These are synthetic pieces, not a complete water system." }] },
       ] },
   ];

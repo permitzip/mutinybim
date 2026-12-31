@@ -218,9 +218,9 @@ describe("a moved code in its line never vanishes inside the crop", () => {
 });
 
 describe("the crop's edge", () => {
-  it("prints no code for a run wholly outside the crop, even one offset back inside it", () => {
+  it.each([750, 200])("prints no code for a run wholly outside the crop, even one offset back inside it (half length %d mm)", (half) => {
     // Just past the top edge. 8 mm down from the pipe is inside the crop.
-    const base = plan(1500, 0, [pipe("out", at(-750, 3050), at(750, 3050), "domestic_hot_water")]);
+    const base = plan(1500, 0, [pipe("out", at(-half, 3050), at(half, 3050), "domestic_hot_water")]);
     const m = move(base, { "out-s1": { aside: { "0": -8 } } });
     expect(read(m, "v", "out-s1").codes).toEqual([]);
     expect(print(m, "s-v").primitives.filter((p) => p.kind === "text" && p.text === "HW")).toEqual([]);
