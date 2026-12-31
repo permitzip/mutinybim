@@ -1354,9 +1354,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
@@ -6057,6 +6057,23 @@ export interface LineQuestion {
 }
 export interface VariantPin { lineageId: string; versionId: string; revision: number }
 export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
+/** Host model comparison. Supply both revision pins and a name to preview a branch. */
+export interface ReconciliationRequest {
+  readonly source: string;
+  readonly revision?: number;
+  readonly destination?: number;
+  readonly name?: string;
+  readonly choices?: readonly { readonly id: string; readonly action: "adopt" | "keep" | "defer"; readonly target?: string | null }[];
+  readonly offset?: number;
+  readonly limit?: number;
+}
+export interface ReconciliationCall {
+  readonly model_id: string;
+  readonly script: { readonly key: "host.reconciliation"; readonly version: "1" };
+  readonly values: Record<string, string | number | boolean>;
+}
+/** Candidate correspondence, never a grant to copy. Resolve competing matches in the hosted editor. */
+export interface ReconciliationCandidate { readonly id: string; readonly label: string; readonly target?: string; readonly candidates: readonly string[]; readonly crowded: boolean }
 /** One option of branches.compareToBase: ids and changed field groups only, never values. Interface groups with any member not compared are unresolved. */
 export type CompareToBaseOptionReview = ({ id: string; state: "not_comparable"; reason: "unavailable" | "saved_head" | "lineage" } | {
   id: string; state: "compared"; saved: VariantPin; added: readonly string[]; removed: readonly string[]; unchanged: readonly string[];
@@ -16841,6 +16858,8 @@ export interface DrainFallReport {
   readonly planMm: number;
   readonly modelledDropMm: number;
   readonly modelledRatio: number | null;
+  /** The slope its IFC file drew a drain at (fall over plan), when that is under what its system asks for; else null. An edit can change its slope, but never to flatter than this. */
+  readonly importedRatio: number | null;
   readonly design: { readonly ratio: number; readonly source: string } | null;
   readonly minimum: { readonly ratio: number; readonly source: string } | null;
   readonly designAgainstMinimum: "meets" | "short" | "unknown";
@@ -23418,10 +23437,30 @@ export interface LongLeadTimelineRow {
 export interface LongLeadTimeline { readonly rows: readonly LongLeadTimelineRow[]; readonly longLeadOverWeeks: number; readonly statusDate: string | null; readonly problems: readonly BillOfMaterialsProblem[] }
 /** An element's installed status (#2291). not_started: nothing recorded (or nothing by the day read). */
 export type InstallStatus = "not_started" | "installed" | "inspected";
-/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. replace: change a step already recorded, or go back to not started. */
-export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly replace?: boolean }
+/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. note: optional concise provenance note. replace: change a step already recorded, or go back to not started. */
+export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly note?: string; readonly replace?: boolean }
+/** Outcome recorded for one inspection checklist item on one element. */
+export type ChecklistOutcome = "pass" | "fail" | "not_inspected";
+/** Target status set by schedule.setInstallStatusFromChecklist (default "inspected"). */
+export type ChecklistTargetStatus = "inspected" | "installed";
+/** One check item in a checklist, with its canonical id ("check_1", "check_2", ...), 1-based itemNumber, and text. */
+export interface ChecklistCheckRef { readonly checkId: string; readonly itemNumber: number; readonly item: string }
+/** One inspection check outcome for one element. checkId: "check_1", "1", or the item text (case-insensitive). */
+export interface ChecklistCheckResult { readonly elementId: string; readonly checkId: string; readonly outcome: ChecklistOutcome; readonly on?: string; readonly by?: string; readonly note?: string }
+/** Element eligible to advance (or advanced when dryRun is false) from checklist results. */
+export interface ChecklistEligibleElement { readonly elementId: string; readonly tag: string | null; readonly previousStatus: InstallStatus; readonly targetStatus: ChecklistTargetStatus; readonly passedChecks: readonly string[]; readonly note: string }
+/** Element already at or past targetStatus on or before on; no redundant edit is emitted. */
+export interface ChecklistAlreadyAtStatusElement { readonly elementId: string; readonly tag: string | null; readonly status: InstallStatus; readonly recordedOn: string; readonly recordedBy: string | null }
+/** Element blocked from advancing, with exact failed, pending/missing, and conflicting check ids and reasons. */
+export interface ChecklistBlockedElement { readonly elementId: string; readonly tag: string | null; readonly currentStatus: InstallStatus; readonly passedChecks: readonly string[]; readonly failedChecks: readonly string[]; readonly pendingChecks: readonly string[]; readonly conflictingChecks: readonly string[]; readonly reasons: readonly string[]; readonly reason: string }
+export type ChecklistStatusProblemKind = "unknown_element" | "missing_element" | "unsupported_element" | "unknown_check" | "invalid_outcome" | "invalid_date" | "invalid_result" | "conflicting_outcome" | "unreadable_status" | "placement";
+export interface ChecklistStatusProblem { readonly kind: ChecklistStatusProblemKind; readonly elementId: string | null; readonly checkId?: string; readonly message: string }
+/** schedule.setInstallStatusFromChecklist input. checklist: Checklist from documents.checklist or a ChecklistTemplate. dryRun: true emits zero commands. targetStatus defaults to "inspected". */
+export interface SetInstallStatusFromChecklistSpec { readonly checklist: Checklist | ChecklistTemplate; readonly results: readonly ChecklistCheckResult[]; readonly on: string; readonly by?: string; readonly note?: string; readonly dryRun?: boolean; readonly targetStatus?: ChecklistTargetStatus; readonly replace?: boolean }
+/** schedule.setInstallStatusFromChecklist report. emittedCommands is 0 when dryRun is true or updated is empty. */
+export interface SetInstallStatusFromChecklistResult { readonly checklistName: string; readonly targetStatus: ChecklistTargetStatus; readonly on: string; readonly by: string | null; readonly dryRun: boolean; readonly updated: readonly ChecklistEligibleElement[]; readonly alreadyAtStatus: readonly ChecklistAlreadyAtStatusElement[]; readonly blocked: readonly ChecklistBlockedElement[]; readonly problems: readonly ChecklistStatusProblem[]; readonly emittedCommands: number; readonly summary: readonly string[] }
 /** One element's recorded status. problem: why its stored record can't be read (it then reads not_started). */
-export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string } | null; readonly inspected: { readonly on: string; readonly by?: string } | null; readonly problem?: string }
+export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string; readonly note?: string } | null; readonly inspected: { readonly on: string; readonly by?: string; readonly note?: string } | null; readonly problem?: string }
 /** missing: ids asked for that aren't in the model. */
 export interface InstallStatusRead { readonly rows: readonly InstallStatusRow[]; readonly missing: readonly string[] }
 /** schedule.progress / schedule.progressBlock. on: YYYY-MM-DD (the kit never reads the clock). stages omitted: every stage; empty: none. disagreeOver: percentage points, default 10. */
@@ -26493,6 +26532,7 @@ export type ThermalMassMode = "layered_mass" | "material_mass" | "composite_mass
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 export interface RoomExchangeSpec {
   readonly withTerminals?: boolean;
+  readonly withRadiation?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
   readonly maxCellM: number;
