@@ -9474,6 +9474,14 @@ export default defineScript({
     searchPhrases: ["site yield", "how much can I build", "maximum floor area", "how many units fit", "zoning envelope yield", "far height coverage binding", "development yield study", "site yield with unit mix", "studio 1br 2br unit mix yield", "upper storey step-backs yield", "yield study from derived setbacks"],
   },
   {
+    name: "civil.yieldMassing",
+    summary: "Writes a parcel's site yield study as a reviewable block massing staged as ordinary model edits: reuses matching levels or creates storey levels, places one floor slab per active storey tagged with struct.occupancy (use / groundUse) and a roof slab (struct.roof_ordinary), and groups them under one named element group ready for civil.massingFit and civil.compareMassing. Runs the exact civil.yieldStudy calculation first (never duplicating zoning, step-back, coverage, FAR or storey-height math), shrinks storey footprints inside the setback boundary when coverage, stepBacks or FAR trims an area, refuses cleanly with zero staged elements when the study is blocked or missing controls, and verifies envelope compliance via civil.massingFit in the returned result.",
+    signature: "yieldMassing(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec, options?: CivilYieldMassingOptions): CivilYieldMassing",
+    example: kitExampleSource("yield-to-massing"),
+    topics: ["civil", "yield massing", "site yield", "yield study", "block massing", "massing option", "zoning envelope", "step-backs", "far", "lot coverage", "massing fit", "compare massing"],
+    searchPhrases: ["yield study to massing", "generate massing from yield study", "write site yield as block massing", "turn yield study into massing slabs", "build block massing from site yield", "yield massing inside setbacks"],
+  },
+  {
     name: "civil.placeYieldStudy",
     summary: "Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, optional per-storey step-back breakdown and unit mix schedule, the binding control and the result, as civil.yieldStudy works them. The block stores the parcel and the stated controls and assumptions (including unitMix, stepBacks and derived envelope setbacks), never the figures, so each time the sheet draws or prints it works the study again on the model as it is: an edit to the parcel, its stored FAR or its setback zone, or an undo, shows on the sheet without editing the block. Same spec as civil.yieldStudy. Returns the block's id.",
     signature: "placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string",
