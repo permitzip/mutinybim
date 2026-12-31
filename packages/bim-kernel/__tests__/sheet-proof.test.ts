@@ -285,6 +285,46 @@ describe("sheetProof", () => {
     expect(leaks.find(f => f.message.includes("42 ft"))?.source).toBe("generated");
   });
 
+  it("on a metric model, reads a table cell whole, and reports each length once at its number's line", () => {
+    const model = run(sheetWithPlan(), { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    const leaks = (rows: readonly string[], maxWidthMm: number, textSizeMm = 2.5) => {
+      const table = run(model, { type: "add_field_block", sheetId: "s-1", itemId: "limits", at: { x: 40, y: 30 }, block: { template: rows.join("\n"), graphics: { maxWidthMm, textSizeMm } } });
+      const printed = buildSheetSceneFor(table, "s-1", { projectName: "Proof" }).primitives.flatMap((p) => p.kind === "text" && p.noteId === "limits" ? [p.text] : []);
+      const found = kinds(table, "unit_leak").flatMap((f) => /prints (.+?) \((\w+)\): "(.*)" \(/.exec(f.message)?.slice(1).join(" | ") ?? []);
+      return { printed, found: found.filter((f) => !f.includes("SCALE")) };
+    };
+    const inRow = (cell: string) => leaks(["A | B | C | D | E", `X | ${cell} | 1 | 2 | 3`], 85);
+    const cases: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+      ["25 ft and 20 ft", "25 ft and 20", ["feet | generated | 25 ft and 20 ft"]],
+      [`25 ft of 4" PVC`, `25 ft of 4"`, [`feet | generated | 25 ft of 4"`]],
+      [`Clear height 10' - 6" minimum`, `6" minimum`, [`ft-in | typed | Clear height 10' - 6"`]],
+      ["Static is 1 in. W.G.", "Static is 1 in.", []],
+      [`Drain line of 1 1/2" PVC`, "Drain line of 1", [`inches | nominal | 1/2" PVC`]],
+      [`16" off 4" COPPER`, `16" off 4"`, [`inches | typed | 16" off 4"`]],
+    ];
+    for (const [cell, line, want] of cases) {
+      const { printed, found } = inRow(cell);
+      expect(printed).toContain(line);
+      expect(found).toEqual(want);
+    }
+    // On one line: feet beside a trade size are still a length, and a pressure is not one.
+    const oneLine = (cell: string) => leaks(["A | B", `X | ${cell}`], 175).found;
+    expect(oneLine(`25 ft of 4" PVC`)).toEqual([`feet | generated | 25 ft of 4" PVC`]);
+    expect(oneLine("6x8 ft door")).toEqual(["feet | generated | 6x8 ft door"]);
+    expect(oneLine("Guard is 42 in. hgt")).toEqual(["inches | typed | Guard is 42 in. hgt"]);
+    // A heading is a cell too, and a word split to fit makes no unit.
+    const heading = leaks(["A | 25 ft and 20 ft | C | D | E", "X | 1 | 1 | 2 | 3"], 85);
+    expect(heading.found).toEqual(["feet | generated | 25 ft and 20 ft"]);
+    const split = leaks(["A | B | C | D | E | F", "X | 25 FTE | DESCRIPTION | MECHANICAL | ELECTRICAL | DISTRIBUTION"], 85, 3);
+    expect(split.printed).toEqual(expect.arrayContaining(["25", "FT", "E"]));
+    expect(split.found).toEqual([]);
+    expect(leaks(["A | B | C | D", "10 ft | note | 1 | 2"], 40, 6).found).toEqual(["feet | generated | 10 ft"]);
+    expect(leaks(["A | B | C | D | E", "X | 9ft6 SF | 1 | 2 | 3"], 40, 6).found).toEqual(["sq ft | generated | 9ft6 SF"]);
+    // Text beside one length is still there when the next is looked for.
+    expect(leaks(["A | B | C | D | E", `2 SF3'-6" | 1 | 2 | 3 | 4`], 75, 3).found).toEqual([`ft-in | generated | SF3'-6"`]);
+    expect(leaks(["A | B | C | D | E", `9ft2" | 1 | 2 | 3 | 4`], 40, 3).found).toEqual(["sq ft | generated | 9ft2", `inches | generated | 9ft2"`]);
+  });
+
   it("on a metric model, reads the words inside notes: feet and inches a person typed into a sheet note or a view note are typed leaks, never generated ones", () => {
     let m = sheetWithPlan();
     m = run(m, { type: "add_drawing_item", itemId: "note-sheet", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "Length 10 ft", textSize: 2.5 });

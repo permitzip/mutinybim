@@ -41,3 +41,33 @@ export function numericGlyphFallback(ch: string, previous: string): string | und
   const code = ch.codePointAt(0) ?? 0;
   return code >= 0x2080 && code <= 0x2089 ? String(code - 0x2080) : fractionFallback(ch, previous);
 }
+
+/** What a PDF's standard fonts print for a symbol they have no glyph for. Most are wider than the symbol, so a layout that must fit measures them. */
+export const STAND_INS: Readonly<Record<string, string>> = {
+  "Δ": "DELTA",
+  "∆": "DELTA",
+  "Ω": "OHM",
+  "μ": "µ", // Greek mu (U+03BC) has the same glyph as the WinAnsi micro sign (U+00B5).
+  "−": "-",
+  "‐": "-",
+  "‑": "-",
+  "≤": "<=",
+  "≥": ">=",
+  "≠": "!=",
+  "≈": "~",
+  "→": "->",
+  "←": "<-",
+  "↔": "<->",
+  "′": "'",
+  "″": '"',
+  "∅": "Ø",
+  "⌀": "Ø",
+  "√": "SQRT",
+  "∞": "INF",
+  "\u2009": " ",
+  "\u202f": " ",
+  "\u200b": "",
+};
+
+/** Standard sheet faces use the same em size as the PDF writer's default Helvetica. */
+export const STANDARD_SHEET_CAP_RATIO = 0.718;
