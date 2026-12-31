@@ -996,7 +996,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([{ label: "C-133 parcel review", value: {
       vertices: 4, gridScaleFactor: 0.99995, proposedZone: null,
-      comparison: { zoneId: "civil-parcel-1", toleranceMm: 10, class: "within_tolerance", maxGapMm: expect.closeTo(5.9, 1) },
+      comparison: { zoneId: "civil-parcel-1", toleranceMm: 10, class: "within_tolerance", maxGapMm: expect.closeTo(5.9, 1), maxEdgeGapMm: expect.closeTo(5.9, 1) },
     } }]);
     expect(result.model.elements["sheet-c133"]).toMatchObject({ kind: "sheet", number: "C-133" });
   }, 120_000);
@@ -1193,15 +1193,27 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
-  it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
+  it("zoning-envelope derives Parcel B-1's 3D envelope from its setbacks and height cap and checks modeled buildings against it", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([
-      { label: "Parcel B-1 envelope", value: {
-        state: "not_checked", geometry: "exact", parcelSf: 42_000, footprintSf: 31_640,
+      { label: "Parcel B-1 3D envelope", value: {
+        state: "not_checked", geometry: "exact", approximate: false, parcelSf: 42_000, footprintSf: 31_640, topElevFt: 35,
         drawn: expect.stringContaining("matches the derived footprint"),
       } },
-      { label: "With a 25 ft front setback", value: { footprintSf: 28_840, drawn: "outside", message: expect.stringContaining("the front setback on edge 0 by 10 ft") } },
+      { label: "Parcel B-1 massing check", value: {
+        overall: "not_checked", lotAreaBasis: "drawn",
+        controls: expect.arrayContaining([
+          expect.stringContaining("setbacks: not_checked"),
+          expect.stringContaining("height: pass"),
+          expect.stringContaining("coverage: pass"),
+          expect.stringContaining("far: pass"),
+        ]),
+      } },
+      { label: "With tighter 25 ft front setback and 20 ft height cap", value: {
+        overall: "fail", drawnFit: "outside",
+        heightRow: expect.objectContaining({ control: "height", result: "fail", verified: true }),
+      } },
     ]);
   }, 120_000);
 
@@ -3566,6 +3578,45 @@ export default defineScript({
     const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("403.696");
     expect(svg).toContain("SETS CS");
+  }, 120_000);
+
+  it("seismic-vertical-distribution works ASCE 7-22 §12.8.3 forces, shears, overturning and diaphragm F_px, and places the live block", async () => {
+    const result = await run("seismic-vertical-distribution");
+    expect(result.report).toEqual([
+      {
+        label: "Seismic vertical distribution (ASCE 7-22 §12.8.3)",
+        value: {
+          k: "1.5",
+          total_weight: "1500 kip",
+          base_shear: "396 kip",
+          story_forces: ["32 kip", "108 kip", "256 kip"],
+          story_shears: ["396 kip", "364 kip", "256 kip"],
+          overturning_moments: ["14448 kip.ft", "7168 kip.ft", "0 kip.ft"],
+          base_overturning_moment: "20784 kip.ft",
+          diaphragm_f_px: ["132 kip", "160 kip", "160 kip"],
+          peak_f_px: "160 kip",
+          reference_cases: 3,
+        },
+      },
+      {
+        label: "Without SDS and Ie",
+        value: {
+          f_px_kip: "not checked",
+          warnings: [expect.stringMatching(/^Not checked: SDS and Ie were not given/)],
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-792");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.asce7_seismic_vertical_distribution",
+      options: { base_shear_kip: 396, period_s: 1.5, sds_g: 0.8, ie: 1 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("20,784");
+    expect(svg).toContain("12.8-11");
+    expect(svg).toContain("12.10-1");
   }, 120_000);
 
   it("lateral-wind-diaphragm-shearwall runs wind MWFRS, diaphragm shear and shear wall calcs and places live blocks", async () => {
@@ -6267,6 +6318,24 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(optReport.rows).toHaveLength(3);
     expect(optReport.rows[2]?.firstCost).toBe("not compared");
     expect(optReport.areaBrief.program[0]?.status).toBe("met");
+  }, 120_000);
+
+  it("stage-rule-settings: sets firm stage floors, refuses project lowering, and escalates findings by stage (#2387)", async () => {
+    const { report } = await run("stage-rule-settings");
+    const refusals = report?.find((r) => r.label === "Refused project attempts to weaken firm floor")?.value as { lowerStageFloor: string; clearRequireAvailable: string };
+    expect(refusals.lowerStageFloor).toMatch(/cannot lower.*"review".*"info".*firm.*"warning"/i);
+    expect(refusals.clearRequireAvailable).toMatch(/cannot set requireAvailable to false/i);
+    expect(report?.find((r) => r.label === "Label collision severities by stage")?.value).toEqual({
+      omitted: ["warning"],
+      author: ["warning"],
+      review: ["warning"],
+      issue: ["error"],
+    });
+    expect(report?.find((r) => r.label === "Required availability check (no-host at issue stage)")?.value).toMatchObject({
+      total: 1,
+      bySeverity: { error: 1 },
+      firstFinding: expect.stringMatching(/Required rule "no-host" could not run/),
+    });
   }, 120_000);
 
   it("ifc-interchange-mep-equipment builds return/exhaust ducts, mounted grilles, pump, water heater, and hydronic AHU and writes level-scoped IFC4 (#2333)", async () => {

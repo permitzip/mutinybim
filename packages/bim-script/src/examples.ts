@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "stage-rule-settings", title: "Firm and project rule settings per stage (author, review, issue)",
+    builds: "Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable: true on no-host, shows project attempts to lower a firm floor or clear requireAvailable refused in plain words, raises a project stage floor cleanly, and runs checks at review vs issue stage.",
+    topics: ["stage", "stage floors", "stage rule settings", "author", "review", "issue", "firm floor", "project floor", "requireAvailable", "require available", "checks.configureRules", "checks.rules", "checks.clashes", "checks.clashReport", "lint_settings", "rule settings", "severity floor"] },
   { name: "wall-end-and-corner", title: "Mount a device on a wall's end and on a joined outer corner",
     builds: "Builds an L-corner of two 150 mm walls, places a switch on the free end face (side: \"end\") and a sensor on the outer corner stretch past the wall's centreline end (along: -40 mm), lengthens the wall to show the wall-end switch follows automatically, and confirms building.hostReview treats both as sound.",
     topics: ["wall end", "end of wall", "narrow end", "wall start", "joined corner", "outer corner", "past_wall_end", "onWall", "wall_face", "hostReview", "equipment.place", "equipment.hostOnWall", "switch on wall end"] },
@@ -466,6 +469,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "upward-outlets", title: "Take an outlet that faces up to its riser or header",
     builds: "Three alike synthetic pumps with outlets on top: one straight up on its own riser, one joined to the open foot of the riser beside it with routes.connectInto and into: nearest, and one drawn up to a height and over. Reports the elbows.",
     topics: ["upward outlet", "pump discharge", "outlet faces up", "straight up then elbow", "separate riser", "header", "nearest", "riser foot", "vertical connector", "routes.connectInto", "routes.along"] },
+  { name: "equipment-below-slab", title: "Show a sump under the slab on its level's plan",
+    builds: "A synthetic sump with its top 1 ft under Level 1, on a plan that stops at the floor. documents.planVisibility says why it is missing and what to set, and equipmentBelowBottom puts it on the plan without lowering the bottom.",
+    topics: ["equipmentBelowBottom", "equipment below slab", "sump missing on plan", "sump pit", "view range", "viewBottom", "viewDepth", "below the floor", "documents.planVisibility", "documents.setView"] },
   { name: "cast-in-sleeve", title: "Cast a sleeve into a wall and run a pipe through it",
     builds: "A concrete wall with a pipe through it in a sleeve. Until the sleeve says which wall it is cast into (equipment.castIn) both it and the pipe are clashes with the wall. After, the pipe is a penetration to seal and a second pipe beside the sleeve is still a clash. A second sleeve stops 1 in. short of the far face: a cast-in-host error that says so, and its pipe still clashes.",
     topics: ["sleeve", "cast in", "equipment.castIn", "wall sleeve", "pipe through a wall", "penetration", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
@@ -541,6 +547,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "condensate-pump-lift", title: "Lift condensate with a generic pump",
     builds: "Drains a low fan coil unit by gravity into the generic condensate pump and lifts the pump's discharge to an overhead condensate drain with routes.connectInto. The pump is not a product: its size is a placeholder and it states no rating. The script types the flow it needs and where that came from.",
     topics: ["condensate pump", "condensate lift", "lift", "pump", "condensate", "fan coil", "pumped discharge", "routes.connectInto", "equipment.place", "builtin:plumbing-condensate-pump@1"] },
+  { name: "pumped-condensate-outfall", title: "Pumped condensate to a storm outfall across levels",
+    builds: "Drains an upper-level AHU's 3/4 in. primary condensate by gravity into a 1/4 in. condensate pump inlet, lifts the discharge across levels via routes.connectInto into a Level 1 stack, reads resolved startHeight/endHeight off a sloped branch's RouteHandle, and terminates the main on a drain outfall terminal (builtin:plumbing-drain-outfall@1, to_storm) with zero open ends.",
+    topics: ["drain outfall", "point of connection", "outfall terminal", "to storm", "to sewer", "to approved receptor", "to existing", "NO OUTFALL CONNECTED", "builtin:plumbing-drain-outfall@1", "condensate pump", "pump inlet", "cross level", "routes.connectInto", "routes.atConnector", "fitting port", "startHeight", "endHeight", "against_points", "sloped branch height"] },
   { name: "condensate-stack", title: "Condensate stack", builds: "Read the Stacks list on Showcase P-001 or name a synthetic condensate stack CD-1 on a new model.",
     topics: ["condensate stack", "plumbing", "CD", "riser"] },
   { name: "door-type-tag", title: "Assigned door type", builds: "Places a door type tag on a plan and reads the same type from the door schedule.",
@@ -2638,10 +2647,10 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",
-    title: "Buildable footprint of Parcel B-1 from its setbacks (C-117)",
+    title: "3D zoning envelope and live massing check on Parcel B-1 (C-117)",
     fixture: "showcase",
-    builds: "Derives Parcel B-1's buildable footprint from a setback per edge (front, side, rear) with their sources, one taken unverified from the parcel, checks the drawn setback zone against it, then shows a deeper front setback making that drawn zone stale. Reads only.",
-    topics: ["civil.zoningEnvelope", "zoning envelope", "buildable footprint", "setbacks", "edge roles", "stale setback line", "C-117"],
+    builds: "Derives Parcel B-1's buildable footprint and 3D envelope prism from per-edge setbacks and a 35 ft height cap (above grade), checks the drawn setback zone, and runs civil.checkZoning on the real modeled buildings against the derived envelope, height cap, lot coverage, and FAR. Reads only.",
+    topics: ["civil.zoningEnvelope", "civil.checkZoning", "zoning envelope", "3d envelope", "height cap", "buildable footprint", "massing check", "lot coverage", "far", "setbacks", "edge roles", "stale setback line", "C-117"],
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
   { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
@@ -3144,6 +3153,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Seismic base shear (ASCE 7-22 equivalent lateral force)",
     builds: "Runs struct.asce7_seismic_base_shear with ctx.calc on a synthetic 100 ft frame: Ta (Eq. 12.8-8) and the period used, Cs by Method 2 of §12.8.1.1 and the limit that sets it (Eq. 12.8-3 to 12.8-7), and V = Cs·W. Every site or table value goes in with its source; without S1 its floor reads not checked. Then places the same calc as a live block on a new sheet (Showcase S-701).",
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
+  },
+  {
+    name: "seismic-vertical-distribution",
+    title: "Seismic vertical force distribution, story shear, overturning and diaphragm Fpx (ASCE 7-22 §12.8.3)",
+    builds: "Runs struct.asce7_seismic_vertical_distribution with ctx.calc on a synthetic 3-story frame: exponent k (interpolated between 1.0 and 2.0), C_vx (Eq. 12.8-12), lateral forces F_x (Eq. 12.8-11), cumulative story shears V_x (§12.8.4), story and base overturning moments M_x and M_base (§12.8.5), and bounded diaphragm design forces F_px (§12.10.1.1). Shows null + 'Not checked' when sds_g and ie are omitted, then places the live calculation block on a new sheet.",
+    topics: ["structural calc", "seismic", "vertical distribution", "story force", "story shear", "overturning moment", "diaphragm force", "Fpx", "Cvx", "Fx", "Vx", "Mx", "exponent k", "asce 7", "12.8.3", "12.8.4", "12.8.5", "12.10.1.1", "calc block"],
   },
   {
     name: "lateral-wind-diaphragm-shearwall",
@@ -3681,6 +3696,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Opening effective sill",
     builds: "In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and a third given its own 1500 mm sill with building.setOpeningSill (stored as opening.sill_mm), reads each with building.openingSill, and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.",
     topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit", "rough opening", "door hole", "opening.sill_mm", "building.openingSill", "building.setOpeningSill"],
+  },
+  {
+    name: "opening-sill-from-level",
+    title: "Window sill above the level",
+    builds: "In the Showcase, reads the existing A-1162 windows without edits. In an empty model, places two windows on a wall whose base is 600 mm below its level: one with its 900 mm sill above the level (`sillFrom: \"level\"`, kept as 1500 mm above the wall's base) and one with it above the base, and reads both heights back.",
+    topics: ["window", "sill height", "sill from the level", "wall below its level", "wall base offset", "sillFrom", "building.openingSill", "building.setOpeningSill"],
   },
   {
     name: "piles-and-pile-caps",
