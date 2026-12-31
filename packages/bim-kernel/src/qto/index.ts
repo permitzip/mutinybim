@@ -68,3 +68,4 @@ export * from "../schedules/templates/asset-register";
 export { fundingMapDigest, reviewFundingScope, type FundingMap, type FundingReview, type PinnedFundingMap } from "../cost/funding";
 export { procurementPlanDigest, reviewProcurementLedger, reviewProcurementScopeSet, type PinnedProcurementPlan, type ProcurementLedger, type ProcurementPlan, type ProcurementScopeSet } from "../cost/procurement";
 export { MILESTONE_TRIGGERS, reviewContractMilestones, type MilestoneObservedDocument, type MilestonePlan, type MilestoneRegister, type MilestoneReview, type MilestoneRow, type MilestoneSlotRow, type MilestoneSlotStatus, type MilestoneStatus, type MilestoneTrigger } from "../cost/milestones";
+export * from "../cost/discussion";

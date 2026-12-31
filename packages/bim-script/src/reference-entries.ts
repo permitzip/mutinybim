@@ -645,6 +645,27 @@ export default defineScript({
     example: kitExampleSource("development-cash-flow"),
   },
   {
+    name: "cost.constructionSummary",
+    summary: "Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion. Private codes roll up to Other work. Returns labor, material, other and unsplit minor units, missing groups and warnings. Private to the caller. Show only reviewed results in Meet.",
+    signature: "constructionSummary(priced: PricedTakeoff): ConstructionCostSummary",
+    topics: ["cost of construction", "trade breakdown", "labor", "materials", "RFP", "Meet"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout", reads: { all: true }, parameters: {},
+  run(ctx) {
+    ${SAMPLE_COST_BOOK}
+    ctx.report("Construction cost", cost.constructionSummary(cost.price(ctx, "owner-csi", "owner-1", { sources: [book] })));
+  },
+});`,
+  },
+  {
+    name: "cost.constructionAllowances",
+    summary: "Extend private allowances by area or by one for lump sums. All rates are integer minor units. Use the construction-cost example to check area first.",
+    signature: "constructionAllowances(currency: string, quantity: number, rates: readonly ConstructionCostRow[]): ConstructionCostSummary",
+    topics: ["construction cost", "labor", "materials", "budget", "cost per area", "sales meeting"],
+    example: kitExampleSource("construction-cost"),
+  },
+  {
     name: "cost.price",
     summary: "Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns). Rates can target either `classification` codes OR native model selectors (`classId`, `groupKey`, `typeId`) with optional specificity filters (`sizeGroup`, `systemId`, `systemKind`, `stageId`, `typeId`). Reports `breakdownGaps` whenever a priced rate's breakdown does not sum to its `unitRate` within one minor unit (pricing still uses `unitRate`), and reports `coverage.status: \"unpriced\"` when measured takeoff groups exist but none match the book. Measured objects with no code in a system the book rates are named in `unpriced` (rooms and spaces are left out when the book has only code rates). An object with a cost code, or with a class the book rates, that the takeoff has no quantity for (a conduit bend, or one whose measuring failed) is named in `unpriced` with `unmeasured` and its `elementIds`, so coverage is never complete without it. So is one that lacks just the measurement its rate uses (a wall with no height, rated by area) while others of its code or class are priced. Prices work, not what is already there: every phase after Existing at normal rates, and demolished elements at rates marked `work: \"demolition\"` (named in `noRate` when the book has none, never $0). Existing elements that stay are listed in `existing`, and `phaseId` prices one phase alone. Nothing is ever written to the model.",
     signature: "price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff",
@@ -6113,7 +6134,7 @@ export default defineScript({
   },
   {
     name: "documents.readPlan",
-    summary: "Reads wall candidates, doors and room labels from a window on a level-hosted vector PDF or CAD underlay, checked on three grid points. Read-only. Each wall gives a confidence reason (paired, gap_closed, single_face, layer_only) and its source segment ids; a hatch or anything else unclear goes in notes with its ids. Place accepted walls with building.wall and trace rooms at the labels with building.spaceInWalls.",
+    summary: "Reads wall candidates, doors, windows and room labels from a window on a level-hosted vector PDF or CAD (DWG/DXF) underlay, checked on three grid points. Read-only. Each wall gives a confidence reason (paired, gap_closed, single_face, layer_only) and its source segment ids; doors report wallIndex, alongMm, widthMm, hingeSide, swingSide, confidence and evidence (swing_arc or wall_break); windows report glazed_break or layered_break wall breaks with wallIndex, alongMm, widthMm, center, from and to. Ambiguous wall breaks, hatches and anything else unclear go in notes with their ids. Place accepted walls, doors, windows and rooms with building.wall, building.door, building.window and building.spaceInWalls.",
     signature: "readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan",
     example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     // One PDF point is 4 in. at 1/2" = 1'-0". Two faces 2 pt apart: an 8 in. wall, 24 ft long.
@@ -6129,10 +6150,15 @@ export default defineScript({
         { sheet: { x: 10, y: 46 }, modelMm: { x: 0, y: 3657.6 } },
       ],
     });
-    for (const w of plan.walls.filter((w) => w.confidence === "paired"))
-      building.wall(ctx, { level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) }, thickness: units.mm(w.thicknessMm), height: units.ft(9) });
-    ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), notes: plan.notes });`, '{ levels: true, kinds: ["drawing_underlay", "wall"] }'),
-    topics: ["vector PDF", "PDF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "linked sheet", "read plan", "takeoff from drawing"],
+    const placedWalls = plan.walls.map((w) => w.confidence === "paired"
+      ? building.wall(ctx, { level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) }, thickness: units.mm(w.thicknessMm), height: units.ft(9) })
+      : null);
+    for (const d of plan.doors) if (d.wallIndex !== null && d.alongMm !== null && placedWalls[d.wallIndex])
+      building.door(ctx, { wall: placedWalls[d.wallIndex]!, along: units.mm(d.alongMm), width: units.mm(d.widthMm), ...(d.hingeSide ? { hinge: d.hingeSide } : {}), ...(d.swingSide ? { side: d.swingSide } : {}) });
+    for (const win of plan.windows) if (placedWalls[win.wallIndex])
+      building.window(ctx, { wall: placedWalls[win.wallIndex]!, along: units.mm(win.alongMm), width: units.mm(win.widthMm) });
+    ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), doors: plan.doors.length, windows: plan.windows.length, notes: plan.notes });`, '{ levels: true, kinds: ["drawing_underlay", "wall"] }'),
+    topics: ["vector PDF", "PDF plan", "DWG plan", "DXF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "windows from plan", "glazing break", "wall break", "hingeSide", "swingSide", "linked sheet", "read plan", "takeoff from drawing"],
   },
   {
     name: "documents.pcfLinework",
@@ -6165,10 +6191,10 @@ export default defineScript({
   },
   {
     name: "documents.compareUnderlayLinework",
-    summary: "Compares stored segments from two placed vector underlays on the same plane. Grouping uses a millimetre grid. A moved segment is one removal and one addition. Not a source-file, entity, annotation, or external reference check. With `sheets` (the PDF sheets of the two CAD revisions) it also cross-checks the CAD file against its sheet: `sheetCheck.cadOnly` lists CAD lines not fully shown by the sheet, `sheetCheck.sheetOnly` the reverse. Several printed fragments can cover one CAD line; mere contact does not count.",
-    signature: "compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number; readonly sheets?: { readonly before: string; readonly after: string }; readonly pairTolerance?: Measure }): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck }",
+    summary: "Compares stored segments and vector text from two placed vector underlays on the same plane. Grouping uses a millimetre grid. A moved segment is one removal and one addition. `textChanges` reports added, removed and changed text (dimension, revision_tag, callout, note) or `status: \"unavailable\"` if either underlay has no stored vector text (pass `includeText: false` to skip, or `textTolerance` to override anchor distance). With `sheets` (the PDF sheets of the two CAD revisions) it also cross-checks the CAD file against its sheet: `sheetCheck.cadOnly` and `sheetCheck.sheetOnly` list linework mismatches, and `textCrossCheck` lists `inBoth`, `onlyInPdf`, and `onlyInCad` text changes.",
+    signature: "compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number; readonly sheets?: { readonly before: string; readonly after: string }; readonly pairTolerance?: Measure; readonly includeText?: boolean; readonly textTolerance?: Measure }): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck; readonly textCrossCheck?: UnderlayTextCrossCheck }",
     example: kitExampleSource("cad-revision-pair-check"),
-    topics: ["underlay", "cad", "revision compare", "drawing changes", "linework", "drawing pair", "dxf and pdf", "reissue"],
+    topics: ["underlay", "cad", "revision compare", "drawing changes", "linework", "text changes", "drawing pair", "dxf and pdf", "reissue"],
   },
   {
     name: "documents.reviewUnderlayOpeningImpacts",
@@ -6569,11 +6595,11 @@ export default defineScript({
   },
   {
     name: "documents.siteSummarySheet",
-    summary: "A one-page site summary on a new sheet, for an owner or lender deciding whether to pursue a site: zoning fit, yield, cost and carbon, each figure with its source and state. Zoning compares stated limits with civil site statistics. On a model with several parcels, site totals do not establish compliance for one parcel. Yield reports model floor area and stalls plus pro forma units. Cost uses cost.proForma and withholds amounts by default. Setting showAmounts to true saves the figures in visible sheet notes. Carbon reads not estimated. Missing controls have no result. Sources you have not checked read unverified. The footer gives the model revision and documents.proofSheet returns the print hash. Needs reads: { all: true }.",
+    summary: "A one-page site summary sheet for an owner or lender deciding whether to pursue a site: zoning fit, yield, cost, embodied carbon (A1 to A3) and optional side-by-side design options (1 to 3 options from checks.compareOptions), each figure with its source and state and no verdict or score. Cost uses cost.proForma and withholds amounts by default (also withholding option first-cost amounts unless showAmounts is true). Carbon evaluates private A1–A3 material factors against model layer takeoff (total tCO2e/kgCO2e, intensity in kgCO2e/m² or kgCO2e/ft², factor coverage and unfactored share) without storing factors in the model, and prints Not estimated (never zero) when omitted or nothing is factored. Supports units: 'metric' or 'imperial' (default), and refresh: true to update an existing summary sheet in place without duplicating sheets or leaving orphaned notes. Issue for decision through the drawing-set issue flow (purpose: 'decision') and verify with documents.proofSheet. Needs reads: { all: true }.",
     signature: "siteSummarySheet(ctx: ScriptContext, spec: SiteSummarySheetSpec): SiteSummarySheet",
     example: kitExampleSource("site-summary-sheet"),
-    topics: ["sheets", "site summary", "go no-go", "feasibility", "zoning fit", "site yield", "pro forma", "development cost", "embodied carbon", "not estimated", "unverified", "withheld", "owner", "lender", "print proof"],
-    searchPhrases: ["site summary sheet", "go no-go page", "one page site summary", "zoning yield cost carbon", "feasibility summary sheet", "lender summary of a site"],
+    topics: ["sheets", "site summary", "go no-go", "feasibility", "zoning fit", "site yield", "pro forma", "development cost", "embodied carbon", "A1-A3", "carbon intensity", "design options", "side by side options", "compare options", "metric display", "refresh sheet", "update in place", "issued for decision", "not estimated", "unverified", "withheld", "owner", "lender", "print proof"],
+    searchPhrases: ["site summary sheet", "go no-go page", "one page site summary", "zoning yield cost carbon", "feasibility summary sheet", "lender summary of a site", "embodied carbon on site summary", "compare site options side by side", "refresh site summary sheet in place", "metric site summary sheet", "issued for decision site summary"],
   },
   {
     name: "documents.changeSummarySheet",
@@ -7315,6 +7341,13 @@ export default defineScript({
     signature: "riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport",
     example: route(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    building.room(ctx, { level, number: "101", name: "Mech", outline: [at(0, 0), at(20, 0), at(20, 20), at(0, 20)] });\n    const size = routes.rect(units.in(20), units.in(12));\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(18, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(10, 2), at(10, 18)] });\n    ctx.report("Where findings cluster", checks.riskReport(ctx, { clashes: { types: ["hard"] } }));`, '{ levels: true, kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"] }'),
     topics: ["risk report", "design risk", "where clashes cluster", "finding density", "heat map", "findings by room", "findings by level", "open questions by room", "weakest area", "hot spots", "coordination", "go no-go", "where changes landed", "changes since last issue", "recent changes by room", "version delta by room"],
+  },
+  {
+    name: "checks.riskTrend",
+    summary: "How design risk moves across milestones or saved versions, read-only: compares ordered `RiskReport` snapshots using the exact same `checks.riskReport` bucketing engine. Reports counts by source (`clashes`, lint rulesets, `questions:open`), density per 1,000 sf (or per 100 m² in metric), signed deltas between consecutive milestones (`deltaTotal`, `deltaBySource`, `deltaDensity`), net deltas across the span, and direction (`\"down\" | \"up\" | \"unchanged\" | \"new\" | \"resolved\"`) per bucket, per level rollup, and for `unlocated` findings, plus room lifecycle (`kept`, `added`, `removed`, `transient`). No single composite risk score: ranking stays the reader's call. For saved versions on a model server, declare `reads: { riskTrend: { versions: [\"Issue 1\", \"Issue 2\"] } }` (2 to 10 saved version ids or exact names, earlier first) and call `checks.riskTrend(ctx, { versions: [\"Issue 1\", \"Issue 2\"] })` (unknown, ambiguous, backwards, other-model, or >10 versions are refused in plain words). Or pass explicit `{ snapshots: [{ label, revision, report }, ...] }` built from `checks.riskReport` to compare without saved versions (see the `design-risk-trend` example).",
+    signature: "riskTrend(ctx: ScriptContext, spec?: RiskTrendSpec): RiskTrendReport",
+    example: route(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    building.room(ctx, { level, number: "101", name: "Mech", outline: [at(0, 0), at(20, 0), at(20, 20), at(0, 20)] });\n    const size = routes.rect(units.in(20), units.in(12));\n    const supply = routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(18, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(10, 2), at(10, 18)] });\n    const issue1 = checks.riskReport(ctx, { clashes: { types: ["hard"] } });\n    ctx.edit({ type: "delete_elements", ids: [supply.segment(1)], policy: "refuse" });\n    const issue2 = checks.riskReport(ctx, { clashes: { types: ["hard"] } });\n    ctx.report("Risk trend", checks.riskTrend(ctx, { snapshots: [{ label: "Issue 1", revision: 1, report: issue1 }, { label: "Issue 2", revision: 2, report: issue2 }] }));`, '{ levels: true, kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"] }'),
+    topics: ["risk trend", "design risk trend", "risk report trend", "risk over versions", "saved versions trend", "clashes over time", "finding density trend", "issue to issue risk", "resolved findings", "new findings", "deltaDensity", "checks.riskTrend"],
   },
   {
     name: "checks.compareOptions",
@@ -10264,6 +10297,14 @@ export default defineScript({
     topics: ["rendering", "realistic", "photorealistic", "hdri", "exr", "csm", "shadow", "shadows", "cascaded shadows", "sky", "sun", "3d view", "camera", "perspective", "presentation", "atmosphere", "lighting", "exposure"],
   },
   {
+    name: "rendering.meetingLink",
+    summary: "Generate or revoke a Mutiny Meet project booking link on hosted Main. Connect Google Calendar in Meet settings first. Supply a fresh requestId UUID, title, optional organization UUID and duration in minutes. Optionally pass presentation {model: none, wireframe or tour, album: staged project album UUID}. Use preview false for pictures alone (none). Set preview true for either 3D mode. Both share the entire current guest projection and future changes. The gallery can precede either mode. The owner approves each action. Save the returned address immediately. Revoke by id. See meeting-link.",
+    signature: 'meetingLink(ctx: ScriptContext, request: Extract<ShowcaseRequest, { action: "meetingLink" | "revokeMeetingLink" }>): void',
+    example: layout(`    rendering.meetingLink(ctx, {action:"meetingLink", requestId:"7ef38c44-d75e-48a1-b845-e41e931ef970", title:"Project review", preview:true});`, "{}"),
+    topics: ["meeting link", "scheduling", "booking", "Mutiny Meet", "Google Calendar", "RFP", "meeting preview", "appointment", "availability", "revoke meeting link"],
+    searchPhrases: ["generate meeting link", "schedule project meeting", "book a meeting", "booking link", "meeting links", "calendar invitation", "live 3D preview", "revoke meeting link", "wireframe meeting link", "RFP image carousel"],
+  },
+  {
     name: "rendering.showcaseRelease",
     summary: "On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it. Use one request per layout script. Save with a fresh requestId UUID (reuse for retries), title and optional description, organization UUID, project slug and same-revision PDF file id. Set a cover with action cover, id, link (null for private) and coverVersion from status. Use source render with a same-revision PNG file id from covers, or auto without a file. Public covers require consent set to true. With company cover permission, delegated status shows only active company listings. Use the public UUID for both id and link and source auto. Only the owner can choose a stored render or change publication. Publish with the release id and explicit consent. Set listed for the Mutiny homepage and portfolio for the credited company feed independently. Both false still makes a public embed. Withdraw with the release id and current public link UUID. Preview saves nothing. Apply only after checking the release, drawings and destinations. See the showcase-release example for each step.",
     signature: "showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void",
@@ -11813,6 +11854,7 @@ const authoredRecipes = defineRecipes([
       "rendering.walkStart",
       "rendering.walkthroughPreset",
       "rendering.showcaseSnapshot",
+      "rendering.meetingLink",
       "rendering.showcaseRelease",
       "rendering.exportGlbSummary",
     ],

@@ -396,6 +396,7 @@ checks.rebaseCommands :: rebaseCommands(ctx: ScriptContext, spec: { base: Record
 checks.removeFloorFinishCoverage :: removeFloorFinishCoverage(ctx: ScriptContext, targetId: string): { readonly targetId: string }
 checks.removeOperation :: removeOperation(ctx: ScriptContext, partId: string, operationId: string): void
 checks.riskReport :: riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport
+checks.riskTrend :: riskTrend(ctx: ScriptContext, spec?: RiskTrendSpec): RiskTrendReport
 checks.routedTension :: routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>
 checks.routingZones :: routingZones(ctx: ScriptContext, options?: RoutingZonesSpec): RoutingZoneReport
 checks.rules :: rules(ctx: ScriptContext, spec?: CheckRulesSpec): readonly CheckRuleInfo[]
@@ -524,6 +525,8 @@ cost.checkReport :: checkReport(report: CostReport, options: { readonly rounding
 cost.coatingQuantities :: coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[]
 cost.compareBids :: compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison
 cost.compareGates :: compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison
+cost.constructionAllowances :: constructionAllowances(currency: string, quantity: number, rates: readonly ConstructionCostRow[]): ConstructionCostSummary
+cost.constructionSummary :: constructionSummary(priced: PricedTakeoff): ConstructionCostSummary
 cost.convertCurrency :: convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView
 cost.earnedValue :: earnedValue(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options: EarnedValueOptions): EarnedValueReport
 cost.finishAssembly :: finishAssembly(ctx: ScriptContext, spec: FinishAssemblySpec): FinishAssemblyTakeoff
@@ -643,7 +646,7 @@ documents.codeReferences :: codeReferences(ctx: ScriptContext, options?: { reado
 documents.commissioningChecklist :: commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist
 documents.commissioningChecklistBlock :: commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock
 documents.compareSubmittalRevisions :: compareSubmittalRevisions(ctx: ScriptContext, spec: SubmittalRevisionCompareInput): SubmittalRevisionComparison
-documents.compareUnderlayLinework :: compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number; readonly sheets?: { readonly before: string; readonly after: string }; readonly pairTolerance?: Measure }): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck }
+documents.compareUnderlayLinework :: compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number; readonly sheets?: { readonly before: string; readonly after: string }; readonly pairTolerance?: Measure; readonly includeText?: boolean; readonly textTolerance?: Measure }): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck; readonly textCrossCheck?: UnderlayTextCrossCheck }
 documents.componentCatalogDigest :: componentCatalogDigest(catalog: ComponentCatalog): string
 documents.componentFootprints :: componentFootprints(ctx: ScriptContext, viewId: string, spec: ComponentFootprintsSpec): void
 documents.conflictTable :: conflictTable(ctx: ScriptContext): ConflictTable
@@ -1169,6 +1172,7 @@ rendering.layerSets :: layerSets(ctx: ScriptContext, filter?: RenderingLayerSetF
 rendering.libraryEntry :: libraryEntry(ctx: ScriptContext, id: string, opts?: RenderingLibraryEntryOptions): Readonly<Record<string, unknown>>
 rendering.material :: material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null
 rendering.materials :: materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]
+rendering.meetingLink :: meetingLink(ctx: ScriptContext, request: Extract<ShowcaseRequest, { action: "meetingLink" | "revokeMeetingLink" }>): void
 rendering.realisticView :: realisticView(ctx: ScriptContext, spec: RenderingRealisticViewSpec): string
 rendering.removeLayerSet :: removeLayerSet(ctx: ScriptContext, id: string): void
 rendering.removeMaterial :: removeMaterial(ctx: ScriptContext, id: string): void

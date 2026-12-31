@@ -4398,6 +4398,26 @@ export default defineScript({
     expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toEqual(["G-998"]);
   }, 120_000);
 
+  it("design-risk-trend says it read no saved versions, then tracks sample milestone deltas and directions with checks.riskTrend (#2282)", async () => {
+    const { report } = await run("design-risk-trend");
+    expect(report?.find((r) => r.label === "Saved versions")?.value).toEqual({ read: false, reason: expect.stringContaining("checks.riskTrend") });
+    const trend = report?.find((r) => r.label === "Risk trend by room")?.value as {
+      milestones: { label: string; total: number }[];
+      overall: { latestTotal: number; netDeltaTotal: number; direction: string };
+      buckets: { where: string; direction: string; latestTotal: number; netDeltaTotal: number }[];
+    };
+    expect(trend.milestones.map((m) => [m.label, m.total])).toEqual([
+      ["Sample Issue 1", 4],
+      ["Sample Issue 2", 3],
+    ]);
+    expect(trend.overall).toMatchObject({ latestTotal: 3, netDeltaTotal: -1, direction: "down" });
+    expect(trend.buckets.map((b) => [b.where, b.latestTotal, b.netDeltaTotal, b.direction])).toEqual([
+      ["T-1 Plant", 2, -1, "down"],
+      ["T-3 Office", 1, 1, "new"],
+      ["T-2 Store", 0, -1, "resolved"],
+    ]);
+  }, 120_000);
+
   it("finding-trace reads the duct-through-beam clash open, linked to its RFI and the determination answering it, and the RFI reaches the clash (#2261)", async () => {
     const { report, model } = await run("finding-trace");
     const ledger = report?.find((r) => r.label === "Finding ledger")?.value as { finding: string; rule: string; standing: string; decidedBy: string | null; questions: string[]; determinations: string[] }[];

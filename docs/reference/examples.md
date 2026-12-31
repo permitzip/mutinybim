@@ -17146,6 +17146,70 @@ export default defineScript({
 });
 ```
 
+## Review construction cost assumptions before a meeting
+
+Read gross floor area and extend private labor and material allowances in cents per square metre. With no rates the report asks for inputs. Nothing is published.
+
+Run it: `npm run example -- construction-cost --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/construction-cost.ts`](../../packages/bim-script/examples/construction-cost.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Supply private labor and material allowances in cents per square metre.
+import { cost, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    labor: { type: "number", label: "Labor in cents per m²", default: 0, min: 0 },
+    material: { type: "number", label: "Materials in cents per m²", default: 0, min: 0 },
+  },
+  run(ctx, { labor, material }) {
+    const { grossArea, notMeasured } = documents.designMetrics(ctx);
+    const area = grossArea.total.value;
+    if (!area || notMeasured.count || !(labor + material)) {
+      ctx.report("Check scope and enter rates before pricing", { area, unmeasured: notMeasured.count });
+      return;
+    }
+    ctx.report("Preliminary allowances", cost.constructionAllowances("USD", area, [
+      { name: "Included work", labor, material, other: 0, unsplit: 0 },
+    ]));
+  },
+});
+```
+
+## Preview a booking page and request a Mutiny Meet link
+
+Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.
+
+Run it: `npm run example -- meeting-link --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/meeting-link.ts`](../../packages/bim-script/examples/meeting-link.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// On hosted Main, supply a fresh UUID to propose a link. A preview never grants access.
+import { defineScript, rendering } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Inspect a guest view or request a project meeting link." },
+  reads: { all: true },
+  parameters: {
+    requestId: { type: "text", label: "New booking request UUID", default: "", maxLength: 36 },
+    revoke: { type: "text", label: "Or retire this link ID", default: "", maxLength: 36 },
+    title: { type: "text", label: "Meeting title", default: "Project review", maxLength: 90 },
+    preview: { type: "boolean", label: "Include current and future guest views", default: false },
+  },
+  run(ctx, { requestId, revoke, title, preview }) {
+    if (revoke) rendering.meetingLink(ctx, {action:"revokeMeetingLink", id:revoke});
+    else if (requestId) rendering.meetingLink(ctx, {action:"meetingLink", requestId, title, preview});
+    else {
+      const { revision, startViewId, records, shapes, omitted } = rendering.showcaseSnapshot(ctx);
+      ctx.report("Meeting preview", { revision, startViewId, records, shapes, omitted });
+    }
+  },
+});
+```
+
 ## Publish or withdraw a showcase release
 
 Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.
@@ -23105,6 +23169,110 @@ export default defineScript({
 });
 ```
 
+## How clashes and open questions trend across saved versions
+
+Reads the risk report trend across the saved versions named Issue 1 and Issue 2 with checks.riskTrend: per room, per level, and for unlocated findings, with counts by source, density per 1,000 sf, signed deltas and direction (down, up, unchanged, new, resolved). When the host has no saved versions, explains why and runs a self-contained two-milestone comparison on an isolated sample level with explicit snapshots. Counts side by side, no score.
+
+Run it: `npm run example -- design-risk-trend`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-risk-trend.ts`](../../packages/bim-script/examples/design-risk-trend.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How design risk moves across saved versions (#2282, Later Step 1).
+ *
+ * Save a version named "Issue 1" in the Versions panel, resolve or add work,
+ * then save "Issue 2". This script reads the risk trend across those saved
+ * versions with `checks.riskTrend`: per room, per level, and for unlocated
+ * findings, reporting counts by source, density (per 1,000 sf or per 100 m²),
+ * signed deltas (`deltaTotal`, `deltaBySource`, `deltaDensity`), and direction
+ * (`down`, `up`, `unchanged`, `new`, `resolved`). There is no single composite
+ * risk score: ranking stays the reader's call.
+ *
+ * When the model server has no saved versions (for example a fresh Showcase
+ * run), the script explains why and runs a self-contained two-milestone
+ * comparison on an isolated sample level using explicit `{ snapshots }`.
+ *
+ * Run locally with `npm run example -- design-risk-trend`.
+ */
+import { building, checks, defineScript, documents, routes, units, type RiskTrendReport } from "@permitzip/bim-script";
+
+const { ft } = units;
+const X0 = 1100;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+const square = (x: number, y: number) => [at(x, y), at(x + 20, y), at(x + 20, y + 20), at(x, y + 20)];
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"],
+    riskTrend: { versions: ["Issue 1", "Issue 2"] },
+  },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Track how clashes and open questions trend across milestones");
+    ctx.note({ publicNote: "Evaluated risk report counts, densities, and signed deltas across milestones with checks.riskTrend." });
+
+    let trend: RiskTrendReport;
+    try {
+      trend = checks.riskTrend(ctx, { versions: ["Issue 1", "Issue 2"] });
+      ctx.report("Saved versions", { read: true, milestones: trend.milestones.map((m) => ({ label: m.label, revision: m.revision, total: m.total })) });
+    } catch (err) {
+      ctx.report("Saved versions", { read: false, reason: err instanceof Error ? err.message : String(err) });
+      const level = building.level(ctx, { id: "risk-trend-level", name: "Risk trend sample level", elevation: ft(440) });
+      building.room(ctx, { level, number: "T-1", name: "Plant", outline: square(0, 0) });
+      building.room(ctx, { level, number: "T-2", name: "Store", outline: square(20, 0) });
+      building.room(ctx, { level, number: "T-3", name: "Office", outline: square(40, 0) });
+
+      const size = routes.rect(units.in(20), units.in(12));
+      const cross = (tag: string, x: number, y: number) => {
+        const supply = routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-trend-supply-${tag}`, kind: "supply_air", name: `Supply ${tag}` }, height: ft(9), points: [at(x - 4, y), at(x + 4, y)] });
+        const ret = routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-trend-return-${tag}`, kind: "return_air", name: `Return ${tag}` }, height: ft(9), points: [at(x, y - 4), at(x, y + 4)] });
+        return { supplySeg: supply.segment(1), returnSeg: ret.segment(1) };
+      };
+      const first = cross("a", 6, 6);
+      const second = cross("b", 14, 14);
+      documents.addQuestion(ctx, { id: "risk-trend-q1", text: "Can the supply duct drop 6 in. in the plant room?", askOf: "Mechanical", elementIds: [first.supplySeg] });
+      documents.addQuestion(ctx, { id: "risk-trend-q2", text: "Is the store ceiling at 9 ft?", askOf: "Architect", point: { levelId: level, position: { x: (X0 + 30) * 304.8, y: 10 * 304.8 } } });
+
+      // Milestone 1: Plant has 2 clashes + 1 question (3 total, 7.5/1,000 sf); Store has 1 question (2.5/1,000 sf); Office has 0.
+      const issue1 = checks.riskReport(ctx, { levels: [level], clashes: { types: ["hard"] } });
+
+      // Revision: resolve the second Plant crossing, answer the Store ceiling question, and open a new question in Office.
+      ctx.edit({ type: "delete_elements", ids: [second.supplySeg, second.returnSeg], policy: "refuse" });
+      ctx.edit({ type: "answer_question", questionId: "risk-trend-q2", answer: "Confirmed 9 ft AFF." });
+      documents.addQuestion(ctx, { id: "risk-trend-q3", text: "Confirm diffuser grid alignment in Office?", askOf: "Architect", point: { levelId: level, position: { x: (X0 + 50) * 304.8, y: 10 * 304.8 } } });
+
+      // Milestone 2: Plant drops to 1 clash + 1 question (2 total, 5.0/1,000 sf); Store resolves to 0; Office is new (1 total, 2.5/1,000 sf).
+      const issue2 = checks.riskReport(ctx, { levels: [level], clashes: { types: ["hard"] } });
+
+      trend = checks.riskTrend(ctx, {
+        snapshots: [
+          { label: "Sample Issue 1", revision: 1, report: issue1 },
+          { label: "Sample Issue 2", revision: 2, report: issue2 },
+        ],
+      });
+    }
+
+    ctx.report("Risk trend by room", {
+      milestones: trend.milestones.map((m) => ({ label: m.label, revision: m.revision, total: m.total, totals: m.totals })),
+      overall: trend.overall,
+      buckets: trend.buckets.map((b) => ({
+        where: b.roomNumber ? `${b.roomNumber} ${b.roomName}` : `${b.levelName} (no room)`,
+        status: b.status,
+        direction: b.direction,
+        latestTotal: b.latestTotal,
+        netDeltaTotal: b.netDeltaTotal,
+        latestDensity: b.latestDensity,
+        netDeltaDensity: b.netDeltaDensity,
+        netDeltaBySource: b.netDeltaBySource,
+      })),
+    });
+    ctx.report("Risk trend by level", trend.levels);
+  },
+});
+```
+
 ## Trace a clash to its RFI and the determination answering it
 
 A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.
@@ -23917,24 +24085,26 @@ export default defineScript({
 
 ## One-page site summary for Parcel B-1 (G-011)
 
-Prints zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state. The unverified FAR limit marks the zoning block, the pro forma amounts are withheld, carbon reads not estimated, and Print Proof checks the page.
+Prints zoning fit, yield, cost, embodied carbon (A1–A3) and optional side-by-side design options for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.
 
 Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-summary-sheet.ts`](../../packages/bim-script/examples/site-summary-sheet.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A one-page site summary for Parcel B-1: zoning fit, yield, cost and carbon, each figure
- * with its source and state, as on Showcase sheet G-011. Every zoning control is stated with
- * its source. Floors outside the parcel prevent a parcel FAR comparison. The pro forma
- * assumptions are PLACEHOLDERS. They stay in the script. The
- * amounts print as "withheld" unless you turn showAmounts on. Carbon reads "not estimated".
- * The page gives no verdict. Print Proof then checks the page and gives its print hash.
- * It reads the model's first parcel; on a model with none, the zoning block says so.
+ * A one-page site summary for Parcel B-1: zoning fit, yield, cost, embodied carbon (A1 to A3)
+ * and optional side-by-side design options, each figure with its source and state, as on
+ * Showcase sheet G-011. Every zoning control is stated with its source. Floors outside the
+ * parcel prevent a parcel FAR comparison. The pro forma and carbon assumptions are
+ * PLACEHOLDERS and stay in the script (never stored in the model). Amounts print as
+ * "withheld" unless you turn showAmounts on. When includeCarbon is false, carbon reads
+ * "not estimated" (never zero). Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
+ * update an existing sheet in place. The page gives no verdict. Print Proof checks the page
+ * and gives its print hash; issue for decision via the drawing-set flow (purpose: "decision").
  *
  * npm run example -- site-summary-sheet
  */
-import { defineScript, documents, type ProFormaInput, type SiteSummarySheetSpec } from "@permitzip/bim-script";
+import { defineScript, documents, type ProFormaInput, type SiteSummaryCarbonSpec, type SiteSummarySheetSpec } from "@permitzip/bim-script";
 
 const TABLE = "Synthetic C-2 zoning table (made-up figures)";
 const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
@@ -23966,16 +24136,41 @@ const proForma: ProFormaInput = {
   ignore: ["struct.roof_ordinary", "corridor"],
 };
 
+// PLACEHOLDER A1–A3 factors, for illustration only. Never stored in the model.
+const illustrativeCarbon: SiteSummaryCarbonSpec = {
+  source: "Illustrative A1–A3 material factors (made-up figures)",
+  version: "demo-1",
+  verified: false,
+  factors: {
+    "architecture.concrete_slab": { kgCO2ePerUnit: 0.14, declaredUnit: "kg", densityKgPerM3: 2400 },
+    "architecture.concrete": { kgCO2ePerUnit: 0.14, declaredUnit: "kg", densityKgPerM3: 2400 },
+    "architecture.cmu_concrete": { kgCO2ePerUnit: 0.12, declaredUnit: "kg", densityKgPerM3: 1900 },
+    "architecture.gypsum_partition": { kgCO2ePerUnit: 0.24, declaredUnit: "kg", densityKgPerM3: 800 },
+  },
+};
+
 export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {
     showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
+    metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m²)", default: false },
+    includeCarbon: { type: "boolean", label: "Include illustrative A1–A3 embodied carbon", default: false },
+    refresh: { type: "boolean", label: "Refresh existing sheet in place", default: false },
   },
-  run(ctx, { showAmounts }) {
+  run(ctx, { showAmounts, metric, includeCarbon, refresh }) {
     ctx.label("One-page site summary for Parcel B-1");
     ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
-    const page = documents.siteSummarySheet(ctx, { number: "G-011A", name: "SITE SUMMARY (SCRIPT)", sources, proForma, showAmounts });
+    const page = documents.siteSummarySheet(ctx, {
+      number: "G-011A",
+      name: "SITE SUMMARY (SCRIPT)",
+      sources,
+      proForma,
+      showAmounts,
+      units: metric ? "metric" : "imperial",
+      refresh,
+      ...(includeCarbon ? { carbon: illustrativeCarbon } : {}),
+    });
     ctx.report("Blocks", page.blocks.map((b) => ({ block: b.name, state: b.state, rows: b.rows.map((r) => `${r.label}: ${r.value} (${r.state})`) })));
     const proof = documents.proofSheet(ctx, page.sheetId);
     ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof.counts);

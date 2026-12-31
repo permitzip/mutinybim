@@ -10,6 +10,7 @@ import { clientOnly } from '../../client-only'
 import { Button, cn } from '@permitzip/bim-ui'
 import { typingInField } from '../input/typing-in-field'
 import type { AssistantTarget } from '../meet/Asks'
+import { PresentedCost } from '../cost/CostCard'
 import { MeetButton } from '../meet/MeetButton'
 import type { GuestInvite } from '../meet/use-guest-link'
 import { WalkControls } from '../WalkControls'
@@ -69,6 +70,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, edit = 
         <div className={cn('ml-1 flex min-h-0 max-w-[calc(100%-0.5rem)] flex-1 flex-col items-start gap-2 self-start overflow-y-auto p-2', !walking && 'mb-23')} data-testid="walk-panels">
           {walking && viewer && shown && <WalkGames viewer={viewer} games={walk.games} units={units} />}
           {walking && viewer && shown && <WalkStressPanel viewer={viewer} />}
+          {meet.room && <PresentedCost room={meet.room} />}
           {meet.room && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} assistant={assistant} open={walk.panelOpen} onOpen={walk.openPanel} onClose={walk.closePanel} />}
         </div>
         {walking && viewer && shown && <WalkMap viewer={viewer} />}
