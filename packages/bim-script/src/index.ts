@@ -572,6 +572,7 @@ export * from "./kit-effects";
 export { pullRequests } from "./kit-pull-requests";
 export { type BranchLine, type SliceBranchQuestions } from "./branch-questions";
 export * from "./kit-ifc";
+export { reconciliationModelId, reconciliationSelection, reconciliationScriptRef, reconciliationValuesSchema, type ReconciliationRequest, type ReconciliationCall } from "./reconciliation";
 export { modelAccessScriptRef, modelAccessIdSchema, modelAccessRequestSchema, type ModelAccessRequest, type ModelAccessCall } from "./kit-branches";
 export type { ClassificationCodeRead, ClassificationRead } from "./kit-classification";
 export { branches, MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchApprovalsSpec, type BranchReviewRulesSpec, type BranchApproveMergeSpec, type BranchReverseMergeSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchReopenSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec, type CompareToBaseSpec, type CompareToBaseMetricsSpec, type CompareToBaseMetricsResult, type CompareToBaseOptionMetricsReview, type CompareToBaseOptionNote, type CompareToBaseOptionReview, type CompareToBaseReviewResult, type CompareToBaseRequirement, type CompareToBaseAssumption, type CompareToBaseRole, type SavedVersionGuardSpec } from "./kit-branches";

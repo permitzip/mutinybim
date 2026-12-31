@@ -99,6 +99,8 @@ branches.proposeQuestionResolution :: proposeQuestionResolution(ctx: ScriptConte
 branches.questions :: questions(ctx: ScriptContext, filter?: { readonly waiting?: boolean; readonly askOf?: string }): SliceBranchQuestions | null
 branches.rebase :: rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void
 branches.rebaseFromMain :: rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void
+branches.reconcile :: reconcile(ctx: ScriptContext, incoming: readonly BimElement[]): readonly ReconciliationCandidate[]
+branches.reconcileModel :: reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall
 branches.releaseWork :: releaseWork(ctx: ScriptContext, spec: BranchReleaseWorkSpec): void
 branches.removeDependency :: removeDependency(ctx: ScriptContext, spec: BranchRemoveDependencySpec): void
 branches.reopen :: reopen(ctx: ScriptContext, spec: BranchReopenSpec): void

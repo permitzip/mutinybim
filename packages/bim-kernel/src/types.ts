@@ -102,6 +102,8 @@ export interface Partition {
 export type NetworkService = "air" | "water" | "sprinkler" | "power" | (string & {});
 
 export interface ModelElementBase {
+  /** Accepted independent design comparisons, carried with the reviewed object through undo and partial merges. */
+  readonly reconciliation?: readonly { readonly source: string; readonly object: string; readonly revision: number; readonly incoming: string; readonly local: string }[];
   /** Attribution and usage notice supplied by the source of an imported element. */
   readonly sourceNotice?: string;
   readonly id: ElementId;
@@ -263,6 +265,8 @@ export interface ImportProvenance {
   readonly ifcSetsOf?: string;
   /** A run's derived flow when its joined records landed. Older imports have no baseline. */
   readonly ifcFlowAtImport?: number;
+  /** The slope, in/ft, of a drain that came in flatter than its system asks for: it may stay that flat, and no flatter (`import/flat-drains.ts`). */
+  readonly ifcSlopeAtImport?: number;
   /** What the person chose at import where the file was unclear; absent when nothing was. */
   readonly importChoices?: readonly ImportDecision[];
 }
