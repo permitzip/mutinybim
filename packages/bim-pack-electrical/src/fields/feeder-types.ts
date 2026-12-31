@@ -54,6 +54,8 @@ export interface FeederTypeRow extends FeederTypeRecord {
   readonly from: "catalog" | "feeders";
   /** Uncatalogued links share a mark but disagree on the conductor inventory. */
   readonly conflictingConductors?: boolean;
+  /** A draft only: all specified sets agree, but some links have none. Never use as a scheduled value. */
+  readonly suggestedConductors?: ConductorSet;
 }
 
 function sameConductors(a: ConductorSet, b: ConductorSet): boolean {
@@ -80,7 +82,7 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
   if (known) return known;
   // Catalog lookup and rename treat case and repeated whitespace as equivalent.
   // Keep the catalog spelling for display, or the first linked mark if no record exists.
-  const used = new Map<string, { mark: string; ids: ElementId[]; conductors?: ConductorSet; conflict?: boolean }>();
+  const used = new Map<string, { mark: string; ids: ElementId[]; conductors?: ConductorSet; missing?: boolean; conflict?: boolean }>();
   for (const el of elementValues(elements)) {
     if (el.kind !== "service_link" || el.role !== "feeder") continue;
     const electrical = electricalLinkDesign(el);
@@ -92,13 +94,9 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
     // Missing on one link is not evidence that another link's inventory
     // applies to both. All missing is still an ordinary unspecified row.
     const inventory = electrical?.conductors ?? undefined;
-    if (row.ids.length === 1) {
-      if (inventory) row.conductors = inventory;
-    } else if (!row.conflict) {
-      row.conflict = row.conductors && inventory
-        ? !sameConductors(row.conductors, inventory)
-        : row.conductors !== inventory;
-    }
+    if (!inventory) row.missing = true;
+    else if (!row.conductors) row.conductors = inventory;
+    else if (!row.conflict && !sameConductors(row.conductors, inventory)) row.conflict = true;
     used.set(key, row);
   }
   const rows: FeederTypeRow[] = [];
@@ -111,7 +109,10 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
   }
   for (const [key, u] of used) {
     if (seen.has(key)) continue;
-    const inventory = u.conflict ? { conflictingConductors: true } : u.conductors ? { conductors: u.conductors } : {};
+    const inventory = u.conflict ? { conflictingConductors: true }
+      : !u.conductors ? {}
+      : u.missing ? { conflictingConductors: true, suggestedConductors: u.conductors }
+      : { conductors: u.conductors };
     rows.push({ mark: u.mark, ...inventory, feederIds: u.ids, from: "feeders" });
   }
   rows.sort((a, b) => COLLATOR.compare(a.mark, b.mark));
