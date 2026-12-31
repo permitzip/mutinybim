@@ -234,6 +234,7 @@ describe("the catalogue", () => {
       "struct.w_beam_strength",
       "struct.w_beam_strength_model",
       "struct.wall_footing",
+      "struct.wind_vertical",
       "struct.wood_anchorage",
       "struct.wood_beam",
       // Studs, posts and packs with bending.

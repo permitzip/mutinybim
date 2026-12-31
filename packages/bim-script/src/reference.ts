@@ -129,6 +129,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("pad-footing-assembly"),
   },
   {
+    name: "structural.windVertical",
+    summary: "Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically to horizontal diaphragms (`struct.wind_vertical`). Evaluates Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net lateral wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1, internal +/-GCpi cancels), optional roof parapet pressure p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4 with centroid arm h_roof + h_p/2), per-diaphragm tributary band line load w_i (plf) and story force F_i (kip), cumulative story shear V_i, story and base overturning moments M_i and M_base, stepped per-level tributary width overrides, and the ASCE 7-22 §27.1.5 16 psf minimum wall-load check (`minimumWallShearKip`, `governsMinimum`). Every wind speed, exposure category and code coefficient requires `{ value, source }`. Read only.",
+    topics: ["structural", "wind", "wind vertical distribution", "wind vertical distribution to diaphragms", "vertical distribution of wind pressures", "wind diaphragm distribution", "diaphragm wind load", "mwfrs", "mwfrs story shear", "wind story shear", "wind overturning moment", "parapet wind load", "parapet", "GCpn", "16 psf minimum", "ASCE 7-22 Ch. 27", "ASCE 7-22 27.1.5", "ASCE 7-22 27.3.4", "struct.wind_vertical", "windVertical"],
+    signature: "windVertical(ctx: ScriptContext, spec: WindVerticalSpec): WindVerticalScriptResult",
+    example: kitExampleSource("wind-vertical-distribution"),
+  },
+  {
+    name: "structural.windVerticalBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.wind_vertical\", options }`) for `documents.placeCalcBlock`, encoding sourced ASCE 7-22 Ch. 27 MWFRS wind vertical diaphragm distribution inputs and chunking `levels_json` when needed. Refuses unknown option keys or incomplete sources before placing anything on a sheet.",
+    topics: ["structural", "wind vertical block", "calc block", "sheet block", "live calc sheet", "placeCalcBlock", "struct.wind_vertical", "windVerticalBlock"],
+    signature: "windVerticalBlock(spec: WindVerticalBlockSpec): WindVerticalBlock",
+    example: kitExampleSource("wind-vertical-distribution"),
+  },
+  {
     name: "structural.frameWall",
     summary: "Frame a straight wall in wood, or change its framing: one framing set per wall, created or updated in place (never a second). Stores only the engineer's stud size, spacing, top plates, bearing classification, header size, jacks and per-opening overrides (headerSize, jacksPerSide, kingsPerSide, sillPlies, skip), and where wanted cornerDetail and teeDetail (with ladderSpacing), plateSplices with their least lap, backing behind fixtures, and beamPockets. A wall whose top slopes along its length (top: { to: \"roof\" }, or a sloped base with building.setWallBase) gets raked plates and studs cut to them; headers and sills stay level. A top or base with a step or a curve is refused. The studs, plates, kings, jacks, headers, sills and cripples are derived from the wall on every read and follow its edits. Nothing is sized or checked for strength. Read wall, opening, component and part.",
     topics: ["structural", "wood", "wall framing", "stud", "studs", "top plate", "bottom plate", "header", "king stud", "jack stud", "trimmer", "sill", "cripple", "corner", "tee", "california corner", "ladder blocking", "plate splice", "lap", "backing", "blocking", "grab bar", "beam pocket", "raked wall", "gable end wall", "sloped top plate", "opening", "door", "window", "residential", "light frame", "2x4", "2x6", "derived", "regenerate"],
@@ -3714,6 +3728,39 @@ export interface PadFootingStaleResult {
   readonly stored: { readonly designId: string | null; readonly revision: string | null; readonly status: string | null; readonly fingerprint: string | null; readonly calcVersion: string | null; readonly geometryDigest: string | null };
   readonly currentGeometryDigest: string | null;
 }
+export type WindExposure = "B" | "C" | "D";
+export interface WindVerticalSourcedNumber { readonly value: number; readonly source: string }
+export interface WindVerticalSourcedExposure { readonly value: WindExposure; readonly source: string }
+export interface WindVerticalLevelSpec { readonly name: string; readonly elevationFt: number; readonly widthFt?: number }
+export interface WindVerticalParapetSpec { readonly heightFt: number; readonly gcpn: WindVerticalSourcedNumber }
+export interface WindVerticalSpec {
+  readonly vMph: WindVerticalSourcedNumber; readonly exposure: WindVerticalSourcedExposure; readonly kd: WindVerticalSourcedNumber; readonly kzt: WindVerticalSourcedNumber; readonly ke?: WindVerticalSourcedNumber;
+  readonly g: WindVerticalSourcedNumber; readonly cpWindward: WindVerticalSourcedNumber; readonly cpLeeward: WindVerticalSourcedNumber; readonly widthFt: number; readonly minPressurePsf?: number;
+  readonly levels: readonly WindVerticalLevelSpec[]; readonly parapet?: WindVerticalParapetSpec;
+}
+export interface WindVerticalBlockSpec extends WindVerticalSpec { readonly mark?: string }
+export interface WindVerticalParapetResult {
+  readonly heightFt: number; readonly topElevationFt: number; readonly centroidElevationFt: number; readonly widthFt: number; readonly gcpn: number; readonly gcpnSource: string;
+  readonly kz: number; readonly qpPsf: number; readonly pressurePsf: number; readonly directionalLineLoadPlf: number; readonly directionalForceKip: number;
+  readonly minLineLoadPlf: number; readonly minForceKip: number; readonly lineLoadPlf: number; readonly forceKip: number;
+}
+export interface WindVerticalLevelResult {
+  readonly index: number; readonly name: string; readonly elevationFt: number; readonly widthFt: number; readonly widthOverridden: boolean;
+  readonly zLowFt: number; readonly zHighFt: number; readonly wallTributaryHeightFt: number; readonly tributaryHeightFt: number; readonly tributaryAreaSqft: number;
+  readonly kz: number; readonly qzPsf: number; readonly pWindwardPsf: number; readonly pLeewardPsf: number; readonly pNetPsf: number;
+  readonly wallLineLoadPlf: number; readonly wallForceKip: number; readonly directionalLineLoadPlf: number; readonly directionalForceKip: number;
+  readonly minLineLoadPlf: number; readonly minForceKip: number; readonly lineLoadPlf: number; readonly forceKip: number;
+  readonly storyShearKip: number; readonly overturningMomentKipFt: number;
+}
+export interface WindVerticalResult {
+  readonly vMph: number; readonly exposure: WindExposure; readonly exposureSource: string; readonly kd: number; readonly kzt: number; readonly keUsed: number; readonly keAssumed: boolean;
+  readonly g: number; readonly cpWindward: number; readonly cpLeeward: number; readonly defaultWidthFt: number; readonly meanRoofHeightFt: number;
+  readonly kh: number; readonly qhPsf: number; readonly pLeewardPsf: number; readonly minPressurePsf: number; readonly minPressureDefaulted: boolean;
+  readonly parapet: WindVerticalParapetResult | null; readonly calculatedBaseShearKip: number; readonly minimumWallShearKip: number; readonly governsMinimum: boolean;
+  readonly baseShearKip: number; readonly baseOverturningMomentKipFt: number; readonly effectiveHeightFt: number; readonly levels: readonly WindVerticalLevelResult[];
+}
+export interface WindVerticalScriptResult { readonly calc: "struct.wind_vertical"; readonly detail: WindVerticalResult; readonly calculation: RunResult }
+export interface WindVerticalBlock { readonly template: "struct.wind_vertical"; readonly options: Readonly<Record<string, string | number>> }
 export type FramingRole = "bottom_plate" | "top_plate" | "stud" | "end_stud" | "corner_stud" | "tee_backing" | "king_stud" | "jack_stud" | "header" | "sill" | "cripple" | "pack_stud" | "backing" | "pocket_stud";
 export interface WallFramingOpeningOverride { readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly skip?: boolean }
 export interface FrameWallSpec {

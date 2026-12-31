@@ -3626,6 +3626,49 @@ export default defineScript({
     expect(svg).toContain("12.10-1");
   }, 120_000);
 
+  it("wind-vertical-distribution runs struct.wind_vertical (with parapet & §27.1.5 minimum check) and places a live block", async () => {
+    const result = await run("wind-vertical-distribution");
+    expect(result.report).toEqual([
+      {
+        label: "Wind vertical distribution (ASCE 7-22 Ch. 27 MWFRS)",
+        value: {
+          mean_roof_height_ft: 48,
+          qh_psf: 33.8,
+          parapet_force_kip: 14.09,
+          story_forces_kip: [25.47, 27.31, 29.09, 29.33],
+          story_shears_kip: [111.2, 85.73, 58.42, 29.33],
+          overturning_moments_kip_ft: [2109.83, 1081.09, 380.08, 28.18],
+          calculated_base_shear_kip: 111.2,
+          minimum_wall_shear_kip: 58.88,
+          governs_minimum: false,
+          base_shear_kip: 111.2,
+          base_overturning_moment_kip_ft: 3444.26,
+          reference_cases: 4,
+        },
+      },
+      {
+        label: "Low-wind minimum check (§27.1.5)",
+        value: {
+          calculated_base_shear_kip: 14.48,
+          minimum_wall_shear_kip: 17.28,
+          governs_minimum: true,
+          base_shear_kip: 17.28,
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-793");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.wind_vertical",
+      options: { v_mph: 130, exposure: "B", width_ft: 80, parapet_height_ft: 4 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("111.2");
+    expect(svg).toContain("3,444.26");
+    expect(svg).toContain("27.3-4");
+  }, 120_000);
+
   it("lateral-wind-diaphragm-shearwall runs wind MWFRS, diaphragm shear and shear wall calcs and places live blocks", async () => {
     const result = await run("lateral-wind-diaphragm-shearwall");
     expect(result.report).toEqual([

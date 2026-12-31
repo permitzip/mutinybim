@@ -205,6 +205,14 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["WindExposure", "SameUnion<K.WindExposure, R.WindExposure>"],
+  ["WindVerticalSpec", "Same<K.WindVerticalSpec, R.WindVerticalSpec>"],
+  ["WindVerticalBlockSpec", "Same<K.WindVerticalBlockSpec, R.WindVerticalBlockSpec>"],
+  ["WindVerticalScriptResult", "Same<Omit<K.WindVerticalScriptResult, 'calculation'>, Omit<R.WindVerticalScriptResult, 'calculation'>>"],
+  ["WindVerticalBlock", "Same<K.WindVerticalBlock, R.WindVerticalBlock>"],
+  ["WindVerticalLevelResult", "Same<K.WindVerticalLevelResult, R.WindVerticalLevelResult>"],
+  ["WindVerticalParapetResult", "Same<K.WindVerticalParapetResult, R.WindVerticalParapetResult>"],
+  ["WindVerticalResult", "Same<K.WindVerticalResult, R.WindVerticalResult>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

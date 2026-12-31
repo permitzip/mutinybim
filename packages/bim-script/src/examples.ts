@@ -3161,6 +3161,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "vertical distribution", "story force", "story shear", "overturning moment", "diaphragm force", "Fpx", "Cvx", "Fx", "Vx", "Mx", "exponent k", "asce 7", "12.8.3", "12.8.4", "12.8.5", "12.10.1.1", "calc block"],
   },
   {
+    name: "wind-vertical-distribution",
+    title: "Wind vertical distribution to diaphragms, story shear, overturning and roof parapet (ASCE 7-22 Ch. 27 MWFRS)",
+    builds: "Runs structural.windVertical (struct.wind_vertical) on a synthetic 4-story building with a 4 ft roof parapet: Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net wall pressures p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1), parapet load p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4), per-diaphragm line loads w_i and forces F_i, cumulative story shears V_i, overturning moments M_i / M_base, and the §27.1.5 16 psf minimum wall-load check, then places the live calculation block via structural.windVerticalBlock and documents.placeCalcBlock.",
+    topics: ["structural calc", "wind", "wind vertical distribution", "wind diaphragm distribution", "diaphragm wind load", "mwfrs", "story shear", "story force", "overturning moment", "parapet wind load", "parapet", "GCpn", "16 psf minimum", "ASCE 7-22 27.1.5", "ASCE 7-22 27.3.4", "structural.windVertical", "structural.windVerticalBlock", "struct.wind_vertical", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

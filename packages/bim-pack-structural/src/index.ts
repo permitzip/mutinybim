@@ -115,6 +115,35 @@ export { SEISMIC_BASE_SHEAR_NUMBER_KEYS, SEISMIC_BASE_SHEAR_SHEET, SEISMIC_BASE_
 export { ASCE7_22_WIND_EQ, WIND_MWFRS_CALC, WIND_MWFRS_CALC_ID, WIND_MWFRS_CALC_VERSION, WIND_MWFRS_EXAMPLE, WIND_MWFRS_INPUTS_NOTE, WIND_MWFRS_SCOPE_NOTE, WIND_SURFACE_KINDS, runWindMwfrsDirectional, windMwfrsDirectional, windMwfrsInputSchema, type WindMwfrsDirectionalResult, type WindMwfrsInput, type WindMwfrsSurfaceResult, type WindSurfaceKind } from "./wind-mwfrs";
 export { WIND_MWFRS_REFERENCES } from "./wind-mwfrs-references";
 export { WIND_MWFRS_SHEET, WIND_MWFRS_SHEET_ID, WIND_MWFRS_SOURCED_KEYS, windMwfrsInputsFromOptions, windMwfrsSheetSpec } from "./wind-mwfrs-sheet";
+export { windKz, windVelocityPressurePsf, type WindEdition, type WindExposure, type WindMethod } from "./wind-velocity";
+export {
+  ASCE7_22_MIN_MWFRS_WALL_PSF,
+  ASCE7_22_WIND_VERTICAL_EQ,
+  WIND_VERTICAL_CALC,
+  WIND_VERTICAL_CALC_ID,
+  WIND_VERTICAL_CALC_VERSION,
+  WIND_VERTICAL_EXAMPLE,
+  WIND_VERTICAL_INPUTS_NOTE,
+  WIND_VERTICAL_SCOPE_NOTE,
+  runWindVerticalDistribution,
+  windDiaphragmLevelSchema,
+  windParapetSchema,
+  windVerticalDistribution,
+  windVerticalInputSchema,
+  type WindVerticalInput,
+  type WindVerticalLevelResult,
+  type WindVerticalParapetResult,
+  type WindVerticalResult,
+} from "./wind-vertical";
+export { WIND_VERTICAL_REFERENCES } from "./wind-vertical-references";
+export {
+  WIND_VERTICAL_SHEET,
+  WIND_VERTICAL_SHEET_ID,
+  WIND_VERTICAL_SOURCED_NUMBER_KEYS,
+  windVerticalInputsFromOptions,
+  windVerticalSheetOptions,
+  windVerticalSheetSpec,
+} from "./wind-vertical-sheet";
 export { DIAPHRAGM_SHEAR_CALC, DIAPHRAGM_SHEAR_CALC_ID, DIAPHRAGM_SHEAR_CALC_VERSION, DIAPHRAGM_SHEAR_EXAMPLE, DIAPHRAGM_SHEAR_INPUTS_NOTE, DIAPHRAGM_SHEAR_SCOPE_NOTE, diaphragmShear, diaphragmShearInputSchema, runDiaphragmShear, type DiaphragmShearInput, type DiaphragmShearResult } from "./diaphragm-shear";
 export { DIAPHRAGM_SHEAR_REFERENCES } from "./diaphragm-shear-references";
 export { DIAPHRAGM_SHEAR_NUMBER_KEYS, DIAPHRAGM_SHEAR_SHEET, DIAPHRAGM_SHEAR_SHEET_ID, DIAPHRAGM_SHEAR_SOURCED_KEYS, diaphragmShearInputsFromOptions, diaphragmShearSheetSpec } from "./diaphragm-shear-sheet";

@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 11/61 (36 cases, 3 edge).
+Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 11 / 61 | 36 | 3 |
-| **Total** | **28 / 131** | **70** | **21** |
+| `struct` | 12 / 62 | 40 | 4 |
+| **Total** | **29 / 132** | **74** | **22** |
 
 ## Calculations
 
@@ -136,6 +136,7 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `struct.w_beam_strength` | W-shape beam flexure and shear strength | struct | AISC 360-22 major-axis flexure and web shear strength checks for an intact, noncomposite W-shape with explicit LRFD or ASD demands, material, restraint and property-verified section data. | none yet |
 | `struct.w_beam_strength_model` | Model-linked W-beam flexure and shear strength | struct | Resolves a modeled structural steel beam's assigned struct.section and checks the matching row in an explicit property-verified catalogue using caller-supplied LRFD or ASD demands, material and restraint inputs. | none yet |
 | `struct.wall_footing` | Wall footing (ACI 318-19) | struct | A continuous strip footing under a concrete or masonry wall, per foot of wall, to ACI 318-19: service soil pressure against the allowable, one-way shear, transverse flexure with required and minimum steel, bar spacing, development, and longitudinal shrinkage and temperature steel; pass or fail per check. | none yet |
+| `struct.wind_vertical` | Wind vertical distribution to diaphragms (ASCE 7-22 Ch. 27 MWFRS) | struct | ASCE 7-22 Ch. 27 MWFRS directional procedure vertical distribution of wind pressures to horizontal diaphragms: Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net lateral wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1), optional roof parapet load p_p = Kd·qp·GCpn (Eq. 27.3-4), per-diaphragm tributary line load w_i and force F_i, cumulative story shear V_i, overturning moment M_i, base shear V_base, base overturning moment M_base, and ASCE 7-22 §27.1.5 16 psf minimum wall-load check. Every wind parameter carries its explicit source. | 4 (4 hand; 1 edge) |
 | `struct.wood_anchorage` | Anchors under wood framing (ACI 318-19 Chapter 17) | struct | Anchors for a sill, a hold-down or a post base by ACI 318-19 Chapter 17, at strength level: steel, concrete breakout, pullout of a head or hook, side-face blowout and bond in tension; steel, breakout toward and along the edges, and pryout in shear; the two together; spacing and edge distance. Cracked or uncracked is stated. Loads off the middle of a group, SDC C to F by 17.10, and anchors installed after the pour on the values of the evaluation report you name. Every property is stated with its source, and anything that applies and is not stated makes the result incomplete. | none yet |
 | `struct.wood_beam` | Wood beam (NDS 2018 or 2024, allowable stress design) | struct | A simply supported rectangular wood header, joist, beam or girder, sawn lumber (one or more plies), structural composite lumber or glued laminated timber, by allowable stress design to the NDS, 2018 or the 2024 edition the project records: bending with beam stability, shear, bearing, and live and total deflection against stated limits. The engineer states Fb, Fv, Fc-perp, E and Emin and their source. A design aid. | none yet |
 | `struct.wood_beam_column` | Wood stud, post or pack with axial load and bending (NDS 2018 or 2024, ASD or LRFD) | struct | A wood stud, post or built-up pack under axial load with wind, a side load or an eccentric seat: column stability on both axes, nailed and bolted built-up columns, bending with compression, bending with net tension, shear, bearing at each end and bow, over every ASCE 7 basic combination. Uses the values the engineer states. A design aid. | none yet |

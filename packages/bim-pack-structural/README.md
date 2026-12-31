@@ -84,6 +84,17 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   live block (Showcase S-702). Every wind speed and code coefficient goes in
   with its source (`{ value, source }`). Omitting `ke` uses conservative
   `Ke = 1.0` (§26.9) with a "Not checked" warning.
+- **Wind vertical distribution to diaphragms** (`struct.wind_vertical`):
+  ASCE 7-22 Ch. 27 MWFRS directional procedure vertical distribution of wind
+  pressures to horizontal diaphragms (`Kz(z)` per Table 26.10-1 Note 1,
+  `qz`/`qh` Eq. 26.10-1, `p_net = Kd·G·(qz·Cp_w - qh·Cp_l)` Eq. 27.3-1,
+  optional roof parapet `p_p = Kd·qp·GCpn` §27.3.4 Eq. 27.3-4 with moment arm
+  `h_roof + h_p / 2`, per-diaphragm tributary line load `w_i` and force `F_i`,
+  cumulative story shear `V_i`, overturning moment `M_i`, base totals `V_base`
+  and `M_base`, and ASCE 7-22 §27.1.5 16 psf minimum wall-load check). Exposed
+  via `ctx.calc`, `structural.windVertical`, `structural.windVerticalBlock`,
+  and as a live calculation sheet block (`CALC_SHEET_POINT`). Four hand-worked
+  reference cases ship with it.
 - **Diaphragm unit shear and chord force** (`struct.diaphragm_shear`):
   simple-span flexible diaphragm statics between wall lines (`R = w·L/2`,
   `v = R/B`, `M = w·L²/8`, `T = C = M/B`, `L/B`), taking either `w_plf` or

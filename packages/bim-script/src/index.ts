@@ -299,6 +299,20 @@ export * from "./kit-plumbing";
 export * from "./kit-structural";
 export type { StructuralSheetMaterial, StructuralSheetSetResult, StructuralSheetSetSpec } from "./kit-structural-sheet-set";
 export { PAD_DESIGN_KEYS, type PadFootingAssemblyInputSpec, type PadFootingAssemblyDetail, type PadFootingAssemblyResult, type PadFootingFromModelSpec, type PadFootingFromModelResult, type PadFootingApplySpec, type PadFootingApplyResult, type PadFootingStaleResult } from "./kit-pad-footing";
+export type {
+  WindExposure,
+  WindVerticalBlock,
+  WindVerticalBlockSpec,
+  WindVerticalLevelResult,
+  WindVerticalLevelSpec,
+  WindVerticalParapetResult,
+  WindVerticalParapetSpec,
+  WindVerticalResult,
+  WindVerticalScriptResult,
+  WindVerticalSourcedExposure,
+  WindVerticalSourcedNumber,
+  WindVerticalSpec,
+} from "./kit-wind-vertical";
 export type { FrameWallSpec, WallFramingCutRow, WallFramingHeaderInfo, WallBackingSpec, WallBeamPocketSpec, WallFramingInfo, WallFramingMemberInfo, WallFramingOpeningOverride, WallPlateSplices } from "./kit-wall-framing";
 export type { FloorCantileverSpec, FloorFramingInfo, FloorGirderSpec, FloorMemberDesignInfo, FloorMemberDesignSpec, FloorMemberInfo, FrameFloorSpec } from "./kit-floor-framing";
 export type { ApplyHouseFramingOptions, HouseFloorSpec, HouseRoofSpec, HouseWallSpec, ProposeHouseFramingSpec } from "./kit-house-framing";

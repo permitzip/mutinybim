@@ -1453,6 +1453,8 @@ structural.wallBracing :: wallBracing(ctx: ScriptContext, spec: WallBracingSpec)
 structural.wallBracingOf :: wallBracingOf(ctx: ScriptContext, id: string): WallBracingInfo
 structural.wallBracings :: wallBracings(ctx: ScriptContext): WallBracingInfo[]
 structural.wallFraming :: wallFraming(ctx: ScriptContext, idOrWall: string): WallFramingInfo
+structural.windVertical :: windVertical(ctx: ScriptContext, spec: WindVerticalSpec): WindVerticalScriptResult
+structural.windVerticalBlock :: windVerticalBlock(spec: WindVerticalBlockSpec): WindVerticalBlock
 structural.woodCutList :: woodCutList(ctx: ScriptContext, options: WoodCutListOptions): WoodCutListInfo
 structural.woodDesigns :: woodDesigns(ctx: ScriptContext, framing?: string): readonly WoodDesignRecordInfo[]
 structural.woodEngineering :: woodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec & { readonly revision: string; readonly level?: string; readonly id?: string }): string

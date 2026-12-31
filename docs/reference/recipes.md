@@ -609,6 +609,18 @@ Distribute seismic base shear V vertically across story levels with `struct.asce
 
 Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Wind vertical distribution to diaphragms, story shear & overturning (ASCE 7-22 Ch. 27 MWFRS)
+
+Task: wind vertical distribution
+
+Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically across horizontal diaphragms with `structural.windVertical` / `struct.wind_vertical`: Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1), optional roof parapet load p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4), per-diaphragm line load w_i (plf) and force F_i (kip), cumulative story shear V_i, story and base overturning moments M_i and M_base, stepped widths, and the §27.1.5 16 psf minimum wall-load check. Place a live calculation block with `structural.windVerticalBlock` and `documents.placeCalcBlock`.
+
+1. Run structural.windVertical(ctx, { vMph, exposure, kd, kzt, ke?, g, cpWindward, cpLeeward, widthFt, minPressurePsf?, levels, parapet? }) where every wind parameter carries { value, source } and levels are strictly ascending above z = 0.
+2. Read res.detail: levels[].lineLoadPlf, levels[].forceKip, levels[].storyShearKip, levels[].overturningMomentKipFt, parapet, calculatedBaseShearKip, minimumWallShearKip, governsMinimum, baseShearKip, and baseOverturningMomentKipFt.
+3. On a sheet: const block = structural.windVerticalBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title, options: block.options }).
+
+Uses: `structural.windVertical`, `structural.windVerticalBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design
