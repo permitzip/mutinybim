@@ -33,9 +33,9 @@ const STATUS_CONTEXT_KINDS: ReadonlySet<string> = new Set([
 /** Wrap a base display resolver with `ctx.installStatusFilter` visibility/halftone rules (#2291). */
 function withInstallStatusDisplay(
   model: Pick<ModelState, "elements">,
-  ctx: DisplayContext | null,
-  base: DisplayResolver | null,
-): DisplayResolver | null {
+  ctx: DisplayContext,
+  base: DisplayResolver,
+): DisplayResolver {
   const filter = ctx?.installStatusFilter && isPlannedDate(ctx.installStatusFilter.on) ? ctx.installStatusFilter : null;
   const hasVisibility =
     filter !== null &&
@@ -56,7 +56,7 @@ function withInstallStatusDisplay(
     return own;
   };
   const resolveEl = (el: BimElement): ElementDisplay => {
-    const own = base ? base(el) : SHOWN;
+    const own = base(el);
     if (!own.visible) return own;
     if (el.kind === "tag") {
       const target = model.elements[el.targetId];
@@ -74,11 +74,13 @@ function withInstallStatusDisplay(
   return resolveEl;
 }
 
+function savedDisplay(model: Pick<ModelState, "elements" | "connections">, ctx: DisplayContext): DisplayResolver {
+  return displayResolver(model, ctx, (base) => withInstallStatusDisplay(model, ctx, base));
+}
+
 /** The view's group, phase, and saved installed-status display for each element. */
 export function organizationDisplay(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): DisplayResolver {
-  const ctx = displayContextOf(view);
-  const base = displayResolver(model, ctx);
-  return withInstallStatusDisplay(model, ctx, base) ?? base;
+  return savedDisplay(model, displayContextOf(view));
 }
 
 /** The view discipline's default tone for an element; shared by printed and live 3D views. `elements` holds the element's type, which can say whose it is. */
@@ -104,7 +106,7 @@ const HIDDEN: ElementDisplay = Object.freeze({ ...SHOWN, visible: false });
  * read them through.
  */
 export function viewElementDisplay(model: Pick<ModelState, "elements" | "connections">, ctx: DisplayContext | null, view: Pick<ViewElement, "props"> | null): (el: BimElement, elements?: ModelState["elements"]) => ElementDisplay {
-  const organized = withInstallStatusDisplay(model, ctx, ctx ? displayResolver(model, ctx) : null);
+  const organized = ctx ? savedDisplay(model, ctx) : null;
   return (el, elements = model.elements) => {
     const own = organized ? organized(el) : SHOWN;
     if (!own.visible || !view) return own;
@@ -121,7 +123,7 @@ export function viewElementDisplay(model: Pick<ModelState, "elements" | "connect
  * phase, its category, or the view's discipline. "default" is ink nothing
  * asked for.
  */
-export type ElementInkRule = "full_ink" | "halftone_elements" | "group_or_phase" | "category" | "discipline" | "default";
+export type ElementInkRule = "full_ink" | "halftone_elements" | "group_or_phase" | "install_status" | "category" | "discipline" | "default";
 
 export interface ElementInk {
   /** Null: the view hides the element, so it has no tone. */
@@ -136,13 +138,18 @@ export interface ElementInk {
  */
 export function elementInkIn(model: ModelState, view: ViewElement, el: BimElement): ElementInk {
   const shown = { ...view, props: resolveViewProps(model.elements, view).props };
-  const display = viewElementDisplay(model, displayContextOf(shown), shown)(el);
-  if (!display.visible) return { tone: null, rule: "hidden" };
+  const ctx = displayContextOf(shown);
+  const display = savedDisplay(model, ctx)(el);
+  const look = elementLook(model, shown, el);
+  if (!display.visible || !look.visible) return { tone: null, rule: "hidden" };
   const props = shown.props;
   if (fullInkById(props, el.id)) return { tone: "ink", rule: "full_ink" };
   if (halftoneById(props, el.id)) return { tone: "halftone", rule: "halftone_elements" };
-  if (organizationDisplay(model, shown)(el).halftone) return { tone: "halftone", rule: "group_or_phase" };
-  const { halftone } = elementLook(model, shown, el);
+  if (display.halftone) {
+    const fromStatus = ctx.installStatusFilter && !displayResolver(model, ctx)(el).halftone;
+    return { tone: "halftone", rule: fromStatus ? "install_status" : "group_or_phase" };
+  }
+  const { halftone } = look;
   if (halftone !== null) return { tone: halftone ? "halftone" : "ink", rule: "category" };
   return disciplineTone(model.elements, shown, el) === "halftone" ? { tone: "halftone", rule: "discipline" } : { tone: "ink", rule: "default" };
 }

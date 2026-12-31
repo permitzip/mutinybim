@@ -150,6 +150,19 @@ describe("which rule wins", () => {
     expect(viewElementDisplay(m, displayContextOf(view), view)(m.elements.co!)).toEqual({ visible: true, halftone: false, dashed: true });
   });
 
+  it("overrides installed-status greys without bringing back hidden work", () => {
+    const on = "2027-01-20";
+    const grey = set(devices(), { installStatusFilter: { on, other: "halftone" } });
+    const full = set(grey, FULL);
+    expect(tones(full)).toEqual(["ink"]);
+    expect(ink(full)).toEqual({ tone: "ink", rule: "full_ink" });
+    expect(tones(grey)).toEqual(["halftone"]);
+    expect(ink(grey)).toEqual({ tone: "halftone", rule: "install_status" });
+    const hidden = set(full, { installStatusFilter: { on, other: "hide" } });
+    expect(tones(hidden)).toEqual([]);
+    expect(ink(hidden)).toEqual({ tone: null, rule: "hidden" });
+  });
+
   it("beats a grey group, and a hidden group stays hidden", () => {
     let m = run(devices(), { type: "create_group", groupId: "g", name: "Devices" });
     m = run(m, { type: "assign_elements_to_group", ids: ["co", "other"], groupId: "g" });

@@ -28,6 +28,7 @@ import {
   mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
   motorHeatBalance, type MotorHeatBalanceSpec, type MotorHeatBalanceResult,
+  rackHeatBalance, type RackHeatBalanceSpec, type RackHeatBalanceResult,
   designDayImport,
   designDayImportKeys,
   type VelocityPlaybackInput,
@@ -46,6 +47,7 @@ import {
   rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
+  optimizePlacement, type OptimizePlacementSpec, type OptimizePlacementResult,
   rankSupplyLayouts, type RankSupplyLayoutsSpec, type RankSupplyLayoutsResult,
   STAGED_UNIT_CHART_ID,
   RunInputRefusal,
@@ -260,6 +262,7 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
 export interface RoomExchangeSpec {
+  readonly withTerminals?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
   readonly maxCellM: number;
@@ -279,6 +282,7 @@ export type RoomExchangePlan = { readonly refused: string } | {
 };
 
 const roomExchangeOptions = knownOptionKeys<RoomExchangeSpec>({
+  withTerminals: true,
   spaceId: true, caseId: true, maxCellM: true, start: true, intervals: true, substeps: true,
 });
 
@@ -598,6 +602,11 @@ export interface RunEnergyPlusSpec {
   readonly writeback?: boolean;
 }
 
+export type { OptimizePlacementSpec, OptimizePlacementResult };
+const placementKeys = knownOptionKeys<OptimizePlacementSpec>({
+  diffuserCount: true, minSpacingMm: true, minSensorDistanceMm: true, maxSpeedMps: true, toleranceK: true,
+  maxBiasK: true, supplies: true, thermostats: true, seatIds: true, cases: true, runs: true,
+});
 export type { RankSupplyLayoutsSpec, RankSupplyLayoutsResult };
 
 /** What `placeVentilationChart` draws. */
@@ -615,6 +624,12 @@ export type { MotorHeatBalanceSpec, MotorHeatBalanceResult };
 const motorHeatBalanceKeys = knownOptionKeys<MotorHeatBalanceSpec>({
   equipmentId: true, source: true, interval: true, shaftW: true, efficiency: true, casingTo: true, shaftTo: true, roomId: true,
 });
+export type { RackHeatBalanceSpec, RackHeatBalanceResult };
+const rackHeatBalanceKeys = {
+  input: knownOptionKeys<RackHeatBalanceSpec>({ rackId: true, source: true, interval: true, cases: true, compressorW: true, casing: true, condenserTo: true, roomId: true }),
+  cases: knownOptionKeys<RackHeatBalanceSpec["cases"][number]>({ id: true, roomId: true, loadW: true }),
+  casing: knownOptionKeys<NonNullable<RackHeatBalanceSpec["casing"]>>({ watts: true, roomId: true }),
+};
 const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
 const rankThermostatsKeys = {
   input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
@@ -1012,10 +1027,13 @@ export const thermal = {
     });
   },
 
-  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here. */
+  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. */
   planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
     assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
-    const { spaceId, caseId, maxCellM, start, intervals, substeps } = spec;
+    const { spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals } = spec;
+    if (withTerminals !== undefined && typeof withTerminals !== "boolean") {
+      return { refused: "Choose a sealed room or a host case with balanced terminals." };
+    }
     if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
         !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
         !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
@@ -1032,11 +1050,14 @@ export const thermal = {
     const grid = roomExchangeGrid(dimensionsM, mesh.counts, 6);
     if ("refused" in grid) return grid;
     const { counts, cells } = grid;
-    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps },
+    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(withTerminals && { withTerminals }) },
       revision: ctx.model.revision, originM, dimensionsM, counts, cells,
       review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
         "Match all six opaque faces and the zone clock to the selected thermal case.",
-        "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
+        withTerminals
+          ? "Verify terminal IDs, locations, supply temperatures, balanced return and exhaust flows in the trusted case."
+          : "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
+        "Check the occupied-zone grid or seat locations with the operator. Samples report air temperature and velocity only.",
         "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
     };
   },
@@ -1262,6 +1283,14 @@ export const thermal = {
   motorHeatBalance(spec: MotorHeatBalanceSpec): MotorHeatBalanceResult {
     assertKnownOptions(spec, motorHeatBalanceKeys, "thermal.motorHeatBalance");
     return motorHeatBalance(spec);
+  },
+
+  /** Balance the heat of a refrigeration rack at a stated operating point. The condenser gives off the case loads plus the compressor input, less any casing loss. Reports the watts into the selected room, below zero where the cases take out more than comes back. The room gain stays unknown until you say where the condenser gives its heat off. */
+  rackHeatBalance(spec: RackHeatBalanceSpec): RackHeatBalanceResult {
+    assertKnownOptions(spec, rackHeatBalanceKeys.input, "thermal.rackHeatBalance");
+    for (const row of spec.cases) assertKnownOptions(row, rackHeatBalanceKeys.cases, "thermal.rackHeatBalance cases");
+    if (spec.casing) assertKnownOptions(spec.casing, rackHeatBalanceKeys.casing, "thermal.rackHeatBalance casing");
+    return rackHeatBalance(spec);
   },
 
   /**
@@ -1527,6 +1556,12 @@ export const thermal = {
       ...(spec.title !== undefined ? { title: spec.title } : {}),
       params: { unit: typeof spec.unit === "string" ? spec.unit : spec.unit.id, show: spec.show, ...(spec.designDay !== undefined ? { designDay: spec.designDay } : {}) },
     });
+  },
+
+  /** Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits. */
+  optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult {
+    assertKnownOptions(spec, placementKeys, "thermal.optimizePlacement");
+    return optimizePlacement(spec);
   },
 
   /** Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. */

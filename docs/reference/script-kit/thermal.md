@@ -22,6 +22,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.mapRoomBoundaries`](#thermalmaproomboundaries): Read a single EnergyPlus ESO timestep for named supply nodes and inside faces.
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
 - [`thermal.motorHeatBalance`](#thermalmotorheatbalance): Route shaft work and casing losses to named destinations at a stated operating point.
+- [`thermal.rackHeatBalance`](#thermalrackheatbalance): Balance the heat of a refrigeration rack at a stated operating point.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
 - [`thermal.diffuserJets`](#thermaldiffuserjets): Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
@@ -39,6 +40,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.setTracerSlice`](#thermalsettracerslice): Run OpenFOAM separately or use another external CFD solver, then plot local tracer concentration after a release on a floor plan and its sheets.
 - [`thermal.setTracerPassages`](#thermalsettracerpassages): Attach OpenFOAM duct cells or other solver samples inside round ducts, pipes or hoses to a timed tracer volume.
 - [`thermal.setTracerVolume`](#thermalsettracervolume): Run OpenFOAM separately or use another external CFD solver.
+- [`thermal.optimizePlacement`](#thermaloptimizeplacement): Optimize diffuser and thermostat placement together across surveyed sites.
 - [`thermal.rankThermostats`](#thermalrankthermostats): Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias.
 - [`thermal.setVelocitySlice`](#thermalsetvelocityslice): Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets.
 - [`thermal.rankSupplyLayouts`](#thermalranksupplylayouts): Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases.
@@ -1194,15 +1196,15 @@ export default defineScript({
 
 ## thermal.planRoomExchange
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.
 
 ```ts
 planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan
 ```
 
-Topics: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling
+Topics: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling, supply return exhaust, active air terminals, ventilated room CFD, occupied zone samples, seat temperature and velocity, live HVAC coupling, turbulent diffuser jets
 
-Search phrases: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling
+Search phrases: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling, supply return exhaust, active air terminals, ventilated room CFD, occupied zone samples, seat temperature and velocity, live HVAC coupling, turbulent diffuser jets
 
 <details><summary>Example script</summary>
 
@@ -1210,25 +1212,27 @@ Search phrases: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, co
 // SPDX-License-Identifier: Apache-2.0
 import { defineScript, thermal } from "@permitzip/bim-script";
 
+// The operator verifies occupied sample locations in the trusted case before either solver runs.
 // The default case label is illustrative. Supply a trusted case ID for the active project.
 export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
     maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
     start: { type: "number", label: "First zone interval (zero based)", default: 0 },
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals,
     }));
   },
 });
@@ -1512,6 +1516,42 @@ export default defineScript({
       shaftW: 10000, efficiency: 0.9, roomId: "plant", casingTo: "plant" };
     ctx.report("Casing in plant room, shaft work to water", thermal.motorHeatBalance({ ...pump, shaftTo: "water" }));
     ctx.report("Alternative with all work dissipated in the room", thermal.motorHeatBalance({ ...pump, shaftTo: "plant" }));
+  },
+});
+```
+
+</details>
+
+## thermal.rackHeatBalance
+
+Balance the heat of a refrigeration rack at a stated operating point. The condenser gives off the case loads plus the compressor input, less any casing loss. Reports the watts into the selected room, below zero where the cases take out more than comes back. The room gain stays unknown until you say where the condenser gives its heat off.
+
+```ts
+rackHeatBalance(spec: RackHeatBalanceSpec): RackHeatBalanceResult
+```
+
+Topics: refrigeration rack heat, heat of rejection, condenser heat, compressor heat, display cases, room heat gain
+
+Search phrases: how much heat does the refrigeration rack reject, heat a condenser gives off, do display cases cool or heat the store
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two display cases on one rack, with the condenser outdoors, in the store, and not placed yet. See Showcase M-310. */
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Made-up loads. Use the rack selection's own case loads and compressor input at one operating point.
+    const rack = { rackId: "RACK-1", source: "Example loads only", interval: "Summer peak", compressorW: 4000, roomId: "store",
+      cases: [{ id: "CASE-A", roomId: "store", loadW: 6000 }, { id: "CASE-B", roomId: "store", loadW: 4000 }] };
+    ctx.report("Condenser outdoors", thermal.rackHeatBalance({ ...rack, condenserTo: "outdoors" }));
+    ctx.report("Condenser in the store", thermal.rackHeatBalance({ ...rack, condenserTo: "store" }));
+    ctx.report("Condenser not placed yet", thermal.rackHeatBalance(rack));
   },
 });
 ```
@@ -2900,6 +2940,58 @@ export default defineScript({
     });
     ctx.report("Volume test", { spaceId, plan, runId: grid.runId });
     ctx.label("Attach a test volume to a timed tracer plan");
+  },
+});
+```
+
+</details>
+
+## thermal.optimizePlacement
+
+Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits.
+
+```ts
+optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult
+```
+
+Topics: joint placement, optimize diffuser placement, diffuser thermostat optimization, supply and sensor locations, thermostat and diffuser layout, diffuser spacing, optimize thermostat placement, joint HVAC layout
+
+Search phrases: joint placement, optimize diffuser placement, diffuser thermostat optimization, supply and sensor locations, thermostat and diffuser layout, diffuser spacing, optimize thermostat placement, joint HVAC layout
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal, type OptimizePlacementSpec } from "@permitzip/bim-script";
+
+// Synthetic measurements. Survey sites and use matched project runs before reviewing any move.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { planOnly: { type: "boolean", label: "Show required runs first", default: false } },
+  run(ctx, { planOnly }) {
+    const spec: OptimizePlacementSpec = {
+      diffuserCount: 1, minSpacingMm: 1200, minSensorDistanceMm: 1800,
+      maxSpeedMps: 0.25, toleranceK: 2, maxBiasK: 1,
+      supplies: [
+        { id: "east", xyzMm: [9200,3000,2700], blockers: [] },
+        { id: "west", xyzMm: [6300,3000,2700], blockers: [] },
+      ],
+      thermostats: [
+        { id: "entry", xyzMm: [5700,2500,1300], blockers: [] },
+        { id: "partition", xyzMm: [8400,800,1300], blockers: [] },
+      ],
+      seatIds: ["desk"], cases: [{ id: "peak", targetC: 24, weight: 1 }],
+      runs: planOnly ? [] : [
+        { runId: "east-peak", caseId: "peak", supplyIds: ["east"],
+          seats: [{ id: "desk", airC: 23, operativeC: 24.2, speedMps: 0.1 }],
+          sensors: [{ id: "entry", airC: 23.9 }, { id: "partition", airC: 24.2 }] },
+        { runId: "west-peak", caseId: "peak", supplyIds: ["west"],
+          seats: [{ id: "desk", airC: 23, operativeC: 24.5, speedMps: 0.15 }],
+          sensors: [{ id: "entry", airC: 23.1 }, { id: "partition", airC: 23.2 }] },
+      ],
+    };
+    ctx.report("Review supply and thermostat options", thermal.optimizePlacement(spec));
   },
 });
 ```

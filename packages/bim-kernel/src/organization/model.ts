@@ -990,8 +990,14 @@ function annotationTargetsOf(table: object): { readonly first: WeakMap<BimElemen
   return entry;
 }
 
-export function displayResolver(model: Pick<ModelState, "elements" | "connections">, ctx: DisplayContext): DisplayResolver {
-  const resolve = groupAndPhaseResolver(model, ctx);
+/** Apply the view's visibility filters before changing ink. Full ink can clear grey, never hidden or dashed. */
+export function displayResolver(
+  model: Pick<ModelState, "elements" | "connections">,
+  ctx: DisplayContext,
+  filter?: (base: DisplayResolver) => DisplayResolver,
+): DisplayResolver {
+  const base = groupAndPhaseResolver(model, ctx);
+  const resolve = filter ? filter(base) : base;
   if (!ctx.fullInkElementIds?.length) return resolve;
   const ink = new Set(ctx.fullInkElementIds);
   // A tag or dimension follows what it annotates, so it is in ink when that is.

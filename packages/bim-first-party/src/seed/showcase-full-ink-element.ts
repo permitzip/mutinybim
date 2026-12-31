@@ -20,8 +20,8 @@ const device: PartTypeDefinition = {
 export function showcaseFullInkElement(): readonly Command[] {
   const place = (partId: string, mark: string, x: number): Command => ({ type: "place_part", partId, typeId: TYPE, partType: device, levelId: "L1", discipline: "electrical", position: pt(x), offsetMm: 0, rotationDeg: 0, mark });
   const plan = (viewId: string, name: string, fullInk: boolean): Command => ({
-    type: "create_view", viewId, name, viewType: "floor_plan", crop: { min: pt(-4, -4), max: pt(14, 5) },
-    props: { discipline: "fire_protection", level: "L1", scale: 48, groupDisplay: { [GROUP]: "show" }, ...(fullInk ? { fullInkElementIds: ["fp613-evac"] } : {}) },
+    type: "create_view", viewId, name, viewType: "floor_plan", crop: { min: pt(-2.5, -4), max: pt(11.5, 5) },
+    props: { discipline: "fire_protection", level: "L1", scale: 32, groupDisplay: { [GROUP]: "show" }, ...(fullInk ? { fullInkElementIds: ["fp613-evac"] } : {}) },
   });
   return [
     place("fp613-evac", "EV-613", 0), place("fp613-co", "CO-613", 9),
@@ -29,15 +29,15 @@ export function showcaseFullInkElement(): readonly Command[] {
     { type: "assign_elements_to_group", ids: ["fp613-evac", "fp613-co"], groupId: GROUP },
     plan("view-fp613-grey", "Greyed by the plan's discipline", false),
     plan("view-fp613-ink", "Same plan, EV-613 in full ink", true),
-    { type: "create_sheet", sheetId: SHEET, number: "FP-613", name: "ONE ELEMENT IN FULL INK", discipline: "fire_protection", group: "Fire Protection", sortOrder: 613 },
-    { type: "place_viewport", viewportId: "vp-fp613-grey", sheetId: SHEET, viewId: "view-fp613-grey", center: { x: 170, y: 300 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-fp613-ink", sheetId: SHEET, viewId: "view-fp613-ink", center: { x: 420, y: 300 }, scale: 48 },
+    { type: "create_sheet", sheetId: SHEET, number: "FP-613", name: "ONE ELEMENT IN FULL INK", discipline: "fire_protection", group: "Fire Protection", sortOrder: 613, titleBlock: "ansi_b_mutinybim" },
+    { type: "place_viewport", viewportId: "vp-fp613-grey", sheetId: SHEET, viewId: "view-fp613-grey", center: { x: 95, y: 127 }, scale: 32 },
+    { type: "place_viewport", viewportId: "vp-fp613-ink", sheetId: SHEET, viewId: "view-fp613-ink", center: { x: 262, y: 127 }, scale: 32 },
     {
-      type: "create_text_note", itemId: "note-fp613-full-ink", ownerId: SHEET, at: { x: 45, y: 55 }, width: 520,
+      type: "create_text_note", itemId: "note-fp613-full-ink", ownerId: SHEET, at: { x: 28, y: 42 }, width: 298, textSize: 3,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: ONE GREYED ELEMENT IN FULL INK IN ONE VIEW", bold: true }] },
-        { runs: [{ text: "Both devices are electrical work, so a fire protection plan prints them grey. The plan on the right names EV-613 in its full ink list. CO-613 stays grey." }] },
-        { runs: [{ text: "Neither device's discipline changed, and the plan on the left is untouched. Synthetic devices, not a design." }] },
+        { runs: [{ text: "The fire protection plan greys both electrical devices. On the right, EV-613 prints in full ink. CO-613 stays grey." }] },
+        { runs: [{ text: "Both devices remain electrical. The change applies only to the right view. These are sample devices." }] },
       ],
     },
   ];

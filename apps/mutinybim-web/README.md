@@ -26,7 +26,9 @@ account in a private window and share the model with it to edit together.
 The sheet dialog offers [organization libraries](../../docs/guide/organization-library.md)
 to signed-in members. SQLite creates the tables on startup. For Supabase, apply
 `db/migrations/20261230160000_organization_library.sql` after the organization
-permissions migration and before deploying the web app. Only the server role
+permissions migration, then apply
+`db/migrations/20261231050000_organization_library_member_additions.sql`
+before deploying the web app to enable member additions. Only the server role
 can call the RPC. Include the database in private backups. Revisions hold the
 whole library item, including any inline pictures. Deleting an organization
 removes its library.
@@ -618,7 +620,16 @@ They have seven days to accept. With email off, tell them to check My models.
 
 In **Roles and permissions**, everyone can compare the four roles. A confirmed
 owner can change the checkboxes and save for current and future members.
-Each organization has its own settings. The owner always has full access.
+Each organization has its own settings. Owners always have full organization access.
+
+On hosted PostgreSQL, a database operator can designate another owner by
+adding an existing membership to `organization_co_owners` using the exact
+`team_id` and `user_id`. Both owners can configure roles and appoint admins.
+The primary owner remains the contact shown on invitations. This does not
+transfer models, change model access, or duplicate the membership. Only a
+database operator can revoke that designation. Deleting the matching row
+restores the underlying role and individual permissions. Removing a membership
+also clears its designation, so rejoining never restores ownership.
 
 | Permission | Admin by default | Manager by default | Member by default |
 | --- | --- | --- | --- |
@@ -628,8 +639,8 @@ Each organization has its own settings. The owner always has full access.
 | Publish showcases for the organization | No | Yes | No |
 | Manage covers for published company showcases | No | No | No |
 
-Only the owner appoints, demotes or removes admins. Owners and admins manage
-other role assignments and the organization library. With removal enabled,
+Only owners can appoint, demote or remove admins. Owners and admins manage
+other role assignments and can revise library items. All members can add new items. With removal enabled,
 admins can remove non-admins. Others with removal can remove ordinary members
 without extra permissions. Losing invitation rights cancels pending invitations
 sent by that person.
@@ -1124,16 +1135,19 @@ leave the linked check unverified. The host accepts up to eight references,
 
 An open proposal reads the same geometry from Main's links, for edits and
 reports alike. It may be made from Main or from another open proposal, as
-long as every copy up to Main is an open proposal. The assistant needs edit
-access to the proposal and current access to Main. A script declares
-`reads: { linked: true }` and needs no revisions copied by hand. Its preview
-returns `linked_revisions`, `apply_with.args` carries them, and
-`bim_apply_output` refuses and names the current revisions when a file,
-version or placement changed after the preview. The check runs again after
-the person approves. To hold a run to one registration, put the complete
-array from `branch-ifc-revisions` in `reads.linkedRevisions`. A private
-working copy, a copy below a closed or private one, and a CLI grant receive
-no projected geometry through this provider.
+long as every copy up to Main is an open proposal. Edits, sheet cuts and
+unpinned `reads: { linked: true }` require edit access to the proposal and
+current access to Main. Its preview returns `linked_revisions`,
+`apply_with.args` carries them, and `bim_apply_output` refuses and names the
+current revisions when a file, version or placement changed after the preview.
+The check runs again after the person approves. View-only readers of an open
+proposal (without branch write permission) may still run report-only clash
+and point-sample scripts by supplying the complete array from
+`branch-ifc-revisions` in `reads.linkedRevisions`; edits, renders, exports,
+analyses and review actions are refused in that mode, and admission, grant,
+open-proposal status and unchanged Main link versions are rechecked before
+returning results. A private working copy, a copy below a closed or private
+one, and a CLI grant receive no projected geometry through this provider.
 
 A CLI file grant covers a single Main model. It permits downloads and, with
 edit access, immediate uploads shared with model readers. Each model edit still
@@ -1359,7 +1373,9 @@ and methods are named only when the code lists them, and `other` stands for the 
 A script preview or apply that takes over five seconds, not counting a person's approval,
 writes `[bim-mcp] a slow script call` when it ends, even if the loop was never late:
 
-- `stages` is where its time went: reading the model and linked models, waiting for a script
+- `stages` includes `check script runner readiness`, which measures the availability check.
+  On a local server this can include waiting for the first script bundle to finish building.
+  The hosted image already includes that bundle. Other stages cover reading models, waiting for a script
   turn, handing the script to the script machine and waiting for its answer, waiting for
   another clash check, checking, approval, saving, and comparing the save with its preview.
   Each has its own time, without the stages inside it. Two stages can run at once.
@@ -1913,6 +1929,21 @@ The owner can let people without an account walk, play and talk in a building. I
 - **Taking someone out.** Removing a guest from the meeting puts them out of the building too, and the link lets nobody else in. Copy a new one to invite more people. Guests type their own names and nobody checks them, so they always say "guest". Never use one to approve anything.
 - **Voice.** It is encrypted as it is for members ([CRYPTOGRAPHY.md](../../docs/CRYPTOGRAPHY.md#exception-project-meeting-voice)). With a relay ([Meetings](#meetings)), a guest and the people they talk to never learn each other's internet address. With no connection settings, voice connects browsers directly and the pages say so. If the server has only STUN discovery addresses or cannot provision its configured relay, guests keep chat access while voice waits for TURN.
 - **Where they start.** The 3D view the owner has open, else a view with the ID `guest-start` (`rendering.walkthroughPreset` can make one), else the 3D model as everyone opens it. A link tied to a view stops sending copies if the view disappears, becomes private or loses its template. Choose a shared 3D view and open a new link. While a link is open, copying it from a plan or a sheet gives the same link. Copying it from another 3D view is refused, so nobody shares one view and sends another: end the link first.
+
+### Upload a showcase cover through hosted MCP
+
+Call `bim_script_reference({search:"cover-upload"})` and follow the
+[custom cover example](../../docs/CONNECT-AN-AGENT.md#upload-a-custom-showcase-cover).
+This works with the existing showcase store, including on hosts without shared
+file uploads. Model owners can change their own releases. People with the
+company cover permission can change an active listing using its public ID.
+
+One request carries up to 2 MiB of PNG data. The web host keeps only the
+960 × 540 crop in memory for up to 30 minutes, with three previews per person
+and 16 per host. Restarting the host clears these previews. A reconnect using
+the same grant can still use the file ID. The approval page loads the picture
+through an authenticated route. Applying checks the grant, release, permissions
+and current versions again, then saves the approved image beside the walk.
 
 ### Share a PDF through hosted MCP
 

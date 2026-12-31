@@ -36,6 +36,7 @@ import { CIVIL_PATH_REVIEW_READ } from "./path-review";
 import { CIVIL_PLANT_SHADE_READ } from "./plant-shade";
 import { evaluateLandscaping } from "./landscaping";
 import { CIVIL_PLANT_SPREAD_READ } from "./plant-spread";
+import { CIVIL_AREA_GROUND_READ } from "./area-ground";
 import { CIVIL_PLANT_LIST_READ } from "./plant-list";
 import { CIVIL_SITE_CONSTRAINTS_READ, CIVIL_SITE_EVIDENCE_PINS_READ } from "./site-constraints";
 import { CIVIL_POOL_REPORT_READ } from "./pool-report";
@@ -45,6 +46,7 @@ import { CIVIL_ROAD_REPORT_READ } from "./road-report";
 import { CIVIL_ROAD_POINTS_READ } from "./road-points";
 import { CIVIL_SLOPE_TIE_IN_READ } from "./slope-tie-in";
 import { CIVIL_SITE_YIELD_READ } from "./site-yield";
+import { CIVIL_SITE_YIELD_MASSING_PLAN_READ } from "./site-yield-massing";
 import { CIVIL_MASSING_FIT_READ } from "./massing-fit";
 import { CIVIL_MASSING_COMPARE_READ } from "./massing-compare";
 import { CIVIL_ZONING_ENVELOPE_READ } from "./zoning-envelope";
@@ -662,6 +664,7 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_PLANT_LIST_READ,
   CIVIL_SLOPE_TIE_IN_READ,
   CIVIL_SITE_YIELD_READ,
+  CIVIL_SITE_YIELD_MASSING_PLAN_READ,
   CIVIL_MASSING_FIT_READ,
   CIVIL_MASSING_COMPARE_READ,
   CIVIL_ZONING_ENVELOPE_READ,
@@ -684,4 +687,5 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_PATH_REVIEW_READ,
   CIVIL_PLANT_SHADE_READ,
   CIVIL_PLANT_SPREAD_READ,
+  CIVIL_AREA_GROUND_READ,
 ];
