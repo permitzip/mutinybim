@@ -1,3 +1,4 @@
+import { bomWorkbookOptionsProblem } from "@permitzip/bim-kernel/formats";
 import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
 import { ExportTargetError, exportReportOf, type ExportApproximation, type ExportClassCoverage, type ExportScope, type ExportSkippedKind } from "@permitzip/bim-kernel/formats";
@@ -384,6 +385,13 @@ export type {
   UnderlayTraceToleranceSpace,
 } from "@permitzip/bim-kernel";
 import {
+  applyStarterRuleTableHelper,
+  resolveStarterRuleTableHelper,
+  type ApplyStarterRuleTableResult,
+  type ApplyStarterRuleTableSpec,
+  type ResolveStarterRuleTableSpec,
+} from "./kit-starter-rule-table";
+import {
   builtinLibraryBundle,
   decisionTemplateFromDetermination,
   detailAssemblyItemSchema,
@@ -391,6 +399,7 @@ import {
   specSheetItemSchema,
   standardLegendItemSchema,
   type DecisionTemplateItem,
+  type StarterRuleTableItem,
 } from "@permitzip/bim-library";
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
@@ -4429,7 +4438,7 @@ export interface ExportModelSpec {
   readonly designValue?: DesignValueMetricsExportSpec;
   /** `metrics-json` only: optional registered `METRICS_SECTION_POINT` sections attached to the metrics package. */
   readonly metricSections?: readonly MetricsSectionRequest[];
-  /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT` writers (for example LandXML `linearUnit`/`includeSurfaces`/`includeAlignments` or Radiance `skyModel`/`sunAzimuthDeg`/`sunElevationDeg`/`includeLuminaires`/`gridSpacingFt`/`workplaneHeightIn`). */
+  /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT` writers (for example LandXML `linearUnit`/`includeSurfaces`/`includeAlignments`, Radiance `skyModel`/`sunAzimuthDeg`/`sunElevationDeg`/`includeLuminaires`/`gridSpacingFt`/`workplaneHeightIn`, or `bom-xlsx` `longLeadOverWeeks`/`families`/`includeRuns`/`runSystemKinds`/`statusDate`/`atRiskWindowDays`). */
   readonly options?: Readonly<Record<string, unknown>>;
 }
 
@@ -8072,6 +8081,22 @@ export const documents = {
       return decisionTemplateFromDetermination(el.determination, meta);
     });
   },
+  /** Read-only resolution of a firm's reviewed Starter Rule Table (`StarterRuleTableItem`) against optional caller overrides and target unit system. Refuses invalid tables, unknown override keys, type mismatches, and out-of-bounds values. Stages zero model edits. */
+  resolveStarterRuleTable(
+    ctx: ScriptContext,
+    table: StarterRuleTableItem,
+    spec?: ResolveStarterRuleTableSpec,
+  ) {
+    return resolveStarterRuleTableHelper(ctx, table, spec);
+  },
+  /** Resolve a firm's reviewed Starter Rule Table (`StarterRuleTableItem`), stage a Storybook determination pinning `libraryTemplateRef: { id, revision, contentHash? }`, and optionally stamp `set_element_basis` onto target `elementIds` as one atomic previewable edit. */
+  applyStarterRuleTable(
+    ctx: ScriptContext,
+    table: StarterRuleTableItem,
+    spec: ApplyStarterRuleTableSpec,
+  ): ApplyStarterRuleTableResult {
+    return applyStarterRuleTableHelper(ctx, table, spec);
+  },
   /** Record a project Code Reference / Code Study (`rule` record) in the author's own words (never copyrighted code text), optionally anchored to specific model elements/spaces and linked to Storybook decisions or RFIs. Works alongside any external `kernel.requirements_source` provider. */
   addCodeReference(
     ctx: ScriptContext,
@@ -10097,6 +10122,14 @@ export const documents = {
     const questions = isBcf && findings === undefined ? bcfQuestionsForExport(ctx, spec.questions) : undefined;
     const isScheduleCsv = target === "csv";
     if (isScheduleCsv && (!spec.scope || spec.scope === "model" || !("view" in spec.scope))) throw new ScriptRunError('A CSV is written from one schedule: documents.exportModel(ctx, { format: "csv", scope: { view: "<schedule id or name>" } }).');
+    const isBomWorkbook = target === "bom-xlsx";
+    if (isBomWorkbook && spec.scope !== undefined && spec.scope !== "model") {
+      throw new ScriptRunError('A bill of materials workbook is computed on the whole saved revision: leave scope out (or use scope: "model").');
+    }
+    if (isBomWorkbook) {
+      const bomProblem = bomWorkbookOptionsProblem(spec.options);
+      if (bomProblem) throw new ScriptRunError(`documents.exportModel (bom-xlsx): ${bomProblem}.`);
+    }
     const isMetrics = target === "metrics-json";
     if (!isMetrics && spec.metrics !== undefined) throw new ScriptRunError('metrics is for format "metrics-json" only.');
     if (!isMetrics && (spec.designValue !== undefined || spec.metricSections !== undefined)) throw new ScriptRunError('designValue and metricSections are for format "metrics-json" only.');
