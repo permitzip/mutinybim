@@ -49,6 +49,7 @@ export {
   type ScriptSavedVersion,
 } from "./slice";
 export * from "./output";
+export * from "./branch-coordination";
 export * from "./consequences";
 export { scriptPullRequestSchema, scriptPullConflictSchema, type ScriptPullRequest, type ScriptPullAnchor, type ScriptPullComment, type ScriptPullConflict } from "./pull-requests";
 export * from "./render-job";
@@ -197,7 +198,23 @@ export type { ServicePenetrationHost, ServicePenetrationHostKind, ServicePenetra
 export type { RoomProgramBriefColumns, RoomProgramBriefRow, RoomProgramBriefRowStatus, RoomProgramBriefSource, RoomProgramComparison, RoomProgramNotCheckedReason, RoomProgramRow, RoomProgramScheduleSpec, RoomProgramSpaceEvidence, RoomProgramSpec, RoomProgramTableSpec, RoomProgramTarget, RoomProgramUse, SpaceAdjacencyAccess, SpaceAdjacencyHop, SpaceAdjacencyOptions, SpaceAdjacencyPair, SpaceAdjacencyRelation, SpaceAdjacencyReport, SpaceAdjacencyResult, SpaceAdjacencyVia } from "./kit-room-program";
 export type { FurnitureListLineSpec, FurnitureListResult, FurnitureListRow, FurnitureListSpec } from "./kit-furniture-list";
 export type { SunContextSpec, SunHoursPlace, SunHoursResult, SunHoursSpec, SunNeighborSpec, SunPlaceOptions } from "./kit-sun-hours";
-export type { FfeField, FfeProcurementField, FfeScheduleResult, FfeScheduleRow, FfeScheduleSpec, FfeSourceStatus, FfeValuesSpec } from "./kit-ffe";
+export type {
+  FfeField,
+  FfeFinishLegendEntryResult,
+  FfeFinishLegendMissingItem,
+  FfeFinishLegendResult,
+  FfeFinishLegendSpec,
+  FfeFinishLegendWarningKind,
+  FfeFinishLegendWarningResult,
+  FfeProcurementField,
+  FfeScheduleResult,
+  FfeScheduleRow,
+  FfeScheduleSpec,
+  FfeScheduleViewSpec,
+  FfeSourceKind,
+  FfeSourceStatus,
+  FfeValuesSpec,
+} from "./kit-ffe";
 export type { CompareOptionsSpec, PlaceOptionComparisonSpec, DesignOptionComparison, DesignOptionCost, DesignOptionEnergy, DesignOptionMetric, DesignOptionNotCompared, DesignOptionRow } from "./kit-design-options";
 export type { DesignValueSpec, PlaceDesignValueSpec, DesignValueCarbon, DesignValueCarbonInput, DesignValueColumn, DesignValueDecisionInput, DesignValueEnergy, DesignValueEnergyCost, DesignValueEnergyPrice, DesignValueFirstCost, DesignValueLedger, DesignValueMaintenanceCost, DesignValueNotCompared, DesignValuePayback, DesignValueRecord, DesignValueRow, DesignValueTotal, EmbodiedCarbonCoverage, EmbodiedCarbonFactor, EmbodiedCarbonFactorRef, EmbodiedCarbonSource, EmbodiedCarbonUnfactored, MaintenanceCostRate, MaintenanceCostSource } from "./kit-design-value";
 export type { CompareMeasuredSpec, PlaceMeasuredEnergySpec, MeasuredEnergyAnnual, MeasuredEnergyComparison, MeasuredEnergyFuel, MeasuredEnergyMeter, MeasuredEnergyMonth, MeasuredEnergySkipped, MeasuredEnergySource, MeasuredEnergyUnit, MeasuredEnergyWithheld, MeasuredReading, MeasuredSeries, PredictedFuelSeries, PredictedRun, ReadingSource } from "./kit-measured-energy";
