@@ -7,7 +7,7 @@ import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type D
 import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
-import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
+import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalPagePin, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, viewInstallStatusFilterProblem, type PlanVisibilityReport, type ViewInstallStatusFilter } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -73,6 +73,9 @@ import {
   buildDeliverableMatrix,
   buildReviewAssignments,
   buildPhaseReadiness,
+  reviewAssignmentRecordId,
+  storedReviewAssignmentBundle,
+  storedReviewAssignmentsOf,
   buildSheetSceneFor,
   buildViewScene,
   buildViewPickIndex,
@@ -224,6 +227,9 @@ import {
   type ReviewAssignment,
   type ReviewAssignmentEvidence,
   type ReviewAssignmentsReport,
+  type ReviewArrival,
+  type ReviewResponse,
+  type StoredReviewAssignmentRecord,
   type DetailAssemblyDef,
   type CaptureDetailOptions,
   captureDetailAssembly,
@@ -339,7 +345,7 @@ import {
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
 export type { ConfirmedReviewDelegation, ReviewArrival, ReviewAssignment, ReviewAssignmentEvidence, ReviewAssignmentRow, ReviewAssignmentsReport, ReviewAssignmentState,
-  ReviewChoice, ReviewHistoryEntry, ReviewHistoryReason, ReviewResponse } from "@permitzip/bim-kernel";
+  ReviewChoice, ReviewHistoryEntry, ReviewHistoryReason, ReviewResponse, StoredReviewAssignmentRecord } from "@permitzip/bim-kernel";
 import {
   mapConstructionActivities as reviewStageLinks,
   nativeStageDateRebaseInput,
@@ -425,7 +431,7 @@ import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextS
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { refuseExtraUnit } from "./length-option";
-import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
+import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
 import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
@@ -435,7 +441,18 @@ import { applyBcfImportIn, bcfFindingsForExport, bcfQuestionsForExport, previewB
 import { pcfLinework, pcfLineworkBlock, type PcfLineworkRead, type PcfLineworkSpec, type PlacePcfLineworkOptions } from "./pcf-reads";
 export type { PcfLineworkRead, PcfLineworkSpec, PlacePcfLineworkOptions } from "./pcf-reads";
 import { safetyZonesForExport, type SafetyZonePeriod, type SafetyZoneSet } from "./kit-site-zones";
-import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
+import {
+  layoutPoints,
+  layoutPointsForExport,
+  layoutPointsSheet,
+  setLayoutPointName,
+  type LayoutPointRow,
+  type LayoutPointSet,
+  type LayoutPointsSheetResult,
+  type LayoutPointsSheetSpec,
+  type LayoutPointsSpec,
+} from "./kit-layout-points";
+export type { LayoutPointInclude, LayoutPointRow, LayoutPointSet, LayoutPointsSheetResult, LayoutPointsSheetSpec, LayoutPointsSpec } from "./kit-layout-points";
 
 export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
@@ -457,7 +474,7 @@ import { spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
 import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
-import { checklistRead, checklistSchedule } from "./kit-checklists";
+import { checklistRead, checklistRollupBlock, checklistRollupRead, checklistSchedule } from "./kit-checklists";
 import { installSequenceRead, installSheet } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 import { checkedMetricSections, checkedMetricSet, metricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
@@ -478,6 +495,10 @@ type EditSchedule = Extract<Command, { type: "edit_schedule" }>;
 type AddDrawingItem = Extract<Command, { type: "add_drawing_item" }>;
 type TagSpecOf = NonNullable<AddDrawingItem["tag"]>;
 type DimOf = NonNullable<AddDrawingItem["dim"]>;
+
+const REVIEW_ASSIGNMENTS_OPTIONS = new Set(["template", "assignments", "deliveries", "evidence", "includeStored"]);
+const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arrivals", "responses"]);
+const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
 
 export type {
   AudienceCalendarInput,
@@ -535,6 +556,24 @@ export interface ReferenceMeasurementReading {
   readonly reviewNote: string | null;
   /** The named region of the page it was measured in, at that region's own scale. Null when the page's scale applied. */
   readonly region: { readonly id: string; readonly name: string; readonly mmPerUnit: number; readonly mmPerUnitY: number | null } | null;
+}
+
+function readReferenceMeasurementRow(row: NonNullable<DrawingUnderlay["referenceMeasurements"]>[number]): ReferenceMeasurementReading {
+  return {
+    id: row.id,
+    label: row.label,
+    kind: row.kind,
+    quantity: { ...row.quantity },
+    gross: row.gross ? { ...row.gross } : null,
+    deducted: row.deducted ? { ...row.deducted } : null,
+    outlines: row.kind === "area" ? 1 + (row.otherOutlines?.length ?? 0) : 0,
+    deductions: row.deductions?.length ?? 0,
+    review: row.review,
+    reviewNote: row.reviewNote ?? null,
+    region: row.region
+      ? { id: row.region.id, name: row.region.name, mmPerUnit: row.region.mmPerUnit, mmPerUnitY: row.region.mmPerUnitY ?? null }
+      : null,
+  };
 }
 
 /** A schedule of one v1 category (the older list format). */
@@ -1995,7 +2034,7 @@ export interface PlanViewSpec {
   readonly hideUnplacedMarks?: boolean;
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). Absent: 1. */
   readonly symbolScale?: number;
-  /** Categories the view hides. */
+  /** Categories the view hides, e.g. `["walls", "equipment"]`. Stored and read back as `hiddenCategories`. */
   readonly hide?: ViewProps["hiddenCategories"];
   /** Individual element ids hidden in this view only. */
   readonly hideElements?: readonly string[];
@@ -2111,6 +2150,7 @@ export interface ViewChanges {
   readonly showInDisciplines?: readonly string[] | null;
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). */
   readonly symbolScale?: number;
+  /** Replaces the categories the view hides (`[]` shows all). Stored and read back as `hiddenCategories`. */
   readonly hide?: ViewProps["hiddenCategories"];
   /** Replaces the individual element ids hidden in this view (`[]` shows all). A level's id hides its line and head in a section or elevation. */
   readonly hideElements?: readonly string[];
@@ -2386,6 +2426,7 @@ export interface VerticalViewSpec {
   readonly markOnSourceOnly?: boolean;
   /** Disciplines whose plans print this section/elevation callout marker (e.g. `["architecture"]`; absent or `["all"]`: every plan; `[]`: none). */
   readonly showInDisciplines?: readonly string[];
+  /** Categories this section or elevation hides. */
   readonly hide?: ViewProps["hiddenCategories"];
   /** Per-category or per-service overrides in this section/elevation (e.g. `{ pipe: { detailLevel: "fine" } }`). */
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
@@ -2574,6 +2615,7 @@ export interface ViewTemplateSpec {
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   readonly symbolScale?: number;
+  /** Categories the bound views hide, while `category_overrides` is locked. */
   readonly hide?: ViewProps["hiddenCategories"];
   readonly showClearanceOutlines?: boolean;
   readonly showClearanceLabels?: boolean;
@@ -2716,6 +2758,15 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
   };
 }
 
+/** What `documents.viewSettings`, the `set_view_properties` command and a plan's visibility report call these: the stored properties, not the script options. */
+const HIDE_OPTION_NAMES = { hiddenCategories: "hide", hideCategories: "hide", hiddenElementIds: "hideElements" } as const;
+const HIDE_AFTER = "set it afterwards with documents.setView and `hide`";
+const HIDE_ELEMENTS_AFTER = "set it afterwards with documents.setView and `hideElements`";
+/** Sections and elevations take no list of single elements when they are made. */
+const HIDE_CATEGORY_NAMES = { ...HIDE_OPTION_NAMES, hideElements: HIDE_ELEMENTS_AFTER, hiddenElementIds: HIDE_ELEMENTS_AFTER } as const;
+const HIDE_TEMPLATE_NAMES = { ...HIDE_OPTION_NAMES, hideElements: "a template holds no single elements: set them on each view with documents.setView", hiddenElementIds: "a template holds no single elements: set them on each view with documents.setView and `hideElements`" } as const;
+const HIDE_LATER_NAMES = { ...HIDE_CATEGORY_NAMES, hide: HIDE_AFTER, hiddenCategories: HIDE_AFTER, hideCategories: HIDE_AFTER } as const;
+
 const PLAN_VIEW_KEYS = {
   level: true, name: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
@@ -2782,8 +2833,8 @@ const DIMENSION_IN_VIEW_OPTIONS = knownOptionKeys<DimensionInViewSpec>({ ...DIME
 const DIMENSION_3D_OPTIONS = knownOptionKeys<Dimension3dSpec>({ ...DIMENSION_KEYS, along: true, axis: true });
 
 function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: CeilingViewSpec): string {
-  if (viewType === "ceiling_plan") assertKnownOptions(spec, CEILING_VIEW_OPTIONS, "documents.ceilingView");
-  else assertKnownOptions<PlanViewSpec>(spec, PLAN_VIEW_OPTIONS, "documents.planView");
+  if (viewType === "ceiling_plan") assertKnownOptions(spec, CEILING_VIEW_OPTIONS, "documents.ceilingView", HIDE_OPTION_NAMES);
+  else assertKnownOptions<PlanViewSpec>(spec, PLAN_VIEW_OPTIONS, "documents.planView", HIDE_OPTION_NAMES);
   nameFits("View name", spec.name, VIEW_NAME_MAX_CHARS);
   const cropPolygon = spec.cropPolygon ? planPolyMm(spec.cropPolygon, "Crop polygon") : undefined;
   const { viewTemplate } = spec;
@@ -2838,7 +2889,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
 }
 
 function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spec: VerticalViewSpec): string {
-  assertKnownOptions(spec, VERTICAL_VIEW_OPTIONS, `documents.${viewType}View`);
+  assertKnownOptions(spec, VERTICAL_VIEW_OPTIONS, `documents.${viewType}View`, HIDE_CATEGORY_NAMES);
   if (spec.markOnSourceOnly && !spec.referencingView) throw new ScriptRunError("markOnSourceOnly requires referencingView.");
   const viewId = spec.id ?? ctx.id("view");
   const start = { x: mm(spec.from.x, `${viewType} start x`), y: mm(spec.from.y, `${viewType} start y`) };
@@ -3114,11 +3165,21 @@ function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
 }
 const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
 const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
-const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true });
+const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true, pages: true });
 const LINE_OPTIONS = knownOptionKeys<SubmittalLineReviewInput["lines"][number]>({ id: true, label: true, partIds: true, typeId: true, variantId: true, quantity: true, need: true });
+const PAGE_PIN_OPTIONS = knownOptionKeys<SubmittalPagePin>({ page: true, digest: true, documentId: true, label: true, role: true });
 const REVISION_COMPARE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput>({ previous: true, current: true, reviewDate: true, selection: true, catalog: true, condition: true });
-const REVISION_SIDE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput["previous"]>({ submittalId: true, revision: true, lines: true, cover: true, documents: true });
+const REVISION_SIDE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput["previous"]>({ submittalId: true, revision: true, lines: true, cover: true, documents: true, pages: true });
 const REVISION_DOCUMENT_OPTIONS = knownOptionKeys<NonNullable<SubmittalRevisionCompareInput["previous"]["documents"]>[number]>({ id: true, label: true, validFrom: true, validUntil: true });
+
+function validatePagePins(pages: unknown, where: string): void {
+  if (pages === undefined) return;
+  if (!Array.isArray(pages)) throw new ScriptRunError(`${where}: pages must be a list of pinned pages.`);
+  for (const entry of pages) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw new ScriptRunError(`${where}: each page is an object.`);
+    assertKnownOptions(entry, PAGE_PIN_OPTIONS, `${where} page`);
+  }
+}
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
@@ -3449,7 +3510,11 @@ const readsPart = (slice: ModelSlice | undefined): boolean => slice !== undefine
 function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string, slice?: ModelSlice, partial = readsPart(slice)) {
   let session: ReturnType<typeof openScheduleWithFallback>;
   try {
-    session = openScheduleWithFallback(model, def, { viewId, revision: model.revision });
+    session = openScheduleWithFallback(model, def, {
+      viewId,
+      revision: model.revision,
+      ...(slice?.policy !== undefined ? { policy: slice.policy } : {}),
+    });
   } catch (err) {
     if (err instanceof ScheduleDefinitionError) {
       const unread = partial && err.problems.some((p) => p.code === "unknown_field") ? " This script reads only part of the model: if elements already store that value, add their kind to reads." : "";
@@ -3846,7 +3911,7 @@ export interface ExportModelSpec {
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
   readonly zip?: boolean;
-  /** `layout-points-csv` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
+  /** `layout-points-csv`, `layout-points-dxf`, or `layout-points-landxml` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
@@ -4119,13 +4184,23 @@ export const documents = {
 
   /**
    * Named layout points on one level for a total station or layout tool: grid intersections (`A-3`), both ends of named
-   * walls (`<wall>-S`, `<wall>-E`), the centre of every wall sleeve, named parts' insertion points (code `part`) and run
-   * supports' ceiling anchor drill points (`<support>-A1`, code `anchor`), each with its model position and its site
-   * coordinates in the saved survey system (null, with `basisProblem`, when the model has none). Export them with
-   * `documents.exportModel(ctx, { format: "layout-points-csv", points })`.
+   * walls (`<wall>-S`, `<wall>-E`), wall sleeves, floor sleeves / slab openings (`"floor_sleeve"`), column centres
+   * (`"column_center"` or `{ columns: ids }`), named parts' insertion points (code `part`), and run supports' ceiling
+   * anchor drill points (`<support>-A1`, code `anchor`). Honours explicit stored `layout.point_name` values so point IDs
+   * stay stable across re-exports and flags duplicates cleanly. Export them with `documents.exportModel` in
+   * `"layout-points-csv"`, `"layout-points-dxf"`, or `"layout-points-landxml"`, or plot a live field sheet with
+   * `documents.layoutPointsSheet`.
    */
   layoutPoints(ctx: ScriptContext, spec: LayoutPointsSpec): LayoutPointSet {
     return layoutPoints(ctx, spec);
+  },
+  /** Store or clear an explicit stable total-station point name (`layout.point_name`) on an element so it keeps the same point ID across re-exports. */
+  setLayoutPointName(ctx: ScriptContext, element: string | { readonly id: string }, name: string | null): void {
+    setLayoutPointName(ctx, element, name);
+  },
+  /** Create a live field layout sheet placing crosshair point markers and names on a floor plan beside a live coordinate table with survey basis and revision footer. */
+  layoutPointsSheet(ctx: ScriptContext, spec: LayoutPointsSheetSpec): LayoutPointsSheetResult {
+    return layoutPointsSheet(ctx, spec);
   },
   /** Measure the drawn plan outlines named in a typed brief on this script's authorized slice. */
   measureDesignOption(ctx: ScriptContext, brief: DesignOptionBrief): DesignOptionEvidence {
@@ -4656,6 +4731,10 @@ export const documents = {
   checklist: checklistRead,
   /** Creates a live checklist schedule: one row per element the template takes, a box per check, NO ROOM / NO SHEET where the model has none. */
   checklistSchedule,
+  /** Rolls up a checklist template's elements, checks, and installed/inspected status overall, by level, by construction stage, and by level × stage (optionally as of `on`, YYYY-MM-DD). */
+  checklistRollup: checklistRollupRead,
+  /** A live checklist rollup block for `documents.placeCalcBlock`: stores the template (and optional `on` day) and reads per-level and per-stage counts live on every draw. */
+  checklistRollupBlock,
   /** A commissioning checklist from supplied templates: one row per placed part and step that applies, each design target read from the model (or MISSING), and every step that dropped out with the reason. */
   commissioningChecklist: commissioningChecklistRead,
   /** A live commissioning checklist block for `documents.placeCalcBlock`: stores one template (and optionally the parts) and reads the model each time the sheet draws. */
@@ -4722,14 +4801,15 @@ export const documents = {
       if (!isLiveElement(page) || page.kind !== "drawing_underlay") throw new ScriptRunError(`documents.referenceMeasurement: "${underlayId}" is no linked drawing this script read. Add its id to reads.ids.`);
       const row = page.referenceMeasurements?.find((r) => r.id === measurementId);
       if (!row) return null;
-      return {
-        id: row.id, label: row.label, kind: row.kind, quantity: { ...row.quantity },
-        gross: row.gross ? { ...row.gross } : null, deducted: row.deducted ? { ...row.deducted } : null,
-        outlines: row.kind === "area" ? 1 + (row.otherOutlines?.length ?? 0) : 0,
-        deductions: row.deductions?.length ?? 0,
-        review: row.review, reviewNote: row.reviewNote ?? null,
-        region: row.region ? { id: row.region.id, name: row.region.name, mmPerUnit: row.region.mmPerUnit, mmPerUnitY: row.region.mmPerUnitY ?? null } : null,
-      };
+      return readReferenceMeasurementRow(row);
+    });
+  },
+  /** Lists every reference measurement stored on a linked PDF page, with gross/deducted parts and any governing named region. Empty when it has none. */
+  referenceMeasurements(ctx: ScriptContext, underlayId: string): readonly ReferenceMeasurementReading[] {
+    return onWorking(ctx, "documents.referenceMeasurements", (model) => {
+      const page = model.elements[underlayId];
+      if (!isLiveElement(page) || page.kind !== "drawing_underlay") throw new ScriptRunError(`documents.referenceMeasurements: "${underlayId}" is no linked drawing this script read. Add its id to reads.ids.`);
+      return (page.referenceMeasurements ?? []).map(readReferenceMeasurementRow);
     });
   },
   /** Reviews a measurement. Accept only with the current source digest verified by the host. */
@@ -4764,12 +4844,83 @@ export const documents = {
     ));
   },
 
-  /** Who reviews each deliverable, when each revision reached them and what they answered. Sends nothing. Only a host can confirm a delegate. */
-  reviewAssignments(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly assignments: readonly ReviewAssignment[];
-    readonly deliveries?: DeliverableEvidence; readonly evidence?: ReviewAssignmentEvidence }): ReviewAssignmentsReport {
-    return onWorking(ctx, "documents.reviewAssignments", (model) => buildReviewAssignments(
-      buildDeliverableMatrix(model, args.template, args.deliveries), args.assignments, args.evidence,
-    ));
+  /**
+   * Who reviews each deliverable, when each revision reached them and what they answered.
+   * Pass `assignments` directly, omit `assignments` to evaluate model-stored review assignments,
+   * or set `includeStored: true` to combine stored records with explicit inputs without mutating the model.
+   * Sends nothing. Only a trusted host can supply delegation approval verification; scripts fail closed if they try.
+   */
+  reviewAssignments(ctx: ScriptContext, args: {
+    readonly template: DeliverableTemplate;
+    readonly assignments?: readonly ReviewAssignment[];
+    readonly deliveries?: DeliverableEvidence;
+    readonly evidence?: ReviewAssignmentEvidence;
+    readonly includeStored?: boolean;
+  }): ReviewAssignmentsReport {
+    assertKnownOptions(args, REVIEW_ASSIGNMENTS_OPTIONS, "documents.reviewAssignments");
+    const wantStored = args.assignments === undefined || args.includeStored === true;
+    if (wantStored) {
+      const slice = sliceOf(ctx);
+      if (slice && !sliceHoldsAll({ reads: slice.reads }, "review_assignment")) {
+        throw new ScriptReadError('Include "review_assignment" in reads.kinds to read stored review assignments from the model.');
+      }
+    }
+    const hostLookup = reviewDelegationLookupOf(ctx);
+    return onWorking(ctx, "documents.reviewAssignments", (model) => {
+      const matrix = buildDeliverableMatrix(model, args.template, args.deliveries);
+      if (!wantStored) {
+        return buildReviewAssignments(matrix, args.assignments ?? [], args.evidence, hostLookup);
+      }
+      const stored = storedReviewAssignmentBundle(model.elements);
+      const assignments = args.assignments === undefined ? stored.assignments : [...stored.assignments, ...args.assignments];
+      const evidence: ReviewAssignmentEvidence = {
+        arrivals: [...(stored.evidence.arrivals ?? []), ...(args.evidence?.arrivals ?? [])],
+        responses: [...(stored.evidence.responses ?? []), ...(args.evidence?.responses ?? [])],
+      };
+      return buildReviewAssignments(matrix, assignments, evidence, hostLookup);
+    });
+  },
+
+  /** Store or update a deliverable review assignment (and optional arrivals/responses) in the model. Host delegation approvals are never stored in the model. */
+  setReviewAssignment(ctx: ScriptContext, spec: {
+    readonly recordId?: string;
+    readonly assignment: ReviewAssignment;
+    readonly arrivals?: readonly ReviewArrival[];
+    readonly responses?: readonly ReviewResponse[];
+  }): string {
+    assertKnownOptions(spec, SET_REVIEW_ASSIGNMENT_OPTIONS, "documents.setReviewAssignment");
+    const recordId = spec.recordId ?? String(reviewAssignmentRecordId(spec.assignment.id));
+    ctx.edit({
+      type: "set_review_assignment",
+      ...(spec.recordId ? { recordId: spec.recordId } : {}),
+      assignment: spec.assignment,
+      ...(spec.arrivals ? { arrivals: [...spec.arrivals] } : {}),
+      ...(spec.responses ? { responses: [...spec.responses] } : {}),
+    });
+    return recordId;
+  },
+
+  /** Remove a model-stored review assignment by `assignmentId` (or `{ assignmentId }` / `{ recordId }`). Reversible via undo. */
+  removeReviewAssignment(ctx: ScriptContext, target: string | { readonly assignmentId?: string; readonly recordId?: string }): void {
+    if (typeof target === "string") {
+      ctx.edit({ type: "remove_review_assignment", assignmentId: target });
+      return;
+    }
+    assertKnownOptions(target, REMOVE_REVIEW_ASSIGNMENT_OPTIONS, "documents.removeReviewAssignment");
+    ctx.edit({
+      type: "remove_review_assignment",
+      ...(target.assignmentId !== undefined ? { assignmentId: target.assignmentId } : {}),
+      ...(target.recordId !== undefined ? { recordId: target.recordId } : {}),
+    });
+  },
+
+  /** List all live model-stored deliverable review assignments (`kind: "review_assignment"`), sorted by assignment id. Requires `"review_assignment"` in `reads.kinds`. */
+  storedReviewAssignments(ctx: ScriptContext): readonly StoredReviewAssignmentRecord[] {
+    const slice = sliceOf(ctx);
+    if (slice && !sliceHoldsAll({ reads: slice.reads }, "review_assignment")) {
+      throw new ScriptReadError('Include "review_assignment" in reads.kinds to read stored review assignments from the model.');
+    }
+    return onWorking(ctx, "documents.storedReviewAssignments", (model) => storedReviewAssignmentsOf(model.elements));
   },
 
   /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */
@@ -5144,7 +5295,7 @@ export const documents = {
   },
   /** A saved 3D view with its 3D crop box, projection, and camera (`lookFrom` preset or explicit `eye`/`target`, `fovDeg` 5–120°, `orthoHeight`). Returns the view's id. */
   view3d(ctx: ScriptContext, spec: View3dSpec): string {
-    assertKnownOptions(spec, VIEW_3D_OPTIONS, "documents.view3d");
+    assertKnownOptions(spec, VIEW_3D_OPTIONS, "documents.view3d", HIDE_LATER_NAMES);
     const viewId = spec.id ?? ctx.id("view3d");
     // An explicit eye, target, up or height places the camera here; otherwise the kernel aims it
     // at the crop box it fits (the script's slice may lack the levels and grid lines the fit grows to).
@@ -5390,7 +5541,7 @@ export const documents = {
    * Changes a view's detail level, visual style, inline service codes, scale, discipline, view template, polygonal crop, or per-category/service graphics overrides; `locked: true` locks a saved 3D view so it can take notes, tags and dimensions. */
   setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void {
     if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new ScriptRunError("documents.setView: give the changes as an object, e.g. { scale: 48 }.");
-    assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView");
+    assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView", HIDE_OPTION_NAMES);
     if (changes.level !== undefined && changes.level !== null) throw new ScriptRunError("documents.setView: use level: null to clear a section or elevation filter. Use markerLevelId to place its marker on one floor.");
     if (changes.installStatusFilter !== undefined && changes.installStatusFilter !== null) {
       const filterProblem = viewInstallStatusFilterProblem(changes.installStatusFilter);
@@ -5543,7 +5694,7 @@ export const documents = {
   },
   /** Creates or updates a reusable first-class view template (`kind: "view_template"`), returning its id. Locked groups enforce view range, overrides, detail level, discipline, annotations, and pack graphics live across every bound view. */
   viewTemplate(ctx: ScriptContext, spec: ViewTemplateSpec): string {
-    assertKnownOptions(spec, VIEW_TEMPLATE_OPTIONS, "documents.viewTemplate");
+    assertKnownOptions(spec, VIEW_TEMPLATE_OPTIONS, "documents.viewTemplate", HIDE_TEMPLATE_NAMES);
     const existing = onWorking(ctx, "documents.viewTemplate", (m) => {
       if (spec.id) {
         const byId = m.elements[spec.id];
@@ -6421,6 +6572,7 @@ export const documents = {
       if (typeof line !== "object" || line === null || Array.isArray(line)) throw new ScriptRunError(`${helper}: each line is an object.`);
       assertKnownOptions(line, LINE_OPTIONS, `${helper} line`);
     }
+    validatePagePins(spec.pages, helper);
     const input = structuredClone(spec);
     return onCompleteWorking(ctx, helper, (model) => {
       try {
@@ -6450,7 +6602,7 @@ export const documents = {
       const side: unknown = spec[which];
       if (typeof side !== "object" || side === null || Array.isArray(side)) throw new ScriptRunError(`${helper} takes ${which}: { submittalId, revision, lines, cover, documents }.`);
       assertKnownOptions(side, REVISION_SIDE_OPTIONS, `${helper} ${which}`);
-      const { lines, documents } = side as SubmittalRevisionCompareInput["previous"];
+      const { lines, documents, pages } = side as SubmittalRevisionCompareInput["previous"];
       if (!Array.isArray(lines)) throw new ScriptRunError(`${helper}: ${which}.lines is a list of bill lines.`);
       for (const line of lines) {
         if (typeof line !== "object" || line === null || Array.isArray(line)) throw new ScriptRunError(`${helper}: each ${which} line is an object.`);
@@ -6463,6 +6615,7 @@ export const documents = {
           assertKnownOptions(doc, REVISION_DOCUMENT_OPTIONS, `${helper} ${which} document`);
         }
       }
+      validatePagePins(pages, `${helper} ${which}`);
     }
     const input = structuredClone(spec);
     return onCompleteWorking(ctx, helper, (model) => {
@@ -8498,11 +8651,11 @@ export const documents = {
     });
   },
   /**
-   * Places one meter's measured series on a sheet as a live calculation block against the model's analytical annual
-   * estimate (#2297): each month's predicted, measured, difference and percent, the totals of the months compared,
-   * black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
-   * The readings are stored on the block; the prediction is read from the model each time the sheet is drawn.
-   * A month with no reading is left out and printed as not compared. Compare a run's own results with `thermal.compareMeasured`.
+   * Places one meter's measured series (or a stored `mechanical.measured_energy` model record via `recordId`) on a sheet
+   * as a live calculation block against the model's analytical annual estimate (#2297): each month's predicted, measured,
+   * difference and percent, totals of the months compared, optional opt-in degree-day weather-normalized table, MEP system
+   * links, black-on-white text bars, weather check, months not compared and why, and the source of every reading.
+   * When bound via `recordId`, updating the stored record with `thermal.saveMeasuredSeries` reprints the live block.
    */
   placeMeasuredEnergy(ctx: ScriptContext, sheetRef: string, spec: PlaceMeasuredEnergySpec): string {
     const read = placeMeasuredEnergySpec("documents.placeMeasuredEnergy", spec);
@@ -8833,9 +8986,11 @@ export const documents = {
     if (target === "png" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("view" in spec.scope)))) {
       throw new ScriptRunError('PNG requires scope: { sheet: "M-101" } or scope: { view: "Floor Plan - Level 1" }.');
     }
-    const isPointFile = target === "layout-points-csv";
-    if (isPointFile && spec.points === undefined) throw new ScriptRunError('A layout point file needs its points: documents.exportModel(ctx, { format: "layout-points-csv", points: documents.layoutPoints(ctx, { level, include }) }).');
-    if (!isPointFile && (spec.points !== undefined || spec.columns !== undefined)) throw new ScriptRunError('points and columns are for format "layout-points-csv" only.');
+    const isPointFile = target === "layout-points-csv" || target === "layout-points-dxf" || target === "layout-points-landxml";
+    if (isPointFile && spec.points === undefined) throw new ScriptRunError(`A layout point file needs its points: documents.exportModel(ctx, { format: "${target}", points: documents.layoutPoints(ctx, { level, include }) }).`);
+    if (!isPointFile && spec.points !== undefined) throw new ScriptRunError('points is for format "layout-points-csv", "layout-points-dxf", or "layout-points-landxml" only.');
+    if (target !== "layout-points-csv" && spec.columns !== undefined) throw new ScriptRunError('columns is for format "layout-points-csv" only.');
+    if (isPointFile && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError("A layout point file writes the points it is given, not a part of the model: leave scope out.");
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
     const isZoneFile = target === "site-zones-geojson";
     if (isZoneFile && spec.zones === undefined) throw new ScriptRunError('A site zone file needs its zones: documents.exportModel(ctx, { format: "site-zones-geojson", zones: civil.safetyZones(ctx) }).');
