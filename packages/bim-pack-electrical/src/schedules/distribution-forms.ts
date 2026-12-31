@@ -335,10 +335,13 @@ function evaluateParts(model: Pick<ModelState, "elements">, def: FormScheduleDef
     parts.sort((a, b) => COLLATOR.compare(a.mark, b.mark) || COLLATOR.compare(a.id, b.id));
     return listForm(model, def, parts.map((p) => ({ ids: [p.id], value: value(p, 1) })));
   }
-  // Connection types: one row per type and the loads it is set to.
+  // A shared family and demand do not imply the same outlet or designation.
+  // Group by the printed electrical distinctions before taking a representative.
   const groups = new Map<string, PartInstance[]>();
   for (const p of parts) {
-    const key = [p.typeId, fieldText(model.elements, p.id, "load", opts), fieldText(model.elements, p.id, "voltage_phase", opts), fieldText(model.elements, p.id, "load_class", opts)].join("|");
+    const read = value(p, 1);
+    const key = JSON.stringify([p.typeId, read("designator"), read("connection"),
+      read("load"), read("voltage_phase"), read("poles"), read("load_class")]);
     const g = groups.get(key);
     if (g) g.push(p);
     else groups.set(key, [p]);
