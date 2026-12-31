@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  branchModelId, canonicalJson, disciplineLabel, projectModelForAudience, timedWork, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
+  branchModelId, branchNameMatchesReviewRules, parseBranchModelId, canonicalJson, disciplineLabel, projectModelForAudience, timedWork, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
   MODEL_SETTINGS_MERGE_ID, summarizeMergeConflicts, type MergeConflictSummary,
 } from "@permitzip/bim-kernel";
 import { ProposalCheckReuse, keptProposalChecks, mergeProposalChecksAsync, proposalChecksNeverRan, type ProposalCheckRunner } from "@permitzip/bim-lint";
@@ -184,16 +184,16 @@ function refreshedReview(
   preview: Preview,
   checks: PullChecks,
   targetId: string | null,
-  moved: boolean,
+  invalidateApprovals: boolean,
   summary?: string,
   sibling?: { readonly targetBaseRevision?: number },
 ): Review {
   const id = randomUUID();
   const digests = new Set(preview.parts.map(part => part.deltaDigest));
   const body = `Updated from revision ${r.preview.branchHead}.${summary ? " " + summary : ""}`;
-  const destinationMoved = moved || (!!sibling && (preview.mainHead !== r.preview.mainHead || sibling.targetBaseRevision !== r.targetBaseRevision));
+  const reset = invalidateApprovals || (!!sibling && (preview.mainHead !== r.preview.mainHead || sibling.targetBaseRevision !== r.targetBaseRevision));
   // Identical changes reviewed for another destination or stale sibling target still need approval here.
-  const decisions = r.decisions.filter(d => digests.has(d.delta_digest) && (!destinationMoved || d.decision === "declined"));
+  const decisions = r.decisions.filter(d => digests.has(d.delta_digest) && (!reset || d.decision === "declined"));
   return {
     ...r,
     id,
@@ -289,9 +289,12 @@ const checksLate = () => new MergeRefusal(409, "The checks of this branch are st
 export class HostedMerges {
   private readonly sessions = new Map<string, Session>();
   private queue = Promise.resolve();
-  // One recent preview per served model. Polling a discussion never reruns
-  // validation for the same revisions, and previews never mutate approvals.
-  private livePreview?: { preview: Preview; checks: PullChecks; targetId: string | null; targetBaseRevision?: number };
+  // One live discussion per served model. Keep its comparison while checks
+  // run outside the queue. Never keep an incomplete answer or an access grant.
+  private livePreview?: {
+    preview: Preview; removedOpeningHostIds?: readonly string[]; checks?: PullChecks;
+    owner: string; targetId: string | null; targetBaseRevision?: number;
+  };
   // The checks read a branch head and what it changed. Saves on its target and
   // reads of other proposals leave both alone, so neither runs them again.
   private readonly checkReuse = new ProposalCheckReuse();
@@ -458,9 +461,14 @@ export class HostedMerges {
     return targetId === undefined && !pinnedSibling ? undefined : { kind: "requested", targetId, ...(pinnedSibling ? { sibling: true } : {}) };
   }
 
-  private async stillEditable(branchId: string, userId: string, scopes?: Scopes, review?: Pick<Review, "targetId" | "siblingTarget">) {
-    const member = await this.db.accessTo(userId, this.modelId);
-    return !!member && member.access !== "view" && (await this.scope(branchId, userId, false, scopes, this.recordedTarget(review)))?.editable;
+  private async stillEditable(branchId: string, userId: string, scopes?: Scopes, review?: Pick<Review, "targetId" | "siblingTarget">, listEditors?: ReadonlySet<string>) {
+    if (listEditors) {
+      if (!listEditors.has(userId)) return false;
+    } else {
+      const member = await this.db.accessTo(userId, this.modelId);
+      if (!member || member.access === "view") return false;
+    }
+    return (await this.scope(branchId, userId, false, scopes, this.recordedTarget(review)))?.editable;
   }
 
   private async preview(branchId: string, snapshot: ApprovalSnapshot, targetId?: string | null, targetBaseRevision?: number): Promise<Preview> {
@@ -992,15 +1000,26 @@ export class HostedMerges {
   }
 
   /** The comparison and checks of the heads that stand when this returns. Raises ChecksRunning while they have no answer. */
-  private async checkedPreview(branchId: string, owner: string, targetId: string | null, turn: CheckTurn, targetBaseRevision?: number) {
+  private async checkedPreview(branchId: string, owner: string, targetId: string | null, turn: CheckTurn, targetBaseRevision?: number, liveRead = false) {
     for (let reads = 0; reads < PREVIEW_READS; reads += 1) {
-      const { preview, removedOpeningHostIds } = await this.comparison(branchId, {
+      // Only a discussion read may reuse a comparison. Submissions and
+      // decisions always compare the histories again before saving.
+      const cached = liveRead ? this.livePreview : undefined;
+      const held = cached?.owner === owner && cached.targetId === targetId && cached.targetBaseRevision === targetBaseRevision &&
+        cached.preview.branchId === branchId && await this.currentHeads(cached.preview, targetId, targetBaseRevision)
+        ? cached : undefined;
+      if (held?.checks) return { preview: held.preview, checks: held.checks };
+      const { preview, removedOpeningHostIds } = held ?? await this.comparison(branchId, {
         responsibilities: [], approvals: [], rules: {}, leads: [{ ref: owner, label: "Model owner" }],
       }, targetId, targetBaseRevision);
+      if (liveRead) this.livePreview = { owner, targetId, targetBaseRevision, preview, removedOpeningHostIds };
       const key = `${branchId}:${comparisonKey(preview, targetId, targetBaseRevision)}`;
       const checks = turn.answers.get(key) ?? await this.checksOf(key, preview, removedOpeningHostIds);
       // A save can land between these reads. Never show an older target's conflicts, or checks of a superseded branch head, as current.
-      if (await this.currentHeads(preview, targetId, targetBaseRevision)) return { preview, checks };
+      if (await this.currentHeads(preview, targetId, targetBaseRevision)) {
+        if (liveRead) this.livePreview = checks.complete ? { owner, targetId, targetBaseRevision, preview, checks } : undefined;
+        return { preview, checks };
+      }
     }
     throw stale();
   }
@@ -1064,10 +1083,10 @@ export class HostedMerges {
       (await this.models.headFor(this.modelId, target))?.revision === p.mainHead;
   }
 
-  private async eligibleReviewers(branchId: string, ids: Iterable<string>, owner: string, scopes: Scopes, targetSelection?: Parameters<HostedMerges["scope"]>[4]) {
+  private async eligibleReviewers(branchId: string, ids: Iterable<string>, owner: string, scopes: Scopes, targetSelection?: Parameters<HostedMerges["scope"]>[4], listEditors?: ReadonlySet<string>) {
     const eligible = [];
     for (const id of ids) {
-      const member = id === owner || (await this.db.accessTo(id, this.modelId))?.access === "edit";
+      const member = id === owner || (listEditors ? listEditors.has(id) : (await this.db.accessTo(id, this.modelId))?.access === "edit");
       if (member && await this.scope(branchId, id, false, scopes, targetSelection)) eligible.push(id);
     }
     return eligible;
@@ -1084,12 +1103,12 @@ export class HostedMerges {
 
   /** Always recompute reviewer eligibility, including after the submit has
    * waited behind other writes. A named reviewer cannot grant model access. */
-  private async protection(r: Review, owner: string, targetId: string | null, scopes: Scopes) {
+  private async protection(r: Review, owner: string, targetId: string | null, scopes: Scopes, listEditors?: ReadonlySet<string>) {
     const rule = pullRuleFor(this.read().protection, targetId);
     const required = [...new Set([...rule.reviewerIds, ...(r.pull?.reviewerIds ?? [])])];
     const reviewers = [...new Set([...required, ...r.decisions
       .filter(d => d.approver_id !== owner || rule.minimumApprovals > 0).map(d => d.approver_id)])];
-    const eligible = await this.eligibleReviewers(r.preview.branchId, reviewers, owner, scopes, this.recordedTarget(r));
+    const eligible = await this.eligibleReviewers(r.preview.branchId, reviewers, owner, scopes, this.recordedTarget(r), listEditors);
     return evaluateBranchProtection({
       reviewerIds: reviewers, requiredReviewerIds: required, eligibleReviewerIds: eligible,
       proposerId: r.proposedBy, minimumApprovals: rule.minimumApprovals,
@@ -1111,11 +1130,14 @@ export class HostedMerges {
     const stored = this.read();
     const scopes = await this.models.mergeScopes(this.modelId);
     const candidates = new Map<string, PullPerson>([[owner, { id: owner, name: ownerLabel }]]);
-    if (!by.agent) {
+    if (!by.agent || (request.action === "pullList" && stored.reviews.length)) {
       for (const row of await this.db.modelEditors(this.modelId)) {
         candidates.set(row.id, { id: row.id, name: row.display_name });
       }
     }
+    // One snapshot of direct and team edit grants for these summaries only.
+    // Each copy still checks lineage rights. Details and writes re-read access.
+    const listEditors = request.action === "pullList" ? new Set(candidates.keys()) : undefined;
     candidates.set(viewerId, by.author);
     const visibleRule = (id: string) => id === "main" || scopes(id, viewerId)?.rights.get(id)?.has("read");
     const allRules = stored.protection ?? { version: 0, branches: {}, defaults: pullRuleFor(undefined, null) };
@@ -1173,9 +1195,15 @@ export class HostedMerges {
       }
       return { ...result, candidates: visible, pull };
     };
-    const personFor = async (id: string): Promise<PullPerson> => candidates.get(id) ??
-      { id, name: (await this.db.userById(id))?.display_name ?? "Former editor" };
-    const view = async (r: Review, detail: boolean): Promise<PullRequestView | null> => {
+    const formerEditors = new Map<string, PullPerson>();
+    const personFor = async (id: string): Promise<PullPerson> => {
+      const known = candidates.get(id) ?? formerEditors.get(id);
+      if (known) return known;
+      const former = { id, name: (await this.db.userById(id))?.display_name ?? "Former editor" };
+      formerEditors.set(id, former);
+      return former;
+    };
+    const view = async (r: Review, detail: boolean, includeConflicts = detail): Promise<PullRequestView | null> => {
       const p = r.preview;
       const scope = await this.scope(p.branchId, viewerId, true, scopes, this.recordedTarget(r));
       if (!scope) return null;
@@ -1210,8 +1238,12 @@ export class HostedMerges {
         if (!rule.reviewerIds.includes(owner) && !pull.reviewerIds.includes(owner) && reviewers[0]?.state !== "approved") {
           blockers.push("The model owner must approve the changes.");
         }
-        if (!await this.stillEditable(p.branchId, r.proposedBy, scopes, r)) blockers.push("The author no longer has edit access.");
-        blockers.push(...(await this.protection(r, owner, scope.targetId, scopes)).blockers);
+        // A live discussion replaces obsolete decisions and blockers with
+        // the latest comparison below. It cannot be approved or merged.
+        if (fresh || request.action !== "pullGet" || !request.live) {
+          if (!await this.stillEditable(p.branchId, r.proposedBy, scopes, r, listEditors)) blockers.push("The author no longer has edit access.");
+          blockers.push(...(await this.protection(r, owner, scope.targetId, scopes, listEditors)).blockers);
+        }
       }
       const canReview = !by.agent && status === "open" && fresh &&
         (viewerId === owner || (!authored && (ids.has(viewerId) || rule.minimumApprovals > 0)));
@@ -1225,7 +1257,7 @@ export class HostedMerges {
         requestedReviewerIds: [...pull.reviewerIds], reviewers, checks: pull.checks && !detail ? { ...pull.checks, top: [] } : pull.checks,
         threads: detail ? pull.threads : pull.threads.map(t => ({ ...t, comments: [] })),
         events: detail ? pull.events : [], blockers, canManage, canReview,
-        ...(detail && active ? await this.leftOpen(p, !!fresh, owner, scope.targetId, r.targetBaseRevision) : {}),
+        ...(includeConflicts && active ? await this.leftOpen(p, !!fresh, owner, scope.targetId, r.targetBaseRevision) : {}),
         ...(active && !fresh ? { outdated: true } : {}),
         mergePolicy: { allowOwnerMerge: rule.allowOwnerMerge === true, hasMergeAdmins: !!rule.mergeAdminIds?.length },
         canMerge: !by.agent && hasPullMergeRole(rule, viewerId, r.proposedBy, owner) &&
@@ -1279,23 +1311,20 @@ export class HostedMerges {
     } else {
       const r = stored.reviews.find(row => (row.pull?.id ?? row.id) === request.id);
       if (!r) throw unavailable();
-      const current = await view(r, true);
+      // A review decision recomputes the comparison before signing, including
+      // after a restart. Only the response needs its detailed conflict rows.
+      const current = await view(r, true, request.action !== "pullReview");
       if (!current) throw unavailable();
       if (request.action === "pullGet") {
         let row = current;
         if (request.live && row.outdated) {
           const liveScope = await this.scope(row.branchId, viewerId, false, scopes, this.recordedTarget(r));
           if (liveScope) {
-            const cached = this.livePreview;
-            const latest = cached?.targetId === row.targetId && cached.targetBaseRevision === liveScope.targetBaseRevision &&
-              cached.preview.branchId === row.branchId && await this.currentHeads(cached.preview, row.targetId, liveScope.targetBaseRevision)
-              ? cached : await this.checkedPreview(row.branchId, owner, row.targetId, turn, liveScope.targetBaseRevision).catch((err: unknown) => {
-                // Too long to wait for: show the latest revisions, and say that their checks are still running.
-                if (turn.late && err instanceof ChecksRunning) return { preview: err.preview, checks: null };
-                throw err;
-              });
-            // Do not let the last-preview shortcut turn a failed check into a permanent answer.
-            this.livePreview = latest.checks?.complete ? { preview: latest.preview, checks: latest.checks, targetId: row.targetId, targetBaseRevision: liveScope.targetBaseRevision } : undefined;
+            const latest = await this.checkedPreview(row.branchId, owner, row.targetId, turn, liveScope.targetBaseRevision, true).catch((err: unknown) => {
+              // Too long to wait for: show the latest revisions, and say that their checks are still running.
+              if (turn.late && err instanceof ChecksRunning) return { preview: err.preview, checks: null };
+              throw err;
+            });
             const { preview, checks } = latest;
             // The conflicts are the latest revisions' own, as the checks are.
             const { conflicts: _submitted, conflictsCount: _count, notDeleted: _left, notDeletedCount: _leftCount, checkCutShort: _cut, ...shown } = row;
@@ -1518,8 +1547,103 @@ export class HostedMerges {
     };
   }
 
+  private readonly updates = new Map<string, { revision: number; editorId: string; done: Promise<void> }>();
+  private readonly unsubscribe = new Map<string, () => void>();
+
+  /** Shutdown drains durable edits first, then the reviews their saves started. */
+  async settleUpdates(): Promise<void> {
+    await Promise.all(Array.from(this.updates.values(), update => update.done));
+  }
+
+  /** An automatic update has no user's session. It can only follow a durable
+   * save on the same shared proposal line, under the original author's rights.
+   * Never follow a reparent, a private copy or a changed destination. */
+  private async followScope(r: Review, sourceId: string) {
+    const member = await this.db.accessTo(r.proposedBy, this.modelId);
+    if (!member || member.access === "view") return null;
+    const copy = await this.models.copyAdmission(this.modelId, sourceId, r.proposedBy, true);
+    if (!copy?.openProposalLine || !copy.canWrite ||
+        !branchNameMatchesReviewRules(copy.name, (await this.models.head(this.modelId)).settings.branchReviewRules)) return null;
+    const scope = await this.scope(r.preview.branchId, r.proposedBy, false, undefined, this.recordedTarget(r));
+    if (!scope?.editable || targetMoved(r, scope) || scope.targetBaseRevision !== r.targetBaseRevision) return null;
+    if (scope.targetId && !(await this.models.copyAdmission(this.modelId,
+      branchModelId(this.modelId, scope.targetId), r.proposedBy, true))?.openProposalLine) return null;
+    return { scope, owner: member.model.owner_id };
+  }
+
+  private async followSaved(session: Session, branchId: string, revision: number, editorId: string) {
+    const initial = this.read().reviews.find(r => r.preview.branchId === branchId);
+    if (!initial || (initial.pull?.state ?? "open") !== "open" || statusOf(initial) === "merged") return;
+    const { settings } = await this.models.head(this.modelId);
+    if (!branchNameMatchesReviewRules(initial.preview.branchName, settings.branchReviewRules)) return;
+    await this.withChecks(async turn => {
+      // The comparison yields while checking. Never overwrite a discussion
+      // edit, a closed or replaced proposal, or a newer source revision.
+      const records = this.read();
+      const r = records.reviews.find(row => row.id === initial.id);
+      if (!r || r.preview.branchHead >= revision || statusOf(r) === "merged" ||
+          (r.pull?.state ?? "open") !== "open" || this.sessions.get(session.branchModelId) !== session ||
+          (await session.branch.head()).revision !== revision) return;
+      const allowed = await this.followScope(r, session.branchModelId);
+      if (!allowed) return;
+      const { scope, owner } = allowed;
+      const pull = r.pull ?? legacyPull(r, { id: r.proposedBy,
+        name: (await this.db.userById(r.proposedBy))?.display_name ?? "Model editor" }, records.reviews.indexOf(r) + 1);
+      // Saving an edit must not give a third party the author's refresh rights.
+      await this.checkRefresh({ ...r, pull }, editorId, owner, scope);
+      const { preview, checks } = await this.checkedPreview(branchId, owner, scope.targetId, turn, scope.targetBaseRevision);
+      if (preview.branchHead !== revision || preview.baseRevision !== r.preview.baseRevision) return;
+      if ((await this.followScope(r, session.branchModelId))?.owner !== owner ||
+          !await this.currentHeads(preview, scope.targetId, scope.targetBaseRevision)) return;
+      // Preserve requests for changes on unchanged parts. Every approval
+      // expires, even when the edit left a previously approved part intact.
+      const next = refreshedReview({ ...r, checks }, pull, { author: { id: "system", name: "MutinyBIM" } },
+        preview, checks, scope.targetId, true);
+      await this.save(this.updated(next));
+    });
+  }
+
+  /** A burst on one branch only queues its latest durable revision. The
+   * source sequencer never waits on checks, which can take several seconds. */
+  private followSource(session: Session, branchId: string, revision: number, editorId: string) {
+    if (!this.read().reviews.length) return;
+    const pending = this.updates.get(branchId);
+    if (pending) {
+      pending.revision = revision;
+      pending.editorId = editorId;
+      return;
+    }
+    const update = { revision, editorId, done: Promise.resolve() };
+    this.updates.set(branchId, update);
+    update.done = (async () => {
+      for (;;) {
+        const latest = update.revision;
+        try {
+          await this.followSaved(session, branchId, latest, update.editorId);
+        } catch (err) {
+          // A refused comparison stays stale and available for manual refresh.
+          if (!(err instanceof MergeRefusal)) console.error("[mutinybim-web] automatic review update failed", errorSummary(err));
+        }
+        if (latest === update.revision) break;
+      }
+      this.updates.delete(branchId);
+    })();
+  }
+
   readonly bind: InMemoryMergeSession = session => {
     this.sessions.set(session.branchModelId, session);
+    const source = parseBranchModelId(session.branchModelId);
+    if (source) {
+      this.unsubscribe.get(source.branchId)?.();
+      this.unsubscribe.set(source.branchId, session.branch.onDurable((revision, committed) => {
+        // MCP owns assistant saves, including ask_first. A grouped write may
+        // contain both kinds of actor. Only follow the actual durable head.
+        const last = committed.at(-1);
+        if (last?.revision === revision && last.actor.kind === "human") {
+          this.followSource(session, source.branchId, revision, last.actor.id);
+        }
+      }));
+    }
     return this.handler(session);
   };
 

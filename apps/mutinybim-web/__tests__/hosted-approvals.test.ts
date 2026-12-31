@@ -55,6 +55,27 @@ afterAll(async () => { await app?.close(); if (dir) await rm(dir, { recursive: t
 const body = () => new URLSearchParams({ action: "select", operationId, confirmation: "opaque-context-bound-selector", selection: "opaque-review-digest" });
 const post = (headers: Record<string, string> = {}, value = body()) => fetch(`${origin}/approvals/${requestId}`, { method: "POST", redirect: "manual", headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded", ...headers }, body: value });
 
+test("approval pages and polls load once and merge requests do not read assistant approvals", async () => {
+  const history = jest.spyOn(app.db, "assistantApprovalsOf");
+  try {
+    const page = await fetch(origin + "/approvals", { headers: { cookie } });
+    expect(page.status).toBe(200);
+    expect(page.headers.get("server-timing")).toMatch(/^assistant;dur=\d+, checkpoints;dur=\d+$/);
+    expect(history).toHaveBeenCalledTimes(1);
+    history.mockClear();
+    const poll = await fetch(origin + "/api/hosted/approvals/waiting", { headers: { cookie } });
+    expect(poll.status).toBe(200);
+    expect(history.mock.calls).toEqual([["native-person", "waiting"]]);
+    history.mockClear();
+    const merge = await fetch(origin + "/api/hosted/merges", { method: "POST", headers: { cookie, origin } });
+    expect(merge.status).toBe(403);
+    expect(history).not.toHaveBeenCalled();
+  } finally {
+    history.mockRestore();
+    observed.length = 0;
+  }
+});
+
 test("native checkpoint is readable in both themes, requires explicit choice, and preserves the operation on replay", async () => {
   for (const theme of ["light", "dark"] as const) {
     await app.db.setColorScheme("native-person", theme);
@@ -162,7 +183,9 @@ test("paging rejects invalid or repeated positions and rechecks the signed-in re
   try {
     for (const invalid of ["", "%2F", "abc&after=other", "x".repeat(161)]) expect((await get(invalid)).status).toBe(400);
     expect(calls).toBe(0);
-    expect((await get("same")).status).toBe(503);
+    const invalidPage = await get("same");
+    expect(invalidPage.status).toBe(503);
+    expect(invalidPage.headers.get("server-timing")).toMatch(/^assistant;dur=\d+, checkpoints;dur=\d+;desc="invalid response"$/);
     provider.listPage = async () => ({ items: [detail], next: "bad/position" });
     expect((await get("same")).status).toBe(503);
     provider.listPage = async () => ({ items: Array.from({ length: 25 }, () => ({ ...detail, id: randomUUID() })) });
@@ -175,7 +198,36 @@ test("paging rejects invalid or repeated positions and rechecks the signed-in re
     };
     const ended = await get("same", `mutinybim_session=${shortLogin}`);
     expect(ended.status).toBe(503);
+    expect(ended.headers.has("server-timing")).toBe(false);
     expect(await ended.text()).not.toContain(detail.title);
+  } finally { delete provider.listPage; }
+});
+
+test("a sign-out during a checkpoint read hides local waiting notices and account details", async () => {
+  const userId = randomUUID(), key = randomUUID(), secret = randomToken();
+  await app.db.createUser({ id: userId, email: "signed-out@example.test", displayName: "Former reader", passwordHash: null });
+  await app.db.createSession(digest(secret), userId, new Date(Date.now() + 600_000), "fixture");
+  await app.db.saveAssistantApproval({
+    id: key, user_id: userId, client_name: "Private assistant", model_id: "fixture", model_name: "Private model",
+    summary: "Private request", details: [], kind: "retry", key, state: "waiting", outcome: null, landing: null, created_at: Date.now(),
+  });
+  const get = () => fetch(origin + "/approvals", { headers: { cookie: "mutinybim_session=" + secret } });
+  try {
+    provider.listPage = async () => ({ items: [] });
+    const before = await get();
+    expect(before.status).toBe(200);
+    expect(await before.text()).toContain("Private assistant");
+    provider.listPage = async () => {
+      await app.db.deleteSession(digest(secret));
+      throw new Error("Provider unavailable");
+    };
+    const ended = await get();
+    expect(ended.status).toBe(503);
+    expect(ended.headers.get("cache-control")).toBe("no-store");
+    expect(ended.headers.has("server-timing")).toBe(false);
+    const page = await ended.text();
+    expect(page).toContain("Approvals unavailable");
+    expect(page).not.toMatch(/Private assistant|Private model|Private request|Former reader|signed-out@example.test|Provider unavailable/);
   } finally { delete provider.listPage; }
 });
 
@@ -184,6 +236,7 @@ test("an offline checkpoint list cannot imply that all approvals are clear", asy
   try {
     const response = await fetch(origin + "/approvals", { headers: { cookie } });
     expect(response.status).toBe(503);
+    expect(response.headers.get("server-timing")).toMatch(/^assistant;dur=\d+, checkpoints;dur=\d+;desc="read failed"$/);
     const html = await response.text();
     expect(html).toContain("Project checkpoints are unavailable");
     expect(html).not.toMatch(/Nothing waiting|North Studio/);
@@ -358,4 +411,30 @@ test("the optional review uses bounded references for a specific working copy", 
   expect(() => parse({ groups: [{ label: "Mechanical", items: [{ ...item, kind: "image" }] }] })).toThrow();
   expect(() => parse({ groups: Array(2).fill({ label: "Mechanical", items: Array(33).fill(item) }) })).toThrow();
   expect(() => parseHostedApprovalDetail({ ...detail, model: undefined, review }, requestId)).toThrow();
+});
+
+test("See exactly what changes reads one authorized branch head without loading the inbox", async () => {
+  const id = "m-one-plan", ownerId = "plan-reviewer", secret = randomToken(), key = randomUUID();
+  await app.db.createUser({ id: ownerId, email: "review-one@example.test", displayName: "Alex", passwordHash: null });
+  await app.db.createSession(digest(secret), ownerId, new Date(Date.now() + 600_000), "fixture");
+  await app.db.createModel({ id, ownerId, name: "Workshop" });
+  await app.models.create(id, "blank");
+  const { main, registry } = await app.models.host(id);
+  const baseRevision = (await main.sequencer.head()).revision;
+  const copy = await registry.create({ baseModelId: id, name: "One wall", baseRevision, createdBy: ownerId });
+  await app.db.saveAssistantApproval({
+    id: key, user_id: ownerId, model_id: copy.modelId, client_name: "Test assistant", model_name: copy.name,
+    summary: "Move one wall", details: [], kind: "retry", key, state: "waiting", outcome: null, created_at: Date.now(),
+    landing: { format: "script-plan/v1", baseRevision, plan: { omitted: 0, panels: [
+      { level: "Level 1", before: "M10.00 10.00L20.00 20.00", after: "", unchanged: "" },
+    ] } },
+  });
+  const history = jest.spyOn(app.db, "assistantApprovalsOf");
+  const head = jest.spyOn(app.models, "headFor");
+  const response = await fetch(origin + "/approvals/" + key, { headers: { cookie: "mutinybim_session=" + secret } });
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("Move one wall");
+  expect(history).not.toHaveBeenCalled();
+  expect(head).toHaveBeenCalledTimes(1);
+  expect(head).toHaveBeenCalledWith(id, copy.modelId);
 });
