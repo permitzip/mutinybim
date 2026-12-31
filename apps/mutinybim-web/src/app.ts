@@ -80,6 +80,7 @@ import { BODY_LIMIT } from "./body-limit";
 import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
 import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalPage, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
 import { ApprovalBook, approvalPicture, approvalTitle, hasReviewPicture, needsReviewAccess } from "./assistant-approvals";
+import { PermissionProposals } from "./permission-proposals";
 import { assistantAnchor, AssistantPermissions, eligibleAssistant } from "./assistant-permissions";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { modelAccessActions } from "./model-access-actions";
@@ -115,9 +116,10 @@ import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
 import type { LargeModelFile } from "./model-file-size";
 import { ANSWERED_WINDOW, buildModelAudience, SHARE_HISTORY_LIMIT } from "./model-audience";
-import { companyCoversPage, releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, exportModelPage, filesPage, forgotPage, forkPage, importModelPage, importResultPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { companyCoversPage, releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, permissionReviewPage, copyAccessPage, exportModelPage, filesPage, forgotPage, forkPage, importModelPage, importResultPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
 import { assignableRole, capabilities, permissions, rolePolicy } from "./organization-permissions";
+import { privateEstimateAnswer } from "@permitzip/bim-editor-contracts/bim/cost-source/private-book";
 import { libraryRequest } from "./organization-library";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
@@ -591,6 +593,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const libraryUploads = new Throttle(12, 60_000);
   const siteContextHandler = createSiteContextHandler();
   const assistantPermissions = new AssistantPermissions(path.join(config.dataDir, "assistant-permissions.sqlite"));
+  const permissionProposals = new PermissionProposals(assistantPermissions);
   const showcases = new Showcases(path.join(config.dataDir, "showcases.sqlite"), db);
   const releaseWrites = new Throttle(6, 60_000);
   const releaseReads = new Throttle(120, 60_000);
@@ -1512,6 +1515,35 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (editor && method === "GET" && pathname === "/walk") {
       return html(res, 200, editorHtml("Guest", JSON.stringify({ direct: !config.meetingIce }), "system"), { "referrer-policy": "no-referrer", "x-robots-tag": "noindex" });
     }
+    // A signed-in person's active rates belong to this exact model copy. No bearer, guest or shared-cache access.
+    const estimate = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/private-estimate$/);
+    if (estimate?.[1]) {
+      if (method !== "GET") throw new Refusal(405, "Method not allowed.");
+      if (!user || req.headers.authorization || req.headers["x-estimate-user"] !== user.id)
+        return json(res, 403, { error: "Sign in again to load your estimate." });
+      const model = estimate[1];
+      const branches = url.searchParams.getAll("branch");
+      const branch = branches[0];
+      if (!branch || branches.length !== 1) throw new Refusal(400, "Choose one model branch.");
+      const admitted = async () => {
+        if (branch !== "main") return (await copyExportAccess(user.id, model + "~" + branch))?.canWrite === true;
+        const access = await db.accessTo(user.id, model);
+        return !!access && access.access !== "view";
+      };
+      if (!await admitted()) throw new Refusal(404, NOT_YOURS);
+      const known = req.headers["x-estimate-revision"];
+      if (known !== undefined && (typeof known !== "string" || known.length > 64)) throw new Refusal(400, "Check the estimate revision.");
+      const record = await db.privateEstimates.read(user.id, model, branch, known);
+      if (!await liveFileGrant(req, user, admitted())) throw new Refusal(404, NOT_YOURS);
+      if (record.revision === known) {
+        res.writeHead(304, { "cache-control": "private, no-store" }).end();
+        return;
+      }
+      const result = privateEstimateAnswer.safeParse(record);
+      if (!result.success) throw new Refusal(503, "Could not load your private estimate.");
+      return json(res, 200, { revision: result.data.revision, book: result.data.book });
+    }
+
     // An imported object's exact shape, for a guest who is in the building. Their session goes in the body, never in an address.
     if (method === "POST" && pathname === "/api/walk/shape") {
       let input: unknown;
@@ -1858,8 +1890,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!access || access.access === "view") throw new Refusal(403, "You need edit access to the destination.");
       res.setHeader("cache-control", "private, no-store");
       if (method === "GET") {
-        const own = await db.modelsOf(user.id);
-        return json(res, 200, { sources: own.filter(m => m.id !== destination).map(({ id, name }) => ({ id, name })) });
+        const [own, shared] = await Promise.all([db.modelsOf(user.id), db.sharedWith(user.id)]);
+        const sources = [
+          ...own.map(({ id, name }) => ({ id, name, canStage: true })),
+          ...shared.filter(m => reconciliationRole(m.role, access.access) === "preview")
+            .map(({ id, name }) => ({ id, name, canStage: false })),
+        ];
+        return json(res, 200, { sources: sources.filter(m => m.id !== destination) });
       }
       if (method !== "POST" || req.headers.origin !== config.origin ||
           req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") throw new Refusal(403, "Open reconciliation in this app.");
@@ -3431,7 +3468,38 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return redirect(res, safeReturn(refererPath(req), "/models"));
     }
 
-    if (user && pathname === "/connect" && method === "GET") return html(res, 200, await connectView(user, null));
+    if (user && pathname === "/connect" && method === "GET") {
+      const target = url.searchParams.get("assistant");
+      if (target && /^assistant-[a-f0-9]{24}$/.test(target)) return redirect(res, "/connect#" + target);
+      if (url.searchParams.has("review") || url.searchParams.has("template")) {
+        const grants = await db.assistantGrantsOf(user.id);
+        const id = url.searchParams.get("review") ?? permissionProposals.fromTemplate(
+          user.id, grants, url.searchParams.get("template") ?? "", url.searchParams.get("scope") === "all",
+        );
+        const review = id && permissionProposals.review(user.id, grants, id);
+        if (!review) throw new Refusal(409, "No current proposal for this account. Check your connections and open a fresh review.");
+        return html(res, 200, permissionReviewPage(config, user, review), TOKEN_PAGE);
+      }
+      return html(res, 200, await connectView(user, null, undefined, url.searchParams.get("saved")));
+    }
+    if (user && method === "POST" && (pathname === "/connect/permissions" || pathname === "/connect/permissions/review")) {
+      if (!sameOrigin(req) || req.headers.origin !== config.origin) throw new Refusal(403, "Open Connect in Mutiny BIM.");
+      // Each active connection contributes a version and up to 15 names.
+      const form = new URLSearchParams(await readBody(req, 1024 * 1024));
+      const grants = await db.assistantGrantsOf(user.id);
+      let focus = form.get("focus");
+      if (pathname.endsWith("/review")) {
+        const result = permissionProposals.submit(user.id, grants, form);
+        if (!result) throw new Refusal(409, "Nothing saved. Select at least one connection and use a current review.");
+        if (result.declined) return redirect(res, "/connect#assistant-permissions");
+        focus = result.focus ?? null;
+      } else if (!assistantPermissions.saveForm(user.id, grants, form)) {
+        throw new Refusal(409, "Nothing saved. A connection or permission changed. Reload Connect and review the current settings.");
+      }
+      if (!focus) return redirect(res, "/connect#assistant-permissions");
+      const receipt = digest(focus + assistantPermissions.read(user.id, focus).version);
+      return redirect(res, "/connect?saved=" + receipt + "#" + assistantAnchor(focus));
+    }
     const permissionRoute = pathname.match(/^\/connect\/assistants\/([0-9a-f-]{36})\/permissions$/);
     if (user && method === "POST" && permissionRoute?.[1]) {
       if (req.headers.origin !== config.origin) throw new Refusal(403, "Open Connect in Mutiny BIM.");
@@ -4607,7 +4675,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     fetchImpl: createThermalWorkerFetch(),
   });
   const assistantTools = createAssistantTools({
-    standingPermission: assistantPermissions.standing,
+    standingPermission: assistantPermissions.standing, permissionProposals,
     ...(models.mergesFor ? { mergesFor: (modelId: string) => {
       if (!models.mergesFor) throw new Error("This model store no longer lists pull requests.");
       return models.mergesFor(modelId);
@@ -4649,14 +4717,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ...(options.restartGraceMs !== undefined ? { restartGraceMs: options.restartGraceMs } : {}),
   });
 
-  async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
+  async function connectView(user: UserRow, newKey: string | null, flash?: Flash, receipt?: string | null): Promise<string> {
     const linkedLabels: string[] = [];
     for (const p of linkedHosts.providers) {
       if ((await db.linkedGrant(user.id, p.id))?.state === "ok") linkedLabels.push(p.models.label);
     }
     const [ownModels, keys, assistants] = await Promise.all([db.modelsOf(user.id), db.agentKeysOf(user.id), db.assistantGrantsOf(user.id)]);
     const choices = new Map(assistants.filter(eligibleAssistant).map(a => [a.id, assistantPermissions.read(user.id, a.id)]));
-    return connectPage(config, user, { models: ownModels, keys, assistants, newKey, linkedLabels, choices }, flash);
+    const savedAssistant = receipt && [...choices].find(([id, choice]) => digest(id + choice.version) === receipt)?.[0];
+    return connectPage(config, user, { models: ownModels, keys, assistants, newKey, linkedLabels, choices,
+      ...(savedAssistant && { savedAssistant }) }, flash);
   }
 
   function serveSocket(socket: WebSocket, stream: IncomingMessage["socket"], person: UserRow, modelFromUrl: string | null, auth: ConnectionAuth): void {
