@@ -37,6 +37,7 @@ import {
   type PlanImportOptions,
 } from "@permitzip/bim-kernel";
 import { z } from "zod";
+import { agentOnBehalfOf } from "../agent-principal";
 import type { Sequencer } from "../sequencer";
 import { InMemoryBranchHost } from "./in-memory";
 import { StaleLeaseError } from "../store";
@@ -383,6 +384,19 @@ async function wroteRecord(sequencer: Pick<Sequencer, "head"> & Partial<Pick<Seq
   }
 }
 
+/** Common branch hooks for a disposable preview or a local model-server snapshot. */
+export function localImportBranches(host: InMemoryBranchHost, baseModelId: string): ImportLandDeps {
+  return {
+    createBranch: (branch) => host.registry.create({ baseModelId, ...branch }),
+    closeBranch: async (id) => void (await host.registry.close(id)),
+    openBranch: async (id) => {
+      const served = await host.open(id);
+      if (!served) throw new Error(`[bim-sync/import-land] the review branch ${id} didn't open`);
+      return served.sequencer;
+    },
+  };
+}
+
 export type ImportPreview =
   | { readonly status: "done"; readonly report: IfcImportReport }
   | { readonly status: "cancelled" };
@@ -399,13 +413,7 @@ export async function previewImport(input: Omit<ImportLandInput, "branchName" | 
   const { meshFiles, ...landing } = input;
   const scratch = await InMemoryBranchHost.start(input.main);
   const result = await landImportOnBranch({
-    createBranch: (branch) => scratch.registry.create({ baseModelId: input.main.modelId, ...branch }),
-    closeBranch: async (id) => void (await scratch.registry.close(id)),
-    openBranch: async (id) => {
-      const served = await scratch.open(id);
-      if (!served) throw new Error(`[bim-sync/import-land] the preview's copy ${id} didn't open`);
-      return served.sequencer;
-    },
+    ...localImportBranches(scratch, input.main.modelId),
     ...(meshFiles ? { meshFiles: { put: async () => undefined } } : {}),
     preview: true,
   }, { ...landing, branchName: "Preview" });
@@ -511,7 +519,8 @@ export async function stageReconciliation(deps: ImportLandDeps, input: {
     throw Error("Review the dependencies or choose a smaller set of changes.");
   const refused = await recheck();
   if (refused) throw Error(refused);
-  const branch = await deps.createBranch({ name: input.name, baseRevision: main.revision, createdBy: actor.id });
+  const createdBy = actor.kind === "agent" ? agentOnBehalfOf(actor.id) ?? actor.id : actor.id;
+  const branch = await deps.createBranch({ name: input.name, baseRevision: main.revision, createdBy });
   try {
     const seq = await deps.openBranch(branch.modelId);
     const session = "reconcile-" + globalThis.crypto.randomUUID();
