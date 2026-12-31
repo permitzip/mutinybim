@@ -52,13 +52,15 @@ function enterKey(value: string) {
 }
 
 it('opens an agent request without preparing, running or publishing until each separate decision', async () => {
+  const message = 'Peak Courant 0.382 (limit 0.5). Numerical checks only.'
   http.mockResolvedValueOnce(answer(review)).mockResolvedValueOnce(answer({ ...job, status: 'running' }))
-    .mockResolvedValueOnce(answer({ ...job, summary, status: 'qualified' }))
+    .mockResolvedValueOnce(answer({ ...job, summary, status: 'qualified', message }))
     .mockResolvedValueOnce(answer({ ...job, status: 'published' })).mockResolvedValueOnce({ status: 204 })
   render(panel())
   expect(http).not.toHaveBeenCalled()
   click('Prepare study')
   await screen.findByText('Verify the design day.')
+  expect(screen.queryByText(message)).toBeNull()
   expect(http).toHaveBeenNthCalledWith(1, '/api/thermal/room-study?model=office',
     expect.objectContaining({ body: JSON.stringify({ action: 'prepare', plan: intent }) }))
   expect(screen.getByText(/Design flow exceeds the step budget/)).toBeInTheDocument()
@@ -75,16 +77,27 @@ it('opens an agent request without preparing, running or publishing until each s
   }))
   click('Check status')
   await screen.findByText('Publish to this copy')
+  expect(screen.getByText(message)).toBeVisible()
   expect(screen.getByLabelText('Operator key')).toHaveValue('')
   expect(http).toHaveBeenCalledTimes(3)
   enterKey('release-only')
   click('Publish to this copy')
   await screen.findByText(/Published to this copy/)
+  expect(screen.queryByText(message)).toBeNull()
   expect(http).toHaveBeenNthCalledWith(4, '/api/thermal/room-study?model=office', expect.objectContaining({
     body: JSON.stringify({ action: 'publish', jobId: 'j1', fingerprint: job.fingerprint }),
     headers: expect.objectContaining({ 'X-Mutiny-Room-Operator': 'release-only' }),
   }))
   expect(http).toHaveBeenNthCalledWith(5, '/api/thermal/room-field?model=office', expect.anything())
+})
+
+it('keeps publication unavailable if the host omits the numerical review', async () => {
+  http.mockResolvedValueOnce(answer({ ...job, summary, status: 'qualified' }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/Numerical checks are missing/)
+  expect(screen.queryByText('Publish to this copy')).toBeNull()
+  expect(screen.getByText('Discard result')).toBeVisible()
 })
 
 it('refuses stale links and ignores late answers after switching revisions', async () => {

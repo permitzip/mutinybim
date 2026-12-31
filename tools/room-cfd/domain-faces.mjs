@@ -29,13 +29,28 @@ function centroid(points,area) {
   return [0,1].map(d=>ring(points).reduce((s,[p,q])=>
     s+(p[d]+q[d])*(p[0]*q[1]-p[1]*q[0]),0)/(6*area));
 }
-export function domainFaces(model,domain,dimensionsM) {
-  const rows = Object.entries(model["BuildingSurface:Detailed"] ?? {});
+export function domainFaces(model,domain,dimensionsM,target,originM) {
+  // A shared air loop retains its whole building. Resolve the compiler's
+  // selected zone before measuring extents, even for identical rooms.
+  const zones = Object.keys(model.Zone ?? {});
+  const zone = target ?? zones[0];
+  const allRows = Object.entries(model["BuildingSurface:Detailed"] ?? {});
+  if (target!==undefined || model.Zone) {
+    const unique = names=>new Set(names.map(n=>n.trim().toUpperCase())).size===names.length;
+    if ((!target && zones.length!==1) || !zones.includes(zone) || !unique(zones) ||
+        !unique(allRows.map(([name])=>name)) || allRows.some(([,f])=>!Object.hasOwn(model.Zone,f.zone_name))) {
+      throw Error("Match each fitted surface to a unique compiled zone.");
+    }
+  }
+  const rows = zone===undefined ? allRows : allRows.filter(([,f])=>f.zone_name===zone);
   check(rows.length>=5 && rows.length<=258);
   const points = rows.map(([,f])=>f.vertices.map(v=>["x","y","z"].map(d=>v["vertex_"+d+"_coordinate"])));
   check(points.every(list=>list.length>=3 && list.length<=256 && list.every(p=>p.every(Number.isFinite))));
   const all = points.flat();
   const origin = dimensionsM.map((_,d)=>Math.min(...all.map(p=>p[d])));
+  if (target!==undefined && (!originM || !same(origin,originM))) {
+    throw Error("The selected air loop zone does not match the room's model coordinates.");
+  }
   check(dimensionsM.every((s,d)=>near(s,Math.max(...all.map(p=>p[d]))-origin[d])));
   const h = dimensionsM[2];
   const footprint = domain.footprintM;
@@ -96,5 +111,5 @@ export function domainFaces(model,domain,dimensionsM) {
     check(matches.length<=1);
     return matches[0]?.key;
   }
-  return {faces,locate};
+  return {faces,locate,zone};
 }

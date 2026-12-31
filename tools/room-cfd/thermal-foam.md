@@ -10,7 +10,7 @@ Foundation 14 wallHeatFlux computes the sum of area times flux density for each 
 
 The reference is G. de Vahl Davis, [Natural convection of air in a square cavity](https://doi.org/10.1002/fld.1650030305), 1983. At Ra = 1,000, Pr = 0.71 the mean hot wall Nusselt number is 1.118. The check uses two meshes and two substeps, compares the final 2 s after 12 s of settling, and requires both walls to balance. Passing this small laminar problem cannot qualify turbulent room flow, a diffuser or HVAC performance.
 
-For wall sensitivity set layers to 4 or 6. Each side has a graded band up to 0.12 m thick. Core spacing comes from the room grid. Each axis gains twice the layer count. The worker applies the 50,000-cell cap to the refined mesh and uses the local cell volumes for the mean and the cell elevations for hydrostatic initialization. The pressure reference is a fluid cell. A uniform grid can give similar room temperatures but very different wall fluxes. Compare the transfers as well as mean temperatures before release.
+For wall sensitivity set layers to 4 or 6. Each side has a graded band up to 0.12 m thick, with the fitted terminal exception below. Core spacing comes from the room grid. Each axis gains twice the layer count. The worker applies the 50,000-cell cap to the refined mesh and uses the local cell volumes for the mean and the cell elevations for hydrostatic initialization. The pressure reference is a fluid cell. A uniform grid can give similar room temperatures but very different wall fluxes. Compare the transfers as well as mean temperatures before release.
 
 
 ## Fitted room grid
@@ -34,8 +34,24 @@ axis-aligned faces and verify furniture boxes. Scheduled door and window
 bands can follow a diagonal wall. See [fitted openings](dynamic-openings.md#fitted-openings)
 for the surface area and orientation checks.
 
-For these clipped prisms use corrected surface-normal gradients, corrected
-Laplacians and two PIMPLE non-orthogonal correctors. See the Foundation 14
+For fitted model terminals, use at most half the outermost core cell
+and at most 0.24 m per wall band. Keep all jamb, terminal and solid planes.
+For a band of depth b, n layers and total expansion E, set the geometric
+ratio to r = E^(1/(n−1)) and the first width to b(r−1)/(r^n−1).
+E is 2.25 with four layers and 1.5 with six. With 0.5 m end cells this gives
+first widths of about 38 and 32 mm. Applying a large growth ratio at every
+layer can instead collapse the wall cell and exhaust the air step budget.
+These bands resolve the gradient only to the extent demonstrated by the
+refinement comparison. Check the physical wall treatment independently.
+
+Clipped prisms use corrected surface-normal gradients and Laplacians.
+For angled rooms with fitted terminals the transient PISO configuration
+uses one outer loop, two pressure correctors and one extra non-orthogonal
+correction per corrector. Other angled rooms retain two outer loops and
+two extra corrections. Intermediate pressure solves require a tenfold
+residual reduction or absolute convergence. The last solve of each loop
+requires absolute residual at most 1e-10. Reject missing passes or an
+iteration limit. See the Foundation 14
 [finite volume schemes](https://doc.cfd.direct/openfoam/user-guide-v14/fvschemes).
 Grading remains on the outer Cartesian planes. Thin prisms near a corner
 can force shorter timesteps or fail mesh quality checks. Review core and

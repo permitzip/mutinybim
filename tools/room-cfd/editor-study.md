@@ -81,3 +81,53 @@ Run `node --import tsx --test --test-concurrency=1 tools/room-cfd/room-study-*.t
 from the repository root. The tests cover the script link, strict input
 checks, model changes, access revocation, cancellation and publication.
 Actual solver qualification depends on a supported case and a configured host.
+
+### Commission the worker before project use
+
+On a dedicated Linux test host, source OpenFOAM Foundation 14 and put
+the EnergyPlus 26.1 installation on `PYTHONPATH`. From the repository root
+run the following opt-in check. It can use the full 30-minute job budget.
+
+```sh
+RUN_FITTED_QUALIFICATION=1 node --import tsx --test tools/room-cfd/fitted-qualification.test.mjs
+```
+
+The fixture exercises a translated room with a diagonal window, a sliding
+door, a solid cabinet and four VAV terminal plates. The test obtains the
+agent plan, checks the actual review, authorizes only its synthetic
+fingerprint and attempts the reference cavity, both wall grids and time
+refinement. It requires eight frames with a valid model binding. It has
+no publication or production model access. A skipped check is not a pass.
+
+Keep private scratch space on a volume with appropriate access controls,
+capacity and a cleanup policy for process or machine failure. The host
+removes job directories after worker exit, including cancellation. A
+forced shutdown of the host itself may prevent cleanup. Check access with
+authorized, unrelated and revoked accounts on the deployment. Verify an
+operator can decline, cancel, discard and publish on a disposable copy.
+
+### Decide whether the result is useful
+
+1. Confirm the selected room and thermal zone, meter and coordinate units,
+   active design day, occupancy, terminal areas, flow split and AHU control
+   sequence against the project. On a shared system the energy model keeps
+   the other zones. Only the selected zone gets a CFD field. Resolve
+   missing links and inferred values with the project engineer.
+2. Review the two pressure bands per opening and the time series for
+   pressure, wind, temperature, effective free area and hardware travel.
+   A BIM leaf angle alone cannot establish a pressure or flow coefficient.
+   Check whether an opaque enclosure with prescribed opening conditions
+   and dry, laminar flow is a reasonable model of this question.
+3. Compare the measured Courant peak, mean air disagreement and maximum
+   mesh and timestep changes with the limits shown before publication.
+   Rejection preserves the previous release. Check the smallest adjacent
+   volumes, equipment data and opening conditions for stability failures.
+   Check host load and runtime capacity for timeouts. Review local heat
+   and mass flows and try finer spacing through the reviewed exchange
+   workflow if refinement fails. Never scale the design flows to pass.
+4. Treat the editor's initial two minutes as a startup study. A numerical
+   pass cannot establish steady operating conditions. Compare independent
+   core meshes, longer operating histories, measured room temperatures,
+   air speeds and terminal data before relying on a placement decision.
+   Escalate turbulent jets, solar gains, moisture, true moving boundaries
+   or interacting adjacent spaces to a method validated for those effects.

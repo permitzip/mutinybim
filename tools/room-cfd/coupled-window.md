@@ -18,14 +18,20 @@ explicit false keeps the original fixed count. Interzone loops retain their
 fixed common clock. The operator reviews `timeControl` and approves the
 fingerprint before either engine runs. The requested `substeps` is a floor.
 The review shows the nominal boundary estimate when a zone frequency is
-available. `nominalAboveLimit` flags a possible budget conflict. Live supply
-and opening rates can differ from nominal flow.
+available. Screen design terminal flows and every scheduled opening at
+300 K reference room air, using both wall grids. For a fitted model HVAC
+study above the 0.4 target at the requested count, start both grids at the
+approved cadence ceiling. Review `initialBaseSteps` and the possible budget
+conflict flag `nominalAboveLimit`. A forecast never replaces the checks at
+actual operating flow and room temperature.
 
 The host keeps the zone clock fixed and uses a uniform air step per trial.
 For the current supply, return, exhaust and opening patches, divide the
 absolute normal speed times the air step in seconds by the adjacent cell
 depth in metres. This estimates a normal crossing, so it cannot capture
-interior acceleration. The solver checks the measured peak as well. See
+interior acceleration. The solver checks the measured peak as well.
+In fitted rooms it also reads the last flux field with the Foundation
+CourantNo function object. A pre-step log alone misses that endpoint. See
 OpenFOAM Foundation 14, `applications/modules/basicFluidSolver/basicFluidSolver.C`,
 `correctCoNum`, for the cell flux and volume definition.
 
@@ -55,3 +61,20 @@ conservation, convergence, mesh and playback gates still apply. Inspect
 
 Run `RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/air-steps.test.mjs`
 with the same native prerequisites as above.
+
+
+## Coupling a fitted room with live terminals
+
+A low-mass surface can oscillate between warmer and colder estimates.
+For fitted model HVAC the exchange updates the relaxation weight with
+vector Aitken acceleration. Given consecutive raw temperature residuals
+a and b, multiply the previous weight by −a·(b−a)/||b−a||². Keep it
+between 0.1 and 1 and retain the previous weight for negligible changes.
+This alters only the next estimate. A small relaxed update cannot satisfy
+the raw 0.005 K temperature or 0.05 W heat checks.
+
+Start the next refinement with the preceding grid's converged wall,
+opening air and equipment conditions for the same interval. Recompute
+all loads, flows and fields from the original case and that grid's own
+accepted history. Reject differing IDs, areas, clocks or parent runs.
+Every grid still requires at least two independent coupled trials.

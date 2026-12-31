@@ -8,6 +8,18 @@ import { reviewedExchange, roomSnapshot } from "./reviewed-exchange.mjs";
 import { roomSummary, viewerFile } from "./room-review.mjs";
 import { planFromModel } from "./room-study-plan.mjs";
 
+// Use the same maximum as roomConverged across all approved intervals.
+// Keep the raw solver diagnostics private.
+function peakFraction(rows,spec) {
+  if (rows.length!==spec.intervals) throw Error("Incomplete refinement.");
+  return Math.max(...rows.map(row=>{
+    const values = [row.heatFraction,row.terminalFraction,row.hvacFraction];
+    if (spec.withOpenings) values.push(row.openingFraction);
+    if (!values.every(v=>Number.isFinite(v) && v>=0)) throw Error("Invalid refinement.");
+    return Math.max(...values);
+  }));
+}
+
 async function work({model,intent,approval,openings}) {
   installFirstPartyAddOns();
   const plan = roomRequest.parse(await planFromModel(model,intent));
@@ -19,14 +31,21 @@ async function work({model,intent,approval,openings}) {
   const job = reviewedExchange(plan,{current,review:()=>approval});
   const record = await job.done;
   if (record.status==="declined" || record.status==="stale") return {stale:true};
-  if (record.status!=="complete") return {failed:true};
-  if (record.result?.qualified!==true) {
-    // Send only the bounded diagnostic. Solver logs can contain private case data.
+  if (record.status!=="complete" || record.result?.qualified!==true) {
+    // Solver messages and even unsuccessful partial results can contain
+    // private case data. Send only the reviewed count or a known category.
     const limit = record.result?.timeStep?.stepLimit;
-    return {failed:true,...(limit && {stepLimit:limit})};
+    const failureCode = record.failureCode ?? record.result?.failureCode;
+    if (limit) return {failed:true,stepLimit:{minimum:limit.minimum,ceiling:limit.ceiling}};
+    if (["study-timeout","interval-timeout","trial-limit","refinement"].includes(failureCode)) {
+      return {failed:true,failureCode};
+    }
+    return {failed:true};
   }
   if (record.fingerprint!==approval || roomSnapshot(plan,current).fingerprint!==approval) return {stale:true};
-  return {field:viewerFile(record,model)};
+  const {peakCo,airDifferenceK,mesh,time} = record.result.diagnostics;
+  const checks = {peakCo,airDifferenceK,meshFraction:peakFraction(mesh,plan.spec),timeFraction:peakFraction(time,plan.spec)};
+  return {field:viewerFile(record,model),checks};
 }
 
 if (!process.send) throw Error("The room worker requires the trusted editor host.");

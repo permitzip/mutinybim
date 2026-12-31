@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { roomFieldBinding } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { projectRoomField } from "../../packages/bim-pack-thermal/src/room-field.ts";
-import { solveWindow } from "./coupled-window.mjs";
+import { replay, solveWindow } from "./coupled-window.mjs";
+import { domainFaces } from "./domain-faces.mjs";
 import { fieldMesh } from "./field-plane.mjs";
 import { hvacBalance } from "./live-hvac.mjs";
 import { fittedFixture } from "./mixed-fixture.mjs";
@@ -22,6 +23,66 @@ async function study() {
 
 const jambs = {window:[[3.5,2],[2.5,3]],door:[[1,0],[2,0]]};
 const close = (actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-7,actual+" differs from "+expected);
+
+async function sharedBuilding() {
+  const {model,spaceId,openings} = fittedFixture();
+  const e = model.elements;
+  // Same floor, same shape, same AHU. The other zone sorts first and
+  // retains its native glazing. Only the selected room has an obstruction.
+  const outline = e.study.bounds.outline.map(p=>({...p,x:p.x+5000}));
+  e.extra = {...e.study,id:"extra",name:"Second",number:"0",bounds:{...e.study.bounds,outline}};
+  e.lid2 = {...e.lid,id:"lid2",outline};
+  outline.forEach((start,i)=>{
+    const id = "wall"+i, end = outline[(i+1)%outline.length];
+    e[id] = {...e.side0,id,start,end,placement:{...e.side0.placement,start,end}};
+  });
+  e.zone2 = {...e.zone,id:"zone2",name:"Z2",spaceIds:["extra"]};
+  e.glazing = {...e.window,id:"glazing",mark:"Other window",hostId:"wall2",
+    position:{...e.window.position,x:e.window.position.x+5000}};
+  const plan = await planFromModel(model,{modelId:model.modelId,revision:model.revision,spaceId});
+  return roomSnapshot(plan,()=>({model,openings}));
+}
+
+test("a shared AHU keeps native glazing and volume outside the fitted CFD zone",async ()=>{
+  const {epJSON,domainReview,domain,dimensionsM,originM,liveHVAC} = await sharedBuilding();
+  const {zone,faces} = domainReview;
+  const [other,selected] = Object.keys(epJSON.Zone);
+  assert.equal(zone,selected);
+  assert.equal(zone,liveHVAC.zone);
+  close(epJSON.Zone[zone].volume,29);
+  close(epJSON.Zone[other].volume,30);
+  const surfaces = epJSON["BuildingSurface:Detailed"];
+  assert.equal(Object.keys(faces).length,7);
+  assert.equal(Object.keys(surfaces).length,14);
+  assert.ok(Object.values(faces).every(f=>surfaces[f.id].zone_name===zone));
+  const inserts = Object.values(epJSON["FenestrationSurface:Detailed"]);
+  assert.deepEqual(inserts.map(f=>surfaces[f.building_surface_name].zone_name),[other]);
+  assert.throws(()=>domainFaces(epJSON,domain,dimensionsM),/zone/);
+  assert.throws(()=>domainFaces(epJSON,domain,dimensionsM,"missing",originM),/zone/);
+  assert.throws(()=>domainFaces(epJSON,domain,dimensionsM,other,originM),/coordinates/);
+  epJSON.Zone[zone.toUpperCase()] = {};
+  assert.throws(()=>domainFaces(epJSON,domain,dimensionsM,zone,originM),/zone/);
+});
+
+test("the fitted EnergyPlus replay meters only reviewed faces and rejects a neighbouring face",
+  {skip:!process.env.RUN_ENERGYPLUS},async ()=>{
+    const {epJSON,domainReview:{faces,zone},liveHVAC} = await sharedBuilding();
+    const wall = Object.fromEntries(Object.keys(faces).map(key=>[key,key==="face2"?20:0]));
+    const meter = selected=>replay(epJSON,0,[wall],undefined,undefined,undefined,liveHVAC,[-3],selected);
+    const run = await meter(faces);
+    assert.equal(run.zone,zone);
+    const [step] = run.steps;
+    assert.equal(step.hvac.zone,zone);
+    assert.equal(step.openingW,-3);
+    assert.equal(step.faces.face2.toAirW,20);
+    assert.equal(step.faces.face2.toSolidW,-20);
+    assert.deepEqual(Object.values(step.faces).map(f=>f.id),Object.values(faces).map(f=>f.id));
+    const [other] = Object.entries(epJSON["BuildingSurface:Detailed"])
+      .find(([,f])=>f.zone_name!==zone && f.surface_type==="Floor");
+    await assert.rejects(meter({...faces,face0:{...faces.face0,id:other}}),/replay/);
+    Object.values(epJSON["FenestrationSurface:Detailed"])[0].building_surface_name = faces.face4.id;
+    await assert.rejects(meter(faces),/replay/);
+  });
 
 test("fit both opening bands and all VAV ports to the same translated pentagon",async ()=>{
   const {plan,current} = await study();

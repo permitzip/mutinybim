@@ -20,7 +20,7 @@ export function velocityPlans(): Command[] {
     { type: "create_text_note", itemId: "note-room-boundaries", ownerId: sheetId, at: { x: 297, y: 26 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "EnergyPlus    Match room-boundaries node times. Review mixed outdoor air in room-exchange." }] }] },
     { type: "create_text_note", itemId: "note-cfd-mesh-check", ownerId: sheetId, at: { x: 58, y: 43 }, width: 228, textSize: 2.8,
-      paragraphs: [{ runs: [{ text: "Time steps    Try adaptive in room-exchange. Review Courant limits and cfd-mesh-check." }] }] },
+      paragraphs: [{ runs: [{ text: "Time steps    Review Courant and refinement checks in room-study before release. See cfd-mesh-check." }] }] },
     { type: "create_text_note", itemId: "note-supply-layouts", ownerId: sheetId, at: { x: 58, y: 60 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Supply options    supply-layouts checks air speeds and temperatures at each seat." }] }] },
     { type: "create_text_note", itemId: "note-room-exchange", ownerId: sheetId, at: { x: 58, y: 77 }, width: 228, textSize: 2.8,

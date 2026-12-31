@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { airSchedule, boundaryRate, AirStepError } from "./air-steps.mjs";
+import { airSchedule, boundaryRate, timeReview, AirStepError } from "./air-steps.mjs";
 import { roomRefinements } from "./reviewed-exchange.mjs";
 import { checkAir, solveWindow } from "./coupled-window.mjs";
 
@@ -77,6 +77,7 @@ test("retain sharp limits on air steps, total attempts, sensible storage and Cou
   });
   assert.equal(result.mode,"one-way");
   assert.match(result.reason,/budget/);
+  assert.equal(result.failureCode,"trial-limit");
   assert.ok(interval.report().attempts<=12);
   const stable = {start:0,end:60,energyJ:{},residualJ:0,maxCo:0.5};
   checkAir(stable,0,60,0);
@@ -110,3 +111,23 @@ test("both engines restart on measured instability and meter only the accepted t
     assert.match(fixed.reason,/Courant/);
     assert.equal(fixed.fields,undefined);
   });
+
+
+test("reserve the reviewed cadence on fitted grids for high design rates without increasing limits",()=>{
+  const timing = {step:{number_of_timesteps_per_hour:60}};
+  const requested = {...spec,substeps:600,playbackFrames:12};
+  const high = timeReview(requested,5,timing,true);
+  assert.equal(high.nominalBoundaryCo,0.5);
+  assert.equal(high.initialBaseSteps,996);
+  assert.equal(high.nominalAboveLimit,false);
+  assert.equal(timeReview(requested,4,timing,true).initialBaseSteps,600);
+  assert.equal(timeReview(requested,5,timing).initialBaseSteps,600);
+  assert.equal(timeReview(requested,10,timing,true).nominalAboveLimit,true);
+  for (const n of [0,599,997,998,1000,1002,Infinity]) {
+    assert.throws(()=>airSchedule(requested,undefined,false,n),/starting/);
+  }
+  const schedule = airSchedule(requested,undefined,false,high.initialBaseSteps);
+  assert.equal(schedule.interval(0,0,60).steps(),996);
+  assert.equal(schedule.interval(0,2,60).steps(),1992);
+  assert.throws(()=>schedule.interval(0,0,60).measured(0.51),/reviewed limit/);
+});

@@ -32,12 +32,15 @@ export function domainCore(domain,maxCellM,terminals,fit,openings) {
 
 // Keep every compulsory plane. Reserve wall layers out of each end cell,
 // independent of its neighbours. Interior corners use the requested core spacing.
-function gradedAxis(spans,layers) {
+function gradedAxis(spans,layers,operating) {
   const widths = spans.flatMap(({length,cells})=>Array(cells).fill(length/cells));
   if (!layers) return widths;
-  const ratio = layers===4 ? 2 : 1.6;
+  // Bound total expansion on a fitted operating room. Compounding
+  // adjacent-cell growth in both directions makes tiny edge cells with
+  // little room for a live jet. Six layers still refine the first cell.
+  const ratio = operating ? (layers===4 ? 2.25 : 1.5)**(1/(layers-1)) : layers===4 ? 2 : 1.6;
   function wall(i) {
-    const t = Math.min(0.12,widths[i]/2);
+    const t = Math.min(operating ? 0.24 : 0.12,widths[i]/2);
     widths[i] -= t;
     return Array.from({length:layers},(_,k)=>t*ratio**k*(ratio-1)/(ratio**layers-1));
   }
@@ -129,7 +132,7 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
   const budget = roomExchangeGrid(dimensionsM,core,layers);
   if ("refused" in budget) throw Error(budget.refused);
   const {counts,cells} = budget;
-  const widths = domainSpans(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings)).map(axis=>gradedAxis(axis,layers));
+  const widths = domainSpans(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings)).map(axis=>gradedAxis(axis,layers,fit && terminals?.length));
   const edges = widths.map((axis,d)=>{
     const xs = [0];
     for (const w of axis) xs.push(xs.at(-1)+w);
@@ -182,7 +185,7 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
           if (!matches) continue;
           if (port>=0) throw Error("Overlapping opening or terminal faces.");
           port = i;
-          if (p.wallM) p.normalDepthM = Math.min(p.normalDepthM ?? Infinity,volumes[owner]/area);
+          p.normalDepthM = Math.min(p.normalDepthM ?? Infinity,volumes[owner]/area);
         }
         if (port<0) {
           solidAreas[wall] += area;

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apertureFlow, runApertures } from "./dynamic-openings.mjs";
-import { boundaryRate } from "./air-steps.mjs";
+import { boundaryRate, designBoundaryRate } from "./air-steps.mjs";
 import { domainFaces } from "./domain-faces.mjs";
 import { domainGrid } from "./domain-grid.mjs";
 
@@ -74,4 +74,25 @@ test("a recessed band belongs only to its actual wall and cannot be partially bl
   const south = {...door,wallM:[[1,0],[2,0]],patch:"yMin"};
   const wallSupply = {...supply,patch:"yMin",fromM:[1,1],toM:[1.5,1.5]};
   assert.throws(()=>grid(domain,[south],[wallSupply,terminals[1]]),/Overlapping/);
+});
+
+test("screen both wall grids, including a late pressure-driven opening",()=>{
+  const rows = [{...window,schedule:[{...window.schedule[0],fraction:0},window.schedule[1]]}];
+  let first;
+  for (const layers of [4,6]) {
+    const grid = domainGrid(bevel,dimensionsM,0.5,layers,terminals,true,angled,false,rows);
+    const {widths,ports} = grid;
+    const wall = widths[2].slice(0,layers);
+    close(wall.reduce((s,w)=>s+w,0),0.24);
+    close(wall.at(-1)/wall[0],layers===4 ? 2.25 : 1.5);
+    close(ports[0].normalDepthM,widths[2].at(-1));
+    if (first) assert.ok(wall[0]<first);
+    first = wall[0];
+    const open = runApertures(ports,apertureFlow(rows,1,300));
+    const rate = designBoundaryRate(ports,widths,rows);
+    close(rate,boundaryRate(open,widths));
+    assert.ok(rate>boundaryRate(ports,widths));
+    assert.equal(ports.at(-1).flowM3s,0);
+    assert.throws(()=>designBoundaryRate(ports.slice(0,-1),widths,rows),/bands/);
+  }
 });

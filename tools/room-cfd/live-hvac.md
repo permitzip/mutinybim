@@ -22,14 +22,27 @@ designed for 40 and 80 cfm, a measured 0.036 kg/s divides into 0.012 and
 balancing and a common discharge temperature within each branch.
 
 EnergyPlus sizes central equipment using the thermal compiler's assumptions.
-Other zones remain in the native model. Only the selected room exchanges
-wall heat. Use balanced ducts. For simultaneous door and window operation
+Other zones remain in the native model, including when the selected room
+has angled walls or fixed obstructions. The compiler identifies the served
+zone. Only its air volume is adjusted for obstructions, and only its
+surfaces and air receive CFD heat terms. A missing or ambiguous zone or
+a face mapped to a different zone blocks exchange. A shared system can
+still respond to other zones through its native EnergyPlus controls.
+This is one CFD zone per study. Use balanced ducts. For simultaneous door and window operation
 see [scheduled openings with detailed equipment](dynamic-openings.md#detailed-air-loops-and-opening-schedules).
 Independent exhaust, background infiltration in the selected room, water
 plants, heat recovery, cascades, jet profiles and radiant studies are
 outside this mode. The worker restricts the entire export to
 supported native objects. Unsupported systems or missing readings stop
 the run. The worker cannot certify ventilation, duct sizing or performance.
+
+In addition to the aggregate heat and per-handler checks, compare signed
+mass and sensible heat at each terminal and each opening band across both
+refinements. The common enthalpy datum is 293.15 K. Normalize differences
+by the absolute refined value, with minimum scales of 0.00001 kg/s and
+0.05 W integrated over the interval. A change over 15% across wall grids
+or 5% across time steps blocks publication even if opposite changes cancel
+in the room total.
 
 See the EnergyPlus 26.1 Input Output Reference for `AirLoopHVAC`,
 `ZoneHVAC:AirDistributionUnit`, `AirTerminal:SingleDuct:VAV:Reheat` and

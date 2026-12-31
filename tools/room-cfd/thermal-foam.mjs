@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { boxMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 
-import { boundaryRate } from "./air-steps.mjs";
+import { designBoundaryRate } from "./air-steps.mjs";
 import { domainGrid } from "./domain-grid.mjs";
 import { domainProbes, occupiedCells, sampleOccupied } from "./occupied-sampling.mjs";
 import { faceAxis, patches } from "./room-faces.mjs";
@@ -25,7 +25,48 @@ const header = (object, kind="dictionary") =>
   `FoamFile { version 2.0; format ascii; class ${kind}; object ${object}; }\n`;
 const temperature = v => Number.isFinite(v) && v >= 260 && v <= 340;
 const product = values => values.reduce((a,b) => a*b, 1);
-const properties = (initialK, centre, rans, angled) => ({
+const pressureTolerance = 1e-10;
+const pressureIterations = 1000;
+// Use transient PISO on fitted angular terminal studies. At Co <= 0.5
+// solve momentum and energy once per substep, with two pressure correctors
+// and one non-orthogonal correction on each. Verify the timestep separately.
+const correctors = 2;
+const piso = {outerLoops:1,extraPasses:1};
+const pimple = {outerLoops:2,extraPasses:2};
+// Foundation 14 selects p_rghFinal on each outer loop's last pass. Only the
+// intermediate solves can stop at a tenfold reduction in residual.
+export function pressureSolvers(angled) {
+  const pcg = `solver PCG; preconditioner DIC; tolerance ${pressureTolerance};`;
+  return angled
+    ? `p_rgh { ${pcg} maxIter ${pressureIterations}; relTol 0.1; }
+      p_rghFinal { $p_rgh; relTol 0; }`
+    : `"p_rgh.*" { ${pcg} relTol 0; }`;
+}
+
+// A normal process exit alone cannot establish that the pressure correctors
+// converged. Check each loop independently, including restarts and retries.
+export function verifyClippedPressure(log,steps,{outerLoops,extraPasses}=pimple) {
+  const perLoop = correctors*(1+extraPasses);
+  const perStep = outerLoops*perLoop;
+  let times = 0, passes = 0;
+  const rows = /^Time = |^DICPCG:\s+Solving for p_rgh, Initial residual = (\S+), Final residual = (\S+), No Iterations (\d+)$/gm;
+  for (const [,before,after,iterations] of log.matchAll(rows)) {
+    if (before===undefined) {
+      if (passes!==times*perStep) throw Error("Incomplete pressure history.");
+      times++;
+      continue;
+    }
+    const residual = Number(after);
+    passes++;
+    if (passes>times*perStep || !Number.isFinite(Number(before)) || Number(before)<0 ||
+        !Number.isFinite(residual) || residual<0 || Number(iterations)>=pressureIterations ||
+        (passes%perLoop===0 && residual>pressureTolerance)) {
+      throw Error("Invalid or unconverged pressure correction.");
+    }
+  }
+  if (times!==steps || passes!==steps*perStep) throw Error("Incomplete pressure history.");
+}
+const properties = (initialK, centre, rans, angled, {outerLoops,extraPasses}) => ({
   "constant/g": header("g","uniformDimensionedVectorField")+"dimensions [acceleration]; value (0 0 -9.81);",
   "constant/momentumTransport": header("momentumTransport")+"simulationType laminar;",
   "constant/physicalProperties": header("physicalProperties")+`
@@ -47,11 +88,11 @@ const properties = (initialK, centre, rans, angled) => ({
     solvers {
       ${rans?.solvers ?? ""}
       "rho.*" { solver diagonal; }
-      "p_rgh.*" { solver PCG; preconditioner DIC; tolerance 1e-10; relTol 0; }
+      ${pressureSolvers(angled)}
       "(U|e).*" { solver PBiCGStab; preconditioner DILU; tolerance 1e-10; relTol 0; }
     }
-    PIMPLE { momentumPredictor yes; nOuterCorrectors 2; nCorrectors 2;
-      nNonOrthogonalCorrectors ${angled ? 2 : 0}; pRefCell ${centre}; pRefValue 0; }`,
+    PIMPLE { momentumPredictor yes; nOuterCorrectors ${outerLoops}; nCorrectors ${correctors};
+      nNonOrthogonalCorrectors ${angled ? extraPasses : 0}; pRefCell ${centre}; pRefValue 0; }`,
   "system/functions": header("functions")+`
     heat { type wallHeatFlux; libs ("libfieldFunctionObjects.so");
       executeControl timeStep; writeControl timeStep; log false; }`,
@@ -148,18 +189,41 @@ export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM,fitTe
   for (const layers of [4,6]) {
     const {widths} = graded(mesh,mesh.dimensionsM,layers,openings,terminals,maxCellM,fitTerminals);
     const {ports} = prepareJets(jets,casePorts(terminals,openings,mesh.dimensionsM,widths),widths,300,model);
-    rate = Math.max(rate,boundaryRate(ports,widths));
+    rate = Math.max(rate,designBoundaryRate(ports,widths,openings));
   }
   return rate;
 }
 
-export function temperatureCells(text, cells) {
-  const uniform = /\binternalField\s+uniform\s+([^;]+);/.exec(text);
-  if (uniform && temperature(Number(uniform[1]))) return Array(cells).fill(Number(uniform[1]));
+function scalarCells(text,cells,valid,error) {
+  const uniform = /\binternalField\s+uniform\s+([^;\s]+)\s*;/.exec(text);
+  if (uniform && valid(Number(uniform[1]))) return Array(cells).fill(Number(uniform[1]));
   const match = /\binternalField\s+nonuniform\s+List<scalar>\s+(\d+)\s*\(([^()]*)\)\s*;/.exec(text);
-  const values = match?.[2].trim().split(/\s+/).map(Number);
-  if (Number(match?.[1]) !== cells || values?.length !== cells || !values.every(temperature)) throw Error("Invalid air field.");
+  const values = match?.[2].trim() ? match[2].trim().split(/\s+/).map(Number) : [];
+  if (Number(match?.[1]) !== cells || values.length !== cells || !values.every(valid)) throw Error(error);
   return values;
+}
+
+export function temperatureCells(text,cells) {
+  return scalarCells(text,cells,temperature,"Invalid air field.");
+}
+
+// Foundation 14 logs startup and each pre-step Courant number. At the
+// interval endpoint, use the actual mass flux, local density and current
+// deltaT before a restart can replace the boundary conditions or clock.
+const endpointProbe = `
+    endpointCo { type CourantNo; libs ("libfieldFunctionObjects.so");
+      field phi; rho rho; result endpointCo;
+      executeControl writeTime; writeControl writeTime; }`;
+
+export function peakCourant(log,steps,endpoint,cells) {
+  const valid = n=>Number.isFinite(n) && n>=0;
+  const history = [...log.matchAll(/^Courant Number mean: .*? max: (\S+)/gm)].map(m=>Number(m[1]));
+  if (history.length!==steps+1 || !history.every(valid)) throw Error("Missing Courant history.");
+  let peak = Math.max(...history);
+  if (endpoint!==undefined) {
+    for (const value of scalarCells(endpoint,cells,valid,"Invalid Courant endpoint.")) peak = Math.max(peak,value);
+  }
+  return peak;
 }
 
 /** One serial worker per room. A trial always starts from the accepted checkpoint. */
@@ -174,6 +238,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   if (domain && (jets || symmetry || !mapping)) throw Error("Check the irregular room study mode.");
   const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true,openings)
     : graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals);
+  const algorithm = grid.footprintM && fitTerminals && terminals?.length ? piso : pimple;
   const probes = occupied === undefined ? undefined : domain ? domainProbes(occupied,grid,originM,dims,true)
     : occupiedCells(occupied,grid.widths,originM,dims);
   const areas = Object.freeze(grid.areas ?? Object.fromEntries(patches.map((p,i) => [p,product(dims)/dims[faceAxis(i)]])));
@@ -197,7 +262,9 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   const slip = i => symmetry && (i === 2 || i === 3);
   try {
     for (const folder of ["constant","system","0"]) await mkdir(join(cwd,folder));
-    for (const [path,data] of Object.entries(properties(initialK,reference,rans,grid.footprintM))) await write(path,path==="system/functions" ? data+"\n"+portMonitors(ports) : data);
+    for (const [path,data] of Object.entries(properties(initialK,reference,rans,grid.footprintM,algorithm))) {
+      await write(path,path==="system/functions" ? data+(domain ? endpointProbe : "")+"\n"+portMonitors(ports) : data);
+    }
     await control(0,1,1,1);
     if (domain) {
       await mkdir(join(cwd,"constant/polyMesh"));
@@ -287,6 +354,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
         }
       }
       const log = await execute("foamRun");
+      if (grid.footprintM) verifyClippedPressure(log,steps,algorithm);
       if (rans) verifyRans(log);
       const series = await readFile(join(cwd,"postProcessing","heat",String(start),"wallHeatFlux.dat"),"utf8");
       const energyJ = integrateHeat(series,solidAreas,start,dt,steps);
@@ -309,11 +377,11 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
       const samples = probes && sampleOccupied(probes,temperatures,velocities);
       const storageJ = (grid.airVolumeM3 ?? product(dims))*1.2*1005*(meanK-airK);
       const residualJ = storageJ-internalW*durationS-(ventilation?.netJ ?? 0)-Object.values(energyJ).reduce((a,b) => a+b,0);
-      const courant = [...log.matchAll(/Courant Number mean: .*? max: (\S+)/g)].map(m => Number(m[1]));
-      if (!courant.length || !courant.every(Number.isFinite)) throw Error("Missing Courant history.");
-      timeStep?.measured(Math.max(...courant));
+      const endpoint = domain ? await readFile(join(cwd,String(end),"endpointCo"),"utf8") : undefined;
+      const maxCo = peakCourant(log,steps,endpoint,grid.volumes.length);
+      timeStep?.measured(maxCo);
       pending = Object.freeze({start,end,meanK,energyJ,storageJ,residualJ,...(ventilation && {ventilation}),
-        ...(openingFlow && {openings:openingFlow}),...(samples && {occupied:samples}),...(jetValidation && {jetValidation}),maxCo:Math.max(...courant)});
+        ...(openingFlow && {openings:openingFlow}),...(samples && {occupied:samples}),...(jetValidation && {jetValidation}),maxCo});
       return pending;
     } finally {
       busy = false;

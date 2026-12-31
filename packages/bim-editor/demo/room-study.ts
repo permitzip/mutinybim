@@ -6,6 +6,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { isAbsolute, join } from "node:path";
+import { z } from "zod";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { roomFieldBinding } from "@permitzip/bim-pack-mechanical";
 import { readRoomField, ROOM_FIELD_FILE_LIMIT } from "@permitzip/bim-pack-thermal";
@@ -43,6 +44,38 @@ function error(code: number, message: string): Result { return {code,body:{error
 const invalid = () => error(400,"Select a room and prepare a new study.");
 const stale = () => error(409,"The model or access changed. Prepare a new study.");
 const busy = () => error(409,"A study is already in progress. Finish or cancel it first.");
+// All user-visible guidance is local. Never echo worker text or solver paths.
+function failureMessage(code: unknown) {
+  switch (code) {
+    case "study-timeout": return "The study reached its time limit. Check solver capacity and the number of fluid cells before preparing another run.";
+    case "interval-timeout": return "An exchange interval reached its time limit. Review the smallest cells and solver load before preparing another run.";
+    case "trial-limit": return "The solvers exhausted the trial limit before convergence. Check terminal flow balance, opening pressures and heat loads.";
+    case "refinement": return "The mesh, time step or mean air temperature comparison failed. Review the room geometry, boundary conditions and heat balance.";
+    default: return "No qualified two-way result. Check the solver environment, time steps, mesh and heat balance.";
+  }
+}
+
+// Read the limits from the approved snapshot. The worker may report only
+// measured values and cannot replace those limits or supply display text.
+const measured = z.number().finite().nonnegative();
+const verification = z.strictObject({
+  peakCo:measured, airDifferenceK:measured, meshFraction:measured, timeFraction:measured,
+});
+function verificationMessage(values: unknown, summary: Record<string,unknown> | undefined) {
+  const {timeControl,protocol} = summary ?? {};
+  if (!record(timeControl) || !record(protocol)) throw Error("Missing solver limits.");
+  const checks = verification.parse(values);
+  const limits = verification.parse({peakCo:timeControl.maxCo,airDifferenceK:protocol.airDifferenceK,
+    meshFraction:protocol.meshFraction,timeFraction:protocol.timeFraction});
+  for (const key of ["peakCo","airDifferenceK","meshFraction","timeFraction"] as const) {
+    if (limits[key]<=0 || checks[key]>limits[key]) throw Error("Outside the approved solver limits.");
+  }
+  return "Peak Courant "+checks.peakCo.toFixed(3)+" (limit "+limits.peakCo+"). "+
+    "Peak mean air difference "+checks.airDifferenceK.toFixed(3)+" K (limit "+limits.airDifferenceK+" K). "+
+    "Largest changes by mesh "+(100*checks.meshFraction).toFixed(1)+"% (limit "+(100*limits.meshFraction)+"%) "+
+    "and time step "+(100*checks.timeFraction).toFixed(1)+"% (limit "+(100*limits.timeFraction)+"%). "+
+    "Numerical checks only. Confirm that the assumptions and operating conditions match the project.";
+}
 const response = (job: Job): Result => ({code:200,body:{
   jobId:job.id,revision:job.intent.revision,status:job.status,fingerprint:job.fingerprint,
   ...((job.status==="review" || job.status==="qualified") && {summary:job.summary}),
@@ -124,11 +157,16 @@ export class RoomStudy {
     job.controller.abort();
     delete job.field;
     delete job.summary;
+    if (status!=="failed") delete job.message;
   }
 
   private expire(job: Job, state: Status, ms: number) {
     const timer = setTimeout(()=>{
-      if (job.status===state) this.stop(job,"stale");
+      if (job.status!==state) return;
+      if (state==="running") {
+        job.message = failureMessage("study-timeout");
+        this.stop(job,"failed");
+      } else this.stop(job,"stale");
     },ms);
     timer.unref();
     job.controller.signal.addEventListener("abort",()=>clearTimeout(timer),{once:true});
@@ -213,9 +251,11 @@ export class RoomStudy {
             return this.stop(job,"failed");
           }
         }
-        throw Error("No qualified result.");
+        job.message = failureMessage(outcome.failureCode);
+        return this.stop(job,"failed");
       }
-      if (!record(outcome) || typeof outcome.field!=="string" || Buffer.byteLength(outcome.field)>ROOM_FIELD_FILE_LIMIT) {
+      if (!record(outcome) || !matches(outcome,"field","checks") || typeof outcome.field!=="string" ||
+          Buffer.byteLength(outcome.field)>ROOM_FIELD_FILE_LIMIT) {
         throw Error("No qualified result.");
       }
       const field = readRoomField(JSON.parse(outcome.field),f=>roomFieldBinding(latest.model,f));
@@ -225,12 +265,13 @@ export class RoomStudy {
       if (!record(reviewed) || field.spaceId!==job.intent.spaceId || field.caseId!==reviewed.caseId) {
         throw Error("Wrong room or study case.");
       }
+      job.message = verificationMessage(outcome.checks,job.summary);
       job.field = outcome.field;
       job.status = "qualified";
       this.expire(job,"qualified",600_000);
     } catch {
       if (!job.controller.signal.aborted) {
-        job.message = "No qualified two-way result. Check the solver environment, time steps, mesh and heat balance.";
+        job.message = failureMessage(undefined);
         this.stop(job,"failed");
       }
     } finally { clearInterval(monitor); }

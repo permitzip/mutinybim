@@ -1236,15 +1236,15 @@ export default defineScript({
 
 ## thermal.proposeRoomStudy
 
-Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator reviews inputs, approves execution and decides whether to publish qualified results.
+Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy.
 
 ```ts
 proposeRoomStudy(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomStudyProposal
 ```
 
-Topics: run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results
+Topics: run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results, fine mesh CFD, room solver checks, CFD qualification, CFD convergence, review mesh sensitivity, check CFD stability
 
-Search phrases: run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results
+Search phrases: run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results, fine mesh CFD, room solver checks, CFD qualification, CFD convergence, review mesh sensitivity, check CFD stability
 
 <details><summary>Example script</summary>
 
@@ -1253,6 +1253,7 @@ Search phrases: run CFD in Mutiny, in-app CFD, start room simulation, launch roo
 import { defineScript, thermal } from "@permitzip/bim-script";
 
 // Append the returned fragment to the active copy's editor address.
+// Check the selected room on shared air loops. Review mesh and time sensitivity before release.
 // Only a human operator in the editor can approve a run and publish a field.
 export default defineScript({
   kind: "layout",

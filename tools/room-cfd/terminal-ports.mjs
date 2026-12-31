@@ -136,6 +136,27 @@ export function seriesValues(text,start,dt,steps) {
   return out;
 }
 
+// Match signed, integrated mass and heat on the same port across grids.
+// terminalBudget uses a common 293.15 K enthalpy datum even on flow reversal.
+// Compare individual ports before adding them so opposite errors cannot cancel.
+export function terminalSensitivity(previous,current,durationS) {
+  if (!current?.length || previous?.length!==current.length || current.length>24 ||
+      new Set(current.map(p=>p.id)).size!==current.length || !(durationS>0 && Number.isFinite(durationS))) {
+    throw Error("Check the complete terminal measurements for refinement.");
+  }
+  let fraction = 0;
+  for (const [i,p] of current.entries()) {
+    const q = previous[i];
+    if (!p.id || p.id!==q.id || p.kind!==q.kind || p.patch!==q.patch ||
+        !(p.areaM2>0 && Math.abs(p.areaM2-q.areaM2)<=1e-7*p.areaM2) ||
+        !Number.isFinite(p.massKg+q.massKg+p.heatJ+q.heatJ)) throw Error("Terminal measurements changed identity or are incomplete.");
+    fraction = Math.max(fraction,
+      Math.abs(p.massKg-q.massKg)/Math.max(1e-5*durationS,Math.abs(p.massKg)),
+      Math.abs(p.heatJ-q.heatJ)/Math.max(0.05*durationS,Math.abs(p.heatJ)));
+  }
+  return fraction;
+}
+
 // Integrate measured mass flux and sum(phi*T) at the same substep endpoints as wall heat.
 // Use a common 293.15 K datum for all streams and positive heat into the air.
 export async function terminalBudget(cwd,ports,start,dt,steps) {

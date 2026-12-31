@@ -174,6 +174,7 @@ export function RoomStudyPanel({ model, copyId, rooms, intent, onPublished, open
   if (stale) return <p role="alert">This request is for a different room or revision. Ask the agent for a new link on this saved copy.</p>
   const decision = job?.status === 'review' || job?.status === 'qualified'
   const publish = job?.status === 'qualified'
+  const missingChecks = publish && !job.message?.trim()
   const running = job?.status === 'running'
   const label = valid ? [room.number, room.name, room.id].filter(Boolean).join(' · ') : ''
   return <section className="grid min-w-0 grid-cols-1 gap-2 rounded-lg text-xs [overflow-wrap:anywhere] border p-3 [&>*]:min-w-0" aria-label="Run a room study">
@@ -185,8 +186,10 @@ export function RoomStudyPanel({ model, copyId, rooms, intent, onPublished, open
         {busy ? 'Checking model…' : 'Prepare study'}
       </Button>
     </>}
-    {job && decision && job.summary && <>
+    {missingChecks && <p role="alert">Numerical checks are missing. Discard this result and prepare another study.</p>}
+    {job && decision && job.summary && !missingChecks && <>
       <p role="status" className="font-medium">{publish ? 'Passed solver checks · Private' : 'Review before running'}</p>
+      {publish && <p>{job.message}</p>}
       <ReviewInputs data={job.summary} />
       {publish && <>
         <p>This will replace the current release for readers of this saved model copy.</p>

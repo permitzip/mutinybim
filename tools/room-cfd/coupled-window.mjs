@@ -35,6 +35,7 @@ export function replay(model,start,loads,weather,signal,terminalLoads,liveHVAC,o
         if (error) return reject(Error("EnergyPlus replay failed. Check the environment, export and callback handles."));
         try {
           const run = report.parse(JSON.parse(stdout));
+          if (liveHVAC?.airLoops && run.zone!==liveHVAC.zone) throw Error("EnergyPlus changed the coupled zone.");
           if (run.steps.length !== loads.length || run.steps.some((s,i) => s.index !== start+i ||
               s.environment !== run.steps[0].environment || s.durationS !== run.steps[0].durationS)) {
             throw Error("EnergyPlus clock mismatch.");
@@ -88,7 +89,7 @@ export function checkAir(air,gains,durationS,acceptedCount) {
 
 // Each trial starts from the same committed air fields and identical EnergyPlus
 // history. A failed window never returns its partial fields as a coupled result.
-export async function solveWindow({captureFrames,domain,model,weather,dimensionsM,spec,originM,occupied,terminals,liveHVAC,jets,openings},signal = AbortSignal.timeout(1800000),schedule,stage = 0) {
+export async function solveWindow({captureFrames,domain,model,weather,dimensionsM,spec,originM,occupied,terminals,liveHVAC,jets,openings},signal = AbortSignal.timeout(1800000),schedule,stage = 0,seed) {
   signal.throwIfAborted();
   z.array(number.positive()).length(3).parse(dimensionsM);
   z.looseObject({start:z.int().min(0).max(1439),intervals:z.int().min(1).max(48),
@@ -103,7 +104,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
   if (domain && openings && !(spec.withAirLoops && spec.withModelHVAC && liveHVAC?.airLoops)) {
     throw Error("Use detailed model air loops for openings in a fitted room.");
   }
-  const mapping = domain && domainFaces(model,domain,dimensionsM);
+  const mapping = domain && domainFaces(model,domain,dimensionsM,liveHVAC?.airLoops ? liveHVAC.zone : undefined,originM);
   const names = mapping ? Object.keys(mapping.faces) : patches;
   const byPatch = indexed(names);
   const mixed = Boolean(openings && liveHVAC);
@@ -127,9 +128,13 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
       const predictor = loads.length ? checkPrefix(parent,
         await repeat([...loads,null],imposed && [...imposed,null],signal),accepted) : base;
       const gains = predictor.internalW;
+      const guess = seed?.[accepted.length];
+      if (guess && (guess.stepId!==stepId || guess.durationS!==durationS)) throw Error("Refinement clocks differ.");
+      const initial = guess?.envelope ?? predictor;
       let air, envelope, rates, terminalW, previousW, appliedHVAC;
       const interfaces = names.map(p => {
-        const { id, areaM2, temperatureK } = predictor.faces[p];
+        const { id, areaM2, temperatureK } = initial.faces[p];
+        if (id!==predictor.faces[p].id || areaM2!==predictor.faces[p].areaM2) throw Error("Refinement face changed.");
         if (Math.abs(areaM2-room.areas[p]) > areaM2*1e-6) throw Error("CFD area mismatch.");
         return {id,areaM2,temperatureK};
       });
@@ -139,8 +144,8 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
           const temperatureK = byPatch((_,i) => surfaces[i].temperatureK);
           deadline.throwIfAborted();
           try {
-            appliedHVAC = (envelope ?? predictor).hvac;
-            const openingFlow = openings && apertureFlow(openings,accepted.length,(envelope ?? predictor).airK);
+            appliedHVAC = (envelope ?? initial).hvac;
+            const openingFlow = openings && apertureFlow(openings,accepted.length,(envelope ?? initial).airK);
             inFlight = room.trial({temperatureK,internalW:gains,durationS,steps:timeStep?.steps() ?? substeps,hvac:appliedHVAC,openingFlow,timeStep});
             air = await inFlight;
           } catch (error) {
@@ -180,13 +185,15 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
         air = envelope = rates = terminalW = previousW = appliedHVAC = undefined;
         return examineExchange({
           stepId,surfaces:interfaces,relaxation:0.8,...limits,
+          adaptiveRelaxation:Boolean(domain && spec.withModelHVAC),
           toleranceK:0.005,toleranceW:0.05,maxResidualW:1e-5,
         },adapters);
       };
       const outcome = timeStep ? await timeStep.run(exchange) : await exchange({iterations:12,timeoutMs:300000});
       signal.throwIfAborted();
       const timing = timeStep ? {timeStep:timeStep.report()} : {};
-      if (outcome.mode !== "interface-test") return {mode:"one-way",parent,stepId,...timing,reason:outcome.reason,history:outcome.history};
+      if (outcome.mode !== "interface-test") return {mode:"one-way",parent,stepId,...timing,
+        ...(outcome.failureCode && {failureCode:outcome.failureCode}),reason:outcome.reason,history:outcome.history};
       // Commit exactly the trial that satisfied both solvers. Never recompute it.
       if (liveHVAC) {
         try { hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS); }

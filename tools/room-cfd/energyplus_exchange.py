@@ -61,14 +61,20 @@ def box(model, target=None):
     return zone, sizes, mapped
 
 
-def domain_surfaces(model, faces):
+def domain_surfaces(model, faces, target=None):
     """Independently check the mapped IDs, planarity and 3D area of each wall or horizontal polygon."""
     zones = model["Zone"]
     rules, = model["GlobalGeometryRules"].values()
-    zone, = zones
+    all_surfaces = model["BuildingSurface:Detailed"]
+    require((target in zones if target else len(zones) == 1)
+            and all(len({name.strip().upper() for name in group}) == len(group)
+                    for group in (zones, all_surfaces))
+            and all(row["zone_name"] in zones for row in all_surfaces.values()),
+            "Match the fitted room to one compiled zone.")
+    zone = target or next(iter(zones))
     require(zones[zone].get("multiplier", 1) == 1 and rules["coordinate_system"].lower() == "world"
             and rules["vertex_entry_direction"].lower() == "counterclockwise", "Check the CFD zone coordinates.")
-    surfaces = model["BuildingSurface:Detailed"]
+    surfaces = {k: v for k, v in all_surfaces.items() if v["zone_name"] == zone}
     require(5 <= len(surfaces) <= 258 and len(faces) == len(surfaces)
             and {f["id"] for f in faces.values()} == set(surfaces), "Check the coupled surface IDs.")
     points = []
@@ -115,6 +121,13 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
         if detailed:
             loop_variables(source, live_hvac)
             allowed.update(LOOP_CLASSES)
+            # The BIM projection removes every native insert of the
+            # selected room. Only other zones may retain their glazing.
+            allowed.add("FenestrationSurface:Detailed")
+            for row in source.get("FenestrationSurface:Detailed", {}).values():
+                host = source["BuildingSurface:Detailed"][row["building_surface_name"]]
+                require(host["zone_name"].upper() != live_hvac["zone"].upper(),
+                        "Do not couple both native and scheduled openings.")
         else:
             validate_hvac(source, live_hvac)
         allowed.update(HVAC_CLASSES)
@@ -123,24 +136,14 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
     if opening_loads is not None:
         require(live_hvac is not None and (detailed or "outdoorNode" in live_hvac) and terminal_loads is None,
                 "Only add separate opening heat to a mixed-air system.")
-        if detailed:
-            # The reviewed BIM projection owns all CFD apertures. Only
-            # unrelated zones can retain native windows or doors.
-            if faces is not None:
-                require(set(source["Zone"]) == {live_hvac["zone"]},
-                        "Match the fitted opening loads to the serving air loop zone.")
-            allowed.add("FenestrationSurface:Detailed")
-            for row in source.get("FenestrationSurface:Detailed", {}).values():
-                host = source["BuildingSurface:Detailed"][row["building_surface_name"]]
-                require(host["zone_name"].upper() != live_hvac["zone"].upper(),
-                        "Do not couple both native and scheduled openings.")
         terminal_loads = opening_loads
     require(not set(source)-allowed, "Supply an isolated zone without other controls or openings.")
     require(all(not name.lower().startswith("mbx_") for group in source.values() for name in group),
             "Reserved exchange name.")
     require(type(start) is int and 0 <= start < 1440 and 1 <= len(loads) <= 48, "Check interval limits.")
     model = copy.deepcopy(source)
-    zone, sizes, mapped = box(model, live_hvac["zone"] if detailed else None) if faces is None else domain_surfaces(model, faces)
+    target = live_hvac["zone"] if detailed else None
+    zone, sizes, mapped = box(model, target) if faces is None else domain_surfaces(model, faces, target)
     for row in loads:
         if row is not None:
             require(set(row) == set(mapped) and all(type(q) in (float, int) and math.isfinite(q)

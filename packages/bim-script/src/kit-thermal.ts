@@ -1334,7 +1334,7 @@ export const thermal = {
     return { status: "review", plans };
   },
 
-  /** Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator reviews inputs, approves execution and decides whether to publish qualified results. */
+  /** Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy. */
   proposeRoomStudy(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomStudyProposal {
     const helper = "thermal.proposeRoomStudy";
     assertKnownOptions(spec, roomTerminalOptions, helper);

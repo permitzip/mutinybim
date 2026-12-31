@@ -1,6 +1,6 @@
 # Reviewed room heat exchange
 
-An agent can request a study with `thermal.planRoomExchange` in a complete read. The `room-exchange` example illustrates the request. Its label is illustrative. The host must already have a trusted single-zone export for the chosen space. Use the [EnergyPlus contract](energyplus-exchange.md) and the [OpenFOAM worker](thermal-foam.md). See [the window protocol](coupled-window.md) for timing and signs.
+An agent can request a study with `thermal.planRoomExchange` in a complete read. The `room-exchange` example illustrates the request. In model HVAC mode the host compiles the case from the current BIM. [Detailed air loops](live-hvac.md#detailed-air-loops-from-the-bim-model) keep other native EnergyPlus zones while exchanging heat with one CFD room. Manual bindings need a trusted single-zone export. Use the [EnergyPlus contract](energyplus-exchange.md) and the [OpenFOAM worker](thermal-foam.md). See [the window protocol](coupled-window.md) for timing and signs.
 
 Run this module with Node and tsx on an isolated host with no write access to a BIM model. Use one worker per job and restrict CPU, disk, process count and network access. Never run a script-supplied export. The trusted service owns both callbacks below.
 
@@ -34,6 +34,11 @@ exposed areas in m². The reported `cells` bounds storage. The number of
 air cells in the final mesh is `domainReview.fluidCells`. Check the net
 air volume in m³ and the count of omitted grid probes. Changing geometry
 invalidates approval even when the outer dimensions stay the same.
+
+For detailed air loops, verify `domainReview.zone` against the selected
+space and its serving equipment. The worker requires matching world
+coordinates on the fitted room, even when another zone has the same shape.
+Check the other zones' controls and sizing assumptions before approval.
 
 The fitted worker supports a single dry room with laminar air, a flat
 floor and ceiling, and fixed insulated no-slip obstructions. Review

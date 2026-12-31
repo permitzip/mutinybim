@@ -20,7 +20,7 @@ import { angledFootprint } from "../../packages/bim-pack-mechanical/src/airflow/
 import { domainCore, domainGrid } from "./domain-grid.mjs";
 import { domainProbes, occupiedPoints } from "./occupied-sampling.mjs";
 import { faceLedger } from "./face-ledger.mjs";
-import { airSchedule, boundaryRate, timeReview } from "./air-steps.mjs";
+import { airSchedule, designBoundaryRate, timeReview } from "./air-steps.mjs";
 import { cavityBenchmark } from "./cavity.mjs";
 import { solveWindow } from "./coupled-window.mjs";
 import { liveJetChecks } from "./live-jet.mjs";
@@ -28,13 +28,14 @@ import { jetTolerance } from "./jet-profile.mjs";
 import { roundJetBenchmark } from "./round-jet.mjs";
 import { projectPlayback } from "./project-playback.mjs";
 import { checkTerminals } from "./thermal-foam.mjs";
+import { terminalSensitivity } from "./terminal-ports.mjs";
 
 export {roomRequest};
 const protocol = {
   version:1, engines:["EnergyPlus 26.1","OpenFOAM Foundation 14"],
   scope:"Dry sealed opaque box, passive zone, laminar air, uniform sensible gains, initially still. Research only.",
   sampling:"Room-local points in metres. End-of-interval cell air temperature (K) and velocity (m/s).",
-  budget:"Reference cavity then three room runs. 12 trials per interval, 300 seconds per interval, 30 minutes total.",
+  budget:"Reference cavity then three room runs. Each run allows 12 trials and 300 seconds of exchange per interval, including retries. The whole study has 30 minutes.",
   meshFraction:0.15, timeFraction:0.05, refinementK:0.1, airDifferenceK:0.2,
 };
 
@@ -119,11 +120,11 @@ export function roomSnapshot(plan,current) {
   let rate = 0;
   let domainReview;
   if (domain) {
-    const mapping = domainFaces(epJSON,domain,dimensionsM);
+    const mapping = domainFaces(epJSON,domain,dimensionsM,liveHVAC?.airLoops ? liveHVAC.zone : undefined,originM);
     const candidates = occupied;
     for (const layers of [4,6]) {
       const fitted = domainGrid(domain,dimensionsM,spec.maxCellM,layers,terminals,spec.withModelHVAC,mapping,false,openings);
-      rate = Math.max(rate,boundaryRate(fitted.ports,fitted.widths));
+      rate = Math.max(rate,designBoundaryRate(fitted.ports,fitted.widths,openings));
       const probes = domainProbes(candidates,fitted,originM,dimensionsM,selection?.seats!==undefined);
       const {airVolumeM3,activeCells,solidAreas} = fitted;
       if (domainReview && (Math.abs(airVolumeM3-domainReview.airVolumeM3)>1e-7 ||
@@ -132,7 +133,7 @@ export function roomSnapshot(plan,current) {
       }
       const ids = new Set(probes.map(p=>p.id));
       occupied = candidates.filter(p=>ids.has(p.id));
-      domainReview = {airVolumeM3,fluidCells:activeCells.length,solidAreas,faces:mapping.faces,
+      domainReview = {zone:mapping.zone,airVolumeM3,fluidCells:activeCells.length,solidAreas,faces:mapping.faces,
         omittedGridPoints:candidates.length-occupied.length};
     }
   } else {
@@ -146,7 +147,7 @@ export function roomSnapshot(plan,current) {
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
     protocol,epJSON,epw,occupied,...active,...(playback && {playback}),...(radiation && {radiation}),
-    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep)}),
+    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep,Boolean(domain && spec.withModelHVAC))}),
     ...(hvacReview && {hvacReview}),
     ...(derived && {modelTerminalFaces:derived.faces,
       terminalReview:"Compare the mapped terminal plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
@@ -162,18 +163,17 @@ export function roomSnapshot(plan,current) {
     receipt.domain = domain;
     receipt.domainReview = domainReview;
     const angled = angledFootprint(domain);
-    receipt.protocol = {...receipt.protocol,version:openings ? 10 : angled ? 8 : 7,
+    receipt.protocol = {...receipt.protocol,version:11,
+      ...(spec.withModelHVAC && terminals?.length && {wallGrading:"Fitted wall bands span up to 0.24 m. The last to first cell width ratios are 2.25 and 1.5. Compare four and six layers and repeat with half the air timestep."}),
       scope:(angled ? "Angled walls use clipped prisms. Check diagonal cell sizes and mesh quality. " : "Orthogonal room. ")+
         (openings ? "Check jamb coordinates, band elevations and observed flow for each fitted opening. " : "")+
         "Fixed obstructions are insulated no-slip boundaries. Check the net air volume, "+
         "occupied probes, and 4/6-layer refinement at the outermost walls. "+
         (receipt.protocol===protocol ? "Passive laminar study. Research only." : receipt.protocol.scope)};
-    const zones = Object.keys(epJSON.Zone);
-    if (zones.length!==1) throw Error("Select a single zone for a fitted room study.");
-    const [zone] = zones;
+    const {zone} = domainReview;
     // The gross thermal enclosure stays intact. Both air storage calculations
     // use only the connected fluid volume. Never mutate the host export.
-    receipt.epJSON = {...epJSON,Zone:{[zone]:{...epJSON.Zone[zone],volume:domainReview.airVolumeM3}}};
+    receipt.epJSON = {...epJSON,Zone:{...epJSON.Zone,[zone]:{...epJSON.Zone[zone],volume:domainReview.airVolumeM3}}};
     for (const id of new Set(domain.obstructions.map(b=>b.elementId))) watched.push(asElementId(id));
   }
   for (const source of hvacReview?.sources ?? []) {
@@ -207,7 +207,9 @@ export function sensitivity(first,second) {
     const ventilation = b.air.ventilation;
     if (!!a.air.ventilation !== !!ventilation) throw Error("Terminal configuration changed.");
     const relative = (x,y)=>Math.abs(x-y)/Math.max(0.05*b.durationS,Math.abs(y));
-    const terminalFraction = ventilation ? Math.max(relative(a.air.ventilation.netJ,ventilation.netJ),
+    const terminalFraction = ventilation ? Math.max(
+      terminalSensitivity(a.air.ventilation.records,ventilation.records,b.durationS),
+      relative(a.air.ventilation.netJ,ventilation.netJ),
       relative(a.air.ventilation.openingJ ?? 0,ventilation.openingJ ?? 0)) : 0;
     if (!!a.envelope.hvac !== !!b.envelope.hvac) throw Error("HVAC configuration changed.");
     const outdoor = outdoorSensitivity(a.envelope.hvac?.outdoorAir,b.envelope.hvac?.outdoorAir);
@@ -230,7 +232,7 @@ export function sensitivity(first,second) {
 // and compare exactly N, N and 2N steps in each EnergyPlus interval.
 export async function roomRefinements(input,signal,solve) {
   const {substeps,adaptiveTimeStep} = input.spec;
-  const schedule = adaptiveTimeStep ? airSchedule(input.spec) : undefined;
+  const schedule = adaptiveTimeStep ? airSchedule(input.spec,undefined,false,input.timeControl?.initialBaseSteps) : undefined;
   const runs = Array(3).fill(null);
   let parent;
   for (;;) {
@@ -240,7 +242,10 @@ export async function roomRefinements(input,signal,solve) {
     const layers = stage===0 ? 4 : 6;
     const n = stage===2 ? substeps*2 : substeps;
     const captureFrames = stage===2 ? input.spec.playbackFrames : undefined;
-    const run = await solve({...input,captureFrames,spec:{...input.spec,layers,substeps:n}},signal,schedule,stage);
+    // Supply only a starting guess from the preceding grid of this job.
+    // Never carry forward a field, a load or any convergence history.
+    const seed = input.domain && input.spec.withModelHVAC && stage>0 ? runs[stage-1].steps : undefined;
+    const run = await solve({...input,captureFrames,spec:{...input.spec,layers,substeps:n}},signal,schedule,stage,seed);
     if (run.mode!=="two-way") return {failed:{...run,qualified:false,layers,substeps:run.timeStep?.steps ?? n}};
     parent ??= JSON.stringify(run.parent);
     if (parent!==JSON.stringify(run.parent)) throw Error("Parent changed during refinement.");
@@ -261,7 +266,8 @@ async function verifyWindow(input,signal) {
   const {runs,failed} = await roomRefinements(input,signal,solveWindow);
   if (failed) return {...failed,reference};
   const refined = runs[2];
-  const diagnostics = {reference,...roomDiagnostics(runs),
+  const peakCo = Math.max(...runs.flatMap(r=>r.steps.map(s=>s.air.maxCo)));
+  const diagnostics = {reference,peakCo,...roomDiagnostics(runs),
     ...(input.spec.adaptiveTimeStep && {timeSteps:runs.map(run=>run.steps.map(step=>step.timeStep))})};
   if (input.jets) {
     diagnostics.jetReference = jetReference;
@@ -271,7 +277,8 @@ async function verifyWindow(input,signal) {
     }
   }
   if (!roomConverged(diagnostics)) {
-    return {mode:"one-way",qualified:false,parent:refined.parent,diagnostics,reason:"Room sensitivity or mean air check failed."};
+    return {mode:"one-way",qualified:false,parent:refined.parent,diagnostics,failureCode:"refinement",
+      reason:"Room sensitivity or mean air check failed."};
   }
   const ledger = faceLedger(runs,input.originM,input.dimensionsM,protocol,input.domainReview?.faces);
   const radiation = input.radiation && occupiedRadiation(refined,input);
@@ -298,7 +305,7 @@ export function roomConverged({mesh,time,airDifferenceK}) {
 async function run(receipt,signal) {
   const {epJSON:model,epw,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings} = receipt;
   return withWeather(epw,weather =>
-    verifyWindow({domain:receipt.domain,domainReview:receipt.domainReview,modelId:receipt.modelId,revision:receipt.revision,model,weather,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings,protocol:receipt.protocol},signal));
+    verifyWindow({timeControl:receipt.timeControl,domain:receipt.domain,domainReview:receipt.domainReview,modelId:receipt.modelId,revision:receipt.revision,model,weather,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings,protocol:receipt.protocol},signal));
 }
 
 export async function withWeather(epw,work) {
@@ -339,6 +346,7 @@ export function reviewedJob(snapshot,review,run,signal) {
   };
   const authorized = AbortSignal.any([signal,cancel.signal]);
   const settled = (async () => {
+    let timeout;
     try {
       signal.throwIfAborted();
       const approval = await review(structuredClone(receipt),authorized);
@@ -348,12 +356,14 @@ export function reviewedJob(snapshot,review,run,signal) {
         return;
       }
       state = {status:"running",fingerprint};
-      const deadline = AbortSignal.any([authorized,AbortSignal.timeout(1800000)]);
+      timeout = AbortSignal.timeout(1800000);
+      const deadline = AbortSignal.any([authorized,timeout]);
       const result = await run(receipt,deadline);
       deadline.throwIfAborted();
       if (read().status === "running") state = {status:"complete",fingerprint,result};
     } catch {
       if (read().status !== "stale") state = {status:signal.aborted ? "cancelled" : "failed",
+        ...(timeout?.aborted && !signal.aborted && {failureCode:"study-timeout"}),
         reason:"Check approval, reference cavity, engine versions, case and runtime budget. No coupled result."};
     }
   })();

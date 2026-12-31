@@ -1348,9 +1348,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.proposeRoomStudy",
-    summary: "Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator reviews inputs, approves execution and decides whether to publish qualified results.",
-    topics: ["run CFD in Mutiny", "in-app CFD", "start room simulation", "launch room CFD", "review a CFD run", "approve room simulation", "room CFD approval", "run EnergyPlus in editor", "room study link", "publish CFD results"],
-    searchPhrases: ["run CFD in Mutiny", "in-app CFD", "start room simulation", "launch room CFD", "review a CFD run", "approve room simulation", "room CFD approval", "run EnergyPlus in editor", "room study link", "publish CFD results"],
+    summary: "Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy.",
+    topics: ["run CFD in Mutiny", "in-app CFD", "start room simulation", "launch room CFD", "review a CFD run", "approve room simulation", "room CFD approval", "run EnergyPlus in editor", "room study link", "publish CFD results", "fine mesh CFD", "room solver checks", "CFD qualification", "CFD convergence", "review mesh sensitivity", "check CFD stability"],
+    searchPhrases: ["run CFD in Mutiny", "in-app CFD", "start room simulation", "launch room CFD", "review a CFD run", "approve room simulation", "room CFD approval", "run EnergyPlus in editor", "room study link", "publish CFD results", "fine mesh CFD", "room solver checks", "CFD qualification", "CFD convergence", "review mesh sensitivity", "check CFD stability"],
     signature: "proposeRoomStudy(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomStudyProposal",
     example: kitExampleSource("room-study"),
   },

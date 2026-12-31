@@ -10,6 +10,10 @@ import { RoomStudy, roomStudyRequest } from "../../packages/bim-editor/demo/room
 import { releasedRoomField } from "../../packages/bim-editor/demo/room-field-store.ts";
 import { bimFixture } from "./bim-fixture.mjs";
 import { viewerFile } from "./room-review.mjs";
+import { roomProtocol } from "./reviewed-exchange.mjs";
+import { maxCo } from "./air-steps.mjs";
+
+const checks = {peakCo:0.404,airDifferenceK:0.121,meshFraction:0.133,timeFraction:0.021};
 
 // Completing the worker also rereads the protected inputs asynchronously.
 async function finished(invoke,jobId) {
@@ -30,14 +34,14 @@ async function fixture(t,solve) {
   const intent = {modelId:model.modelId,revision:model.revision,spaceId};
   const access = {owner:"operator-session",copyId:model.modelId,current:async()=>model};
   const calls = [];
-  const summary = {...intent,spec:plan.spec,fingerprint:randomUUID()};
+  const summary = {...intent,spec:plan.spec,fingerprint:randomUUID(),protocol:roomProtocol,timeControl:{maxCo}};
   const field = viewerFile({status:"complete",result:{mode:"two-way",qualified:true,
     playback:{...intent,caseId:plan.spec.caseId,originM:plan.originM,widths:[[3],[3],[2.5]],
       frames:[1,2].map(endS=>({endS,temperaturesK:[293],velocitiesMps:[[0,0,0]]}))}}},model);
   const service = new RoomStudy(async(task,signal)=>{
     calls.push(task);
     if (!task.approval) return {summary};
-    return solve ? solve(task,signal) : {field};
+    return solve ? solve(task,signal) : {field,checks};
   },root,key,inputs);
   t.after(async()=>{
     service.close();
@@ -94,11 +98,16 @@ test("prepare, approve and publish are independent and bound to owner, model and
   assert.equal(calls[1].approval,fingerprint);
   assert.ok(!JSON.stringify(calls).includes(key));
   assert.equal(result.status,"qualified");
+  assert.match(result.message,/Peak Courant 0.404.*0.5/);
+  assert.match(result.message,/0.121 K.*0.2 K/);
+  assert.match(result.message,/mesh 13.3%.*15%.*time step 2.1%.*5%/);
+  assert.match(result.message,/Numerical checks only/);
   assert.ok(!JSON.stringify(result).includes("velocitiesMps"));
   assert.equal(await releasedRoomField(model,model.modelId,root),null);
   const release = {...approval,action:"publish"};
   assert.equal((await invoke(release)).code,403);
   assert.equal((await invoke(release,key)).body.status,"published");
+  assert.equal((await invoke({action:"status",jobId})).body.message,undefined);
   assert.equal(await releasedRoomField(model,model.modelId,root),field);
   assert.equal((await invoke(release,key)).code,409);
 });
@@ -108,7 +117,7 @@ test("revocation, a same-revision input change or cancellation aborts a pending 
     let aborted = false;
     const data = await fixture(t,(_,signal)=>new Promise(resolve=>signal.addEventListener("abort",()=>{
       aborted = true;
-      resolve({field:data.field});
+      resolve({field:data.field,checks});
     })));
     const {invoke,prepare,model,access,key,root} = data;
     const {jobId,fingerprint} = (await invoke(prepare)).body;
@@ -137,6 +146,7 @@ test("reviewed schedules cannot change on the way to approval or publication",as
   await save([{travel:0}]);
   assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
   assert.equal(await releasedRoomField(model,model.modelId,root),null);
+  assert.equal((await invoke({action:"status",jobId})).body.message,undefined);
 });
 
 test("a qualified field from another case in the same room cannot be published",async t=>{
@@ -144,7 +154,7 @@ test("a qualified field from another case in the same room cannot be published",
   const {invoke,prepare,key,field,model,root} = await fixture(t,()=>outcome);
   const other = JSON.parse(field);
   other.playback.caseId = "different-case";
-  outcome = {field:JSON.stringify(other)};
+  outcome = {field:JSON.stringify(other),checks};
   const {jobId,fingerprint} = (await invoke(prepare)).body;
   assert.equal((await invoke({action:"approve",jobId,fingerprint},key)).code,200);
   assert.equal((await finished(invoke,jobId)).status,"failed");
@@ -162,6 +172,32 @@ test("a failed, one-way or malformed result cannot be published",async t=>{
   }
 });
 
+test("reject an ambiguous worker reply even if it also contains a valid field",async t=>{
+  const data = await fixture(t,()=>({mode:"one-way",field:data.field,checks}));
+  const {invoke,prepare,key} = data;
+  const {jobId,fingerprint} = (await invoke(prepare)).body;
+  await invoke({action:"approve",jobId,fingerprint},key);
+  assert.equal((await finished(invoke,jobId)).status,"failed");
+  assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
+});
+
+test("a field needs complete, finite verification within every approved limit",async t=>{
+  for (const evidence of [undefined, {}, {...checks,log:"private"}, {...checks,peakCo:NaN},
+    {...checks,peakCo:0.501}, {...checks,meshFraction:-0.001}, {...checks,timeFraction:Infinity},
+    {...checks,airDifferenceK:0.201}, {...checks,airDifferenceK:"0.121"},
+    {...checks,meshFraction:0.151}, {...checks,timeFraction:0.051}]) {
+    const data = await fixture(t,()=>({field:data.field,...(evidence && {checks:evidence})}));
+    const {invoke,prepare,key,model,root} = data;
+    const {jobId,fingerprint} = (await invoke(prepare)).body;
+    await invoke({action:"approve",jobId,fingerprint},key);
+    const result = await finished(invoke,jobId);
+    assert.equal(result.status,"failed");
+    assert.doesNotMatch(JSON.stringify(result),/private|temperaturesK|Peak Courant/);
+    assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
+    assert.equal(await releasedRoomField(model,model.modelId,root),null);
+  }
+});
+
 test("report the stability limit without exposing private logs or a failed field",async t=>{
   const data = await fixture(t,()=>({failed:true,field:data.field,stepLimit:{minimum:1108,ceiling:1000},log:"private"}));
   const {invoke,prepare,key} = data;
@@ -172,4 +208,25 @@ test("report the stability limit without exposing private logs or a failed field
   assert.match(result.message,/1108 air steps.*1000/);
   assert.doesNotMatch(JSON.stringify(result),/private|temperaturesK/);
   assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
+});
+
+test("only recognized failures give solver guidance and no failed study releases a field",async t=>{
+  for (const [failureCode,expected] of [
+    ["interval-timeout",/interval.*time limit/i],
+    ["trial-limit",/trial limit/i],
+    ["study-timeout",/study.*time limit/i],
+    ["refinement",/mesh.*time step/i],
+    ["private",/No qualified/],
+  ]) {
+    const data = await fixture(t,()=>({failed:true,failureCode,field:data.field,reason:"private"}));
+    const {invoke,prepare,key,model,root} = data;
+    const {jobId,fingerprint} = (await invoke(prepare)).body;
+    await invoke({action:"approve",jobId,fingerprint},key);
+    const result = await finished(invoke,jobId);
+    assert.equal(result.status,"failed");
+    assert.match(result.message,expected);
+    assert.doesNotMatch(JSON.stringify(result),/private|temperaturesK/);
+    assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
+    assert.equal(await releasedRoomField(model,model.modelId,root),null);
+  }
 });
