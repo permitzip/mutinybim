@@ -741,6 +741,7 @@ function ftypeField(elements: Elements, r: FeederTypeRow, field: string): FieldV
     case "name":
       return { text: r.mark };
     case "description":
+    case "remarks":
       return { text: r.description ?? "" };
     case "conductors":
     case "conductors_bracketed": {

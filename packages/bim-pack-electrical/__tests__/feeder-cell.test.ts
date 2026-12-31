@@ -36,6 +36,17 @@ describe("feeder schedule cells", () => {
     expect(feederCellEdit(b.head.elements, "F100T", "mark")).toBeNull();
   });
 
+  it("reads a feeder remarks column through the same field the editor writes", () => {
+    const { b, cell, edit } = fixture();
+    const read = (field: string) => feederTypeField(b.head.elements, type.mark, field).text;
+    expect(read("remarks")).toBe(cell("remarks").rawValue);
+    edit("remarks", "  North distribution  ");
+    expect(read("remarks")).toBe("North distribution");
+    expect(read("description")).toBe(read("remarks"));
+    b.ok({ type: "undo", revision: b.head.revision });
+    expect(read("remarks")).toBe(type.description);
+  });
+
   it("keeps the set count outside a complete bracketed group through a schedule edit", () => {
     const { b, cell, edit } = fixture();
     const field = "conductors_bracketed";
