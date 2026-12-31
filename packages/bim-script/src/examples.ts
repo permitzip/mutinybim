@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "ontology-change-impact", title: "Engineering ontology graph query and wall change impact",
+    builds: "Runs a bounded read-only engineering ontology change-impact query (`checks.changeImpact`, `checks.ontologyGraph`, `checks.ontologySchema`) returning portable `mutinybim.ontology-graph/1` JSON with traversal paths, model/branch/revision, recorded vs derived provenance rules, evidence references, affected openings, runs, systems, zones, spaces, candidate requirements, questions, decisions, sheets, coverage, and truncation. Runs offline on a synthetic fixture when started on an empty model, or read-only against an existing model such as Showcase (`--showcase`).",
+    topics: ["ontology", "engineering ontology", "change impact", "move wall", "BIM graph", "portable JSON", "mutinybim.ontology-graph/1", "provenance", "Brick", "Digital Buildings", "PROV-O", "checks.changeImpact", "checks.ontologyGraph", "checks.ontologySchema", "affected sheets", "affected decisions", "missing links"] },
   { name: "open-web-steel-joists", title: "Open-web steel joists and joist girders",
     builds: "Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.",
     topics: ["structural.steelJoist", "open web steel joist", "joist girder", "SJI", "bar joist", "joist loads", "OWSJ"] },
@@ -95,6 +98,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-member-settings", title: "Structural member design settings",
     builds: "Creates one synthetic W16×26 beam, sets explicit type defaults and a member-level Cb override through set_element_values, and reports both. Values are illustrative; the script runs no design calculation.",
     topics: ["structural", "member settings", "struct.section_behavior", "struct.boundary_condition", "unbraced length", "Lb", "Cb", "serviceability", "type defaults", "member override", "set_element_values"] },
+  { name: "structural-serviceability-policy", title: "Policy-driven structural beam serviceability check", fixture: "showcase",
+    builds: "Evaluates structural beam deflections against the host's shared firm/project policy context (struct.deflection_limits lookup table, design limits, code_of_record.structural, and explicit member criteria) via structural.serviceability(ctx), reporting explicit missing-data states (unavailable_library, missing_table, invalid_table) without silently passing.",
+    topics: ["structural", "serviceability", "deflection", "deflection limits", "policy context", "lookup_table", "struct.deflection_limits", "design_limit", "code_of_record.structural", "structural.serviceability", "L/360", "L/240", "beam deflection"] },
   { name: "foundation-types", title: "Foundation types, type-based schedules and concrete quantity summary",
     builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
     topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "pile cap schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
@@ -347,8 +353,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads unclaimed and overlapping room area on three sample slabs: an L-shaped slab less its stair opening (62 m² net, 4 m² unclaimed, 8 m² claimed twice, the notch room off the slab), a slab with a diagonal edge (92 m², 16 m² unclaimed, 2 m² claimed twice) and a slab sloped 3 in 4 (50 m² in plan, 62.5 m² on its face). With showcase on it reads the saved Level 2 slab, its openings and the four Level 2 spaces on G-468, without editing.",
     topics: ["room coverage", "floor coverage", "unclaimed slab area", "room overlap", "slab openings", "L-shaped slab", "notched slab", "diagonal edge", "sloped slab", "surface area"] },
   { name: "floor-room-contact", title: "Compare plan coverage with modeled floor contact",
-    builds: "Builds a 30 m² mezzanine deck hosted on the ground level 2.7 m up, a workshop under it and two mezzanine rooms on it. Plan mode counts the workshop on the deck's level; horizontal_contact mode counts the two rooms whose floors are at the deck top (24 m², 6 m² unclaimed) and gives the workshop's 2700 mm gap. With showcase on it reads the saved Level 2 slab with the four Level 2 spaces and sp-103 on Level 1 below, in both modes, without editing.",
-    topics: ["floor contact", "horizontal contact", "room on slab", "mezzanine", "raised floor", "vertical separation", "room coverage", "stacked rooms"] },
+    builds: "Builds a 30 m² mezzanine deck hosted on the ground level 2.7 m up, a workshop under it and two mezzanine rooms on it, plus a 5% sloped ramp with a matching sloped room and a flat room. Plan mode counts the workshop on the deck's level; horizontal_contact mode counts the rooms whose modeled floors stand on the slab's top plane (both flat and sloped) and excludes separated or differently sloped rooms with verticalGap. With showcase on it reads the saved Level 2 slab with the four Level 2 spaces and sp-103 on Level 1 below, in both modes, without editing.",
+    topics: ["floor contact", "horizontal contact", "sloped contact", "sloped slab", "room on slab", "mezzanine", "raised floor", "vertical separation", "room coverage", "stacked rooms"] },
   { name: "floor-area-budget", title: "Check a slab against target room areas and a reserve",
     builds: "Builds an 80 m² floor with a 48 m² office and a 20 m² store and reads it with three budgets: 45 and 22 m² targets with an 8 m² reserve (within, 5 m² unprogrammed, the office 3 m² over its target), the same with a 55 m² office target (over allocated) and an office target only (underdetermined: the store has none). With showcase on it reads the saved Level 2 terrace slab and the balcony terrace (204) against a 78 ft² target and a 4 ft² reserve, as G-472 prints, without editing.",
     topics: ["area budget", "target area", "area reserve", "over allocated", "programme area", "room coverage", "floor area"] },
@@ -583,6 +589,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "vent-dead-leg-trim", title: "Vent dead leg trim",
     builds: "Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.",
     topics: ["vent", "VTR", "vent through roof", "riser", "dead leg", "trim", "extend", "vertical run", "trim back to tee", "tee to elbow", "IPC 905.2", "axis", "routes.trimExtend"] },
+  { name: "cross-level-branch", title: "Drain joined to a trunk on another level",
+    builds: "A 4 in. trunk on level B2 and two drains on B1 joined to it: one drawn from the trunk with routes.branch and no height given, one already there and joined with routes.connectInto by naming the trunk. Neither moves or changes level, and the report shows the trunk's height from B1.",
+    topics: ["cross level", "another level", "different level", "level below", "B1", "B2", "basement", "trunk on another floor", "connect across levels", "branch", "drain", "routes.branch", "routes.connectInto"] },
   { name: "vent-header-slope", title: "Vent header slope",
     builds: "Draws a 3 in. PVC vent stack with two 2 in. dry-vent headers. One is routed graded at 1/8 in. per ft with routes.branch and slope; the other is drawn level, as found, then re-graded in place with routes.slope so it falls back to the stack while the lavatory vent riser at its far end stretches (IPC 905.2).",
     topics: ["vent", "vent header", "dry vent", "horizontal vent", "slope", "grade", "regrade", "set_slope", "drain back", "IPC 905.2", "routes.slope", "level vent", "drag_run", "grip"] },
@@ -861,6 +870,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["gate", "compare gates", "design record", "as built", "as-built", "frozen stage", "estimate versus actual", "quantities by basis", "traceability"],
   },
   {
+    name: "as-built-differences",
+    title: "As-built element differences with recorded reasons and live feedback log schedule",
+    builds: "Compares a baseline design snapshot against an as-built state with documents.asBuiltDifferences (classifying moved and resized elements, joining field-verify answers, and reporting \"no recorded reason\" on unexplained changes) and places a live status-filtered feedback log schedule on a sheet with documents.feedbackLogSchedule.",
+    topics: ["as-built", "as-built differences", "field changes", "moved", "resized", "retyped", "no recorded reason", "feedback log", "feedback log schedule", "status filter", "documents.asBuiltDifferences", "documents.feedbackLogSchedule", "field verify"],
+  },
+  {
     name: "check-rule-settings",
     title: "Check rule settings",
     builds: "Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.",
@@ -1062,6 +1077,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["layout suggestion", "assistant layout", "washroom layout", "restroom layout", "toilet room", "plumbing fixtures", "fixture layout", "water closet", "lavatory", "clear floor space", "fixture spacing", "room constraints", "keep clear", "door swing", "path of travel"],
   },
   {
+    name: "assistant-plant-room-layout",
+    title: "Mechanical equipment in a plant room, laid out round constraints and checked with technicalRoomFit",
+    builds: "A 6.4 m by 4.6 m plant room with an inswing 1000 mm service door and a structural column. Reads the room's constraints (building.roomConstraints), places an air handler (inlet, front service clearance, top headroom) and a pump skid clear of the door swing, clear path and column, verifies plan fit and equipment removal through the door against a tight comparison alcove with documents.technicalRoomFit, then runs post-layout checks (building.roomConstraints again, checks.clashes, building.pathOfTravel, checks.doorClearance) and reports pass/fail before approval. A layout check, not a code determination.",
+    topics: ["layout suggestion", "assistant layout", "plant room layout", "mechanical room layout", "equipment layout", "technical room fit", "service clearance", "headroom", "equipment removal", "room constraints", "clashes", "path of travel", "door clearance", "checks to run after layout"],
+  },
+  {
+    name: "assistant-layout-compare",
+    title: "Compare two layout parameter sets and design options side by side (no blended score)",
+    builds: "A conditioned 10 m by 7 m studio room with windows, an inswing door and a column. Reads building.roomConstraints once, compares standard vs generous workstation spacing parameter sets separately per metric, places the chosen parameter set and runs post-layout verification (building.pathOfTravel, building.roomConstraints, checks.doorClearance, checks.clashes), checks the space program with documents.measureDesignOption, and compares glazing options side by side on energy, quantities and first cost via checks.compareOptions with per-metric rankings, explicit notCompared reasons and no blended score.",
+    topics: ["layout suggestion", "assistant layout", "compare two layouts", "compare layouts", "layout options", "layout parameters", "spacing options", "design options", "checks.compareOptions", "documents.measureDesignOption", "no blended score", "room constraints", "path of travel"],
+  },
+  {
     name: "audience-issue-review",
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
@@ -1183,9 +1210,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "install-status-filter",
-    title: "Installed-status view filter: the classes the editor colours by",
-    builds: "Draws four walls, puts three in a construction stage due done by 2027-01-29, records one installed and inspected and the fourth (in no stage) installed, then reads schedule.installStatusFilter on 2027-01-31: one inspected, one installed, two late. The editor's Colour by installed status colours the same classes. Places the key on a new sheet as a live block.",
-    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "late", "4d", "site", "legend"],
+    title: "Installed-status view filter: saved view filter, monochrome printed hatches, and live key",
+    builds: "Draws four walls, puts three in a construction stage due done by 2027-01-29, records one installed and inspected and the fourth (in no stage) installed, reads schedule.installStatusFilter on 2027-01-31, saves an installStatusFilter on a plan view for monochrome status hatches, and places both the hatched plan and live key block on a new sheet.",
+    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "printed hatch", "monochrome hatch", "late", "4d", "site", "legend"],
+  },
+  {
+    name: "earned-value",
+    title: "Earned value (PV, EV, SV, SPI) from priced installed quantity",
+    builds: "Draws walls and a column across two dated construction stages, records installs with schedule.setInstallStatus, imports a synthetic private rate book in memory with cost.sourceFromTable, and computes BAC, planned value (PV), earned value (EV), schedule variance (SV), and schedule performance index (SPI) with cost.earnedValue while reporting unpriced items transparently.",
+    topics: ["earned value", "pv", "ev", "sv", "spi", "planned value", "schedule variance", "schedule performance index", "installed", "progress", "cost", "4d", "5d", "rate table"],
   },
   {
     name: "install-sheet",
@@ -1216,6 +1249,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Long-lead timeline against the 4D stages",
     builds: "Places three switchboards and a generic fan, adds an early power stage and a later fit-out stage with planned starts, puts one switchboard in each, stores the switchboard's lead time with its source, then reads when it must be ordered against the stage that first needs it (checked against a status date) and creates a live long-lead timeline schedule.",
     topics: ["long lead", "lead time", "order by", "need by", "4D", "construction stage", "procurement", "timeline", "schedule"],
+  },
+  {
+    name: "long-lead-timeline-runs",
+    title: "Long-lead timeline with staged runs, per-size products and allowance items",
+    builds: "Places an allowance switchboard and routes one busway system with two nominal sizes carrying distinct products (8\"x5\" selected, 10\"x5\" marked as an explicit allowance), assigns them to a 4D construction stage, then reads schedule.longLeadTimeline with runs and creates a live longLeadTimelineSchedule showing order-by dates, summed lengths and allowance states without fabricating vendor names.",
+    topics: ["long lead", "lead time", "order by", "need by", "4D", "construction stage", "procurement", "timeline", "schedule", "busway", "cable tray", "runs", "per size", "allowance", "selection state"],
   },
   {
     name: "spool-sheets",
@@ -1489,6 +1528,20 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["utility service boundary handoff", "service point", "point of demarcation", "utility side", "customer side", "receiving equipment", "utility charge", "estimate", "outstanding inputs", "source pin"],
   },
   {
+    name: "roof-interface",
+    title: "Rooftop equipment & roof interface handoff",
+    builds: "Reads the Showcase east flat roof (net plan area minus its 3 ft opening, 5 slope zones), access and service clearance reservations, and RTU-1's footprint from part geometry. Keeps what the model says apart from what a pinned source says and what nobody has supplied yet; unlinked submittal pins keep mass and curb unverified. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["roof interface handoff", "rooftop equipment handoff", "roof curb", "roof opening", "equipment footprint", "equipment mass", "equipment weight", "access reservation", "service clearance", "source pin"],
+  },
+  {
+    name: "foundation-anchor-handoff",
+    title: "Pad, anchor & foundation interface handoff",
+    builds: "Reads Showcase pads FTG-1A, FTG-2A and S521-F1 (with its modeled base plate & anchor rod assembly S521-BP1), includes site coordinates because the Showcase site record names EPSG:2283 and NAVD88, preserves reaction signs including negative uplift, and lists missing geotechnical and reaction source pins. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["foundation handoff", "pad anchor handoff", "pad footing", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "source pin"],
+  },
+  {
     name: "power-scenario",
     title: "Power scenario",
     builds: "Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.",
@@ -1513,6 +1566,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Schematic development pro forma by phase",
     builds: "Draws a residential wrap round a three-level garage (units drawn as rooms, stalls counted on each deck) and a liner beside a two-level garage in two construction stages, then cost.proForma works GSF by use, units, stalls, hard and soft cost, land, NOI, yield on cost, value and residual land value per stage from placeholder assumptions the script keeps, and prints the summary on a sheet. Counts the model lacks come from the assumptions, and the report says which.",
     topics: ["pro forma", "development pro forma", "yield on cost", "residual land value", "noi", "cap rate", "rent", "units", "parking stalls", "gsf", "mixed-use", "phasing", "developer", "feasibility"],
+  },
+  {
+    name: "development-cash-flow",
+    title: "Monthly development cash flow and unlevered IRR",
+    builds: "Draws a 24,000 SF residential building in a dated construction stage and compares a 12-month build against a 24-month build with cost.cashFlow: identical $7.0M total development cost ($1.0M land in month 0, $6.0M build spread evenly), $600k/yr stabilized NOI, 6-month linear lease-up and sale 18 months after build ends at a 6% cap rate ($10.0M value), showing ~24.1% vs ~18.1% annual unlevered IRR, peak cash needed, equity multiple and exact cent reconciliation. Placeholder assumptions stay in the script; nothing financial is stored in the model.",
+    topics: ["cash flow", "monthly cash flow", "irr", "unlevered irr", "equity multiple", "peak cash needed", "lease up", "pro forma", "development", "construction stage", "planned dates", "feasibility"],
   },
   {
     name: "utility-demand-letter",
@@ -1549,6 +1608,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bids leveled within one bid package",
     builds: "Levels two made-up HVAC bids with cost.compareBids, against the whole phase and then within the HVAC bid package alone (scope: a package cost.bidPackages returned; the Showcase's Building B by default). Within the package only its elements are priced and checked, so other trades' codes are no longer gaps and the line one bid priced only in part shows. The bids are held by the script; nothing is stored.",
     topics: ["bid leveling", "bid package", "bids per package", "trade", "scope", "scope gaps", "subcontractor", "hvac", "cost.compareBids", "cost.bidPackages"],
+  },
+  {
+    name: "bid-package-scope",
+    title: "Bid package scope cover sheet and furnish-and-install split",
+    builds: "Marks a deliberate furnish-and-install split across two packages with splitRole so shared elements land in deliberateSplits rather than doubleAssigned, reads one package's matching drawing sheets, unshown elements and open questions with cost.bidPackageScope, and places a live cover-sheet block on G-992 with cost.bidPackageScopeBlock and documents.placeCalcBlock. Quantities, drawings and open questions only; no amounts are stored or printed.",
+    topics: ["bid package", "bid package scope", "scope sheet", "cover sheet", "furnish and install", "deliberate split", "splitRole", "drawings index", "open questions", "unshown elements", "live block", "cost.bidPackageScope", "cost.bidPackageScopeBlock", "cost.bidPackages"],
   },
   {
     name: "version-delta",
@@ -2063,9 +2128,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "electrical-plan-symbols",
     title: "Review electrical symbols against the drawing legend",
-    builds: "Checks for wall receptacles that have no host or look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.",
+    builds: "Checks for wall switches, dimmers and receptacles without hosts, wall outlets that look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.",
     fixture: "showcase",
-    topics: ["wall-receptacle-host", "floating outlet", "unhosted receptacle", "electrical-plan-symbol-review", "wall receptacle", "boxed duplex", "floor box symbol", "GFCI symbol", "GFI dot", "square around outlet", "wall outlet symbol", "disconnect symbol", "boxed DS", "fixture symbols", "overlapping downlights", "reference legend", "checks.clashReport"],
+    topics: ["wall-control-host", "floating switch", "unhosted dimmer", "wall-receptacle-host", "floating outlet", "unhosted receptacle", "electrical-plan-symbol-review", "wall receptacle", "boxed duplex", "floor box symbol", "GFCI symbol", "GFI dot", "square around outlet", "wall outlet symbol", "disconnect symbol", "boxed DS", "fixture symbols", "overlapping downlights", "reference legend", "checks.clashReport"],
   },
   {
     name: "lighting-control-symbols",
@@ -2233,9 +2298,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "anchor-drill-points",
     title: "Ceiling anchor drill points",
-    builds: "List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with slab edge, beam and opening distances and flags. Changes nothing unless onSheet is on: then each support's holes go on a new sheet as a live list (routes.placeAnchorPoints).",
+    builds: "List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with any anchor type and embedment recorded on the support or its type, slab edge, beam and opening distances and flags, plus optional per-run support spacing against maxSpacingFt. Changes nothing unless onSheet is on: then each support's holes go on a new sheet as a live list (routes.placeAnchorPoints).",
     fixture: "showcase",
-    topics: ["anchor points", "drill points", "hanger anchors", "drilling robot", "layout points", "trapeze rods", "ceiling inserts", "slab underside", "anchor points on a sheet"],
+    topics: ["anchor points", "drill points", "hanger anchors", "drilling robot", "layout points", "trapeze rods", "ceiling inserts", "slab underside", "anchor points on a sheet", "anchor type", "anchor embedment", "hanger spacing", "support spacing"],
   },
   {
     name: "service-runs",
@@ -2512,6 +2577,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
+  {
+    name: "site-yield-unit-mix",
+    title: "Site yield study with unit mix, step-backs and derived setbacks",
+    fixture: "showcase",
+    builds: "Works Parcel B-1's yield from setbacks derived off the parcel outline, with an upper-storey step-back inset and a 3-type residential unit mix (Studio, 1BR, 2BR) with per-type parking ratios, reporting per-storey gross/net areas and reconciled unit counts. Reads only.",
+    topics: ["civil.yieldStudy", "site yield", "unit mix", "step-backs", "upper-storey footprint", "derived setbacks", "zoning envelope", "parking ratio", "residual area"],
+  },
   { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",
@@ -2595,6 +2667,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Re-grade a sewer to a revised utility survey",
     builds: "Lays an 8\" sanitary pipe and links two DXF survey revisions; the second re-shoots it 40 mm lower downstream, drawn the other way. civil.regradeToCadSurvey holds the upstream end, which still matches, and grades the pipe with routes.slope so its downstream invert lands on the survey; plan position is kept. Reviews the pipe against the survey before and after.",
     topics: ["civil.regradeToCadSurvey", "civil.reviewCadUtilityRevision", "routes.slope", "re-grade", "regrade", "utility survey", "survey revision", "dxf", "invert", "sewer"],
+  },
+  {
+    name: "cad-survey-add-join-pipe",
+    title: "Add a new surveyed site pipe from CAD and join it to an open end",
+    builds: "Lays an existing 8\" PVC site water main and links a 3D DXF survey revision containing a new surveyed extension on layer W-NEW. civil.addCadSurveyPipe places the new pipe copying size, material, service/system and OD from the existing water pipe, records start and end inverts, and leaves both ends unconnected. civil.joinCadSurveyPipe then joins its matching collinear start end to the existing main's open end via connect_runs.",
+    topics: ["civil.addCadSurveyPipe", "civil.joinCadSurveyPipe", "connect_runs", "utility survey", "survey revision", "new pipe", "join pipe", "open end", "dxf", "water", "invert"],
   },
   {
     name: "terrain-wall-contact",
@@ -3219,7 +3297,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Layout points for a total station",
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
-    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
+    name: "layout-points-sheet",
+    title: "Field layout sheet with plan markers, coordinate table, DXF and LandXML",
+    fixture: "showcase",
+    builds: "Builds a live Level 1 field layout sheet pairing a floor plan with crosshair point markers and point names beside a live coordinate table with survey basis and revision footer (grid intersections, column centres, wall sleeves and floor sleeves), and exports the exact same points as ASCII DXF (POINT + TEXT) and LandXML 1.2 (<CgPoints>).",
+    topics: ["layout points sheet", "field layout sheet", "stakeout sheet", "plan markers", "coordinate table", "documents.layoutPointsSheet", "documents.setLayoutPointName", "column_center", "column centres", "floor_sleeve", "floor sleeves", "layout-points-dxf", "layout-points-landxml", "dxf", "landxml", "cgpoints", "total station", "survey basis", "G-946"],
   },
   {
     name: "anchor-layout-points",
@@ -3298,8 +3383,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-work-schedule",
     title: "Construction stages in an IFC file as a work schedule",
-    builds: "Export the saved model as IFC 4.3 with include4d: one IfcWorkSchedule, an IfcTask per construction stage with its planned dates, the stage links as IfcRelSequence with their lag, and the elements built in each stage. The counts come back in metadata.counts.",
-    topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "construction stages", "gantt", "contractor", "sequence"],
+    builds: "Export the saved model as IFC 4.3 with include4d: planned and baseline IfcWorkSchedules, an IfcTask per construction stage with planned dates and Completion, split segments as nested IfcTasks via IfcRelNests, links as IfcRelSequence with lag, and assigned elements. The counts come back in metadata.counts.",
+    topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "IfcRelNests", "baseline schedule", "Completion", "construction stages", "gantt", "contractor", "sequence"],
   },
   {
     name: "ifc-check-ids",
@@ -3818,9 +3903,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-holes",
     title: "List the holes an imported wall and slab came in with",
-    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche as a recess, and the slab's holes as corners and area. Makes no edits.",
+    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche and the rebate in its own shape as recesses, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
-    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through", "niche", "recess"],
+    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through", "niche", "recess", "rebate"],
   },
   {
     name: "ifc-profiles",
@@ -4152,6 +4237,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["stair", "arrival", "slab", "opening", "junctions", "coordination"],
   },
   {
+    name: "stair-landing-continuity",
+    title: "Verify stair entry and exit landing continuity and verification coverage",
+    builds: "Binds both lower entry and upper exit slabs on a stair, measures continuous usable contact width and a 50 mm upper gap with 5 mm tolerance, restores the slab, exempts the lower entry as not_applicable, and reports structured verification coverage.",
+    topics: ["stair", "stair continuity", "landing continuity", "verification coverage", "entry slab", "arrival slab", "exempt", "not_applicable", "unknown", "junctions", "coordination"],
+  },
+  {
     name: "stair-given-sizes",
     title: "An existing stair at its measured sizes",
     builds: "Draws an unequal U-stair, 9 + 15 risers with 10 in. treads, 4'-0\" flights and landing and 8'-4\" between walls, exactly as measured. Reports the treads and landing that fall short of today's code instead of stretching them.",
@@ -4178,8 +4269,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "constructability-review",
     title: "Constructability review: details that often become RFIs",
-    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and a supply duct open at one end. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
-    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "question", "findings by category"],
+    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and an 18 ft supply duct open at one end with no declared support. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
+    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "unsupported run", "question", "findings by category"],
+  },
+  {
+    name: "constructability-tuning",
+    title: "Constructability support rules and project tuning with checks.configureRules",
+    builds: "A high-bay sample with an 18 ft horizontal supply duct (no declared support) and a suspended luminaire 15 ft below the roof slab. Inspects unsupported-run and ceiling-no-structure-above via checks.rules and checks.constructability, tunes severity and max_reach_mm via checks.configureRules, and clears the run finding with routes.setSupport.",
+    topics: ["constructability", "configureRules", "unsupported-run", "ceiling-no-structure-above", "max_unsupported_span_mm", "max_reach_mm", "hanger", "setSupport", "supportedRunId", "tune ruleset", "project standard", "firm standard"],
   },
   {
     name: "lighting-sheet-check",
@@ -4252,9 +4349,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "daylight-study",
-    title: "Daylight study of three rooms, overcast and sunny",
-    builds: "A 16 m by 5 m block in three rooms: an office with a south window, a store with no glazing and a court with no roof. Under a CIE overcast sky (building.daylight) the office gets its mean and minimum daylight factor and the share of its workplane at or above a 2 % threshold the script supplies; the store and the court are listed as not checked, with why. Then a sunny sky places the sun from the site at noon on 21 March 2027 (a blank model gets a sample site first). A study, not a certification. Sheet A-1125 shows the same study live for Showcase Level 1.",
-    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
+    title: "Daylight study per room: windows, sloped skylight and borrowed light",
+    builds: "Five rooms in a row: an office with a south window, a windowless alcove borrowing daylight from the office through an open doorway, a studio lit by a skylight with explicit visible transmittance in a sloped shed roof, a closed store with no glazing, and a court with no roof. Under a CIE overcast sky (building.daylight) the office, alcove and studio get mean and minimum daylight factor, source breakdown and share above a 2 % threshold; the store and court are listed as not checked with why. Then a sunny sky places the sun from the site at noon on 21 March 2027. A study, not a certification. Sheet A-1125 shows the live study and DF hatch bands on Showcase Level 1.",
+    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "skylight", "sloped roof", "roof glazing", "borrowed light", "open doorway", "cased opening", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
   },
   {
     name: "staged-unit-run",
