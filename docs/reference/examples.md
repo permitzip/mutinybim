@@ -845,7 +845,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. The host verifies the mesh and needs human approval to run either solver.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -853,6 +853,7 @@ Run it: `npm run example -- room-exchange --showcase`, or paste it to an assista
 // SPDX-License-Identifier: Apache-2.0
 import { defineScript, thermal } from "@permitzip/bim-script";
 
+// The operator verifies occupied sample locations in the trusted case before either solver runs.
 // The default case label is illustrative. Supply a trusted case ID for the active project.
 export default defineScript({
   kind: "layout",
