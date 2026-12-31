@@ -153,6 +153,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["NdsTimberColumnCheckResult", 'Same<Omit<K.NdsTimberColumnCheckResult, "calculation">, Omit<R.NdsTimberColumnCheckResult, "calculation">>'],
   ["NdsTimberColumnBlockSpec", "Same<Parameters<typeof K.structural.ndsTimberColumnBlock>[0], R.NdsTimberColumnBlockSpec>"],
   ["NdsTimberColumnBlockResult", "Same<ReturnType<typeof K.structural.ndsTimberColumnBlock>, R.NdsTimberColumnBlockResult>"],
+  ["RcCorbelBracketSpec", "Same<Parameters<typeof K.structural.rcCorbelBracket>[1], R.RcCorbelBracketSpec>"],
+  ["RcCorbelBracketResult", 'Same<Omit<K.RcCorbelBracketResult, "calculation">, Omit<R.RcCorbelBracketResult, "calculation">>'],
+  ["RcCorbelBracketBlockSpec", "Same<Parameters<typeof K.structural.rcCorbelBracketBlock>[0], R.RcCorbelBracketBlockSpec>"],
+  ["RcCorbelBracketBlockResult", "Same<ReturnType<typeof K.structural.rcCorbelBracketBlock>, R.RcCorbelBracketBlockResult>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],

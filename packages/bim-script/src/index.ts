@@ -597,6 +597,18 @@ export type {
   NdsTimberColumnResult,
   NdsTimberColumnStatus,
 } from "./kit-nds-timber-column";
+export type {
+  RcCorbelBarSize,
+  RcCorbelBracketBlockResult,
+  RcCorbelBracketBlockSpec,
+  RcCorbelBracketDetail,
+  RcCorbelBracketResult,
+  RcCorbelBracketSpec,
+  RcCorbelConcreteType,
+  RcCorbelGoverningAscCriterion,
+  RcCorbelInterfaceCondition,
+  RcCorbelStatus,
+} from "./kit-rc-corbel-bracket";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

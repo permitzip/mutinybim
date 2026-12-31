@@ -3880,6 +3880,44 @@ export interface NdsTimberColumnResult {
 }
 export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
 export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type RcCorbelBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type RcCorbelConcreteType = "normalweight" | "sand_lightweight" | "all_lightweight";
+export type RcCorbelInterfaceCondition = "monolithic" | "roughened_cold_joint" | "unroughened_cold_joint";
+export type RcCorbelGoverningAscCriterion = "flexure_plus_tension" | "shear_friction_plus_tension" | "minimum_steel";
+export type RcCorbelStatus = "PASS" | "FAIL";
+export interface RcCorbelBracketSpec {
+  readonly mark?: string; readonly width_in: number; readonly depth_at_face_in: number; readonly effective_depth_in?: number;
+  readonly cover_to_tie_centroid_in?: number; readonly depth_at_outer_bearing_in: number; readonly shear_span_in: number;
+  readonly bearing_plate_width_in: number; readonly bearing_plate_length_in: number; readonly confinement_area_in2?: number;
+  readonly fc_psi: number; readonly fy_psi: number; readonly concrete_type?: RcCorbelConcreteType; readonly interface_condition?: RcCorbelInterfaceCondition;
+  readonly vu_kips: number; readonly nuc_kips?: number; readonly special_provisions_prevent_tension?: boolean;
+  readonly provided_asc_in2?: number; readonly provided_ah_in2?: number; readonly primary_bar_size?: RcCorbelBarSize; readonly design_criteria_source?: string;
+}
+export interface RcCorbelBracketBlockSpec extends RcCorbelBracketSpec { readonly title?: string }
+export interface RcCorbelBracketDetail {
+  readonly status: RcCorbelStatus; readonly overallPass: boolean; readonly failedChecks: readonly string[]; readonly mark: string | null;
+  readonly widthIn: number; readonly depthAtFaceIn: number; readonly effectiveDepthIn: number; readonly coverToCentroidIn: number;
+  readonly depthAtOuterBearingIn: number; readonly outerDepthMinIn: number; readonly shearSpanIn: number; readonly avOverD: number;
+  readonly bearingPlateWidthIn: number; readonly bearingPlateLengthIn: number; readonly bearingAreaIn2: number; readonly confinementAreaIn2: number | null;
+  readonly bearingConfinementFactor: number; readonly fcPsi: number; readonly fyPsi: number; readonly fyShearFrictionPsi: number; readonly fyShearFrictionCapped: boolean;
+  readonly concreteType: RcCorbelConcreteType; readonly interfaceCondition: RcCorbelInterfaceCondition; readonly lambda: number; readonly muFriction: number;
+  readonly phiCorbel: number; readonly phiBearing: number; readonly vuKips: number; readonly nucInputKips: number; readonly nucMinRequiredKips: number;
+  readonly nucDesignKips: number; readonly nucMinGoverned: boolean; readonly specialProvisionsPreventTension: boolean; readonly muFactoredInKips: number;
+  readonly shearCapStressPsi: number; readonly shearCapRule: string; readonly vnMaxKips: number; readonly phiVnMaxKips: number; readonly shearCapUtilization: number;
+  readonly avfIn2: number; readonly anIn2: number; readonly afIn2: number | null; readonly flexureSectionOk: boolean;
+  readonly ascMinIn2: number; readonly ascFlexPlusTensionIn2: number | null; readonly ascShearFrictionPlusTensionIn2: number;
+  readonly ascReqIn2: number; readonly ascGoverning: RcCorbelGoverningAscCriterion; readonly providedAscIn2: number | null;
+  readonly ascAutoRecommended: boolean; readonly primarySteelUtilization: number | null; readonly recommendedPrimaryBars: string;
+  readonly ahReqIn2: number; readonly stirrupZoneDepthIn: number; readonly providedAhIn2: number | null; readonly ahAutoRecommended: boolean;
+  readonly stirrupSteelUtilization: number | null; readonly recommendedStirrups: string; readonly bnKips: number; readonly phiBnKips: number;
+  readonly bearingStressAppliedPsi: number; readonly bearingStressCapacityPsi: number; readonly bearingUtilization: number;
+  readonly primaryBarSizeForLd: RcCorbelBarSize; readonly developmentLengthStraightIn: number; readonly developmentLengthTopBarIn: number;
+  readonly frontAnchorageNote: string; readonly rearDevelopmentNote: string;
+  readonly avOverDOk: boolean; readonly outerDepthOk: boolean; readonly nucLimitOk: boolean; readonly shearCapOk: boolean;
+  readonly bearingOk: boolean; readonly primarySteelOk: boolean; readonly stirrupSteelOk: boolean;
+}
+export interface RcCorbelBracketResult { readonly calc: "struct.rc_corbel_bracket"; readonly status: RcCorbelStatus; readonly detail: RcCorbelBracketDetail; readonly calculation: RunResult }
+export interface RcCorbelBracketBlockResult { readonly template: "struct.rc_corbel_bracket"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }

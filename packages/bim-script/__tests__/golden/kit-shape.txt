@@ -1437,6 +1437,8 @@ structural.proposeHouseFraming :: proposeHouseFraming(ctx: ScriptContext, spec: 
 structural.proposeStudPacks :: proposeStudPacks(ctx: ScriptContext, transfer: string, spec: StudPackDesignSpec): readonly StudPackProposal[]
 structural.rcBeamBlock :: rcBeamBlock(spec: RcBeamCheckSpec): RcBeamBlockResult
 structural.rcBeamCheck :: rcBeamCheck(ctx: ScriptContext, spec: RcBeamCheckSpec): RcBeamCheckResult
+structural.rcCorbelBracket :: rcCorbelBracket(ctx: ScriptContext, spec: RcCorbelBracketSpec): RcCorbelBracketResult
+structural.rcCorbelBracketBlock :: rcCorbelBracketBlock(spec: RcCorbelBracketBlockSpec): RcCorbelBracketBlockResult
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.reviewLateralSystem :: reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.roofFraming :: roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo

@@ -12,6 +12,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.ndsTimberColumnCheck`](#structuralndstimbercolumncheck): Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda).
 - [`structural.ndsTimberColumnBlock`](#structuralndstimbercolumnblock): Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.rcCorbelBracket`](#structuralrccorbelbracket): Design and check a reinforced concrete corbel or bracket per ACI 318-19 §16.5, §22.9 shear-friction, and §22.8 bearing strength (`struct.rc_corbel_bracket`): checks applicability limits av/d <= 1.0 (§16.5.1.1) and outer edge depth h_outer >= 0.5d (§16.5.2.2), enforces mandatory minimum horizontal tension Nuc >= 0.2 Vu (§16.5.3.5) and Nuc <= Vu, checks maximum shear-friction cap Vn,max (normalweight monolithic vs 800bd lightweight/cold-joint), computes shear-friction steel Avf (fy capped at 60,000 psi per §22.9.1.4), exact flexural steel Af, direct tension steel An, primary tension reinforcement Asc, closed horizontal stirrups Ah in upper (2/3)d, bearing plate concrete stress (phi = 0.65), and front/rear anchorage detailing.
+- [`structural.rcCorbelBracketBlock`](#structuralrccorbelbracketblock): Build a live `struct.rc_corbel_bracket` ACI 318-19 §16.5 concrete corbel and bracket calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
@@ -408,6 +410,94 @@ export default defineScript({
     });
     const sheet = documents.sheet(ctx, { number: "S-795", name: "NDS-2024 TIMBER COLUMN CHECK" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.rcCorbelBracket
+
+Design and check a reinforced concrete corbel or bracket per ACI 318-19 §16.5, §22.9 shear-friction, and §22.8 bearing strength (`struct.rc_corbel_bracket`): checks applicability limits av/d <= 1.0 (§16.5.1.1) and outer edge depth h_outer >= 0.5d (§16.5.2.2), enforces mandatory minimum horizontal tension Nuc >= 0.2 Vu (§16.5.3.5) and Nuc <= Vu, checks maximum shear-friction cap Vn,max (normalweight monolithic vs 800bd lightweight/cold-joint), computes shear-friction steel Avf (fy capped at 60,000 psi per §22.9.1.4), exact flexural steel Af, direct tension steel An, primary tension reinforcement Asc, closed horizontal stirrups Ah in upper (2/3)d, bearing plate concrete stress (phi = 0.65), and front/rear anchorage detailing. Read-only.
+
+```ts
+rcCorbelBracket(ctx: ScriptContext, spec: RcCorbelBracketSpec): RcCorbelBracketResult
+```
+
+Topics: structural, concrete, corbel, concrete corbel, rc corbel, bracket, concrete bracket, precast corbel, ACI 318, ACI 318-19, 16.5, shear friction, shear-friction, Avf, Asc, Ah, closed horizontal stirrups, bearing plate, struct.rc_corbel_bracket
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.rcCorbelBracket(ctx, {
+      mark: "COR-1",
+      width_in: 16,
+      depth_at_face_in: 22,
+      effective_depth_in: 20,
+      depth_at_outer_bearing_in: 12,
+      shear_span_in: 6,
+      bearing_plate_width_in: 14,
+      bearing_plate_length_in: 6,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      concrete_type: "normalweight",
+      interface_condition: "monolithic",
+      vu_kips: 90,
+      nuc_kips: 20,
+      provided_asc_in2: 2.4,
+      provided_ah_in2: 1.2,
+    });
+    ctx.report("RC corbel bracket", { status: res.status, ascReqIn2: res.detail.ascReqIn2, ahReqIn2: res.detail.ahReqIn2, phiVnMaxKips: res.detail.phiVnMaxKips, phiBnKips: res.detail.phiBnKips });
+  },
+});
+```
+
+</details>
+
+## structural.rcCorbelBracketBlock
+
+Build a live `struct.rc_corbel_bracket` ACI 318-19 §16.5 concrete corbel and bracket calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates geometry, bearing plate size, material strengths, interface condition, factored Vu/Nuc loads, and optional reinforcement upfront.
+
+```ts
+rcCorbelBracketBlock(spec: RcCorbelBracketBlockSpec): RcCorbelBracketBlockResult
+```
+
+Topics: structural, concrete, corbel, concrete corbel, rc corbel, bracket, concrete bracket, ACI 318-19, 16.5, shear friction, calc block, live block, sheet, placeCalcBlock, struct.rc_corbel_bracket
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.rcCorbelBracketBlock({
+      mark: "COR-1",
+      width_in: 16,
+      depth_at_face_in: 22,
+      effective_depth_in: 20,
+      depth_at_outer_bearing_in: 12,
+      shear_span_in: 6,
+      bearing_plate_width_in: 14,
+      bearing_plate_length_in: 6,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      vu_kips: 90,
+      nuc_kips: 20,
+      provided_asc_in2: 2.4,
+      provided_ah_in2: 1.2,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-776", name: "ACI 318-19 RC CORBEL & BRACKET DESIGN" });
+    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { title: block.title, options: block.options });
+    ctx.report("Placed RC corbel block", { sheet, itemId, template: block.template });
   },
 });
 ```

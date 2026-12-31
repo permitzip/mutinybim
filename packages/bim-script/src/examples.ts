@@ -3236,6 +3236,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "timber column", "wood column", "glulam column", "sawn lumber", "column buckling", "column stability", "CP", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "ASD", "LRFD", "structural.ndsTimberColumnCheck", "structural.ndsTimberColumnBlock", "struct.nds_timber_column", "calc block"],
   },
   {
+    name: "rc-corbel-bracket",
+    title: "ACI 318-19 concrete corbel & bracket design (§16.5, §22.9, §22.8)",
+    builds: "Runs struct.rc_corbel_bracket via structural.rcCorbelBracket across a precast parking garage monolithic normalweight corbel (COR-1, PASS), a sand-lightweight monolithic corbel with mandatory Nuc raised to 0.2 Vu and 800bd shear cap (COR-2, PASS), an overstressed undersized corbel (FAIL), and an av/d > 1.0 + shallow outer-edge violation (FAIL), then places COR-1 and COR-2 side by side as live calculation blocks on a new structural sheet via structural.rcCorbelBracketBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "concrete corbel", "rc corbel", "corbel", "concrete bracket", "bracket", "precast corbel", "ACI 318-19", "16.5", "shear friction", "shear-friction", "Avf", "Asc", "Ah", "closed horizontal stirrups", "bearing plate", "structural.rcCorbelBracket", "structural.rcCorbelBracketBlock", "struct.rc_corbel_bracket", "calc block", "S-776"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",
