@@ -491,6 +491,26 @@ describe('2D & 3D ModelSession routing: always-visible previews, mid-segment tap
     check(getModel())
   })
 
+  it.each([[8, 6], [6, 8]])('joins an open end at %i ft to one at %i ft facing it, changing height before it (#448)', (fromFt, toFt) => {
+    const pipe = { type: 'route_run', domain: 'pipe', levelId: 'lvl-1', size: PIPE2, system: CW } as const
+    let m = runCmd(modelWithLevel(), { ...pipe, idPrefix: 'a', elevationMm: fromFt * FT, points: [{ x: 0, y: 0 }, { x: 4 * FT, y: 0 }] })
+    m = runCmd(m, { ...pipe, idPrefix: 'b', elevationMm: toFt * FT, points: [{ x: 16 * FT, y: 0 }, { x: 20 * FT, y: 0 }] })
+    const { session, getModel } = headlessSession(m)
+    session.armRoute({ domain: 'pipe', levelId: 'lvl-1', size: PIPE2, system: CW, elevationMm: 9 * FT, riseStyle: 'vertical' })
+    session.startRouteOn('a-s1', 'end')
+    const internal = session as unknown as { openEndTarget: (elementId: string, port: string) => never; commitRoute: (to: never) => string | null }
+    expect(internal.commitRoute(internal.openEndTarget('b-s1', 'start'))).toMatch(/^Routed and connected to/)
+    const done = getModel()
+    expect((done.elements['a-s1'] as RunSegment).links.end).toBeDefined()
+    expect((done.elements['b-s1'] as RunSegment).links.start).toBeDefined()
+    // Both runs stay at their own heights, and a riser between them makes the change.
+    expect([(done.elements['a-s1'] as RunSegment).end.z, (done.elements['b-s1'] as RunSegment).start.z].map(Math.round)).toEqual([fromFt * FT, toFt * FT].map(Math.round))
+    const riser = Object.values(done.elements).filter((e): e is RunSegment => e.kind === 'run_segment' && Math.abs(e.start.z - e.end.z) > 1)
+    expect(riser).toHaveLength(1)
+    expect(riser[0]!.start.x).toBeGreaterThan(14 * FT)
+    expect(validateModel(done)).toEqual([])
+  })
+
   it('extends a short riser before turning when the elbow cannot fit on its existing end', () => {
     const duct = { domain: 'duct', levelId: 'lvl-1', size: DUCT8R, system: SA } as const
     const start = runCmd(modelWithLevel(), {

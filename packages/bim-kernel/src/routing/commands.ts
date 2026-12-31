@@ -35,7 +35,9 @@ import {
   sub3,
   unit3,
   withLink,
+  type PortInfo,
 } from "./geometry";
+import { stepCode } from "./command-chain";
 import { RISER_DEFAULT_WIDTH_AXIS, elbowTakeoffMm, hostedBranchFitTarget, portWidthAxis, segmentWidthAxis, straightPiece, takeoffDepth, transitionShape, transitionShiftVector, widthAxisFor } from "./fittings/geometry";
 import { domainHasFamilies, fittingFamilies, fittingFamily, resolveFitting, slotFor, systemDefault, type FittingFamily } from "./fittings/library";
 import { hasSides, onItsSide, planDuctFrames } from "./orientation";
@@ -565,8 +567,10 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, s
       const fixedEnd = a === end && lastRise !== undefined;
       const inherited = heightGiven && !fixedEnd ? heightIfLeftOut(b.model, cmd) : undefined;
       const offer = inherited !== undefined && Math.abs(inherited - P.z) <= tol;
+      // Two fixed ends at different heights: with no height given the route makes the change itself (`routeRun`).
+      const joins = !offer && !fixedEnd && heightGiven && cmd.pumped !== true && start?.ref !== undefined && end?.ref !== undefined && !isVertical(start.outward);
       const action = fixedEnd ? "set the last height change to that height" : "route at that height";
-      refuse("unsupported_geometry", `${a.label} is at ${len(P.z)}; ${action} to meet it${offer ? ", or leave the height out and the route takes the connector's height" : ""}`);
+      refuse("unsupported_geometry", `${a.label} is at ${len(P.z)}; ${action} to meet it${offer ? ", or leave the height out and the route takes the connector's height" : joins ? `, or give the route no height of its own and it ${P.z > elev ? "rises" : "drops"} just before it` : ""}`);
     }
     return [P];
   };
@@ -769,7 +773,72 @@ function mergeStraightThrough(nodes: readonly RunPoint[], inPlan = false): RunPo
   return pts;
 }
 
-function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "route_run" }>): ExecuteResult {
+type RouteRunCommand = Extract<RoutingCommand, { type: "route_run" }>;
+
+/** The two side-facing ports a route joins, when they sit at different heights and the route names no height of its own; else null. A run marked pumped goes as drawn. */
+function heightGap(model: ModelState, given: RouteRunCommand): { readonly from: PortInfo; readonly to: PortInfo } | null {
+  if (given.elevationMm !== undefined || given.pumped === true || given.riseStyle === "vertices" || given.points.some((p) => p.elevationMm !== undefined)) return null;
+  const portAt = (ep: RouteEndpoint | undefined): PortInfo | null => {
+    if (!ep || ep.kind === "run_branch") return null;
+    return portInfoIn(model.elements, ep.kind === "part" ? { elementId: asElementId(ep.partId), port: ep.connectorId } : { elementId: asElementId(ep.elementId), port: ep.port }, given.levelId);
+  };
+  const [from, to] = [portAt(given.from), portAt(given.to)];
+  if (!from || !to || isVertical(from.direction) || isVertical(to.direction)) return null;
+  return Math.abs(from.position.z - to.position.z) > model.settings.connectorToleranceMm ? { from, to } : null;
+}
+
+/**
+ * A route between two fixed ports at different heights, with no height given anywhere: when it can't be built as
+ * drawn, it changes height on its last leg, just before the port it ends on. Each try is an ordinary route with one
+ * height change drawn in, so sizes, fitting room, straight lengths, slope and flow are judged as they are for a
+ * height change a person draws. A riser comes first, then the slopes this pipe's elbows make; a style asked for is
+ * the only one tried.
+ */
+function routeRun(model: ModelState, given: RouteRunCommand): ExecuteResult {
+  const gap = heightGap(model, given);
+  if (!gap) return routeRunAsDrawn(model, given);
+  const attempt = (cmd: RouteRunCommand): ExecuteResult => guard(() => routeRunAsDrawn(model, cmd));
+  const asDrawn = attempt(given);
+  if (asDrawn.ok) return asDrawn;
+  const units = unitSystemOf(model);
+  const S = gap.from.position;
+  const E = gap.to.position;
+  const points = [...given.points];
+  const last = points.at(-1);
+  const own = last && Math.hypot(last.x - E.x, last.y - E.y) <= model.settings.connectorToleranceMm ? points.pop() : undefined;
+  const before = points.at(-1) ?? S;
+  const leg = Math.hypot(E.x - before.x, E.y - before.y);
+  const dz = E.z - S.z;
+  // Each refusal keeps what the route as drawn was refused for, then says why changing height on the last leg didn't work either.
+  const asked = `${asDrawn.error.message}. `;
+  const where = `The route starts at ${lengthText(S.z, units)} and ends at ${lengthText(E.z, units)}, so it has to ${dz > 0 ? "rise" : "drop"} ${lengthText(Math.abs(dz), units)}`;
+  const pumped = (given.from !== undefined && isPumpedEndpoint(model.elements, given.from)) || (given.to?.kind === "part" && isPumpedEndpoint(model.elements, given.to));
+  const downstreamIsEnd = given.flow !== "against_points";
+  if (given.domain === "pipe" && isGravity(given.system.kind) && !pumped && downstreamIsEnd === dz > 0) {
+    const [high, low] = downstreamIsEnd ? [E.z, S.z] : [S.z, E.z];
+    refuse("unsupported_geometry", `${asked}This pipe drains by gravity from ${lengthText(low, units)} to a connection at ${lengthText(high, units)}, so it would have to climb ${lengthText(high - low, units)}. Start it higher, lower the end it drains into, or, if a pump lifts it, route it as pumped and give a point the connection's height`, asDrawn.error.elementIds);
+  }
+  // Only a last leg that points into the port can take the change.
+  if (leg <= model.settings.connectorToleranceMm || ((before.x - E.x) * gap.to.direction.x + (before.y - E.y) * gap.to.direction.y) / leg < 0.999) {
+    refuse(stepCode(asDrawn.error.code), `${asked}${where}. It does that on a straight last leg into the end it meets, and this one doesn't point into it. Bring it straight in, or give a point the height you want`, asDrawn.error.elementIds);
+  }
+  const made = runSlopeAngles(given.domain, given.system.kind, given.size);
+  const styles: readonly PointRiseStyle[] = given.riseStyle && given.riseStyle !== "vertices" ? [given.riseStyle] : ["vertical", ...(["45", "60", "22.5"] as const).filter((r) => made.some((a) => Math.abs(a - Number(r)) < 0.01))];
+  // Room for the elbow at the foot of the change and the straight piece into the port, up to half the leg.
+  const room = Math.min(leg / 2, 3 * sizeWidthOf(given.size) + model.settings.minStraightMm);
+  let why = asDrawn.error;
+  for (const riseStyle of styles) {
+    const back = room + (riseStyle === "vertical" ? 0 : Math.abs(dz) / Math.tan((Number(riseStyle) * Math.PI) / 180));
+    if (back >= leg) continue;
+    const at = { x: E.x + ((before.x - E.x) * back) / leg, y: E.y + ((before.y - E.y) * back) / leg, elevationMm: E.z, riseStyle };
+    const tried = attempt({ ...given, points: [...(points.length > 0 ? points : [{ x: S.x, y: S.y }]), at, { ...own, x: E.x, y: E.y }] });
+    if (tried.ok) return tried;
+    why = tried.error;
+  }
+  refuse(stepCode(why.code), `${asked}${where}. That doesn't fit on the last leg, which is ${lengthText(leg, units)} long${why.message === asDrawn.error.message ? "" : `. ${why.message}`}`, why.elementIds);
+}
+
+function routeRunAsDrawn(model: ModelState, given: Extract<RoutingCommand, { type: "route_run" }>): ExecuteResult {
   const cmd = withRouteHeight(model, given);
   requireRunHeights(model, cmd.levelId, [cmd.elevationMm, ...cmd.points.map((p) => p.elevationMm)]);
   if (!sizeFitsDomain(cmd.size, cmd.domain)) refuse("invalid_value", `${sizeLabel(cmd.size)} isn't a ${domainWord(cmd.domain)} size`);

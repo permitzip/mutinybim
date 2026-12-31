@@ -134,7 +134,7 @@ export interface RouteSpec {
   readonly system: RouteRun["system"];
   /** Explicit outside wrap or inside liner. Pass null to model bare duct/pipe with no system-default insulation. */
   readonly insulation?: RouteRun["insulation"] | null;
-  /** Centreline height above the level. Absent: the height of what the route starts or ends on. */
+  /** Centreline height above the level. Absent: the height of what the route starts or ends on; between two fixed ends at different heights, the route changes height on its last leg. */
   readonly height?: Measure;
   /** For a side `run_branch` on a level trunk, the point at that end must be on the trunk in plan. */
   readonly points: readonly RoutePoint[];

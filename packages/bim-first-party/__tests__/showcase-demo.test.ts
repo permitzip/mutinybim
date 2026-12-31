@@ -2155,6 +2155,7 @@ describe("createShowcaseDemoModel", () => {
       "P-155",
       "P-160",
       "P-164",
+      "P-168",
       "P-501",
       "Q-001",
       "Q-005",
@@ -3164,6 +3165,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-150") {
         // Two collectors in section and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p150-keep-stacks")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-168") {
+        // Two leaders in plan and section, and the table that reads their heights.
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("2 at 45°".toUpperCase());
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-155") {
         // Two short plans and their note: a sparse sheet on purpose.

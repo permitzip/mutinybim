@@ -5163,6 +5163,12 @@ export class ModelSession {
     if (spec.lastStretchFlex && everyRun && spec.domain === FLEX_DOMAIN && to?.endpoint.kind === 'part' && (from ? points.length >= 1 : points.length >= 2)) {
       return { type: 'route_into_flex', route: run, to: { partId: to.endpoint.partId, connectorId: to.endpoint.connectorId } }
     }
+    // Between two fixed ends the route names no height, so where they differ it changes height just before the one it ends on.
+    const fixed = (end: RouteTarget | null) => end !== null && end.endpoint.kind !== 'run_branch' && !end.verticalEnd
+    if (fixed(from) && fixed(to) && !points.some((pt) => pt.elevationMm !== undefined)) {
+      const { elevationMm: _startHeight, ...level } = run
+      return { type: 'route_run', ...level, ...(to ? { to: to.endpoint } : {}) }
+    }
     return { type: 'route_run', ...run, ...(to ? { to: to.endpoint } : {}) }
   }
 

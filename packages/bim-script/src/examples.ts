@@ -912,6 +912,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["roof drain", "storm outlet", "add connector", "missing connector", "water heater connections", "scupper", "overflow drain", "downspout nozzle", "conductor head", "parapet", "roof drainage"],
   },
   {
+    name: "leader-to-lower-nozzle",
+    title: "Join an overflow leader to a nozzle at another height",
+    builds: "Two 4 in. leaders end above their overflow nozzles. Each joins its nozzle with no height given: the route drops on its last leg, straight down for one and at 45° for the other. A drain is never routed uphill. Flow, overflow height and flashing aren't checked.",
+    topics: ["different elevation", "different height", "elevation change", "route to connector", "connect at another height", "downspout nozzle", "overflow leader", "drop to connector", "offset", "roof drainage"],
+  },
+  {
     name: "hangers-and-pull-box",
     title: "Hangers with rods up to the slab, and a pull box in a conduit run",
     builds: "A 4 in. pipe hung from the slab above by three clevis hangers and a trapeze whose rods reach the slab, and a 2 in. EMT feeder with a pull box part way, so a fifth 90° bend is allowed past it. Hanger capacity, spacing and anchors, and box fill and angle pulls, aren't checked.",
