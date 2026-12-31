@@ -109,7 +109,7 @@ describe("structural.deepBeamStm and structural.deepBeamStmBlock", () => {
           horizontal_bar_size: "#5",
           horizontal_spacing_in: 10,
           provided_tie_area_in2: 12,
-          support_overhang_in: 6,
+          support_overhang_in: 24,
         });
         const db2 = structural.deepBeamStmBlock({
           mark: "DB-2",
@@ -131,7 +131,7 @@ describe("structural.deepBeamStm and structural.deepBeamStmBlock", () => {
           horizontal_bar_size: "#5",
           horizontal_spacing_in: 10,
           provided_tie_area_in2: 9,
-          support_overhang_in: 6,
+          support_overhang_in: 24,
         });
         const sheet = documents.sheet(ctx, { number: "S-797", name: "DEEP BEAM STM" });
         documents.placeCalcBlock(ctx, sheet, tg1.template, { x: units.mm(22), y: units.mm(20) }, {

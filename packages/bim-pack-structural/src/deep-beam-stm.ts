@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
-import { aci, bar, barSizeSchema, rootFcForShear, type BarSize } from "./aci-concrete";
+import { aci, bar, barSizeSchema, standardHookDevelopment, rootFcForShear, type BarSize } from "./aci-concrete";
 import {
   CalcRangeError,
   roundTo,
@@ -54,6 +54,7 @@ export type DeepBeamStmCheckName =
   | "ccc_node"
   | "cct_node"
   | "diagonal_strut"
+  | "tie_anchorage"
   | "tension_tie"
   | "crack_control_grid";
 export type DeepBeamStmAnchorageMode =
@@ -155,6 +156,10 @@ export const deepBeamStmInputSchema = z
     tie_bar_size: barSizeSchema.default("#9"),
     /** Beam extension beyond outer edge of support bearing plate for tie anchorage, in (default 0). */
     support_overhang_in: z.number().finite().min(0).max(60).default(0),
+    /** Minimum center-to-center spacing of hooks at either support, in. No confinement credit when omitted. */
+    hook_spacing_in: z.number().finite().positive().optional(),
+    /** Minimum clear side cover normal to the plane of hooks at either support, in. Distinct from end cover. */
+    hook_side_cover_in: z.number().finite().nonnegative().optional(),
     /** Clear end cover at beam end beyond support for hook/bar termination, in (default 2.0 in). */
     end_cover_in: z.number().finite().min(0.75).max(8).default(2.0),
   })
@@ -184,6 +189,9 @@ export const deepBeamStmInputSchema = z
       bad("top_node_height_in", "Top nodal zone height ws plus bottom tie width wt = 2 * yt cannot exceed overall beam depth h");
     }
 
+    if ((i.hook_side_cover_in ?? 0) * 2 + bar(i.tie_bar_size).db > i.width_in) {
+      bad("hook_side_cover_in", "Minimum hook side cover at both faces must fit in the beam width");
+    }
     const minCenterSpan = hasAsym
       ? (i.left_shear_span_in ?? 0) + (i.right_shear_span_in ?? 0)
       : 2 * (i.shear_span_in ?? 0);
@@ -229,6 +237,16 @@ export interface DeepBeamStmNodeFaceSummary {
 export interface DeepBeamStmResult {
   readonly status: DeepBeamStmStatus;
   readonly overallPass: boolean;
+  readonly sides: Readonly<Record<"left" | "right", {
+    readonly strutAngleDeg: number;
+    readonly effectiveLoadBearingLengthIn: number;
+    readonly cccNode: DeepBeamStmNodeFaceSummary;
+    readonly cctNode: DeepBeamStmNodeFaceSummary;
+    readonly diagonalStrutForceKips: number;
+    readonly diagonalStrutCapacityKips: number;
+    readonly diagonalStrutDc: number;
+    readonly anchorageAvailableIn: number;
+  }>>;
   readonly governingCheck: DeepBeamStmCheckName;
   readonly governingDc: number;
   readonly failedChecks: readonly DeepBeamStmCheckName[];
@@ -308,6 +326,8 @@ export interface DeepBeamStmResult {
   readonly anchorageAvailableIn: number;
   readonly straightDevelopmentIn: number;
   readonly hookDevelopmentIn: number;
+  readonly hookPsiR: number;
+  readonly hookPsiO: number;
   readonly hookPsiC: number;
   readonly hooksRequired: boolean;
   readonly hookAnchorageOk: boolean;
@@ -319,13 +339,14 @@ export interface DeepBeamStmResult {
     readonly ccc_node: number;
     readonly cct_node: number;
     readonly diagonal_strut: number;
+    readonly tie_anchorage: number | null;
     readonly tension_tie: number;
     readonly crack_control_grid: number | null;
   };
 }
 
 /** Suggest a clean single-size deformed bar layout meeting As,req. */
-function suggestTieLayout(requiredAreaIn2: number, preferredSize: BarSize): { readonly label: string; readonly areaIn2: number } {
+function suggestTieLayout(requiredAreaIn2: number, preferredSize: BarSize): { readonly label: string; readonly areaIn2: number; readonly size: BarSize } {
   const candidates: readonly BarSize[] = [preferredSize, "#9", "#10", "#11", "#8"];
   const unique = [...new Set(candidates)];
   let chosenSize: BarSize = preferredSize;
@@ -339,7 +360,7 @@ function suggestTieLayout(requiredAreaIn2: number, preferredSize: BarSize): { re
     }
   }
   const areaIn2 = roundTo(chosenCount * bar(chosenSize).area, 2);
-  return { label: `${chosenCount}-${chosenSize} (${areaIn2.toFixed(2)} in2)`, areaIn2 };
+  return { size: chosenSize, label: `${chosenCount}-${chosenSize} (${areaIn2.toFixed(2)} in2)`, areaIn2 };
 }
 
 /** Pure ACI 318-19 Chapter 23 & §9.9 Deep Beam Strut-and-Tie solver. */
@@ -386,18 +407,16 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
   let governingEnd: DeepBeamStmGoverningEnd = "symmetric";
   let governingShearSpanIn = leftShearSpanIn;
   let designShearKips = leftReactionKips;
-  let governingPtShearKips = leftPtReaction;
+
   if (Math.abs(leftReactionKips - rightReactionKips) > 1e-6) {
     if (leftReactionKips >= rightReactionKips) {
       governingEnd = "left";
       governingShearSpanIn = leftShearSpanIn;
       designShearKips = leftReactionKips;
-      governingPtShearKips = leftPtReaction;
     } else {
       governingEnd = "right";
       governingShearSpanIn = rightShearSpanIn;
       designShearKips = rightReactionKips;
-      governingPtShearKips = rightPtReaction;
     }
   }
 
@@ -419,6 +438,11 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
   const phiCccFceKsi = (PHI_STM * cccFcePsi) / 1000;
   const phiCctFceKsi = (PHI_STM * cctFcePsi) / 1000;
 
+  // For a single point load the reaction moments agree. When including self
+  // weight, envelope both lumped reactions rather than assuming that the
+  // higher reaction also gives the higher horizontal force.
+  const reactionMoment = Math.max(leftReactionKips * leftShearSpanIn, rightReactionKips * rightShearSpanIn);
+
   // Top CCC node compression depth ws (explicit or horizontal equilibrium at phi * fce,ccc)
   let topNodeHeightIn: number;
   let topNodeHeightSource: "explicit" | "equilibrium";
@@ -428,7 +452,7 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
     topNodeHeightSource = "explicit";
   } else {
     topNodeHeightSource = "equilibrium";
-    const k = (2 * designShearKips * governingShearSpanIn) / (phiCccFceKsi * widthIn);
+    const k = (2 * reactionMoment) / (phiCccFceKsi * widthIn);
     if (k < effectiveDepthIn * effectiveDepthIn) {
       topNodeHeightIn = effectiveDepthIn - Math.sqrt(effectiveDepthIn * effectiveDepthIn - k);
     } else {
@@ -440,17 +464,7 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
   // Lever arm & diagonal strut angle (§23.2.7)
   const leverArmIn = depthIn - yt - topNodeHeightIn / 2;
   if (!(leverArmIn > 0)) throw new CalcRangeError();
-  const thetaRad = Math.atan2(leverArmIn, governingShearSpanIn);
-  const strutAngleDeg = (thetaRad * 180) / Math.PI;
-  const sinTheta = Math.sin(thetaRad);
-  const cosTheta = Math.cos(thetaRad);
-  const tanTheta = Math.tan(thetaRad);
-  const strutAngleOk = strutAngleDeg >= MIN_STRUT_ANGLE_DEG - 1e-6;
-  const strutAngleDc = MIN_STRUT_ANGLE_DEG / strutAngleDeg;
-
-  // Truss member forces
-  const diagonalStrutForceKips = designShearKips / sinTheta;
-  const tensionTieForceKips = designShearKips / tanTheta;
+  const tensionTieForceKips = reactionMoment / leverArmIn;
   const topStrutForceKips = tensionTieForceKips;
 
   // Minimum distributed orthogonal crack-control reinforcement (§9.9.3.1 & §23.5)
@@ -490,67 +504,67 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
   const strutFcePsi = 0.85 * betaC * betaS * fcPsi;
   const phiStrutFceKsi = (PHI_STM * strutFcePsi) / 1000;
 
-  // Effective load bearing length serving the governing inclined strut at top CCC node
-  const effectiveLoadBearingLengthIn =
-    i.load_configuration === "twin_symmetric"
+  // Each diagonal connects a different face of the top node to its own support.
+  // A larger vertical reaction does not imply a smaller angle or a higher face D/C.
+  function side(span: number, reaction: number, pointReaction: number) {
+    const theta = Math.atan2(leverArmIn, span);
+    const sinTheta = Math.sin(theta);
+    const cosTheta = Math.cos(theta);
+    const diagonalStrutForceKips = reaction / sinTheta;
+    const effectiveLoadBearingLengthIn = i.load_configuration === "twin_symmetric"
       ? i.load_bearing_length_in
-      : i.load_bearing_length_in * (governingPtShearKips / i.factored_point_load_kips);
+      : i.load_bearing_length_in * pointReaction / i.factored_point_load_kips;
 
-  // Top CCC Node checks (bearing, back, inclined strut)
-  const cccBearingCapacityKips = phiCccFceKsi * widthIn * i.load_bearing_length_in;
-  const cccBearingDc = i.factored_point_load_kips / cccBearingCapacityKips;
-  const cccBackCapacityKips = phiCccFceKsi * widthIn * topNodeHeightIn;
-  const cccBackDc = topStrutForceKips / cccBackCapacityKips;
-  const cccStrutWidthIn = topNodeHeightIn * cosTheta + effectiveLoadBearingLengthIn * sinTheta;
-  const cccStrutCapacityKips = phiCccFceKsi * widthIn * cccStrutWidthIn;
-  const cccStrutDc = diagonalStrutForceKips / cccStrutCapacityKips;
-  const cccGoverningDc = Math.max(cccBearingDc, cccBackDc, cccStrutDc);
-  const cccNodeOk = equilibriumAchievable && cccGoverningDc <= 1.0 + 1e-6;
-  const cccNode: DeepBeamStmNodeFaceSummary = {
-    bearingCapacityKips: cccBearingCapacityKips,
-    bearingDc: cccBearingDc,
-    backCapacityKips: cccBackCapacityKips,
-    backDc: cccBackDc,
-    strutWidthIn: cccStrutWidthIn,
-    strutCapacityKips: cccStrutCapacityKips,
-    strutDc: cccStrutDc,
-    governingDc: cccGoverningDc,
-    ok: cccNodeOk,
-  };
+    function node(
+      strengthKsi: number, bearingLength: number, bearingForce: number,
+      height: number, strutBearingLength: number, equilibrium: boolean,
+    ): DeepBeamStmNodeFaceSummary {
+      const bearingCapacityKips = strengthKsi * widthIn * bearingLength;
+      const backCapacityKips = strengthKsi * widthIn * height;
+      const strutWidthIn = height * cosTheta + strutBearingLength * sinTheta;
+      const strutCapacityKips = strengthKsi * widthIn * strutWidthIn;
+      const bearingDc = bearingForce / bearingCapacityKips;
+      const backDc = tensionTieForceKips / backCapacityKips;
+      const strutDc = diagonalStrutForceKips / strutCapacityKips;
+      const governingDc = Math.max(bearingDc, backDc, strutDc);
+      return {
+        bearingCapacityKips, bearingDc, backCapacityKips, backDc, strutWidthIn, strutCapacityKips, strutDc,
+        governingDc, ok: equilibrium && governingDc <= 1 + 1e-6,
+      };
+    }
 
-  // Bottom CCT Node checks (bearing, back, inclined strut)
-  const cctBearingCapacityKips = phiCctFceKsi * widthIn * i.support_bearing_length_in;
-  const cctBearingDc = designShearKips / cctBearingCapacityKips;
-  const cctBackCapacityKips = phiCctFceKsi * widthIn * tieWidthIn;
-  const cctBackDc = tensionTieForceKips / cctBackCapacityKips;
-  const cctStrutWidthIn = tieWidthIn * cosTheta + i.support_bearing_length_in * sinTheta;
-  const cctStrutCapacityKips = phiCctFceKsi * widthIn * cctStrutWidthIn;
-  const cctStrutDc = diagonalStrutForceKips / cctStrutCapacityKips;
-  const cctGoverningDc = Math.max(cctBearingDc, cctBackDc, cctStrutDc);
-  const cctNodeOk = cctGoverningDc <= 1.0 + 1e-6;
-  const cctNode: DeepBeamStmNodeFaceSummary = {
-    bearingCapacityKips: cctBearingCapacityKips,
-    bearingDc: cctBearingDc,
-    backCapacityKips: cctBackCapacityKips,
-    backDc: cctBackDc,
-    strutWidthIn: cctStrutWidthIn,
-    strutCapacityKips: cctStrutCapacityKips,
-    strutDc: cctStrutDc,
-    governingDc: cctGoverningDc,
-    ok: cctNodeOk,
-  };
-
-  // Diagonal bottle-shaped strut check using controlling width min(ws_top, ws_bot)
-  const controllingStrutWidthIn = Math.min(cccStrutWidthIn, cctStrutWidthIn);
-  const controllingStrutEnd: DeepBeamStmControllingEnd =
-    Math.abs(cccStrutWidthIn - cctStrutWidthIn) <= 1e-6
-      ? "equal"
-      : cccStrutWidthIn < cctStrutWidthIn
-        ? "top_ccc"
-        : "bottom_cct";
-  const diagonalStrutCapacityKips = phiStrutFceKsi * widthIn * controllingStrutWidthIn;
-  const diagonalStrutDc = diagonalStrutForceKips / diagonalStrutCapacityKips;
-  const diagonalStrutOk = diagonalStrutDc <= 1.0 + 1e-6;
+    const cccNode = node(phiCccFceKsi, i.load_bearing_length_in, i.factored_point_load_kips,
+      topNodeHeightIn, effectiveLoadBearingLengthIn, equilibriumAchievable);
+    const cctNode = node(phiCctFceKsi, i.support_bearing_length_in, reaction,
+      tieWidthIn, i.support_bearing_length_in, true);
+    const controllingStrutWidthIn = Math.min(cccNode.strutWidthIn, cctNode.strutWidthIn);
+    const controllingStrutEnd: DeepBeamStmControllingEnd =
+      Math.abs(cccNode.strutWidthIn - cctNode.strutWidthIn) <= 1e-6
+        ? "equal"
+        : cccNode.strutWidthIn < cctNode.strutWidthIn ? "top_ccc" : "bottom_cct";
+    const diagonalStrutCapacityKips = phiStrutFceKsi * widthIn * controllingStrutWidthIn;
+    const anchorageAvailableIn =
+      i.support_bearing_length_in / 2 + yt * span / leverArmIn + i.support_overhang_in - i.end_cover_in;
+    return {
+      strutAngleDeg: theta * 180 / Math.PI, effectiveLoadBearingLengthIn, cccNode, cctNode,
+      controllingStrutWidthIn, controllingStrutEnd, diagonalStrutForceKips, diagonalStrutCapacityKips,
+      diagonalStrutDc: diagonalStrutForceKips / diagonalStrutCapacityKips, anchorageAvailableIn,
+    };
+  }
+  const left = side(leftShearSpanIn, leftReactionKips, leftPtReaction);
+  const right = side(rightShearSpanIn, rightReactionKips, rightPtReaction);
+  const { effectiveLoadBearingLengthIn } = governingEnd === "right" ? right : left;
+  const strutAngleDeg = Math.min(left.strutAngleDeg, right.strutAngleDeg);
+  const strutAngleOk = strutAngleDeg >= MIN_STRUT_ANGLE_DEG - 1e-6;
+  const strutAngleDc = MIN_STRUT_ANGLE_DEG / strutAngleDeg;
+  const { cccNode } = left.cccNode.governingDc >= right.cccNode.governingDc ? left : right;
+  const { cctNode } = left.cctNode.governingDc >= right.cctNode.governingDc ? left : right;
+  const { governingDc: cccGoverningDc, ok: cccNodeOk } = cccNode;
+  const { governingDc: cctGoverningDc, ok: cctNodeOk } = cctNode;
+  const {
+    controllingStrutWidthIn, controllingStrutEnd, diagonalStrutForceKips, diagonalStrutCapacityKips, diagonalStrutDc,
+  } = left.diagonalStrutDc >= right.diagonalStrutDc ? left : right;
+  const diagonalStrutOk = diagonalStrutDc <= 1 + 1e-6;
 
   // Bottom tension tie steel (§23.7)
   const requiredTieAreaIn2 = (tensionTieForceKips * 1000) / (PHI_STM * fyPsi);
@@ -572,16 +586,16 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
   const tensionTieOk = tensionTieDc <= 1.0 + 1e-6;
 
   // Tie anchorage beyond extended nodal zone (§23.8.2 & §25.4.3)
-  const db = bar(i.tie_bar_size).db;
-  const anchorageAvailableIn =
-    i.support_bearing_length_in / 2 + tieWidthIn / (2 * tanTheta) + i.support_overhang_in - i.end_cover_in;
-  const smallBar = ["#3", "#4", "#5", "#6"].includes(i.tie_bar_size);
-  const straightDenom = smallBar ? 25 : 20;
-  const straightDevelopmentIn = Math.max(12.0, (fyPsi / (straightDenom * lambdaConcrete * sqrtFc)) * db);
-  // ACI 318-19 §25.4.3.1 & Table 25.4.3.2 standard 90-deg hook development length ldh
-  const hookPsiC = fcPsi < 6000 ? fcPsi / 15_000 + 0.6 : 1.0;
-  const hookRawIn = ((fyPsi * hookPsiC) / (55 * lambdaConcrete * sqrtFc)) * db ** 1.5;
-  const hookDevelopmentIn = Math.max(hookRawIn, 8 * db, 6.0);
+  const tieBarSize = tieSteelBasis === "auto_suggested" ? suggested.size : i.tie_bar_size;
+  const db = bar(tieBarSize).db;
+  const anchorageAvailableIn = Math.min(left.anchorageAvailableIn, right.anchorageAvailableIn);
+  // Table 25.4.2.3, "other cases", uncoated bottom bars. No credit for
+  // straight-bar spacing/cover based on the separate hook dimensions.
+  const psiG = fyPsi <= 60_000 ? 1 : fyPsi <= 80_000 ? 1.15 : 1.3;
+  const straightDenom = db <= bar("#6").db ? 50 : 40;
+  const straightDevelopmentIn = Math.max(12, (3 * fyPsi * psiG * db) / (straightDenom * lambdaConcrete * sqrtFc));
+  const { ldh: hookDevelopmentIn, psiR: hookPsiR, psiO: hookPsiO, psiC: hookPsiC } =
+    standardHookDevelopment(db, fyPsi, fcPsi, lambdaConcrete, i.hook_spacing_in, i.hook_side_cover_in);
   const hooksRequired = anchorageAvailableIn < straightDevelopmentIn;
   const hookAnchorageOk = anchorageAvailableIn >= hookDevelopmentIn - 1e-6;
   const hookAnchorageDc = anchorageAvailableIn > 0 ? hookDevelopmentIn / anchorageAvailableIn : null;
@@ -598,6 +612,7 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
   if (!cccNodeOk) failedChecks.push("ccc_node");
   if (!cctNodeOk) failedChecks.push("cct_node");
   if (!diagonalStrutOk) failedChecks.push("diagonal_strut");
+  if (anchorageMode === "headed_bars_or_overhang_required") failedChecks.push("tie_anchorage");
   if (!tensionTieOk) failedChecks.push("tension_tie");
   if (!crackControlOk) failedChecks.push("crack_control_grid");
 
@@ -607,6 +622,7 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
     { name: "ccc_node", dc: cccGoverningDc },
     { name: "cct_node", dc: cctGoverningDc },
     { name: "diagonal_strut", dc: diagonalStrutDc },
+    ...(hookAnchorageDc !== null ? [{ name: "tie_anchorage" as const, dc: hookAnchorageDc }] : []),
     { name: "tension_tie", dc: tensionTieDc },
     ...(crackControlDc !== null ? [{ name: "crack_control_grid" as const, dc: crackControlDc }] : []),
   ];
@@ -622,6 +638,7 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
     governingCheck = "crack_control_grid";
   }
 
+  if (hookAnchorageDc === null) governingCheck = "tie_anchorage";
   const overallPass = failedChecks.length === 0;
   const status: DeepBeamStmStatus = overallPass ? "PASS" : "FAIL";
 
@@ -646,6 +663,7 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
     governingCheck,
     governingDc,
     failedChecks,
+    sides: { left, right },
     mark: i.mark ?? null,
     loadConfiguration: i.load_configuration,
     governingEnd,
@@ -712,7 +730,7 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
     requiredTieAreaIn2,
     providedTieAreaIn2,
     tieSteelBasis,
-    tieBarSize: i.tie_bar_size,
+    tieBarSize,
     suggestedTieLayout: suggested.label,
     tieCapacityKips,
     tensionTieDc,
@@ -722,6 +740,8 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
     anchorageAvailableIn,
     straightDevelopmentIn,
     hookDevelopmentIn,
+    hookPsiR,
+    hookPsiO,
     hookPsiC,
     hooksRequired,
     hookAnchorageOk,
@@ -733,6 +753,7 @@ export function evaluateDeepBeamStm(i: DeepBeamStmParsed): DeepBeamStmResult {
       ccc_node: cccGoverningDc,
       cct_node: cctGoverningDc,
       diagonal_strut: diagonalStrutDc,
+      tie_anchorage: hookAnchorageDc,
       tension_tie: tensionTieDc,
       crack_control_grid: crackControlDc,
     },
@@ -751,7 +772,7 @@ export function runDeepBeamStm(i: DeepBeamStmParsed): CalcOutput<DeepBeamStmResu
     { key: "top_node_height_in", label: "Top CCC nodal zone height ws", value: roundTo(r.topNodeHeightIn, 2), unit: "in", cite: [CITE_NODAL_ZONE] },
     { key: "tie_width_in", label: "Effective tension tie width wt = 2 * yt", value: roundTo(r.tieWidthIn, 2), unit: "in", cite: [CITE_NODAL_ZONE] },
     { key: "lever_arm_in", label: "Internal truss lever arm jd = h - yt - ws/2", value: roundTo(r.leverArmIn, 2), unit: "in", cite: [CITE_STATICS] },
-    { key: "strut_angle_deg", label: "Diagonal strut angle theta = atan(jd / a)", value: roundTo(r.strutAngleDeg, 2), unit: "deg", cite: [CITE_STRUT_ANGLE] },
+    { key: "strut_angle_deg", label: "Minimum diagonal strut angle theta = atan(jd / a)", value: roundTo(r.strutAngleDeg, 2), unit: "deg", cite: [CITE_STRUT_ANGLE] },
     { key: "strut_angle_dc", label: "Strut angle ratio 25 deg / theta", value: roundTo(r.strutAngleDc, 3), unit: "ratio", cite: [CITE_STRUT_ANGLE] },
     { key: "strut_angle_ok", label: "Strut angle meets minimum (theta >= 25 deg)", value: r.strutAngleOk, unit: null, cite: [CITE_STRUT_ANGLE] },
     { key: "design_shear_kips", label: "Factored design shear Vu", value: roundTo(r.designShearKips, 2), unit: "kip", cite: [CITE_STATICS] },
@@ -793,12 +814,14 @@ export function runDeepBeamStm(i: DeepBeamStmParsed): CalcOutput<DeepBeamStmResu
     { key: "tension_tie_ok", label: "Bottom tension tie passes", value: r.tensionTieOk, unit: null, cite: [CITE_TIE_STRENGTH] },
     { key: "anchorage_available_in", label: "Available tie anchorage length beyond extended nodal zone", value: roundTo(r.anchorageAvailableIn, 2), unit: "in", cite: [CITE_TIE_ANCHORAGE] },
     { key: "straight_development_in", label: "Straight tension bar development length ld", value: roundTo(r.straightDevelopmentIn, 2), unit: "in", cite: [CITE_TIE_ANCHORAGE] },
+    { key: "hook_psi_r", label: "Hook confinement factor", value: r.hookPsiR, unit: "1", cite: [CITE_TIE_ANCHORAGE] },
+    { key: "hook_psi_o", label: "Hook location factor", value: r.hookPsiO, unit: "1", cite: [CITE_TIE_ANCHORAGE] },
     { key: "hook_development_in", label: "Standard 90-degree hook development length ldh (§25.4.3)", value: roundTo(r.hookDevelopmentIn, 2), unit: "in", cite: [CITE_TIE_ANCHORAGE] },
     { key: "hooks_required", label: "Standard 90-degree hooks or headed bars required at support", value: r.hooksRequired, unit: null, cite: [CITE_TIE_ANCHORAGE] },
     { key: "hook_anchorage_ok", label: "Available anchorage length satisfies standard 90-degree hook ldh", value: r.hookAnchorageOk, unit: null, cite: [CITE_TIE_ANCHORAGE] },
     { key: "anchorage_mode", label: "Bottom tie anchorage detailing requirement", value: r.anchorageMode, unit: null, cite: [CITE_TIE_ANCHORAGE] },
-    { key: "governing_check", label: "Governing STM check", value: r.governingCheck, unit: null, cite: [CITE_SHEAR_CAP, CITE_STRUT_ANGLE, CITE_NODAL_ZONE, CITE_STRUT_STRENGTH, CITE_TIE_STRENGTH] },
-    { key: "governing_dc", label: "Governing D/C ratio", value: roundTo(r.governingDc, 3), unit: "ratio", cite: [CITE_SHEAR_CAP, CITE_STRUT_ANGLE, CITE_NODAL_ZONE, CITE_STRUT_STRENGTH, CITE_TIE_STRENGTH] },
+    { key: "governing_check", label: "Governing STM check", value: r.governingCheck, unit: null, cite: [CITE_SHEAR_CAP, CITE_STRUT_ANGLE, CITE_NODAL_ZONE, CITE_STRUT_STRENGTH, CITE_TIE_STRENGTH, CITE_TIE_ANCHORAGE, CITE_CRACK_GRID] },
+    { key: "governing_dc", label: "Governing D/C ratio", value: roundTo(r.governingDc, 3), unit: "ratio", cite: [CITE_SHEAR_CAP, CITE_STRUT_ANGLE, CITE_NODAL_ZONE, CITE_STRUT_STRENGTH, CITE_TIE_STRENGTH, CITE_TIE_ANCHORAGE, CITE_CRACK_GRID] },
     { key: "overall_pass", label: "All deep-beam STM checks satisfied", value: r.overallPass, unit: null, cite: [CITE_SHEAR_CAP, CITE_STRUT_ANGLE, CITE_NODAL_ZONE, CITE_STRUT_STRENGTH, CITE_TIE_STRENGTH, CITE_CRACK_GRID] },
     { key: "status", label: "Governing deep-beam STM status", value: r.status, unit: null, cite: [CITE_SHEAR_CAP, CITE_STRUT_ANGLE, CITE_NODAL_ZONE, CITE_STRUT_STRENGTH, CITE_TIE_STRENGTH, CITE_CRACK_GRID] },
   ];
@@ -816,7 +839,7 @@ export function runDeepBeamStm(i: DeepBeamStmParsed): CalcOutput<DeepBeamStmResu
     },
     {
       label: "Strut-and-tie truss geometry & angle (§23.2.7)",
-      detail: `ws = ${roundTo(r.topNodeHeightIn, 2)} in (${r.topNodeHeightSource}), wt = ${roundTo(r.tieWidthIn, 2)} in, jd = ${roundTo(r.leverArmIn, 2)} in, a = ${roundTo(r.governingShearSpanIn, 2)} in -> theta = ${roundTo(r.strutAngleDeg, 2)} deg ${r.strutAngleOk ? ">= 25.0 deg (OK)" : "< 25.0 deg (FAIL)"}; Fu,strut = ${roundTo(r.diagonalStrutForceKips, 2)} kip, Fu,tie = Fu,top = ${roundTo(r.tensionTieForceKips, 2)} kip`,
+      detail: `ws = ${roundTo(r.topNodeHeightIn, 2)} in (${r.topNodeHeightSource}), wt = ${roundTo(r.tieWidthIn, 2)} in, jd = ${roundTo(r.leverArmIn, 2)} in, left/right = ${roundTo(r.sides.left.strutAngleDeg, 2)}/${roundTo(r.sides.right.strutAngleDeg, 2)} deg -> minimum theta = ${roundTo(r.strutAngleDeg, 2)} deg ${r.strutAngleOk ? ">= 25.0 deg (OK)" : "< 25.0 deg (FAIL)"}; Fu,strut = ${roundTo(r.diagonalStrutForceKips, 2)} kip, Fu,tie = Fu,top = ${roundTo(r.tensionTieForceKips, 2)} kip`,
       cite: [CITE_STRUT_ANGLE, CITE_STATICS],
     },
     {
@@ -836,7 +859,7 @@ export function runDeepBeamStm(i: DeepBeamStmParsed): CalcOutput<DeepBeamStmResu
     },
     {
       label: "Bottom tension tie & anchorage (§23.7, §23.8, §25.4.3)",
-      detail: `As,req = ${roundTo(r.requiredTieAreaIn2, 2)} in2 vs As,prov = ${roundTo(r.providedTieAreaIn2, 2)} in2 (${r.tieSteelBasis}; suggested ${r.suggestedTieLayout}) -> phi*Fnt = ${roundTo(r.tieCapacityKips, 2)} kip (DC = ${roundTo(r.tensionTieDc, 3)}); l_avail = ${roundTo(r.anchorageAvailableIn, 2)} in vs ld(${r.tieBarSize}) = ${roundTo(r.straightDevelopmentIn, 2)} in and ldh = ${roundTo(r.hookDevelopmentIn, 2)} in (${r.anchorageMode})`,
+      detail: `As,req = ${roundTo(r.requiredTieAreaIn2, 2)} in2 vs As,prov = ${roundTo(r.providedTieAreaIn2, 2)} in2 (${r.tieSteelBasis}; suggested ${r.suggestedTieLayout}) -> phi*Fnt = ${roundTo(r.tieCapacityKips, 2)} kip (DC = ${roundTo(r.tensionTieDc, 3)}); l_avail = ${roundTo(r.anchorageAvailableIn, 2)} in vs ld(${r.tieBarSize}) = ${roundTo(r.straightDevelopmentIn, 2)} in and ldh (psi_r=${r.hookPsiR}, psi_o=${r.hookPsiO}, psi_c=${roundTo(r.hookPsiC, 3)}) = ${roundTo(r.hookDevelopmentIn, 2)} in (${r.anchorageMode})`,
       cite: [CITE_TIE_STRENGTH, CITE_TIE_ANCHORAGE],
     },
   ];
@@ -900,8 +923,8 @@ export function runDeepBeamStm(i: DeepBeamStmParsed): CalcOutput<DeepBeamStmResu
   }
   if (r.anchorageMode === "headed_bars_or_overhang_required") {
     issues.push({
-      severity: "warning",
-      message: `Tie anchorage advisory (ACI 318-19 §23.8.2 & §25.4.3): available length beyond extended nodal zone l_avail = ${roundTo(r.anchorageAvailableIn, 2)} in is less than standard 90-degree hook ldh(${r.tieBarSize}) = ${roundTo(r.hookDevelopmentIn, 2)} in. Detail ASTM A970 headed bars (§25.4.4), mechanical anchor plates, smaller tie bars, or additional support overhang.`,
+      severity: "error",
+      message: `Tie anchorage FAIL (ACI 318-19 §23.8.2 & §25.4.3): available length beyond extended nodal zone l_avail = ${roundTo(r.anchorageAvailableIn, 2)} in is less than standard 90-degree hook ldh(${r.tieBarSize}) = ${roundTo(r.hookDevelopmentIn, 2)} in. Detail ASTM A970 headed bars (§25.4.4), mechanical anchor plates, smaller tie bars, or additional support overhang.`,
       cite: [CITE_TIE_ANCHORAGE],
     });
   } else if (r.anchorageMode === "hooks_required_ok") {
@@ -941,7 +964,7 @@ export const DEEP_BEAM_STM_EXAMPLE: DeepBeamStmInput = {
   horizontal_spacing_in: 10,
   provided_tie_area_in2: 12.0,
   tie_bar_size: "#9",
-  support_overhang_in: 6,
+  support_overhang_in: 24,
   end_cover_in: 2,
 };
 

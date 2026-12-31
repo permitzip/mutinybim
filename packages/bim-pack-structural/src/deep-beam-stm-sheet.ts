@@ -47,6 +47,8 @@ export const DEEP_BEAM_STM_NUMBER_KEYS = [
   "tie_bar_count",
   "support_overhang_in",
   "end_cover_in",
+  "hook_spacing_in",
+  "hook_side_cover_in",
 ] as const;
 
 export const DEEP_BEAM_STM_STRING_KEYS = [
@@ -110,6 +112,8 @@ export function deepBeamStmSheetOptions(
     support_overhang_in: i.support_overhang_in,
     end_cover_in: i.end_cover_in,
   };
+  if (i.hook_spacing_in !== undefined) options.hook_spacing_in = i.hook_spacing_in;
+  if (i.hook_side_cover_in !== undefined) options.hook_side_cover_in = i.hook_side_cover_in;
   if (i.mark !== undefined) options.mark = i.mark;
   if (i.clear_span_in !== undefined) options.clear_span_in = i.clear_span_in;
   if (i.center_span_in !== undefined) options.center_span_in = i.center_span_in;
@@ -180,7 +184,7 @@ export function deepBeamStmSheetSpec(request: CalcSheetBuildRequest): CalcSheetS
   const inputs: CalcSheetInput[] = [
     typed("bw", "Beam width bw", "in", r.widthIn, `h = ${r.depthIn} in, d = ${fmt(r.effectiveDepthIn, 1)} in, ln = ${fmt(r.clearSpanIn, 1)} in`),
     typed("jd", "Internal lever arm jd", "in", roundTo(r.leverArmIn, 2), `ws = ${fmt(r.topNodeHeightIn, 2)} in (${r.topNodeHeightSource}), wt = ${fmt(r.tieWidthIn, 1)} in`),
-    typed("a_span", "Governing shear span a", "in", roundTo(r.governingShearSpanIn, 2), `${r.loadConfiguration}; theta = ${fmt(r.strutAngleDeg, 2)} deg (${r.strutAngleOk ? "OK" : "FAIL < 25 deg"})`),
+    typed("a_span", "Governing shear span a", "in", roundTo(r.governingShearSpanIn, 2), `${r.loadConfiguration}; min theta = ${fmt(r.strutAngleDeg, 2)} deg (${r.strutAngleOk ? "OK" : "FAIL < 25 deg"})`),
     typed("vu_kip", "Factored design shear Vu", "kip", roundTo(r.designShearKips, 2), `Pu = ${fmt(r.factoredPointLoadKips, 1)} kip; self-weight shear = ${fmt(r.selfWeightShearKips, 2)} kip`),
     typed("vn_cap", "Max shear capacity phi*Vn,max", "kip", roundTo(r.maxShearCapacityKips, 2), `ACI 318-19 9.9.2.1; f'c = ${r.fcPsi} psi, phi = ${r.phi}`),
     typed("fu_strut", "Diagonal strut force Fu,strut", "kip", roundTo(r.diagonalStrutForceKips, 2), `beta_s = ${fmt(r.betaS, 2)}, ws,ctrl = ${fmt(r.controllingStrutWidthIn, 2)} in (${r.controllingStrutEnd})`),
@@ -206,7 +210,7 @@ export function deepBeamStmSheetSpec(request: CalcSheetBuildRequest): CalcSheetS
     ],
     [
       "Strut angle (23.2.7)",
-      `theta = ${fmt(r.strutAngleDeg, 2)} deg`,
+      `L/R = ${fmt(r.sides.left.strutAngleDeg, 2)} / ${fmt(r.sides.right.strutAngleDeg, 2)} deg`,
       "theta >= 25.00 deg",
       fmt(r.strutAngleDc, 3),
       r.strutAngleOk ? "PASS" : "FAIL",
@@ -221,6 +225,16 @@ export function deepBeamStmSheetSpec(request: CalcSheetBuildRequest): CalcSheetS
   ];
 
   const capacityRows: string[][] = [
+    ...(["left", "right"] as const).map((end) => {
+      const side = r.sides[end];
+      return [
+        `${end} strut and nodes`,
+        `CCC ${fmt(side.cccNode.governingDc, 3)}, CCT ${fmt(side.cctNode.governingDc, 3)}`,
+        `Strut ${fmt(side.diagonalStrutForceKips, 1)} / ${fmt(side.diagonalStrutCapacityKips, 1)} kip`,
+        fmt(side.diagonalStrutDc, 3),
+        side.cccNode.ok && side.cctNode.ok && side.diagonalStrutDc <= 1 + 1e-6 ? "PASS" : "FAIL",
+      ];
+    }),
     [
       "Top CCC node (beta_n=1.0)",
       `brg ${fmt(r.cccNode.bearingDc, 3)}, back ${fmt(r.cccNode.backDc, 3)}, str ${fmt(r.cccNode.strutDc, 3)}`,
@@ -251,10 +265,10 @@ export function deepBeamStmSheetSpec(request: CalcSheetBuildRequest): CalcSheetS
     ],
     [
       "Tie anchorage (23.8 / 25.4.3)",
-      `l_avail = ${fmt(r.anchorageAvailableIn, 2)} in`,
+      `Available ${fmt(r.anchorageAvailableIn, 2)} in; psi_r ${r.hookPsiR}, psi_o ${r.hookPsiO}`,
       `ldh(${r.tieBarSize}) = ${fmt(r.hookDevelopmentIn, 2)} in; ld = ${fmt(r.straightDevelopmentIn, 1)} in`,
       r.hookAnchorageDc !== null ? fmt(r.hookAnchorageDc, 3) : "n/a",
-      r.anchorageMode === "straight_ok" ? "STRAIGHT" : r.anchorageMode === "hooks_required_ok" ? "HOOKS OK" : "HEADED",
+      r.anchorageMode === "straight_ok" ? "STRAIGHT" : r.anchorageMode === "hooks_required_ok" ? "HOOKS OK" : "FAIL",
     ],
   ];
 

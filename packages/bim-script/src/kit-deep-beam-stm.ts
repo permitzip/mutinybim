@@ -13,6 +13,7 @@ export type DeepBeamStmCheckName =
   | "ccc_node"
   | "cct_node"
   | "diagonal_strut"
+  | "tie_anchorage"
   | "tension_tie"
   | "crack_control_grid";
 export type DeepBeamStmAnchorageMode =
@@ -56,6 +57,8 @@ export interface DeepBeamStmSpec {
   readonly tie_bar_size?: DeepBeamStmBarSize;
   readonly support_overhang_in?: number;
   readonly end_cover_in?: number;
+  readonly hook_spacing_in?: number;
+  readonly hook_side_cover_in?: number;
 }
 
 export interface DeepBeamStmBlockSpec extends DeepBeamStmSpec {
@@ -77,6 +80,16 @@ export interface DeepBeamStmNodeFaceSummary {
 export interface DeepBeamStmResult {
   readonly status: DeepBeamStmStatus;
   readonly overallPass: boolean;
+  readonly sides: Readonly<Record<"left" | "right", {
+    readonly strutAngleDeg: number;
+    readonly effectiveLoadBearingLengthIn: number;
+    readonly cccNode: DeepBeamStmNodeFaceSummary;
+    readonly cctNode: DeepBeamStmNodeFaceSummary;
+    readonly diagonalStrutForceKips: number;
+    readonly diagonalStrutCapacityKips: number;
+    readonly diagonalStrutDc: number;
+    readonly anchorageAvailableIn: number;
+  }>>;
   readonly governingCheck: DeepBeamStmCheckName;
   readonly governingDc: number;
   readonly failedChecks: readonly DeepBeamStmCheckName[];
@@ -156,6 +169,8 @@ export interface DeepBeamStmResult {
   readonly anchorageAvailableIn: number;
   readonly straightDevelopmentIn: number;
   readonly hookDevelopmentIn: number;
+  readonly hookPsiR: number;
+  readonly hookPsiO: number;
   readonly hookPsiC: number;
   readonly hooksRequired: boolean;
   readonly hookAnchorageOk: boolean;
@@ -167,6 +182,7 @@ export interface DeepBeamStmResult {
     readonly ccc_node: number;
     readonly cct_node: number;
     readonly diagonal_strut: number;
+    readonly tie_anchorage: number | null;
     readonly tension_tie: number;
     readonly crack_control_grid: number | null;
   };
@@ -220,6 +236,8 @@ const DEEP_BEAM_STM_SPEC_KEYS = knownOptionKeys<DeepBeamStmSpec>({
   tie_bar_size: true,
   support_overhang_in: true,
   end_cover_in: true,
+  hook_spacing_in: true,
+  hook_side_cover_in: true,
 });
 
 const DEEP_BEAM_STM_BLOCK_KEYS = knownOptionKeys<DeepBeamStmBlockSpec>({
@@ -256,6 +274,8 @@ const DEEP_BEAM_STM_BLOCK_KEYS = knownOptionKeys<DeepBeamStmBlockSpec>({
   tie_bar_size: true,
   support_overhang_in: true,
   end_cover_in: true,
+  hook_spacing_in: true,
+  hook_side_cover_in: true,
   title: true,
 });
 

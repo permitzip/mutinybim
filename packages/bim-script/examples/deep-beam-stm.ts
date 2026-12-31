@@ -50,7 +50,7 @@ export default defineScript({
       horizontal_spacing_in: 10,
       provided_tie_area_in2: 12.0,
       tie_bar_size: "#9" as const,
-      support_overhang_in: 6,
+      support_overhang_in: 24,
       end_cover_in: 2,
     };
     const tg1 = structural.deepBeamStm(ctx, tg1Inputs);
@@ -80,7 +80,7 @@ export default defineScript({
       horizontal_spacing_in: 10,
       provided_tie_area_in2: 9.0,
       tie_bar_size: "#9" as const,
-      support_overhang_in: 6,
+      support_overhang_in: 24,
       end_cover_in: 2,
     };
     const db2 = structural.deepBeamStm(ctx, db2Inputs);

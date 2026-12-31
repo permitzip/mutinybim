@@ -86,8 +86,8 @@ describe("struct.deep_beam_stm (ACI 318-19 Chapter 23 & §9.9)", () => {
     expect(res.diagonalStrutDc).toBeCloseTo(0.4357, 3);
     expect(res.requiredTieAreaIn2).toBeCloseTo(6.667, 2);
     expect(res.tensionTieDc).toBeCloseTo(0.5556, 3);
-    expect(res.anchorageAvailableIn).toBeCloseTo(19.0, 2);
-    expect(res.hookDevelopmentIn).toBeCloseTo(17.25, 2);
+    expect(res.anchorageAvailableIn).toBeCloseTo(37.0, 2);
+    expect(res.hookDevelopmentIn).toBeCloseTo(34.50, 2);
     expect(res.hooksRequired).toBe(true);
     expect(res.hookAnchorageOk).toBe(true);
     expect(res.anchorageMode).toBe("hooks_required_ok");
@@ -127,6 +127,7 @@ describe("struct.deep_beam_stm (ACI 318-19 Chapter 23 & §9.9)", () => {
 
     const withGrid = deepBeamStmInputSchema.parse({
       ...(DEEP_BEAM_STM_REFERENCES[2]!.inputs as Record<string, unknown>),
+      support_overhang_in: 32,
       vertical_bar_size: "#5",
       vertical_legs: 2,
       vertical_spacing_in: 10,
@@ -165,6 +166,7 @@ describe("struct.deep_beam_stm (ACI 318-19 Chapter 23 & §9.9)", () => {
         top_node_height_in: 10,
         fc_psi: 5000,
         factored_point_load_kips: 250,
+        support_overhang_in: 24,
         include_self_weight: true,
         vertical_bar_size: "#5",
         vertical_spacing_in: 10,
@@ -204,6 +206,53 @@ describe("struct.deep_beam_stm (ACI 318-19 Chapter 23 & §9.9)", () => {
     expect(asym.rightReactionKips).toBeCloseTo(200, 2);
     expect(asym.governingShearSpanIn).toBe(48);
     expect(asym.effectiveLoadBearingLengthIn).toBeCloseTo(16, 2);
+  });
+
+  it("fails an otherwise adequate beam when neither straight nor hooked bars develop", () => {
+    const out = runDeepBeamStm(deepBeamStmInputSchema.parse({
+      ...DEEP_BEAM_STM_EXAMPLE, support_overhang_in: 0, support_bearing_length_in: 14, clear_span_in: 106,
+    }));
+    expect(out.detail.anchorageAvailableIn).toBeCloseTo(11);
+    expect(out.detail.hookDevelopmentIn).toBeCloseTo(34.501);
+    expect(out.detail.checks.tie_anchorage).toBeCloseTo(34.501 / 11);
+    expect(out.detail.failedChecks).toEqual(["tie_anchorage"]);
+    expect(out.detail.governingCheck).toBe("tie_anchorage");
+    expect(out.detail.status).toBe("FAIL");
+    expect(out.issues).toContainEqual(expect.objectContaining({ severity: "error", message: expect.stringMatching(/anchorage FAIL/) }));
+  });
+
+  it("distinguishes side cover from end cover and retains explicit hook dimensions on the sheet", () => {
+    const inputs = { ...DEEP_BEAM_STM_EXAMPLE, support_overhang_in: 6 };
+    const run = (d: object) => evaluateDeepBeamStm(deepBeamStmInputSchema.parse({ ...inputs, ...d }));
+    expect(run({})).toMatchObject({ status: "FAIL", hookPsiR: 1.6, hookPsiO: 1.25 });
+    expect(run({ hook_spacing_in: 7 })).toMatchObject({ hookPsiR: 1, hookPsiO: 1.25 });
+    expect(run({ hook_side_cover_in: 7 })).toMatchObject({ hookPsiR: 1.6, hookPsiO: 1 });
+    const options = deepBeamStmSheetOptions({ ...inputs, hook_spacing_in: 7, hook_side_cover_in: 7 });
+    if ("refused" in options) throw new Error(options.refused);
+    const read = deepBeamStmInputsFromOptions(options.options);
+    if ("refused" in read) throw new Error(read.refused);
+    const result = run(read.inputs);
+    expect(result.hookDevelopmentIn).toBeCloseTo(17.25, 2);
+    expect(result.status).toBe("PASS");
+  });
+
+  it.each([[45, 180], [180, 45]])("checks both load paths with spans %i and %i in", (a, b) => {
+    const r = evaluateDeepBeamStm(deepBeamStmInputSchema.parse({
+      ...DEEP_BEAM_STM_EXAMPLE, left_shear_span_in: a, right_shear_span_in: b, center_span_in: 225,
+      clear_span_in: 207, shear_span_in: undefined, factored_point_load_kips: 450,
+    }));
+    const short = a < b ? r.sides.left : r.sides.right;
+    const long = a < b ? r.sides.right : r.sides.left;
+    expect(short.strutAngleDeg).toBeCloseTo(53.13);
+    expect(long.strutAngleDeg).toBeCloseTo(18.435);
+    expect(r.strutAngleDeg).toBe(long.strutAngleDeg);
+    expect(short.cctNode.bearingDc).toBeCloseTo(360 / (0.75 * 0.85 * 0.8 * 5 * 24 * 18));
+    expect(long.cctNode.bearingDc).toBeCloseTo(short.cctNode.bearingDc / 4);
+    expect(long.effectiveLoadBearingLengthIn).toBeCloseTo(4.8);
+    expect(long.cccNode.strutWidthIn).toBeCloseTo((12 * 3 + 4.8) / Math.sqrt(10));
+    expect(r.diagonalStrutDc).toBe(Math.max(short.diagonalStrutDc, long.diagonalStrutDc));
+    expect(r.failedChecks).toContain("strut_angle");
+    expect(r.status).toBe("FAIL");
   });
 
   it("rejects invalid geometry and unknown sheet block options", () => {

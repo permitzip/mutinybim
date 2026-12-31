@@ -205,6 +205,21 @@ export function developmentLength(size: BarSize, fyPsi: number, fcPsi: number, l
   return { ld: Math.max(raw, 12), psiS, psiG, confinement };
 }
 
+/**
+ * ACI 318-19 §25.4.3.1 and Table 25.4.3.2. Uncoated standard hooks in tension.
+ * No credit for confining reinforcement, column cores or unreported dimensions.
+ * Spacing is center to center, side cover is clear across the plane of the hook.
+ */
+export function standardHookDevelopment(
+  db: number, fyPsi: number, fcPsi: number, lambda: number, spacingIn?: number, sideCoverIn?: number,
+) {
+  const psiR = db <= bar("#11").db && spacingIn !== undefined && spacingIn >= 6 * db ? 1 : 1.6;
+  const psiO = sideCoverIn !== undefined && sideCoverIn >= 6 * db ? 1 : 1.25;
+  const psiC = fcPsi < 6000 ? fcPsi / 15_000 + 0.6 : 1;
+  const raw = ((fyPsi * psiR * psiO * psiC) / (55 * lambda * Math.min(100, Math.sqrt(fcPsi)))) * db ** 1.5;
+  return { ldh: Math.max(raw, 8 * db, 6), psiR, psiO, psiC };
+}
+
 /** Clear spacing a bar layer needs, 25.2.1: the greatest of 1 in, db and 4/3 × the largest aggregate. */
 export const minClearSpacing = (db: number, aggregateIn: number): number => Math.max(1, db, (4 / 3) * aggregateIn);
 
