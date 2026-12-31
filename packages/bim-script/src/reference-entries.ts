@@ -7099,6 +7099,24 @@ export default defineScript({
     topics: ["stairs", "stair continuity", "stair landing continuity", "lower landing", "upper landing", "entry slab", "arrival slab", "usable contact width", "gap", "elevation mismatch", "exempt", "not_applicable", "verification"],
   },
   {
+    name: "checks.wallSlabContact",
+    summary: "Check continuous wall-to-slab support/contact coverage across an explicit station span (`\"full\"` or `{ from, to }`) for one `(wall, slab)` target or a batch (`requirements`), distinguishing explicitly required contact (`intent: \"contact_required\"`, default) from ordinary elevation binding (`intent: \"elevation_only\"`, which reports `status: \"not_required\"` with informational overhang/opening measurements instead of false-positive failures). Evaluates slab outer edges (`beyond_edge`), authored slab openings (`over_opening`), and vertical clearance against `tolerance` (`vertical_gap`, default 1/2 in.) for either wall `" + '"base"' + "` or `" + '"top"' + "`. Returns exact unsupported intervals (`startMm`, `endMm`, `lengthMm`, `kind`, `maxGapMm`, display-unit `summary`), `requiredLengthMm`, `supportedLengthMm`, `unsupportedLengthMm`, `coverageRatio`, witnesses with coordinates/stations/gaps formatted in model display units, and fail-closed `status: \"not_verified\"` on missing elements/levels, sloped slabs, invalid rings, or hosted slab cutters. Strictly read-only. Declare `reads: { levels: true, kinds: [\"wall\", \"slab\"] }` (or `{ all: true }` when slab cutters are registered).",
+    signature: "wallSlabContact(ctx: ScriptContext, spec: WallSlabContactSpec): WallSlabContactReport",
+    example: layout(`    const slab = building.floor(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], thickness: units.in(8) });
+    const supported = building.wall(ctx, { level: "L1", from: { x: units.ft(2), y: units.ft(2) }, to: { x: units.ft(18), y: units.ft(2) }, thickness: units.in(6), height: units.ft(10), base: "slab below" });
+    const wing = building.wall(ctx, { level: "L1", from: { x: units.ft(2), y: units.ft(10) }, to: { x: units.ft(24), y: units.ft(10) }, thickness: units.in(6), height: units.ft(10) });
+    const report = checks.wallSlabContact(ctx, {
+      requirements: [
+        { wall: supported, slab, span: "full", intent: "contact_required" },
+        { wall: wing, slab, span: { from: units.ft(0), to: units.ft(18) }, intent: "contact_required" },
+        { wall: wing, slab, span: "full", intent: "elevation_only" },
+      ],
+    });
+    ctx.report("Wall-slab contact coverage", report);`, '{ levels: true, kinds: ["wall", "slab"] }'),
+    searchPhrases: ["wall slab contact span", "wall slab overhang gap", "required contact span vs elevation binding", "wall over slab opening"],
+    topics: ["wall slab contact", "wall-slab contact", "contact span", "support span", "wall overhang", "beyond edge", "over opening", "vertical gap", "elevation binding", "elevation_only", "contact_required", "coverage ratio", "unsupported span", "bearing span", "wall base support", "slab opening", "slab edge"],
+  },
+  {
     name: "checks.verificationCoverage",
     summary: "Enumerate per-connection verification coverage (`pass`, `fail`, `unknown`, `not_applicable`) before any finding or severity filtering, so zero findings never silently certifies an unmeasured, unbound, disabled, or unsupported connection. Covers every rule implementing verification coverage (including `architecture.stair_arrival` for stair entry/exit landing continuity and `wall-floor-junction-clearance` / `wall-top-slab-clearance` for wall-to-slab junctions). Reports `summary` (`total`, `pass`, `fail`, `unknown`, `not_applicable`, `complete`, `certified`), `by_rule`, structured `items` with element/target IDs, end, point, measured values, requirement, and tolerance, plus `disabled_rules` and `partial` flags.",
     signature: "verificationCoverage(ctx: ScriptContext, spec?: VerificationCoverageSpec): VerificationCoverageReport",

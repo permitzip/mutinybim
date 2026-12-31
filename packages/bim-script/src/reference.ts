@@ -10497,6 +10497,108 @@ export interface VerificationCoverageSpec {
   readonly onlyRules?: readonly string[];
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
 }
+
+export type WallSlabContactEnd = "base" | "top";
+export type WallSlabContactFace = "top" | "underside";
+export type WallSlabContactIntent = "contact_required" | "elevation_only";
+export type WallSlabContactStatus = "clear" | "gap" | "not_required" | "not_verified";
+export type WallSlabContactGapKind = "beyond_edge" | "over_opening" | "vertical_gap";
+export type WallSlabContactBindingKind =
+  | "named_elevation_binding"
+  | "implicit_elevation_binding"
+  | "other_surface_binding"
+  | "unbound";
+
+export interface WallSlabContactSpanSpec {
+  readonly from: Measure;
+  readonly to: Measure;
+}
+
+export interface WallSlabContactRequirementSpec {
+  readonly wall: string;
+  readonly slab: string;
+  readonly end?: WallSlabContactEnd;
+  readonly face?: WallSlabContactFace;
+  readonly offset?: Measure;
+  readonly span?: "full" | WallSlabContactSpanSpec;
+  readonly intent?: WallSlabContactIntent;
+  readonly tolerance?: Measure;
+}
+
+export interface WallSlabContactSpec {
+  readonly wall?: string;
+  readonly slab?: string;
+  readonly end?: WallSlabContactEnd;
+  readonly face?: WallSlabContactFace;
+  readonly offset?: Measure;
+  readonly span?: "full" | WallSlabContactSpanSpec;
+  readonly intent?: WallSlabContactIntent;
+  readonly tolerance?: Measure;
+  readonly requirements?: readonly WallSlabContactRequirementSpec[];
+}
+
+export interface WallSlabContactUnsupportedSpan {
+  readonly startMm: number;
+  readonly endMm: number;
+  readonly lengthMm: number;
+  readonly kind: WallSlabContactGapKind;
+  readonly maxGapMm: number;
+  readonly signedDeltaMm?: number;
+  readonly summary: string;
+}
+
+export interface WallSlabContactWitness {
+  readonly kind: WallSlabContactGapKind;
+  readonly stationMm: number;
+  readonly point: { readonly x: number; readonly y: number };
+  readonly wallElevationMm: number;
+  readonly offAxis: boolean;
+  readonly spanStartMm: number;
+  readonly spanEndMm: number;
+  readonly spanLengthMm: number;
+  readonly gapMm: number;
+  readonly signedDeltaMm?: number;
+  readonly message: string;
+}
+
+export interface WallSlabContactItem {
+  readonly wallId: string;
+  readonly slabId: string;
+  readonly end: WallSlabContactEnd;
+  readonly face: WallSlabContactFace;
+  readonly offsetMm: number;
+  readonly intent: WallSlabContactIntent;
+  readonly bindingKind: WallSlabContactBindingKind;
+  readonly status: WallSlabContactStatus;
+  readonly toleranceMm: number;
+  readonly spanStartMm: number | null;
+  readonly spanEndMm: number | null;
+  readonly requiredLengthMm: number | null;
+  readonly supportedLengthMm: number | null;
+  readonly unsupportedLengthMm: number | null;
+  readonly coverageRatio: number | null;
+  readonly unsupportedSpans: readonly WallSlabContactUnsupportedSpan[];
+  readonly witnesses: readonly WallSlabContactWitness[];
+  readonly reason?: string;
+  readonly note?: string;
+  readonly message: string;
+}
+
+export interface WallSlabContactSummary {
+  readonly total: number;
+  readonly clear: number;
+  readonly gap: number;
+  readonly not_required: number;
+  readonly not_verified: number;
+  readonly complete: boolean;
+  readonly allClear: boolean;
+}
+
+export interface WallSlabContactReport {
+  readonly unitSystem: "imperial" | "metric";
+  readonly summary: WallSlabContactSummary;
+  readonly items: readonly WallSlabContactItem[];
+}
 export type RegisterCell = string | number | boolean | null | undefined;
 export type RegisterRow = Readonly<Record<string, RegisterCell>>;
 
