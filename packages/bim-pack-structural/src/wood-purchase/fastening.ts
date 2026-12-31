@@ -22,15 +22,30 @@ interface Member { readonly set: string; readonly key: string; readonly role: st
 export interface FasteningCount { readonly row: FasteningRow; readonly places: number; readonly count: number; readonly sets: readonly string[] }
 export interface FasteningRead { readonly counts: readonly FasteningCount[]; /** Roles in the framing that no row names, and how many members each has. */ readonly unstated: readonly { readonly role: string; readonly members: number }[]; readonly dependsOn: readonly string[]; readonly incomplete: readonly string[] }
 
+interface Framed { readonly key: string; readonly role: string; readonly lengthMm: number; readonly ply?: number; readonly ends?: readonly string[]; readonly bearsOn?: readonly string[]; readonly bearingMm?: readonly number[] }
+/**
+ * What holds each end of a member. A floor says so itself. A roof gives the
+ * seat length at each end: with none, a ridge board or another rafter takes
+ * nails, and a ridge beam, a header or a trimmer takes a hanger.
+ */
+function endsOf(m: Framed, boards: ReadonlySet<string>): readonly string[] | null {
+  if (m.ends) return m.ends;
+  if (!m.bearsOn) return null;
+  return m.bearsOn.map((on, i) => (!on || on === "none" || on === "nothing" ? "none" : m.bearingMm === undefined || (m.bearingMm[i] ?? 0) > 0 ? "seat" : boards.has(on) || on === "apex" ? "nailed" : "hung"));
+}
+
 function membersOf(elements: Elements, id: string, units: UnitSystem): { readonly members: readonly Member[]; readonly dependsOn: readonly string[]; readonly complete: boolean } | null {
   const el = elements[id];
   if (!el) return null;
-  const of = (r: { readonly members: readonly { readonly key: string; readonly role: string; readonly lengthMm: number; readonly ply?: number; readonly ends?: readonly string[]; readonly bearsOn?: readonly string[] }[]; readonly dependsOn: readonly string[]; readonly complete: boolean; readonly duplicateOf?: string | null } | null) => r && {
-    members: r.duplicateOf ? [] : r.members.map((m) => ({
-      set: id, key: m.key, role: m.role, lengthMm: m.lengthMm, ply: m.ply ?? 1,
-      ends: m.ends ? m.ends.filter((e) => e !== "hung").length : 2,
-      seats: m.ends ? m.ends.filter((e) => e === "seat").length : (m.bearsOn ?? []).filter((b) => b && b !== "none").length,
-    })), dependsOn: r.dependsOn, complete: r.complete,
+  const of = (r: { readonly members: readonly Framed[]; readonly dependsOn: readonly string[]; readonly complete: boolean; readonly duplicateOf?: string | null } | null) => {
+    if (!r) return null;
+    const boards = new Set(r.members.filter((m) => m.role === "ridge_board").map((m) => m.key));
+    return {
+      members: r.duplicateOf ? [] : r.members.map((m) => {
+        const ends = endsOf(m, boards);
+        return { set: id, key: m.key, role: m.role, lengthMm: m.lengthMm, ply: m.ply ?? 1, ends: ends ? ends.filter((e) => e !== "hung").length : 2, seats: (ends ?? []).filter((e) => e === "seat").length };
+      }), dependsOn: r.dependsOn, complete: r.complete,
+    };
   };
   if (isWallFraming(el)) return of(wallFramingOf(elements, el, units));
   if (isFloorFraming(el)) return of(floorFramingOf(elements, el, units));
