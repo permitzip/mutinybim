@@ -18,6 +18,7 @@ export { CONFIRM_NEXT as CONFIRM_APPLY_NEXT, INSPECT_NEXT as INSPECT_APPLY_NEXT 
 export { APPLY_ANSWER_MS, createApplyLedger, type ApplyLedger } from "./scripts/apply-ledger";
 export { renderScriptRequests, type RenderScriptRequestsOptions } from "./scripts/render-images";
 export { ShortOfMemoryError } from "./render/words";
+export { encodePng } from "./render/encode";
 export { CHILD_MEMORY, CHILD_SHARES, ChildMemory, MemoryShare, SHORT_FOR_NOW, childMemory, childMemoryLimitMb, execNodeWithin, residentMb, residentTreeMb, type MemoryAsk } from "./child-memory";
 export { RenderJobError, type PresentationRenderArtifact, type PresentationRenderOptions, type PresentationRenderer } from "./render/job";
 export { loadSolidEngine, solidEngineFor } from "./render/solid-engine";
@@ -30,6 +31,7 @@ export { printPdfsHere, type PdfPrintJob, type PdfPrinter, type PrintPdfsOptions
 export { RENDER_SERVICE_LIMITS, RENDER_SERVICE_PROTOCOL, renderServiceRenderer, type RenderServiceClientOptions } from "./render/service";
 export { SCRIPT_MACHINE_LIMITS, SCRIPT_MACHINE_PROTOCOL, scriptMachineRunner, type ScriptMachineBox, type ScriptMachineClientOptions, type ScriptMachineRunner } from "./machine/scripts";
 export {
+  exportFileDigest,
   exportScriptRequests,
   type ExportArtifactToPersist,
   type ExportScriptRequestsOptions,
