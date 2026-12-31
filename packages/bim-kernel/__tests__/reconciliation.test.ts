@@ -120,3 +120,12 @@ test("different level names at one datum preserve bounded space references and f
     { bounds: { levelId: "storey", boundary: [{ elementId: "partition" }] } },
   ]);
 });
+
+test("an identifier-shaped parameter is still text when a related wall has the same id", () => {
+  const values = { externalId: "survey", spaceHint: "survey", "manufacturer.catalogId": "survey" };
+  const from = design("source", [wall("survey", 50), item("opening", "access", { hostId: "survey", values })]);
+  const plan = planReconciliation(local, from, [adopt("access"), { id: "survey", action: "keep" }]);
+  expect(plan.writes.find(w => w.record?.kind === "opening")?.record).toMatchObject({ hostId: "partition", values });
+  const free = design("source", [wall("survey", 50), item("part", "fan", { values })]);
+  expect(planReconciliation(local, free, [adopt("fan")]).missing).toEqual([]);
+});

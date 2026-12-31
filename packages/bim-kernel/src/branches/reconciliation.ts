@@ -130,6 +130,9 @@ const referenceField = /(?:Id|Ids|Hint)$|^(?:branches|splits|supports|members|re
 function rewrite(el: BimElement, lookup: (id: ElementId) => ElementId): BimElement {
   const refs = new Set([...requiredMergeIds(el), ...recordRefs(el)]);
   function visit(v: unknown, k: string, parent: string): unknown {
+    // Parameter names are user-defined, even when they look like reference fields.
+    // recordRefs already accounts for typed material and layer-set dependencies.
+    if (typeof v === "object" && (k === "values" || k === "typeValues" || k === "authoredRev")) return v;
     if (typeof v === "string" && (referenceField.test(k) || parent === "served" || (k === "id" && parent === "subject")) && k !== "classId") return lookup(asElementId(v));
     if (Array.isArray(v)) return v.map(item => visit(item, k, parent));
     if (!v || typeof v !== "object" || k === "reconciliation") return v;
