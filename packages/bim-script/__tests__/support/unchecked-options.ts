@@ -33,7 +33,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     auditIntegrity compareBids price priceDelta proForma takeoff`,
   documents: `
     addCodeReference addQuestion addSubmittal applyDecisionTemplate applyNativeStageDateRebase applyViewTemplate attachEvidence autoDimension autoTag
-    captureDetailAssembly checkUnderlayAlignment codeReferences compareUnderlayLinework componentFootprints detachViewTemplate
+    captureDetailAssembly checkUnderlayAlignment codeReferences componentFootprints detachViewTemplate
     detailAssemblies dimension drawDesignOptionPair editStaticTable editUnderlay
     formSchedule gridHeads hideLinkedElements keynoteList keynoteTag linkCad linkRecords mapConstructionActivities moveTag oneLine packSheet
     placeCalcBlock placeChart placeDetailAssembly placeImage placeLegend placePdf placeSpecSheet placeStandardNotes planPicks

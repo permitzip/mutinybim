@@ -13812,6 +13812,57 @@ export interface RegisteredPlan extends PlanRead {
   /** The level the drawing is linked to: place accepted walls and rooms here. */
   readonly levelId: string;
 }
+export type UnderlayTextKind = "dimension" | "revision_tag" | "callout" | "note";
+export interface UnderlayTextItem {
+  readonly layer: string;
+  readonly text: string;
+  readonly kind: UnderlayTextKind;
+  readonly atMm: { readonly x: number; readonly y: number; readonly z: number };
+}
+export interface UnderlayTextModified {
+  readonly layer: string;
+  readonly beforeLayer: string;
+  readonly beforeText: string;
+  readonly afterText: string;
+  readonly kind: UnderlayTextKind;
+  readonly atMm: { readonly x: number; readonly y: number; readonly z: number };
+}
+export type UnderlayTextChanges =
+  | {
+      readonly status: "compared";
+      readonly toleranceMm: number;
+      readonly unchangedCount: number;
+      readonly addedCount: number;
+      readonly removedCount: number;
+      readonly changedCount: number;
+      readonly added: readonly UnderlayTextItem[];
+      readonly removed: readonly UnderlayTextItem[];
+      readonly changed: readonly UnderlayTextModified[];
+      readonly truncated: boolean;
+    }
+  | { readonly status: "unavailable"; readonly reason: string };
+export type UnderlayTextChangeEntry =
+  | ({ readonly change: "added" | "removed" } & UnderlayTextItem)
+  | ({ readonly change: "changed" } & UnderlayTextModified);
+export interface UnderlayTextCrossCheckMatch {
+  readonly cad: UnderlayTextChangeEntry;
+  readonly pdf: UnderlayTextChangeEntry;
+  readonly distanceMm: number;
+}
+export type UnderlayTextCrossCheck =
+  | {
+      readonly status: "compared";
+      readonly pairToleranceMm: number;
+      readonly inBothCount: number;
+      readonly onlyInPdfCount: number;
+      readonly onlyInCadCount: number;
+      readonly inBoth: readonly UnderlayTextCrossCheckMatch[];
+      readonly onlyInPdf: readonly UnderlayTextChangeEntry[];
+      readonly onlyInCad: readonly UnderlayTextChangeEntry[];
+      readonly truncated: boolean;
+      readonly summary: string;
+    }
+  | { readonly status: "unavailable"; readonly reason: string };
 export interface UnderlayLineworkComparison {
   readonly modelId: string;
   readonly modelRevision: number;
@@ -13825,6 +13876,7 @@ export interface UnderlayLineworkComparison {
   readonly removed: UnderlayLineworkComparison["added"];
   readonly truncated: boolean;
   readonly scope: "stored_segments_only";
+  readonly textChanges?: UnderlayTextChanges;
 }
 export interface UnderlayPairCrossCheck {
   readonly modelId: string;
@@ -13847,6 +13899,7 @@ export interface UnderlayPairCrossCheck {
   readonly truncated: boolean;
   readonly summary: string;
   readonly scope: "stored_segments_only";
+  readonly textCrossCheck?: UnderlayTextCrossCheck;
 }
 export interface UnderlayOpeningImpactReport {
   readonly modelId: string;
