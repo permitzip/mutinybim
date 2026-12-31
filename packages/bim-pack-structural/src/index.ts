@@ -252,6 +252,34 @@ export { ARM_STRESS_CALC, ARM_STRESS_CALC_ID, ARM_STRESS_CALC_VERSION, type ArmS
 export { GRAVITY_LOAD_PATH_CALC, GRAVITY_LOAD_PATH_CALC_ID, GRAVITY_LOAD_PATH_CALC_VERSION } from "./gravity-load-path-calc";
 export { straightBarMat, type RebarMatSpec } from "./rebar";
 export { REBAR, beta1, developmentLength, oneWayShearVc, requiredFlexuralSteel, slabMinSteelRatio, factoredFromService, LICENSED_REVIEW_NOTICE, type BarSize } from "./aci-concrete";
+export {
+  ACI_PUNCHING_COLUMN_LOCATIONS,
+  ACI_PUNCHING_SHEAR_CALC,
+  ACI_PUNCHING_SHEAR_CALC_ID,
+  ACI_PUNCHING_SHEAR_CALC_VERSION,
+  ACI_PUNCHING_SHEAR_EXAMPLE,
+  ACI_PUNCHING_SHEAR_INPUTS_NOTE,
+  ACI_PUNCHING_SHEAR_SCOPE_NOTE,
+  ACI_PUNCHING_VC_EQUATIONS,
+  aciPunchingShear,
+  aciPunchingShearInputSchema,
+  runAciPunchingShear,
+  type AciPunchingColumnLocation,
+  type AciPunchingShearInput,
+  type AciPunchingShearParsed,
+  type AciPunchingShearResult,
+  type AciPunchingVcEquation,
+} from "./aci-punching-shear";
+export { ACI_PUNCHING_SHEAR_REFERENCES } from "./aci-punching-shear-references";
+export {
+  ACI_PUNCHING_SHEAR_NUMBER_KEYS,
+  ACI_PUNCHING_SHEAR_SHEET,
+  ACI_PUNCHING_SHEAR_SHEET_ID,
+  ACI_PUNCHING_SHEAR_SOURCED_KEYS,
+  aciPunchingShearInputsFromOptions,
+  aciPunchingShearSheetOptions,
+  aciPunchingShearSheetSpec,
+} from "./aci-punching-shear-sheet";
 export { spreadFooting, runSpreadFooting, spreadFootingInputSchema, SPREAD_FOOTING_CALC, SPREAD_FOOTING_CALC_ID, SPREAD_FOOTING_EXAMPLE, type SpreadFootingInput, type SpreadFootingResult, type FootingDirection } from "./spread-footing";
 export {
   designPadAssembly,

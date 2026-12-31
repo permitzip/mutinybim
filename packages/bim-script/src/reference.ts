@@ -101,6 +101,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("structural-reaction-bounds-handover"),
   },
   {
+    name: "structural.aciPunchingShearCheck",
+    summary: "Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement. Computes critical section b1, b2, b0 at d/2, size-effect factor λs = min(1, √(2/(1+d/10))), three-equation concrete shear strength vc (Table 22.6.5.2 with √f'c <= 100 psi cap), φvc (φ=0.75), eccentric moment-transfer properties γv, Jc, c_AB, c_CD, factored stresses vu_direct, vu_moment, vu_max, vu_min, utilization, and PASS/FAIL. Requires explicit `{ value, source }` for `fc_psi`. Read only.",
+    topics: ["structural", "ACI 318", "ACI 318-19", "punching shear", "two-way shear", "slab-column", "flat slab", "flat plate", "unbalanced moment", "moment transfer", "gamma_v", "Jc", "critical section", "b0", "lambda_s", "size effect", "Table 22.6.5.2", "interior column", "edge column", "corner column", "struct.aci_punching_shear", "read only"],
+    signature: "aciPunchingShearCheck(ctx: ScriptContext, spec: AciPunchingShearCheckSpec): AciPunchingShearCheckResult",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const spec = {\n      mark: "C-1 (Interior)",\n      column_location: "interior" as const,\n      c1_in: 20,\n      c2_in: 20,\n      d_in: 8,\n      fc_psi: { value: 4000, source: "Project structural notes, normalweight concrete" },\n      vu_kip: 140,\n      mu_kip_ft: 45,\n    };\n    const res = structural.aciPunchingShearCheck(ctx, spec);\n    ctx.report("ACI 318-19 punching shear check", { status: res.status, utilization: res.utilization, governingEq: res.detail.governingVcEquation, vuMaxPsi: res.detail.vuMaxPsi, phiVcPsi: res.detail.phiVcPsi });\n    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });\n    const block = structural.aciPunchingShearBlock(spec);\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "C-1 PUNCHING SHEAR", options: block.options });\n  },\n});\n`,
+  },
+  {
+    name: "structural.aciPunchingShearBlock",
+    summary: "Build validated `{ template: \"struct.aci_punching_shear\", options }` for `documents.placeCalcBlock` to place a live ACI 318-19 two-way punching shear and unbalanced moment transfer calculation table on a drawing sheet. Refuses unknown options, missing `fc_psi.source`, or invalid edge overhang before writing anything.",
+    topics: ["structural", "ACI 318", "ACI 318-19", "punching shear", "two-way shear", "calc sheet", "calc block", "documents.placeCalcBlock", "unbalanced moment", "Table 22.6.5.2", "struct.aci_punching_shear"],
+    signature: "aciPunchingShearBlock(spec: AciPunchingShearCheckSpec): AciPunchingShearBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });\n    const block = structural.aciPunchingShearBlock({\n      mark: "E-1 (Edge)",\n      column_location: "edge",\n      c1_in: 18,\n      c2_in: 18,\n      d_in: 7.5,\n      fc_psi: { value: 4000, source: "Project structural notes" },\n      vu_kip: 55,\n      mu_kip_ft: 60,\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "E-1 PUNCHING SHEAR", options: block.options });\n  },\n});\n`,
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -3703,6 +3717,78 @@ export interface PadFootingAssemblyDetail {
   readonly governingStrengthSet: string | null; readonly iterations: number; readonly designLog: readonly string[]; readonly notes: readonly string[];
   readonly reactions: readonly { readonly id: string; readonly label: string; readonly level: string; readonly compression: number; readonly uplift: number; readonly vx: number; readonly vy: number; readonly mx: number; readonly my: number; readonly torsion: number }[];
   readonly input: PadFootingAssemblyInputSpec;
+}
+export type AciPunchingColumnLocation = "interior" | "edge" | "corner";
+export type AciPunchingVcEquation = "a" | "b" | "c";
+export interface AciPunchingShearCheckSpec {
+  readonly mark?: string;
+  readonly column_location: AciPunchingColumnLocation;
+  readonly c1_in: number;
+  readonly c2_in: number;
+  readonly d_in: number;
+  readonly edge_offset_in?: number;
+  readonly fc_psi: { readonly value: number; readonly source: string };
+  readonly lambda?: number;
+  readonly vu_kip: number;
+  readonly mu_kip_ft?: number;
+  readonly is_isolated_footing?: boolean;
+}
+export interface AciPunchingShearResult {
+  readonly mark: string;
+  readonly columnLocation: AciPunchingColumnLocation;
+  readonly c1In: number;
+  readonly c2In: number;
+  readonly dIn: number;
+  readonly edgeOffsetIn: number;
+  readonly fcPsi: number;
+  readonly fcSource: string;
+  readonly sqrtFcRawPsi: number;
+  readonly sqrtFcEffectivePsi: number;
+  readonly sqrtFcCapped: boolean;
+  readonly lambda: number;
+  readonly lambdaS: number;
+  readonly sizeEffectApplied: boolean;
+  readonly b1In: number;
+  readonly b2In: number;
+  readonly b0In: number;
+  readonly criticalAreaIn2: number;
+  readonly alphaS: 40 | 30 | 20;
+  readonly beta: number;
+  readonly vcEqAPsi: number;
+  readonly vcEqBPsi: number;
+  readonly vcEqCPsi: number;
+  readonly vcPsi: number;
+  readonly governingVcEquation: AciPunchingVcEquation;
+  readonly phi: number;
+  readonly phiVcPsi: number;
+  readonly phiVcKip: number;
+  readonly vuKip: number;
+  readonly muKipFt: number;
+  readonly momentApplied: boolean;
+  readonly gammaV: number;
+  readonly jcIn4: number;
+  readonly cAbIn: number;
+  readonly cCdIn: number;
+  readonly vuDirectPsi: number;
+  readonly vuMomentAbPsi: number;
+  readonly vuMomentCdPsi: number;
+  readonly vuMaxPsi: number;
+  readonly vuMinPsi: number;
+  readonly vuGoverningPsi: number;
+  readonly freeEdgeReversalGoverns: boolean;
+  readonly utilization: number;
+  readonly status: "PASS" | "FAIL";
+}
+export interface AciPunchingShearCheckResult {
+  readonly calc: "struct.aci_punching_shear";
+  readonly status: "PASS" | "FAIL";
+  readonly utilization: number;
+  readonly detail: AciPunchingShearResult;
+  readonly calculation: RunResult;
+}
+export interface AciPunchingShearBlock {
+  readonly template: "struct.aci_punching_shear";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 export interface PadFootingAssemblyResult { readonly calc: "struct.pad_footing_assembly"; readonly status: PadFootingStatus; readonly detail: PadFootingAssemblyDetail; readonly calculation: RunResult }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }

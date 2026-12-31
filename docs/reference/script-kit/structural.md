@@ -15,6 +15,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
 - [`structural.simpleBeamFromCriteria`](#structuralsimplebeamfromcriteria): After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc.
 - [`structural.simpleBeamReactionBounds`](#structuralsimplebeamreactionbounds): Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities.
+- [`structural.aciPunchingShearCheck`](#structuralacipunchingshearcheck): Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement.
+- [`structural.aciPunchingShearBlock`](#structuralacipunchingshearblock): Build validated `{ template: "struct.aci_punching_shear", options }` for `documents.placeCalcBlock` to place a live ACI 318-19 two-way punching shear and unbalanced moment transfer calculation table on a drawing sheet.
 - [`structural.padFootingAssembly`](#structuralpadfootingassembly): Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED).
 - [`structural.padFootingAssemblyFromModel`](#structuralpadfootingassemblyfrommodel): Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly.
 - [`structural.applyPadFootingAssembly`](#structuralapplypadfootingassembly): Write a calculated pad, bottom-bar note, linked base plate and rods.
@@ -674,6 +676,83 @@ export default defineScript({
         "No load factors, real equipment ratings, dynamic support, or field/design approval claims.",
       ],
     });
+  },
+});
+```
+
+</details>
+
+## structural.aciPunchingShearCheck
+
+Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement. Computes critical section b1, b2, b0 at d/2, size-effect factor λs = min(1, √(2/(1+d/10))), three-equation concrete shear strength vc (Table 22.6.5.2 with √f'c <= 100 psi cap), φvc (φ=0.75), eccentric moment-transfer properties γv, Jc, c_AB, c_CD, factored stresses vu_direct, vu_moment, vu_max, vu_min, utilization, and PASS/FAIL. Requires explicit `{ value, source }` for `fc_psi`. Read only.
+
+```ts
+aciPunchingShearCheck(ctx: ScriptContext, spec: AciPunchingShearCheckSpec): AciPunchingShearCheckResult
+```
+
+Topics: structural, ACI 318, ACI 318-19, punching shear, two-way shear, slab-column, flat slab, flat plate, unbalanced moment, moment transfer, gamma_v, Jc, critical section, b0, lambda_s, size effect, Table 22.6.5.2, interior column, edge column, corner column, struct.aci_punching_shear, read only
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const spec = {
+      mark: "C-1 (Interior)",
+      column_location: "interior" as const,
+      c1_in: 20,
+      c2_in: 20,
+      d_in: 8,
+      fc_psi: { value: 4000, source: "Project structural notes, normalweight concrete" },
+      vu_kip: 140,
+      mu_kip_ft: 45,
+    };
+    const res = structural.aciPunchingShearCheck(ctx, spec);
+    ctx.report("ACI 318-19 punching shear check", { status: res.status, utilization: res.utilization, governingEq: res.detail.governingVcEquation, vuMaxPsi: res.detail.vuMaxPsi, phiVcPsi: res.detail.phiVcPsi });
+    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });
+    const block = structural.aciPunchingShearBlock(spec);
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "C-1 PUNCHING SHEAR", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.aciPunchingShearBlock
+
+Build validated `{ template: "struct.aci_punching_shear", options }` for `documents.placeCalcBlock` to place a live ACI 318-19 two-way punching shear and unbalanced moment transfer calculation table on a drawing sheet. Refuses unknown options, missing `fc_psi.source`, or invalid edge overhang before writing anything.
+
+```ts
+aciPunchingShearBlock(spec: AciPunchingShearCheckSpec): AciPunchingShearBlock
+```
+
+Topics: structural, ACI 318, ACI 318-19, punching shear, two-way shear, calc sheet, calc block, documents.placeCalcBlock, unbalanced moment, Table 22.6.5.2, struct.aci_punching_shear
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });
+    const block = structural.aciPunchingShearBlock({
+      mark: "E-1 (Edge)",
+      column_location: "edge",
+      c1_in: 18,
+      c2_in: 18,
+      d_in: 7.5,
+      fc_psi: { value: 4000, source: "Project structural notes" },
+      vu_kip: 55,
+      mu_kip_ft: 60,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "E-1 PUNCHING SHEAR", options: block.options });
   },
 });
 ```
