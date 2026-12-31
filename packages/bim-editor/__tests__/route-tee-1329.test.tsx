@@ -70,6 +70,7 @@ it('shows the default fall restored by clearing the slope on a 3-inch sanitary d
 })
 
 it.each([
+  ['a flow beyond the listed sizes', { designFlowGpm: 2, maxVelocityFps: 0.001 }, /^2 gpm recirculation flow/, null],
   ['an explicit flow', { designFlowGpm: 4.5, maxVelocityFps: 3 }, /^4\.5 gpm recirculation flow\. Velocity limit 3 ft\/s, 1\/2" least\./, 'Sized 1 pipe on Hot water return from 4.5 gpm recirculation flow'],
   ['heat loss and a friction limit', { heatLossBtuh: 22500, deltaTF: 10, maxVelocityFps: 3, maxFrictionPsiPer100Ft: 4 }, /^4\.5 gpm recirculation flow \(22500 Btu\/h lost at a 10 °F drop\)\. Friction limit 4 psi\/100 ft, velocity limit 3 ft\/s/, 'Sized 1 pipe on Hot water return from 4.5 gpm recirculation flow'],
 ] as const)('describes a hot water return sized on %s by its recirculation flow, not fixture units', async (_basis, design, words, label) => {
@@ -93,6 +94,14 @@ it.each([
   const button = await screen.findByTestId('pipe-size-pipes')
   expect(screen.getByText(words)).toBeInTheDocument()
   expect(screen.getByTestId('pipe-sizing')).not.toHaveTextContent('DFU')
+  if (label === null) {
+    expect(screen.queryByTestId('pipe-sized-ok')).not.toBeInTheDocument()
+    expect(screen.getByTestId('pipe-sizing-incomplete')).toBeInTheDocument()
+    expect(button).toBeDisabled()
+    expect(button.title).toMatch(/No .* size carries 2 gpm/)
+    expect(sent).toHaveLength(0)
+    return
+  }
   fireEvent.click(button)
   expect(sent).toMatchObject([{ type: 'set_pipe_sizes', label }])
 })

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { builtinCalcRegistry } from '@permitzip/bim-calc'
-import { hunterChart, sizingBasis, type PipeSystemSizing } from '@permitzip/bim-pack-plumbing'
+import { hunterChart, incompletePipeSizing, pipeSizeCommandFrom, type PipeSystemSizing } from '@permitzip/bim-pack-plumbing'
 import type { Command, ModelState } from '@permitzip/bim-kernel'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -119,12 +119,14 @@ export function PipeSizing({ systemId, model, projectId, canEdit, onCommand }: P
   const up = sizing.proposals.filter((p) => p.change === 'up')
   const down = sizing.proposals.filter((p) => p.change === 'down')
   const problems = sizing.findings.filter((f) => f.code !== 'undersized_pipe' && f.code !== 'oversized_pipe' && f.code !== 'walk' && f.severity !== 'info')
+  const incomplete = incompletePipeSizing(sizing)
   const auto = sizing.sizingMode === 'auto'
   const needsRainfall = sizing.findings.some((f) => f.code === 'no_rainfall_rate')
   const apply = (which: 'up' | 'all') => {
-    const changes = which === 'up' ? up : [...up, ...down]
-    const basis = sizingBasis(sizing)
-    const why = onCommand({ type: 'set_pipe_sizes', idPrefix: `size-${sizing.systemId}-r${model.revision}`, systemId: sizing.systemId, label: `Sized ${changes.length} pipe${changes.length === 1 ? '' : 's'} on ${sizing.systemName} from ${basis}`.slice(0, 160), sizes: changes.map((p) => ({ segmentId: p.segmentId, nominalIn: p.proposedIn })) })
+    const result = pipeSizeCommandFrom(sizing, which === 'all', sizing.systemId)
+    if (!result.ok) return setError(result.message)
+    const changes = result.command.sizes
+    const why = onCommand({ ...result.command, idPrefix: `size-${sizing.systemId}-r${model.revision}` })
     setError(why)
     if (!why) toast.success(`Sized ${changes.length} pipe${changes.length === 1 ? '' : 's'} on ${sizing.systemName}. Undo puts them back.`)
   }
@@ -159,6 +161,8 @@ export function PipeSizing({ systemId, model, projectId, canEdit, onCommand }: P
           ))}
           {up.length > SHOWN && <FieldDescription>{up.length - SHOWN} more pipes need a larger size.</FieldDescription>}
         </ItemGroup>
+      ) : incomplete ? (
+        <FieldDescription data-testid="pipe-sizing-incomplete">Pipe sizing is incomplete. {problems.length === 0 ? incomplete : 'Review the findings below.'}</FieldDescription>
       ) : (
         <Badge variant="secondary" className="w-fit" data-testid="pipe-sized-ok">
           Every pipe is large enough
@@ -171,7 +175,7 @@ export function PipeSizing({ systemId, model, projectId, canEdit, onCommand }: P
         </FieldDescription>
       ))}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" onClick={() => apply('up')} disabled={blocked !== undefined || up.length === 0} title={blocked ?? (up.length === 0 ? 'Every pipe already carries its load' : undefined)} data-testid="pipe-size-pipes">
+        <Button type="button" size="sm" onClick={() => apply('up')} disabled={blocked !== undefined || up.length === 0} title={blocked ?? (up.length === 0 ? incomplete ?? 'Every pipe already carries its load' : undefined)} data-testid="pipe-size-pipes">
           {up.length > 0 ? `Size ${up.length} pipe${up.length === 1 ? '' : 's'}` : 'Size pipes'}
         </Button>
         {down.length > 0 && (
