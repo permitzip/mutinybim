@@ -115,6 +115,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("seismic-drift-pdelta"),
   },
   {
+    name: "structural.steelTensionGussetCheck",
+    summary: "Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design checks for bolted or welded steel tension braces and gusset plates via `struct.steel_tension_gusset`: optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3) when `pu_comp_kip > 0`. Refuses invalid geometry, net area <= 0, and unknown options. Read only.",
+    topics: ["structural", "steel", "tension brace", "gusset plate", "gusset", "whitmore", "thornton", "shear lag", "block shear", "bolt shear", "bolt bearing", "fillet weld", "AISC 360-22", "AISC 360", "Chapter D", "Chapter J", "D2", "J4", "J3", "J2", "struct.steel_tension_gusset", "read only"],
+    signature: "steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult",
+    example: kitExampleSource("steel-tension-gusset"),
+  },
+  {
+    name: "structural.steelTensionGussetBlock",
+    summary: "Validate AISC 360-22 steel tension brace & gusset plate inputs and build flat sheet block options (`template: \"struct.steel_tension_gusset\"`, `title`, `options`) ready to pass to `documents.placeCalcBlock`.",
+    topics: ["structural", "steel", "tension brace", "gusset plate", "gusset", "whitmore", "thornton", "calc block", "sheet block", "AISC 360-22", "struct.steel_tension_gusset", "documents.placeCalcBlock"],
+    signature: "steelTensionGussetBlock(spec: SteelTensionGussetBlockSpec): SteelTensionGussetBlockOptions",
+    example: kitExampleSource("steel-tension-gusset"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -3758,6 +3772,139 @@ export interface SeismicDriftBlockSpec extends SeismicDriftCheckSpec {
 }
 export interface SeismicDriftBlockOptions {
   readonly template: "struct.asce7_seismic_drift";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type BoltGrade = "A325-N" | "A325-X" | "A490-N" | "A490-X";
+export type LimitStateCheckStatus = "checked" | "not_checked" | "not_applicable";
+export type ShearLagBasis = "override" | "table_d3_1_case_1" | "table_d3_1_case_2" | "table_d3_1_case_4";
+export type GussetBucklingRegime = "not_checked" | "yielding_j4_4a" | "inelastic_buckling_e3_2" | "elastic_buckling_e3_3";
+export interface SteelTensionGussetSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface SteelTensionGussetCheckSpec {
+  readonly connection_type: "bolted" | "welded";
+  readonly tu_kip: number;
+  readonly pu_comp_kip?: number;
+  readonly ag_in2: number;
+  readonly t_brace_in: number;
+  readonly x_bar_in: number;
+  readonly fy_brace_ksi: number;
+  readonly fu_brace_ksi: number;
+  readonly length_ft?: number;
+  readonly r_min_in?: number;
+  readonly u_override?: SteelTensionGussetSourcedInput;
+  readonly u_bs?: 1 | 0.5;
+  readonly brace_block_shear_mode?: "symmetric_two_plane" | "single_edge_plane";
+  readonly t_gusset_in: number;
+  readonly fy_gusset_ksi: number;
+  readonly fu_gusset_ksi: number;
+  readonly gusset_max_width_in?: number;
+  readonly gusset_le_in?: number;
+  readonly gusset_lv_in?: number;
+  readonly whitmore_buckling_length_in?: number;
+  readonly thornton_l1_in?: number;
+  readonly thornton_l2_in?: number;
+  readonly thornton_l3_in?: number;
+  readonly k_gusset?: number;
+  readonly d_bolt_in?: number;
+  readonly d_hole_in?: number;
+  readonly bolt_grade?: BoltGrade;
+  readonly fnv_ksi?: number;
+  readonly n_shear_planes?: 1 | 2;
+  readonly n_rows?: number;
+  readonly n_lines?: number;
+  readonly s_in?: number;
+  readonly g_in?: number;
+  readonly le_in?: number;
+  readonly lv_in?: number;
+  readonly weld_size_in?: number;
+  readonly fexx_ksi?: number;
+  readonly weld_length_in?: number;
+  readonly n_weld_lines?: number;
+  readonly weld_width_in?: number;
+  readonly weld_sides?: 1 | 2;
+}
+export interface TensionGussetCheckRow {
+  readonly id: string;
+  readonly label: string;
+  readonly clause: string;
+  readonly phi: number | null;
+  readonly rnKip: number | null;
+  readonly phiRnKip: number | null;
+  readonly demandKip: number | null;
+  readonly dcr: number | null;
+  readonly status: LimitStateCheckStatus;
+  readonly passes: boolean | null;
+}
+export interface SteelTensionGussetResult {
+  readonly connectionType: "bolted" | "welded";
+  readonly tuKip: number;
+  readonly puCompKip: number;
+  readonly connectionLengthIn: number;
+  readonly slendernessRatio: number | null;
+  readonly slendernessOk: boolean | null;
+  readonly braceAgIn2: number;
+  readonly braceAnIn2: number;
+  readonly shearLagU: number;
+  readonly shearLagBasis: ShearLagBasis;
+  readonly braceAeIn2: number;
+  readonly dHoleIn: number | null;
+  readonly dHoleEffIn: number | null;
+  readonly fnvKsi: number | null;
+  readonly totalBolts: number | null;
+  readonly totalWeldLengthIn: number | null;
+  readonly gussetWeldShearPlanes: number | null;
+  readonly whitmoreOuterWidthIn: number;
+  readonly whitmoreWidthRawIn: number;
+  readonly whitmoreWidthIn: number;
+  readonly whitmoreTruncated: boolean;
+  readonly gussetAgwIn2: number;
+  readonly gussetAnwIn2: number;
+  readonly thorntonLengthIn: number | null;
+  readonly kGusset: number | null;
+  readonly gussetRgIn: number | null;
+  readonly gussetKlOverR: number | null;
+  readonly gussetFeKsi: number | null;
+  readonly gussetFcrKsi: number | null;
+  readonly gussetBucklingRegime: GussetBucklingRegime;
+  readonly braceYieldPhiPnKip: number;
+  readonly braceRupturePhiPnKip: number;
+  readonly braceBlockShearPhiRnKip: number;
+  readonly fastenerGoverningPhiRnKip: number;
+  readonly boltShearPhiRnKip: number | null;
+  readonly braceBearingPhiRnKip: number | null;
+  readonly gussetBearingPhiRnKip: number | null;
+  readonly boltGroupCombinedPhiRnKip: number | null;
+  readonly filletWeldPhiRnKip: number | null;
+  readonly braceBaseMetalPhiRnKip: number | null;
+  readonly gussetBaseMetalPhiRnKip: number | null;
+  readonly gussetWhitmoreYieldPhiRnKip: number;
+  readonly gussetWhitmoreRupturePhiRnKip: number;
+  readonly gussetBlockShearPhiRnKip: number | null;
+  readonly gussetCompPhiPnKip: number | null;
+  readonly governingCheckId: string;
+  readonly governingCheckLabel: string;
+  readonly governingPhiRnKip: number;
+  readonly governingDcr: number;
+  readonly passes: boolean;
+  readonly checks: readonly TensionGussetCheckRow[];
+}
+export interface SteelTensionGussetCheckResult {
+  readonly calc: "struct.steel_tension_gusset";
+  readonly passes: boolean;
+  readonly governingLimitState: string;
+  readonly governingDcr: number;
+  readonly detail: SteelTensionGussetResult;
+  readonly calculation: RunResult;
+}
+export interface SteelTensionGussetBlockSpec extends SteelTensionGussetCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface SteelTensionGussetBlockOptions {
+  readonly template: "struct.steel_tension_gusset";
   readonly title: string;
   readonly options: Readonly<Record<string, string | number>>;
 }

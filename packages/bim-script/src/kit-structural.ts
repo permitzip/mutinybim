@@ -1,5 +1,6 @@
 import {
   SEISMIC_DRIFT_CALC_ID,
+  STEEL_TENSION_GUSSET_CALC_ID,
   steelJoistProperties,
   equipmentOperatingMass,
   equipmentWeight,
@@ -7,9 +8,13 @@ import {
   seismicDriftInputSchema,
   seismicDriftSheetOptions,
   simpleBeamReactionBounds,
+  steelTensionGussetInputSchema,
+  steelTensionGussetSheetOptions,
+  type BoltGrade,
   type MetalDeckCheck,
   type PDeltaStatus,
   type SeismicDriftResult,
+  type SteelTensionGussetResult,
 } from "@permitzip/bim-pack-structural";
 import { building, type PlanPoint } from "./kit-building";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -33,6 +38,12 @@ export type {
   PDeltaStatus,
   SeismicDriftResult,
   SeismicDriftStoryResult,
+  BoltGrade,
+  GussetBucklingRegime,
+  LimitStateCheckStatus,
+  ShearLagBasis,
+  SteelTensionGussetResult,
+  TensionGussetCheckRow,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { padFooting } from "./kit-pad-footing";
@@ -465,5 +476,223 @@ function seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOption
   };
 }
 
+export interface SteelTensionGussetSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+
+export interface SteelTensionGussetCheckSpec {
+  readonly connection_type: "bolted" | "welded";
+  readonly tu_kip: number;
+  readonly pu_comp_kip?: number;
+  readonly ag_in2: number;
+  readonly t_brace_in: number;
+  readonly x_bar_in: number;
+  readonly fy_brace_ksi: number;
+  readonly fu_brace_ksi: number;
+  readonly length_ft?: number;
+  readonly r_min_in?: number;
+  readonly u_override?: SteelTensionGussetSourcedInput;
+  readonly u_bs?: 1 | 0.5;
+  readonly brace_block_shear_mode?: "symmetric_two_plane" | "single_edge_plane";
+  readonly t_gusset_in: number;
+  readonly fy_gusset_ksi: number;
+  readonly fu_gusset_ksi: number;
+  readonly gusset_max_width_in?: number;
+  readonly gusset_le_in?: number;
+  readonly gusset_lv_in?: number;
+  readonly whitmore_buckling_length_in?: number;
+  readonly thornton_l1_in?: number;
+  readonly thornton_l2_in?: number;
+  readonly thornton_l3_in?: number;
+  readonly k_gusset?: number;
+  readonly d_bolt_in?: number;
+  readonly d_hole_in?: number;
+  readonly bolt_grade?: BoltGrade;
+  readonly fnv_ksi?: number;
+  readonly n_shear_planes?: 1 | 2;
+  readonly n_rows?: number;
+  readonly n_lines?: number;
+  readonly s_in?: number;
+  readonly g_in?: number;
+  readonly le_in?: number;
+  readonly lv_in?: number;
+  readonly weld_size_in?: number;
+  readonly fexx_ksi?: number;
+  readonly weld_length_in?: number;
+  readonly n_weld_lines?: number;
+  readonly weld_width_in?: number;
+  readonly weld_sides?: 1 | 2;
+}
+
+export interface SteelTensionGussetCheckResult {
+  readonly calc: "struct.steel_tension_gusset";
+  readonly passes: boolean;
+  readonly governingLimitState: string;
+  readonly governingDcr: number;
+  readonly detail: SteelTensionGussetResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
+
+export interface SteelTensionGussetBlockSpec extends SteelTensionGussetCheckSpec {
+  /** Optional mark appended to the sheet block heading (e.g. "BR-1 (2L4x4x3/8)"). */
+  readonly mark?: string;
+  /** Optional explicit sheet block title; defaults to an AISC 360-22 Ch. D & J heading. */
+  readonly title?: string;
+}
+
+export interface SteelTensionGussetBlockOptions {
+  readonly template: "struct.steel_tension_gusset";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
+const TENSION_GUSSET_SOURCED_KEYS = knownOptionKeys<SteelTensionGussetSourcedInput>({ value: true, source: true });
+const TENSION_GUSSET_CHECK_KEYS = knownOptionKeys<SteelTensionGussetCheckSpec>({
+  connection_type: true,
+  tu_kip: true,
+  pu_comp_kip: true,
+  ag_in2: true,
+  t_brace_in: true,
+  x_bar_in: true,
+  fy_brace_ksi: true,
+  fu_brace_ksi: true,
+  length_ft: true,
+  r_min_in: true,
+  u_override: true,
+  u_bs: true,
+  brace_block_shear_mode: true,
+  t_gusset_in: true,
+  fy_gusset_ksi: true,
+  fu_gusset_ksi: true,
+  gusset_max_width_in: true,
+  gusset_le_in: true,
+  gusset_lv_in: true,
+  whitmore_buckling_length_in: true,
+  thornton_l1_in: true,
+  thornton_l2_in: true,
+  thornton_l3_in: true,
+  k_gusset: true,
+  d_bolt_in: true,
+  d_hole_in: true,
+  bolt_grade: true,
+  fnv_ksi: true,
+  n_shear_planes: true,
+  n_rows: true,
+  n_lines: true,
+  s_in: true,
+  g_in: true,
+  le_in: true,
+  lv_in: true,
+  weld_size_in: true,
+  fexx_ksi: true,
+  weld_length_in: true,
+  n_weld_lines: true,
+  weld_width_in: true,
+  weld_sides: true,
+});
+const TENSION_GUSSET_BLOCK_KEYS = knownOptionKeys<SteelTensionGussetBlockSpec>({
+  connection_type: true,
+  tu_kip: true,
+  pu_comp_kip: true,
+  ag_in2: true,
+  t_brace_in: true,
+  x_bar_in: true,
+  fy_brace_ksi: true,
+  fu_brace_ksi: true,
+  length_ft: true,
+  r_min_in: true,
+  u_override: true,
+  u_bs: true,
+  brace_block_shear_mode: true,
+  t_gusset_in: true,
+  fy_gusset_ksi: true,
+  fu_gusset_ksi: true,
+  gusset_max_width_in: true,
+  gusset_le_in: true,
+  gusset_lv_in: true,
+  whitmore_buckling_length_in: true,
+  thornton_l1_in: true,
+  thornton_l2_in: true,
+  thornton_l3_in: true,
+  k_gusset: true,
+  d_bolt_in: true,
+  d_hole_in: true,
+  bolt_grade: true,
+  fnv_ksi: true,
+  n_shear_planes: true,
+  n_rows: true,
+  n_lines: true,
+  s_in: true,
+  g_in: true,
+  le_in: true,
+  lv_in: true,
+  weld_size_in: true,
+  fexx_ksi: true,
+  weld_length_in: true,
+  n_weld_lines: true,
+  weld_width_in: true,
+  weld_sides: true,
+  mark: true,
+  title: true,
+});
+
+function assertNestedTensionGussetSpec(spec: SteelTensionGussetCheckSpec, who: string): void {
+  if (spec.u_override !== undefined && typeof spec.u_override === "object" && spec.u_override !== null) {
+    assertKnownOptions(spec.u_override, TENSION_GUSSET_SOURCED_KEYS, `${who} u_override`);
+  }
+}
+
+/**
+ * Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD tension brace
+ * and gusset plate checks (`struct.steel_tension_gusset`) via `ctx.calc`.
+ * Supports both bolted and welded connections, Whitmore section tension/block
+ * shear, optional §D1 slenderness (L/r <= 300), and optional Thornton gusset
+ * compression buckling. Read only.
+ */
+function steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult {
+  assertKnownOptions(spec, TENSION_GUSSET_CHECK_KEYS, "structural.steelTensionGussetCheck");
+  assertNestedTensionGussetSpec(spec, "structural.steelTensionGussetCheck");
+  const calculation = ctx.calc({ calc: STEEL_TENSION_GUSSET_CALC_ID, inputs: spec });
+  if (!calculation.ok) throw new ScriptRunError(`${STEEL_TENSION_GUSSET_CALC_ID} did not run: ${calculation.reason}`);
+  const detail = calculation.run.detail as SteelTensionGussetResult;
+  return {
+    calc: STEEL_TENSION_GUSSET_CALC_ID,
+    passes: detail.passes,
+    governingLimitState: detail.governingCheckId,
+    governingDcr: detail.governingDcr,
+    detail,
+    calculation,
+  };
+}
+
+/**
+ * Validate AISC 360-22 steel tension brace & gusset plate inputs and build
+ * flat live calculation sheet block options (`template`, `title`, `options`)
+ * ready to pass to `documents.placeCalcBlock`.
+ */
+function steelTensionGussetBlock(spec: SteelTensionGussetBlockSpec): SteelTensionGussetBlockOptions {
+  assertKnownOptions(spec, TENSION_GUSSET_BLOCK_KEYS, "structural.steelTensionGussetBlock");
+  assertNestedTensionGussetSpec(spec, "structural.steelTensionGussetBlock");
+  const { mark, title, ...rawInputs } = spec;
+  const parsed = steelTensionGussetInputSchema.safeParse(rawInputs);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new ScriptRunError(`structural.steelTensionGussetBlock: ${first ? `${first.path.join(".") || "spec"}: ${first.message}` : "invalid inputs"}`);
+  }
+  const cleanMark = typeof mark === "string" && mark.trim() ? mark.trim() : undefined;
+  const resolvedTitle =
+    typeof title === "string" && title.trim()
+      ? title.trim()
+      : cleanMark
+        ? `STEEL TENSION BRACE & GUSSET (AISC 360-22) — ${cleanMark.toUpperCase()}`
+        : "STEEL TENSION BRACE & GUSSET (AISC 360-22)";
+  return {
+    template: STEEL_TENSION_GUSSET_CALC_ID,
+    title: resolvedTitle,
+    options: steelTensionGussetSheetOptions(parsed.data, cleanMark),
+  };
+}
+
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, seismicDriftCheck, seismicDriftBlock, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });
+export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, seismicDriftCheck, seismicDriftBlock, steelTensionGussetCheck, steelTensionGussetBlock, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });

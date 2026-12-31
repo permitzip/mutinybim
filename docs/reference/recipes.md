@@ -621,6 +621,18 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Steel tension brace & gusset plate (AISC 360-22 Ch. D & J, LRFD)
+
+Task: steel tension brace and gusset plate design
+
+Check bolted or welded steel tension braces and gusset plates per AISC 360-22 Chapters D, E & J and AISC Manual Part 9 (LRFD) via `structural.steelTensionGussetCheck` (`struct.steel_tension_gusset`): optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U & §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3).
+
+1. structural.steelTensionGussetCheck(ctx, spec) (or ctx.calc({ calc: "struct.steel_tension_gusset", inputs })) with connection_type: "bolted" | "welded", brace properties (ag_in2, t_brace_in, x_bar_in, fy_brace_ksi, fu_brace_ksi, tu_kip), gusset properties (t_gusset_in, fy_gusset_ksi, fu_gusset_ksi), fastener/weld layout, and optional pu_comp_kip + k_gusset + Thornton lengths.
+2. Inspect passes, governingLimitState, governingDcr, detail.checks, detail.whitmoreWidthIn, detail.shearLagU, and detail.gussetCompPhiPnKip.
+3. On a sheet: const block = structural.steelTensionGussetBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `structural.steelTensionGussetCheck`, `structural.steelTensionGussetBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

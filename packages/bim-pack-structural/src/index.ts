@@ -174,6 +174,35 @@ export {
   seismicDriftSheetSpec,
 } from "./seismic-drift-sheet";
 export {
+  AISC_360_22_TENSION_GUSSET_EQ,
+  BOLT_GRADE_FNV_KSI,
+  STEEL_E_KSI,
+  STEEL_TENSION_GUSSET_CALC,
+  STEEL_TENSION_GUSSET_CALC_ID,
+  STEEL_TENSION_GUSSET_CALC_VERSION,
+  STEEL_TENSION_GUSSET_EXAMPLE,
+  STEEL_TENSION_GUSSET_INPUTS_NOTE,
+  runSteelTensionGusset,
+  steelTensionGusset,
+  steelTensionGussetInputSchema,
+  type BoltGrade,
+  type GussetBucklingRegime,
+  type LimitStateCheckStatus,
+  type ShearLagBasis,
+  type SteelTensionGussetInput,
+  type SteelTensionGussetResult,
+  type TensionGussetCheckRow,
+} from "./steel-tension-gusset";
+export { STEEL_TENSION_GUSSET_REFERENCES } from "./steel-tension-gusset-references";
+export {
+  STEEL_TENSION_GUSSET_PLAIN_KEYS,
+  STEEL_TENSION_GUSSET_SHEET,
+  STEEL_TENSION_GUSSET_SHEET_ID,
+  steelTensionGussetInputsFromOptions,
+  steelTensionGussetSheetOptions,
+  steelTensionGussetSheetSpec,
+} from "./steel-tension-gusset-sheet";
+export {
   GEO_BEARING_CAPACITY_CALC,
   GEO_BEARING_CAPACITY_CALC_ID,
   GEO_BEARING_CAPACITY_CALC_VERSION,

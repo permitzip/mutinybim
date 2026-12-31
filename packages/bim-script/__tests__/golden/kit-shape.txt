@@ -1448,6 +1448,8 @@ structural.steelSections :: steelSections(input: SteelSectionsInput): SteelSecti
 structural.steelShearWall :: steelShearWall(input: SteelShearWallInput): SteelShearWallResult
 structural.steelSpans :: steelSpans(input: SteelSpansInput): SteelSpansResult
 structural.steelStrapWall :: steelStrapWall(input: SteelStrapWallInput): SteelStrapWallResult
+structural.steelTensionGussetBlock :: steelTensionGussetBlock(spec: SteelTensionGussetBlockSpec): SteelTensionGussetBlockOptions
+structural.steelTensionGussetCheck :: steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult
 structural.steelTrack :: steelTrack(input: SteelTrackInput): SteelTrackResult
 structural.steelUplift :: steelUplift(input: SteelUpliftInput): SteelUpliftResult
 structural.steelWall :: steelWall(ctx: ScriptContext, spec: SteelWallSpec): string

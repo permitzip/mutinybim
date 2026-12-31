@@ -231,6 +231,7 @@ describe("the catalogue", () => {
       "struct.shear_wall_unit_shear",
       "struct.simple_beam",
       "struct.spread_footing",
+      "struct.steel_tension_gusset",
       "struct.w_beam_design",
       "struct.w_beam_strength",
       "struct.w_beam_strength_model",

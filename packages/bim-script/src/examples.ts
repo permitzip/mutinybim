@@ -3199,6 +3199,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
   },
   {
+    name: "steel-tension-gusset",
+    title: "Steel tension brace & gusset plate (AISC 360-22 Ch. D & J, LRFD)",
+    builds: "Runs struct.steel_tension_gusset via structural.steelTensionGussetCheck on a bolted double-angle brace and a welded slotted HSS brace: brace yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3), then places a live calculation block via structural.steelTensionGussetBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "steel", "tension brace", "gusset plate", "gusset", "whitmore", "thornton", "shear lag", "block shear", "bolt shear", "bolt bearing", "fillet weld", "aisc 360", "aisc 360-22", "chapter D", "chapter J", "D2", "J4", "J3", "J2", "structural.steelTensionGussetCheck", "structural.steelTensionGussetBlock", "struct.steel_tension_gusset", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

@@ -91,6 +91,19 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   `allowable_drift_ratio` or per-story $P_x/V_x$ returns `null` /
   `"not_checked"` with explicit "Not checked" warnings. Four hand-worked
   reference cases ship with it.
+- **Steel tension brace & gusset plate** (`struct.steel_tension_gusset`):
+  AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design check for
+  bolted or welded concentric steel tension braces and gusset plates. Evaluates
+  optional §D1 slenderness ($L/r \le 300$), brace tensile yielding (§D2(a)),
+  brace tensile rupture with shear lag $U$ and §B4.3b net area (§D2(b),
+  Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6,
+  §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore
+  section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton
+  gusset compression buckling (§J4.4, §E3) when reversible compression demand
+  `pu_comp_kip > 0` is given. Runs standalone via `ctx.calc` /
+  `structural.steelTensionGussetCheck` and as a live calculation sheet block
+  (`CALC_SHEET_POINT` / `structural.steelTensionGussetBlock`). Four hand-worked
+  reference cases ship with it.
 - **Wind MWFRS directional pressures** (`struct.asce7_wind_mwfrs_directional`):
   ASCE 7-22 Ch. 26 & Ch. 27 directional procedure velocity pressures `qz` / `qh`
   (Eq. 26.10-1) and net design wind pressures `p = Kd·[q·G·Cp - qh·(±GCpi)]`
