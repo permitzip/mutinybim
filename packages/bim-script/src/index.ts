@@ -468,6 +468,21 @@ export type {
   ParseOntologyExportResult,
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
+export type {
+  RcBeamAsMinStatus,
+  RcBeamBarSize,
+  RcBeamBlockResult,
+  RcBeamCheckResult,
+  RcBeamCheckSpec,
+  RcBeamDuctilityClass,
+  RcBeamOutputItem,
+  RcBeamResult,
+  RcBeamSectionBehavior,
+  RcBeamSourcedValue,
+  RcBeamStatus,
+  RcBeamStirrupsSpec,
+  RcBeamTensionBarsSpec,
+} from "./kit-rc-beam";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();
