@@ -36,6 +36,8 @@ export interface BranchRef {
    * Older servers and stored branches have none, so they read as children of Main.
    */
   readonly parentBranchId?: string;
+  /** May return only to this fork's direct, non-root parent, even if that parent merges. */
+  readonly returnPolicy?: "parent_only";
 }
 
 /** A version someone saved with a name; its history is kept until it is deleted. */

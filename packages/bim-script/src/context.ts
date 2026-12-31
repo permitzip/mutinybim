@@ -1521,7 +1521,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         : chosen.action === "rebase"
           ? `Rebase current branch onto ${chosen.onto === "main" ? "Main" : "its parent"}${chosen.summary ? `: ${chosen.summary}` : ""}`
         : chosen.action === "create"
-        ? `Create branch "${chosen.name}"${chosen.from !== undefined ? ` from "${chosen.from}"${chosen.fromRevision !== undefined ? ` at Rev ${chosen.fromRevision}` : ""}` : chosen.fromRevision !== undefined ? ` from Rev ${chosen.fromRevision}` : ""}`
+        ? `Create branch "${chosen.name}"${chosen.from !== undefined ? ` from "${chosen.from}"${chosen.fromRevision !== undefined ? ` at Rev ${chosen.fromRevision}` : ""}` : chosen.fromRevision !== undefined ? ` from Rev ${chosen.fromRevision}` : ""}${chosen.parentOnly ? " (merge only into its original parent)" : ""}`
         : chosen.action === "checkout"
           ? chosen.target.toLowerCase() === "main"
             ? "Switch to Main"

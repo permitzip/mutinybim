@@ -36,9 +36,9 @@ export const ROOT_LINEAGE_ID = "main";
 export type LineageRoleId = "design_record" | "option" | "private_option" | "proposal" | "coordination" | "shop" | "submittal" | "external_author" | "as_built" | "operations" | (string & {});
 
 /** What may cross from a lineage back to its ancestors. */
-export type LineageReturnPolicy = "merge" | "review_only" | "accept_back" | "never";
+export type LineageReturnPolicy = "merge" | "parent_only" | "review_only" | "accept_back" | "never";
 
-export const LINEAGE_RETURN_POLICIES: readonly LineageReturnPolicy[] = ["merge", "review_only", "accept_back", "never"];
+export const LINEAGE_RETURN_POLICIES: readonly LineageReturnPolicy[] = ["merge", "parent_only", "review_only", "accept_back", "never"];
 
 /** `merged` is an event (a merge act), not a state. */
 export type LineageState = "open" | "frozen" | "closed" | (string & {});

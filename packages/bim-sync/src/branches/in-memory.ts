@@ -25,6 +25,7 @@ import {
   lineageLookup,
   lineageModelId,
   mergeTarget,
+  permitsMergeDestination,
   ROOT_LINEAGE_ID,
   type MergeTargetLink,
   type RecordedLineageAct,
@@ -559,6 +560,11 @@ export class InMemoryBranchHost {
     // Read again only after the registry changed (a merge, a close, a rebase): edits and history reads stay O(1).
     let whereCache: ReturnType<InMemoryBranchHost["whereNow"]> | null = null;
     const where = () => (whereCache ??= this.whereNow(base, modelId, here.lineage.id));
+    const requireOpenParent = (target: MergeTargetLink) => {
+      if (here.lineage.returnPolicy === "parent_only" && (!permitsMergeDestination(here.lineage, target.lineage) || target.lineage.state !== "open")) {
+        throw new BranchRefusal("This branch requires its original parent branch to be open.");
+      }
+    };
     const servedOf = (lineageId: string): ServedModel => {
       const opened = ancestors.get(lineageId);
       if (!opened) throw new Error(`Copy ${modelId} can't reach ${lineageId}`);
@@ -656,6 +662,7 @@ export class InMemoryBranchHost {
           }
           // Onto the parent, or across it onto the line it merged into (re-parent on merge).
           const { target, fork } = where();
+          requireOpenParent(target);
           if (who.lineage) {
             const chain = await this.chainOf(modelId);
             if (!chain || !rightsOn(who.lineage.rightsOf(chain), target.lineage.id).has("read")) throw new BranchRefusal(LINEAGE_RIGHTS_WORDS.noRead);
@@ -692,6 +699,7 @@ export class InMemoryBranchHost {
               message: computed.message,
             };
           }
+          requireOpenParent(where().target);
           if (where().target.lineage.id !== target.lineage.id) throw new BranchRefusal("The parent changed. Try the rebase again.");
           // Rebasing can change records without submitting a sequencer command.
           const refusal = branchWriteRefusal(rule(), "direct") ?? this.lineageOptions.modelSetupGate?.(computed.model);
@@ -733,6 +741,7 @@ export class InMemoryBranchHost {
       const sourceParent = sourceRow?.lineage.parent;
       const targetParent = targetRow?.lineage.parent;
       if (!sourceRow || !targetRow || !sourceParent || !targetParent || targetRow.lineage.id === sourceRow.lineage.id) return null;
+      if (!permitsMergeDestination(sourceRow.lineage, targetRow.lineage)) return null;
       if (targetParent.lineageId !== sourceParent.lineageId) return null;
       return { rows, sourceRow, targetRow, sourceParentId: sourceParent.lineageId, targetParentId: targetParent.lineageId };
     };
@@ -747,6 +756,7 @@ export class InMemoryBranchHost {
     // A merge compares with and lands on the line this copy merges into now: its parent, the line the parent merged into, or an explicit sibling branch (#1436).
     const sides = async (requestedTargetId?: string | null): Promise<MergeSides> => {
       const { target, fork } = where();
+      requireOpenParent(target);
       const defaultTargetId = target.lineage.parent ? target.lineage.id : null;
       if (requestedTargetId === undefined || requestedTargetId === defaultTargetId) {
         return { branch: service.current() ?? ref, mainHistory: await targetHistory(target.lineage.id), branchHistory: ownHistory, branchHead: await sequencer.head(), received, ...(fork ? { fork } : {}) };

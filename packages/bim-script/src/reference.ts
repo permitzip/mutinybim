@@ -5886,9 +5886,9 @@ export interface MoneyAmount { readonly minor: number; readonly currency: string
 export interface CostReportScope { readonly projectId: string; readonly scopeId: string; readonly basis: string; readonly currency: string }
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
 /** parentId: the branch it was started from, or null when started from Main. baseRevision: the revision of that parent it started from (or last rebased onto). proposal: its pending merge (state "open" or "partly_merged"), null when none, absent when the host can't tell. Open proposals may already be approved. */
-export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number; readonly parentId?: string | null; readonly proposal?: SliceBranchProposal | null }
-/** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
-export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
+export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number; readonly parentId?: string | null; readonly returnPolicy?: "parent_only"; readonly proposal?: SliceBranchProposal | null }
+/** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). parentOnly: allow a nested branch to merge only into its original parent. */
+export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number; readonly parentOnly?: boolean }
 export interface BranchCheckoutSpec { readonly target: string }
 /** Values for the hosted script host.model-access. On create, supply both organization and grant or neither. */
 export type ModelAccessRequest =

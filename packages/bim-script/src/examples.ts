@@ -1851,6 +1851,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "close branch", "finish branch", "abandon branch", "read-only branch", "hosted branch", "history"],
   },
   {
+    name: "branch-parent-only",
+    title: "Create a child branch that can merge only into its parent",
+    builds: "Lists open branches. Supply a parent ID or exact name to create a nested branch with parentOnly enabled. Existing permissions and approval rules still apply.",
+    topics: ["branches.create", "child branch", "parent only branch", "nested branch", "parentOnly"],
+  },
+  {
     name: "branch-reopen",
     title: "Reopen a closed branch from Main",
     builds: 'Lists closed branch IDs. Run step "reopen" with one ID to resume editing that same branch, keeping its history and base revision. Showcase sheet G-707 uses the MEP test branch.',

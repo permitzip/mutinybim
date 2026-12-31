@@ -26,6 +26,8 @@ import type { LineageStore } from "../lineages/service";
  * MutinyBIM plugs in its own.
  */
 export interface BranchRegistry {
+  /** Persists protected forks and refuses changes to their parent. */
+  readonly supportsParentOnly?: true;
   /** Branches of a base model, newest first. */
   list(baseModelId: string): Promise<readonly BranchRef[]>;
   /** One branch by its model id (`<base>~<branch>`), or null when there is none. */
@@ -109,6 +111,7 @@ export interface InMemoryRegistrySnapshot {
 
 /** Reference registry: in memory; a host that wants it after a restart saves `snapshot()` and passes it back to the constructor. */
 export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, ChildLineageRegistry {
+  readonly supportsParentOnly = true;
   private readonly branches = new Map<string, BranchRef>();
   /** Copy rows (round 11), by model id. */
   private readonly meta = new Map<string, StoredLineageMeta>();
@@ -251,6 +254,9 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     if (!parent) throw new BranchRefusal("A copy names the copy it starts from.");
     const parentRow = (await this.rows(input.baseModelId)).find((r) => r.lineage.id === parent.lineageId);
     if (!parentRow) throw new BranchRefusal(NO_SUCH_BRANCH);
+    if (input.lineage.returnPolicy === "parent_only" && (!parentRow.lineage.parent || parentRow.lineage.state !== "open")) {
+      throw new BranchRefusal("A parent-only copy must start from an open branch other than Main.");
+    }
     const ref = await this.record({ baseModelId: input.baseModelId, name: input.lineage.name, baseRevision: parent.revision, createdBy: input.lineage.createdBy.subject, pinOn: lineageModelId(input.baseModelId, parentRow.lineage) }, {
       parentLineageId: parent.lineageId,
       role: input.lineage.role,
@@ -267,7 +273,11 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
   async createChild(input: ChildLineageInput): Promise<BranchRef> {
     const row = await this.createCopy({
       baseModelId: input.parent.baseModelId,
-      lineage: { ...readBranchAsLineage({ ...input.parent, name: input.name, baseRevision: input.baseRevision, createdBy: input.createdBy, state: "open" }), parent: { lineageId: input.parent.branchId, revision: input.baseRevision } },
+      lineage: {
+        ...readBranchAsLineage({ ...input.parent, name: input.name, baseRevision: input.baseRevision, createdBy: input.createdBy, state: "open" }),
+        parent: { lineageId: input.parent.branchId, revision: input.baseRevision },
+        returnPolicy: input.parentOnly ? "parent_only" : "merge",
+      },
       editScope: "parent_editors",
     });
     const ref = this.branches.get(lineageModelId(input.parent.baseModelId, row.lineage));
@@ -281,6 +291,7 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     const branchId = shortId();
     const ref: BranchRef = {
       branchId,
+      ...(meta?.returnPolicy === "parent_only" ? { returnPolicy: "parent_only" as const } : {}),
       modelId: branchModelId(input.baseModelId, branchId),
       baseModelId: input.baseModelId,
       baseRevision: input.baseRevision,
@@ -323,7 +334,7 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     authorize(chain);
     const here = chain[0]?.lineage;
     const parent = chain[1]?.lineage;
-    if (ref.state !== "closed" || here?.role !== "proposal" || here.returnPolicy !== "merge" || !parent) {
+    if (ref.state !== "closed" || here?.role !== "proposal" || (here.returnPolicy !== "merge" && here.returnPolicy !== "parent_only") || !parent) {
       throw new BranchRefusal("Only a closed, unmerged proposal branch can be reopened.");
     }
     const pinOn = lineageModelId(ref.baseModelId, parent);
@@ -418,6 +429,7 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     if (!ref) throw new BranchRefusal(NO_SUCH_BRANCH);
     if (ref.state !== "open" && ref.state !== "merge_proposed") throw new BranchRefusal(BRANCH_NOT_OPEN);
     const meta = this.meta.get(id);
+    if (meta?.returnPolicy === "parent_only") throw new BranchRefusal("This branch must keep its original parent.");
     if (!meta) throw new BranchRefusal(`Branch "${ref.name}" already starts from Main.`);
     if (!Number.isInteger(baseRevision) || baseRevision < 0) throw new BranchRefusal(`Cannot move branch "${ref.name}" to version ${baseRevision}.`);
     const { parentBranchId: _parent, ...rest } = ref;

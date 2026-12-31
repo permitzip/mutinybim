@@ -102,6 +102,79 @@ async function makeFixture(prefix: string) {
   return { dir, db, projectId, owner, editor, reviewer, stranger, host, book, head, edit, send, mutate, land, session, restart, cleanup, store: () => store };
 }
 
+test("parent-only proposals keep the parent's approval rules and land on that branch alone", async () => {
+  const f = await makeFixture("parent-only-land-");
+  try {
+    const h = await f.host();
+    const parent = await h.registry.create({ baseModelId: f.projectId, baseRevision: 0, createdBy: f.owner.userId, name: "Design" });
+    const src = await h.registry.createChild({ parent, baseRevision: 0, createdBy: f.editor.userId, name: "Detail", parentOnly: true });
+    await f.edit(src.modelId, { type: "create_level", levelId: "detail", name: "Detail", elevationMm: 3000 }, f.editor);
+    const pull = await f.mutate({
+      action: "pullCreate", branchId: src.branchId, targetId: parent.branchId, title: "Detail", body: "",
+      draft: false, reviewerIds: [], branchHead: 1, mainHead: 0,
+    }, f.editor);
+    expect(pull).toMatchObject({ targetId: parent.branchId, canReview: false, canMerge: false });
+    const signed = await f.mutate({ action: "pullReview", id: pull.id, version: pull.version, decision: "approved" });
+    expect(await f.land(signed, f.editor)).toMatchObject({ allLanded: true });
+    expect((await f.head(parent.modelId)).elements.detail).toBeDefined();
+    expect((await f.head(f.projectId)).revision).toBe(0);
+  } finally {
+    await f.cleanup();
+  }
+}, 90_000);
+
+test("parent-only proposals refuse sibling drafts and cannot follow a merged parent to Main", async () => {
+  const f = await makeFixture("parent-only-");
+  try {
+    const h = await f.host();
+    const parent = await h.registry.create({ baseModelId: f.projectId, baseRevision: 0, createdBy: f.owner.userId, name: "Design" });
+    await f.edit(parent.modelId, { type: "create_level", levelId: "shared", name: "Shared", elevationMm: 3000 });
+    const sibling = await h.registry.createChild({ parent, baseRevision: 1, createdBy: f.owner.userId, name: "Alternate" });
+    const parentClient = await f.session(parent.modelId);
+    const created = await parentClient.request({ type: "branch_create", name: "Detail", parentOnly: true });
+    if (created.type !== "branch_saved") throw new Error("Expected a nested copy");
+    const src = created.branch;
+    await f.edit(src.modelId, { type: "create_level", levelId: "detail", name: "Detail", elevationMm: 5000 });
+    const create = { action: "pullCreate" as const, branchId: src.branchId, title: "Detail", body: "", draft: true, reviewerIds: [], branchHead: 2, mainHead: 1 };
+    const client = await f.session(src.modelId);
+    const agent: AgentMergeLogin = { userId: f.owner.userId, actorId: `agent:${f.owner.userId}:run`, actorName: "Assistant", mayComment: false, current: async () => true };
+    await expect((await f.book()).planForAgent(agent, src.branchId, sibling.branchId)).rejects.toMatchObject({ status: 404 });
+    await expect(f.send({ ...create, targetId: sibling.branchId })).rejects.toMatchObject({ status: 404 });
+    await expect(f.send({ ...create, targetId: null, mainHead: 0 })).rejects.toMatchObject({ status: 404 });
+    expect(await client.mergeRequest({ type: "merge_preview", targetId: sibling.branchId })).toMatchObject({ type: "merge_refused" });
+    expect(await client.mergeRequest({ type: "merge_preview" })).toMatchObject({ type: "merge_preview_result", preview: { targetId: parent.branchId } });
+
+    const childPull = await f.mutate({ ...create, draft: false });
+    expect(childPull.targetId).toBe(parent.branchId);
+    const signed = await f.mutate({ action: "pullReview", id: childPull.id, version: childPull.version, decision: "approved" });
+    expect(signed.canMerge).toBe(true);
+    const plan = await (await f.book()).planMergeForAgent(agent, src.branchId, signed.proposalId);
+    expect(plan.pin.targetId).toBe(parent.branchId);
+    await expect((await f.book()).approveAndMergeForAgent(agent, { ...plan.pin, targetId: sibling.branchId }, "Wrong target")).rejects.toMatchObject({ status: 404 });
+    await expect(f.land(signed, f.owner, { targetId: null })).rejects.toMatchObject({ status: 409 });
+
+    // Main and the former parent now have the same revision. A revision pin alone would not distinguish them.
+    const parentPull = await f.mutate({ ...create, branchId: parent.branchId, title: "Design", draft: false, branchHead: 1, mainHead: 0 });
+    const approved = await f.mutate({ action: "pullReview", id: parentPull.id, version: parentPull.version, decision: "approved" });
+    expect(await f.land(approved)).toMatchObject({ allLanded: true });
+    await f.restart();
+
+    const reopened = await f.session(src.modelId);
+    expect(await reopened.mergeRequest({ type: "merge_preview" })).toMatchObject({ type: "merge_refused" });
+    await expect(f.send(create)).rejects.toMatchObject({ status: 404 });
+    expect((await f.send({ action: "pullGet", id: signed.id })).pull).toMatchObject({ status: "closed", targetId: parent.branchId, canReview: false, canMerge: false });
+    await expect((await f.book()).approveAndMergeForAgent(agent, plan.pin, "Former parent")).rejects.toMatchObject({ status: 404 });
+    await expect(f.land(signed)).rejects.toMatchObject({ status: 404 });
+    expect(await reopened.mergeRequest({ type: "merge_apply", proposalId: signed.proposalId })).toMatchObject({ type: "merge_refused" });
+    const main = await f.head(f.projectId);
+    expect(main.revision).toBe(1);
+    expect(main.elements.detail).toBeUndefined();
+    expect((await f.head(src.modelId)).elements.detail).toBeDefined();
+  } finally {
+    await f.cleanup();
+  }
+}, 90_000);
+
 test("sibling pull request merges distinct source and destination edits, enforces destination rules, preserves Main, and survives restart", async () => {
   const f = await makeFixture("sibling-pr-distinct-");
   try {

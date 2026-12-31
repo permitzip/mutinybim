@@ -13,6 +13,7 @@ export const COPY_OF_COPY_UNAVAILABLE = "Copies of a copy aren't available on th
 export interface ChildLineageInput {
   /** The copy this session is on: the new copy's parent. */
   readonly parent: BranchRef;
+  readonly parentOnly?: boolean;
   readonly name: string;
   /** A revision of the parent's line (its head, or a saved version). */
   readonly baseRevision: number;
@@ -31,5 +32,6 @@ export function recordsChildLineages(registry: BranchRegistry): registry is Bran
 /** A copy of the session's copy; refused in words when the registry can't record its parent yet. */
 export async function createChildLineage(registry: BranchRegistry, input: ChildLineageInput): Promise<BranchRef> {
   if (!recordsChildLineages(registry)) throw new BranchRefusal(COPY_OF_COPY_UNAVAILABLE);
+  if (input.parentOnly && !registry.supportsParentOnly) throw new BranchRefusal("This server cannot enforce parent-only merges.");
   return registry.createChild(input);
 }

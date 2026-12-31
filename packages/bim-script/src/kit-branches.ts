@@ -154,14 +154,16 @@ export interface BranchCreateSpec {
   readonly from?: string;
   /** A revision of the line it starts from (its head when absent). */
   readonly fromRevision?: number;
+  /** Restrict a nested branch to its original parent. Existing permissions and approval rules still apply. */
+  readonly parentOnly?: boolean;
 }
 
-const CREATE_OPTIONS = knownOptionKeys<BranchCreateSpec>({ name: true, from: true, fromRevision: true });
+const CREATE_OPTIONS = knownOptionKeys<BranchCreateSpec>({ name: true, from: true, fromRevision: true, parentOnly: true });
 
 export interface BranchRebaseSpec {
   /**
    * `"parent"` (default): the branch it was started from. `"main"`: for a branch started from Main, or one whose
-   * parent already merged into Main (it re-parents onto Main). Once the parent merged, `"parent"` goes there too.
+   * parent already merged into Main (it re-parents onto Main). This fallback never applies to a parent-only branch.
    */
   readonly onto?: "parent" | "main";
   readonly summary?: string;
@@ -845,6 +847,9 @@ export const branches = {
     const name = validateBranchText(spec?.name, "Branch name", 80);
     assertKnownOptions(spec, CREATE_OPTIONS, "branches.create");
     const from = spec.from !== undefined ? validateBranchText(spec.from, "from", 80) : undefined;
+    if (spec.parentOnly !== undefined && typeof spec.parentOnly !== "boolean") {
+      throw new ScriptBuildError("parentOnly must be true or false.");
+    }
     if (spec.fromRevision !== undefined) {
       if (typeof spec.fromRevision !== "number" || !Number.isInteger(spec.fromRevision) || spec.fromRevision < 0) {
         throw new ScriptBuildError("fromRevision must be a non-negative integer.");
@@ -854,6 +859,7 @@ export const branches = {
       action: "create",
       name,
       ...(from !== undefined ? { from } : {}),
+      ...(spec.parentOnly ? { parentOnly: true } : {}),
       ...(spec.fromRevision !== undefined ? { fromRevision: spec.fromRevision } : {}),
     });
   },
@@ -870,6 +876,7 @@ export const branches = {
   /**
    * Requests a merge proposal into the parent branch or Main. Once the parent branch has merged into its own parent
    * (Main), the proposal goes there, compared from where this branch started: the parent's work is already there.
+   * A parent-only branch can propose only into its original parent, even after that parent merges.
    * The author or owner can refresh a stale open pull request.
    * The person approves each apply; it never applies the merge.
    * Read hosted preview findings in `proposal.check_results`. The checks saved on
@@ -956,7 +963,7 @@ export const branches = {
    * Requests pulling the parent's latest changes into the current open branch (#1339): its parent branch, or Main
    * for a branch started from Main. Once the parent has merged into Main, the rebase goes onto Main and the branch
    * then starts from Main (re-parent on merge). `onto: "main"` is for a branch started from Main or one whose parent
-   * already merged into Main. The branch approval rule applies.
+   * already merged into Main. A parent-only branch never switches to Main. The branch approval rule applies.
    */
   rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void {
     const onto = spec?.onto;

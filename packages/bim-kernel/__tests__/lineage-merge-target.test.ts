@@ -12,7 +12,7 @@
  * only name its (merged, read-only) parent.
  */
 import type { Connection } from "../src";
-import { connectionChangesSinceFork } from "../src/lineages/acts";
+import { connectionChangesSinceFork, mergeAnchor } from "../src/lineages/acts";
 import { assertLineageAncestry, lineageChain, lineageLookup, mergeTarget } from "../src/lineages/chain";
 import { LINEAGE_WORDS, LineageError, type Lineage } from "../src/lineages/types";
 import { AVERY } from "./l11-fixtures";
@@ -64,6 +64,19 @@ describe("mergeTarget", () => {
 
   it("is the parent while nothing above merged", () => {
     expect(mergeTarget(chainOf("c"), () => false)).toEqual({ lineage: lineages[1], pinnedAt: 9, merged: [] });
+  });
+
+  it("keeps a parent-only child pinned even after its parent merged into the root", () => {
+    const rows = lineages.map(l => l.id === "c" ? { ...l, returnPolicy: "parent_only" as const } : l);
+    const chain = lineageChain(lineageLookup(rows), "c");
+    expect(mergeTarget(chain, l => l.id === "p")).toEqual({ lineage: rows[1], pinnedAt: 9, merged: [] });
+  });
+
+  it("refuses to anchor a protected merge on a higher ancestor", () => {
+    const lookup = lineageLookup(lineages.map(l => l.id === "c" ? { ...l, returnPolicy: "parent_only" as const } : l));
+    expect(mergeAnchor(lookup, "c").lineageId).toBe("p");
+    expect(() => mergeAnchor(lookup, "c", "design")).toThrow(/original parent/);
+    expect(mergeAnchor(lineageLookup(lineages), "c", "design").lineageId).toBe("design");
   });
 
   it("skips a merged parent to the line it merged into, pinned where the parent forked from it", () => {

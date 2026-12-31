@@ -939,6 +939,7 @@ interface ScriptInput {
   readonly mergeIntoAvailable?: boolean;
   readonly reverseMergeAvailable?: boolean;
   readonly branchReopenAvailable?: boolean;
+  readonly branchParentOnlyAvailable?: boolean;
   /** #2793: model-level cross-branch coordination snapshot read for this run (advisory, read-only). */
   readonly coordinationState?: SliceCoordination | null;
   /** The host's recheck of access and the linked registration this run read (a working copy reading its first copy's links). */
@@ -1597,6 +1598,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       branchesAvailable,
       mergeAvailable,
       branchReopenAvailable: branchesAvailable && session.branchReopenAvailable?.() === true,
+      branchParentOnlyAvailable: branchesAvailable && session.branchParentOnlyAvailable?.() === true,
       mergeIntoAvailable: branchesAvailable && session.mergeIntoAvailable?.() === true,
       ...(coordinationState !== null ? { coordinationState } : {}),
       reverseMergeAvailable: branchesAvailable && session.reverseMergeAvailable?.() === true,
@@ -2315,11 +2317,13 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, {
     if (duplicate) {
       return `A branch named "${duplicate.name}" (${duplicate.branchId}) is already open. Choose another name or check it out with branches.checkout(ctx, { target: "${duplicate.branchId}" }).`;
     }
-    if (createSource) {
-      if (!createSource.ok) return createSource.message;
-      // Only the model server knows another branch's head and available history.
-      if (createSource.branchId !== (run.branchRef?.branchId ?? null)) return null;
+    if (createSource && !createSource.ok) return createSource.message;
+    if (action.parentOnly) {
+      if (!run.branchParentOnlyAvailable) return "This model server does not support parentOnly branches.";
+      if (!(createSource ? createSource.branchId : run.branchRef)) return "A parentOnly branch must start from an open branch, not Main.";
     }
+    // Only the model server knows another branch's head and available history.
+    if (createSource && createSource.branchId !== (run.branchRef?.branchId ?? null)) return null;
     if (action.fromRevision !== undefined && action.fromRevision > run.slice.revision) {
       return `fromRevision (${action.fromRevision}) is newer than the current revision (${run.slice.revision}).`;
     }
@@ -2407,7 +2411,7 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
     return `merge ${selection}branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${keep}${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
   }
   if (action.action === "create") {
-    return `create hosted branch "${action.name}" on model ${modelId}${action.from !== undefined ? ` from ${action.from.toLowerCase() === "main" ? "Main" : `branch "${action.from}"`}` : ""}${action.fromRevision !== undefined ? ` at Rev ${action.fromRevision}` : ""}`;
+    return `create hosted branch "${action.name}" on model ${modelId}${action.from !== undefined ? ` from ${action.from.toLowerCase() === "main" ? "Main" : `branch "${action.from}"`}` : ""}${action.fromRevision !== undefined ? ` at Rev ${action.fromRevision}` : ""}${action.parentOnly ? " (merge only into its original parent)" : ""}`;
   }
   if (action.action === "rebase") {
     const resCount = action.resolutions?.length ?? 0;
@@ -5678,11 +5682,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 });
               }
               if (branchAction.action === "create") {
+                if (branchAction.parentOnly && !branchActions.supportsParentOnly) {
+                  return { status: "refused", message: "The configured branch handler does not support parentOnly branches." } as const;
+                }
                 return branchActions.start({
                   session,
                   name: branchAction.name,
                   ...(branchAction.fromRevision !== undefined ? { fromVersion: branchAction.fromRevision } : {}),
                   ...(branchAction.from !== undefined ? { from: branchAction.from } : {}),
+                  ...(branchAction.parentOnly ? { parentOnly: true } : {}),
                 });
               }
               if (branchAction.action === "merge_into") {
@@ -5923,13 +5931,14 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               : resolveBranchTarget(known, branchAction.from);
             const parent = branch.parentBranchId ?? null;
             const wrongRevision = branchAction.fromRevision !== undefined && branch.baseRevision !== branchAction.fromRevision;
-            if (!target.ok || target.branchId !== parent || wrongRevision) {
+            const wrongPolicy = branchAction.parentOnly && branch.returnPolicy !== "parent_only";
+            if (!target.ok || target.branchId !== parent || wrongRevision || wrongPolicy) {
               const visible = parent === null || parent === run.branchRef?.branchId || known.some(b => b.branchId === parent);
               const actual = parent === null ? "Main" : visible ? `branch ${parent}` : "another branch";
               const expected = target.ok ? target.branchId ?? "Main" : branchAction.from;
               return json({
                 status: "saved", kind: "branch_action", action: "create",
-                branch_result: target.ok ? "source_mismatch" : "source_unverified",
+                branch_result: wrongPolicy ? "policy_unverified" : target.ok ? "source_mismatch" : "source_unverified",
                 branch: {
                   id: branch.branchId, name: branch.name, state: branch.state, base_revision: branch.baseRevision,
                   ...(visible ? { parent_id: parent } : {}),
@@ -5938,7 +5947,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 ...(branchAction.fromRevision !== undefined ? { expected_base_revision: branchAction.fromRevision } : {}),
                 thread: branchResult.thread,
                 message: `The host created "${branch.name}" (${branch.branchId}) from ${actual} Rev ${branch.baseRevision}. ` +
-                  `Could not confirm the requested source ${expected}${branchAction.fromRevision !== undefined ? ` Rev ${branchAction.fromRevision}` : ""}. ` +
+                  (wrongPolicy ? "Could not verify that it can merge only into its original parent. " :
+                    `Could not confirm the requested source ${expected}${branchAction.fromRevision !== undefined ? ` Rev ${branchAction.fromRevision}` : ""}. `) +
                   "Check branches.list(ctx) and compare the copies before editing. Do not repeat the creation.",
               });
             }
@@ -5954,6 +5964,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   name: branchResult.branch.name,
                   state: branchResult.branch.state,
                   base_revision: branchResult.branch.baseRevision,
+                  ...(branchResult.branch.returnPolicy ? { return_policy: branchResult.branch.returnPolicy } : {}),
                   ...(branchResult.status === "started" ? { parent_id: branchResult.branch.parentBranchId ?? null } : {}),
                 }
               : null,

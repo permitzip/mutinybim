@@ -36,7 +36,7 @@ import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./pro
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import { BRANCH_SERVER_TYPES, BRANCHES_COORDINATION_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_REOPEN_FEATURE, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_MERGE_REVERSAL_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
+import { BRANCH_SERVER_TYPES, BRANCHES_COORDINATION_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_REOPEN_FEATURE, BRANCHES_PARENT_ONLY_FEATURE, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_MERGE_REVERSAL_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -512,6 +512,11 @@ export class SyncClient implements SyncAdapter {
     return peerHas(this.serverProtocol, BRANCHES_MERGE_INTO_FEATURE);
   }
 
+  /** The server records and enforces parent-only forks. */
+  branchParentOnlyAvailable(): boolean {
+    return peerHas(this.serverProtocol, BRANCHES_PARENT_ONLY_FEATURE);
+  }
+
   /** #1488: the server previews and starts reviewed reversal branches for Main merges (its welcome advertised `branches:merge_reversal`). */
   reverseMergeAvailable(): boolean {
     return peerHas(this.serverProtocol, BRANCHES_MERGE_REVERSAL_FEATURE);
@@ -553,6 +558,9 @@ export class SyncClient implements SyncAdapter {
    * refusal arrives as a `request_refused` answer, not a rejection.
    */
   request(msg: BranchRequest, timeoutMs = BRANCH_REQUEST_TIMEOUT_MS): Promise<BranchServerMessage> {
+    if (msg.type === "branch_create" && msg.parentOnly && !this.branchParentOnlyAvailable()) {
+      return Promise.resolve({ type: "request_refused", requestId: "", reason: "This server cannot enforce parent-only merges." });
+    }
     if (msg.type === "branch_merge_into" && msg.includeIds !== undefined && !peerHas(this.serverProtocol, MERGE_SELECTION_FEATURE)) {
       return Promise.resolve({ type: "request_refused", requestId: "", reason: "This server cannot merge selected elements. Upgrade it before using includeIds." });
     }

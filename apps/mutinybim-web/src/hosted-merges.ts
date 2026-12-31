@@ -7,7 +7,7 @@ import {
   MODEL_SETTINGS_MERGE_ID, summarizeMergeConflicts, type MergeConflictSummary,
 } from "@permitzip/bim-kernel";
 import { ProposalCheckReuse, keptProposalChecks, mergeProposalChecksAsync, proposalChecksNeverRan, type ProposalCheckRunner } from "@permitzip/bim-lint";
-import { returnPolicyAllows } from "@permitzip/bim-kernel/lineages";
+import { permitsMergeDestination, returnPolicyAllows } from "@permitzip/bim-kernel/lineages";
 import {
   BranchRefusal, type ReopenReview, type PullPerson, type PullRequestAction, type PullRequestView, type PullRequestResult, type PullChecks,
   computeMerge, mergeSessionHandler, sequencerLander, MERGE_WORDS,
@@ -391,9 +391,8 @@ export class HostedMerges {
     return { person, owner, ownerLabel, leads, labelOf };
   }
 
-  /** The target comes from the stored lineage, including for nested copies: the
-   * parent, or, once the parent merged, the line it merged into (re-parent on merge),
-   * or an explicit open sibling working branch sharing the same parent (#1436).
+  /** The stored lineage determines whether a copy may follow its merged parent
+   * or explicitly target an open sibling (#1436). A parent-only copy may do neither.
    * Check both scopes again for the reviewer and the proposer at landing. */
   private async scope(
     branchId: string,
@@ -406,6 +405,7 @@ export class HostedMerges {
     const info = (scopes ?? await this.models.mergeScopes(this.modelId))(branchId, userId, requestedId);
     if (!info?.source || !info.target) return null;
     const { source, parent, rights, targetRights } = info;
+    if (!returnPolicyAllows(source.returnPolicy, "merge")) return null;
     const defaultTargetId = info.target.parent ? info.target.id : null;
     const parentId = parent?.parent ? parent.id : null;
     const resolveSibling = () => {
@@ -415,7 +415,7 @@ export class HostedMerges {
       const open = source.state === "open" && target.state === "open" && sameParent;
       const canReadHistory = allowClosed && !open && rightsOn(rights, source.id).has("read") && rightsOn(targetRights, target.id).has("read");
       const canMergeNow = open && rightsOn(rights, source.id).has("read") && rightsOn(targetRights, target.id).has("edit");
-      if (!returnPolicyAllows(source.returnPolicy, "merge") || !(canReadHistory || canMergeNow)) return null;
+      if (!permitsMergeDestination(source, target) || !(canReadHistory || canMergeNow)) return null;
       return {
         open,
         editable: open && rightsOn(rights, source.id).has("edit") && rightsOn(targetRights, target.id).has("edit"),
@@ -440,7 +440,7 @@ export class HostedMerges {
     // Once a nested target has itself merged there is no longer an edit grant.
     // Readable history still requires both copies to be visible.
     const canReadHistory = allowClosed && !open && rightsOn(rights, source.id).has("read") && rightsOn(rights, target.id).has("read");
-    if (!returnPolicyAllows(source.returnPolicy, "merge") ||
+    if (!permitsMergeDestination(source, target) ||
         !(canReadHistory || (open && canAct(rights, { kind: "merge", from: source.id, to: target.id }).ok))) return null;
     return {
       open, editable: open && rightsOn(rights, source.id).has("edit"),

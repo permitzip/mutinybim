@@ -9,7 +9,7 @@ import type { ConnectionChanges, ElementAt, MergeConflict } from "../branches/me
 import { changesetTouchedIds, stateAt } from "../branches/state-at";
 import type { SignoffKind } from "../responsibility/signoff-chain";
 import { asElementId, type Connection, type ElementId } from "../types";
-import { ancestorAnchor, assertActAllowed, lineageChain, type LineageLookup } from "./chain";
+import { ancestorAnchor, assertActAllowed, lineageChain, permitsMergeDestination, type LineageLookup } from "./chain";
 import { lineageDelta, lineageDeltaDigest, type LineageSide } from "./compare";
 import { LINEAGE_WORDS, LineageError, type LineageAct, type LineageAnchor, type ReviewOutcomeId } from "./types";
 import { turnsOnSetup } from "../organization/setup";
@@ -137,8 +137,14 @@ export function reviewLineage(input: ReviewInput): { readonly act: LineageAct; r
  * landing run unchanged with that anchor as the base, at any depth.
  */
 export function mergeAnchor(lookup: LineageLookup, from: string, to?: string): LineageAnchor {
-  assertActAllowed(childLineage(lookup, from), "merge");
-  return ancestorAnchor(lookup, from, to);
+  const source = childLineage(lookup, from);
+  assertActAllowed(source, "merge");
+  const anchor = ancestorAnchor(lookup, from, to);
+  const target = lookup(anchor.lineageId);
+  if (!target || !permitsMergeDestination(source, target)) {
+    throw new LineageError("This copy can merge only into its original parent branch.");
+  }
+  return anchor;
 }
 
 /** Connections made and cut over a run of changesets, net (a connection made then cut is neither). */

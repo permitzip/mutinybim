@@ -85,6 +85,7 @@ export function summaryBranches(current: BranchRef | null, listed?: readonly Bra
     const parent = known?.parentBranchId;
     return {
       id: b.branchId, name: b.name, state: b.state, base_revision: b.baseRevision,
+      ...(known?.returnPolicy ? { return_policy: known.returnPolicy } : {}),
       ...(known && (!parent || visible.has(branchModelId(b.baseModelId, parent))) ? { parent_id: parent ?? null } : {}),
     };
   };

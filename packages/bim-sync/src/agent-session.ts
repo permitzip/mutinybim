@@ -265,6 +265,11 @@ export class AgentSession {
     return this.client.mergeIntoAvailable();
   }
 
+  /** The server records and enforces parent-only forks. */
+  branchParentOnlyAvailable(): boolean {
+    return this.client.branchParentOnlyAvailable();
+  }
+
   /** #2793: the server serves cross-branch coordination (`branches:coordination`). */
   coordinationAvailable(): boolean {
     return this.client.coordinationAvailable();

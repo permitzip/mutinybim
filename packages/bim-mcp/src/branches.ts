@@ -112,6 +112,8 @@ export type AgentBranchResult =
 
 /** The branch actions open to one caller, behind approval. */
 export interface CallerBranchActions {
+  /** Older custom start handlers can silently drop options they do not recognize. */
+  readonly supportsParentOnly?: true;
   /**
    * Start a branch from the current session. It never moves the caller's current branch: other agents may
    * share the connection. The result names the branch; the caller opts in with `branch` or `checkout`.
@@ -122,6 +124,7 @@ export interface CallerBranchActions {
     readonly fromVersion?: number;
     /** #1339: the branch to start from (id or exact name) or "main"; absent: the session's own line. */
     readonly from?: string;
+    readonly parentOnly?: boolean;
   }): Promise<AgentBranchResult>;
   /**
    * Switch this connection onto an existing open branch (by id or name), or "main" to return to Main. Later calls
@@ -757,6 +760,7 @@ export function toSliceBranchInfo(ref: BranchRef, proposals: Proposals = []): Sl
     state: ref.state,
     baseRevision: ref.baseRevision,
     parentId: ref.parentBranchId ?? null,
+    ...(ref.returnPolicy ? { returnPolicy: ref.returnPolicy } : {}),
     ...(known ? { proposal: proposal ?? null } : {}),
   };
 }
@@ -1110,7 +1114,8 @@ export function sessionBranchActions(
     // Model and branch ids can repeat across projects on the same host.
     const proposalScope = (session: AgentSession) => JSON.stringify([projectId, baseModelIdOf(session)]);
     return {
-      async start({ session, name, fromVersion, from }) {
+      supportsParentOnly: true,
+      async start({ session, name, fromVersion, from, parentOnly }) {
         if (!session.branchesAvailable()) {
           return { status: "refused", message: NO_BRANCHES_MESSAGE };
         }
@@ -1124,6 +1129,7 @@ export function sessionBranchActions(
           type: "branch_create",
           name,
           ...(fromVersion !== undefined ? { fromRevision: fromVersion } : {}),
+          ...(parentOnly ? { parentOnly: true } : {}),
           ...(fromId !== undefined && session.mergeIntoAvailable() ? { from: fromId } : {}),
         });
         if (reply.type === "request_refused") {

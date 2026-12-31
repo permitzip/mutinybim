@@ -73,6 +73,8 @@ export const BRANCHES_STATE_BROADCAST_FEATURE = "branches:state_broadcast";
  * older server's branches (no parent) read as children of Main.
  */
 export const BRANCHES_MERGE_INTO_FEATURE = "branches:merge_into";
+/** Never send a protected fork to a host that might silently discard its return policy. */
+export const BRANCHES_PARENT_ONLY_FEATURE = "branches:parent_only";
 /** Older hosts may drop unknown options. Only send an include list to an advertising peer. */
 export const MERGE_SELECTION_FEATURE = "branches:merge_selection";
 /** #2793: Model-level cross-branch coordination record (assignments, dependencies, notices, question proposals). */
@@ -104,7 +106,7 @@ export const branchClientMessageSchemas = [
   z.object({ type: z.literal("branch_list"), requestId, includeNested: z.boolean().optional() }),
   /** From the head, or from a saved or issued version. On a copy's session: a copy of that copy. */
   /** `from` (#1339, `branches:merge_into`): the branch to fork, by id, or "main"; absent: this session's copy. */
-  z.object({ type: z.literal("branch_create"), requestId, name: z.string().trim().min(1).max(80), fromRevision: revision.optional(), from: branchRef.optional() }),
+  z.object({ type: z.literal("branch_create"), requestId, name: z.string().trim().min(1).max(80), fromRevision: revision.optional(), from: branchRef.optional(), parentOnly: z.boolean().optional() }),
   z.object({ type: z.literal("branch_close"), requestId, branchId: z.string().min(1).max(64) }),
   z.strictObject({ type: z.literal("branch_reopen"), requestId, branchId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }),
   /** Pull/rebase the parent's (Main's) latest changes into the current open branch, optionally resolving listed conflicts. */

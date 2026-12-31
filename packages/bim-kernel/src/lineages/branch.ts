@@ -22,7 +22,7 @@ export function readBranchAsLineage(branch: BranchRef): Lineage {
     id: branch.branchId,
     parent: { lineageId: ROOT_LINEAGE_ID, revision: branch.baseRevision },
     role: "proposal",
-    returnPolicy: "merge",
+    returnPolicy: branch.returnPolicy ?? "merge",
     // `merged` is an event, not a state; a merge proposal is an open copy waiting on approvals.
     state: state === "open" || state === "merge_proposed" ? "open" : "closed",
     name: branch.name,

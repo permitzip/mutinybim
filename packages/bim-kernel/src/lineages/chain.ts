@@ -108,7 +108,10 @@ export interface MergeTargetLink extends LineageChainLink {
 export function mergeTarget(chain: readonly LineageChainLink[], merged: (lineage: Lineage) => boolean): MergeTargetLink | null {
   let i = 1;
   let link = chain[i];
-  while (link && i < chain.length - 1 && merged(link.lineage)) link = chain[++i];
+  // Keep the original pin for protected children. A merged parent stays closed.
+  if (chain[0]?.lineage.returnPolicy !== "parent_only") {
+    while (link && i < chain.length - 1 && merged(link.lineage)) link = chain[++i];
+  }
   if (!link || link.pinnedAt === null) return null;
   return { lineage: link.lineage, pinnedAt: link.pinnedAt, merged: chain.slice(1, i).map((l) => l.lineage) };
 }
@@ -160,11 +163,18 @@ export function lineageSegments(chain: readonly { readonly lineage: Pick<Lineage
   return out.reverse();
 }
 
+/** Match identity, never a reusable name. Callers check write access and state separately. */
+export function permitsMergeDestination(source: Lineage, target: Lineage): boolean {
+  return source.returnPolicy !== "parent_only" || (target.parent !== null && source.parent?.lineageId === target.id);
+}
+
 /** Which acts a return policy allows. An unknown policy allows none (never wider than written). */
 export function returnPolicyAllows(policy: LineageReturnPolicy | (string & {}), act: LineageActKind): boolean {
   switch (policy) {
     case "merge":
       return true;
+    case "parent_only":
+      return act === "review" || act === "merge";
     case "accept_back":
       return act === "review" || act === "accept_back";
     case "review_only":

@@ -262,6 +262,8 @@ export interface SliceBranchInfo {
   readonly baseRevision: number;
   /** #1339: the branch this one was started from; null (or absent, on an older host) when it was started from Main. */
   readonly parentId?: string | null;
+  /** When present the original parent is the only permitted destination, even if it merges. */
+  readonly returnPolicy?: "parent_only";
   /** Waiting proposal with any automated checks. Null if none, absent when the host cannot tell. */
   readonly proposal?: SliceBranchProposal | null;
 }
@@ -616,6 +618,7 @@ const sliceBranchInfoSchema = z.object({
   state: z.string().min(1).max(40),
   baseRevision: z.number().int().min(0),
   parentId: z.string().min(1).max(64).nullable().optional(),
+  returnPolicy: z.literal("parent_only").optional(),
   proposal: z.object({
     id: z.string().min(1).max(200),
     state: z.string().min(1).max(40),
