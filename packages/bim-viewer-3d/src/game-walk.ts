@@ -471,6 +471,7 @@ export const POINT_REACH_M = 200;
 export class GameWalkController {
   private config: GameWalkConfig;
   private active = false;
+  private navigationPaused = false;
   private pointerLocked = false;
   private crouched = false;
   private readonly sprintKeys = new Set<string>();
@@ -604,7 +605,7 @@ export class GameWalkController {
   /** Recall a saved walk position without snapping a flying walker to the floor or ending the session. */
   restorePose(pose: NonNullable<ReturnType<GameWalkController["pose"]>>, flying: boolean): boolean {
     const { camera } = this;
-    if (!this.active || !camera || this.riding || (flying && !this.config.abilities.fly)) return false;
+    if (!this.active || this.navigationPaused || !camera || this.riding || (flying && !this.config.abilities.fly)) return false;
     this.stopStride(camera);
     this.placeAt(camera, pose, flying);
     // The very next use may be another photo, before the next animation frame.
@@ -1228,6 +1229,7 @@ export class GameWalkController {
   stop(): void {
     if (!this.active) return;
     this.active = false;
+    this.navigationPaused = false;
     this.resetAir();
     this.onFlight = null;
     this.heldKeys.clear();
@@ -1276,13 +1278,53 @@ export class GameWalkController {
     return this.active;
   }
 
+  /**
+   * Pause or resume first-person navigation without leaving Walk mode or
+   * moving the camera. Pausing releases pointer lock and stops movement/look
+   * input so the user can intentionally select and inspect elements in place.
+   */
+  setNavigationPaused(paused: boolean): void {
+    const next = Boolean(paused) && this.active;
+    if (next === this.navigationPaused) return;
+    this.navigationPaused = next;
+    this.heldKeys.clear();
+    this.freshKeys.clear();
+    this.stopKeyLook();
+    this.sprintKeys.clear();
+    this.draggingLook = false;
+    this.spaceHeld = false;
+    this.jumpSoon = 0;
+    this.edge.set(0, 0);
+    this.velocity.set(0, 0, 0);
+    if (next) {
+      const el = this.domElement;
+      if (
+        typeof document !== "undefined" &&
+        el !== null &&
+        document.pointerLockElement === el &&
+        typeof document.exitPointerLock === "function"
+      ) {
+        try {
+          document.exitPointerLock();
+        } catch {
+          // Ignore in headless/restricted environments
+        }
+      }
+      this.pointerLocked = false;
+    }
+  }
+
+  isNavigationPaused(): boolean {
+    return this.active && this.navigationPaused;
+  }
+
   isPointerLocked(): boolean {
     return this.pointerLocked;
   }
 
   /** Touch controls use the same movement and look paths as keyboard and mouse. */
   holdDirection(key: WalkKey, pressed: boolean): void {
-    if (pressed && this.active) this.heldKeys.add(key);
+    if (pressed && this.active && !this.navigationPaused) this.heldKeys.add(key);
     else this.heldKeys.delete(key);
   }
 
@@ -1306,7 +1348,7 @@ export class GameWalkController {
    * smooth crouch height interpolation. Returns `true` if the camera changed.
    */
   step(deltaSec: number): boolean {
-    if (!this.active || !this.camera) return false;
+    if (!this.active || this.navigationPaused || !this.camera) return false;
     if (!Number.isFinite(deltaSec) || deltaSec <= 0) return false;
 
     const dt = Math.min(deltaSec, MAX_STEP_DELTA_SEC);
@@ -1790,7 +1832,7 @@ export class GameWalkController {
 
     if (typeof window !== "undefined") {
       const onKeyDown = (e: KeyboardEvent) => {
-        if (!this.active) return;
+        if (!this.active || this.navigationPaused) return;
         if (isTyping(e.target)) return;
         if (dialogOwnsWalkKey(e)) return;
 
@@ -1882,7 +1924,7 @@ export class GameWalkController {
       };
 
       const onMouseMove = (e: MouseEvent) => {
-        if (!this.active) return;
+        if (!this.active || this.navigationPaused) return;
         if (this.pointerLocked) {
           this.pointerMoved(e.movementX, e.movementY);
         } else if (this.draggingLook) {
@@ -1921,7 +1963,7 @@ export class GameWalkController {
       const onClick = (e: MouseEvent) => {
         // A finger looks by swiping and has no cursor to lock.
         if ("pointerType" in e && e.pointerType === "touch") return;
-        if (!this.active || this.pointerLocked || dragged || this.config.cursorMode === "visible") return;
+        if (!this.active || this.navigationPaused || this.pointerLocked || dragged || this.config.cursorMode === "visible") return;
         const lockFn = (dom as HTMLElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock;
         if (typeof lockFn === "function") {
           try {
@@ -1938,7 +1980,7 @@ export class GameWalkController {
       };
 
       const onMouseDown = (e: MouseEvent) => {
-        if (!this.active || this.pointerLocked) return;
+        if (!this.active || this.navigationPaused || this.pointerLocked) return;
         if (e.button !== 0) return;
         this.edge.set(0, 0);
         dragged = false;
@@ -1964,7 +2006,7 @@ export class GameWalkController {
         lensTimer = setTimeout(settleLens, WHEEL_STREAM_GAP_MS);
       };
       const onWheel = (e: WheelEvent) => {
-        if (!this.active) return;
+        if (!this.active || this.navigationPaused) return;
         e.preventDefault();
         if (e.ctrlKey) {
           magnify(wheelMagnification(e));
@@ -1979,6 +2021,7 @@ export class GameWalkController {
       // Safari reports cumulative pinch scale rather than Ctrl-wheel deltas.
       let gestureScale = 1;
       const onGesture = (e: Event) => {
+        if (!this.active || this.navigationPaused) return;
         e.preventDefault();
         if (e.type === "gesturestart") gestureScale = 1;
         if (e.type === "gestureend") return settleLens();
@@ -1994,12 +2037,12 @@ export class GameWalkController {
       // The movement button can own the primary touch. Steer with the first
       // touch that starts on this canvas, using its implicit touch capture.
       const beginSwipe = (e: PointerEvent) => {
-        if (e.pointerType !== "touch" || steering) return;
+        if (this.navigationPaused || e.pointerType !== "touch" || steering) return;
         pauseHover();
         steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
       };
       const swipe = (e: PointerEvent) => {
-        if (!steering || e.pointerId !== steering.id) return;
+        if (this.navigationPaused || !steering || e.pointerId !== steering.id) return;
         // Touch movementX/Y may be zero even when the finger moves.
         this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
         steering.x = e.clientX;

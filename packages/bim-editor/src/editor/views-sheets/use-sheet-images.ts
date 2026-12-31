@@ -22,6 +22,8 @@ export interface SheetImages {
   readonly errors: ReadonlyMap<string, string>
   /** Bytes for Print PDF and the printed preview. */
   readonly source: SheetImageSource
+  /** True while one or more sheet picture links are still being fetched. */
+  readonly loading?: boolean
   /** Put a picture into the project's workspace (Workspace › project root); its workspace file id, or why not. */
   readonly upload: (file: File) => Promise<{ readonly fileId: string } | { readonly error: string }>
 }
@@ -153,7 +155,8 @@ export function useSheetImagesFrom(port: SheetImagesPort, projectId: string, mod
   )
   const preview = useCallback((fileId: string, signal: AbortSignal) =>
     pictureLink(scope.port, scope.projectId, fileId, signal), [scope])
-  return { url, preview, errors: missing.size ? new Map([...errors, ...missing]) : errors, source, upload }
+  const loading = fileIds.some((id) => !urls.has(id) && !errors.has(id))
+  return { url, preview, errors: missing.size ? new Map([...errors, ...missing]) : errors, source, loading, upload }
 }
 
 /** A preview lives only for this open picture. A previous project's signed

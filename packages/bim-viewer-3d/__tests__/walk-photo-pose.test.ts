@@ -96,3 +96,17 @@ it("shows nearby cameras in sight, hiding markers behind the walker and on the f
   viewer.setGameWalk(false);
   expect(project(0)).toBeNull();
 });
+
+it("keeps the camera fixed while Live Edit has paused Walk navigation", () => {
+  const { viewer } = walkIn([2500, -4250], [0, 0], "metric");
+  const photo = walkPhotoPoseSchema.parse(viewer.walkPhotoPose());
+  viewer.teleportCamera(-3000, 1000, 1650, -35, -15);
+  viewer.setWalkNavigationPaused(true);
+  const before = viewer.walkPhotoPose();
+  expect(before).not.toEqual(photo);
+  expect(viewer.restoreWalkPhoto(photo)).toBe(false);
+  expect(viewer.walkPhotoPose()).toEqual(before);
+  expect(viewer.walkNavigationPaused()).toBe(true);
+  viewer.setWalkNavigationPaused(false);
+  expect(viewer.restoreWalkPhoto(photo)).toBe(true);
+});
