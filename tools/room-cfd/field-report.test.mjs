@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { fieldMesh } from "./field-plane.mjs";
+import { fieldLabel, fieldMesh } from "./field-plane.mjs";
 import { renderFieldReport } from "./field-report.mjs";
 
 const port = {id:"s",kind:"supply",patch:"yMax",fromM:[0.1,0.5],toM:[2.9,2],flowM3s:0.04,temperatureK:290};
@@ -84,4 +84,15 @@ test("embed case text only as inert data with an offline content policy",() => {
   const code = html.match(/<script type="module">([\s\S]+?)<\/script>/)[1];
   const hash = createHash("sha384").update(code).digest("base64");
   assert.ok(html.includes("script-src 'sha384-"+hash+"'"));
+});
+
+test("distinguish tiny air movement from zero and shorten fractional seconds without changing solver times",() => {
+  assert.equal(fieldLabel(0),"0");
+  assert.equal(fieldLabel(-0),"0");
+  assert.equal(fieldLabel(0.00012345),"0.00012");
+  assert.equal(fieldLabel(-0.0000012345),"-0.0000012");
+  const first = 5/3;
+  const html = renderFieldReport({...data,frames:[{...frames[0],endS:first},frames[1]]});
+  assert.ok(html.includes("<small>1.6667 s</small>"));
+  assert.ok(html.includes('"endS":'+first));
 });
