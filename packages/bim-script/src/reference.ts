@@ -1354,9 +1354,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. The host verifies the mesh and needs human approval to run either solver.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
@@ -17551,6 +17551,146 @@ export interface FireHydraulicsBlockSpec {
   readonly id?: string;
   readonly textSize?: Measure;
 }
+export type AcidNeutralizationMode = "central_basin" | "point_of_use";
+export interface AcidNeutralizationSpec {
+  readonly system_mode?: AcidNeutralizationMode;
+  readonly design_flow_gpm?: number;
+  readonly lab_sink_count?: number;
+  readonly lab_sink_flow_gpm?: number;
+  readonly cup_sink_count?: number;
+  readonly fume_hood_sink_count?: number;
+  readonly glassware_washer_count?: number;
+  readonly diversity_factor?: number;
+  readonly simultaneous_use_factor?: number;
+  readonly influent_ph?: number;
+  /** Measured acidity titrated to the project endpoint, in mg/L as CaCO3. Overrides free H+ for bed demand. */
+  readonly titratable_acidity_mg_l_as_caco3?: number;
+  /** Field sample compared separately with the project minimum. */
+  readonly measured_effluent_ph?: number;
+  readonly target_min_effluent_ph?: number;
+  readonly min_contact_time_min?: number;
+  readonly daily_acid_waste_gal?: number;
+  readonly operating_hours_per_day?: number;
+  readonly duty_cycle?: number;
+  readonly operating_days_per_year?: number;
+  readonly limestone_purity_pct?: number;
+  readonly chip_size_in?: number;
+  readonly limestone_bed_void_fraction?: number;
+  readonly limestone_fill_fraction?: number;
+  readonly limestone_bulk_density_lb_per_ft3?: number;
+  readonly provided_tank_gal?: number;
+  readonly vent_diameter_in?: number;
+}
+export interface AcidNeutralizationFlowOutput {
+  readonly flowSource: "explicit" | "fixtures";
+  readonly labSinkCount: number;
+  readonly labSinkFlowGpm: number;
+  readonly cupSinkCount: number;
+  readonly fumeHoodSinkCount: number;
+  readonly glasswareWasherCount: number;
+  readonly totalFixtureCount: number;
+  readonly totalDfu: number;
+  readonly connectedFlowGpm: number;
+  readonly diversityFactor: number;
+  readonly designFlowGpm: number;
+  readonly dailyAcidWasteGal: number;
+  readonly dailyWasteSource: "explicit" | "derived";
+  readonly operatingHoursPerDay: number;
+  readonly dutyCycle: number;
+  readonly operatingDaysPerYear: number;
+}
+export interface AcidNeutralizationSizingOutput {
+  readonly systemMode: AcidNeutralizationMode;
+  readonly influentPh: number;
+  readonly targetMinEffluentPh: number;
+  readonly acidStrengthBand: "strong" | "moderate" | "weak";
+  readonly minContactTimeMin: number;
+  readonly contactTimeSource: "override" | "aspe_ph_band";
+  readonly limestoneFillFraction: number;
+  readonly limestoneBedVoidFraction: number;
+  readonly effectiveVoidRatio: number;
+  readonly requiredVoidVolumeGal: number;
+  readonly requiredHrtTankGal: number;
+  readonly aspeSinkTableGal: number;
+  readonly governingCriterion: "hrt" | "aspe_sink_table";
+  readonly requiredGrossTankGal: number;
+  readonly recommendedTankGal: number | null;
+  readonly providedTankGal: number | null;
+  readonly evaluatedTankGal: number;
+  readonly actualVoidVolumeGal: number;
+  readonly actualContactTimeMin: number;
+  readonly estimatedEffluentPh: number;
+}
+export interface AcidNeutralizationLimestoneOutput {
+  readonly purityPct: number;
+  readonly chipSizeIn: number;
+  readonly bulkDensityLbPerFt3: number;
+  readonly bedVolumeGal: number;
+  readonly bedVolumeFt3: number;
+  readonly initialChargeLb: number;
+  readonly effectiveCaco3Lb: number;
+  readonly influentHPlusMolPerL: number;
+  readonly titratableAcidityMgLAsCaCO3: number | null;
+  readonly dailyHEquivalents: number;
+  readonly dailyLimestoneLb: number;
+  readonly annualLimestoneLb: number;
+  readonly depletableChargeLb: number;
+  readonly rechargeIntervalMonths: number;
+}
+export interface AcidNeutralizationComplianceOutput {
+  readonly minVentDiameterIn: number;
+  readonly ventDiameterIn: number;
+  readonly ventAssumedDefault: boolean;
+  readonly phMonitoringPortRequired: boolean;
+  readonly pipingMaterialNote: string;
+  readonly volumeOk: boolean;
+  readonly contactTimeOk: boolean;
+  readonly limestonePurityOk: boolean;
+  readonly ventOk: boolean;
+  readonly measuredEffluentPh: number | null;
+  readonly sampleMeetsMinimum: boolean | null;
+  readonly effluentPhOk: boolean;
+  readonly overallPass: boolean;
+  readonly status: "PASS" | "FAIL";
+}
+export interface AcidNeutralizationResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly overallPass: boolean;
+  readonly designFlowGpm: number;
+  readonly minContactTimeMin: number;
+  readonly actualContactTimeMin: number;
+  readonly requiredGrossTankGal: number;
+  readonly recommendedTankGal: number | null;
+  readonly evaluatedTankGal: number;
+  readonly initialLimestoneChargeLb: number;
+  readonly annualLimestoneLb: number;
+  readonly rechargeIntervalMonths: number;
+  readonly estimatedEffluentPh: number;
+  readonly phMonitoringPortRequired: boolean;
+  readonly flow: AcidNeutralizationFlowOutput;
+  readonly sizing: AcidNeutralizationSizingOutput;
+  readonly limestone: AcidNeutralizationLimestoneOutput;
+  readonly compliance: AcidNeutralizationComplianceOutput;
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface AcidNeutralizationBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: AcidNeutralizationSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface AcidNeutralizationBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.acid_neutralization";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: AcidNeutralizationResult;
+}
+
 export interface FireHydraulicsBlockResult {
   readonly itemId: string;
   readonly template: "plumbing.fire_hydraulics";
@@ -23894,6 +24034,7 @@ export interface TakeoffOptions {
   /** Total only these element ids. Default: all of ctx.model, as far as the script's reads go. */
   readonly only?: ReadonlySet<string>;
 }
+export interface AssumedQuantity { readonly basis: string; readonly elementCount: number }
 export interface TakeoffTotal {
   readonly key: string;
   readonly group: {
@@ -23909,6 +24050,8 @@ export interface TakeoffTotal {
   /** SI, in measure.unit (m, m2, m3, kg, ea). */
   readonly value: number;
   readonly elementCount: number;
+  /** Elements whose quantity rests on a value nobody stated ("no thickness stated, so 18 in. (457 mm) is assumed"). Absent: none. */
+  readonly assumed?: readonly AssumedQuantity[];
 }
 export interface HandoffAreaBasis {
   /** The net face-area takeoff line this pair is keyed by (pass it in rows). */
@@ -23947,6 +24090,8 @@ export interface PricedTakeoff {
   readonly breakdownTotals?: PricedBreakdownTotals; readonly breakdownGaps?: readonly RateBreakdownGap[];
   /** Objects one code prices by two measures, such as length and count. Both amounts are in the total. An object coded in two systems the book rates is in neither: unpriced names it, with its elementIds. */
   readonly pricedTwice?: readonly { readonly system: string; readonly code: string; readonly classId: string | null; readonly measures: readonly string[]; readonly elementIds: readonly string[]; readonly message: string }[];
+  /** Objects priced by a quantity that rests on a value nobody stated, such as a pad footing with no thickness. They are in the total and coverage counts them as priced: state the value to price the real quantity. */
+  readonly assumed?: readonly { readonly work?: "demolition"; readonly system: string; readonly code: string; readonly classId: string | null; readonly measure: string; readonly basis: string; readonly elementIds: readonly string[]; readonly message: string }[];
   readonly totalProvenance: Record<string, unknown>;
 }
 export type ProFormaColumnBy = "phase" | "stage" | "building" | "none";
@@ -23989,7 +24134,7 @@ export interface ProFormaAreaRow {
   readonly use: string; readonly area: Measure; readonly floors: number; readonly elementIds: readonly string[];
 }
 /** The part that was there before the job (the Existing phase or an earlier one): it earns rent and adds no hard cost. */
-export interface ProFormaExisting { readonly gsf: Measure; readonly units: number; readonly stalls: number }
+export interface ProFormaExisting { readonly gsf: Measure; readonly units: number; readonly stalls: number; readonly noi: Money }
 export interface ProFormaUseLine {
   readonly use: string; readonly label: string; readonly gsf: Measure; readonly units: number; readonly stalls: number;
   readonly existing: ProFormaExisting;
@@ -24021,6 +24166,8 @@ export interface CashFlowStageDateOverride { readonly start: string; readonly fi
 export interface CashFlowTimingInput {
   readonly landMonth?: string; readonly softCostSpread?: SoftCostSpreadMode;
   readonly leaseUpMonths: number; readonly holdMonthsAfterBuild?: number; readonly saleMonth?: string;
+  /** Share (0 to 1) of what was there before the job that keeps earning until the build ends. Absent: 1, with a warning. */
+  readonly existingIncomeShare?: number;
   readonly sellingCostShare?: number; readonly exitCapRate?: number;
   readonly stageDates?: Readonly<Record<string, CashFlowStageDateOverride>>;
 }
@@ -24052,7 +24199,7 @@ export interface CashFlowUnscheduledStage {
   readonly reason: UnscheduledStageReason; readonly message: string;
 }
 export interface CashFlowWarning {
-  readonly code: ProFormaWarning["code"] | "unscheduled_stage" | "no_selling_cost" | "no_scheduled_build" | "unused_stage_date" | "loan_shortfall";
+  readonly code: ProFormaWarning["code"] | "unscheduled_stage" | "no_selling_cost" | "no_scheduled_build" | "unused_stage_date" | "loan_shortfall" | "existing_income";
   readonly quantity?: "units" | "stalls"; readonly message: string; readonly ids?: readonly string[];
 }
 export interface CashFlowSummary {
@@ -24083,7 +24230,7 @@ export interface CashFlowReport {
   readonly proForma: ProFormaReport; readonly warnings: readonly CashFlowWarning[];
   readonly assumptions: {
     readonly capRate: number; readonly exitCapRate: number; readonly vacancy: number; readonly softCostShare: number;
-    readonly softCostSpread: SoftCostSpreadMode; readonly landMonth: string | null; readonly leaseUpMonths: number;
+    readonly softCostSpread: SoftCostSpreadMode; readonly landMonth: string | null; readonly leaseUpMonths: number; readonly existingIncomeShare: number;
     readonly holdMonthsAfterBuild: number | null; readonly saleMonth: string | null; readonly sellingCostShare: number;
     readonly targetProfit: { readonly share: number; readonly of: "cost" | "value" } | null;
     readonly loan: CashFlowLoanAssumptions | null;
@@ -24094,7 +24241,7 @@ export interface QuantityContributor {
   readonly elementId: string; readonly before: number; readonly after: number;
   readonly existsBefore: boolean; readonly existsAfter: boolean; readonly changedHostedIds: readonly string[];
 }
-export interface QuantityDeltaEvidence extends QuantityDelta { readonly contributors?: readonly QuantityContributor[] }
+export interface QuantityDeltaEvidence extends QuantityDelta { readonly contributors?: readonly QuantityContributor[]; readonly assumed?: readonly AssumedQuantity[] }
 export interface QuantityChangeSpec { readonly added: readonly string[] }
 /** Elements of one kind added, modified and removed. */
 export interface ScriptVersionKindCounts { readonly kind: string; readonly added: number; readonly modified: number; readonly removed: number }
@@ -24289,6 +24436,8 @@ export interface PricedDeltaLine {
   readonly work?: "demolition";
   readonly group: string; readonly classification?: { readonly system: string; readonly code: string }; readonly measure: string; readonly label: string;
   readonly quantity: number; readonly per: string; readonly unitRate: Money; readonly amount: Money;
+  /** From lines read with their contributors (cost.quantityChange, cost.versionDelta). */
+  readonly assumed?: readonly AssumedQuantity[];
 }
 export interface PricedDelta {
   readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly currency: string; readonly effectiveDate: string };
@@ -24782,6 +24931,121 @@ export interface SubmittalRevisionComparison {
   readonly pageDigests?: SubmittalPageComparison;
   readonly reviews: { readonly previous: SubmittalLineReview; readonly current: SubmittalLineReview };
   readonly totals: { readonly added: number; readonly removed: number; readonly changed: number; readonly unchanged: number; readonly improves: number; readonly worsens: number; readonly nowBilled: number; readonly noLongerBilled: number; readonly documentsNotValid: number };
+  readonly limits: readonly string[];
+}
+export type SpecRequirementDirection = "min" | "max" | "exact" | "tolerance" | "enum" | "connection";
+export type SpecRequirementSource = "type" | "instance" | "requirement_record" | "explicit" | "unstated";
+export type SpecRequirementCategory = "performance" | "dimension" | "rating" | "connection" | "classification" | "general";
+/** Service connection profile captured in a brand-neutral specification draft. */
+export interface SpecConnectionProfile {
+  readonly portId: string; readonly label: string; readonly domain: string; readonly systemKind: string;
+  readonly shape: "rect" | "round" | "none";
+  readonly widthMm?: number; readonly heightMm?: number; readonly diameterMm?: number;
+  readonly flow?: number; readonly flowDirection?: "in" | "out" | "bidirectional";
+  readonly role?: "source" | "load" | "passthrough"; readonly endType?: string;
+  readonly poles?: number; readonly continuous?: boolean; readonly loadClass?: string;
+  readonly attributes?: Readonly<Record<string, number | string | boolean>>;
+}
+export interface SpecTolerance { readonly plusMinus?: number; readonly percent?: number; }
+export interface SpecExplicitRequirement {
+  readonly key: string; readonly label?: string; readonly category?: SpecRequirementCategory;
+  readonly direction: SpecRequirementDirection; readonly value?: number | string | boolean; readonly unit?: string;
+  readonly allowedValues?: readonly (number | string | boolean)[]; readonly tolerance?: SpecTolerance;
+  readonly connection?: SpecConnectionProfile; readonly notes?: string;
+}
+export interface SpecExpectedField {
+  readonly key: string; readonly label?: string; readonly category?: SpecRequirementCategory;
+  readonly direction?: SpecRequirementDirection; readonly unit?: string;
+}
+/** documents.specDraft input (#2346). Select elementIds and/or typeIds; optional explicit requirements, expectedFields, directions, tolerances, requirementRefs and basisOfDesignNotes. */
+export interface BrandNeutralSpecDraftInput {
+  readonly elementIds?: readonly string[]; readonly typeIds?: readonly string[]; readonly title?: string;
+  readonly requirements?: readonly SpecExplicitRequirement[];
+  readonly expectedFields?: readonly (string | SpecExpectedField)[];
+  readonly directions?: Readonly<Record<string, SpecRequirementDirection>>;
+  readonly tolerances?: Readonly<Record<string, SpecTolerance>>;
+  readonly requirementRefs?: readonly string[]; readonly basisOfDesignNotes?: string; readonly revision?: number;
+}
+export interface StrippedProprietaryField { readonly field: string; readonly canonicalKey: string; readonly sourceId: string; readonly sourceKind: "type" | "instance"; }
+export interface SpecClassification { readonly system: string; readonly code: string; readonly source: "type" | "instance"; }
+export interface BrandNeutralRequirement {
+  readonly key: string; readonly label: string; readonly category: SpecRequirementCategory; readonly direction: SpecRequirementDirection;
+  readonly value: number | string | boolean | null; readonly unit: string | null;
+  readonly allowedValues?: readonly (number | string | boolean)[]; readonly tolerance?: SpecTolerance;
+  readonly connection?: SpecConnectionProfile; readonly source: SpecRequirementSource; readonly sourceRef: string | null;
+  readonly notes: readonly string[];
+}
+export interface SpecDraftGap { readonly key: string; readonly label: string; readonly category: SpecRequirementCategory; readonly reason: string; }
+export interface BasisOfDesignItem { readonly id: string; readonly kind: string; readonly typeId: string | null; readonly label: string; readonly familyName?: string; readonly typeName?: string; }
+export interface BrandNeutralBasisOfDesign {
+  readonly elementIds: readonly string[]; readonly typeIds: readonly string[]; readonly requirementRefs: readonly string[];
+  readonly items: readonly BasisOfDesignItem[]; readonly revision: number | null; readonly contentDigest: string; readonly notes: string | null;
+}
+/** documents.specDraft result (#2346): brand-neutral technical specification with stripped proprietary fields, gaps and isolated basisOfDesign audit trace. Reads only. */
+export interface BrandNeutralSpecDraft {
+  readonly title: string; readonly classifications: readonly SpecClassification[];
+  readonly requirements: readonly BrandNeutralRequirement[]; readonly strippedFields: readonly StrippedProprietaryField[];
+  readonly gaps: readonly SpecDraftGap[]; readonly basisOfDesign: BrandNeutralBasisOfDesign; readonly neutralText: string;
+  readonly totals: { readonly requirements: number; readonly stated: number; readonly unstated: number; readonly connections: number; readonly strippedFields: number; readonly gaps: number };
+  readonly limits: readonly string[];
+}
+export type SubstitutionItemStatus = "meets" | "exceeds" | "shortfall" | "incompatible" | "unverified";
+export type SubstitutionOverallStatus = "equivalent" | "shortfalls" | "unverified" | "incompatible";
+export interface ProposedQuantityValue { readonly value: number; readonly unit?: string; }
+export type ProposedScalarOrQuantity = number | string | boolean | ProposedQuantityValue;
+export interface ProposedConnectionInput {
+  readonly portId?: string; readonly label?: string; readonly domain?: string; readonly systemKind?: string;
+  readonly shape?: "rect" | "round" | "none";
+  readonly widthMm?: number; readonly heightMm?: number; readonly diameterMm?: number;
+  readonly width?: ProposedQuantityValue; readonly height?: ProposedQuantityValue; readonly diameter?: ProposedQuantityValue;
+  readonly flow?: number | ProposedQuantityValue; readonly flowDirection?: "in" | "out" | "bidirectional";
+  readonly role?: "source" | "load" | "passthrough"; readonly endType?: string;
+  readonly poles?: number; readonly continuous?: boolean; readonly loadClass?: string;
+  readonly attributes?: Readonly<Record<string, ProposedScalarOrQuantity>>;
+}
+export interface ProposedSubstituteInput {
+  readonly label: string; readonly submittalId?: string; readonly itemId?: string;
+  readonly values?: Readonly<Record<string, ProposedScalarOrQuantity>>;
+  readonly connections?: readonly ProposedConnectionInput[];
+  readonly catalog?: PinnedComponentCatalog; readonly variantId?: string; readonly condition?: ComponentConditions;
+  readonly notes?: string;
+}
+/** documents.checkSubstitution input (#2346). Provide specDraft or elementIds/typeIds, plus the proposed substitute. */
+export interface SubstitutionCheckInput {
+  readonly specDraft?: BrandNeutralSpecDraft;
+  readonly elementIds?: readonly string[]; readonly typeIds?: readonly string[]; readonly title?: string;
+  readonly requirements?: readonly SpecExplicitRequirement[];
+  readonly expectedFields?: readonly (string | SpecExpectedField)[];
+  readonly directions?: Readonly<Record<string, SpecRequirementDirection>>;
+  readonly tolerances?: Readonly<Record<string, SpecTolerance>>;
+  readonly requirementRefs?: readonly string[]; readonly basisOfDesignNotes?: string; readonly revision?: number;
+  readonly proposed: ProposedSubstituteInput;
+}
+export interface SubstitutionEvaluationItem {
+  readonly key: string; readonly label: string; readonly category: SpecRequirementCategory; readonly direction: SpecRequirementDirection;
+  readonly status: SubstitutionItemStatus; readonly required: string; readonly proposed: string | null;
+  readonly unit: string | null; readonly delta: number | null; readonly words: string;
+}
+export interface SubstitutionDivergenceException {
+  readonly key: string; readonly label: string; readonly status: "shortfall" | "incompatible" | "unverified"; readonly words: string;
+}
+export interface SubstitutionDivergenceDraft {
+  readonly requiresHumanApproval: true; readonly overallStatus: SubstitutionOverallStatus;
+  readonly designBasis: { readonly elementIds: readonly string[]; readonly typeIds: readonly string[]; readonly requirementRefs: readonly string[]; readonly specContentDigest: string };
+  readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string };
+  readonly notes: string; readonly exceptions: readonly SubstitutionDivergenceException[];
+  readonly recordDivergenceSpec: {
+    readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[];
+    readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string };
+    readonly notes: string;
+  } | null;
+}
+/** documents.checkSubstitution result (#2346): directional equivalence check and human-review divergenceDraft. Reads only. */
+export interface SubstitutionCheckResult {
+  readonly overallStatus: SubstitutionOverallStatus; readonly proposedLabel: string; readonly specTitle: string; readonly specContentDigest: string;
+  readonly items: readonly SubstitutionEvaluationItem[];
+  readonly totals: { readonly evaluated: number; readonly meets: number; readonly exceeds: number; readonly shortfall: number; readonly incompatible: number; readonly unverified: number };
+  readonly divergenceDraft: SubstitutionDivergenceDraft; readonly specDraft: BrandNeutralSpecDraft;
   readonly limits: readonly string[];
 }
 /** A question or determination a finding links to: \`cited\` in its decision's reason, \`linked\` by a typed link, or a determination that \`answers\` a cited question. */
@@ -26983,14 +27247,14 @@ export interface CreateMechanicalSchematicViewResult {
   readonly kind: MechanicalSchematicViewKind;
 }
 /** One request per layout script. Supply UUIDs from the host, with a fresh requestId for each new save. */
-/** Delegated company cover managers use status and public cover with source auto only. */
+/** Delegated company cover managers use status and public cover with source auto or upload. For upload pass the file UUID from host.cover-upload. */
 export type ShowcaseRequest =
   | { action: "meetingLink"; requestId: string; organization?: string; title: string; preview: boolean; duration?: number }
   | { action: "revokeMeetingLink"; id: string }
   | { action: "status" }
   | { action: "save"; requestId: string; title: string; description?: string; organization?: string; slug?: string; file?: string }
   | { action: "publish"; id: string; listed: boolean; portfolio: boolean; consent: true }
-  | { action: "cover"; id: string; link: string | null; coverVersion: string; source: "auto" | "render"; file?: string; consent?: true }
+  | { action: "cover"; id: string; link: string | null; coverVersion: string; source: "auto" | "render" | "upload"; file?: string; consent?: true }
   | { action: "withdraw"; id: string; link: string };
 export type RenderingMaterialPattern = "solid" | "concrete" | "brick" | "wood" | "metal" | "glass" | "tile" | "gypsum" | "insulation" | "earth" | "stone" | "fabric" | "foliage" | "water";
 export interface RenderingMaterialTextureMaps {

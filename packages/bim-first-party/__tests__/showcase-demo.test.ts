@@ -2212,6 +2212,7 @@ describe("createShowcaseDemoModel", () => {
       "P-160",
       "P-161",
       "P-162",
+      "P-163",
       "P-164",
       "P-501",
       "Q-001",
@@ -3224,6 +3225,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-161") {
         // One small section and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p161-equipment-connectors")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-163") {
+        // Two tanks, their drains and a note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p163-drain-direction")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-160") {
         // One small section and its note: a sparse sheet on purpose.
