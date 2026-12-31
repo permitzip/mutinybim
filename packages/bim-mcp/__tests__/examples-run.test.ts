@@ -1176,6 +1176,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-cross-sheet-duplicates detects overlapping PDF areas and lengths across registered sheets and applies human decisions in quantityHandoff", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-cross-sheet-duplicates"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([
+      {
+        label: "Duplicates before decision",
+        value: {
+          unresolvedCount: 2,
+          complete: true,
+          activeAreaM2: 38,
+          activeLengthM: 10,
+          pairs: expect.arrayContaining([
+            { kind: "area", overlap: 19, overlapRatio: 1, status: "unresolved" },
+            { kind: "length", overlap: 5, overlapRatio: 1, status: "unresolved" },
+          ]),
+        },
+      },
+      {
+        label: "Quantity handoff after decisions",
+        value: {
+          unresolvedCount: 0,
+          resolvedCount: 2,
+          activeAreaM2: 19,
+          activeLengthM: 10,
+          excludedCount: 1,
+          excludedAreaM2: 19,
+        },
+      },
+    ]);
+  }, 120_000);
+
   it("reference-revision-matchline aligns shifted/stretched revisions and verifies clean vs gapped adjacent match lines", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["reference-revision-matchline"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.report).toMatchObject([
@@ -3337,7 +3367,7 @@ export default defineScript({
     expect(result.model.elements).toEqual({});
     expect(result.report).toEqual([{ label: "Estimate arithmetic", value: {
       status: "findings",
-      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 },
+      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 },
       findings: [
         { kind: "amount_mismatch", severity: "error", sourceLine: "BOQ!A12:F12" },
         { kind: "negative_not_deduction", severity: "error", sourceLine: "BOQ!A15:F15" },
@@ -3369,7 +3399,7 @@ export default defineScript({
         { line: "05 Metals / metals-total", status: "missing_budget", findings: ["possible_subtotal"] },
       ],
       arithmetic: { status: "findings", budget: "clean",
-        estimate: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 } },
+        estimate: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 } },
     } }]);
   }, 120_000);
 
@@ -3387,7 +3417,7 @@ export default defineScript({
       ],
       ownerArithmetic: "clean",
       ownerNotPriced: ["+140 ft of 23 21 13 (CHW header piping) (no_rate)"],
-      quoteArithmetic: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 0, subtotal_mismatch: 0 },
+      quoteArithmetic: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 0, subtotal_mismatch: 0, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 },
     } }]);
   }, 120_000);
 
@@ -5533,6 +5563,11 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const low = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("default: ft(12)", "default: ft(9)"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-low" });
     expect(value(low).byRule).toEqual({ "vent-roof-review": 1 });
     expect(value(low).messages?.join(" | ")).toMatch(/ends open .* below the top of the roof modeled over it/);
+
+    // With a cap on that vent no air reaches the lavatory, or the water closet and floor drain its drain wet vents: one error for the three.
+    const capped = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("(the check then reports it)\", default: false", "(the check then reports it)\", default: true"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-capped" });
+    expect(value(capped).byRule).toEqual({ "unvented-fixture-trap": 1 });
+    expect(value(capped).messages?.join(" | ")).toMatch(/^The vent serving VC-FD1, VC-L1, VC-WC1 is capped at every end/);
   }, 120_000);
 
   it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
@@ -6510,5 +6545,30 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
       state: "unverified",
       site: { state: "defined", crsCode: "EPSG:2283", verticalDatum: "NAVD88", coordinatesIncluded: true },
     });
+  }, 120_000);
+
+  it("cited-pdf-schedule-legend proposes cited schedule headings & legend and stages both onto sheet G-234 in one atomic edit (#2344)", async () => {
+    const { model, report } = await run("cited-pdf-schedule-legend");
+    const summary = report?.find((r) => r.label === "Cited PDF proposal")?.value as {
+      citation: { sourceName: string; page: number };
+      headings: { key: string; label: string }[];
+      legendEntries: { code: string; description: string }[];
+      staged: { scheduleViewId: string; legendViewId: string; scheduleHeadingCount: number; legendEntryCount: number };
+    };
+    expect(summary.citation).toMatchObject({ sourceName: "M-601-Schedules.pdf", page: 2 });
+    expect(summary.headings.map((h) => h.label)).toEqual(["MARK", "DESCRIPTION", "CAPACITY", "NOTES"]);
+    expect(summary.legendEntries.map((e) => e.code)).toEqual(["SD", "RG", "EF"]);
+    expect(summary.staged).toMatchObject({
+      scheduleViewId: "sched-cited-m601",
+      legendViewId: "legend-cited-m601",
+      scheduleHeadingCount: 4,
+      legendEntryCount: 3,
+    });
+    const sheet = model.elements["sheet-g234"];
+    expect(sheet?.kind).toBe("sheet");
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-g234", { projectName: "Cited PDF Test" }));
+    expect(svg).toContain("CITED EQUIPMENT SCHEDULE (P.2)");
+    expect(svg).toContain("CITED SYMBOL LEGEND (P.2)");
+    expect(svg).toContain("M-601-SCHEDULES.PDF");
   }, 120_000);
 });
