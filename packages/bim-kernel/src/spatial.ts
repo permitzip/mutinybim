@@ -200,6 +200,19 @@ export const PARTS_LINKED_WALL_FACE_FEATURE = "parts:linked_wall_face";
 export const PARTS_LINKED_WALL_FRONT_FEATURE = "parts:linked_wall_front";
 export type LinkedWallHost = Extract<PartHost, { kind: "linked_wall_face" }>;
 
+/** A snap supplies new geometry. Only the family's mount settings follow it to the new face. */
+export function withLinkedWallMount(
+  face: LinkedWallHost,
+  { frontAxis, faceOffsetMm }: Pick<LinkedWallHost, "frontAxis" | "faceOffsetMm">,
+): LinkedWallHost {
+  const { frontAxis: _axis, faceOffsetMm: _offset, ...geometry } = face;
+  return {
+    ...geometry,
+    ...(frontAxis !== undefined && frontAxis !== "+y" ? { frontAxis } : {}),
+    ...(faceOffsetMm !== undefined && faceOffsetMm !== 0 ? { faceOffsetMm } : {}),
+  };
+}
+
 export function linkedWallFrame(host: LinkedWallHost): WallFaceFrame {
   const frame = wallFaceFrame({ ...host, thickness: 0 }, host.stationMm, host.side, host.faceOffsetMm);
   if (!host.frontAxis || host.frontAxis === "+y") return frame;

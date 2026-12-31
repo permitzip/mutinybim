@@ -209,6 +209,7 @@ import {
   unitSystemOf,
   isWallEndSide,
   linkedWallFrame,
+  withLinkedWallMount,
   wallFaceFrame,
   wallFaceSideToward,
   wallStationOf,
@@ -6969,17 +6970,16 @@ function resolveLinkedWallMount(
     const scope = spec.linkedModelId ? ` in "${spec.linkedModelId}"` : "";
     throw new ScriptRunError(`No linked wall face${scope} within ${lengthText(maxDistanceMm, onWorkingIfAny(ctx, unitSystemOf))} of the placement point. Include linked: true in reads and check the level, wall, and maxDistance.`);
   }
-  const host = withLinkedFront(faceOffsetMm ? { ...snap.host, faceOffsetMm } : snap.host, spec.frontAxis);
+  const host = linkedMount(snap.host, spec.frontAxis, faceOffsetMm);
   const frame = linkedWallFrame(host);
   return { host, position: frame.position, rotationDeg: frame.rotationDeg };
 }
 
-function withLinkedFront(host: LinkedWallHost, axis: LinkedWallHost["frontAxis"]): LinkedWallHost {
-  if (axis === undefined || axis === "+y") return host;
-  if (axis !== "+x" && axis !== "-x" && axis !== "-y") {
+function linkedMount(host: LinkedWallHost, axis: LinkedWallHost["frontAxis"], faceOffsetMm: number | undefined): LinkedWallHost {
+  if (axis !== undefined && axis !== "+y" && axis !== "+x" && axis !== "-x" && axis !== "-y") {
     throw new ScriptRunError("Choose the family’s front axis (+x, -x, +y or -y) for the side that faces the room.");
   }
-  return { ...host, frontAxis: axis };
+  return withLinkedWallMount(host, { frontAxis: axis, faceOffsetMm });
 }
 
 interface LinkedMountOptions extends Omit<LinkedWallPlaceSpec, "offset" | "linkedModelId"> { readonly linkedModelId: string }
@@ -7310,8 +7310,9 @@ export const equipment = {
       const snap = snapToLinkedWallFace(part.position, walls.filter(w => w.baseMm <= z && z < w.topMm),
         { maxDistanceMm, ...(preferred ? { preferRoomSidePoint: preferred } : {}) });
       if (!snap) throw new ScriptRunError(`No linked wall face in "${opts.linkedModelId}" within ${lengthText(maxDistanceMm, onWorkingIfAny(ctx, unitSystemOf))} of "${partId}" at its mounting height. Check the link instance, wall and room side.`);
-      const previous = part.host?.kind === "linked_wall_face" ? part.host.frontAxis : undefined;
-      return { partId, host: withLinkedFront(snap.host, opts.frontAxis ?? previous), distanceMm: snap.distanceMm };
+      const previous = part.host?.kind === "linked_wall_face" ? part.host : undefined;
+      const host = linkedMount(snap.host, opts.frontAxis ?? previous?.frontAxis, previous?.faceOffsetMm);
+      return { partId, host, distanceMm: snap.distanceMm };
     });
     return seats.map(({ partId, host, distanceMm }) => {
       ctx.edit({ type: "set_part_host", ids: [partId], host, seat: true });

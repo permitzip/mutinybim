@@ -320,12 +320,18 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
       kind: "layout", reads: { levels: true, linked: true, kinds: ["part", "part_type"] }, parameters: {},
       run(ctx) {
         const part = equipment.place(ctx, { type: "builtin:duplex-receptacle@1", level: "L1", height: units.mm(450),
-          at: { x: units.mm(3000), y: units.mm(4100) }, onLinkedWall: { globalId: "w-1", frontAxis: "+x" } });
+          at: { x: units.mm(3000), y: units.mm(4100) }, onLinkedWall: { globalId: "w-1", frontAxis: "+x", offset: units.mm(3) } });
         const opts = { linkedModelId: "studio", globalId: "w-1", maxDistance: units.mm(5) };
+        const position = { x: 3000, y: 4103 };
+        const seat = { stationMm: 3000, side: 1, faceOffsetMm: 3 };
+        expect(ctx.model.get(part.id)).toMatchObject({ position, host: seat });
         equipment.hostOnLinkedWall(ctx, part.id, opts);
-        expect(ctx.model.get(part.id)).toMatchObject({ rotationDeg: 90, host: { frontAxis: "+x" } });
+        expect(ctx.model.get(part.id)).toMatchObject({ position, rotationDeg: 90, host: { ...seat, frontAxis: "+x" } });
         equipment.hostOnLinkedWall(ctx, part.id, { ...opts, frontAxis: "-x" });
-        expect(ctx.model.get(part.id)).toMatchObject({ rotationDeg: 270, host: { frontAxis: "-x" } });
+        expect(ctx.model.get(part.id)).toMatchObject({ position, rotationDeg: 270, host: { ...seat, frontAxis: "-x" } });
+        equipment.hostOnLinkedWall(ctx, part.id, { ...opts, frontAxis: "+y" });
+        expect(ctx.model.get(part.id)).toMatchObject({ position, rotationDeg: 0, host: seat });
+        expect(ctx.model.get(part.id)).not.toHaveProperty("host.frontAxis");
       },
     });
     const source = { ...LINKED_SOURCES[0]!, linkId: "studio" };
