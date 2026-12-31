@@ -53,6 +53,7 @@ export {
   type ScriptVersionKindCounts,
   type ScriptStageAt,
   type ScriptStageAtRow,
+  type ScriptMetricsSeries,
   type ScriptRiskTrend,
   type ScriptSavedVersion,
 } from "./slice";
@@ -91,8 +92,32 @@ export type {
   RouteBasisStatus,
 } from "@permitzip/bim-kernel";
 export * from "./kit-building";
+export type {
+  CivilBoundQuantityRow,
+  CivilDetailCategory,
+  CivilDetailParamUnit,
+  CivilDetailParameterSpec,
+  CivilNarrativeCategory,
+  CivilNarrativeId,
+  CivilNarrativeKind,
+  CivilNarrativeQuantities,
+  CivilPlaceNarrativeBlockOptions,
+  CivilPlaceStandardDetailOptions,
+  CivilPlacedNarrativeBlock,
+  CivilPlacedStandardDetail,
+  CivilQuantityKey,
+  CivilSheetPoint,
+  CivilStandardDetailId,
+  CivilStandardDetailSummary,
+  CivilStandardDetailsFilter,
+  CivilStandardNarrativeSummary,
+  CivilStandardNarrativesFilter,
+} from "./kit-civil-library";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
+  CompareScanProgressElement,
+  CompareScanProgressReport,
+  CompareScanProgressSpec,
   CompareScanToModelCounts,
   CompareScanToModelElement,
   CompareScanToModelReport,
@@ -110,6 +135,13 @@ export type {
   ScanDeviationReport,
   ScanDeviationSpec,
   ScanLinkRead,
+  ScanProgressClassification,
+  ScanProgressCounts,
+  ScanProgressProposedStatus,
+  ScanProgressProposedUpdate,
+  ScanProgressSkippedUpdate,
+  ScanProgressStageRollup,
+  ScanProgressUpdateEvidence,
   ScanSlice,
   WallCandidate,
   WallOpeningCandidate,
@@ -178,6 +210,23 @@ export type { ZoneAssemblyComparison, ZoneAssemblyFact, ZoneAssemblySource, Zone
 export type { SpaceRejoinEffect, SpaceRejoinList, SpaceRejoinReference, SpaceRejoinReview, SpaceRejoinSnapshot, SpaceRejoinSpec } from "./space-rejoin-review";
 export * from "./kit-documents";
 export type {
+  CitedPdfHeadingsProposal,
+  CitedPdfHeadingsProposed,
+  CitedPdfHeadingsUnavailable,
+  CitedPdfItemCitation,
+  CitedPdfProposalWarning,
+  CitedPdfRegion,
+  CitedPdfSource,
+  CitedPdfUnavailableCode,
+  CitedProposalConfidence,
+  CitedProposalWarningCode,
+  CitedScheduleProposalSpec,
+  ProposedLegendEntry,
+  ProposedLegendSection,
+  ProposedScheduleHeading,
+  ProposedScheduleSection,
+} from "@permitzip/bim-kernel";
+export type {
   AsBuiltChangeCategory,
   AsBuiltDifferencesCounts,
   AsBuiltDifferencesReport,
@@ -215,9 +264,8 @@ export * from "./kit-checks";
 export * from "./kit-starters";
 export type { CompareRegistersSpec, RegisterCell, RegisterComparison, RegisterDifference, RegisterRow, RegisterSide } from "@permitzip/bim-kernel";
 export type { SubmittalBillLine, SubmittalCoverDisagreement, SubmittalCoverLine, SubmittalLineNeed, SubmittalLineRating, SubmittalLineRatingResult, SubmittalLineReview, SubmittalLineReviewInput, SubmittalLineReviewRow, SubmittalSelectionNotInBill } from "@permitzip/bim-kernel";
-export type { SubmittalChangeEffect, SubmittalDocumentDates, SubmittalDocumentDelta, SubmittalDocumentReading, SubmittalDocumentStatus, SubmittalDocumentValidityTransition, SubmittalLineChange, SubmittalLineDelta, SubmittalLineFieldChange, SubmittalLineStanding, SubmittalRevisionCompareInput, SubmittalRevisionComparison, SubmittalRevisionSide } from "@permitzip/bim-kernel";
-export type { SubmittalIdenticalPageGroup, SubmittalPageChange, SubmittalPageComparison, SubmittalPageDelta, SubmittalPageIndex, SubmittalPageLocation, SubmittalPagePin, SubmittalPageRole, SubmittalPinnedPage, SubmittalRevisionIdenticalPageGroup, SubmittalRevisionPageLocation } from "@permitzip/bim-kernel";
-export type { SubmittalCoverage, SubmittalCoverageEntry, SubmittalCoverageNaming, SubmittalCoverageRef, SubmittalCoverageScope, SubmittalDroppedItem, SubmittalNotInDesign, SubmittalNotReviewed, SubmittalResubmittalToCheck } from "@permitzip/bim-kernel";
+export type { SubmittalChangeEffect, SubmittalCoverage, SubmittalCoverageEntry, SubmittalCoverageNaming, SubmittalCoverageOptions, SubmittalCoverageRef, SubmittalCoverageScheduleOptions, SubmittalCoverageScope, SubmittalDocumentDates, SubmittalDocumentDelta, SubmittalDocumentReading, SubmittalDocumentStatus, SubmittalDocumentValidityTransition, SubmittalDroppedItem, SubmittalIdenticalPageGroup, SubmittalLineChange, SubmittalLineDelta, SubmittalLineFieldChange, SubmittalLineStanding, SubmittalNotInDesign, SubmittalNotReviewed, SubmittalPageChange, SubmittalPageComparison, SubmittalPageDelta, SubmittalPageIndex, SubmittalPageLocation, SubmittalPagePin, SubmittalPageRole, SubmittalPinnedPage, SubmittalResubmittalToCheck, SubmittalRevisionCompareInput, SubmittalRevisionComparison, SubmittalRevisionIdenticalPageGroup, SubmittalRevisionPageLocation, SubmittalRevisionSide } from "@permitzip/bim-kernel";
+export type { SubmittalCoverageInput, SubmittalCoverageScheduleInput } from "./kit-documents";
 export * from "./landed";
 export { BUILDING_CODE_RULE_IDS, evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeRuleState, type BuildingCodeSpec } from "./kit-building-code";
 export { buildFallHazardSheet, readFallHazards, type FallHazardSheetItem, type FallHazardSheetSpec, type FallHazardSheetsResult, type FallHazardsSpec } from "./kit-fall-hazards";
@@ -305,15 +353,37 @@ export type { MakeSpoolsOptions, ProposeSpoolsOptions, ProposedSplit, ProposedSp
 export type { BillBasis, BillLeadTime, BillOfMaterials, BillOfMaterialsProblem, BillOfMaterialsReadOptions, BillOfMaterialsRow, BillOfMaterialsRunRow, BillRunSize, BillRunSubmittal, BillSubmittal, LeadTimeInput, ProductSelectionInput, ProductSelectionState, RunBillOfMaterialsScheduleOptions, RunProductInput, LongLeadTimeline, LongLeadTimelineReadOptions, LongLeadTimelineRow, LongLeadUndated } from "./kit-bill-of-materials";
 export type { CarbonDeclaredUnit, CarbonFactor, CarbonFactorSourceDef, CarbonModule, DesignMetrics, DesignMetricsCarbon, DesignMetricsCarbonMaterialLine, DesignMetricsCarbonUncovered, DesignMetricsChange, DesignMetricsCost, DesignMetricsCostInput, DesignMetricsCostUseLine, DesignMetricsEnergy, DesignMetricsEnergyValue, DesignMetricsLevelLine, DesignMetricsListed, DesignMetricsRates, DesignMetricsRead, DesignMetricsReadOptions, DesignMetricsUnpriced, DesignMetricsUseLine } from "./kit-design-metrics";
 export type { RecordSetCheck, RecordSetCheckInput, RecordSetManifest, RecordSetPlan, RecordSetPlanOptions, RecordSetVerifyInput } from "./kit-record-set";
-export type { AssetBasis, AssetCareInput, AssetHandoverCell, AssetHandoverSheet, AssetHandoverWorkbook, AssetRegister, AssetRegisterField, AssetRegisterProblem, AssetRegisterReadOptions, AssetRegisterRow, AssetFeedStep, AssetSpace, AssetSystem, AssetValue, MaintenanceTask } from "./kit-asset-register";
+export type { AssetBasis, AssetCareInput, AssetHandoverCell, AssetHandoverSheet, AssetHandoverWorkbook, AssetProcurementUrgency, AssetRegister, AssetRegisterField, AssetRegisterProblem, AssetRegisterProcurementOptions, AssetRegisterProcurementSummary, AssetRegisterReadOptions, AssetRegisterRow, AssetRegisterRowProcurement, AssetFeedStep, AssetSpace, AssetSystem, AssetValue, MaintenanceTask } from "./kit-asset-register";
 export type { Checklist, ChecklistElement, ChecklistFilter, ChecklistLevelRollup, ChecklistLevelStageRollup, ChecklistProblem, ChecklistRollup, ChecklistRollupBlock, ChecklistRollupBlockSpec, ChecklistRollupCounts, ChecklistRollupOptions, ChecklistRow, ChecklistScheduleInput, ChecklistStageRollup, ChecklistTemplate, ShownOnSheet } from "./kit-checklists";
 export type { CommissioningApplies, CommissioningChecklist, CommissioningChecklistBlock, CommissioningChecklistBlockSpec, CommissioningChecklistProblem, CommissioningChecklistReadOptions, CommissioningChecklistRow, CommissioningCondition, CommissioningSkippedStep, CommissioningStep, CommissioningTarget, CommissioningTargetStatus, CommissioningTargetValue, CommissioningTemplate } from "./kit-commissioning";
-export type { CreateSafetyZoneSpec, CreatedSafetyZone, MarkSafetyZoneSpec, SafetyZone, SafetyZoneCircleSpec, SafetyZonePeriod, SafetyZoneSeries, SafetyZoneSeriesSpec, SafetyZoneSet, SafetyZonesSpec } from "./kit-site-zones";
+export type { CreateSafetyZoneSpec, CreatedSafetyZone, MarkSafetyZoneSpec, SafetyZone, SafetyZoneCircleSpec, SafetyZoneFallHazardsSpec, SafetyZonePeriod, SafetyZoneSeries, SafetyZoneSeriesSpec, SafetyZoneSet, SafetyZonesSpec } from "./kit-site-zones";
 export { INSTALL_STATUS_HATCHES } from "./kit-install-status";
 export type { InstallFilterClass, InstallFilterGroup, InstallProgress, InstallProgressProblem, InstallStatusFilter, InstallStatusHatchSpec, InstallStatusViewMode, InstallQuantity, InstallStatus, InstallStatusRead, InstallStatusRow, ProgressBlock, ScheduleProgressOptions, SetInstallStatusSpec, StageInstallProgress, ViewInstallStatusFilter } from "./kit-install-status";
 export type { EarnedValueOptions, EarnedValueReport, EarnedValueTotals, StageEarnedValue } from "./kit-cost";
+export type {
+  DesignValueMetricsExportSpec,
+  MetricDefinition,
+  MetricMilestoneDelta,
+  MetricReadId,
+  MetricSet,
+  MetricValue,
+  MetricsPackage,
+  MetricsPackageSection,
+  MetricsPackageSeries,
+  MetricsPackageSpec,
+  MetricsReportManifest,
+  MetricsReportPayload,
+  MetricsSectionRequest,
+  MetricsSeriesMilestone,
+  MetricsSeriesMilestoneRef,
+  MetricsSeriesPackageEntry,
+  MetricsSeriesSnapshot,
+  MetricsSeriesSpec,
+  MetricsSeriesStep,
+  SignedMetricsReportCheck,
+  SignedMetricsVerifyInput,
+} from "./kit-metrics-package";
 export type { InstallCheckpointProblem, InstallCheckpointStatus, InstallOrderEdge, InstallOrderEdgeReason, InstallPartLine, InstallSequence, InstallSequenceAmbiguity, InstallSequenceInput, InstallSequenceProposal, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStep, InstallStepCheckpoint, InstallStepCheckpointInput, InstallStepInput, InstallUnreadable, ProposeInstallSequenceInput, ProposeInstallSequenceSpec, ProposedInstallStep, ProposedInstallStepRole } from "./kit-install-sheet";
-export type { DesignValueMetricsExportSpec, MetricDefinition, MetricReadId, MetricSet, MetricValue, MetricsPackage, MetricsPackageSection, MetricsPackageSpec, MetricsSectionRequest } from "./kit-metrics-package";
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";

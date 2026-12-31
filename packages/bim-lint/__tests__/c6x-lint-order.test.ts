@@ -117,6 +117,8 @@ const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall
 const ADDED_TYPE_SIZES = ["wall-thickness-differs-from-type"];
 /** #2279: constructability-only rules for unsupported long runs and ceiling/suspended parts with no structure above within reach. */
 const ADDED_CONSTRUCTABILITY = ["unsupported-run", "ceiling-no-structure-above"];
+// Opt-in submittal coverage check (#2303): off by default, ranked at 1299 after the constructability support rules.
+const ADDED_SUBMITTAL_MISSING = ["submittal-missing"];
 const ADDED_DOOR_CLEARANCE = ["architecture.door_clearance", "architecture.exterior_door_landing", "architecture.door_landing_side"];
 
 /** The Architecture add-on's check that a hollow metal frame was worked for the wall it stands in, after the door clearance rules. */
@@ -226,6 +228,7 @@ describe("c6x-lint-order", () => {
       .filter((r) => !ADDED_DOOR_CLEARANCE.includes(r.id) && r.id !== HOLLOW_METAL_WALL && r.id !== OPENING_RATING && r.id !== FALL_HAZARD)
       .filter((r) => !ADDED_TYPE_SIZES.includes(r.id))
       .filter((r) => !ADDED_CONSTRUCTABILITY.includes(r.id))
+      .filter((r) => !ADDED_SUBMITTAL_MISSING.includes(r.id))
       .filter((r) => !ADDED_BARRIERS.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
     expect(activeLintRules().filter((r) => r.id === "feeder-raceway").map(lintRuleRank)).toEqual([710]);
@@ -338,7 +341,7 @@ describe("c6x-lint-order", () => {
     const anchor = ALL_RULES.findIndex((r) => r.id === LOST_ANCHOR[0]);
     expect(ALL_RULES[anchor - 1]?.id).toBe("linked-detail-stale");
     expect(ALL_RULES.filter((r) => r.id === LOST_ANCHOR[0]).map(lintRuleRank)).toEqual([500]);
-    expect(ALL_RULES.map((r) => r.id).filter((id) => id !== "client-layout-drift" && !ADDED_AFTER_5C.includes(id) && !ADDED_LEADER_REFS.includes(id) && !ADDED_WS6.includes(id) && !ADDED_PRINT_PROOF.includes(id) && id !== OPEN_RUN_END && id !== OPEN_PART_CONNECTOR && id !== ORPHANED_FITTING && id !== PENETRATION && id !== DUPLICATE_FOOTPRINT && id !== CLASH_OUTLINE && id !== SLAB_OPENING_INVALID && !ADDED_ENVELOPE.includes(id) && !ADDED_JUNCTIONS.includes(id) && !ADDED_DRAWINGS.includes(id) && !ADDED_TYPE_SIZES.includes(id) && !ADDED_CONSTRUCTABILITY.includes(id))).toEqual(WITH_LOST_ANCHOR.map(([id]) => id).filter((id) => builtin.has(id)));
+    expect(ALL_RULES.map((r) => r.id).filter((id) => id !== "client-layout-drift" && !ADDED_AFTER_5C.includes(id) && !ADDED_LEADER_REFS.includes(id) && !ADDED_WS6.includes(id) && !ADDED_PRINT_PROOF.includes(id) && id !== OPEN_RUN_END && id !== OPEN_PART_CONNECTOR && id !== ORPHANED_FITTING && id !== PENETRATION && id !== DUPLICATE_FOOTPRINT && id !== CLASH_OUTLINE && id !== SLAB_OPENING_INVALID && !ADDED_ENVELOPE.includes(id) && !ADDED_JUNCTIONS.includes(id) && !ADDED_DRAWINGS.includes(id) && !ADDED_TYPE_SIZES.includes(id) && !ADDED_CONSTRUCTABILITY.includes(id) && !ADDED_SUBMITTAL_MISSING.includes(id))).toEqual(WITH_LOST_ANCHOR.map(([id]) => id).filter((id) => builtin.has(id)));
     expect(ALL_RULES.map((r) => r.id)).not.toContain("not-fed");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("sewer-floor-needs-pump");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("zone-pressure-off-target");
@@ -353,8 +356,8 @@ describe("c6x-lint-order", () => {
     expect(ids.indexOf("unvented-fixture-trap")).toBeLessThan(at);
     for (const r of rules.slice(at, at + ADDED_PLUMBING_VENT_LAYOUT.length)) {
       expect(r.version).toBe(({
-        "dry-vent-rise": 2, "air-admittance-valve-check": 2, "vent-roof-terminal": 3,
-        "vent-roof-review": 2, "vent-header-sizing": 2,
+        "wet-vent-connections": 2, "dry-vent-rise": 2, "air-admittance-valve-check": 2, "vent-roof-terminal": 3,
+        "vent-roof-review": 3, "vent-header-sizing": 2,
       } as Record<string, number>)[r.id] ?? 1);
       expect(r.pack).toBe("systems");
       expect(lintRuleRank(r)).toBe(915);
