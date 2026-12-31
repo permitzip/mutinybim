@@ -13414,6 +13414,8 @@ export interface VectorMarkSearchSpec {
   readonly allow?: readonly VectorMarkTransform[];
   /** Search only marks lying wholly inside this box. Default the whole page. */
   readonly region?: VectorMarkRegion;
+  /** Also extract exact non-overlapping sub-chains attached to or touched by other linework. Default false. */
+  readonly includeAttached?: boolean;
 }
 export interface VectorMarkCopy extends VectorMarkFit {
   readonly segments: readonly number[];
@@ -13422,11 +13424,13 @@ export interface VectorMarkCopy extends VectorMarkFit {
   readonly bounds: VectorMarkRegion;
   /** The same centre in model millimetres, when the drawing is calibrated and its level was read. */
   readonly modelAt?: { readonly x: number; readonly y: number; readonly z: number };
+  /** True when matched inside a larger or branching component, or touched by other linework. */
+  readonly attached?: boolean;
   readonly reason: string;
 }
 /**
- * A candidate is a run of segments on the exemplar's layer joined end to end with nothing else touching it.
- * A copy drawn onto other linework is counted in otherShapes, never guessed.
+ * By default, a candidate is a run of segments on the exemplar's layer joined end to end with nothing else touching it.
+ * With includeAttached: true, exact non-overlapping sub-chains inside attached/branching linework are also matched.
  */
 export type VectorMarkSearch =
   | {
@@ -13444,6 +13448,7 @@ export type VectorMarkSearch =
     readonly otherShapes: number;
     readonly crossingRegion: number;
     readonly truncated: boolean;
+    readonly denseSkipped?: number;
     readonly modelNote?: string;
   }
   | { readonly status: "unavailable"; readonly reason: string };

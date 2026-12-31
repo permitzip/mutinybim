@@ -3321,7 +3321,7 @@ function applyScheduleCells(ctx: ScriptContext, commands: readonly Command[]): v
 const CSV_FILL_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec>({ csv: true, match: true, columns: true, apply: true });
 const VECTOR_MARK_OPTIONS = knownOptionKeys<VectorMarkReviewSpec>({ underlayId: true, exemplar: true, candidate: true, allow: true });
 const VECTOR_MARK_TRANSFORMS: readonly VectorMarkTransform[] = ["quarter_turn", "uniform_scale", "mirror"];
-const VECTOR_MARK_SEARCH_OPTIONS = knownOptionKeys<VectorMarkSearchSpec>({ underlayId: true, exemplar: true, allow: true, region: true });
+const VECTOR_MARK_SEARCH_OPTIONS = knownOptionKeys<VectorMarkSearchSpec>({ underlayId: true, exemplar: true, allow: true, region: true, includeAttached: true });
 
 function assertVectorMarkAllow(allow: readonly VectorMarkTransform[] | undefined, fn: string): void {
   for (const t of allow ?? []) {
@@ -9431,8 +9431,9 @@ export const documents = {
   /**
    * Finds every copy of a chosen exemplar on a linked vector PDF page, or in a region of it, with each copy's
    * segments, transform and position (page points, and model millimetres when the drawing is calibrated and its
-   * level was read). Each candidate goes through the same exact review as reviewUnderlayVectorMarks, so a turned,
-   * scaled or mirrored copy is listed under needsOptIn until `allow` names that transform. Read only (#2356).
+   * level was read). Pass `includeAttached: true` to also extract exact non-overlapping sub-chains touching a
+   * leader or shared linework. Each candidate goes through the same exact review as reviewUnderlayVectorMarks, so
+   * a turned, scaled or mirrored copy is listed under needsOptIn until `allow` names that transform. Read only (#2356).
    */
   findUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkSearchSpec): VectorMarkSearch {
     assertKnownOptions(spec, VECTOR_MARK_SEARCH_OPTIONS, "documents.findUnderlayVectorMarks");
