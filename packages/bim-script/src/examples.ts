@@ -3205,6 +3205,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
   },
   {
+    name: "aci-anchor-bolt",
+    title: "Concrete anchor bolt tension, shear & interaction (ACI 318-19 Chapter 17)",
+    builds: "Runs struct.anchor_bolt_aci318 via structural.aciAnchorBoltCheck for a 4-bolt F1554 Gr. 36 base-plate group and a seismic SDC D pedestal group (narrow-section h'_ef, f'c > 10,000 psi cap, grout pad, 0.75 seismic concrete reduction), checking all tension (§17.6), shear (§17.7) and combined interaction (§17.8 trilinear + 5/3 power-law) limit states, then places both live calculation blocks on a new sheet via structural.aciAnchorBoltBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "anchor bolt", "anchor rod", "concrete anchor", "ACI 318", "ACI 318-19", "Chapter 17", "tension breakout", "shear breakout", "pullout", "side-face blowout", "pryout", "tension-shear interaction", "F1554", "grout pad", "seismic anchorage", "structural.aciAnchorBoltCheck", "structural.aciAnchorBoltBlock", "struct.anchor_bolt_aci318", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

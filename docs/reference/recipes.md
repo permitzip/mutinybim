@@ -621,6 +621,18 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Concrete anchor bolt tension, shear & interaction (ACI 318-19 Chapter 17)
+
+Task: concrete anchor bolt design
+
+Check cast-in-place headed anchor bolts and rectangular nx×ny anchor groups per ACI 318-19 Chapter 17: tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep embedment), pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2), pryout (§17.7.3), seismic 0.75 concrete factor (§17.10.5.4), and combined interaction (§17.8 trilinear + 5/3 power-law) via `structural.aciAnchorBoltCheck` (`struct.anchor_bolt_aci318`).
+
+1. structural.aciAnchorBoltCheck(ctx, spec) (or ctx.calc({ calc: "struct.anchor_bolt_aci318", inputs })) with d_a_in, steel_grade (F1554-36/55/105, A307, A193-B7) or explicit f_uta_ksi/f_ya_ksi, fc_psi, h_ef_in, h_a_in, c_a1_in, c_a2_in, optional nx/ny/sx_in/sy_in, condition ('A'|'B'), cracked, grout_pad, seismic, n_ua_kip and v_ua_kip.
+2. Inspect detail.phiNNKip, detail.governingTensionMode, detail.phiVNKip, detail.governingShearMode, detail.trilinearSum, detail.power53Value, detail.overallUtilization and detail.passes.
+3. On a sheet: const block = structural.aciAnchorBoltBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `structural.aciAnchorBoltCheck`, `structural.aciAnchorBoltBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

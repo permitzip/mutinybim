@@ -60,6 +60,20 @@ import { foundationDepth } from "./kit-foundation-depth";
 import { foundationLayout } from "./kit-foundation-layout";
 import { masonry } from "./kit-masonry";
 import { structuralSheetSet } from "./kit-structural-sheet-set";
+import { aciAnchorBoltKit } from "./kit-aci-anchor-bolt";
+export type {
+  AciAnchorBoltBlockOptions,
+  AciAnchorBoltBlockSpec,
+  AciAnchorBoltCheckResult,
+  AciAnchorBoltCheckSpec,
+  AciAnchorBoltResult,
+  AnchorSteelGrade,
+  EdgeReinforcementType,
+  ShearLimitState,
+  SideFaceBlowoutStatus,
+  SupplementaryReinforcementCondition,
+  TensionLimitState,
+} from "./kit-aci-anchor-bolt";
 import { steelFraming } from "./kit-steel-framing";
 import { steelDecks } from "./kit-steel-deck";
 import { woodDesign } from "./kit-wood-design";
@@ -466,4 +480,4 @@ function seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOption
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, seismicDriftCheck, seismicDriftBlock, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });
+export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, seismicDriftCheck, seismicDriftBlock, ...aciAnchorBoltKit, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });

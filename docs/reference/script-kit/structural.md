@@ -17,6 +17,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.simpleBeamReactionBounds`](#structuralsimplebeamreactionbounds): Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities.
 - [`structural.seismicDriftCheck`](#structuralseismicdriftcheck): Run ASCE/SEI 7-22 §12.8.6 story drift (δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable` / `not_checked`), and amplified drift check a_d = 1/(1-θ) via `struct.asce7_seismic_drift`.
 - [`structural.seismicDriftBlock`](#structuralseismicdriftblock): Validate ASCE/SEI 7-22 §12.8.6–12.8.7 story drift & P-Delta inputs and build flat sheet block options (`template: "struct.asce7_seismic_drift"`, `title`, `options`, chunking `stories_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.
+- [`structural.aciAnchorBoltCheck`](#structuralacianchorboltcheck): Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`.
+- [`structural.aciAnchorBoltBlock`](#structuralacianchorboltblock): Validate ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt inputs and build flat sheet block options (`template: "struct.anchor_bolt_aci318"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.
 - [`structural.padFootingAssembly`](#structuralpadfootingassembly): Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED).
 - [`structural.padFootingAssemblyFromModel`](#structuralpadfootingassemblyfrommodel): Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly.
 - [`structural.applyPadFootingAssembly`](#structuralapplypadfootingassembly): Write a calculated pad, bottom-bar note, linked base plate and rods.
@@ -887,6 +889,264 @@ export default defineScript({
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
       title: block.title,
       options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.aciAnchorBoltCheck
+
+Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`. Evaluates tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep-embedment N_b), concrete pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2 with ψ_c,V edge reinforcement options), concrete pryout (§17.7.3), seismic 0.75 concrete capacity reduction (§17.10.5.4), f'c > 10,000 psi cap (§17.3.1), and §17.8 trilinear + 5/3 power-law interaction. Supports ASTM F1554 Gr. 36/55/105, A307, A193-B7 presets or explicit steel properties and ASME B1.1 UNC / heavy hex defaults. Read only.
+
+```ts
+aciAnchorBoltCheck(ctx: ScriptContext, spec: AciAnchorBoltCheckSpec): AciAnchorBoltCheckResult
+```
+
+Topics: structural, anchor bolt, anchor rod, concrete anchor, ACI 318, ACI 318-19, Chapter 17, 17.6, 17.7, 17.8, 17.10.5.4, concrete breakout, tension breakout, shear breakout, pullout, side-face blowout, pryout, tension-shear interaction, F1554, A307, A193, grout pad, struct.anchor_bolt_aci318, base plate, read only
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt tension,
+ * shear & combined interaction check (`struct.anchor_bolt_aci318`) via
+ * `structural.aciAnchorBoltCheck` and `structural.aciAnchorBoltBlock`, plus
+ * live calculation blocks placed on a new sheet.
+ *
+ * Evaluates all tension limit states (§17.6: steel, concrete breakout with
+ * narrow-section h'_ef and deep-embedment N_b, pullout, side-face blowout),
+ * shear limit states (§17.7: steel with grout-pad option, concrete breakout,
+ * concrete pryout), seismic 0.75 concrete factor (§17.10.5.4), and combined
+ * tension-shear interaction (§17.8 trilinear + 5/3 power-law).
+ *
+ * Run it: `npm run example -- aci-anchor-bolt`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-795", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Concrete anchor bolt tension, shear & interaction on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 Chapter 17 cast-in headed anchor bolt design checks via structural.aciAnchorBoltCheck for a 4-bolt base-plate group and a seismic pedestal group, and place live calculation blocks on a new sheet.",
+    });
+
+    const basePlateGroup = {
+      steel_grade: "F1554-36" as const,
+      d_a_in: 0.75,
+      nx: 2,
+      ny: 2,
+      sx_in: 8,
+      sy_in: 8,
+      h_ef_in: 10,
+      h_a_in: 18,
+      c_a1_in: 15,
+      c_a2_in: 15,
+      fc_psi: 4000,
+      lambda_a: 1.0,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: false,
+      seismic: false,
+      n_ua_kip: 25,
+      v_ua_kip: 10,
+    };
+
+    const seismicPedestal = {
+      steel_grade: "F1554-105" as const,
+      d_a_in: 0.875,
+      nx: 2,
+      ny: 2,
+      sx_in: 6,
+      sy_in: 6,
+      h_ef_in: 12,
+      h_a_in: 24,
+      c_a1_in: 6,
+      c_a1_neg_in: 6,
+      c_a2_in: 6,
+      c_a2_neg_in: 6,
+      fc_psi: 12000,
+      lambda_a: 0.85,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: true,
+      seismic: true,
+      n_ua_kip: 8,
+      v_ua_kip: 2.5,
+    };
+
+    const bpCheck = structural.aciAnchorBoltCheck(ctx, basePlateGroup);
+    const seisCheck = structural.aciAnchorBoltCheck(ctx, seismicPedestal);
+    const checked = ctx.calcs().find((c) => c.id === "struct.anchor_bolt_aci318")?.references.count ?? 0;
+
+    ctx.report("4-bolt F1554 Gr. 36 base-plate group (ACI 318-19 Ch. 17)", {
+      passes: bpCheck.passes,
+      overall_utilization: bpCheck.overallUtilization,
+      governing_tension_mode: bpCheck.governingTensionMode,
+      phi_n_n_kip: bpCheck.detail.phiNNKip,
+      governing_shear_mode: bpCheck.governingShearMode,
+      phi_v_n_kip: bpCheck.detail.phiVNKip,
+      trilinear_sum: bpCheck.detail.trilinearSum,
+      power_5_3_value: bpCheck.detail.power53Value,
+      side_face_blowout_status: bpCheck.detail.sideFaceBlowoutStatus,
+      reference_cases: checked,
+    });
+
+    ctx.report("Seismic SDC D pedestal group (0.75x concrete, grout pad, narrow h'_ef, f'c cap)", {
+      passes: seisCheck.passes,
+      overall_utilization: seisCheck.overallUtilization,
+      h_ef_eff_in: seisCheck.detail.hEfEffIn,
+      sqrt_fc_eff_psi: seisCheck.detail.sqrtFcEffPsi,
+      phi_n_n_kip: seisCheck.detail.phiNNKip,
+      phi_v_n_kip: seisCheck.detail.phiVNKip,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CONCRETE ANCHOR BOLT DESIGN (ACI 318-19 CH. 17)" });
+    const bpBlock = structural.aciAnchorBoltBlock({ ...basePlateGroup, mark: "BP-1 Base Plate (2x2 3/4 in)" });
+    documents.placeCalcBlock(ctx, sheet, bpBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: bpBlock.title,
+      options: bpBlock.options,
+    });
+
+    const seisBlock = structural.aciAnchorBoltBlock({ ...seismicPedestal, mark: "BP-2 Seismic Pedestal (SDC D)" });
+    documents.placeCalcBlock(ctx, sheet, seisBlock.template, { x: units.mm(225), y: units.mm(20) }, {
+      title: seisBlock.title,
+      options: seisBlock.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.aciAnchorBoltBlock
+
+Validate ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt inputs and build flat sheet block options (`template: "struct.anchor_bolt_aci318"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.
+
+```ts
+aciAnchorBoltBlock(spec: AciAnchorBoltBlockSpec): AciAnchorBoltBlockOptions
+```
+
+Topics: structural, anchor bolt, anchor rod, concrete anchor, ACI 318-19, Chapter 17, calc block, sheet block, struct.anchor_bolt_aci318, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt tension,
+ * shear & combined interaction check (`struct.anchor_bolt_aci318`) via
+ * `structural.aciAnchorBoltCheck` and `structural.aciAnchorBoltBlock`, plus
+ * live calculation blocks placed on a new sheet.
+ *
+ * Evaluates all tension limit states (§17.6: steel, concrete breakout with
+ * narrow-section h'_ef and deep-embedment N_b, pullout, side-face blowout),
+ * shear limit states (§17.7: steel with grout-pad option, concrete breakout,
+ * concrete pryout), seismic 0.75 concrete factor (§17.10.5.4), and combined
+ * tension-shear interaction (§17.8 trilinear + 5/3 power-law).
+ *
+ * Run it: `npm run example -- aci-anchor-bolt`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-795", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Concrete anchor bolt tension, shear & interaction on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 Chapter 17 cast-in headed anchor bolt design checks via structural.aciAnchorBoltCheck for a 4-bolt base-plate group and a seismic pedestal group, and place live calculation blocks on a new sheet.",
+    });
+
+    const basePlateGroup = {
+      steel_grade: "F1554-36" as const,
+      d_a_in: 0.75,
+      nx: 2,
+      ny: 2,
+      sx_in: 8,
+      sy_in: 8,
+      h_ef_in: 10,
+      h_a_in: 18,
+      c_a1_in: 15,
+      c_a2_in: 15,
+      fc_psi: 4000,
+      lambda_a: 1.0,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: false,
+      seismic: false,
+      n_ua_kip: 25,
+      v_ua_kip: 10,
+    };
+
+    const seismicPedestal = {
+      steel_grade: "F1554-105" as const,
+      d_a_in: 0.875,
+      nx: 2,
+      ny: 2,
+      sx_in: 6,
+      sy_in: 6,
+      h_ef_in: 12,
+      h_a_in: 24,
+      c_a1_in: 6,
+      c_a1_neg_in: 6,
+      c_a2_in: 6,
+      c_a2_neg_in: 6,
+      fc_psi: 12000,
+      lambda_a: 0.85,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: true,
+      seismic: true,
+      n_ua_kip: 8,
+      v_ua_kip: 2.5,
+    };
+
+    const bpCheck = structural.aciAnchorBoltCheck(ctx, basePlateGroup);
+    const seisCheck = structural.aciAnchorBoltCheck(ctx, seismicPedestal);
+    const checked = ctx.calcs().find((c) => c.id === "struct.anchor_bolt_aci318")?.references.count ?? 0;
+
+    ctx.report("4-bolt F1554 Gr. 36 base-plate group (ACI 318-19 Ch. 17)", {
+      passes: bpCheck.passes,
+      overall_utilization: bpCheck.overallUtilization,
+      governing_tension_mode: bpCheck.governingTensionMode,
+      phi_n_n_kip: bpCheck.detail.phiNNKip,
+      governing_shear_mode: bpCheck.governingShearMode,
+      phi_v_n_kip: bpCheck.detail.phiVNKip,
+      trilinear_sum: bpCheck.detail.trilinearSum,
+      power_5_3_value: bpCheck.detail.power53Value,
+      side_face_blowout_status: bpCheck.detail.sideFaceBlowoutStatus,
+      reference_cases: checked,
+    });
+
+    ctx.report("Seismic SDC D pedestal group (0.75x concrete, grout pad, narrow h'_ef, f'c cap)", {
+      passes: seisCheck.passes,
+      overall_utilization: seisCheck.overallUtilization,
+      h_ef_eff_in: seisCheck.detail.hEfEffIn,
+      sqrt_fc_eff_psi: seisCheck.detail.sqrtFcEffPsi,
+      phi_n_n_kip: seisCheck.detail.phiNNKip,
+      phi_v_n_kip: seisCheck.detail.phiVNKip,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CONCRETE ANCHOR BOLT DESIGN (ACI 318-19 CH. 17)" });
+    const bpBlock = structural.aciAnchorBoltBlock({ ...basePlateGroup, mark: "BP-1 Base Plate (2x2 3/4 in)" });
+    documents.placeCalcBlock(ctx, sheet, bpBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: bpBlock.title,
+      options: bpBlock.options,
+    });
+
+    const seisBlock = structural.aciAnchorBoltBlock({ ...seismicPedestal, mark: "BP-2 Seismic Pedestal (SDC D)" });
+    documents.placeCalcBlock(ctx, sheet, seisBlock.template, { x: units.mm(225), y: units.mm(20) }, {
+      title: seisBlock.title,
+      options: seisBlock.options,
     });
   },
 });

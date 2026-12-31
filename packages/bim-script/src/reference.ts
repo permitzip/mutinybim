@@ -115,6 +115,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("seismic-drift-pdelta"),
   },
   {
+    name: "structural.aciAnchorBoltCheck",
+    summary: "Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`. Evaluates tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep-embedment N_b), concrete pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2 with ψ_c,V edge reinforcement options), concrete pryout (§17.7.3), seismic 0.75 concrete capacity reduction (§17.10.5.4), f'c > 10,000 psi cap (§17.3.1), and §17.8 trilinear + 5/3 power-law interaction. Supports ASTM F1554 Gr. 36/55/105, A307, A193-B7 presets or explicit steel properties and ASME B1.1 UNC / heavy hex defaults. Read only.",
+    topics: ["structural", "anchor bolt", "anchor rod", "concrete anchor", "ACI 318", "ACI 318-19", "Chapter 17", "17.6", "17.7", "17.8", "17.10.5.4", "concrete breakout", "tension breakout", "shear breakout", "pullout", "side-face blowout", "pryout", "tension-shear interaction", "F1554", "A307", "A193", "grout pad", "struct.anchor_bolt_aci318", "base plate", "read only"],
+    signature: "aciAnchorBoltCheck(ctx: ScriptContext, spec: AciAnchorBoltCheckSpec): AciAnchorBoltCheckResult",
+    example: kitExampleSource("aci-anchor-bolt"),
+  },
+  {
+    name: "structural.aciAnchorBoltBlock",
+    summary: "Validate ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt inputs and build flat sheet block options (`template: \"struct.anchor_bolt_aci318\"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.",
+    topics: ["structural", "anchor bolt", "anchor rod", "concrete anchor", "ACI 318-19", "Chapter 17", "calc block", "sheet block", "struct.anchor_bolt_aci318", "documents.placeCalcBlock"],
+    signature: "aciAnchorBoltBlock(spec: AciAnchorBoltBlockSpec): AciAnchorBoltBlockOptions",
+    example: kitExampleSource("aci-anchor-bolt"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -3760,6 +3774,160 @@ export interface SeismicDriftBlockOptions {
   readonly template: "struct.asce7_seismic_drift";
   readonly title: string;
   readonly options: Readonly<Record<string, string | number>>;
+}
+export type AnchorSteelGrade = "F1554-36" | "F1554-55" | "F1554-105" | "A307" | "A193-B7";
+export type SupplementaryReinforcementCondition = "A" | "B";
+export type EdgeReinforcementType = "none" | "bar4_plus" | "bar4_stirrups_4in";
+export type TensionLimitState = "steel_tension" | "concrete_breakout_tension" | "concrete_pullout" | "side_face_blowout";
+export type ShearLimitState = "steel_shear" | "concrete_breakout_shear" | "concrete_pryout";
+export type SideFaceBlowoutStatus = "applicable" | "not_applicable";
+export interface AciAnchorBoltCheckSpec {
+  readonly steel_grade?: AnchorSteelGrade;
+  readonly d_a_in: number;
+  readonly a_se_n_in2?: number;
+  readonly a_se_v_in2?: number;
+  readonly a_brg_in2?: number;
+  readonly f_uta_ksi?: number;
+  readonly f_ya_ksi?: number;
+  readonly ductile?: boolean;
+  readonly fc_psi: number;
+  readonly lambda_a?: number;
+  readonly cracked?: boolean;
+  readonly condition?: SupplementaryReinforcementCondition;
+  readonly edge_reinforcement?: EdgeReinforcementType;
+  readonly nx?: number;
+  readonly ny?: number;
+  readonly sx_in?: number;
+  readonly sy_in?: number;
+  readonly n_shear?: number;
+  readonly h_ef_in: number;
+  readonly h_a_in: number;
+  readonly c_a1_in: number;
+  readonly c_a2_in: number;
+  readonly c_a1_neg_in?: number;
+  readonly c_a2_neg_in?: number;
+  readonly e_nx_in?: number;
+  readonly e_ny_in?: number;
+  readonly e_vy_in?: number;
+  readonly grout_pad?: boolean;
+  readonly seismic?: boolean;
+  readonly n_ua_kip?: number;
+  readonly v_ua_kip?: number;
+}
+export interface AciAnchorBoltResult {
+  readonly anchorCount: number;
+  readonly nx: number;
+  readonly ny: number;
+  readonly nShear: number;
+  readonly daIn: number;
+  readonly steelGrade: AnchorSteelGrade | null;
+  readonly ductile: boolean;
+  readonly fYaKsi: number;
+  readonly fUtaInputKsi: number;
+  readonly fUtaEffKsi: number;
+  readonly fUtaCapped: boolean;
+  readonly aSeNIn2: number;
+  readonly aSeNSource: "explicit" | "asme_unc_default";
+  readonly aSeVIn2: number;
+  readonly aBrgIn2: number;
+  readonly aBrgSource: "explicit" | "asme_heavy_hex_default";
+  readonly fcPsi: number;
+  readonly fcEffPsi: number;
+  readonly sqrtFcEffPsi: number;
+  readonly fcCapped: boolean;
+  readonly lambdaA: number;
+  readonly cracked: boolean;
+  readonly condition: SupplementaryReinforcementCondition;
+  readonly seismic: boolean;
+  readonly seismicConcreteFactor: number;
+  readonly groutPad: boolean;
+  readonly hEfIn: number;
+  readonly hEfEffIn: number;
+  readonly narrowHefReduced: boolean;
+  readonly hAIn: number;
+  readonly cA1In: number;
+  readonly cA2In: number;
+  readonly cA1NegIn: number | null;
+  readonly cA2NegIn: number | null;
+  readonly cA1ShearEffIn: number;
+  readonly narrowShearReduced: boolean;
+  readonly nSaSingleKip: number;
+  readonly nSaGroupKip: number;
+  readonly phiSteelTension: number;
+  readonly phiNSaKip: number;
+  readonly aNcoIn2: number;
+  readonly aNcIn2: number;
+  readonly nBKip: number;
+  readonly deepEmbedmentEqUsed: boolean;
+  readonly psiEcN: number;
+  readonly psiEdN: number;
+  readonly psiCN: number;
+  readonly psiCpN: number;
+  readonly nCbgKip: number;
+  readonly phiBreakoutTension: number;
+  readonly phiNCbgKip: number;
+  readonly nPSingleKip: number;
+  readonly psiCP: number;
+  readonly nPnGroupKip: number;
+  readonly phiPullout: number;
+  readonly phiNPnKip: number;
+  readonly sideFaceBlowoutStatus: SideFaceBlowoutStatus;
+  readonly nSbgKip: number | null;
+  readonly phiSideFace: number;
+  readonly phiNSbgKip: number | null;
+  readonly phiNNKip: number;
+  readonly governingTensionMode: TensionLimitState;
+  readonly nUaKip: number;
+  readonly tensionUtilization: number;
+  readonly vSaSingleKip: number;
+  readonly vSaGroupKip: number;
+  readonly phiSteelShear: number;
+  readonly phiVSaKip: number;
+  readonly lEIn: number;
+  readonly aVcoIn2: number;
+  readonly aVcIn2: number;
+  readonly vBKip: number;
+  readonly psiEcV: number;
+  readonly psiEdV: number;
+  readonly psiCV: number;
+  readonly psiHV: number;
+  readonly vCbgKip: number;
+  readonly phiBreakoutShear: number;
+  readonly phiVCbgKip: number;
+  readonly kCp: number;
+  readonly nCpgKip: number;
+  readonly vCpgKip: number;
+  readonly phiPryout: number;
+  readonly phiVCpgKip: number;
+  readonly phiVNKip: number;
+  readonly governingShearMode: ShearLimitState;
+  readonly vUaKip: number;
+  readonly shearUtilization: number;
+  readonly interactionApplies: boolean;
+  readonly trilinearSum: number;
+  readonly trilinearUtilization: number;
+  readonly power53Value: number;
+  readonly power53Pass: boolean;
+  readonly overallUtilization: number;
+  readonly passes: boolean;
+}
+export interface AciAnchorBoltCheckResult {
+  readonly calc: "struct.anchor_bolt_aci318";
+  readonly passes: boolean;
+  readonly overallUtilization: number;
+  readonly governingTensionMode: TensionLimitState;
+  readonly governingShearMode: ShearLimitState;
+  readonly detail: AciAnchorBoltResult;
+  readonly calculation: RunResult;
+}
+export interface AciAnchorBoltBlockSpec extends AciAnchorBoltCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface AciAnchorBoltBlockOptions {
+  readonly template: "struct.anchor_bolt_aci318";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 /** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
 export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }

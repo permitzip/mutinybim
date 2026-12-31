@@ -91,6 +91,18 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   `allowable_drift_ratio` or per-story $P_x/V_x$ returns `null` /
   `"not_checked"` with explicit "Not checked" warnings. Four hand-worked
   reference cases ship with it.
+- **Concrete anchor bolt tension, shear & interaction**
+  (`struct.anchor_bolt_aci318`): ACI 318-19 Chapter 17 cast-in-place headed
+  anchor bolt / rod group design check — steel tension (§17.6.1), concrete
+  tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section $h'_{ef}$ and
+  §17.6.2.2.3 deep-embedment $N_b$), concrete pullout (§17.6.3), side-face
+  blowout (§17.6.4), steel shear (§17.7.1 with grout pad 0.80 option), concrete
+  shear breakout (§17.7.2), concrete pryout (§17.7.3), seismic 0.75 concrete
+  capacity factor (§17.10.5.4), and combined tension-shear interaction (§17.8
+  trilinear + 5/3 power-law). Runs standalone with `ctx.calc` /
+  `structural.aciAnchorBoltCheck` and as a live calculation sheet block
+  (`CALC_SHEET_POINT` / `structural.aciAnchorBoltBlock`). Four hand-worked
+  reference cases ship with it.
 - **Wind MWFRS directional pressures** (`struct.asce7_wind_mwfrs_directional`):
   ASCE 7-22 Ch. 26 & Ch. 27 directional procedure velocity pressures `qz` / `qh`
   (Eq. 26.10-1) and net design wind pressures `p = Kd·[q·G·Cp - qh·(±GCpi)]`

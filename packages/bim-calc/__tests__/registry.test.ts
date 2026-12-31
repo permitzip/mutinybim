@@ -186,6 +186,7 @@ describe("the catalogue", () => {
       "plumbing.water_heater",
       "plumbing.water_meter",
       // Round 14: Structural is first-party.
+      "struct.anchor_bolt_aci318",
       "struct.arm_stress",
       // ASCE 7-22 equivalent lateral force base shear, story drift/P-Delta, vertical distribution & wind MWFRS (#76, #2318).
       "struct.asce7_seismic_base_shear",
