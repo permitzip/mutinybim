@@ -92,6 +92,7 @@ import {
   checkReferenceMatchLine,
   checkUnderlayAlignment,
   compareUnderlayLinework,
+  resolveLatestUnderlay,
   resolveUnderlayVectors,
   underlayTruncationOf,
   reviewUnderlayVectorMarks, type VectorMarkReview, type VectorMarkReviewSpec, type VectorMarkTransform,
@@ -320,6 +321,9 @@ import {
   type UnderlayAlignmentOptions,
   type UnderlayAlignmentReport,
   type UnderlayLineworkComparison,
+  type LatestUnderlayOrder,
+  type LatestUnderlayResult,
+  type UnderlayRevisionEntry,
   type UnderlayPairCrossCheck,
   type UnderlayOpeningImpactReport,
   type UnderlayColorMode,
@@ -3509,6 +3513,8 @@ const CSV_FILL_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec>({ csv: true, expec
 const VECTOR_MARK_OPTIONS = knownOptionKeys<VectorMarkReviewSpec>({ underlayId: true, exemplar: true, candidate: true, allow: true });
 const VECTOR_MARK_TRANSFORMS: readonly VectorMarkTransform[] = ["quarter_turn", "uniform_scale", "mirror"];
 const VECTOR_MARK_SEARCH_OPTIONS = knownOptionKeys<VectorMarkSearchSpec>({ underlayId: true, exemplar: true, allow: true, region: true, includeAttached: true });
+const LATEST_UNDERLAY_OPTIONS = knownOptionKeys<LatestUnderlayOptions>({ format: true, level: true, includeHidden: true });
+const LATEST_UNDERLAY_FORMATS = new Set<DrawingUnderlay["source"]["format"]>(["pdf", "image", "dxf", "dwg"]);
 
 function assertVectorMarkAllow(allow: readonly VectorMarkTransform[] | undefined, fn: string): void {
   for (const t of allow ?? []) {
@@ -4097,6 +4103,14 @@ export interface ReloadCadSpec {
   readonly page?: number;
   readonly sourceFileDigest: string;
   readonly vectors: UnderlayVectorData;
+  /** Optional drawing series identifier shared across revisions (e.g. `"A-101"`). */
+  readonly drawingKey?: string;
+  /** Optional revision label (e.g. `"A"`, `"B"`, `"1"`, `"Rev 2"`, `"2026-03-15"`). */
+  readonly revision?: string;
+  /** Optional ISO calendar date (`YYYY-MM-DD`) when this revision was issued. */
+  readonly revisionDate?: string;
+  /** Optional prior `drawing_underlay` element id superseded by this revision. */
+  readonly supersedes?: string;
 }
 
 export type LinkCadUnderlaySpec = {
@@ -4110,6 +4124,14 @@ export type LinkCadUnderlaySpec = {
   readonly ref?: string;
   /** SHA-256 (sha256:<hex>) of the exact original bytes, from the reader that supplied the vectors. */
   readonly sourceFileDigest?: string;
+  /** Optional drawing series identifier shared across revisions of the same drawing (e.g. `"A-101"`). */
+  readonly drawingKey?: string;
+  /** Optional revision label on this issued drawing (e.g. `"A"`, `"B"`, `"1"`, `"Rev 2"`, `"2026-03-15"`). */
+  readonly revision?: string;
+  /** Optional ISO calendar date (`YYYY-MM-DD`) when this revision was issued. */
+  readonly revisionDate?: string;
+  /** Optional prior `drawing_underlay` element id directly superseded by this revision. */
+  readonly supersedes?: string;
   /** Optional PDF page number (1-indexed, for `"pdf"`). */
   readonly page?: number;
   /** 3D host plane: a level, a reference plane, a section/elevation view plane, or an explicit 3D plane. */
@@ -4162,7 +4184,26 @@ export interface EditCadUnderlayPatch {
   readonly locked?: boolean;
   readonly modelAt?: { readonly x: Measure; readonly y: Measure };
   readonly rotationDeg?: number;
+  /** Drawing series identifier (e.g. `"A-101"`), or `null` to clear. */
+  readonly drawingKey?: string | null;
+  /** Revision label (e.g. `"B"`, `"Rev 2"`), or `null` to clear. */
+  readonly revision?: string | null;
+  /** ISO calendar date (`YYYY-MM-DD`), or `null` to clear. */
+  readonly revisionDate?: string | null;
+  /** Prior `drawing_underlay` element id directly superseded by this revision, or `null` to clear. */
+  readonly supersedes?: string | null;
 }
+
+export interface LatestUnderlayOptions {
+  /** Filter to one file format (`"pdf"`, `"dwg"`, `"dxf"`, or `"image"`). */
+  readonly format?: DrawingUnderlay["source"]["format"];
+  /** Filter to underlays hosted on one level (level id or level name). */
+  readonly level?: string;
+  /** Include hidden underlays (default `true`, because prior or paired revisions are commonly hidden). */
+  readonly includeHidden?: boolean;
+}
+
+export type { LatestUnderlayOrder, LatestUnderlayResult, UnderlayRevisionEntry };
 
 export interface UnderlaySummary {
   readonly modelFileId?: string;
@@ -4172,6 +4213,14 @@ export interface UnderlaySummary {
   readonly format: DrawingUnderlay["source"]["format"];
   /** Original file SHA-256, if recorded at intake. */
   readonly sourceFileDigest?: string;
+  /** Drawing series identifier shared across revisions of the same drawing, if recorded. */
+  readonly drawingKey?: string;
+  /** Revision label on this issued drawing, if recorded. */
+  readonly revision?: string;
+  /** ISO calendar date (`YYYY-MM-DD`) when this revision was issued, if recorded. */
+  readonly revisionDate?: string;
+  /** Prior `drawing_underlay` element id directly superseded by this revision, if recorded. */
+  readonly supersedes?: string;
   readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
   /** Level used for plan tracing. A custom or vertical plane has no host level. */
   readonly hostLevelId: string | null;
@@ -9395,6 +9444,10 @@ export const documents = {
           name: u.source.name,
           format: u.source.format,
           ...(u.source.sourceFileDigest !== undefined ? { sourceFileDigest: u.source.sourceFileDigest } : {}),
+          ...(u.source.drawingKey !== undefined ? { drawingKey: u.source.drawingKey } : {}),
+          ...(u.source.revision !== undefined ? { revision: u.source.revision } : {}),
+          ...(u.source.revisionDate !== undefined ? { revisionDate: u.source.revisionDate } : {}),
+          ...(u.source.supersedes !== undefined ? { supersedes: u.source.supersedes } : {}),
           hostKind: u.placement?.kind ?? "level",
           hostLevelId: underlayHostLevelId(u) ?? null,
           hostLabel: frame?.hostLabel ?? u.levelId,
@@ -9576,6 +9629,10 @@ export const documents = {
         ...(format === "pdf" ? { page: spec.page ?? 1 } : {}),
         name: spec.name.trim(),
         ...(spec.sourceFileDigest !== undefined ? { sourceFileDigest: spec.sourceFileDigest } : {}),
+        ...(spec.drawingKey !== undefined ? { drawingKey: spec.drawingKey.trim() } : {}),
+        ...(spec.revision !== undefined ? { revision: spec.revision.trim() } : {}),
+        ...(spec.revisionDate !== undefined ? { revisionDate: spec.revisionDate.trim() } : {}),
+        ...(spec.supersedes !== undefined ? { supersedes: spec.supersedes.trim() } : {}),
       },
       placement: resolved.placement,
       ...(resolved.viewOnlyId ? { viewOnlyId: resolved.viewOnlyId } : {}),
@@ -9662,6 +9719,51 @@ export const documents = {
       ...(patch.locked !== undefined ? { locked: patch.locked } : {}),
       ...(patch.modelAt ? { modelAt: { x: mm(patch.modelAt.x, "modelAt.x"), y: mm(patch.modelAt.y, "modelAt.y") } } : {}),
       ...(patch.rotationDeg !== undefined ? { rotationDeg: patch.rotationDeg } : {}),
+      ...(patch.drawingKey !== undefined ? { drawingKey: patch.drawingKey === null ? null : patch.drawingKey.trim() } : {}),
+      ...(patch.revision !== undefined ? { revision: patch.revision === null ? null : patch.revision.trim() } : {}),
+      ...(patch.revisionDate !== undefined ? { revisionDate: patch.revisionDate === null ? null : patch.revisionDate.trim() } : {}),
+      ...(patch.supersedes !== undefined ? { supersedes: patch.supersedes === null ? null : patch.supersedes.trim() } : {}),
+    });
+  },
+  /**
+   * Resolves the latest revision of a linked drawing by drawing series key (e.g. `"A-101"`)
+   * or any linked underlay id in its series. Follows explicit `supersedes` chains first, then
+   * `revisionDate` (ISO `YYYY-MM-DD`) and deterministic revision labels (`1 < 2 < 10`,
+   * `A < B < AA`, `Rev 1 < Rev 2`) only when unambiguous; fails closed with
+   * `status: "ambiguous"` and all competing `candidates` whenever heads fork, conflict,
+   * cycle, or cannot be unambiguously ordered. Read-only.
+   */
+  latestUnderlay(ctx: ScriptContext, drawing: string, opts?: LatestUnderlayOptions): LatestUnderlayResult {
+    if (opts !== undefined) assertKnownOptions(opts, LATEST_UNDERLAY_OPTIONS, "documents.latestUnderlay");
+    if (typeof drawing !== "string" || !drawing.trim()) {
+      throw new ScriptRunError('documents.latestUnderlay needs a drawing key (such as "A-101") or a linked underlay id.');
+    }
+    if (opts?.format !== undefined && !LATEST_UNDERLAY_FORMATS.has(opts.format)) {
+      throw new ScriptRunError(`documents.latestUnderlay: format "${String(opts.format)}" is not supported. Use "pdf", "dwg", "dxf", or "image".`);
+    }
+    if (opts?.includeHidden !== undefined && typeof opts.includeHidden !== "boolean") {
+      throw new ScriptRunError("documents.latestUnderlay: includeHidden must be a boolean.");
+    }
+    return onWorking(ctx, "documents.latestUnderlay", (model) => {
+      let levelId: ElementId | undefined;
+      if (opts?.level !== undefined) {
+        const wanted = opts.level.trim();
+        const direct = model.elements[wanted];
+        const found =
+          direct && direct.kind === "level"
+            ? direct
+            : elementsOfKind(model.elements, "level").find(
+                (el) => el.name.toLowerCase() === wanted.toLowerCase(),
+              );
+        if (!found) throw new ScriptRunError(`documents.latestUnderlay: level "${opts.level}" was not found.`);
+        levelId = found.id;
+      }
+      return resolveLatestUnderlay(model, {
+        drawing,
+        ...(opts?.format !== undefined ? { format: opts.format } : {}),
+        ...(levelId !== undefined ? { levelId } : {}),
+        ...(opts?.includeHidden !== undefined ? { includeHidden: opts.includeHidden } : {}),
+      });
     });
   },
   /**

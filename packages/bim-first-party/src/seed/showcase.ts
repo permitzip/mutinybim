@@ -9407,7 +9407,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "place_underlay",
       underlayId: "cad-arch-plan-l1",
       levelId: "L1",
-      source: { format: "dwg", provider: "local.cad", ref: "showcase/A-101_Arch_Floor_Plan.dwg", name: "A-101_Arch_Floor_Plan.dwg" },
+      source: { format: "dwg", provider: "local.cad", ref: "showcase/A-101_Arch_Floor_Plan.dwg", name: "A-101_Arch_Floor_Plan.dwg", drawingKey: "A-101", revision: "A" },
       placement: { kind: "level", levelId: "L1", elevationOffsetMm: -5 },
       displayMode: "background",
       colorMode: "halftone",
@@ -9528,11 +9528,26 @@ function buildShowcase(modelId: string): ModelState {
     segs.map(([x1, y1, x2, y2]): readonly [number, number, number, number, number] => [x1 * PT_PER_FT, y1 * PT_PER_FT, x2 * PT_PER_FT, y2 * PT_PER_FT, 0]);
   const revBGrid = gridSegs.map((s): readonly [number, number, number, number, number] => (s[0] === 34 && s[2] === 34 ? [35, s[1], 35, s[3], s[4]] : s));
   const revBPartition: readonly [number, number, number, number, number] = [25, 0.5, 25, 13.5, 0];
-  const a101Pair = (underlayId: string, name: string, format: "dwg" | "pdf", segments: ReadonlyArray<readonly [number, number, number, number, number]>): Command => ({
+  const a101Pair = (
+    underlayId: string,
+    name: string,
+    format: "dwg" | "pdf",
+    segments: ReadonlyArray<readonly [number, number, number, number, number]>,
+    meta: { readonly revision: string; readonly supersedes?: string },
+  ): Command => ({
     type: "place_underlay",
     underlayId,
     levelId: "L1",
-    source: { format, provider: "local.cad", ref: `showcase/${name}`, name, ...(format === "pdf" ? { page: 1 } : {}) },
+    source: {
+      format,
+      provider: "local.cad",
+      ref: `showcase/${name}`,
+      name,
+      ...(format === "pdf" ? { page: 1 } : {}),
+      drawingKey: "A-101",
+      revision: meta.revision,
+      ...(meta.supersedes ? { supersedes: meta.supersedes } : {}),
+    },
     placement: { kind: "level", levelId: "L1", elevationOffsetMm: -5 },
     displayMode: "background",
     colorMode: "halftone",
@@ -9544,9 +9559,9 @@ function buildShowcase(modelId: string): ModelState {
       : { cadUnit: "ft", layers: [{ name: "A-WALL", color: "#334155", visible: true }, { name: "A-GRID", color: "#94a3b8", visible: true }], segments, bounds: { minX: -3, minY: -3, maxX: 59, maxY: 32.5 } },
   });
   m = runCmds(m, [
-    a101Pair("cad-arch-plan-l1-pdf", "A-101_Arch_Floor_Plan.pdf", "pdf", [...l1WallSegs, ...gridSegs]),
-    a101Pair("cad-arch-plan-l1-rev-b", "A-101_Arch_Floor_Plan_Rev_B.dwg", "dwg", [...l1WallSegs, ...revBGrid, revBPartition]),
-    a101Pair("cad-arch-plan-l1-rev-b-pdf", "A-101_Arch_Floor_Plan_Rev_B.pdf", "pdf", [...l1WallSegs, ...revBGrid]),
+    a101Pair("cad-arch-plan-l1-pdf", "A-101_Arch_Floor_Plan.pdf", "pdf", [...l1WallSegs, ...gridSegs], { revision: "A" }),
+    a101Pair("cad-arch-plan-l1-rev-b", "A-101_Arch_Floor_Plan_Rev_B.dwg", "dwg", [...l1WallSegs, ...revBGrid, revBPartition], { revision: "B", supersedes: "cad-arch-plan-l1" }),
+    a101Pair("cad-arch-plan-l1-rev-b-pdf", "A-101_Arch_Floor_Plan_Rev_B.pdf", "pdf", [...l1WallSegs, ...revBGrid], { revision: "B", supersedes: "cad-arch-plan-l1-pdf" }),
     ...["cad-arch-plan-l1-pdf", "cad-arch-plan-l1-rev-b", "cad-arch-plan-l1-rev-b-pdf"].map((underlayId): Command => ({ type: "edit_underlay", underlayId, hidden: true })),
   ]);
   // G-948: the live cross-check of that pair, DWG against its reissued PDF.

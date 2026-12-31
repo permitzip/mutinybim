@@ -6077,18 +6077,18 @@ export default defineScript({
   },
   {
     name: "documents.underlays",
-    summary: 'Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. truncated/droppedSegments/droppedTexts/truncationNote report when the reader hit its cap and omitted part of the drawing; vectorsMissing/vectorsMissingReason report a missing vector record; externalDrawingCount counts declared CAD references, not files opened.',
+    summary: 'Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. Includes optional revision metadata (drawingKey, revision, revisionDate, supersedes) when recorded. hostLevelId identifies the level for plan tracing or is null for other planes. truncated/droppedSegments/droppedTexts/truncationNote report when the reader hit its cap and omitted part of the drawing; vectorsMissing/vectorsMissingReason report a missing vector record; externalDrawingCount counts declared CAD references, not files opened.',
     signature: "underlays(ctx: ScriptContext): readonly UnderlaySummary[]",
     example: layout(`    const list = documents.underlays(ctx);
     ctx.report("Linked underlays", list);`, '{ levels: true, kinds: ["drawing_underlay", "reference_plane", "view"] }'),
-    topics: ["underlay", "existing underlays", "list linked drawings", "linked PDF pages", "cad", "dwg", "dxf", "vector pdf", "background", "layers", "reference plane", "section"],
+    topics: ["underlay", "existing underlays", "list linked drawings", "linked PDF pages", "cad", "dwg", "dxf", "vector pdf", "background", "layers", "reference plane", "section", "drawing revision", "supersedes"],
   },
   {
     name: "documents.linkCad",
-    summary: "Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane. For PDF use paperScale as printed or twoPoints with a known distance. For DWG/DXF use cadUnit. Supports display order, color, layers and view-only binding. Pass sourceFileDigest when the exact original file SHA-256 is available. For hosted drawings use mutiny files link or pass modelFileId plus digest and parsed vectors. Files are read by the host outside the script sandbox.",
+    summary: "Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane. For PDF use paperScale as printed or twoPoints with a known distance. For DWG/DXF use cadUnit. Supports optional revision metadata (`drawingKey`, `revision`, `revisionDate`, `supersedes`), display order, color, layers and view-only binding. Pass sourceFileDigest when the exact original file SHA-256 is available. For hosted drawings use mutiny files link or pass modelFileId plus digest and parsed vectors. Files are read by the host outside the script sandbox.",
     signature: "linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): string",
-    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const id = documents.linkCad(ctx, {\n      name: "A-101_Arch.dwg",\n      format: "dwg",\n      host: { kind: "level", level: lv },\n      cadUnit: "in",\n      displayMode: "background",\n      colorMode: "halftone",\n      vectors: { unit: "in", layers: [{ name: "A-WALL", color: "#334155", visible: true }], segments: [{ x1: 0, y1: 0, x2: 240, y2: 0, layer: "A-WALL" }] },\n    });\n    ctx.report("Linked CAD", { id });`),
-    topics: ["underlay", "link cad", "dwg", "dxf", "vector pdf", "pdf scale", "two points", "calibrate pdf", "level", "reference plane", "section", "elevation", "background", "foreground"],
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const id = documents.linkCad(ctx, {\n      name: "A-101_Arch.dwg",\n      format: "dwg",\n      drawingKey: "A-101",\n      revision: "A",\n      revisionDate: "2026-03-01",\n      host: { kind: "level", level: lv },\n      cadUnit: "in",\n      displayMode: "background",\n      colorMode: "halftone",\n      vectors: { unit: "in", layers: [{ name: "A-WALL", color: "#334155", visible: true }], segments: [{ x1: 0, y1: 0, x2: 240, y2: 0, layer: "A-WALL" }] },\n    });\n    ctx.report("Linked CAD", { id });`),
+    topics: ["underlay", "link cad", "dwg", "dxf", "vector pdf", "pdf scale", "two points", "calibrate pdf", "level", "reference plane", "section", "elevation", "background", "foreground", "drawingKey", "revision", "revisionDate", "supersedes"],
   },
   {
     name: "documents.reloadCad",
@@ -6099,10 +6099,17 @@ export default defineScript({
   },
   {
     name: "documents.editUnderlay",
-    summary: "Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.",
+    summary: "Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, rotation, or revision metadata (`drawingKey`, `revision`, `revisionDate`, `supersedes`).",
     signature: "editUnderlay(ctx: ScriptContext, underlayRef: string, patch: EditCadUnderlayPatch): void",
-    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const id = documents.linkCad(ctx, {\n      name: "A-101.dwg",\n      host: { kind: "level", level: lv },\n      vectors: { unit: "in", layers: [{ name: "A-WALL", visible: true }, { name: "A-FURN", visible: true }], segments: [{ x1: 0, y1: 0, x2: 120, y2: 0, layer: "A-WALL" }] },\n    });\n    documents.editUnderlay(ctx, id, { colorMode: "halftone", hiddenLayers: ["A-FURN"], opacityPct: 45 });`),
-    topics: ["underlay", "cad", "dwg", "layers", "halftone", "background", "foreground", "visibility"],
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const id = documents.linkCad(ctx, {\n      name: "A-101.dwg",\n      host: { kind: "level", level: lv },\n      vectors: { unit: "in", layers: [{ name: "A-WALL", visible: true }, { name: "A-FURN", visible: true }], segments: [{ x1: 0, y1: 0, x2: 120, y2: 0, layer: "A-WALL" }] },\n    });\n    documents.editUnderlay(ctx, id, { colorMode: "halftone", hiddenLayers: ["A-FURN"], opacityPct: 45, drawingKey: "A-101", revision: "A" });`),
+    topics: ["underlay", "cad", "dwg", "layers", "halftone", "background", "foreground", "visibility", "drawingKey", "revision", "supersedes"],
+  },
+  {
+    name: "documents.latestUnderlay",
+    summary: "Resolves the latest revision of a linked drawing by drawing series key (e.g. `\"A-101\"`) or any underlay id in its series. Optionally filter by `format` (`\"pdf\"` | `\"dwg\"` | `\"dxf\"` | `\"image\"`), `level`, or `includeHidden` (default `true`). Follows explicit `supersedes` chains first, then ISO `revisionDate` and deterministic revision labels (`1 < 2 < 10`, `A < B < AA`, `Rev 1 < Rev 2`) only when unambiguous. Fails closed with `status: \"ambiguous\"` and all competing `candidates` whenever heads fork, conflict across formats, cycle, or cannot be unambiguously ordered, and returns `status: \"not_found\"` when no drawing matches. Read-only.",
+    signature: "latestUnderlay(ctx: ScriptContext, drawing: string, opts?: LatestUnderlayOptions): LatestUnderlayResult",
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const vectors = { unit: "ft" as const, layers: [{ name: "A-WALL" }], segments: [{ x1: 0, y1: 0, x2: 20, y2: 0, layer: "A-WALL" }] };\n    const revA = documents.linkCad(ctx, { name: "A-101_Rev_A.dwg", format: "dwg", drawingKey: "A-101", revision: "A", revisionDate: "2026-03-01", host: { kind: "level", level: lv }, cadUnit: "ft", vectors });\n    const revB = documents.linkCad(ctx, { name: "A-101_Rev_B.dwg", format: "dwg", drawingKey: "A-101", revision: "B", revisionDate: "2026-03-15", supersedes: revA, host: { kind: "level", level: lv }, cadUnit: "ft", vectors });\n    const latest = documents.latestUnderlay(ctx, "A-101", { format: "dwg" });\n    ctx.report("Latest A-101 DWG", { status: latest.status, latestId: latest.latest?.id, revision: latest.latest?.revision, orderedBy: latest.orderedBy, history: latest.history.map((r) => r.revision) });`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["latest revision", "latest underlay", "latest drawing", "drawing revision", "underlay revision", "supersedes", "revision history", "drawingKey", "revisionDate", "newest dwg", "newest pdf", "current revision of drawing", "linked drawing revision", "ambiguous revision"],
   },
   {
     name: "documents.checkUnderlayAlignment",
