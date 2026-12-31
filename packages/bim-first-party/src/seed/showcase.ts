@@ -563,6 +563,7 @@ import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showc
 import { OPEN_ENDS_SYSTEM, showcaseDeleteOpenEnds, showcaseDeleteOpenEndsRuns, showcaseDeleteOpenEndsSheet } from "./showcase-delete-open-ends";
 import { KEEP_STACKS_AFTER, keepStacksDelete, showcaseKeepStacksRuns, showcaseKeepStacksSheet } from "./showcase-keep-stacks";
 import { showcaseKeepTagsRuns, showcaseKeepTagsSheet } from "./showcase-keep-tags";
+import { RECONNECT_BRANCH_SYSTEM, showcaseReconnectBranch, showcaseReconnectBranchRuns, showcaseReconnectBranchSheet } from "./showcase-reconnect-branch";
 import { showcaseDrainOutfallRuns, showcaseDrainOutfallSheet } from "./showcase-drain-outfall";
 import { showcaseSplitSchedule, showcaseSplitScheduleNotes } from "./showcase-split-schedule";
 import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
@@ -4084,7 +4085,7 @@ function buildShowcase(modelId: string): ModelState {
     DWV_RULES_SYSTEM, DWV_MATERIAL_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, DOUBLE_FITTINGS_VENT_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM,
     VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
     VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, IFC_FITTINGS_DRAIN_SYSTEM_ID, IFC_PITCHED_REDUCER_SYSTEM_ID, HOUSE_IDS.plumbing.drain,
-    MEDITERRANEAN_DRAIN_SYSTEM, PIPE_GRADE_SYSTEM, DRAINAGE_ANGLES_SYSTEM, UNEQUAL_DRAINS_SYSTEM, CROSS_LEVEL_SYSTEM, ROUTE_PROPOSALS.systemId, DRAIN_DIRECTION_SYSTEM, PIPE_GROUND_SYSTEM, ...SERVICE_NETWORKS_DRAINS, RUN_PARTS_STORM_SYSTEM,
+    MEDITERRANEAN_DRAIN_SYSTEM, PIPE_GRADE_SYSTEM, DRAINAGE_ANGLES_SYSTEM, UNEQUAL_DRAINS_SYSTEM, CROSS_LEVEL_SYSTEM, ROUTE_PROPOSALS.systemId, DRAIN_DIRECTION_SYSTEM, RECONNECT_BRANCH_SYSTEM, PIPE_GROUND_SYSTEM, ...SERVICE_NETWORKS_DRAINS, RUN_PARTS_STORM_SYSTEM,
   ];
   // Fire-alarm connectivity on Level 1: a control panel, two smoke detectors, a pull station and a horn/strobe,
   // an SLC for the initiating devices and an NAC for the notification appliance. Free-standing in the open
@@ -10262,6 +10263,10 @@ function buildShowcase(modelId: string): ModelState {
   // P-155 (#378): a collector replaced with its tag kept, beside one left as drawn.
   m = runCmds(m, showcaseKeepTagsRuns());
   m = runCmds(m, showcaseKeepTagsSheet(m));
+  // P-171 (#379): a branch lowered on its stack and one joined to the stack beside it, next to a pair left as drawn.
+  m = runCmds(m, showcaseReconnectBranchRuns());
+  m = runCmds(m, showcaseReconnectBranch(m));
+  m = runCmds(m, showcaseReconnectBranchSheet(m));
   // P-156 (#1122): pumped condensate across levels to a point-of-connection storm outfall terminal.
   m = runCmds(m, showcaseDrainOutfallRuns());
   m = runCmds(m, showcaseDrainOutfallSheet(m));

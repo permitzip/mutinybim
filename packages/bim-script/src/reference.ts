@@ -18249,6 +18249,16 @@ export interface PipeGradeChainEnd {
   readonly centreline: { readonly before: Measure; readonly after: Measure };
   readonly invert: { readonly before: Measure; readonly after: Measure } | null;
 }
+/** routes.reconnectBranch: what it changed. */
+export interface ReconnectedBranch {
+  /** How far the branch moved up (more than 0) or down, mm. */
+  readonly by: number;
+  readonly movedIds: readonly string[]; readonly stretchedIds: readonly string[]; readonly removedIds: readonly string[]; readonly addedIds: readonly string[];
+  /** The fitting that joins them now. */
+  readonly takeoffId: string;
+  /** Ends this leaves open that were not open before. */
+  readonly opens: readonly { readonly elementId: string; readonly port: string; readonly label: string }[];
+}
 /** routes.deleteRun and routes.previewDelete: the run by one of prefix, handle, segment or ids. */
 export interface DeleteRunSpec {
   readonly prefix?: string; readonly handle?: RouteHandle; readonly segment?: string; readonly ids?: readonly string[];

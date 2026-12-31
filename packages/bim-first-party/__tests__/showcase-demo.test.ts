@@ -2221,6 +2221,7 @@ describe("createShowcaseDemoModel", () => {
       "P-162",
       "P-163",
       "P-164",
+      "P-171",
       "P-501",
       "Q-001",
       "Q-005",
@@ -3287,6 +3288,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-155") {
         // Two short plans and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p155-keep-tags")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-171") {
+        // Three pairs of stacks in section and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p171-reconnect-branch")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-156") {
         // Pumped condensate drain, riser and storm outfall terminal with explanatory note: a sparse sheet on purpose.
