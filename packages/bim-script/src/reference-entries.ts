@@ -5887,6 +5887,20 @@ export default defineScript({
     topics: ["supply standard", "set supply standard", "voltage standard", "400/230 V", "400Y/230", "230V single-pole", "400V three-phase", "IEC", "European", "network-400-230v"],
   },
   {
+    name: "electrical.lpdCompliance",
+    summary: "Runs ASHRAE 90.1-2022, 90.1-2019, or IECC 2021 Interior Lighting Power Density (LPD) compliance (`electrical.lpd_compliance`) via Building-Area Method (Table 9.5.1) or Space-by-Space Method (Table 9.5.2.1-1 / 9.6.1 / C405.3.2(2)), with fixture lists, explicit allowance overrides, space-by-space trade-off accounting, RCR review flags, and optional Control PAF credits (Table 9.6.3). Read-only; edits nothing.",
+    signature: "lpdCompliance(ctx: ScriptContext, spec: LpdComplianceSpec): RunResult",
+    example: layout(`    const res = electrical.lpdCompliance(ctx, {\n      edition: "ashrae_90_1_2022",\n      method: "space_by_space",\n      projectName: "North Office Suite",\n      spaces: [\n        { id: "S-101", name: "Open Office", spaceType: "office_open_plan", area: units.of("area", 2000, "ft2"), fixtures: [{ label: "2x4 LED Troffer", count: 30, wattsEach: 32 }] },\n        { id: "S-102", name: "Conference", spaceType: "conference_meeting", area: 400, connectedWatts: 390 },\n        { id: "S-103", name: "Corridor", spaceType: "corridor", area: 500, connectedWatts: 168 },\n      ],\n    });\n    if (!res.ok) throw new Error(res.reason);\n    ctx.report("LPD compliance", res.run.values);`, "{}"),
+    topics: ["LPD", "lighting power density", "ASHRAE 90.1", "ASHRAE 90.1-2022", "IECC 2021", "Table 9.5.1", "Table 9.5.2.1-1", "Table 9.6.1", "Table 9.6.3", "space-by-space", "building area", "PAF", "power adjustment factor", "lighting energy code", "lighting wattage budget", "electrical.lpd_compliance"],
+  },
+  {
+    name: "electrical.lpdComplianceBlock",
+    summary: "Validates inputs with `electrical.lpdCompliance` and places a live `electrical.lpd_compliance` calculation table block on a drawing sheet (`documents.placeCalcBlock`) showing edition, method, per-space allowed vs connected lighting power, and building compliance totals. Returns the placed block id.",
+    signature: "lpdComplianceBlock(ctx: ScriptContext, spec: LpdComplianceBlockSpec): string",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "E-501", name: "LIGHTING COMPLIANCE" });\n    const blockId = electrical.lpdComplianceBlock(ctx, {\n      sheet,\n      at: { x: units.mm(40), y: units.mm(40) },\n      edition: "ashrae_90_1_2022",\n      method: "building_area",\n      projectName: "Office Building",\n      buildingType: "office",\n      area: 10000,\n      connectedWatts: 5400,\n    });\n    ctx.report("Placed LPD block", { blockId });`, "{}"),
+    topics: ["LPD compliance block", "LPD schedule", "lighting power density sheet", "ASHRAE 90.1 sheet block", "IECC lighting schedule", "electrical.lpd_compliance"],
+  },
+  {
     name: "documents.keynote",
     summary: "Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key (\"P1\", \"M1\"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views. A section or elevation counts what it draws: an element wholly behind others is left off the list, unless a keynote tag on that view points to it.",
     signature: "keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void",

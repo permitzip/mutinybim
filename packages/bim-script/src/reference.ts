@@ -15206,6 +15206,39 @@ export interface InsertDisconnectResult {
   /** The unit moved off a shared circuit, or the switch's fuses or breaker differ from the rating. */
   readonly notes: readonly string[];
 }
+export type LpdCodeEdition = "ashrae_90_1_2022" | "ashrae_90_1_2019" | "iecc_2021";
+export type LpdBuildingType = "office" | "retail" | "school_university" | "hospital" | "healthcare_clinic" | "warehouse" | "manufacturing" | "hotel_motel" | "dining_cafeteria" | "multifamily" | "gymnasium" | "library" | "parking_garage" | "workshop" | "automotive_facility" | "convention_center" | "courthouse" | "fire_station" | "museum" | "religious_building";
+export type LpdSpaceType = "office_enclosed" | "office_open_plan" | "conference_meeting" | "corridor" | "lobby" | "restroom" | "mechanical_electrical_room" | "stairway" | "classroom_lecture" | "dining_cafeteria" | "kitchen_food_prep" | "storage_active" | "storage_inactive" | "retail_sales_area" | "exam_treatment_room" | "patient_room" | "laboratory" | "workshop" | "warehouse_fine_material" | "warehouse_medium_bulky" | "loading_dock_interior" | "lounge_breakroom" | "copy_print_room" | "server_room_data" | "gymnasium_playing" | "parking_garage_area";
+export type LpdAdditionalAllowanceCategory = "retail_display" | "decorative" | "videoconferencing" | "rcr_adjustment" | "other";
+export interface LpdFixtureSpec {
+  readonly label: string; readonly count: number; readonly wattsEach: number;
+}
+export interface LpdAllowanceOverrideSpec {
+  readonly value: number; readonly source: string;
+}
+export interface LpdAdditionalAllowanceSpec {
+  readonly value: number; readonly source: string; readonly category: LpdAdditionalAllowanceCategory;
+}
+export interface LpdSpaceSpec {
+  readonly id: string; readonly name: string; readonly spaceType: LpdSpaceType; readonly area: Measure | number;
+  readonly connectedWatts?: number; readonly fixtures?: readonly LpdFixtureSpec[];
+  readonly allowanceOverride?: LpdAllowanceOverrideSpec; readonly rcr?: number;
+  readonly additionalAllowance?: LpdAdditionalAllowanceSpec;
+}
+export interface LpdPafCreditSpec {
+  readonly spaceId: string; readonly factor: number; readonly controlType: string; readonly source: string;
+  readonly controlledWatts?: number;
+}
+export interface LpdComplianceSpec {
+  readonly edition: LpdCodeEdition; readonly method: "building_area" | "space_by_space"; readonly projectName?: string;
+  readonly buildingType?: LpdBuildingType; readonly area?: Measure | number; readonly connectedWatts?: number;
+  readonly fixtures?: readonly LpdFixtureSpec[]; readonly allowanceOverride?: LpdAllowanceOverrideSpec;
+  readonly spaces?: readonly LpdSpaceSpec[]; readonly pafCredits?: readonly LpdPafCreditSpec[];
+}
+export interface LpdComplianceBlockSpec extends LpdComplianceSpec {
+  readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly id?: string; readonly title?: string; readonly caption?: string; readonly textSize?: Measure;
+}
 /** outfall: the outfall or sewer manhole's id or mark; omit it to check every outfall. */
 /** Fall per horizontal run. The source identifies the design detail or the adopted criterion. */
 export interface FallBasis {

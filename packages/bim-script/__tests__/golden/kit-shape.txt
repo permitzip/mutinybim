@@ -940,6 +940,8 @@ electrical.exportRadianceFile :: exportRadianceFile(ctx: ScriptContext, spec?: R
 electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult
 electrical.loadBasis :: loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport
 electrical.loadScenarios :: loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
+electrical.lpdCompliance :: lpdCompliance(ctx: ScriptContext, spec: LpdComplianceSpec): RunResult
+electrical.lpdComplianceBlock :: lpdComplianceBlock(ctx: ScriptContext, spec: LpdComplianceBlockSpec): string
 electrical.luminaireSourceEvidence :: luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }
 electrical.officeReceptacleMinimum2020 :: officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum
 electrical.placeConduitBox :: placeConduitBox(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; kind?: "pull" | "junction"; type?: string; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly before: string; readonly after: string; connector(hub: string): ReturnType<PlacedPart["connector"]> }

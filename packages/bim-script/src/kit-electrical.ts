@@ -19,6 +19,7 @@ import { comparePowerVariants } from "./kit-power-variants";
 import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
+import { lpdCompliance, lpdComplianceBlock } from "./kit-lpd-compliance";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -28,6 +29,19 @@ export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, P
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 export type { TransformerCandidateCheck, TransformerCandidatesResult, TransformerCandidatesSpec } from "./kit-transformer-candidates";
+export type {
+  LpdAdditionalAllowanceCategory,
+  LpdAdditionalAllowanceSpec,
+  LpdAllowanceOverrideSpec,
+  LpdBuildingType,
+  LpdCodeEdition,
+  LpdComplianceBlockSpec,
+  LpdComplianceSpec,
+  LpdFixtureSpec,
+  LpdPafCreditSpec,
+  LpdSpaceSpec,
+  LpdSpaceType,
+} from "./kit-lpd-compliance";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -904,6 +918,8 @@ export const electrical = {
   loadBasis,
   utilityBoundary,
   transformerCandidates,
+  lpdCompliance,
+  lpdComplianceBlock,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);

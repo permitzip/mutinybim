@@ -49,6 +49,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
 - [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
 - [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+- [`electrical.lpdCompliance`](#electricallpdcompliance): Runs ASHRAE 90.1-2022, 90.1-2019, or IECC 2021 Interior Lighting Power Density (LPD) compliance (`electrical.lpd_compliance`) via Building-Area Method (Table 9.5.1) or Space-by-Space Method (Table 9.5.2.1-1 / 9.6.1 / C405.3.2(2)), with fixture lists, explicit allowance overrides, space-by-space trade-off accounting, RCR review flags, and optional Control PAF credits (Table 9.6.3).
+- [`electrical.lpdComplianceBlock`](#electricallpdcomplianceblock): Validates inputs with `electrical.lpdCompliance` and places a live `electrical.lpd_compliance` calculation table block on a drawing sheet (`documents.placeCalcBlock`) showing edition, method, per-space allowed vs connected lighting power, and building compliance totals.
 
 ## electrical.placeConduitBox
 
@@ -1905,6 +1907,80 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     electrical.setSupplyStandard(ctx, "iec_400_230");
+  },
+});
+```
+
+</details>
+
+## electrical.lpdCompliance
+
+Runs ASHRAE 90.1-2022, 90.1-2019, or IECC 2021 Interior Lighting Power Density (LPD) compliance (`electrical.lpd_compliance`) via Building-Area Method (Table 9.5.1) or Space-by-Space Method (Table 9.5.2.1-1 / 9.6.1 / C405.3.2(2)), with fixture lists, explicit allowance overrides, space-by-space trade-off accounting, RCR review flags, and optional Control PAF credits (Table 9.6.3). Read-only; edits nothing.
+
+```ts
+lpdCompliance(ctx: ScriptContext, spec: LpdComplianceSpec): RunResult
+```
+
+Topics: LPD, lighting power density, ASHRAE 90.1, ASHRAE 90.1-2022, IECC 2021, Table 9.5.1, Table 9.5.2.1-1, Table 9.6.1, Table 9.6.3, space-by-space, building area, PAF, power adjustment factor, lighting energy code, lighting wattage budget, electrical.lpd_compliance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.lpdCompliance(ctx, {
+      edition: "ashrae_90_1_2022",
+      method: "space_by_space",
+      projectName: "North Office Suite",
+      spaces: [
+        { id: "S-101", name: "Open Office", spaceType: "office_open_plan", area: units.of("area", 2000, "ft2"), fixtures: [{ label: "2x4 LED Troffer", count: 30, wattsEach: 32 }] },
+        { id: "S-102", name: "Conference", spaceType: "conference_meeting", area: 400, connectedWatts: 390 },
+        { id: "S-103", name: "Corridor", spaceType: "corridor", area: 500, connectedWatts: 168 },
+      ],
+    });
+    if (!res.ok) throw new Error(res.reason);
+    ctx.report("LPD compliance", res.run.values);
+  },
+});
+```
+
+</details>
+
+## electrical.lpdComplianceBlock
+
+Validates inputs with `electrical.lpdCompliance` and places a live `electrical.lpd_compliance` calculation table block on a drawing sheet (`documents.placeCalcBlock`) showing edition, method, per-space allowed vs connected lighting power, and building compliance totals. Returns the placed block id.
+
+```ts
+lpdComplianceBlock(ctx: ScriptContext, spec: LpdComplianceBlockSpec): string
+```
+
+Topics: LPD compliance block, LPD schedule, lighting power density sheet, ASHRAE 90.1 sheet block, IECC lighting schedule, electrical.lpd_compliance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-501", name: "LIGHTING COMPLIANCE" });
+    const blockId = electrical.lpdComplianceBlock(ctx, {
+      sheet,
+      at: { x: units.mm(40), y: units.mm(40) },
+      edition: "ashrae_90_1_2022",
+      method: "building_area",
+      projectName: "Office Building",
+      buildingType: "office",
+      area: 10000,
+      connectedWatts: 5400,
+    });
+    ctx.report("Placed LPD block", { blockId });
   },
 });
 ```
