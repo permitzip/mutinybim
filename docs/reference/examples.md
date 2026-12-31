@@ -4,6 +4,156 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Firm and project rule settings per stage (author, review, issue)
+
+Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable: true on no-host, shows project attempts to lower a firm floor or clear requireAvailable refused in plain words, raises a project stage floor cleanly, and runs checks at review vs issue stage.
+
+Run it: `npm run example -- stage-rule-settings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stage-rule-settings.ts`](../../packages/bim-script/examples/stage-rule-settings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Firm and project check rule settings per stage (author, review, issue):
+ * - Firm sets severity floors (`review: "warning"`, `issue: "error"`) on `labels-collide-on-sheet`,
+ *   and `requireAvailable: true` on `no-host` so an unavailable required check fails with an error
+ *   finding instead of silently passing.
+ * - Stage floors raise severity only (`info` → `warning` → `error`) and never lower a finding;
+ *   omitting `stage` preserves default behavior.
+ * - Project settings can raise a firm stage floor or add a floor on a stage the firm left unset,
+ *   but lowering a firm stage floor, disabling a firm-staged/required rule, or clearing
+ *   `requireAvailable: false` is refused in plain words when set.
+ */
+import { building, checks, defineScript, documents, units } from "@permitzip/bim-script";
+
+const LABEL_RULE = "labels-collide-on-sheet";
+const HOST_RULE = "no-host";
+
+const square = (x: number, y: number, w: number) => [
+  { x: units.ft(x), y: units.ft(y) },
+  { x: units.ft(x + w), y: units.ft(y) },
+  { x: units.ft(x + w), y: units.ft(y + w) },
+  { x: units.ft(x), y: units.ft(y + w) },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Configure firm stage floors and verify project cannot lower them");
+    ctx.note({
+      publicNote:
+        "Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable on no-host, verifies project lowering is refused, raises project author floor, and checks at review vs issue stage.",
+    });
+
+    const level = building.level(ctx, { name: "Stage Rule Sample L1", elevation: units.ft(0) });
+    building.space(ctx, { level, number: "R-994A", name: "Office", outline: square(2, 2, 12) });
+    building.space(ctx, { level, number: "R-994B", name: "Storage", outline: square(6, 6, 4) });
+    const plan = documents.planView(ctx, { level, name: "Stage Rule Sample Plan", scale: 48 });
+    const sheet = documents.sheet(ctx, { number: "G-994", name: "STAGE RULE SETTINGS SAMPLE", discipline: "general" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });
+
+    // 1. Firm sets per-stage severity floors and requireAvailable.
+    checks.configureRules(ctx, {
+      layer: "firm",
+      rules: {
+        [LABEL_RULE]: { stages: { review: "warning", issue: "error" } },
+        [HOST_RULE]: { stages: { issue: "error" }, requireAvailable: true },
+      },
+      note: "Firm stage floors for review and issue gates",
+    });
+
+    // 2. Project attempting to lower a firm floor or clear requireAvailable is refused in plain words.
+    let lowerRefusal = "";
+    try {
+      checks.configureRules(ctx, {
+        layer: "project",
+        rules: { [LABEL_RULE]: { stages: { review: "info" } } },
+      });
+    } catch (err) {
+      lowerRefusal = err instanceof Error ? err.message : String(err);
+    }
+
+    let clearAvailableRefusal = "";
+    try {
+      checks.configureRules(ctx, {
+        layer: "project",
+        rules: { [HOST_RULE]: { requireAvailable: false } },
+      });
+    } catch (err) {
+      clearAvailableRefusal = err instanceof Error ? err.message : String(err);
+    }
+
+    // 3. Project can add a floor on an unset stage (author) or raise above the firm's floor.
+    checks.configureRules(ctx, {
+      layer: "project",
+      rules: {
+        [LABEL_RULE]: { stages: { author: "info" } },
+      },
+      note: "Project adds author stage floor while preserving firm review/issue floors",
+    });
+
+    const severitiesAt = (stage?: "author" | "review" | "issue") =>
+      [
+        ...new Set(
+          checks
+            .clashes(ctx, {
+              ruleset: "documents",
+              ids: [sheet],
+              onlyRules: [LABEL_RULE],
+              ...(stage ? { stage } : {}),
+              maxFindings: 100,
+            })
+            .filter((f) => f.rule === LABEL_RULE)
+            .map((f) => f.severity),
+        ),
+      ];
+
+    // Omitting stage preserves default severity; author ("info") never lowers the natural warning;
+    // review holds at warning; issue raises the warning to error.
+    const defaultSeverities = severitiesAt();
+    const authorSeverities = severitiesAt("author");
+    const reviewSeverities = severitiesAt("review");
+    const issueSeverities = severitiesAt("issue");
+
+    // When no-host cannot run (e.g. a model with no ceilings), requireAvailable: true emits an error finding.
+    const hostCheck = checks.clashReport(ctx, {
+      onlyRules: [HOST_RULE],
+      stage: "issue",
+      scope: "all",
+      detail: "compact",
+    });
+
+    ctx.report("Refused project attempts to weaken firm floor", {
+      lowerStageFloor: lowerRefusal,
+      clearRequireAvailable: clearAvailableRefusal,
+    });
+    ctx.report("Label collision severities by stage", {
+      omitted: defaultSeverities,
+      author: authorSeverities,
+      review: reviewSeverities,
+      issue: issueSeverities,
+    });
+    ctx.report("Required availability check (no-host at issue stage)", {
+      total: hostCheck.total,
+      bySeverity: hostCheck.by_severity,
+      firstFinding: hostCheck.findings?.[0]?.message ?? null,
+    });
+    ctx.report(
+      "Effective rules at issue stage",
+      checks.rules(ctx, { ids: [LABEL_RULE, HOST_RULE], stage: "issue" }).map((r) => ({
+        id: r.id,
+        defaultSeverity: r.defaultSeverity,
+        severity: r.severity,
+        stages: r.stages,
+        requireAvailable: r.requireAvailable,
+        setBy: r.setBy,
+      })),
+    );
+  },
+});
+```
+
 ## Mount a device on a wall's end and on a joined outer corner
 
 Builds an L-corner of two 150 mm walls, places a switch on the free end face (side: "end") and a sensor on the outer corner stretch past the wall's centreline end (along: -40 mm), lengthens the wall to show the wall-end switch follows automatically, and confirms building.hostReview treats both as sound.
@@ -10135,6 +10285,67 @@ export default defineScript({
 });
 ```
 
+## Show a sump under the slab on its level's plan
+
+A synthetic sump with its top 1 ft under Level 1, on a plan that stops at the floor. documents.planVisibility says why it is missing and what to set, and equipmentBelowBottom puts it on the plan without lowering the bottom.
+
+Run it: `npm run example -- equipment-below-slab`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/equipment-below-slab.ts`](../../packages/bim-script/examples/equipment-below-slab.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A sump under the slab on its own level's plan.
+ *
+ * A plan with no `viewBottom` draws everything on its level. With one, on the
+ * plan or its template, equipment wholly below it is left off.
+ * `documents.planVisibility` names each one, how far down it is and what to set.
+ *
+ * `equipmentBelowBottom: true` shows this level's equipment under the bottom.
+ * Raising `viewDepth` would too, but it also shows pipes and the floor below.
+ *
+ * Run it: `npm run example -- equipment-below-slab`.
+ */
+import { building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(2160 + x), y: ft(1600 + y) });
+const FT = 304.8;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Show a sump under the slab on its level's plan without lowering the plan's bottom." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Synthetic sump",
+      types: [{
+        typeId: "example.sump",
+        definition: {
+          familyName: "Synthetic sump", typeName: "3 ft square", category: "mechanical_equipment", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+          geometry: [{ kind: "box", center: [0, 0, -2 * FT], size: [3 * FT, 3 * FT, 4 * FT] }], symbol: [{ kind: "rect", center: [0, 0], size: [3 * FT, 3 * FT] }],
+          tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "example" },
+        },
+      }],
+    } as never);
+    const sump = equipment.place(ctx, { id: "below-slab-sump", type: "example.sump", level, at: at(5, 5), height: ft(-1), mark: "SP-1" });
+
+    const plan = documents.planView(ctx, { id: "below-slab-plan", level, name: "Equipment Below Slab Example", scale: 48, viewBottom: ft(0), crop: { from: at(0, 0), to: at(10, 10) } });
+    const drawn = () => documents.planVisibility(ctx, plan).elements.find((e) => e.id === sump.id)?.drawn;
+    const before = drawn();
+    const why = documents.planVisibility(ctx, plan).findings.find((f) => f.code === "equipment_below_bottom");
+    ctx.report("why it is missing", why?.message);
+    ctx.report("what to set", why?.fix);
+
+    documents.setView(ctx, plan, { equipmentBelowBottom: true });
+    ctx.report("on the plan", { before, after: drawn(), viewRange: documents.viewSettings(ctx, plan).viewRange });
+  },
+});
+```
+
 ## Cast a sleeve into a wall and run a pipe through it
 
 A concrete wall with a pipe through it in a sleeve. Until the sleeve says which wall it is cast into (equipment.castIn) both it and the pipe are clashes with the wall. After, the pipe is a penetration to seal and a second pipe beside the sleeve is still a clash. A second sleeve stops 1 in. short of the far face: a cast-in-host error that says so, and its pipe still clashes.
@@ -11895,6 +12106,134 @@ export default defineScript({
     const lift = routes.connectInto(ctx, { from: [{ elementId: pump.id, port: "out" }], into: main.segment(1) });
     ctx.report("condensate-pump", { pump: pump.id, lift });
     ctx.label("FCU-L1 drains to pump CP-L1, which lifts to the overhead drain");
+  },
+});
+```
+
+## Pumped condensate to a storm outfall across levels
+
+Drains an upper-level AHU's 3/4 in. primary condensate by gravity into a 1/4 in. condensate pump inlet, lifts the discharge across levels via routes.connectInto into a Level 1 stack, reads resolved startHeight/endHeight off a sloped branch's RouteHandle, and terminates the main on a drain outfall terminal (builtin:plumbing-drain-outfall@1, to_storm) with zero open ends.
+
+Run it: `npm run example -- pumped-condensate-outfall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pumped-condensate-outfall.ts`](../../packages/bim-script/examples/pumped-condensate-outfall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Pumped condensate drain to a storm outfall terminal across levels (#1122).
+// Run with `bim_run_script` or `npm run example -- pumped-condensate-outfall`.
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(640 + x), y: ft(690 + y) });
+const AHU_TYPE = "example.ahu-condensate-1122";
+const SMALL_PUMP_TYPE = "example.condensate-pump-quarter-in";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Route an upper-level AHU primary condensate drain into a pump, across levels into a stack, and out to a storm outfall terminal." },
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const L1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const L2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+
+    // Synthetic AHU (3/4" gravity primary drain) and condensate pump (1/4" gravity inlet, 3/4" pumped discharge).
+    const ahuDef = parts.part("Air handling unit", { category: "mechanical_equipment", type: "Condensate demo" });
+    ahuDef.box({ length: inch(40), width: inch(20), height: inch(24) });
+    ahuDef.connector("front", { id: "condensate", label: "Primary condensate", domain: "pipe", systemKind: "condensate", shape: "round", diameter: inch(0.75), flowDirection: "out" });
+
+    const pumpDef = parts.part("Condensate pump", { category: "pipe_accessory", type: "1/4 in. inlet demo" });
+    pumpDef.box({ length: inch(10), width: inch(6), height: inch(6) });
+    pumpDef.connector("back", { id: "in", label: "Pump inlet", domain: "pipe", systemKind: "condensate", shape: "round", diameter: inch(0.25), flowDirection: "in" });
+    pumpDef.connector("top", { id: "out", label: "Pumped discharge", domain: "pipe", systemKind: "condensate", shape: "round", diameter: inch(0.75), flowDirection: "out" });
+
+    ctx.edit({
+      type: "save_part_types",
+      label: "Condensate demo parts",
+      types: [
+        { typeId: AHU_TYPE, definition: ahuDef.build() },
+        { typeId: SMALL_PUMP_TYPE, definition: pumpDef.build() },
+      ],
+    });
+
+    const system = { id: "cd-outfall-demo", kind: "condensate", name: "Condensate Drain" } as const;
+    const slope = { rise: inch(0.25), per: ft(1) };
+    const pipe34 = routes.pipe(inch(0.75), "pvc");
+    const pipe15 = routes.pipe(inch(1.5), "pvc");
+
+    // 1. Outfall terminal on Level 1 (to storm), fed by a main and a multi-story stack hosted on Level 1.
+    const outfall = equipment.place(ctx, {
+      level: L1,
+      type: "builtin:plumbing-drain-outfall@1",
+      at: at(30, 6),
+      height: ft(2),
+      mark: "POC-1",
+      values: { outfall_destination: "to_storm", outfall_label: "EX. STORM" },
+    });
+    const stack = routes.along(ctx, {
+      id: "cd-stack",
+      level: L1,
+      domain: "pipe",
+      size: pipe15,
+      system,
+      height: ft(18),
+      slope,
+      points: [at(14, 6), { ...at(14, 6), height: ft(2) }, at(26, 6)],
+      to: routes.atConnector(outfall.id, "in"),
+    });
+    // Cap the open top of the condensate stack.
+    routes.capEnd(ctx, { at: routes.atRunEnd(stack.segment(1), "start") });
+
+    // 2. AHU (outlet at 2'-6") and 1/4"-inlet condensate pump (inlet at 1'-3") on Level 2.
+    const ahu = equipment.place(ctx, { level: L2, type: AHU_TYPE, at: at(0, 0), height: ft(1.5), mark: "AHU-2" });
+    const pump = equipment.place(ctx, { level: L2, type: SMALL_PUMP_TYPE, at: at(6, 0), height: ft(1), mark: "CP-2" });
+
+    // 3/4" gravity primary drain into the pump's 1/4" inlet (allowed: indirect/pump inlet).
+    const primary = routes.along(ctx, {
+      id: "cd-primary",
+      level: L2,
+      domain: "pipe",
+      size: pipe34,
+      system,
+      slope,
+      from: routes.atConnector(ahu.id, "condensate"),
+      to: routes.atConnector(pump.id, "in"),
+      points: [{ ...at(4, 0), height: inch(15) }],
+    });
+
+    // 3. Pumped discharge on Level 2 connected across levels into the Level 1 stack.
+    const liftId = routes.connectInto(ctx, {
+      id: "cd-lift",
+      from: [{ elementId: pump.id, port: "out" }],
+      into: stack.segment(1),
+    });
+
+    // 4. Sloped gravity branch off the stack (Level 1 portion, 12 ft down to 2 ft): RouteHandle reports exact resolved heights.
+    const transfer = routes.branch(ctx, {
+      id: "cd-transfer",
+      trunk: stack.segment(2),
+      level: L1,
+      domain: "pipe",
+      size: pipe15,
+      system,
+      height: ft(9),
+      slope,
+      flow: "against_points",
+      capEnd: true,
+      points: [at(14, 6), at(14, -6)],
+    });
+
+    const open = checks.openEnds(ctx, { domains: ["pipe"] });
+    ctx.report("pumped-condensate-outfall", {
+      outfall: outfall.id,
+      liftId,
+      primaryStartIn: primary.startHeight ? Math.round(units.in_(primary.startHeight, "in") * 100) / 100 : null,
+      primaryEndIn: primary.endHeight ? Math.round(units.in_(primary.endHeight, "in") * 100) / 100 : null,
+      transferStartIn: transfer.startHeight ? Math.round(units.in_(transfer.startHeight, "in") * 100) / 100 : null,
+      transferEndIn: transfer.endHeight ? Math.round(units.in_(transfer.endHeight, "in") * 100) / 100 : null,
+      openPipeEnds: open.total,
+    });
+    ctx.label("Pumped condensate routed across levels to storm outfall POC-1");
   },
 });
 ```
@@ -44390,39 +44729,40 @@ export default defineScript({
 });
 ```
 
-## Buildable footprint of Parcel B-1 from its setbacks (C-117)
+## 3D zoning envelope and live massing check on Parcel B-1 (C-117)
 
-Derives Parcel B-1's buildable footprint from a setback per edge (front, side, rear) with their sources, one taken unverified from the parcel, checks the drawn setback zone against it, then shows a deeper front setback making that drawn zone stale. Reads only.
+Derives Parcel B-1's buildable footprint and 3D envelope prism from per-edge setbacks and a 35 ft height cap (above grade), checks the drawn setback zone, and runs civil.checkZoning on the real modeled buildings against the derived envelope, height cap, lot coverage, and FAR. Reads only.
 
 Run it: `npm run example -- zoning-envelope --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/zoning-envelope.ts`](../../packages/bim-script/examples/zoning-envelope.ts).
 
 ```ts
 /**
- * Zoning envelope on the Showcase's Parcel B-1: the buildable footprint its
- * setbacks leave, derived from the parcel outline instead of drawn by hand.
- * Each parcel edge gets a role, in outline order from the first point: the
- * south edge is the front, then the east side, the north rear and the west
- * side. The front and side setbacks are made up for this example and say so.
- * The rear setback is the 12 ft stored on the parcel and is not marked
- * verified, so the footprint is shown but the result stays not_checked, the
- * way the C-117 sheet shows it. A second run asks for a 25 ft front setback:
- * the setback zone drawn on C-100 no longer fits, and the read says by how
- * much. Reads only; writes nothing.
+ * Zoning envelope, 3D height cap, and live massing check on Showcase Parcel B-1:
+ * derives the buildable footprint and 3D envelope prism from per-edge setbacks
+ * and a 35 ft height cap (above grade), checks the drawn setback zone on C-100,
+ * and checks the real modeled buildings against the derived envelope (setbacks,
+ * height cap, lot coverage, and FAR) with `civil.checkZoning`.
+ *
+ * The front and side setbacks, height cap, lot coverage, and FAR are made-up
+ * Showcase controls marked verified; the rear setback is read from the parcel
+ * and left unverified so its check stays `not_checked` (never `pass`). A second
+ * run tests a tighter 25 ft front setback and 20 ft height cap to show a stale
+ * drawn setback zone and a failing height check. Reads only; writes nothing.
  *
  * Run: npm run example -- zoning-envelope --showcase
  */
-import { defineScript, civil, units, type CivilZoningEnvelopeSpec } from "@permitzip/bim-script";
+import { defineScript, civil, units, type CivilZoningCheckSpec } from "@permitzip/bim-script";
 
 const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
 const sf = (m: Parameters<typeof units.in_>[0] | null) => (m === null ? null : Math.round(units.in_(m, "ft2")));
 
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["zone"] },
+  reads: { levels: true, kinds: ["zone", "slab", "wall", "architecture.roof"] },
   parameters: {},
   run(ctx) {
-    ctx.label("Derive Parcel B-1's buildable footprint from its setbacks");
-    const spec: CivilZoningEnvelopeSpec = {
+    ctx.label("Derive Parcel B-1's 3D buildable envelope and check modeled buildings against it");
+    const spec: CivilZoningCheckSpec = {
       display: "imperial",
       edges: ["front", "side", "rear", "side"],
       setbacks: {
@@ -44430,22 +44770,42 @@ export default defineScript({
         side: { value: units.ft(10), source: table + ", side yard", verified: true },
         rear: { fromParcel: true },
       },
+      heightCap: { value: units.ft(35), basis: "grade", source: table + ", max height", verified: true },
+      maxLotCoverage: { value: 45, source: table + ", max lot coverage", verified: true },
+      maxFar: { fromParcel: true, source: table + ", max FAR (stored on parcel)", verified: true },
     };
     const env = civil.zoningEnvelope(ctx, "civil-parcel-1", spec);
-    ctx.report("Parcel B-1 envelope", {
+    ctx.report("Parcel B-1 3D envelope", {
       state: env.state,
       geometry: env.geometry,
+      approximate: env.approximate,
       parcelSf: sf(env.parcelArea),
       footprintSf: sf(env.footprintArea),
-      edges: env.edges.map((e) => `${e.index} ${e.role}: ${e.setback ? units.in_(e.setback, "ft") : "-"} ft (${e.source ?? "not stated"}${e.verified ? "" : ", unverified"})`),
+      maxEnvelopeVolumeM3: env.envelope3d ? Math.round(env.envelope3d.maxEnvelopeVolumeM3) : null,
+      topElevFt: env.envelope3d ? Math.round(units.in_(env.envelope3d.topElevation, "ft")) : null,
       drawn: env.drawn?.message ?? null,
-      reasons: env.reasons,
     });
     // Without the Showcase's parcel there is nothing to derive: the read says so.
     if (env.state === "blocked") return;
 
-    const deeper = civil.zoningEnvelope(ctx, "civil-parcel-1", { ...spec, setbacks: { ...spec.setbacks, front: { value: units.ft(25), source: "What-if: a deeper front yard", verified: true } } });
-    ctx.report("With a 25 ft front setback", { footprintSf: sf(deeper.footprintArea), drawn: deeper.drawn?.fit ?? null, message: deeper.drawn?.message ?? null });
+    const check = civil.checkZoning(ctx, "civil-parcel-1", spec);
+    ctx.report("Parcel B-1 massing check", {
+      overall: check.overall,
+      lotAreaBasis: check.lotArea.basis,
+      buildingHeightFt: check.building.height ? Math.round(units.in_(check.building.height, "ft") * 10) / 10 : null,
+      controls: check.controls.map((c) => `${c.control}: ${c.result} (${c.value} vs ${c.limit}, verified=${c.verified})`),
+    });
+
+    const tighter = civil.checkZoning(ctx, "civil-parcel-1", {
+      ...spec,
+      setbacks: { ...spec.setbacks, front: { value: units.ft(25), source: "What-if: deeper front yard", verified: true } },
+      heightCap: { value: units.ft(20), basis: "grade", source: "What-if: tighter 20 ft height cap", verified: true },
+    });
+    ctx.report("With tighter 25 ft front setback and 20 ft height cap", {
+      overall: tighter.overall,
+      drawnFit: tighter.envelope.drawn?.fit ?? null,
+      heightRow: tighter.controls.find((c) => c.control === "height"),
+    });
   },
 });
 ```
@@ -54343,6 +54703,118 @@ export default defineScript({
 });
 ```
 
+## Seismic vertical force distribution, story shear, overturning and diaphragm Fpx (ASCE 7-22 §12.8.3)
+
+Runs struct.asce7_seismic_vertical_distribution with ctx.calc on a synthetic 3-story frame: exponent k (interpolated between 1.0 and 2.0), C_vx (Eq. 12.8-12), lateral forces F_x (Eq. 12.8-11), cumulative story shears V_x (§12.8.4), story and base overturning moments M_x and M_base (§12.8.5), and bounded diaphragm design forces F_px (§12.10.1.1). Shows null + 'Not checked' when sds_g and ie are omitted, then places the live calculation block on a new sheet.
+
+Run it: `npm run example -- seismic-vertical-distribution`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/seismic-vertical-distribution.ts`](../../packages/bim-script/examples/seismic-vertical-distribution.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Seismic vertical force distribution, cumulative story shear, overturning
+ * moment and diaphragm design force F_px per ASCE 7-22 §12.8.3, §12.8.4,
+ * §12.8.5 and §12.10.1.1 with `ctx.calc`, plus a live calculation sheet block
+ * on a new sheet.
+ *
+ * Every seismic parameter (V, T, optional S_DS and I_e) and every story weight
+ * w_x goes in with its explicit `{ value, source }`; none are built in. When
+ * S_DS and I_e are omitted, `f_px_kip` is returned as `null` with an explicit
+ * "Not checked" warning, never fabricated.
+ *
+ * Run it: `npm run example -- seismic-vertical-distribution`
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame basis (use project ELF calc & gravity takeoff)";
+const s = (value: number, note?: string) => ({ value, source: note ? `${BASIS}: ${note}` : BASIS });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-792", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Seismic vertical distribution and overturning on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 §12.8.3 vertical force distribution, §12.8.4 story shear, §12.8.5 overturning moment and §12.10.1.1 diaphragm F_px on synthetic story inputs, and place the live calculation block on a new sheet.",
+    });
+
+    const levels = [
+      { name: "Level 2", height_ft: 16, weight_kip: s(500, "Level 2 seismic weight") },
+      { name: "Level 3", height_ft: 36, weight_kip: s(500, "Level 3 seismic weight") },
+      { name: "Roof", height_ft: 64, weight_kip: s(500, "Roof seismic weight") },
+    ];
+    const inputs = {
+      base_shear_kip: s(396, "ASCE 7-22 §12.8.1 base shear V"),
+      period_s: s(1.5, "ASCE 7-22 §12.8.2 period T"),
+      sds_g: s(0.8, "site hazard report S_DS"),
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II (example value)" },
+      levels,
+    };
+
+    const res = ctx.calc({ calc: "struct.asce7_seismic_vertical_distribution", inputs });
+    if (!res.ok) throw new Error(res.reason);
+
+    const shown = (values: readonly { key: string; value: number | string | boolean | null; unit: string | null }[], key: string) => {
+      const v = values.find((x) => x.key === key);
+      if (!v) return "missing";
+      return v.value === null ? "not checked" : `${v.value}${v.unit && v.unit !== "ratio" ? ` ${v.unit}` : ""}`;
+    };
+
+    const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_vertical_distribution")?.references.count ?? 0;
+    ctx.report("Seismic vertical distribution (ASCE 7-22 §12.8.3)", {
+      k: shown(res.run.values, "k"),
+      total_weight: shown(res.run.values, "total_weight"),
+      base_shear: shown(res.run.values, "base_shear"),
+      story_forces: [shown(res.run.values, "level_1_fx"), shown(res.run.values, "level_2_fx"), shown(res.run.values, "level_3_fx")],
+      story_shears: [shown(res.run.values, "level_1_vx"), shown(res.run.values, "level_2_vx"), shown(res.run.values, "level_3_vx")],
+      overturning_moments: [shown(res.run.values, "level_1_mx"), shown(res.run.values, "level_2_mx"), shown(res.run.values, "level_3_mx")],
+      base_overturning_moment: shown(res.run.values, "base_overturning_moment"),
+      diaphragm_f_px: [shown(res.run.values, "level_1_f_px_kip"), shown(res.run.values, "level_2_f_px_kip"), shown(res.run.values, "level_3_f_px_kip")],
+      peak_f_px: shown(res.run.values, "f_px_kip"),
+      reference_cases: checked,
+    });
+
+    // Omit sds_g and ie: diaphragm design forces F_px are returned as null with a "Not checked" warning.
+    const { sds_g: _sds, ie: _ie, ...withoutDiaphragm } = inputs;
+    const noFpx = ctx.calc({ calc: "struct.asce7_seismic_vertical_distribution", inputs: withoutDiaphragm });
+    if (!noFpx.ok) throw new Error(noFpx.reason);
+    ctx.report("Without SDS and Ie", {
+      f_px_kip: shown(noFpx.run.values, "f_px_kip"),
+      warnings: noFpx.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
+    });
+
+    // Place the same calc as a live block on a new sheet (chunking levels_json if > 400 chars).
+    const flat: Record<string, string | number> = {
+      mark: "Synthetic 3-story frame",
+      base_shear_kip: inputs.base_shear_kip.value,
+      base_shear_kip_source: inputs.base_shear_kip.source,
+      period_s: inputs.period_s.value,
+      period_s_source: inputs.period_s.source,
+      sds_g: inputs.sds_g.value,
+      sds_g_source: inputs.sds_g.source,
+      ie: inputs.ie.value,
+      ie_source: inputs.ie.source,
+    };
+    const encoded = JSON.stringify(levels);
+    if (encoded.length <= 400) {
+      flat.levels_json = encoded;
+    } else {
+      for (let i = 0, p = 0; i < encoded.length; i += 400, p++) {
+        flat[`levels_json_${p}`] = encoded.slice(i, i + 400);
+      }
+    }
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC VERTICAL DISTRIBUTION (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, "struct.asce7_seismic_vertical_distribution", { x: units.mm(25), y: units.mm(20) }, {
+      title: "SEISMIC VERTICAL DISTRIBUTION & OVERTURNING (SYNTHETIC CASE)",
+      options: flat,
+    });
+  },
+});
+```
+
 ## Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear
 
 Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).
@@ -61190,6 +61662,49 @@ export default defineScript({
     // puts the head above the wall.
     ctx.note({ publicNote: "Show how a default, inherited or own window sill changes wall fit, and doors cutting holes larger than themselves." });
     ctx.label("Fit windows using their default or inherited sill");
+  },
+});
+```
+
+## Window sill above the level
+
+In the Showcase, reads the existing A-1162 windows without edits. In an empty model, places two windows on a wall whose base is 600 mm below its level: one with its 900 mm sill above the level (`sillFrom: "level"`, kept as 1500 mm above the wall's base) and one with it above the base, and reads both heights back.
+
+Run it: `npm run example -- opening-sill-from-level`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-sill-from-level.ts`](../../packages/bim-script/examples/opening-sill-from-level.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    // A-1162 already holds this wall in the Showcase. Read it in place, so a preview doesn't add a second one.
+    if (ctx.model.find("showcase-low-wall")) {
+      for (const id of ["showcase-low-from-level", "showcase-low-from-base"]) {
+        ctx.report(`${id}, above the level (mm)`, building.openingSill(ctx, id, "level"));
+        ctx.report(`${id}, above the wall's base (mm)`, building.openingSill(ctx, id));
+      }
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const p = (x: number) => ({ x: units.mm(250_000 + x), y: units.mm(290_000) });
+    // The wall starts 600 mm below its level, on a footing.
+    const wall = building.wall(ctx, { level, from: p(0), to: p(6000), height: units.mm(3600), thickness: units.mm(200), base: { offset: units.mm(-600) } });
+    const size = { wall, width: units.mm(900), height: units.mm(1200) };
+    // 900 mm above the level: stored as 1500 mm above the wall's base.
+    const fromLevel = building.window(ctx, { ...size, id: "demo-from-level", along: units.mm(1500), sill: units.mm(900), sillFrom: "level" });
+    // Without `sillFrom`, a sill is above the wall's base: this one is 300 mm above the level.
+    const fromBase = building.window(ctx, { ...size, id: "demo-from-base", along: units.mm(4500), sill: units.mm(900) });
+    for (const id of [fromLevel, fromBase]) {
+      ctx.report(`${id}, above the level (mm)`, building.openingSill(ctx, id, "level"));
+      ctx.report(`${id}, above the wall's base (mm)`, building.openingSill(ctx, id));
+    }
+    // An existing window moves the same way: building.setOpeningSill(ctx, fromBase, units.mm(900), "level").
+    ctx.note({ publicNote: "Show a window sill given above the level of a wall whose base is below it." });
+    ctx.label("Set window sills above the level of a wall that starts below it");
   },
 });
 ```
