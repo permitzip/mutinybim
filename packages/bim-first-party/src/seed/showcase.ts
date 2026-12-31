@@ -1452,7 +1452,7 @@ export const G025_DRAWING_INDEX = {
   sheetId: "sheet-g025-title",
   viewId: "view-g025-drawing-index",
   viewportId: "vp-g025-drawing-index",
-  name: "Drawing Index",
+  name: "Drawing Index (G-025)",
   sheets: [
     "G-023", "G-024", "G-025", "G-026", "G-027", "G-034", "G-035", "G-036",
     "C-100", "A-101", "A-102", "A-103", "S-101", "M-101", "E-101", "P-101",
