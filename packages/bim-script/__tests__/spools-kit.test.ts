@@ -180,7 +180,7 @@ describe("prefab spools in the kit (#2293)", () => {
       expect(() => routes.proposeSpools(ctx, ids, { maxLenght: units.ft(30) } as never)).toThrow(/maxLenght/);
       expect(() => routes.proposeSpools(ctx, ids, { maxLength: units.ft(0) })).toThrow(/more than 0/);
       expect(() => routes.proposeSpools(ctx, ids, { startNumber: "SP" })).toThrow(/routes\.proposeSpools: .*end in digits/);
-      expect(() => routes.spoolTakeoff(ctx, "SP-1", { cutRule: "inside" as never })).toThrow(/"takeout" or "centre"/);
+      expect(() => routes.spoolTakeoff(ctx, "SP-1", { cutRule: "inside" as never })).toThrow(/"takeout", "centre", or "fabricator"/);
       expect(() => documents.spoolSheets(ctx, { spools: ["SP-9"], firstSheet: "M-601" })).toThrow(/no segment carries spool number SP-9/);
       routes.makeSpools(ctx, [{ number: "SP-9", segmentIds: [ids[2]!] }]);
       expect(() => documents.spoolSheets(ctx, { spools: ["SP-9"], firstSheet: "SPOOLS" })).toThrow(/firstSheet must end in digits/);
@@ -217,4 +217,139 @@ it("prints the same centreline lengths on the schedule and its shop sheets", asy
   const text = resolveField(elements, SYSTEM.id, "spool_schedule.centre").text;
   expect(text).toContain("35'");
   expect(text).not.toEqual(resolveField(elements, SYSTEM.id, "spool_schedule").text);
+});
+
+it("splits over-long segments when proposing spools and applies them cleanly via makeSpools", async () => {
+  let proposal: SpoolProposal | undefined;
+  const out = await run((ctx) => {
+    const ids = route(ctx);
+    proposal = routes.proposeSpools(ctx, ids, { maxLength: units.ft(15), splitLongSegments: true });
+    expect(proposal.problems).toEqual([]);
+    expect(proposal.splits).toHaveLength(1);
+    const stored = routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+    expect(stored).toHaveLength(proposal.spools.length);
+    // Manual split helper also works directly.
+    const manual = routes.split(ctx, ids[1]!, units.ft(5));
+    expect(manual.headId).toBe(ids[1]);
+    expect(manual.tailId).toContain("-s1");
+  });
+  const model = applyOutput(baseModel(), out);
+  for (const s of proposal!.spools) {
+    expect(s.centrelineMm).toBeLessThanOrEqual(15 * 304.8 + 1);
+    expect(model.elements[s.segmentIds[0]!]).toMatchObject({ kind: "run_segment" });
+  }
+});
+
+it("supports fabricator cutRule, setSpoolTakeouts, and annotated spool isometrics on sheets", async () => {
+  let sheets: ReturnType<typeof documents.spoolSheets> | undefined;
+  const out = await run((ctx) => {
+    const ids = route(ctx);
+    routes.makeSpools(ctx, routes.proposeSpools(ctx, ids, { maxLength: units.ft(32) }).spools);
+    const table = {
+      name: "Shop A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4) },
+      ],
+    };
+    routes.setSpoolTakeouts(ctx, SYSTEM.id, table);
+    const fab = routes.spoolTakeoff(ctx, "SP-102", { cutRule: "fabricator" });
+    expect(fab.problems).toEqual([]);
+    expect(fab.takeoutTableName).toBe("Shop A");
+    expect(fab.pieces[2]?.cutLengthMm).toBeCloseTo(10 * 304.8 - (6 * 25.4 + 3), 3);
+    sheets = documents.spoolSheets(ctx, { spools: ["SP-102"], firstSheet: "M-611", scheduleSheet: "M-610", cutRule: "fabricator" });
+  });
+  const model = applyOutput(baseModel(), out);
+  expect(JSON.stringify(model.elements)).toContain("{spool_sheet.SP_102.fabricator}");
+  expect(JSON.stringify(model.elements)).toContain("{spool_schedule.fabricator}");
+  const text = resolveField(model.elements, SYSTEM.id, "spool_sheet.SP_102.fabricator").text;
+  expect(text).toContain("fabricator take-out table (Shop A)");
+  expect(text).toContain("P1.");
+  expect(text).toContain("F1.");
+  // Isometric is locked and holds piece-mark notes and cut-length 3D dimensions.
+  const viewId = sheets!.isometricViews["SP-102"]!;
+  const view = model.elements[viewId] as ViewElement;
+  expect(view.props?.locked).toBe(true);
+  const owned = Object.values(model.elements).filter((e) => e.kind === "drawing_item" && e.ownerId === viewId);
+  expect(owned.filter((e) => e.kind === "drawing_item" && e.shape === "dimension").length).toBeGreaterThanOrEqual(3);
+  expect(owned.filter((e) => e.kind === "drawing_item" && e.shape === "text").length).toBeGreaterThanOrEqual(5);
+});
+
+describe("duct spools in the kit (#2293 Later Step 1)", () => {
+  const DUCT_SYS = { id: "sa-kit", kind: "supply_air" as const, name: "Supply Air Main" };
+
+  it("proposes, splits over-long runs, takes off and draws shop sheets for rectangular and round ducts", async () => {
+    let proposal: SpoolProposal | undefined;
+    let rectTakeoff: SpoolTakeoff | undefined;
+    let roundTakeoff: SpoolTakeoff | undefined;
+    let sheets: ReturnType<typeof documents.spoolSheets> | undefined;
+    const out = await run((ctx) => {
+      const main = routes.along(ctx, {
+        level: "L1", domain: "duct", height: units.ft(10), system: DUCT_SYS, id: "dm",
+        size: routes.rect(units.in(24), units.in(12)), points: [ft(0, 0), ft(15, 0), ft(15, 8)],
+      });
+      const branch = routes.branch(ctx, {
+        level: "L1", domain: "duct", system: DUCT_SYS, id: "db", trunk: main.segment(1),
+        size: routes.round(units.in(10)), points: [ft(6, 0), ft(6, -6)],
+      });
+      const ids = [main.segment(1), main.segment(2), branch.segment(1)];
+      proposal = routes.proposeSpools(ctx, ids, { maxLength: units.ft(10), splitLongSegments: true, startNumber: "DS-101" });
+      expect(proposal.problems).toEqual([]);
+      expect(proposal.splits?.length).toBeGreaterThanOrEqual(1);
+      expect(proposal.spools.every((s) => s.domain === "duct")).toBe(true);
+      const stored = routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+      expect(stored).toEqual(proposal.spools.map((s) => s.number));
+      const branchSpool = proposal.spools.find((s) => s.segmentIds.includes(branch.segment(1)))!;
+      const elbowSpool = proposal.spools.find((s) => s.segmentIds.includes(main.segment(2)))!;
+      rectTakeoff = routes.spoolTakeoff(ctx, elbowSpool.number);
+      roundTakeoff = routes.spoolTakeoff(ctx, branchSpool.number);
+      expect(rectTakeoff.domain).toBe("duct");
+      expect(rectTakeoff.pieces[0]).toMatchObject({ shape: "rect", size: '24"x12"', widthMm: 609.6, heightMm: 304.8, nominalMm: 0 });
+      expect(roundTakeoff.domain).toBe("duct");
+      expect(roundTakeoff.pieces[0]).toMatchObject({ shape: "round", size: '10"Ø', diameterMm: 254, nominalMm: 0 });
+
+      // Fabricator take-out table with typed rectangular width/height and round diameter entries.
+      const fab = routes.spoolTakeoff(ctx, elbowSpool.number, {
+        cutRule: "fabricator",
+        takeoutTable: {
+          name: "Sheet Metal Standard",
+          entries: [{ fittingType: "elbow", width: units.in(24), height: units.in(12), takeout: units.in(18) }],
+        },
+      });
+      expect(fab.problems).toEqual([]);
+      expect(fab.pieces.find((p) => p.segmentId === main.segment(2))?.cutLengthMm).toBeCloseTo(8 * 304.8 - 18 * 25.4, 2);
+
+      sheets = documents.spoolSheets(ctx, { spools: stored, firstSheet: "M-651", scheduleSheet: "M-650" });
+    });
+    const model = applyOutput(baseModel(), out);
+    expect(sheets!.scheduleSheetId).not.toBeNull();
+    const firstSpool = proposal!.spools[0]!.number;
+    const sheetBlock = resolveField(model.elements, DUCT_SYS.id, `spool_sheet.${firstSpool.replace(/-/g, "_")}`).text;
+    expect(sheetBlock).toContain(`SPOOL ${firstSpool} · Supply Air Main`);
+    expect(sheetBlock).toContain("of duct");
+    const schedBlock = resolveField(model.elements, DUCT_SYS.id, "spool_schedule").text;
+    expect(schedBlock).toMatch(/of duct\.$/);
+    const viewId = sheets!.isometricViews[firstSpool]!;
+    expect((model.elements[viewId] as ViewElement).props?.locked).toBe(true);
+  });
+
+  it("refuses mixing pipe and duct segments in the same spool via routes.makeSpools", async () => {
+    await expect(run((ctx) => {
+      const pIds = route(ctx);
+      const duct = routes.along(ctx, {
+        level: "L1", domain: "duct", height: units.ft(10), system: DUCT_SYS, id: "dm",
+        size: routes.rect(units.in(20), units.in(10)), points: [ft(0, 20), ft(10, 20)],
+      });
+      routes.makeSpools(ctx, [{ number: "MIX-101", segmentIds: [pIds[0]!, duct.segment(1)] }]);
+    })).rejects.toThrow(/mixes pipe and duct/);
+  });
+
+  it("discovers duct spool helpers in reference search and declarations", () => {
+    const decl = kitDeclarations();
+    expect(decl).toContain('export type SpoolDomain = "pipe" | "duct"');
+    expect(decl).toContain("readonly width?: Measure");
+    const hits = searchReference("duct spool sheet cut list").map((h) => h.name);
+    expect(hits).toEqual(expect.arrayContaining(["documents.spoolSheets", "routes.proposeSpools", "routes.spoolTakeoff"]));
+  });
 });

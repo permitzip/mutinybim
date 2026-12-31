@@ -146,7 +146,7 @@ export class Showcases {
     if (!bytes) return;
     const json = await decompress(bytes, { maxOutputLength: 96 * MiB });
     const scene = z.looseObject({ model: modelEnvelopeSchema }).parse(JSON.parse(json.toString()));
-    return showcasePoster(scene);
+    return showcasePoster(scene, "requested");
   }
 
   // Only display metadata and PNG bytes may change. Rotate a private ID so
@@ -202,6 +202,27 @@ export class Showcases {
   }
   forget(model: string, owner: string) {
     this.db.prepare("DELETE FROM releases WHERE model=? AND owner=?").run(model, owner);
+  }
+
+  // A public cover is the only part of someone else's release a company
+  // can manage. The owner's directory proves the live model grant. The
+  // acting member's directory proves permission in that exact organization.
+  async companyCovers(actor: string, model: string) {
+    const access = await this.records.accessTo(actor, model);
+    if (!access || access.access === "owner" || access.model.is_template || access.model.id !== model) return [];
+    const owner = access.model.owner_id;
+    const candidates = this.db.prepare("SELECT " + columns + " FROM releases WHERE model=? AND owner=? " +
+      "AND link IS NOT NULL AND organization<>'' AND (listed=1 OR portfolio=1) ORDER BY published DESC").all(model, owner).map(read);
+    if (!candidates.length) return [];
+    const [person, publisher, memberships, shares] = await Promise.all([
+      this.records.userById(actor), this.records.userById(owner),
+      this.records.organizations.read(actor, model), this.records.organizations.read(owner, model),
+    ]);
+    if (!person?.email_confirmed_at || !publisher?.email_confirmed_at) return [];
+    const managed = new Set(memberships.groups.filter(g => can(g, "covers")).map(g => g.id));
+    const active = new Map(shares.groups.filter(canRepresent).map(g => [g.id, g.name]));
+    return candidates.filter(item => managed.has(item.organization) &&
+      active.get(item.organization) === item.company && this.current(item));
   }
 
   async authorized(item: Release) {

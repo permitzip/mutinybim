@@ -83,3 +83,15 @@ it('says what to type, and why the model refused, without closing', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('The server is older.')
   expect(onClose).not.toHaveBeenCalled()
 })
+
+it('can hide a moved mark after clearing a field without losing the saved move', () => {
+  const move = { x: 5, y: -2 }
+  const { marks } = open(go(base, { type: 'set_view_properties', viewId: 'v', props: { openingMarks: { d1: { move } } } }))
+  fireEvent.change(screen.getByLabelText('Right, mm on paper'), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  fireEvent.click(screen.getByLabelText('Show the mark'))
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(marks()).toEqual({ d1: { hidden: true, move } })
+})

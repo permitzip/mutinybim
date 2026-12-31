@@ -25,6 +25,6 @@ export function livePlacements<T>(ctx: ScriptContext, model: Pick<ModelState, "e
   const complete = !slice || sliceHoldsAll(slice, kind);
   return Object.fromEntries(Object.entries(stored ?? {}).filter(([id]) => {
     const owner = model.elements[id];
-    return owner ? owner.kind === kind && !owner.deleted : !complete;
+    return owner ? owner.kind === kind && !("deleted" in owner && owner.deleted) : !complete;
   }));
 }

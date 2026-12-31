@@ -37,8 +37,12 @@ export function OpeningMarkDialog({ model, view, openingId, title, onSave, onClo
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const move = { x: Number(right), y: Number(up) }
-    if (right.trim() === '' || up.trim() === '' || !Number.isFinite(move.x) || !Number.isFinite(move.y)) return setWhy('Type both distances as millimeters on paper, like 4 or -2.5.')
+    const entered = { x: Number(right), y: Number(up) }
+    const valid = right.trim() !== '' && up.trim() !== '' && Number.isFinite(entered.x) && Number.isFinite(entered.y)
+    if (shown && !valid) return setWhy('Type both distances as millimeters on paper, like 4 or -2.5.')
+    // A hidden mark disables both fields. An unfinished edit mustn't block
+    // hiding it or erase its last saved position.
+    const move = valid ? entered : now?.move ?? { x: 0, y: 0 }
     const moved = move.x !== 0 || move.y !== 0
     save(!shown || moved ? { ...(shown ? {} : { hidden: true as const }), ...(moved ? { move } : {}) } : null, `place ${title}'s mark in ${view.name}`)
   }
@@ -52,7 +56,7 @@ export function OpeningMarkDialog({ model, view, openingId, title, onSave, onClo
           </DialogHeader>
           <FieldGroup className="gap-3">
             <Field orientation="horizontal">
-              <Checkbox id="opening-mark-shown" checked={shown} onCheckedChange={(v) => setShown(v === true)} />
+              <Checkbox id="opening-mark-shown" checked={shown} onCheckedChange={(v) => { setShown(v === true); setWhy(null) }} />
               <FieldLabel htmlFor="opening-mark-shown">Show the mark</FieldLabel>
             </Field>
             <div className="grid grid-cols-2 gap-3">
