@@ -6,10 +6,12 @@
  * (`npm run assemble` in this folder does).
  *
  * Links between gathered pages stay relative; a link to anything else in the
- * repository (a package, a source file) becomes a link to it on GitHub.
+ * repository (a package, a source file) becomes a link to it on GitHub. The
+ * pictures the pages show are copied too, each at its path in the repository.
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { mutinyDarkTheme, mutinyDefaultTheme, themeToCssVars } from "@permitzip/bim-ui";
 import { docFiles, publishedIndexPage, REFERENCE_DIR, REPO_ROOT, siteOnlyFiles } from "../docs/generate";
 
@@ -50,32 +52,63 @@ function sitePaths(generated: ReadonlyMap<string, string>): Map<string, string> 
   return map;
 }
 
-/** One page's Markdown, made safe for VitePress (which renders Markdown as a Vue template) and with its links mapped. */
-function transform(text: string, repoPath: string, pages: ReadonlyMap<string, string>): string {
+/** An HTML picture. A > inside a quoted description doesn't end it. */
+const IMG = /<img\s(?:"[^"]*"|'[^']*'|[^"'>])*>/;
+
+/** GitHub's HTML pictures as Markdown, because the site turns raw HTML off. The dark one follows the site's own switch (custom.css). */
+function htmlPictures(text: string): string {
+  const attr = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}=(["'])(.*?)\\1`, "s"))?.[2] ?? "";
+  const image = (img: string, src: string, only?: "light" | "dark") => {
+    const width = attr(img, "width");
+    const marks = [only && `.${only}-only`, width && `width=${width}`].filter(Boolean).join(" ");
+    return `![${attr(img, "alt").replace(/[[\]]/g, "\\$&")}](${src})${marks && `{${marks}}`}`;
+  };
+  return text
+    .replace(/<picture>[\s\S]*?<\/picture>/g, (block) => {
+      const img = block.match(IMG)?.[0];
+      const dark = block.match(/<source\s[^>]*prefers-color-scheme: dark[^>]*>/)?.[0];
+      return img && dark ? image(img, attr(img, "src"), "light") + image(img, attr(dark, "srcset"), "dark") : (img ?? block);
+    })
+    .replace(new RegExp(IMG, "g"), (img) => image(img, attr(img, "src")));
+}
+
+/** One page's Markdown, made safe for VitePress (which renders Markdown as a Vue template) and with its links mapped. Adds the pictures it shows to `images`. */
+export function transform(text: string, repoPath: string, pages: ReadonlyMap<string, string>, images: Set<string>): string {
   const here = pages.get(repoPath) ?? repoPath;
   const out = text
     .replace(/<!--[\s\S]*?-->\n?/g, "")
     // <details> is GitHub's fold; VitePress has its own container.
     .replace(/<details><summary>(.*?)<\/summary>/g, "::: details $1")
-    .replace(/<\/details>/g, ":::")
-    .replace(/\]\(([^)\s]+)\)/g, (whole, target: string) => {
+    .replace(/<\/details>/g, ":::");
+  const mapLinks = (prose: string) =>
+    prose.replace(/(!\[(?:\\.|\[[^\]]*\]|[^[\]\\])*)?\]\((?!<)([^)\s]+)(?=\)|\s+["'])/g, (whole, image: string | undefined, target: string) => {
       if (/^(https?:|mailto:|#)/.test(target)) return whole;
-      const [path = "", anchor] = target.split("#");
+      // Not the # of an escaped brace.
+      const [path = "", anchor] = target.split(/(?<!&)#/);
       const repoTarget = posix.normalize(posix.join(posix.dirname(repoPath), path));
+      if (image !== undefined) {
+        const file = repoTarget.replace(/\?.*/, "");
+        images.add(decodeURI(file));
+        return `${image}](${posix.relative(posix.dirname(here), file)}`;
+      }
       const mapped = pages.get(repoTarget);
       const hash = anchor ? `#${anchor}` : "";
-      if (mapped) return `](${posix.relative(posix.dirname(here), mapped) || posix.basename(mapped)}${hash})`;
+      if (mapped) return `](${posix.relative(posix.dirname(here), mapped) || posix.basename(mapped)}${hash}`;
       const kind = existsSync(join(REPO_ROOT, repoTarget)) && statSync(join(REPO_ROOT, repoTarget)).isDirectory() ? "tree" : "blob";
-      return `](${REPO_URL}/${kind}/${BRANCH}/${repoTarget}${hash})`;
+      return `](${REPO_URL}/${kind}/${BRANCH}/${repoTarget}${hash}`;
     });
-  // Outside code, Vue would read {{ }} as an expression, and markdown-it-attrs a trailing { } as attributes.
-  return escapeOutsideCode(out);
+  // Vue would read {{ }} as an expression, and markdown-it-attrs a trailing { } as attributes. Only a picture's own are meant.
+  return outsideCode(out, (prose) => mapLinks(htmlPictures(prose.replace(/\{/g, "&#123;").replace(/\}/g, "&#125;"))));
 }
 
-/** Escape braces outside fenced and inline code (the site also turns raw HTML off, so `<model id>` stays text). */
-function escapeOutsideCode(text: string): string {
-  const parts = text.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
-  return parts.map((part, i) => (i % 2 === 1 ? part : part.replace(/\{/g, "&#123;").replace(/\}/g, "&#125;"))).join("");
+/** A fence, from its own line to a line of at least as many marks, or code in a line. */
+const CODE = /^[ \t>*+\-\d.]*(`{3,}|~{3,})[^\n]*\n(?:[\s\S]*?\n)?[ \t>]*\1[`~]*[ \t]*$|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gm;
+
+/** Change the text outside fenced and inline code, which is shown as written. A picture's description can hold code, so the text stays in one piece. */
+function outsideCode(text: string, change: (prose: string) => string): string {
+  const code: string[] = [];
+  const prose = text.replace(CODE, (part) => `\uE000${code.push(part) - 1}\uE000`);
+  return change(prose).replace(/\uE000(\d+)\uE000/g, (_, i) => code[Number(i)] ?? "");
 }
 
 function firstHeading(text: string, fallback: string): string {
@@ -120,13 +153,15 @@ async function main(): Promise<void> {
 
   rmSync(CONTENT, { recursive: true, force: true });
   const titles = new Map<string, string>();
+  const images = new Set<string>();
   for (const [repoPath, sitePath] of pages) {
     const text = readSitePage(repoPath);
     titles.set(sitePath, firstHeading(text, sitePath));
     const full = join(CONTENT, sitePath);
     mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, transform(text, repoPath, pages));
+    writeFileSync(full, transform(text, repoPath, pages, images));
   }
+  for (const image of images) if (existsSync(join(REPO_ROOT, image))) cpSync(join(REPO_ROOT, image), join(CONTENT, image));
 
   // Served as-is: the agent index, the full text, the kit's declarations, the brand marks.
   const pub = join(CONTENT, "public");
@@ -143,4 +178,4 @@ async function main(): Promise<void> {
   process.exit(0);
 }
 
-void main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) void main();
