@@ -88,12 +88,20 @@ export type ScriptRunResult =
   | ({ readonly ok: false; readonly message: string; readonly ms: number; readonly manifest?: ScriptManifest; readonly selfClashes?: SelfClashReport } &
       (({ readonly code: "step_refused"; readonly repair?: RefusalRepair } & ScriptRefusal) | { readonly code: Exclude<RunnerFailureCode, "step_refused"> }));
 
+/** What a caller tells a runner about one run's turn, and hears back. A runner may ignore it. */
+export interface ScriptTurn {
+  /** Aborts when nobody waits for the answer any more: a run that hasn't started then never does. */
+  readonly signal?: AbortSignal | undefined;
+  /** The run waits for others to end (`true`), and then starts (`false`). Never called for a run that starts at once. */
+  readonly waiting?: (waits: boolean) => void;
+}
+
 export interface ScriptRunner {
   /** Stable id (`laptop`, `vercel-sandbox`, `acme-container`). */
   readonly id: string;
   readonly limits: RunnerLimits;
   discover?(request: DiscoveryRequest): Promise<ScriptRunResult>;
-  run(request: ScriptRunRequest): Promise<ScriptRunResult>;
+  run(request: ScriptRunRequest, turn?: ScriptTurn): Promise<ScriptRunResult>;
 }
 
 /** Structured low-token governance impact report from a script execution or dry-run. */
