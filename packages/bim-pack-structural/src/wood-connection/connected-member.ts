@@ -150,7 +150,7 @@ export function woodConnectedMember(i: WoodConnectedMemberParsed, edition: NdsEd
   const t = i.tension;
   if (t) {
     const [thick, across] = t.through === "thickness" ? [section.breadthIn, section.depthIn] : [section.depthIn, section.breadthIn];
-    const ft = (f: number) => t.ft_psi * f * (i.method === "LRFD" ? LRFD_FT : 1) * (t.cm_ft ?? 1) * (adj.factors.ctStrength ?? 1) * (adj.factors.ci ?? 1);
+    const ft = (f: number) => t.ft_psi * f * (i.method === "LRFD" ? LRFD_FT : 1) * (t.cm_ft ?? 1) * (adj.factors.ctE ?? 1) * (adj.factors.ci ?? 1);
     const n = t.rows.length;
     const gap = t.row_spacing_in ?? 0;
     // One hole from every row: right for rows in line, and on the safe side where they are staggered (3.1.2.2).

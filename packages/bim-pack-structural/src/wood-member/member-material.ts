@@ -79,6 +79,14 @@ export function serviceProblems(s: Service, family: MemberValueSet["family"], ne
   return out;
 }
 
+/** CM on Ft: Ft is stated beside the value set, so its wet service factor is asked for only where Ft is stated. */
+export const wetTensionFactor = wetFactor;
+export function tensionServiceProblems(s: { readonly wet_service: boolean; readonly ft_psi?: number | undefined; readonly cm_ft?: number | undefined }): { readonly path: string; readonly message: string }[] {
+  if (s.cm_ft !== undefined && !s.wet_service) return [{ path: "cm_ft", message: "Set wet_service to true to use a wet service factor" }];
+  if (s.wet_service && s.ft_psi !== undefined && s.cm_ft === undefined) return [{ path: "cm_ft", message: "Wet service needs the CM on Ft from the source of the design values (1.0 when it gives no reduction)" }];
+  return [];
+}
+
 export interface MemberSection {
   /** "2x10" for sawn lumber; null for a stated product size. */
   readonly nominal: string | null;

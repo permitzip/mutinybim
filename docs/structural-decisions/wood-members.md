@@ -1,0 +1,28 @@
+# Decisions: wood member checks
+
+The choices behind the NDS member calculations that go past reading a clause as printed. The code is in `packages/bim-pack-structural/src/wood-member` and `src/wood-engineering`; each row names its tests. "Proposed" means the coding agent chose it and the owner has not approved it.
+
+| ID, date | Decision | Why, and what was rejected | Consequence | Status | Reopen when |
+| --- | --- | --- | --- | --- | --- |
+| WM-1, 2026-12-31 | In bending with net tension, the tension edge takes every factor on Fb but CL, and the compression edge every factor but CV | 3.9.1 defines Fb* and Fb** that way. Before, a glulam's CV under 1.0 was left off the tension edge, which passed members up to 1/CV over. Rejected: the lesser of CL and CV on both edges, which 3.9.1 doesn't ask for | A deep glulam tie shows more in use, and its compression edge a little less | Proposed | The 2024 text is found to differ |
+| WM-2, 2026-12-31 | A second axis of bending adds its share to both equations, magnified on the compression edge by 1 - (fb1/FbE)² | The NDS prints 3.9.1 for one axis. The magnifier is Eq. 3.9-3's with no axial load. Rejected: refusing the case, and the earlier reading, which left out a pull's weak-axis eccentricity | This is an extension, not a clause, and a pull off the weak axis now counts | Proposed | A published biaxial tension method is supplied |
+| WM-3, 2026-12-31 | Heat lowers Ft as it lowers E | Table 2.3.3 puts Ft and E in one row. Before, Ft took the larger reduction of Fb, Fv and Fc | Hot members in tension show less in use | Proposed | - |
+| WM-4, 2026-12-31 | Wet service with a stated Ft needs a stated CM on Ft | Ft is typed beside the value set, so nothing else says whether it is already reduced. Rejected: assuming 1.0 | A wet tension member that ran before now asks for `cm_ft` | Proposed | Ft moves into the value set |
+| WM-5, 2026-12-31 | A stated net area adds a compression check at Fc* | 3.6.3 asks for the net section where the cut is in the part that buckles, and CP already answers for buckling on the whole section. It is applied wherever the cut is, since the place isn't stated | One more check, never one fewer | Proposed | The place of the hole along the member is an input |
+
+## Sources
+
+NDS 2018 and 2024 clause numbers 2.3.3, 3.6.3, 3.9.1 and 5.3.6. **They were written from the coding agent's knowledge of the standard, not read from a licensed copy here.** Compare 3.9.1 and Table 2.3.3 with the licensed text of the project's edition. No design value table is included.
+
+## What was compared
+
+| Check | Test | Expected from | Tolerance | Not covered |
+| --- | --- | --- | --- | --- |
+| Eq. 3.9-1 and 3.9-2, glulam 5.125 x 18, 24 ft, 0.6D + 0.6W | `wood-beam-column`, "bending with net tension" | Hand arithmetic from the section, CV and CL | 1e-9 | LRFD, and a net area with bending |
+| Weak-axis eccentricity under a pull | Same | Hand arithmetic | 1e-9 | Magnification with both axes loaded |
+| Wet and hot Ft | Same | Hand arithmetic | 1e-9 | - |
+| Compression on the net section | `wood-beam-column`, "a section cut by holes" | P / Anet / (Fc x CF x CD) | 1e-9 | - |
+
+The expected numbers are a second calculation by the same agent. That is an arithmetic cross-check, not an independent one. No published worked example was used.
+
+Engineering review status: none recorded.
