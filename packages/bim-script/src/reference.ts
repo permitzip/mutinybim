@@ -6240,10 +6240,10 @@ export interface SlabAnnotationSpec {
   readonly reference?: string | null; readonly notes?: string | null; readonly instructions?: string | null; readonly onGrade?: boolean | null;
 }
 export interface DeckAnnotationSpec {
-  readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
+  readonly as?: "roof_deck" | "floor_deck" | "slab_on_deck"; readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
   readonly selfWeightPsf?: number | null; readonly superimposedDeadPsf?: number | null; readonly allowableLoadPsf?: number | null; readonly maxSpan?: Measure | null; readonly capacitySource?: string | null;
 }
-export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg"> {
+export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg" | "as"> {
   readonly level: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg: number;
   readonly depth?: Measure; readonly occupancy?: string; readonly baseOffset?: Measure; readonly id?: string; readonly mark?: string;
 }

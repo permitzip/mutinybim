@@ -2488,13 +2488,13 @@ export default defineScript({
 
 ## building.annotateDeck
 
-Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.
+Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer. An ordinary slab is refused. `as` says what it is: `slab_on_deck` for concrete on metal deck, which stays a slab with its material and bars and prints one note for both, or `roof_deck` or `floor_deck` for bare steel deck, which changes its class. A slab whose material, layers, bars or thickness say concrete can't be bare deck. Its id, outline, thickness and values are kept. No strength is claimed.
 
 ```ts
 annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void
 ```
 
-Topics: annotate deck, deck tag, deck direction, rotate deck, deck span, horizontal, vertical, metal deck, roof deck, 1.5B, 3PLN, Vulcraft, gauge, struct.deck_profile, structure
+Topics: annotate deck, slab on deck, slab on metal deck, composite slab, not a structural deck, annotate slab as deck, deck tag, deck direction, rotate deck, deck span, horizontal, vertical, metal deck, roof deck, 1.5B, 3PLN, Vulcraft, gauge, struct.deck_profile, structure
 
 <details><summary>Example script</summary>
 

@@ -62704,7 +62704,7 @@ export default defineScript({
 
 ## Structural keys: reactions, studs, moment ends, reference TOS
 
-Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.
+Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated. A 5 in. concrete slab is stated to be on metal deck: it stays a slab and prints one note for its bars, its deck and its span.
 
 Run it: `npm run example -- structural-annotation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-annotation.ts`](../../packages/bim-script/examples/structural-annotation.ts).
 
@@ -62718,7 +62718,8 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
  * `building.annotateBeam` enters what the beam key prints: reactions in kips at the physical start and end, a stud
  * count, a typed grade note, and which ends are moment connections (a filled triangle at that end only).
  * `building.annotateColumn` enters the base plate and a typed grade note after it; the footing prints its own key.
- * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans.
+ * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans. It refuses an
+ * ordinary slab until `as` says what the slab is: `slab_on_deck` keeps a concrete slab and prints one note for both.
  *
  * Nothing here is calculated. A reaction, stud count or grade note that is not entered prints nothing. A camber of 0
  * stays in the model and prints nothing; a camber above zero prints `C=3/4"`. The top of steel prints as an offset
@@ -62744,7 +62745,10 @@ export default defineScript({
     building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"', gradeNote: "65 KSI" });
     const deck = building.floor(ctx, { level, points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(1.5), classId: "struct.roof_deck", spanDirectionDeg: 0 });
     building.annotateDeck(ctx, deck, { profile: "1.5B", gauge: "22", reference: "S0.02" });
-    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, view: plan });
+    const slab = building.floor(ctx, { level, points: [p(40, 0), p(70, 0), p(70, 20), p(40, 20)], thickness: units.in(5), material: "architecture.concrete_slab" });
+    building.annotateSlab(ctx, slab, { barSize: "#4", barSpacing: units.in(12), barDirection: "EW", barLayer: "top" });
+    building.annotateDeck(ctx, slab, { as: "slab_on_deck", spanDirectionDeg: 90, profile: "1.5VL", gauge: "20", reference: "S0.02" });
+    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, slab, view: plan });
     ctx.label("Annotate framing plan");
   },
 });
