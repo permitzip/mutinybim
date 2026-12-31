@@ -560,11 +560,10 @@ export default defineScript({
   kind: "layout",
   reads: {
     all: true,
-    stageAt: { ids: ["w-1", "w-2", "w-3"], at: ["Stage plan A"] },
   },
   parameters: {},
   run(ctx) {
-    const baseline = schedule.stageAt(ctx, { at: "Stage plan A" });
+    const baseline = schedule.stageNow(ctx, ["w-1"]);
     const report = schedule.progressVsBaseline(ctx, { on: "2027-01-31", baseline });
     ctx.report("Progress vs baseline", {
       totals: report.progress.totals,
