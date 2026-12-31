@@ -100,7 +100,12 @@ export function roomDomain(model: ModelState, shell: RoomShell, origin: number[]
     throw Error("Select a single simple floor outline with vertical walls and a flat top.");
   }
   const obstructions = obstacles(model,shell,outlineMm,origin,span);
-  if (rectangular && !obstructions.length) return undefined;
+  if (rectangular && !obstructions.length) {
+    // The six-patch box cannot distinguish coplanar wall segments. The
+    // fitted solver splits the boundary faces without subdividing air cells.
+    const walls = shell.surfaces.filter(s => Math.abs(s.normal[2]) <= 1e-10);
+    if (walls.length === 4) return undefined;
+  }
   const cutsM = span.map((limit,axis) => {
     const cuts = new Set([0,limit]);
     if (axis < 2) for (const point of footprintM) cuts.add(point[axis] ?? NaN);

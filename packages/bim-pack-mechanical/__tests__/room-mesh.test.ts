@@ -44,6 +44,27 @@ function study(coords: number[][], ...items: BimElement[]): ModelState {
 }
 
 const field = {modelId:"a",revision:1,spaceId:"s",originM:[10,-3,3.5],widths:[[1,1,1,1],[1,1,1],[0.5,0.5,1.5]]};
+it("routes a box with coplanar wall segments through the fitted solver without cutting air cells", () => {
+  function wall(id: string, start: {x:number;y:number}, end: {x:number;y:number}): Wall {
+    return {...base,kind:"wall",id:asElementId(id),partition,start,end,height:2500,thickness:200,wallType:"Exterior",
+      placement:{kind:"line",levelId,start,end,startOffsetMm:0,endOffsetMm:0,lateral:"center",vertical:"bottom"}};
+  }
+  const start = {x:10000,y:-3000}, split = {x:11250,y:-3000}, end = {x:14000,y:-3000};
+  const away = wall("away",{x:13200,y:-6000},{x:13200,y:-5000});
+  expect(roomMesh(study(box,wall("full",start,end),away),spec).mesh?.blockMeshDict).toContain("simpleGrading");
+  const walls = [wall("a",start,split),wall("b",split,end)];
+  const model = study(box,...walls,away);
+  const {mesh,refused} = roomMesh(model,spec);
+  if (!mesh?.domain) throw Error(refused ?? "Expected a fitted seam.");
+  expect(mesh.domain.footprintM).toHaveLength(4);
+  expect(mesh.domain.obstructions).toEqual([]);
+  expect(mesh.domain.cutsM).toEqual([[0,4],[0,3],[0,2.5]]);
+  const activeCells = activeCellIds(mesh.domain,field.widths);
+  expect(activeCells).toHaveLength(36);
+  expect(roomFieldBinding(model,{...field,activeCells})).toBeTruthy();
+  expect(roomMesh(study(shape,desk,...walls),spec).mesh?.domain).toEqual(roomMesh(study(shape,desk),spec).mesh?.domain);
+});
+
 it("subtracts a concave recess and the exact heights of furniture and columns before release", () => {
   const model = study(shape,post,desk);
   const result = roomMesh(model,spec);

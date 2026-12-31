@@ -6,6 +6,15 @@ This internal adapter uses the Foundation 14 fluid module and Boussinesq equatio
 
 For an empty box, the worker runs blockMesh with the existing rectangular mesher. For a fitted room, it writes the connected fluid cells as a polyMesh. Both paths balance gravity at startup. Every candidate rewrites the thermal boundaries of the last accepted time and starts the solver from there. Only accepting the current trial advances the restart cursor. Always dispose in a finally block.
 
+A wall may be divided between adjacent thermal zones. Rectangles with
+multiple wall segments use the fitted path. If the thermal compiler
+subdivides a wall again, the mesh writer splits its exposed vertical faces
+and inserts the same vertices in the top and bottom of each prism. This
+preserves cell counts, volumes, terminal areas and the normal depth used
+for Courant screening. Each subdivision must run from floor to ceiling.
+Gaps, overlaps and mismatched winding stop the study. An otherwise
+six-surface box that splits only at export still needs a fitted study.
+
 Foundation 14 wallHeatFlux computes the sum of area times flux density for each patch. Its Q is positive into the fluid. The integrator checks Q against the mean and patch area and uses the implicit Euler end-of-step rule. It drops the initial sample and fails on missing, duplicate or off-clock data. The storage diagnostic uses reference density times volume times sensible capacity times the change in mean temperature. It is a Boussinesq sensible-energy check, with no claim of moisture, mechanical work or compressible energy closure.
 
 The reference is G. de Vahl Davis, [Natural convection of air in a square cavity](https://doi.org/10.1002/fld.1650030305), 1983. At Ra = 1,000, Pr = 0.71 the mean hot wall Nusselt number is 1.118. The check uses two meshes and two substeps, compares the final 2 s after 12 s of settling, and requires both walls to balance. Passing this small laminar problem cannot qualify turbulent room flow, a diffuser or HVAC performance.

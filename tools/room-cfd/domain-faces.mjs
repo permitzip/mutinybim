@@ -89,16 +89,18 @@ export function domainFaces(model,domain,dimensionsM,target,originM) {
     const k = walls.findIndex(w=>w.on(a) && w.on(b) && w.along(b)>w.along(a) &&
       w.along(a)>=-1e-7 && w.along(b)<=w.length+1e-7);
     check(k>=0);
-    covered[k].push([walls[k].along(a),walls[k].along(b)]);
+    covered[k].push([walls[k].along(a),walls[k].along(b),a.slice(0,2)]);
     const wall = line(a,b);
     sides.push({key,normal,wall});
     faces[key] = {id,areaM2:wall.length*h,centreM:[(a[0]+b[0])/2,(a[1]+b[1])/2,h/2]};
   });
   check(sides.some(s=>s.normal===4) && sides.some(s=>s.normal===5));
+  const seams = [];
   walls.forEach((wall,i)=>{
     let end = 0;
-    for (const [lo,hi] of covered[i].sort((a,b)=>a[0]-b[0])) {
+    for (const [lo,hi,start] of covered[i].sort((a,b)=>a[0]-b[0])) {
       check(near(lo,end));
+      if (end>0) seams.push(start);
       end = hi;
     }
     check(near(end,wall.length));
@@ -111,5 +113,12 @@ export function domainFaces(model,domain,dimensionsM,target,originM) {
     check(matches.length<=1);
     return matches[0]?.key;
   }
-  return {faces,locate,zone};
+  // EnergyPlus may subdivide a full-height wall after BIM extraction.
+  // Retain the verified joints, without shifting a single air cell.
+  function splitEdge([a,b]) {
+    const edge = line(a,b);
+    const inside = seams.filter(p=>edge.on(p) && edge.along(p)>1e-7 && edge.along(p)<edge.length-1e-7);
+    return inside.sort((p,q)=>edge.along(p)-edge.along(q));
+  }
+  return {faces,locate,zone,...(seams.length && {splitEdge})};
 }
