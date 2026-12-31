@@ -682,7 +682,7 @@ export default defineScript({
   },
   {
     name: "cost.proForma",
-    summary: "A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary. Pass groups: [groupId] to read only one massing or site instead of the whole model. The rents, costs, cap rate and land are the script's own and are never written to the model. Needs reads: { all: true }.",
+    summary: "A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. Hard cost covers only what the job builds: floors, units and stalls in the Existing phase or an earlier one count toward area and rent, add no hard cost, and are named in `warnings` and totalled in `existing`. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary. Pass groups: [groupId] to read only one massing or site instead of the whole model. The rents, costs, cap rate and land are the script's own and are never written to the model. Needs reads: { all: true }.",
     signature: "proForma(ctx: ScriptContext, input: ProFormaInput): ProFormaReport",
     topics: ["pro forma", "proforma", "development pro forma", "feasibility", "yield on cost", "residual land value", "land residual", "noi", "net operating income", "cap rate", "stabilized value", "gross potential rent", "vacancy", "opex", "total development cost", "tdc", "soft cost", "hard cost per sf", "cost per unit", "cost per stall", "rent per unit", "dwelling units", "unit count", "unit mix", "parking stalls", "gsf", "gross floor area", "mixed-use", "residential", "parking garage", "phase", "phasing", "construction stage", "developer", "5d"],
     searchPhrases: ["development pro forma", "residual land value", "yield on cost by phase", "pro forma from the model"],
@@ -6483,6 +6483,34 @@ export default defineScript({
     topics: ["vector PDF", "PDF plan", "DWG plan", "DXF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "windows from plan", "glazing break", "wall break", "hingeSide", "swingSide", "read plan", "takeoff from drawing", "plan tags", "plan fixtures", "drawing tags in plan", "fixture symbols in plan", "unified plan report", "matchedTag"],
   },
   {
+    name: "documents.readPlanSet",
+    summary: "Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one read-only call, checking shared or per-level grid controls and returning a grid residual per level (maxMm, rmsMm, perPointMm, withinLimit, limitMm), per-level wall/door/window/room candidates ordered by elevation, summary counts with exceededLevelIds and worstResidualMm, and cross-level verticalAlignment comparing stacked vs offset high-confidence walls between adjacent levels. Places nothing. Refuses empty or >32 sets, duplicate levels or underlays, and sheets hosted on the wrong level.",
+    signature: "readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead",
+    example: layout(`    const l1 = building.level(ctx, { id: "PS-L1", name: "Plan Set Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { id: "PS-L2", name: "Plan Set Level 2", elevation: units.mm(3600) });
+    const box = [
+      { x1: -100, y1: -100, x2: 6100, y2: -100 }, { x1: 100, y1: 100, x2: 5900, y2: 100 },
+      { x1: -100, y1: 4100, x2: 6100, y2: 4100 }, { x1: 100, y1: 3900, x2: 5900, y2: 3900 },
+      { x1: -100, y1: -100, x2: -100, y2: 4100 }, { x1: 100, y1: 100, x2: 100, y2: 3900 },
+      { x1: 6100, y1: -100, x2: 6100, y2: 4100 }, { x1: 5900, y1: 100, x2: 5900, y2: 3900 },
+    ];
+    const u1 = documents.linkCad(ctx, { name: "A-101.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l1 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const u2 = documents.linkCad(ctx, { name: "A-102.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l2 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const set = documents.readPlanSet(ctx, {
+      plans: [{ level: l1, underlayId: u1 }, { level: l2, underlayId: u2 }],
+      crop: { minX: -200, minY: -200, maxX: 6200, maxY: 4200 },
+      controls: [
+        { sheet: { x: 0, y: 0 }, modelMm: { x: 0, y: 0 } },
+        { sheet: { x: 6000, y: 0 }, modelMm: { x: 6000, y: 0 } },
+        { sheet: { x: 0, y: 4000 }, modelMm: { x: 0, y: 4000 } },
+      ],
+      maxResidualMm: 2,
+      stackToleranceMm: 150,
+    });
+    ctx.report("Multi-level plan read", { summary: set.summary, residuals: set.levels.map((lv) => [lv.levelName, lv.gridResidual]), alignment: set.verticalAlignment });`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["multi-level plan", "plan set", "readPlanSet", "several sheets", "one plan per level", "residual per level", "grid residual", "vertical alignment", "stacked walls", "shifted sheet", "misaligned floor", "multi-storey plan", "multi-story plan", "DWG plan set", "DXF plan set", "PDF plan set"],
+  },
+  {
     name: "documents.pcfLinework",
     summary: "Reads the straight PIPE records in a PCF (piping component file) the script supplies as text: end points as reference linework in model millimetres, nominal bore as written and in mm, pipeline reference and source line. Places nothing. The file's coordinate and bore units are reported separately and never assumed. Elbows, tees, valves, supports and straight pipes it can't read are counted in skipped by keyword and listed in notRead with their line and reason. A file it can't trust (no units, units after the pipeline, a control character, past the size, line or pipe limits) is refused with the line. With underlay, the pipes are placed through that calibrated linked drawing's frame (its calibration source origin, in mm, lands on its model origin; elevation follows its normal). documents.placePcfLinework puts the same read on a sheet as a live table.",
     signature: "pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead",
@@ -9633,6 +9661,20 @@ export default defineScript({
     topics: ["civil", "detention", "pond", "chamber", "tr-55", "curve number", "modified puls", "routing", "stormwater"],
   },
   {
+    name: "civil.bioretentionBasin",
+    summary: "Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin (`civil.bioretention_basin`, v1.0.0) per CWP / Maryland & Virginia Stormwater Design Manuals and FHWA HEC-22. Computes Simple Method Water Quality Volume (WQv = P·Rv·A/12), multi-layer surface ponding / engineered soil media / stone reservoir storage (with automatic bottom-area sizing when omitted), Modified Darcy required media filter area Af, surface and full-basin exfiltration draindown times, automatic underdrain requirement flag (fd < 0.50 in/h), perforated underdrain Manning capacity, optional sharp-crested emergency overflow weir capacity (Q = 3.33·L·H^1.5), and seasonal high groundwater separation (>= 2.0 ft). Read-only.",
+    signature: "bioretentionBasin(ctx: ScriptContext, spec: CivilBioretentionBasinSpec): CivilBioretentionBasinCheckResult",
+    example: layout(`    const res = civil.bioretentionBasin(ctx, { mark: "BIO-1", facility_mode: "bioretention_full_infiltration", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });\n    ctx.report("Bioretention basin", { status: res.status, wqvFt3: res.detail.requiredWqvFt3, providedFt3: res.detail.totalProvidedStorageFt3, drainHr: res.detail.totalDraindownHr });`, "{}"),
+    topics: ["civil", "bioretention", "rain garden", "infiltration basin", "water quality volume", "wqv", "darcy", "darcy filter", "exfiltration", "subsoil infiltration", "draindown", "underdrain", "perforated underdrain", "overflow weir", "groundwater separation", "stormwater bmp", "low impact development", "lid", "bioswale", "planting media", "civil.bioretention_basin"],
+  },
+  {
+    name: "civil.bioretentionBasinBlock",
+    summary: "Validates stormwater bioretention / rain garden / infiltration basin inputs and returns flat live calculation sheet block options (`template: \"civil.bioretention_basin\"`, `title`, `options`) ready for `documents.placeCalcBlock`.",
+    signature: "bioretentionBasinBlock(spec: CivilBioretentionBasinBlockSpec): CivilBioretentionBasinBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-501", name: "BIORETENTION BASIN SIZING", discipline: "civil" });\n    const block = civil.bioretentionBasinBlock({ mark: "BIO-1", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(22) }, { title: block.title, options: block.options });\n    ctx.report("Placed bioretention block", { template: block.template, title: block.title });`, "{}"),
+    topics: ["civil", "bioretention", "rain garden", "infiltration basin", "wqv", "calc block", "sheet block", "stormwater bmp", "civil.bioretention_basin", "documents.placeCalcBlock"],
+  },
+  {
     name: "civil.stormNetwork",
     summary: "Reads per-pipe upstream and downstream inverts (mm), sump and orifice dimensions, chamber storage, storm runoff, Manning full-flow pipe capacity and upstream/downstream structure trace (`civil.storm_network`).",
     signature: "stormNetwork(ctx: ScriptContext, options?: { readonly elementId?: string }): unknown",
@@ -10165,6 +10207,22 @@ export default defineScript({
     example: layout(`    const sheet = documents.sheet(ctx, { number: "C-002", name: "Civil Notes & E&SC Sequence", discipline: "civil" });\n    const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });\n    const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");\n    ctx.report("Placed civil narratives", { seq, seed });`, '{ kinds: ["sheet", "view", "zone", "run_segment", "mep_system", "part", "civil.feature_line"] }'),
     searchPhrases: ["civil narrative E&SC seeding", "place civil general notes on sheet", "E&SC construction sequence notes", "seeding and stabilization table", "civil utility separation notes", "site plan certification approval block", "bind model quantities to civil notes"],
     topics: ["civil", "narrative", "esc", "erosion control", "seeding", "seeding table", "stabilization", "general notes", "utility notes", "certification", "approval block", "model quantities", "disturbed area", "pipe length"],
+  },
+  {
+    name: "civil.sheetPileWall",
+    summary: "USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever and anchored (free-earth support) steel sheet pile wall design (`civil.sheet_pile_wall`). Computes Rankine (`wallFrictionDeg = 0`) or Coulomb (`wallFrictionDeg > 0`) active/passive coefficients (`Ka`, `Kp`, factored `Kp_design = Kp / passiveFs`), zero net lateral earth force depth `L3`, exact theoretical and design embedment (`+30%` cantilever, `+20%` anchored), total pile length, zero-shear depth, maximum bending moment `M_max` (kip-ft/ft), tieback anchor tension `T` and design tie-rod load (`1.25T`, anchored walls), required elastic section modulus `Sx` (`Fb = 0.65 Fy`), auto-selected lightest compliant standard PZ/PZC sheet pile (`PZC13`, `PZ22`, `PZ27`, `PZC18`, `PZC26`, `PZ35`, `PZ40`) or provided section/embedment pass-fail check, and simplified differential-head hydraulic piping screening. Read-only. Put `civil.sheet_pile_wall` in `reads.calc`.",
+    signature: "sheetPileWall(ctx: ScriptContext, spec: CivilSheetPileWallSpec): RunResult",
+    example: layout(`    const res = civil.sheetPileWall(ctx, {\n      wallType: "anchored_free_earth",\n      retainedHeight: units.ft(22),\n      anchorDepth: units.ft(4),\n      waterTableDepth: units.ft(5),\n      frictionAngleDeg: 34,\n      soilUnitWeightPcf: 120,\n      saturatedUnitWeightPcf: 125,\n      providedSection: "PZ35",\n    });\n    if (res.ok) ctx.report("Sheet pile wall", res.run.values);`, '{ calc: ["civil.sheet_pile_wall"] }'),
+    searchPhrases: ["sheet pile wall embedment depth USACE EM 1110-2-2504", "cantilever sheet pile wall bending moment and section modulus", "anchored bulkhead free earth support tieback force", "size PZ27 or PZC26 steel sheet piling", "sheet pile wall differential water head piping check"],
+    topics: ["civil", "geotechnical", "sheet pile", "sheet pile wall", "sheet piling", "bulkhead", "cantilever", "anchored", "free earth support", "tieback", "embedment", "rankine", "coulomb", "usace", "em 1110-2-2504", "pz22", "pz27", "pz35", "pz40", "pzc13", "pzc18", "pzc26", "piping", "civil.sheet_pile_wall"],
+  },
+  {
+    name: "civil.sheetPileWallBlock",
+    summary: "Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: \"civil.sheet_pile_wall\", options }`) for `documents.placeCalcBlock`. Validates geometry, soil, groundwater, and PZ/PZC section options upfront so sheet output matches `civil.sheetPileWall` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-509", name: "SHEET PILE WALL DESIGN", discipline: "civil" });\n    const block = civil.sheetPileWallBlock({\n      wallType: "cantilever",\n      retainedHeight: units.ft(12),\n      frictionAngleDeg: 32,\n      soilUnitWeightPcf: 120,\n      surchargePsf: 200,\n      mark: "SPW-1",\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet"] }'),
+    searchPhrases: ["place sheet pile wall calc block on sheet", "sheet pile calculation block USACE"],
+    topics: ["civil", "sheet pile", "sheet pile wall", "calc block", "live block", "sheet", "placeCalcBlock", "usace", "civil.sheet_pile_wall"],
   },
   {
     name: "branches.current",

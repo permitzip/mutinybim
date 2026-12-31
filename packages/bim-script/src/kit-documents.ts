@@ -103,7 +103,8 @@ import {
   findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
   traceUnderlayPolyline, type UnderlayPolylineTrace, type UnderlayPolylineTraceSpec, type UnderlayTraceMode,
   searchUnderlayText, type UnderlayTextBounds, type UnderlayTextMatchMode, type UnderlayTextSearch, type UnderlayTextSearchSpec,
-  readRegisteredPlan, type PlanFrame,
+  readRegisteredPlan, readPlanSet, vectorsForPlanRead,
+  type PlanFrame, type PlanSetEntrySpec, type PlanSetRead, type PlanSetSpec,
   crossCheckUnderlayPair,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
@@ -708,7 +709,7 @@ const REVIEW_ASSIGNMENTS_OPTIONS = new Set(["template", "assignments", "deliveri
 const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arrivals", "responses"]);
 const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
 const SUGGEST_PDF_GANTT_BANDS_OPTIONS = knownOptionKeys<SuggestPdfGanttBandsOptions>({ layers: true, maxBands: true });
-const CAD_UNIT_BY_MM: Readonly<Record<number, CadUnit>> = { 1: "mm", 10: "cm", 1000: "m", 25.4: "in", 304.8: "ft" };
+
 
 const PLAN_FRAME_OPTIONS = knownOptionKeys<ReadPlanFrame>({
   crop: true,
@@ -727,6 +728,38 @@ const PLAN_FRAME_OPTIONS = knownOptionKeys<ReadPlanFrame>({
 });
 const PLAN_CROP_OPTIONS = knownOptionKeys<PlanFrame["crop"]>({ minX: true, minY: true, maxX: true, maxY: true });
 const PLAN_CONTROL_OPTIONS = knownOptionKeys<PlanFrame["controls"][number]>({ sheet: true, modelMm: true });
+const PLAN_SET_OPTIONS = knownOptionKeys<PlanSetSpec>({
+  plans: true,
+  crop: true,
+  controls: true,
+  maxResidualMm: true,
+  layers: true,
+  doorLayers: true,
+  windowLayers: true,
+  wallThicknessMm: true,
+  doorWidthMm: true,
+  windowWidthMm: true,
+  maxGapMm: true,
+  assumedThicknessMm: true,
+  includeOpenings: true,
+  stackToleranceMm: true,
+});
+const PLAN_SET_ENTRY_OPTIONS = knownOptionKeys<PlanSetEntrySpec>({
+  level: true,
+  underlayId: true,
+  crop: true,
+  controls: true,
+  maxResidualMm: true,
+  layers: true,
+  doorLayers: true,
+  windowLayers: true,
+  wallThicknessMm: true,
+  doorWidthMm: true,
+  windowWidthMm: true,
+  maxGapMm: true,
+  assumedThicknessMm: true,
+  includeOpenings: true,
+});
 
 export type {
   AudienceCalendarInput,
@@ -10917,15 +10950,45 @@ export const documents = {
       if (resolved.status === "none") throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
       if (underlay.placement && underlay.placement.kind !== "level")
         throw new ScriptRunError(`documents.readPlan: "${id}" is hosted on a ${underlay.placement.kind.replace("_", " ")}, not a level. Read a plan linked to a level.`);
-      // Carry the calibrated CAD unit into the reader when a DWG/DXF underlay omitted vectors.cadUnit.
-      const inferredCadUnit =
-        underlay.source.format !== "pdf" && !resolved.vectors.cadUnit
-          ? (underlay.calibration?.method === "cad_units" ? CAD_UNIT_BY_MM[underlay.calibration.mmPerUnit] : undefined) ?? "mm"
-          : undefined;
-      const vectors = inferredCadUnit ? { ...resolved.vectors, cadUnit: inferredCadUnit } : resolved.vectors;
+      const vectors = vectorsForPlanRead(underlay, resolved.vectors);
       const basePlan = readRegisteredPlan(vectors, frame, unitSystemOf(model));
       return joinPlanTagsAndFixtures(model, underlay, vectors, frame, basePlan);
     });
+  },
+  /**
+   * Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one call, checking each sheet's grid
+   * controls and reporting a grid residual per level (`maxMm`, `rmsMm`, `perPointMm`, `withinLimit`, `limitMm`)
+   * plus cross-level vertical wall alignment (`verticalAlignment`) and set summary (`exceededLevelIds`,
+   * `worstResidualMm`, `worstLevelId`, candidate counts). Strictly read-only: places nothing and never mutates
+   * the model. Refuses empty or oversized (> 32) sets, duplicate levels or underlays, unknown levels/underlays,
+   * and underlays hosted on the wrong level.
+   */
+  readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead {
+    assertKnownOptions(spec, PLAN_SET_OPTIONS, "documents.readPlanSet");
+    if (spec.crop && typeof spec.crop === "object") assertKnownOptions(spec.crop, PLAN_CROP_OPTIONS, "documents.readPlanSet.crop");
+    if (Array.isArray(spec.controls as unknown)) {
+      spec.controls?.forEach((control, index) => {
+        if (control && typeof control === "object") assertKnownOptions(control, PLAN_CONTROL_OPTIONS, `documents.readPlanSet.controls[${index}]`);
+      });
+    }
+    if (Array.isArray(spec.plans as unknown)) {
+      spec.plans.forEach((entry, index) => {
+        if (entry && typeof entry === "object") {
+          assertKnownOptions(entry, PLAN_SET_ENTRY_OPTIONS, `documents.readPlanSet.plans[${index}]`);
+          if (entry.crop && typeof entry.crop === "object") {
+            assertKnownOptions(entry.crop, PLAN_CROP_OPTIONS, `documents.readPlanSet.plans[${index}].crop`);
+          }
+          if (Array.isArray(entry.controls as unknown)) {
+            entry.controls?.forEach((control, cIdx) => {
+              if (control && typeof control === "object") {
+                assertKnownOptions(control, PLAN_CONTROL_OPTIONS, `documents.readPlanSet.plans[${index}].controls[${cIdx}]`);
+              }
+            });
+          }
+        }
+      });
+    }
+    return onWorking(ctx, "documents.readPlanSet", (model) => readPlanSet(model, spec));
   },
   /**
    * Compares the stored linework and vector text of two placed drawing underlays, without editing either.

@@ -133,6 +133,13 @@ export const nacVoltageDropInputSchema = z
     }
     if (hasSegments && val.segments) {
       const segTotalA = val.segments.reduce((sum, s) => sum + s.appliance_count * s.current_per_appliance_a, 0);
+      if (val.total_alarm_current_a !== undefined && Math.abs(val.total_alarm_current_a - segTotalA) > EPS) {
+        ctx.addIssue({ code: "custom", path: ["total_alarm_current_a"], message: "Total alarm current disagrees with the appliance segments." });
+      }
+      const outgoingFt = val.segments.reduce((sum, segment) => sum + segment.distance_from_prev_ft, 0);
+      if (val.total_run_ft !== undefined && Math.abs(val.total_run_ft - outgoingFt) > EPS) {
+        ctx.addIssue({ code: "custom", path: ["total_run_ft"], message: "Total run length disagrees with the outgoing segments. Specify any Class A return separately." });
+      }
       if (segTotalA <= 0) {
         ctx.addIssue({
           code: "custom",
@@ -503,7 +510,9 @@ export function calculateNacVoltageDrop(raw: NacVoltageDropInput): NacVoltageDro
   const assumptions: string[] = [];
 
   if (input.circuit_class === "class_a") {
-    if (method === "point_to_point") {
+    // Segment distances stop at the last appliance even when all its loads are
+    // lumped there. Only a standalone total_run_ft can describe a full loop.
+    if (hasSegments) {
       returnLegFt = input.return_leg_ft ?? totalRunFt;
       effectiveFaultLoopFt = totalRunFt + returnLegFt;
       if (input.return_leg_ft === undefined) {

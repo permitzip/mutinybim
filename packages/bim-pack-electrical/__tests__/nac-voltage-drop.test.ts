@@ -168,6 +168,19 @@ describe("electrical.nac_voltage_drop (NFPA 72-2022)", () => {
     }
   });
 
+  it("retains the Class A return when appliance loads are lumped, without doubling a full loop", () => {
+    const spec = { circuit_class: "class_a", method: "lumped_end_of_line", wire_awg: "14" } as const;
+    const segments = [{ label: "Horn", distance_from_prev_ft: 300, appliance_count: 5, current_per_appliance_a: 0.2 }];
+    const bySegment = calculateNacVoltageDrop({ ...spec, segments });
+    expect(bySegment.returnLegFt).toBe(300);
+    expect(bySegment.effectiveFaultLoopFt).toBe(600);
+    expect(bySegment.worstCaseVdV).toBeCloseTo(3.684, 6);
+    expect(calculateNacVoltageDrop({ ...spec, segments, return_leg_ft: 125 }).effectiveFaultLoopFt).toBe(425);
+    expect(calculateNacVoltageDrop({ ...spec, total_run_ft: 600, total_alarm_current_a: 1 }).worstCaseVdV).toBeCloseTo(3.684, 6);
+    expect(() => calculateNacVoltageDrop({ ...spec, segments, total_alarm_current_a: 3 })).toThrow(/current disagrees/);
+    expect(() => calculateNacVoltageDrop({ ...spec, segments, total_run_ft: 400 })).toThrow(/length disagrees/);
+  });
+
   it("refuses invalid inputs fail-closed", () => {
     expect(() => calculateNacVoltageDrop({ wire_awg: "14" })).toThrow(NacVoltageDropInputError);
     expect(() =>
