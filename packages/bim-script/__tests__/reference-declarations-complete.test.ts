@@ -255,6 +255,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["ConstructabilityAreaUnlocated", "Same<K.ConstructabilityAreaUnlocated, R.ConstructabilityAreaUnlocated>"],
   ["ConstructabilityAreaRisk", "Same<K.ConstructabilityAreaRisk, R.ConstructabilityAreaRisk>"],
   ["ConstructabilityReview", "Same<K.ConstructabilityReview, R.ConstructabilityReview>"],
+  ["ProgressVsBaselineSpec", "Same<K.ProgressVsBaselineSpec, R.ProgressVsBaselineSpec>"],
+  ["ProgressVsBaselineResult", "Same<K.ProgressVsBaselineResult, R.ProgressVsBaselineResult>"],
   ["ReadPlanFrame", "Same<K.ReadPlanFrame, R.ReadPlanFrame>"],
   ["PlanReadNearestLabel", "Same<K.PlanReadNearestLabel, R.PlanReadNearestLabel>"],
   ["PlanReadTag", "Same<K.PlanReadTag, R.PlanReadTag>"],
