@@ -1,7 +1,7 @@
 import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { fixtureUnitSources, setFixtureUnits } from "./kit-fixture-units";
 export type { FixtureUnitReading, FixtureUnitSourceSpec, FixtureUnitSourcesReport, FixtureUnitsSpec, FixtureUnitStatus } from "./kit-fixture-units";
-import { isIpc2021Basis, requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
+import { isIpc2021Basis, requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult, type RunResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
   storedField,
@@ -65,6 +65,13 @@ export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePrevie
 import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type PlaceRoofScupperSpec } from "./kit-roof-scupper";
 export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
+import {
+  prvWaterHammer,
+  prvWaterHammerBlock,
+  type PrvWaterHammerBlock,
+  type PrvWaterHammerBlockSpec,
+  type PrvWaterHammerSpec,
+} from "./kit-prv-water-hammer";
 import { READ_FIXTURE_SYMBOLS_OPTIONS, readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
@@ -1907,6 +1914,24 @@ export const plumbing = {
   reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview {
     assertKnownOptions(spec, EXPANSION_TANK_OPTIONS, "plumbing.reviewExpansionTank");
     return ctx.read<ExpansionTankReview>("plumbing.review_expansion_tank", spec);
+  },
+
+  /**
+   * ASPE Vol. 2 / IPC 2021 §604.8, §604.9, §607.3 & PDI-WH 201 domestic water
+   * PRV station sizing, cavitation & two-stage reduction check, Joukowsky surge
+   * analysis, and water hammer arrester selection. Edits nothing. Put
+   * `plumbing.prv_water_hammer` in `reads.calc`.
+   */
+  prvWaterHammer(ctx: ScriptContext, spec: PrvWaterHammerSpec): RunResult {
+    return prvWaterHammer(ctx, spec);
+  },
+
+  /**
+   * Live PRV station & water hammer calculation sheet block payload
+   * (`plumbing.prv_water_hammer`) ready for `documents.placeCalcBlock`.
+   */
+  prvWaterHammerBlock(spec: PrvWaterHammerBlockSpec): PrvWaterHammerBlock {
+    return prvWaterHammerBlock(spec);
   },
 
   /**

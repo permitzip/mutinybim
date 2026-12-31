@@ -8853,6 +8853,22 @@ export default defineScript({
     example: kitExampleSource("expansion-tank-review"),
   },
   {
+    name: "plumbing.prvWaterHammer",
+    summary: "ASPE Vol. 2 / IPC 2021 §604.8, §604.9, §607.3 & PDI-WH 201 domestic water Pressure Reducing Valve (PRV) station sizing, cavitation & two-stage reduction check, Joukowsky water hammer surge calculation, and PDI-WH 201 arrester sizing. Sizes single or parallel 1/3 + 2/3 PRV banks by Cv (recommending parallel staging above 30 gpm or 5:1 turndown), flags two-stage series reduction when static reduction ratio r > 3.0 or flowing ISA cavitation index sigma < 1.5, flags IPC §607.3 closed-system thermal expansion control, computes Korteweg acoustic wave speed and rapid or gradual closure surge pressure across copper Type L/K, Sch 40 steel, PEX, or CPVC, checks cold (8 fps) and hot (>= 110 °F, 5 fps) velocity limits, and selects PDI-WH 201 Size A–F (or multiple F) arresters within 20 ft of quick-closing valves. Edits nothing. Put `plumbing.prv_water_hammer` in `reads.calc`.",
+    signature: "prvWaterHammer(ctx: ScriptContext, spec: PrvWaterHammerSpec): RunResult",
+    topics: ["plumbing", "PRV", "pressure reducing valve", "pressure reduction", "cavitation", "two-stage PRV", "parallel PRV", "water hammer", "water hammer arrester", "Joukowsky", "surge", "PDI-WH 201", "IPC 604.8", "IPC 604.9", "IPC 607.3", "plumbing.prv_water_hammer", "P-508"],
+    searchPhrases: ["size domestic water PRV station", "water hammer arrester PDI-WH 201", "PRV cavitation and two-stage check"],
+    example: kitExampleSource("prv-water-hammer-study"),
+  },
+  {
+    name: "plumbing.prvWaterHammerBlock",
+    summary: "Build a live calculation sheet block payload (`{ template: \"plumbing.prv_water_hammer\", options }`) for `documents.placeCalcBlock` showing PRV station sizing, cavitation & two-stage verification, thermal expansion advisory, Joukowsky surge, and PDI-WH 201 water hammer arrester selection.",
+    signature: "prvWaterHammerBlock(spec: PrvWaterHammerBlockSpec): PrvWaterHammerBlock",
+    topics: ["plumbing", "PRV", "pressure reducing valve", "water hammer", "PDI-WH 201", "calc block", "live block", "sheet", "placeCalcBlock", "plumbing.prv_water_hammer", "P-508"],
+    searchPhrases: ["place PRV and water hammer calc block on sheet", "PRV station calculation sheet block"],
+    example: kitExampleSource("prv-water-hammer-study"),
+  },
+  {
     name: "plumbing.reviewApplianceVent",
     summary: "Measure the exhaust and combustion air pipes of one direct vent or condensing gas appliance, such as a tankless water heater, against the maker's instructions. It follows each pipe from the appliance's connector to its end, adds the straight pipe between fittings and what each elbow counts for, and compares the total with the longest length allowed. It also finds a pipe of another size, a joined pipe, a fan on the way, an exhaust that goes down on its way out or rises less than the maker asks, and open ends that are too close together. No limit is built in: they differ by model, so give them in rule with their source. Anything missing leaves the length not known, never within. notChecked lists what it never looks at, such as where the pipes end. Duct is always drawn level, so an exhaust drawn as duct gets rise_not_drawn when minRise is given: its rise can't be checked. Read part, part_type, run_segment, run_fitting and mep_system. Route the pipes with plumbing.connectCombustionVent. The live sheet block plumbing.appliance_vent prints it.",
     signature: "reviewApplianceVent(ctx: ScriptContext, spec: ApplianceVentSpec): ApplianceVentReview",

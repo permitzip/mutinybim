@@ -16943,6 +16943,41 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export type PrvWaterHammerPipeMaterial = "copper_l" | "copper_k" | "sch40_steel" | "pex" | "cpvc";
+
+/** Inputs for plumbing.prvWaterHammer (ASPE / IPC §604.8, §604.9, §607.3 & PDI-WH 201). */
+export interface PrvWaterHammerSpec {
+  readonly stationLabel?: string;
+  readonly basis?: string;
+  readonly inletStatic: Measure | number;
+  readonly inletResidual: Measure | number;
+  readonly outletSetpoint?: Measure | number;
+  readonly peakFlow: Measure | number;
+  readonly lowFlow?: Measure | number;
+  readonly waterTemp?: Measure | number;
+  readonly pipeMaterial: PrvWaterHammerPipeMaterial;
+  readonly branchDiameter: Measure | number;
+  readonly fixtureUnitsWsfu?: number;
+  readonly quickClosingFixtureCount?: number;
+  readonly branchLength?: Measure | number;
+  readonly closureTimeS?: number;
+  readonly maxTransient?: Measure | number;
+  readonly twoStageProvided?: boolean;
+  readonly arresterProvided?: boolean;
+  readonly arresterDistance?: Measure | number;
+}
+
+/** Inputs for plumbing.prvWaterHammerBlock: same as PrvWaterHammerSpec plus optional sheet title mark. */
+export interface PrvWaterHammerBlockSpec extends PrvWaterHammerSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PrvWaterHammerBlock {
+  readonly template: "plumbing.prv_water_hammer";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface ExpansionTankSpec {
   readonly tank: string;
   /** The most pressure the system may reach at the tank: some way below the relief valve's setting. */

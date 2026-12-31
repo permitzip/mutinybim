@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **31/134 calcs** (82 cases, 25 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **32/135 calcs** (86 cases, 26 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 5 edge), `struct`: 13/63 (44 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
-| `plumbing` | 4 / 16 | 8 | 4 |
+| `plumbing` | 5 / 17 | 12 | 5 |
 | `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **31 / 134** | **82** | **25** |
+| **Total** | **32 / 135** | **86** | **26** |
 
 ## Calculations
 
@@ -83,6 +83,7 @@ Reference case coverage: **31/134 calcs** (82 cases, 25 edge-of-range) — `civi
 | `plumbing.outfall_audit` | Gravity outfall multi-branch audit (slope, invert, flood-level rim & IPC 715.1 backwater) | plumbing | Audits every fixture and open-ended gravity drainage branch reaching each sewer connection / gravity outfall: verifies slope toward outfall, invert clearance (IPC 712.1), per-branch flood-level rim vs. upstream manhole cover, and IPC 715.1 backwater valve protection (including rejecting above-rim branches routed through a shared valve). Excludes vent piping and non-fixture terminals (cleanouts, VTRs). | none yet |
 | `plumbing.pipe_system` | Pipe system hydraulics (water, drainage, gas) | plumbing | The kernel's pipe hydraulics report for one system on the plugin interface: water pressures to the critical fixture, drainage capacity at slope and stacks, or gas drop over the longest run. Identical numbers to bim_pipe_report. | none yet |
 | `plumbing.pressure_report` | Domestic water pressure loss report | plumbing | Starts at the design minimum (or flow test / hydrant N^1.85 curve) pressure and deducts meter, backflow preventer, tap, PRV, static head (height × 0.433) and the highest fixture pressure from Table 604.3, giving the pressure left to overcome pipe friction (and the allowable loss per 100 ft when the developed length is given). | 2 (2 hand; 1 edge) |
+| `plumbing.prv_water_hammer` | Water PRV Sizing, Cavitation & Water Hammer Arrester (ASPE / IPC §604.8 & PDI-WH 201) | plumbing | Sizes domestic water pressure-reducing valve (PRV) stations (Cv, single vs parallel 1/3 + 2/3 staging), checks ISA cavitation index and two-stage reduction thresholds (r > 3.0 or sigma < 1.5), flags IPC §607.3 thermal expansion control, computes Joukowsky acoustic wave speed and transient surge pressure (rapid or gradual valve closure), and selects PDI-WH 201 water hammer arresters (Sizes A–F, <= 20 ft branch distance). | 4 (4 hand; 1 edge) |
 | `plumbing.service_demand` | Utility service demand (water and sewer, for a service-availability letter) | plumbing | Domestic water and sewer demand for a utility service-availability letter from a unit mix (1BR/2BR/3BR counts, or the model's unit spaces) and amenities (pool, clubhouse, fitness, retail): total fixture units read as peak gpm on a demand curve, average-day gpd, the meter and service size, and sewer average gpd by bedroom and use with the peak factor and peak flow. Every rate is a parameter with a cited default (sewer: 12VAC5-610-670 Table 5.1; meters: AWWA C700); the utility's own rates govern. Preliminary, for coordination. | none yet |
 | `plumbing.sewage_pump` | Sewage pump or ejector against its inflow | plumbing | The engineer's inflow (gpm) and head against the pump's rating point (712.4.2: capacity and head for the application). Fixture units are shown but not converted to a flow; without a gpm the check asks for one. | none yet |
 | `plumbing.size_drain` | Drain sizing by drainage fixture units | plumbing | DFU from Table 709.1 (or given), then the smallest building drain at its slope by Table 710.1(1), or horizontal branch / stack by Table 710.1(2), never under 3 in. when it serves a water closet (Table 710.1(1) note a; 704.2), with the Table 704.1 minimum slope for the size. Answers the size as a number (size_nominal_in) and as printed (size_in). Checks a drawn size. | none yet |
