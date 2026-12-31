@@ -46,6 +46,8 @@ export default defineScript({
       provided_stirrup_spacing_in: 6,
       provided_stirrup_leg_area_in2: 0.2,
       provided_al_in2: 2.2,
+      provided_al_bar_dia_in: 0.5,
+      provided_al_spacing_in: 9,
       material_source: "Synthetic structural notes (5,000 psi NWC, ASTM A615 Gr. 60)",
     };
     const sp1 = structural.rcBeamTorsion(ctx, sp1Inputs);
@@ -68,6 +70,8 @@ export default defineScript({
       provided_stirrup_spacing_in: 5,
       provided_stirrup_leg_area_in2: 0.2,
       provided_al_in2: 2.2,
+      provided_al_bar_dia_in: 0.5,
+      provided_al_spacing_in: 9,
       material_source: "Synthetic structural notes (5,000 psi NWC, ASTM A615 Gr. 60)",
     };
     const sp2 = structural.rcBeamTorsion(ctx, sp2Inputs);

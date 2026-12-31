@@ -43,7 +43,7 @@ export const RC_BEAM_TORSION_SCOPE_NOTE =
 
 export const RC_BEAM_TORSION_TYPES = ["equilibrium", "compatibility"] as const;
 export type RcBeamTorsionType = (typeof RC_BEAM_TORSION_TYPES)[number];
-export type RcBeamTorsionStatus = "PASS" | "FAIL";
+export type RcBeamTorsionStatus = "PASS" | "FAIL" | "INCOMPLETE";
 
 export const rcBeamTorsionInputSchema = z
   .object({
@@ -227,8 +227,8 @@ export interface RcBeamTorsionResult {
   readonly longitudinal_steel_dc: number;
   readonly min_al_bar_dia_in: number;
   readonly max_al_perimeter_spacing_in: number;
-  readonly al_bar_dia_ok: boolean;
-  readonly al_spacing_ok: boolean;
+  readonly al_bar_dia_ok: boolean | null;
+  readonly al_spacing_ok: boolean | null;
   readonly longitudinal_steel_ok: boolean;
   readonly governing_dc: number;
   readonly material_source: string;
@@ -367,18 +367,21 @@ export function evaluateRcBeamTorsion(i: RcBeamTorsionParsed): RcBeamTorsionResu
 
   const spacingForBarDia = i.provided_stirrup_spacing_in ?? sMaxTorsion;
   const minAlBarDia = torsionCanBeNeglected ? 0 : Math.max(spacingForBarDia / 24, 0.375);
-  const alBarDiaOk = torsionCanBeNeglected || i.provided_al_bar_dia_in === undefined || i.provided_al_bar_dia_in >= minAlBarDia - 1e-9;
-  const alSpacingOk = torsionCanBeNeglected || i.provided_al_spacing_in === undefined || i.provided_al_spacing_in <= MAX_AL_PERIMETER_SPACING_IN + 1e-9;
-  const longitudinalSteelOk = (alReq <= 1e-12 || i.provided_al_in2 >= alReq - 1e-9) && alBarDiaOk && alSpacingOk;
+  // A supplied area cannot establish the diameter or distribution of those bars.
+  const alBarDiaOk = torsionCanBeNeglected ? true : i.provided_al_bar_dia_in === undefined ? null : i.provided_al_bar_dia_in >= minAlBarDia - 1e-9;
+  const alSpacingOk = torsionCanBeNeglected ? true : i.provided_al_spacing_in === undefined ? null : i.provided_al_spacing_in <= MAX_AL_PERIMETER_SPACING_IN + 1e-9;
+  const detailMissing = alBarDiaOk === null || alSpacingOk === null;
+  const longitudinalFailure = i.provided_al_in2 < alReq - 1e-9 || alBarDiaOk === false || alSpacingOk === false;
+  const longitudinalSteelOk = !longitudinalFailure && !detailMissing;
 
   const failedChecks: string[] = [];
   if (!sectionSizeOk) failedChecks.push("section_crushing");
   if (!transverseSteelOk) failedChecks.push("transverse_steel");
   if (!stirrupSpacingOk) failedChecks.push("stirrup_spacing");
-  if (!longitudinalSteelOk) failedChecks.push("longitudinal_steel");
+  if (longitudinalFailure) failedChecks.push("longitudinal_steel");
 
-  const overallPass = failedChecks.length === 0;
-  const status: RcBeamTorsionStatus = overallPass ? "PASS" : "FAIL";
+  const status: RcBeamTorsionStatus = failedChecks.length ? "FAIL" : detailMissing ? "INCOMPLETE" : "PASS";
+  const overallPass = status === "PASS";
 
   const finiteChecks = [
     aCp,
@@ -607,10 +610,14 @@ export function runRcBeamTorsion(i: RcBeamTorsionParsed): Output {
       cite: [CITE_SMAX_TORSION, CITE_SMAX_SHEAR],
     });
   }
-  if (!r.longitudinal_steel_ok) {
+  if (r.al_bar_dia_ok === null || r.al_spacing_ok === null) {
+    const missing = [r.al_bar_dia_ok === null && "bar diameter", r.al_spacing_ok === null && "maximum perimeter spacing"].filter(Boolean);
+    issues.push({ severity: "warning", message: "Provide longitudinal torsion " + missing.join(" and ") + " to finish the check.", cite: [CITE_AL_DETAIL] });
+  }
+  if (r.failed_checks.includes("longitudinal_steel")) {
     issues.push({
       severity: "error",
-      message: `Longitudinal torsional reinforcement FAIL (ACI 318-19 22.7.6.1 / 9.6.4.3 / 9.7.5): provided Al = ${roundTo(r.provided_al_in2, 3)} in2 vs required ${roundTo(r.al_req_in2, 3)} in2${!r.al_bar_dia_ok ? `; bar diameter below min ${roundTo(r.min_al_bar_dia_in, 3)} in` : ""}${!r.al_spacing_ok ? `; perimeter bar spacing exceeds 12 in` : ""}.`,
+      message: `Longitudinal torsional reinforcement FAIL (ACI 318-19 22.7.6.1 / 9.6.4.3 / 9.7.5): provided Al = ${roundTo(r.provided_al_in2, 3)} in2 vs required ${roundTo(r.al_req_in2, 3)} in2${r.al_bar_dia_ok === false ? `; bar diameter below min ${roundTo(r.min_al_bar_dia_in, 3)} in` : ""}${r.al_spacing_ok === false ? `; perimeter bar spacing exceeds 12 in` : ""}.`,
       cite: [CITE_TUBE, CITE_AL_MIN, CITE_AL_DETAIL],
     });
   }
@@ -673,6 +680,8 @@ export const RC_BEAM_TORSION_EXAMPLE: RcBeamTorsionInput = {
   provided_stirrup_spacing_in: 6,
   provided_stirrup_leg_area_in2: 0.2,
   provided_al_in2: 2.2,
+  provided_al_bar_dia_in: 0.5,
+  provided_al_spacing_in: 9,
   material_source: "Synthetic structural notes (5,000 psi NWC, ASTM A615 Gr. 60)",
 };
 

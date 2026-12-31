@@ -369,7 +369,7 @@ export default defineScript({
       torsion_type: "equilibrium",
       provided_stirrup_spacing_in: 6,
       provided_stirrup_leg_area_in2: 0.2,
-      provided_al_in2: 2.2,
+      provided_al_in2: 2.2, provided_al_bar_dia_in: 0.5, provided_al_spacing_in: 9,
     });
     ctx.report("RC beam torsion", { status: res.status, crushingDc: res.detail.section_crushing_dc, alReqIn2: res.detail.al_req_in2 });
   },
@@ -408,7 +408,7 @@ export default defineScript({
       torsion_type: "equilibrium",
       provided_stirrup_spacing_in: 6,
       provided_stirrup_leg_area_in2: 0.2,
-      provided_al_in2: 2.2,
+      provided_al_in2: 2.2, provided_al_bar_dia_in: 0.5, provided_al_spacing_in: 9,
     });
     const sheet = documents.sheet(ctx, { number: "S-797", name: "RC BEAM TORSION & SHEAR" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(32), y: units.mm(30) }, { title: block.title, options: block.options });

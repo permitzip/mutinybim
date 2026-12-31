@@ -36,6 +36,22 @@ describe("struct.rc_beam_torsion (ACI 318-19 §22.7)", () => {
     }
   });
 
+  it.each(["provided_al_bar_dia_in", "provided_al_spacing_in"] as const)("withholds a pass without %s on the sheet and in the calculator", (key) => {
+    const input = { ...RC_BEAM_TORSION_EXAMPLE, [key]: undefined };
+    expect(solve(input)).toMatchObject({ status: "INCOMPLETE", overall_pass: false, failed_checks: [], longitudinal_steel_ok: false });
+    expect(solve({ ...input, provided_al_in2: 0 }).status).toBe("FAIL");
+    expect(solve({ ...input, tu_kip_ft: 0 }).status).toBe("PASS");
+    const built = rcBeamTorsionSheetOptions(input);
+    if ("refused" in built) throw new Error(built.refused);
+    const spec = rcBeamTorsionSheetSpec({ options: built.options });
+    if ("refused" in spec) throw new Error(spec.refused);
+    const ev = evaluateCalcSheet({ elements: {} }, spec, { tables: { table: () => null }, limits: {} });
+    if ("refused" in ev) throw new Error(ev.refused);
+    const rendered = renderCalcSheet(spec, ev).text;
+    expect(rendered).toContain("INCOMPLETE");
+    expect(rendered).toContain(key === "provided_al_spacing_in" ? "perimeter spacing" : "bar diameter");
+  });
+
   it("matches Case 1: equilibrium torsion canopy spandrel beam -> PASS", () => {
     const out = runRcBeamTorsion(rcBeamTorsionInputSchema.parse(RC_BEAM_TORSION_EXAMPLE));
     const r = out.detail;

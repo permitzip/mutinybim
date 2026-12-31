@@ -158,6 +158,8 @@ describe("structural.rcBeamTorsion and structural.rcBeamTorsionBlock", () => {
           provided_stirrup_spacing_in: 6,
           provided_stirrup_leg_area_in2: 0.2,
           provided_al_in2: 2.8,
+          provided_al_bar_dia_in: 0.5,
+          provided_al_spacing_in: 9,
         });
         const block = structural.rcBeamTorsionBlock({
           mark: "SP-L",
@@ -174,6 +176,8 @@ describe("structural.rcBeamTorsion and structural.rcBeamTorsionBlock", () => {
           provided_stirrup_spacing_in: 6,
           provided_stirrup_leg_area_in2: 0.2,
           provided_al_in2: 2.8,
+          provided_al_bar_dia_in: 0.5,
+          provided_al_spacing_in: 9,
         });
         const sheet = documents.sheet(ctx, { number: "S-798", name: "FLANGED SPANDREL TORSION" });
         documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { title: block.title, options: block.options });

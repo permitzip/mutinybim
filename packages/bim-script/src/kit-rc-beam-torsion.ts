@@ -5,7 +5,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 const RC_BEAM_TORSION_CALC_ID = "struct.rc_beam_torsion" as const;
 
 export type RcBeamTorsionType = "equilibrium" | "compatibility";
-export type RcBeamTorsionStatus = "PASS" | "FAIL";
+export type RcBeamTorsionStatus = "PASS" | "FAIL" | "INCOMPLETE";
 export type RcBeamTorsionSectionType = "rectangular" | "l_spandrel" | "t_beam";
 
 export interface RcBeamTorsionSpec {
@@ -116,8 +116,8 @@ export interface RcBeamTorsionResult {
   readonly longitudinal_steel_dc: number;
   readonly min_al_bar_dia_in: number;
   readonly max_al_perimeter_spacing_in: number;
-  readonly al_bar_dia_ok: boolean;
-  readonly al_spacing_ok: boolean;
+  readonly al_bar_dia_ok: boolean | null;
+  readonly al_spacing_ok: boolean | null;
   readonly longitudinal_steel_ok: boolean;
   readonly governing_dc: number;
   readonly material_source: string;

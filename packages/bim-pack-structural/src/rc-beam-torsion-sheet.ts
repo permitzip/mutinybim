@@ -214,7 +214,7 @@ export function rcBeamTorsionSheetSpec(request: CalcSheetBuildRequest): CalcShee
       `${fmt(r.provided_al_in2, 2)} in2`,
       `req ${fmt(r.al_req_in2, 2)} in2 (str ${fmt(r.al_strength_in2, 2)}, min ${fmt(r.al_min_in2, 2)}; db >= ${fmt(r.min_al_bar_dia_in, 3)} in)`,
       r.longitudinal_steel_dc < 999 ? fmt(r.longitudinal_steel_dc, 3) : "N/P",
-      r.longitudinal_steel_ok ? "PASS" : "FAIL",
+      r.longitudinal_steel_ok ? "PASS" : r.failed_checks.includes("longitudinal_steel") ? "FAIL" : "INCOMPLETE",
     ],
   ];
 
@@ -223,7 +223,9 @@ export function rcBeamTorsionSheetSpec(request: CalcSheetBuildRequest): CalcShee
       text(mark ?? "RC Spandrel"),
       text(r.torsion_type),
       `Crush ${fmt(r.section_crushing_dc, 2)}, Stirrup ${r.transverse_steel_dc < 999 ? fmt(r.transverse_steel_dc, 2) : "N/P"}, Al ${r.longitudinal_steel_dc < 999 ? fmt(r.longitudinal_steel_dc, 2) : "N/P"}`,
-      r.failed_checks.length === 0 ? "All ACI 318-19 22.7 checks satisfied" : text(`Failed: ${r.failed_checks.join(", ")}`),
+      r.status === "INCOMPLETE"
+        ? text("Provide " + [r.al_bar_dia_ok === null && "bar diameter", r.al_spacing_ok === null && "perimeter spacing"].filter(Boolean).join(" and "))
+        : r.overall_pass ? "All listed checks satisfied" : text(`Failed: ${r.failed_checks.join(", ")}`),
       r.status,
     ],
   ];

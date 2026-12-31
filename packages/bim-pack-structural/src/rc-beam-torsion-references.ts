@@ -31,6 +31,8 @@ export const RC_BEAM_TORSION_REFERENCES: readonly CalcReferenceCase[] = [
       provided_stirrup_spacing_in: 6,
       provided_stirrup_leg_area_in2: 0.2,
       provided_al_in2: 2.2,
+      provided_al_bar_dia_in: 0.5,
+      provided_al_spacing_in: 9,
       material_source: SRC,
     },
     expect: {
@@ -99,6 +101,8 @@ export const RC_BEAM_TORSION_REFERENCES: readonly CalcReferenceCase[] = [
       provided_stirrup_spacing_in: 5,
       provided_stirrup_leg_area_in2: 0.2,
       provided_al_in2: 2.2,
+      provided_al_bar_dia_in: 0.5,
+      provided_al_spacing_in: 9,
       material_source: SRC,
     },
     expect: {
