@@ -40,13 +40,13 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
-| Lint rules | 24 |
+| Lint rules | 25 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Pack reads | 34 |
-| Parameter sets | 8 |
+| Parameter sets | 9 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
@@ -205,7 +205,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 4 |
-| Calculation sheets | 21 |
+| Calculation sheets | 22 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 20 |
@@ -259,11 +259,11 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 59 |
+| Lint rules | 60 |
 | Materials | 12 |
 | Measure rules | 9 |
 | Network adapters | 1 |
-| Pack reads | 2 |
+| Pack reads | 3 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |

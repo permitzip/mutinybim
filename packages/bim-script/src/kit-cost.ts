@@ -27,6 +27,10 @@ import {
   priceQuantityDeltas,
   carbonQuantityDeltas,
   priceTakeoff,
+  earnedValue,
+  earnedValueOptionsProblem,
+  type EarnedValueOptions,
+  type EarnedValueReport,
   reconcileCheckedCostReports,
   procurementPlanDigest,
   reviewProcurementLedger,
@@ -74,7 +78,7 @@ import {
   type CompareCostSourcesOptions,
   type PricedDelta,
   type CarbonDelta,
-  type CarbonFactorSourceDef,
+  type DeltaCarbonFactorSourceDef,
   type PricedTakeoff,
   type PriceTakeoffOptions,
   type PinnedFundingMap,
@@ -252,13 +256,17 @@ export type {
   CarbonCoverageStatus,
   CarbonDelta,
   CarbonDeltaLine,
-  CarbonFactor,
-  CarbonFactorSourceDef,
-  CarbonModule,
+  DeltaCarbonFactor,
+  DeltaCarbonFactorSourceDef,
+  DeltaCarbonModule,
   UnfactoredCarbonLine,
   PricedTakeoff,
   PricedTakeoffLineMapping,
   PricedTakeoffReportInput,
+  EarnedValueOptions,
+  EarnedValueReport,
+  EarnedValueTotals,
+  StageEarnedValue,
   PricingBaseline,
   PricingChangeKind,
   PricingCoverage,
@@ -968,6 +976,60 @@ export const cost = {
     }
   },
   /**
+   * Earned value from priced installed quantity on a day (#2291): computes planned value (PV), earned value (EV from
+   * elements recorded installed or inspected by `on`), schedule variance (SV = EV − PV), and schedule performance
+   * index (SPI = EV / PV) per construction stage and overall using one party's private price book in memory (never
+   * storing money in the model). Unpriced elements are reported transparently rather than fabricated as $0.
+   * Needs the whole model (`reads: { all: true }`).
+   */
+  earnedValue(
+    ctx: ScriptContext,
+    sourceId: string,
+    reader: ReaderParty,
+    options: Omit<EarnedValueOptions, "stageIds"> & { readonly stages?: readonly string[]; readonly stageIds?: readonly string[] },
+  ): EarnedValueReport {
+    const helper = "cost.earnedValue";
+    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+      throw new ScriptRunError(`${helper}(ctx, sourceId, reader, { on, sources }) takes an options object with \`on\` (YYYY-MM-DD).`);
+    }
+    assertKnownOptions(
+      options,
+      knownOptionKeys<{ on: string; stages?: readonly string[]; stageIds?: readonly string[]; sources?: PriceTakeoffOptions["sources"]; phaseId?: string }>({
+        on: true,
+        stages: true,
+        stageIds: true,
+        sources: true,
+        phaseId: true,
+      }),
+      helper,
+    );
+    if (options.stages !== undefined && options.stageIds !== undefined) {
+      throw new ScriptRunError(`${helper}: pass \`stages\` or \`stageIds\`, not both.`);
+    }
+    const stageIds = options.stages ?? options.stageIds;
+    const kernelOptions: EarnedValueOptions = {
+      on: options.on,
+      ...(stageIds !== undefined ? { stageIds } : {}),
+      ...(options.sources !== undefined ? { sources: options.sources } : {}),
+      ...(options.phaseId !== undefined ? { phaseId: options.phaseId } : {}),
+    };
+    try {
+      return onCompleteWorking(
+        ctx,
+        helper,
+        (model) => {
+          const problem = earnedValueOptionsProblem(model, kernelOptions);
+          if (problem) throw new ScriptRunError(`${helper}: ${problem}.`);
+          return earnedValue(model, sourceId, reader, kernelOptions);
+        },
+        `${helper} prices every element of every scoped construction stage: set reads: { all: true } and run the script again.`,
+      );
+    } catch (err) {
+      if (err instanceof ScriptRunError) throw err;
+      throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
+  },
+  /**
    * Price a change order's quantity lines with one party's private `CostSourceDef`, in memory.
    * A line the book has no general rate for is listed in `noRate`, never priced at $0.
    * A line marked `work: "demolition"` takes the book's demolition rates only.
@@ -987,16 +1049,16 @@ export const cost = {
   /**
    * Embodied carbon A1-A3 deltas over quantity delta lines (`cost.versionDelta(ctx).lines` or
    * `cost.quantityChange(ctx, { added }).lines`), evaluated in memory against a caller-supplied
-   * `CarbonFactorSourceDef` (#2274, #2147). Ships no default factors and stores none in the model.
+   * `DeltaCarbonFactorSourceDef` (#2274, #2147). Ships no default factors and stores none in the model.
    * Each factored line reports its `kgCO2e` delta, declared unit, and factor attribution; unfactored
    * lines and unit mismatches are listed explicitly in `unfactored` (never silently zeroed).
    * `totalKgCO2e` is `null` whenever no lines were factored. Scope is cradle-to-gate A1-A3; Module D
    * and biogenic carbon are never netted into A1-A3 totals.
    */
-  carbonDelta(deltas: readonly (QuantityDelta | QuantityDeltaEvidence)[], source: CarbonFactorSourceDef): CarbonDelta {
+  carbonDelta(deltas: readonly (QuantityDelta | QuantityDeltaEvidence)[], source: DeltaCarbonFactorSourceDef): CarbonDelta {
     if (!Array.isArray(deltas)) {
       throw new ScriptRunError(
-        "cost.carbonDelta(deltas, source) expects deltas as a list of quantity delta lines (such as change.lines from cost.versionDelta or cost.quantityChange) and a CarbonFactorSourceDef ({ id, source, version, factors }).",
+        "cost.carbonDelta(deltas, source) expects deltas as a list of quantity delta lines (such as change.lines from cost.versionDelta or cost.quantityChange) and a DeltaCarbonFactorSourceDef ({ id, source, version, factors }).",
       );
     }
     try {

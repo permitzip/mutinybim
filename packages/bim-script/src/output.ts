@@ -63,13 +63,15 @@ export interface ScriptRenderRequest {
   readonly longEdgePx?: number;
 }
 
-/** One point of a layout point file: a name, a code (`grid`, `wall`, `sleeve`, `anchor`...) and its model position in millimetres. */
+/** One point of a layout point file: a name, a code (`grid`, `wall`, `sleeve`, `anchor`...), model position in mm, and optional anchor metadata. */
 export interface ScriptLayoutPoint {
   readonly name: string;
   readonly code: string;
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  readonly anchorType?: string;
+  readonly embedmentMm?: number;
 }
 
 const metricSetShape = z.looseObject({ id: z.string().min(1).max(64), metrics: z.array(z.looseObject({ id: z.string(), read: z.string() })).min(1).max(MAX_METRICS) });
@@ -143,7 +145,7 @@ export interface ScriptExportRequest {
   readonly zip?: boolean;
   /** Fraction used for ideal-loads dehumidification in an epJSON export. */
   readonly indoorRelativeHumidity?: number;
-  /** The points of a `layout-points-csv` file, model millimetres (`documents.layoutPoints`). */
+  /** The points of a `layout-points-csv`, `layout-points-dxf`, or `layout-points-landxml` file, model millimetres (`documents.layoutPoints`). */
   readonly points?: readonly ScriptLayoutPoint[];
   /** Coordinate column order of a `layout-points-csv` file (default `"northing_easting"`). */
   readonly columns?: "northing_easting" | "easting_northing";
@@ -477,6 +479,8 @@ const exportRequestSchema = z
       x: z.number().finite(),
       y: z.number().finite(),
       z: z.number().finite(),
+      anchorType: z.string().trim().min(1).max(80).refine((v) => !/[\r\n]/.test(v), "must not contain line breaks").optional(),
+      embedmentMm: z.number().finite().positive().optional(),
     }).strict()).min(1).max(MAX_SCRIPT_LAYOUT_POINTS).optional(),
     columns: z.enum(["northing_easting", "easting_northing"]).optional(),
     zones: z.array(z.object({
