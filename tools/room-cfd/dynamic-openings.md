@@ -1,0 +1,132 @@
+# Scheduled door and window airflow
+
+Use this dry, single-room research study to compare a closed room with a
+scheduled opening, wind reversal or cross ventilation. The agent sets
+`withOpenings: true` in `thermal.planRoomExchange` or the `room-exchange`
+example. Add `withTerminals: true` for balanced prescribed terminals.
+A proposal cannot authorize a run or change geometry.
+
+## Operator review
+
+Follow [the local review procedure](room-review.md). Use a rectangular
+space and the current authorized export for the same project and revision.
+In the protected case, add one `openings` entry for **every** filled
+rectangular wall door and window. The following three-interval example
+uses synthetic window and door IDs. Replace these with the model IDs.
+
+```json
+{
+  "openings": [
+    {
+      "elementId": "window",
+      "dischargeCoefficient": 0.6,
+      "schedule": [
+        {"fraction": 0.025, "temperatureK": 293, "pressurePa": 0.1},
+        {"fraction": 0, "temperatureK": 293, "pressurePa": 0.1},
+        {"fraction": 0.025, "temperatureK": 293, "pressurePa": -0.1}
+      ]
+    },
+    {
+      "elementId": "door",
+      "dischargeCoefficient": 0.6,
+      "schedule": [
+        {"fraction": 0.025, "temperatureK": 293, "pressurePa": -0.1},
+        {"fraction": 0, "temperatureK": 293, "pressurePa": 0},
+        {"fraction": 0.025, "temperatureK": 293, "pressurePa": 0.1}
+      ]
+    }
+  ]
+}
+```
+
+- Inspect adjacency, orientation and actual room-local extents in the
+  review. The host derives them from the analytical shell. Unfilled
+  holes, split fills, roof openings and glazed walls are outside this
+  method. The limit is 12 openings and 24 total patches counting each
+  opening twice and each mechanical terminal once.
+- Supply one state per EnergyPlus zone interval beginning at the requested
+  start. Verify operability. A fixed pane must have zero fraction throughout.
+  Fraction means effective free area divided by gross rectangle area.
+  Convert from sash travel or leaf angle and obstructions before input.
+  Verify the discharge coefficient separately with measured or rated data.
+- Supply the outdoor or adjoining space dry-bulb temperature and gauge
+  pressure in Pa at the study room's floor, with one common reference.
+  Include wind exposure once. If the pressure excludes wind, an exterior
+  state can add `"wind": {"speedMps": 2, "coefficient": -0.4}` to contribute
+  −0.96 Pa. The pressure coefficient must correspond to this façade and
+  wind direction. The host cannot infer it from a weather file.
+- Review the six-face equivalent opaque epJSON and the load
+  assumptions. Remove separate infiltration, ventilation and fenestration
+  objects. Only the solid CFD wall area contributes its convective heat.
+  Apply the measured net port heat once. A closed aperture is an insulated
+  no-flow insert. The equivalent construction still covers the entire
+  parent face in EnergyPlus. This approximation omits glazing heat transfer,
+  sun, leakage through closed seals and the storage of moving leaves.
+- Verify the optional [prescribed mechanical flow](terminal-ports.md).
+  Use separate studies for turbulent jets, radiation and
+  duct loops. An adjacent space is a prescribed reservoir. Its temperature
+  and pressure receive no feedback from this room.
+- Approve the exact fingerprint only after checking these assumptions.
+  The host rechecks the space, openings, connected space identities and
+  schedules on approval and readback. A changed binding withdraws the study.
+
+## Method and interpretation
+
+The pressure balance follows the orifice relation and stack-pressure
+difference described in the EnergyPlus 26.1 Engineering Reference,
+§13.1.3.3, “Linkage models”, including Figure 13.3 on vertical openings.
+This implementation uses two equal-area midpoint strips and a single
+room pressure unknown. For strip height z in metres above the floor,
+
+```text
+Δp = p_reservoir + 0.5 ρ Cp V² − p_room + ρ g z (T_reservoir − T_room) / 300
+Q  = Cd A fraction sign(Δp) sqrt(2 |Δp| / ρ)
+```
+
+Use ρ = 1.2 kg/m³, g = 9.81 m/s² and the CFD Boussinesq coefficient
+1/300 K⁻¹. At each trial use the latest EnergyPlus zone air temperature
+and bisect on floor pressure until net opening flow balances. The two
+bands can flow in opposite directions. With equal temperatures, two
+opposing 2 m² openings at ±0.1 Pa, Cd 0.6 and 2.5% free area each have
+two strips carrying 0.006124 m³/s each. Any closed strip transfers zero
+mass and heat. With all strips closed, room pressure is indeterminate.
+
+Each strip applies its flow across the full strip, approximating a
+distributed opening. The mesh redistributes core cells to align edges
+and mid-heights while preserving the cell budget, wall layers and maximum
+spacing. If those constraints conflict, revise the spacing and replan.
+A partially open leaf's local jet shape and motion are unresolved.
+
+Inspect `steps[i].air.openings` for pressure, fraction and per-band
+`intoRoomM3s` (positive inward). Match each ID to `air.ventilation.records`
+for measured kg (positive outward) and heat J (positive inward).
+The replay includes both advection and inlet diffusion. Check each direction
+before summing. Require flow convergence within 0.1% using a 0.00001 m³/s
+denominator floor. Each strip must also pass the mesh and time sensitivity
+limits alongside the [room release checks](reviewed-exchange.md).
+An unstable or unqualified window cannot support a design change.
+
+With both engines installed, exercise the synthetic tests from here.
+The optional refinement test simulates operator approval.
+
+```sh
+RUN_ENERGYPLUS=1 node --import tsx --test dynamic-openings.test.mjs
+RUN_OPENING_REFINEMENT=1 node --import tsx --test --test-name-pattern="operator can review" dynamic-openings.test.mjs
+```
+
+## Live outdoor air and an open window in the same run
+
+Select all three flags `withOpenings`, `withTerminals` and `withOutdoorAir`.
+Bind the [live mixed-air pair](live-hvac.md) in the same protected case.
+The supply and return already balance, so the opening pressure solve
+balances the low and high bands independently. Each CFD trial updates both
+the mixed supply and the opening bands using the current thermal estimate.
+
+Check `air.ventilation.openingJ` against `envelope.openingW` times the
+interval duration. EnergyPlus receives only that measured opening heat.
+The supply and return heat already belong to the live system. Compare
+their sum with native HVAC delivery after subtracting opening heat from
+the combined CFD measurement. An intake fraction of zero is valid with
+an open door, and an airtight interval can still have outdoor air at the
+air handler. Review the schedules independently. This approximation
+excludes unbalanced mechanical pressurization and duct pressure feedback.

@@ -60,7 +60,7 @@ export function hvacBalance(applied, measured, ventilation, durationS) {
   const nodes = {supplyNode:measured.supplyNode,returnNode:measured.returnNode,outdoorNode:measured.outdoorNode};
   if (!checkHVAC(nodes,measured,applied)) throw Error("Unconfirmed live HVAC operating point.");
   const nativeJ = measured.sensibleW*durationS;
-  const differenceJ = ventilation.netJ-nativeJ;
+  const differenceJ = ventilation.netJ-(ventilation.openingJ ?? 0)-nativeJ;
   const limitJ = Math.max(0.1*durationS,0.05*Math.abs(nativeJ));
   if (!(Math.abs(differenceJ)<=limitJ)) throw Error("CFD terminal heat differs from native HVAC delivery.");
   const air = measured.outdoorAir;

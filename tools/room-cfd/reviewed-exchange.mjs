@@ -9,6 +9,7 @@ import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-p
 import { roomMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { extractRoomShell } from "../../packages/bim-pack-mechanical/src/airflow/room-shell.ts";
 import { outdoorSensitivity, reviewOutdoorAir } from "./outdoor-air.mjs";
+import { bindOpenings, apertureDifference } from "./dynamic-openings.mjs";
 import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
 import { occupiedPoints } from "./occupied-sampling.mjs";
@@ -25,7 +26,7 @@ const triple = z.array(z.number().finite()).length(3);
 export const roomRequest = z.strictObject({
   status:z.literal("review"), revision:z.int().nonnegative(), originM:triple, dimensionsM:triple,
   counts:triple, cells:z.int().positive().max(ROOM_EXCHANGE_CELL_LIMIT), review:z.array(z.string().max(512)).max(12),
-  spec:z.strictObject({withTerminals:z.boolean().optional(),withRadiation:z.boolean().optional(),withLiveJets:z.boolean().optional(),
+  spec:z.strictObject({withOpenings:z.boolean().optional(),withTerminals:z.boolean().optional(),withRadiation:z.boolean().optional(),withLiveJets:z.boolean().optional(),
     withOutdoorAir:z.boolean().optional(),spaceId:id,caseId:id,maxCellM:z.number().positive().finite(),start:z.int().min(0).max(1439),
     intervals:z.int().min(1).max(48),substeps:z.int().min(1).max(1000)}),
 });
@@ -40,7 +41,7 @@ const protocol = {
 export {protocol as roomProtocol};
 
 export function roomSnapshot(plan,current) {
-  const {model,spaceId,caseId,epJSON,terminals,liveHVAC,jets,occupied:selection,radiation:assumptions,epw = null} = current();
+  const {model,spaceId,caseId,epJSON,terminals,liveHVAC,jets,openings:input,occupied:selection,radiation:assumptions,epw = null} = current();
   const {spec} = plan;
   if (spaceId !== spec.spaceId || caseId !== spec.caseId || model.revision !== plan.revision ||
       !model.elements[spaceId] || !epJSON || Buffer.byteLength(JSON.stringify(epJSON)) > 2_000_000 ||
@@ -50,7 +51,10 @@ export function roomSnapshot(plan,current) {
   const {mesh,refused} = roomMesh(model,{spaceId,maxCellM:spec.maxCellM,maxCells:ROOM_EXCHANGE_CELL_LIMIT});
   if (!mesh) throw Error(refused);
   const {shell} = extractRoomShell(model,spaceId);
-  if (!shell || shell.surfaces.some(s => s.glazedWall || s.subSurfaces.length)) throw Error("Select opaque faces without openings.");
+  if ((spec.withOpenings ?? false)!==(input!==undefined)) throw Error("Opening mode differs from the plan.");
+  if (!shell || shell.surfaces.some(s=>s.glazedWall || (!input && s.subSurfaces.length))) throw Error("Select opaque faces without openings.");
+  if (input && ((liveHVAC && !spec.withOutdoorAir) || jets || assumptions)) throw Error("Use a passive room, prescribed terminals or a reviewed mixed-air system for openings.");
+  const openings = spec.withOpenings ? bindOpenings(input,shell,mesh,spec.intervals) : undefined;
   const {originM,dimensionsM} = mesh;
   const grid = roomExchangeGrid(dimensionsM,mesh.counts,6);
   if ("refused" in grid) throw Error(grid.refused);
@@ -63,7 +67,7 @@ export function roomSnapshot(plan,current) {
   if ((spec.withLiveJets ?? false) !== Boolean(liveHVAC && jets)) throw Error("Live jet mode differs from the plan.");
   checkLiveCase(liveHVAC,terminals,jets);
   const outdoorAir = reviewOutdoorAir(spec,liveHVAC,epJSON);
-  checkTerminals(terminals,mesh,jets,model);
+  checkTerminals(terminals,mesh,jets,model,openings,spec.maxCellM);
   const active = liveHVAC ? {terminals,liveHVAC,protocol:{...protocol,version:3,
     scope:"One sensible ideal loads system. Live nodes replace both nominal flows and supply temperature. Research only.",
     ...(outdoorAir && {outdoorAir}),
@@ -72,11 +76,19 @@ export function roomSnapshot(plan,current) {
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
     protocol,epJSON,epw,occupied,...active,...(radiation && {radiation}),
+    ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:6,
+      scope:"Dry pressure-driven openings in an equivalent opaque room. Zero heat through closed inserts. Prescribed reservoirs. With live HVAC, only opening heat is added separately. Research only.",
+      pressure:"Review operability, effective free-area fractions and discharge coefficients. Check reservoir pressures at room floor. Add wind speed and coefficients only if wind is excluded from those pressures. Two equal-area strips per aperture. No solar gain, door swing, humidity or adjacent-zone feedback."}}),
     ...(jets && {jets,protocol:{...active.protocol,version:liveHVAC ? 5 : 4,jetTolerance,
       budget:"Also run the 5,400-cell round jet for 1,400 iterations. "+protocol.budget,
       scope:liveHVAC ? "Live ideal loads and realizable k-epsilon. Check the measured flow range and axial decay each active interval on all three runs. Research only." :
         "Prescribed dry-air jets, realizable k-epsilon. Check measured axial decay at the final endpoint on all three runs. Research only."}})};
-  const fingerprint = computeAnalysisInputFingerprint(model,[asElementId(spaceId)],receipt);
+  const watched = [asElementId(spaceId)];
+  for (const row of openings ?? []) {
+    watched.push(asElementId(row.elementId));
+    if (row.adjacency.kind==="surface") watched.push(asElementId(row.adjacency.adjacentSpaceId));
+  }
+  const fingerprint = computeAnalysisInputFingerprint(model,watched,receipt);
   return structuredClone({...receipt,fingerprint});
 }
 
@@ -92,17 +104,19 @@ export function sensitivity(first,second) {
       faceDeltaJ[p] = b.air.energyJ[p]-a.air.energyJ[p];
       delta += Math.abs(faceDeltaJ[p]);
     }
+    const openingFraction = apertureDifference(a.air.openings,b.air.openings);
     const ventilation = b.air.ventilation;
     if (!!a.air.ventilation !== !!ventilation) throw Error("Terminal configuration changed.");
-    const terminalFraction = ventilation ? Math.abs(ventilation.netJ-a.air.ventilation.netJ)/
-      Math.max(0.05*b.durationS,Math.abs(ventilation.netJ)) : 0;
+    const relative = (x,y)=>Math.abs(x-y)/Math.max(0.05*b.durationS,Math.abs(y));
+    const terminalFraction = ventilation ? Math.max(relative(a.air.ventilation.netJ,ventilation.netJ),
+      relative(a.air.ventilation.openingJ ?? 0,ventilation.openingJ ?? 0)) : 0;
     if (!!a.envelope.hvac !== !!b.envelope.hvac) throw Error("HVAC configuration changed.");
     const outdoor = outdoorSensitivity(a.envelope.hvac?.outdoorAir,b.envelope.hvac?.outdoorAir);
     const hvacFraction = b.envelope.hvac ? Math.max(outdoor.fraction,
       Math.abs(a.envelope.hvac.massFlowKgS-b.envelope.hvac.massFlowKgS)/Math.max(1e-5,b.envelope.hvac.massFlowKgS),
       Math.abs(a.envelope.hvac.sensibleW-b.envelope.hvac.sensibleW)/Math.max(0.05,Math.abs(b.envelope.hvac.sensibleW))) : 0;
     if (!Number.isFinite(hvacFraction+terminalFraction)) throw Error("Incomplete terminal comparison.");
-    return {stepId:b.stepId,...(ventilation && {terminalFraction}),...(b.envelope.hvac && {hvacFraction}), faceDeltaJ, heatFraction:delta/Math.max(0.05*b.durationS,total),
+    return {stepId:b.stepId,...(b.air.openings && {openingFraction}),...(ventilation && {terminalFraction}),...(b.envelope.hvac && {hvacFraction}), faceDeltaJ, heatFraction:delta/Math.max(0.05*b.durationS,total),
       temperatureK:Math.max(outdoor.temperatureK,...(b.envelope.hvac ? [Math.abs(a.envelope.hvac.temperatureK-b.envelope.hvac.temperatureK),
         Math.abs(a.envelope.hvac.returnK-b.envelope.hvac.returnK)] : []),Math.abs(b.air.meanK-a.air.meanK),Math.abs(b.envelope.airK-a.envelope.airK),
         ...patches.map(p => Math.abs(b.envelope.faces[p].temperatureK-a.envelope.faces[p].temperatureK)))};
@@ -148,16 +162,16 @@ export function roomDiagnostics(runs) {
 }
 
 export function roomConverged({mesh,time,airDifferenceK}) {
-  const within = (s,limit) => Math.max(s.heatFraction,s.terminalFraction ?? 0,s.hvacFraction ?? 0)<=limit &&
+  const within = (s,limit) => Math.max(s.heatFraction,s.openingFraction ?? 0,s.terminalFraction ?? 0,s.hvacFraction ?? 0)<=limit &&
     s.temperatureK<=protocol.refinementK;
   return airDifferenceK<=protocol.airDifferenceK && mesh.every(s=>within(s,protocol.meshFraction)) &&
     time.every(s=>within(s,protocol.timeFraction));
 }
 
 async function run(receipt,signal) {
-  const {epJSON:model,epw,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation} = receipt;
+  const {epJSON:model,epw,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings} = receipt;
   return withWeather(epw,weather =>
-    verifyWindow({model,weather,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,protocol:receipt.protocol},signal));
+    verifyWindow({model,weather,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings,protocol:receipt.protocol},signal));
 }
 
 export async function withWeather(epw,work) {
