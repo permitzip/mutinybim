@@ -92,7 +92,7 @@ describe("MCP cross-branch agent coordination (#2793)", () => {
     await models.close();
   });
 
-  async function connectAgent(approve: "ask" | "auto", elicitAccept?: boolean) {
+  async function connectAgent(approve: "ask" | "auto", elicitAccept?: boolean, duringApproval?: () => Promise<void>) {
     const local = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve });
     let prompts = 0;
     const inner = elicitationApproval();
@@ -104,6 +104,7 @@ describe("MCP cross-branch agent coordination (#2793)", () => {
               return inner.decide(extra, proposal, {
                 confirm: async () => {
                   prompts += 1;
+                  await duringApproval?.();
                   return elicitAccept ? "approved" : "declined";
                 },
               });
@@ -184,6 +185,19 @@ describe("MCP cross-branch agent coordination (#2793)", () => {
       expect(prevCoord?.affected_dependents?.length).toBeGreaterThanOrEqual(1);
       expect(prevCoord.affected_dependents![0]!.changes).toEqual([{ field: "values.weight", previous: 10800, current: 12400 }]);
 
+      // The support edit itself stays byte-for-byte identical as Mechanical changes.
+      const supportEdit = {
+        model_id: "coord-mcp", branch: "Structural",
+        script: { source: `import { defineScript } from "@permitzip/bim-script";
+          export default defineScript({ kind: "layout", reads: { ids: ["Roof"] },
+            run(ctx) {
+              ctx.edit({ type: "update_level", levelId: "Roof", name: "Roof supports" });
+              ctx.label("Name the support level");
+            } });` },
+      };
+      const before = await agentAutoNoElicit.call("bim_run_script", supportEdit);
+      expect(before.status).toBe("previewed");
+
       // Apply the RTU-3 weight change on Mechanical
       const rtuApplied = await agentAutoNoElicit.call("bim_apply_output", (rtuPrev.apply_with as { args: Record<string, unknown> }).args);
       expect(rtuApplied.status).toBe("saved");
@@ -194,6 +208,39 @@ describe("MCP cross-branch agent coordination (#2793)", () => {
       const sumCoord = structSummary.coordination as { unread_notices_count?: number; unread_notices?: { element_id?: string }[] };
       expect(sumCoord?.unread_notices_count).toBeGreaterThanOrEqual(1);
       expect(sumCoord?.unread_notices?.some((n) => n.element_id === "rtu-3")).toBe(true);
+
+      const original = (before.apply_with as { args: Record<string, unknown> }).args;
+      expect(original.base_revision).toEqual(expect.any(Number));
+      const stale = await agentAutoNoElicit.call("bim_apply_output", original);
+      expect(stale).toMatchObject({ status: "stale_preview", nothing_changed: true });
+      const fresh = await agentAutoNoElicit.call("bim_run_script", supportEdit);
+      expect(fresh).toMatchObject({
+        status: "previewed", apply_with: { args: { base_revision: original.base_revision } },
+        coordination: { changed_assumptions: [{
+          changes: [{ field: "values.weight", previous: 10800, current: 12400 }],
+        }] },
+      });
+      const accepted = await agentAutoNoElicit.call("bim_apply_output", (fresh.apply_with as { args: Record<string, unknown> }).args);
+      expect(accepted.status).toBe("saved");
+
+      // A change during the approval prompt must also invalidate the reviewed values.
+      const waiting = await connectAgent("ask", true, async () => {
+        const next = await agentAutoNoElicit.call("bim_run_script", {
+          model_id: "coord-mcp", branch: "Mechanical", script: { source: editRtuSource.replace("12400", "13000") },
+        });
+        const result = await agentAutoNoElicit.call("bim_apply_output", (next.apply_with as { args: Record<string, unknown> }).args);
+        expect(result.status).toBe("saved");
+      });
+      try {
+        const preview = await waiting.call("bim_run_script", {
+          ...supportEdit, script: { source: supportEdit.script.source.replace("Roof supports", "Second design") },
+        });
+        const result = await waiting.call("bim_apply_output", (preview.apply_with as { args: Record<string, unknown> }).args);
+        expect(waiting.prompts()).toBe(1);
+        expect(result).toMatchObject({ status: "stale_preview", nothing_changed: true });
+      } finally {
+        await waiting.close();
+      }
 
       // 6. Propose a source-cited question resolution (auto-allowed under policy), then confirm requires explicit human elicitation!
       const proposeSource = `

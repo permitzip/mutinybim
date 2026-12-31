@@ -60,7 +60,7 @@ export async function readCoordinationForSession(
 /** Compact coordination block for `bim_model_summary`. Returns undefined when nothing active exists (zero noise). */
 export function summaryCoordinationBlock(state: SliceCoordination): Record<string, unknown> | undefined {
   const unread = state.notices.filter((n) => n.seq > state.cursorSeq);
-  const staleDeps = state.dependencies.filter((d) => d.status === "stale");
+  const staleDeps = state.dependencies.filter((d) => d.status === "stale" || d.unchecked);
   if (
     state.assignments.length === 0 &&
     unread.length === 0 &&
@@ -101,6 +101,8 @@ export function summaryCoordinationBlock(state: SliceCoordination): Record<strin
             branch: d.branchName,
             element_id: d.target.elementId,
             assumption: d.assumption,
+            ...(d.differences ? { differences: d.differences } : {}),
+            ...(d.unchecked ? { unchecked: true } : {}),
           })),
         }
       : {}),
@@ -230,8 +232,10 @@ export function previewCoordinationForEdits(
       })
     : { notices: [], staleDependencyIds: [] };
 
-  if (overlaps.length === 0 && impacts.notices.length === 0 && unread.length === 0) return undefined;
+  const changed = changedAssumptions(state, currentBranch.id);
+  if (!changed.length && !overlaps.length && !impacts.notices.length && !unread.length) return undefined;
   return {
+    ...(changed.length ? { changed_assumptions: changed } : {}),
     ...(overlaps.length > 0 ? { overlapping_assignments: overlaps.slice(0, 10).map(compactOverlap) } : {}),
     ...(impacts.notices.length > 0
       ? {
@@ -423,30 +427,27 @@ export async function executeCoordinationActions(
   return { ok: true, results };
 }
 
-/**
- * Checks whether any recorded assumptions/dependencies on this branch have gone
- * stale before applying model edits (`bim_apply_output`).
- */
-export async function changedAssumptionsForApply(session: AgentSession): Promise<readonly Record<string, unknown>[]> {
-  const state = await readCoordinationForSession(session);
-  if (!state) return [];
-  const branchId = session.branch?.()?.branchId ?? MAIN_LINE_ID;
-  const stale = state.dependencies.filter((d) => d.branchId === branchId && d.status === "stale");
-  if (stale.length === 0) return [];
-  const latestNoticeByDep = new Map<string, CoordinationNotice>();
-  for (const n of state.notices) {
-    if (n.targetDependencyId) latestNoticeByDep.set(n.targetDependencyId, n);
-  }
-  return stale.map((d) => {
-    const notice = latestNoticeByDep.get(d.id);
-    return {
-      dependency_id: d.id,
-      element_id: d.target.elementId,
-      assumption: d.assumption,
-      ...(notice?.changes ? { changes: notice.changes } : {}),
-      ...(notice ? { source_branch: notice.sourceBranchName, notice_summary: notice.summary } : {}),
+/** The current branch's evidence only. Unrelated notices and acknowledgments never invalidate an edit. */
+export function branchDependencies(state: SliceCoordination | null | undefined, branchId: string) {
+  return state?.dependencies.filter(d => d.branchId === branchId && d.status !== "resolved")
+    .map(({ id, assumption, target, baseline, differences, status, unchecked }) =>
+      ({ id, assumption, target, baseline, differences, status, unchecked })) ?? [];
+}
+
+export function changedAssumptions(state: SliceCoordination | null | undefined, branchId: string) {
+  const result: Record<string, unknown>[] = [];
+  for (const d of branchDependencies(state, branchId)) {
+    if (d.status !== "stale" && !d.unchecked) continue;
+    const detail = {
+      dependency_id: d.id, element_id: d.target.elementId, assumption: d.assumption,
+      ...(d.unchecked ? { unchecked: true } : {}),
     };
-  });
+    if (!d.differences?.length) result.push(detail);
+    for (const source of d.differences ?? []) {
+      result.push({ ...detail, source_branch: source.sourceBranchName, changes: source.changes });
+    }
+  }
+  return result;
 }
 
 export function currentBranchOfSession(session: AgentSession): { readonly id: string; readonly name: string } {

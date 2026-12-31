@@ -298,7 +298,7 @@ export function applyRecordDependency(
       target: input.target,
       ...(input.dependentElementIds && input.dependentElementIds.length > 0 ? { dependentElementIds: [...new Set(input.dependentElementIds)] } : {}),
       assumption: input.assumption,
-      ...(input.baseline && Object.keys(input.baseline).length > 0 ? { baseline: input.baseline } : {}),
+      ...(input.baseline !== undefined ? { baseline: input.baseline } : {}),
       status: "active",
       createdAt: now,
       updatedAt: now,

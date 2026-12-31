@@ -10581,7 +10581,7 @@ export default defineScript({
   },
   {
     name: "branches.dependOn",
-    summary: "Record an explicit assumption and model-element dependency (optional specific fields such as `[\"values.weight\"]`, optional `dependentElementIds`, and plain-language `assumption`). When that element changes on another branch or Main, MutinyBIM deterministically emits a structured change notice with previous value, new value, and your recorded assumption—even if you disconnect and return later.",
+    summary: "Record an explicit assumption and model-element dependency (optional specific fields such as `[\"values.weight\"]`, optional `dependentElementIds`, and plain-language `assumption`). Read `branches.coordination(ctx).dependencies` to compare watched values with readable open branches and Main, even if a notice was missed. Each stale dependency lists `differences` by source with previous and current values. Check `unchecked` before relying on a comparison. Preview the edit again if an assumption changes before saving.",
     signature: "dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void",
     example: layout(`    branches.dependOn(ctx, {\n      elementId: "rtu-3",\n      fields: ["values.weight", "position"],\n      assumption: "Roof support framing sized for 10,800 lb operating weight",\n    });`, "{ coordination: true }"),
     searchPhrases: ["record dependency between branches", "watch element weight change", "track design assumption across branches", "notify me when equipment changes", "cross discipline dependency"],

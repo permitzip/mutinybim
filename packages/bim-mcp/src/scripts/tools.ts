@@ -172,7 +172,8 @@ import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript, readCompareToBaseWithSnapshotsForScript, readOptionCopiesForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import {
-  changedAssumptionsForApply,
+  branchDependencies,
+  changedAssumptions,
   evaluateCoordinationApproval,
   executeCoordinationActions,
   previewCoordinationActions,
@@ -304,6 +305,13 @@ function scriptPreviewHash(hash: string, context: AssistantSelectionContext | un
   const bound = linkedRevisions?.length ? hashApprovalPreview({ outputHash: hash, linkedRevisions }) : hash;
   if (context || !parseBranchModelId(modelId)) return pinnedOutputHash(bound, context);
   return hashApprovalPreview({ outputHash: bound, modelId });
+}
+
+// Bind the same evidence that the agent reviewed, including differences found without a notice.
+function editEvidence(got: Checked, run: RunOnModel): string {
+  if (got.output.kind !== "edits" || !got.output.steps) return got.hash;
+  const dependencies = branchDependencies(run.coordinationState, run.branch ?? MAIN_LINE_ID);
+  return dependencies.length ? hashApprovalPreview({ outputHash: got.hash, dependencies }) : got.hash;
 }
 
 type ScriptArg = z.infer<typeof scriptForms>;
@@ -4818,7 +4826,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const hasAnalysisWriteback = analysisRequests.some((r) => r.writeback === true);
         const effectiveSelection = pin?.element_ids ?? args.selection;
         // Library part types use their unmodified output hash for provenance.
-        const boundHash = got.output.kind === "part_types" ? got.hash : scriptPreviewHash(got.hash, pin, run.head.modelId, run.linkedRevisions);
+        const boundHash = got.output.kind === "part_types" ? got.hash : scriptPreviewHash(editEvidence(got, run), pin, run.head.modelId, run.linkedRevisions);
         // What the approved call carries back, so a changed registration is named instead of a bare hash mismatch.
         // An edit also carries where its branch's numbers start: after a rebase the same script can make the same output on
         // the same number again, and that preview is new work, never a retry of the one saved before.
@@ -6228,6 +6236,21 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (branchRule && !(await branchRuleFor(helpers, extra, normArgs.project_id, runForAttempt.head.modelId))) {
             return { editResult: json({ status: "refused", message: RULE_CHANGED, nothing_changed: true }), mismatchObserved: null };
           }
+          // An approval can outlive the assumptions checked on the apply rerun.
+          const line = runForAttempt.branch ?? MAIN_LINE_ID;
+          const expected = branchDependencies(runForAttempt.coordinationState, line);
+          if (runForAttempt.coordinationState) {
+            const current = await helpers.withModel(extra, onLine(normArgs, runForAttempt.head.modelId),
+              session => readCoordinationForSession(session));
+            if (!current || expected.some(d => d.unchecked) ||
+                canonicalJson(branchDependencies(current, line)) !== canonicalJson(expected)) {
+              return { editResult: json({
+                status: "stale_preview", nothing_changed: true,
+                message: "A watched assumption changed or could not be checked. Review the dependencies and preview again.",
+                next: RERUN_PREVIEW,
+              }), mismatchObserved: null };
+            }
+          }
           const key = keyForSave(args, { privateNotes: runForAttempt.slice.includePrivateNotes === true, files: exportsForAttempt.length + analysesForAttempt.length > 0 });
           if (!key.ok) return { editResult: key.answer, mismatchObserved: null };
           attempt.line = key.save_key ? { modelId: runForAttempt.head.modelId, branchStart: runForAttempt.branchStart ?? null } : undefined;
@@ -6257,27 +6280,21 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               verifyForAttempt,
               exportsAfterSave(helpers, extra, normArgs, runForAttempt.head, exportsForAttempt, () => drawingEngine(helpers)),
               analysesAfterSave(helpers, server, extra, normArgs, runForAttempt.head, analysesForAttempt),
-              runForAttempt.branchesAvailable && (coordActions.length > 0 || (runForAttempt.coordinationState?.dependencies.length ?? 0) > 0)
+              runForAttempt.branchesAvailable && (coordActions.length || expected.length)
                 ? async () => {
-                    try {
-                      return await helpers.withModel(
-                        extra,
-                        { project_id: normArgs.project_id, model_id: normArgs.model_id, ...(normArgs.branch !== undefined ? { branch: normArgs.branch } : {}) },
-                        async (session) => {
-                          const extraFields: Record<string, unknown> = {};
-                          const changedAssumptions = await changedAssumptionsForApply(session);
-                          if (changedAssumptions.length > 0) extraFields.changed_assumptions = changedAssumptions;
-                          if (coordActions.length > 0) {
-                            const exec = await executeCoordinationActions(session, coordActions);
-                            if (exec.ok) extraFields.coordination_results = exec.results;
-                            else extraFields.coordination_note = exec.message;
-                          }
-                          return extraFields;
-                        },
-                      );
-                    } catch {
-                      return {};
+                    const changed = changedAssumptions(runForAttempt.coordinationState, line);
+                    const fields: Record<string, unknown> = changed.length ? { changed_assumptions: changed } : {};
+                    if (coordActions.length) {
+                      try {
+                        const result = await helpers.withModel(extra, onLine(normArgs, runForAttempt.head.modelId),
+                          session => executeCoordinationActions(session, coordActions));
+                        if (result.ok) fields.coordination_results = result.results;
+                        else fields.coordination_note = result.message;
+                      } catch {
+                        fields.coordination_note = "The edit was saved. Check the coordination board before retrying the update.";
+                      }
                     }
+                    return fields;
                   }
                 : undefined,
             ),
@@ -7209,10 +7226,12 @@ function mismatch(args: { output_hash: string; label: string; steps: number; cha
   }
   // A merge verifies this hash together with both branch heads after the server returns its read-only plan.
   const needsMergePlan = got.output.kind === "branch_action" && (got.output.branchAction.action === "merge_into" || got.output.branchAction.action === "approve_merge" || got.output.branchAction.action === "reverse_merge");
-  if (!needsMergePlan && scriptPreviewHash(got.hash, args.selection_context, run.head.modelId, run.linkedRevisions) !== args.output_hash) {
+  if (!needsMergePlan && scriptPreviewHash(editEvidence(got, run), args.selection_context, run.head.modelId, run.linkedRevisions) !== args.output_hash) {
     return {
       status: "stale_preview",
-      message: advanced
+      message: branchDependencies(run.coordinationState, run.branch ?? MAIN_LINE_ID).length
+        ? "The script output or a watched assumption changed. Check the dependencies and preview again."
+        : advanced
         ? `The model advanced from Rev ${args.base_revision} to Rev ${run.slice.revision} and the script's output now differs from the preview.`
         : "The script's output now differs from the preview.",
       next: rerun,
