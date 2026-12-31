@@ -189,6 +189,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.openingFromCad`](#documentsopeningfromcad): Places one unfilled opening in a wall from one line of a linked DXF or DWG.
 - [`documents.reviewUnderlayVectorMarks`](#documentsreviewunderlayvectormarks): Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored.
 - [`documents.findUnderlayVectorMarks`](#documentsfindunderlayvectormarks): Find every copy of a chosen exemplar on a linked vector PDF page, or only inside a region (page points).
+- [`documents.traceUnderlayPolyline`](#documentstraceunderlaypolyline): Trace a straight segment or open polyline from stored vector linework on a calibrated or uncalibrated underlay starting at seed (or from, with an optional to hint).
+- [`documents.searchUnderlayText`](#documentssearchunderlaytext): Search stored vector text runs on a vector underlay by substring (default), whole-word or exact match, with optional caseSensitive, layer, bounds, regionId and limit (<= 200).
 - [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check calibration control points and optional independent held-out check points (`heldOut`, `heldOutTolerance`) on a calibrated level-hosted CAD, vector PDF, or image underlay against saved site benchmarks without altering calibration.
 - [`documents.readDrawingSchedule`](#documentsreaddrawingschedule): Read a calibrated vector plan schedule by source column edges (left inclusive, right exclusive) and inclusive y range without the header.
 - [`documents.proposeCitedPdfHeadings`](#documentsproposecitedpdfheadings): Propose ordered schedule column headings and legend code/description entries from a cited vector PDF underlay (drawing_underlay), with exact sheet indices, digests, bounding boxes in PDF points, confidence levels, and warnings.
@@ -202,7 +204,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.reviewTitleBlock`](#documentsreviewtitleblock): Compare supplied title-block observations to reviewed field assignments.
 - [`documents.pageRevisionSet`](#documentspagerevisionset): Compare a reviewed batch of sheet proofs with a previous register.
 - [`documents.proofSheet`](#documentsproofsheet): Print Proof: check one sheet against the model that printed it.
-- [`documents.tagAudit`](#documentstagaudit): Tag audit across the set: reads each row of a schedule (or several) against the marks that print on floor and ceiling plans placed on sheets.
+- [`documents.tagAudit`](#documentstagaudit): Tag audit across the set: reads each row of a schedule (or several) or a category (or several: e.g. "doors", "arch.door", or ["doors", "windows"]) against the marks that print on floor and ceiling plans placed on sheets.
 - [`documents.proofSet`](#documentsproofset): Print Proof across the set: documents.proofSheet's checks on every sheet, or the sheets named, plus callout_unresolved, which only this set mode adds: a callout whose head prints that the view it points at is on no sheet ("NOT ON A SHEET") or gone ("VIEW REMOVED"), or, with its label hidden, prints "—" for the sheet.
 - [`documents.indexCheck`](#documentsindexcheck): The drawing index against the set.
 - [`documents.siteSummarySheet`](#documentssitesummarysheet): A one-page site summary sheet for an owner or lender deciding whether to pursue a site: zoning fit, yield, cost, embodied carbon (A1 to A3) and optional side-by-side design options (1 to 3 options from checks.compareOptions), each figure with its source and state and no verdict or score.
@@ -8873,6 +8875,74 @@ export default defineScript({
 
 </details>
 
+## documents.traceUnderlayPolyline
+
+Trace a straight segment or open polyline from stored vector linework on a calibrated or uncalibrated underlay starting at seed (or from, with an optional to hint). Chains contiguous segments bidirectionally within bounded snapToleranceMm, gapToleranceMm, maxTurnDeg and maxSegments (<= 500), stops cleanly at junctions, angles, loops or caps, merges collinear vertices, and computes calibrated length (honoring named reference regions and stretched X/Y scales) in display units. Read-only: review the candidate before recording via documents.recordReferenceMeasurement.
+
+```ts
+traceUnderlayPolyline(ctx: ScriptContext, spec: UnderlayPolylineTraceSpec): UnderlayPolylineTrace
+```
+
+Topics: pdf, vector, trace, polyline, straight, linework, snap, measure, length, underlay, takeoff
+
+Search phrases: trace vector polyline from pdf, trace straight line on pdf underlay, snap polyline on underlay linework
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const pdf = documents.linkCad(ctx, {
+      name: "A-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level },
+      vectors: { layers: [{ name: "PLAN" }], segments: [{ x1: 0, y1: 0, x2: 100, y2: 0, layer: "PLAN" }, { x1: 100, y1: 0, x2: 100, y2: 60, layer: "PLAN" }] },
+    });
+    const trace = documents.traceUnderlayPolyline(ctx, { underlayId: pdf, seed: { x: 40, y: 1 }, mode: "polyline" });
+    ctx.report("Traced polyline", trace);
+  },
+});
+```
+
+</details>
+
+## documents.searchUnderlayText
+
+Search stored vector text runs on a vector underlay by substring (default), whole-word or exact match, with optional caseSensitive, layer, bounds, regionId and limit (<= 200). Returns deterministic reading-order matches with text, origin, bounding box, matchIndex, optional regionId/regionName and modelAt, or hasTextLayer: false when the underlay carries no text runs. Read-only.
+
+```ts
+searchUnderlayText(ctx: ScriptContext, spec: UnderlayTextSearchSpec): UnderlayTextSearch
+```
+
+Topics: pdf, vector, text, search, find text, search text, label, underlay, takeoff
+
+Search phrases: search text on pdf underlay, find text on linked pdf, search underlay text runs
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const pdf = documents.linkCad(ctx, {
+      name: "A-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level },
+      vectors: { layers: [{ name: "TEXT" }], segments: [{ x1: 0, y1: 0, x2: 100, y2: 0, layer: "TEXT" }], texts: [{ x: 10, y: 20, text: "ROOM 102", height: 8, layer: "TEXT" }] },
+    });
+    const hits = documents.searchUnderlayText(ctx, { underlayId: pdf, query: "102", match: "word" });
+    ctx.report("Text matches", hits);
+  },
+});
+```
+
+</details>
+
 ## documents.reviewUnderlayControls
 
 Check calibration control points and optional independent held-out check points (`heldOut`, `heldOutTolerance`) on a calibrated level-hosted CAD, vector PDF, or image underlay against saved site benchmarks without altering calibration. Reports per-point `deltaMm` (`dxMm`, `dyMm`, `dzMm`, `radialMm`, `distance3dMm`), held-out RMS and max residuals (`rmsRadialMm`, `rms3dMm`, `maxRadialMm`, `max3dMm`), pass/fail/incomplete status, and an exact saved-basis digest for stale rechecks. Refuses overlapping controls and held-out points.
@@ -9679,15 +9749,15 @@ export default defineScript({
 
 ## documents.tagAudit
 
-Tag audit across the set: reads each row of a schedule (or several) against the marks that print on floor and ceiling plans placed on sheets. Returns each row's mark and every sheet, plan and tag that prints it; scheduledNotTagged (rows whose mark prints on no placed plan: a tag the plan hides, or one only in a plan on no sheet, does not count); markedByPlanOnly (doors and windows whose mark prints only as the plan's own mark, where no tag labels them; such a placement has tagId null); taggedNotScheduled (printed marks on elements of the schedule's kind, its source before its filters, that are no row of it); duplicateMarks (one mark on more than one row of the same schedule; a type schedule, whose rows each stand for several elements, reports none); and noMark (rows with no mark, whose tag prints "?"). Every count lists its element ids. `sheets` limits the set to those sheets. Automatic part marks and older model-level tags do not count yet. Reports only: documents.autoTag adds tags. Needs reads: { all: true }. Read-only.
+Tag audit across the set: reads each row of a schedule (or several) or a category (or several: e.g. "doors", "arch.door", or ["doors", "windows"]) against the marks that print on floor and ceiling plans placed on sheets. With `category`, uses any placed schedules of that category; when no schedule of that category is placed, audits every live element of that category directly without needing a schedule view first. Returns each row's mark and every sheet, plan and tag that prints it; scheduledNotTagged (rows whose mark prints on no placed plan: a tag the plan hides, or one only in a plan on no sheet, does not count); markedByPlanOnly (doors and windows whose mark prints only as the plan's own mark, where no tag labels them; such a placement has tagId null); taggedNotScheduled (printed marks on elements of the audited kind, the schedule's source before its filters or the requested category, that are no row of it); duplicateMarks (one mark on more than one row of the same schedule or category, matched on category and mark; a type schedule, whose rows each stand for several elements, reports none); and noMark (rows with no mark, whose tag prints "?"). Every count lists its element ids. `sheets` limits the set to those sheets. `maxRows` caps returned rows (default 500, max 2000). Automatic part marks and older model-level tags do not count yet. Reports only: documents.autoTag adds tags. Needs reads: { all: true }. Read-only.
 
 ```ts
-tagAudit(ctx: ScriptContext, spec: { schedule: string | readonly string[]; sheets?: readonly string[]; maxRows?: number }): TagAuditReport
+tagAudit(ctx: ScriptContext, spec: { schedule?: string | readonly string[]; category?: string | readonly string[]; sheets?: readonly string[]; maxRows?: number }): TagAuditReport
 ```
 
-Topics: tag audit, door tags, untagged doors, tags not in schedule, duplicate marks, door schedule, window schedule, sheet set, print proof, set check, missing tags, mark, QA before issue
+Topics: tag audit, category tag audit, door tags, untagged doors, tags not in schedule, duplicate marks, door schedule, window schedule, sheet set, print proof, set check, missing tags, mark, QA before issue
 
-Search phrases: which doors are not tagged, is every scheduled door tagged on a plan, find duplicate door marks, tag with no schedule row
+Search phrases: which doors are not tagged, is every scheduled door tagged on a plan, find duplicate door marks, tag with no schedule row, audit tags by category without a schedule
 
 <details><summary>Example script</summary>
 
