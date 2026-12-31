@@ -6,7 +6,7 @@ import { showcaseLengthField as len, showcaseTable } from "./showcase-table";
  * P-172 (#491): the top run of a branch raised on its own, off a 45° wye on a trunk that stays. Drawn twice: A as drawn, B raised 200 mm.
  * The wye slid along its trunk and its leg got shorter; nothing turned. Synthetic, shown only on P-172.
  */
-export const WYE_HEIGHT = { sheetId: "sheet-p172", groupId: "group-p172", systemId: "sys-p172", riseMm: 200 } as const;
+export const WYE_HEIGHT = { sheetId: "sheet-p172", groupId: "group-p172", systemId: "sys-p172", drainSystemId: "sys-p172-drain", riseMm: 200 } as const;
 const { sheetId, groupId, systemId, riseMm } = WYE_HEIGHT;
 const LOW = 2_500;
 const AT = [["a", 0], ["b", 11_000]] as const;
@@ -15,7 +15,9 @@ const at = (x: number, y: number) => ({ x: 580_000 + x, y: 680_000 + y });
 export const showcaseWyeHeightRuns = (): readonly Command[] => AT.flatMap(([key, dx]): Command[] => {
   const pipe = { type: "route_run" as const, levelId: "L1", domain: "pipe" as const, size: { shape: "pipe" as const, nominalMm: 101.6, material: "pvc" as const }, insulation: null, elevationMm: LOW, system: { id: systemId, kind: "vent" as const, name: "Vent (P-172 demo)" } };
   return [
-    { ...pipe, idPrefix: `p172-${key}-main`, points: [at(dx, 0), at(dx + 9_000, 0)] },
+    // Start each worked vent on its own drain so the horizontal demo has a real drain-back path.
+    { ...pipe, idPrefix: `p172-${key}-drain`, system: { id: WYE_HEIGHT.drainSystemId, kind: "sanitary", name: "Drain (P-172 demo)" }, elevationMm: -500, flow: "against_points", points: [at(dx + 7_500, 0), { ...at(dx + 9_000, 0), elevationMm: 1_200 }] },
+    { ...pipe, idPrefix: `p172-${key}-main`, to: { kind: "run_end", elementId: `p172-${key}-drain-s2`, port: "end" }, points: [at(dx, 0), at(dx + 9_000, 0)] },
     { ...pipe, idPrefix: `p172-${key}`, riseStyle: "45", from: { kind: "run_branch", segmentId: `p172-${key}-main-s1` }, points: [at(dx + 6_000, 0), { ...at(dx + 5_000, 1_000), elevationMm: LOW + 600 }, at(dx + 5_000, 5_000)] },
   ];
 });

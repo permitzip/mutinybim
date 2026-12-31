@@ -74,7 +74,7 @@ import { IFC_ROOM_IDS } from "../src/seed/showcase-ifc-rooms";
 import { RISK_REPORT_ROOMS } from "../src/seed/showcase-risk-report";
 import { TYPICAL_FLOOR_DIFFUSERS } from "../src/seed/showcase-typical-floors";
 import { REJOIN_DIFFUSER } from "../src/seed/showcase-typical-floor-rejoin";
-import { showcaseWyeHeightRows } from "../src/seed/showcase-wye-height";
+import { WYE_HEIGHT, showcaseWyeHeightRows } from "../src/seed/showcase-wye-height";
 import { CHANGE_HEIGHT_REGISTERS } from "../src/seed/showcase-change-height";
 import { AIR_SCHEMATIC_FIT_DIFFUSERS } from "../src/seed/showcase-air-schematic-fit";
 import { REGISTER_DETAIL_IDS } from "../src/seed/showcase-duct-registers";
@@ -3777,6 +3777,10 @@ describe("createShowcaseDemoModel", () => {
         // One live block of fixture units and their sources, no views (showcase-fixture-unit-sources.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
       } else if (sh.number === "P-172") {
+        for (const id of ["view-plumb-riser-dwv", "view-plumb-iso"]) {
+          const view = model.elements[id];
+          expect(view?.kind === "view" && view.props?.diagram?.hints?.hidden).toEqual(expect.arrayContaining([WYE_HEIGHT.systemId, WYE_HEIGHT.drainSystemId]));
+        }
         // The top run is 200 mm higher, the wye 200 mm back along its trunk, and the leg between them that much shorter in each direction.
         expect(showcaseWyeHeightRows(model)).toEqual([{ wye: 6000, leg: 1414, top: 3100 }, { wye: 5800, leg: 1131, top: 3300 }]);
         const metricWye = showcaseInUnits(model, "metric");
