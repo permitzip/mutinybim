@@ -91,7 +91,7 @@ Phase 2 of the plan. It adds properties for any section bent from one sheet, and
 | --- | --- | --- | --- | --- | --- | --- |
 | CFS-SEC-01 | Built. Proposed | One method for every shape: straight pieces at mid-thickness with bends as arcs, and warping summed along them | Two outside programs give the same answers. Rejected: a formula for each shape (more to verify), and a mesh in the program (heavy) | Properties are gross, for one thickness, with no holes. One closed cell at most. Under ten thicknesses of flat width it refuses | A branched shape is needed | #272 |
 | CFS-SEC-02 | Built. Proposed. **For the owner** | The member checks keep square corners for Cw and the shear center. True-bend values stand beside them in `struct.cfs_section` | This answers CFS-P1-06, which was to be looked at again once these existed. Changing it changes every strength that twisting governs, which needs the owner's approval | No strength moved. For the sections in the trade list the checks' Cw is 0.9 to 13.6% over the true shape's | The owner wants true bends in the checks | #144, #272 |
-| CFS-SEC-03 | Built. Proposed | A Z, hat, angle, strip or path has properties and an outline to draw, and no strength | S100 has further rules for each, and Z-purlins with laps are their own work. Rejected: running the C-section's checks on them | The result says no check takes it | #203 is done | #203, #272 |
+| CFS-SEC-03 | Built. Proposed | A Z, hat, angle, strip or path has properties and an outline to draw, and no strength | S100 has further rules for each, and Z-purlins with laps are their own work. Rejected: running the C-section's checks on them | The result says no check takes it. **Since CFS-P7-02 a Z bent about the axis square to its web has one, as a purlin or girt only** | A hat or angle is wanted | #203, #272 |
 | CFS-SEC-04 | Built. Proposed | Two sections toe to toe get no Cw, and J as two open sections. Back to back, the webs are joined along their middle | Flanges fastened at points don't make a tube. Webs fused over their height would warp about 10% more in the one case tried | Reads low where the parts are welded all along | A stated weld is taken | #272 |
 | CFS-SEC-05 | Approved 2026-12-30, done | In `struct.cfs_built_up_column` the pair's Cw uses the shear center's distance to the line where the webs touch: m less half a thickness. It was m plus half a thickness | Found by comparing CFS-SEC-01 with it. The shear center is behind the web, on the other stud's side of that line. CUTWP, a solid model and finite strips agree, [worked out apart](../review/cfs-verification/README.md#two-studs-back-to-back). Rejected: true bends at the same time, which is CFS-SEC-02 | **Only down.** Compression falls by up to 9.9%, only where twist bracing is farther apart than weak-axis bracing. Strong-axis bending of the pair falls by up to 7.0% **however it is braced**, which this row first missed. ASD and LRFD fall alike. A pair counted as two studs doesn't move, nor do headers, walls, floors, roofs or strap walls. The calculation is now version 1.2.0. [What to check again](../review/cfs-verification/README.md#what-to-check-again) | - | #272, #144 |
 | CFS-SEC-06 | Built. Proposed | A product can carry what its maker prints, with the source and the S100 edition it was worked to. Each figure is compared with what the product's sizes give | It catches a thickness or size read from the wrong row. Rejected: using printed figures in the checks, which would mix two methods in one member | None enters a check. An effective modulus is compared only for S100-16. A printed Cw or xo may match either round or square bends | - | #129 |
@@ -327,6 +327,30 @@ A path's walls are included here.
 **Still by hand:** a pull or a side load stated on one stud isn't added to the anchors' tension or shear, and a load stated on
 one stud goes no further down than its own wall. State it on the path (`addedLoads`) for the walls below to take it.
 
+## Z purlins, laps and girts
+
+2026-12-31, proposed by the coding agent that built it. Owner: the repository's owner, who asked for the work and
+has approved none of these. Evidence for each is in
+[what it does, its clauses, and what was checked](../review/cfs-verification/PURLINS.md). AISI S100-16 (2020) with S2-20.
+The code is `cfs-zee.ts`, `cfs-bolts.ts` and `cfs-purlin*.ts` in `packages/bim-pack-structural/src/cfs`.
+
+| ID | Status | Decision | Why, and what was rejected | Consequence and limits | Reopen when | Issue |
+| --- | --- | --- | --- | --- | --- | --- |
+| CFS-P7-01 | Built. Proposed | S100-16 (2020) with S2-20 is the only edition. S240 isn't asked for | Purlins and girts are S100's. S240 is for light framing. Rejected: asking for both, which stopped a roof S240 doesn't cover | A project with no S100 record gets no strength | S100-24 is added | #203, #147 |
+| CFS-P7-02 | Built. Proposed | A Z has its own strength module. Rules S100 states for any stiffened flange, web or bearing are functions both shapes call | Rejected: running the C-section's check, whose twisting, crippling numbers and interactions aren't a Z's; and a second copy of the plate equations | 197,472 C-section results compared before and after, none moved | A Z in compression is wanted | #203 |
+| CFS-P7-03 | Built. Proposed | Strengths are for a line held on its axis. What holds it is stated with a source, and a drawn panel or brace counts for nothing | A Z left alone moves sideways and turns. Rejected: taking a screwed-down roof as full support | A line with nothing stated is open, and its free flange is checked from support to support | - | #203 |
+| CFS-P7-04 | Built. Proposed | Suction on a flange with no brace uses I6.2.1 or a stated test, and only inside their limits | Rejected: the 0.6 or 0.7 factors for any roof | A standing seam roof needs its own test | A test's record can be read | #203, #148 |
+| CFS-P7-05 | Built. Proposed | Counting where the moment changes sign as a brace is off unless the engineer gives a source | It is customary and S100 doesn't give it | Without it or bridging, an unloaded span's lower flange often governs | The owner wants another default | #203, #144 |
+| CFS-P7-06 | Built. Proposed | A lap is analyzed at its stiffest and at the least stiff the published tests found, and each check takes the worse | Rejected: twice the stiffness alone, which lowers the end span's moment with nothing to show the lap is that stiff; one stated stiffness; and a spring at the bolts, which needs each maker's tests | The end span reads 8% over the 1992 example. **The lower stiffness is a fit read in an abstract, not the paper** | The paper or a maker's tests are at hand | #203, #144 |
+| CFS-P7-07 | Built. Proposed | In a lap each section takes moment by its stiffness and is checked alone, and statics gives the bolts their force | Rejected: two sections as one | Bolt holes aren't taken off the sections, which the result says | A net-section rule is wanted | #203 |
+| CFS-P7-08 | Built. Proposed | A lap outside the tests stops the whole line | Every moment depends on it. Rejected: falling back to simple spans, which is another building | No number is shown for that line | - | #203 |
+| CFS-P7-09 | Built. Proposed | Load that isn't through the web is an open item until something is shown to stop the twist | S100 H4 has no rule for a Z. Rejected: ignoring it, or the C-section's reduction | - | A rule or a test is found | #203 |
+| CFS-P7-10 | Built. Proposed | Lines are laid only on rectangular planes, over named supports that they cross squarely and touch | Rejected: moving a frame or stretching a line to meet | Hips and skewed frames are refused by name. Lines keep their names when others change | Hips or skews are wanted | #203 |
+| CFS-P7-11 | Built. Proposed | Roof live load and snow are tried on every mix of spans, up to 8 spans in one beam | It finds the worst of each effect. ASCE 7 may not ask it of a small live load | Reads high for uplift of an unloaded span. Doubles with each span | A longer beam is wanted | #203 |
+| CFS-P7-12 | Built. Proposed | Lighter framing is compared by steel weight with laps and bridging in it, and evidence carries over only where someone says so | Follows CFS-P5-01, -05 and -06 | A choice with an open lap, connection or restraint is never recommended. 60 checks unless stated, and it says when it stopped | - | #203 |
+| CFS-P7-13 | Built. Proposed | A purlin set can carry its roof on the gravity path. Girts can't | The path is for gravity, and a girt's weight goes to its columns by a load the path doesn't have | The set's own reactions list what each frame gets, with uplift negative | Wind on frames is wanted | #203 |
+| CFS-P7-14 | Built. Proposed | The roof's anchorage (I6.4.1), frames, columns, foundations and diaphragm are listed as checked elsewhere in every result | I6.4.1 adds up every line and the anchors' stiffness, which the model doesn't hold | A set that passes doesn't show that the roof stands | Anchorage is wanted | #203 |
+
 ## What is left for someone other than the author
 
 Issue #144 stays open. Nothing above has been compared with a number made by anyone else, except where [the results](../review/cfs-verification/README.md#results) say so. What would settle each, with the clause read, the inputs, the working and the reader's own number:
@@ -350,6 +374,10 @@ Issue #144 stays open. Nothing above has been compared with a number made by any
 | A joist's clip angle at a rim track | CFS-P4-04 |
 | A two-story steel building's loads on one stud, one jack and one header, by case and by the worst combination | CFS-P6-01, -02, -04 |
 | A top track under joists that miss the studs | CFS-P6-01 |
+| A Z's bending strength by local, distortional and lateral-torsional buckling, by ASD and by LRFD | CFS-P7-02 |
+| A four-span lapped roof under gravity and under suction: moments, the lap's sections and bolts, and web crippling | CFS-P7-06, -07 |
+| How stiff a bolted lap is, from the tests themselves | CFS-P7-06 |
+| A purlin's force on its braces and its panel on a slope | CFS-P7-03, -14 |
 
 ## What each later step has to run
 

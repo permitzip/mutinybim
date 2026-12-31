@@ -1242,6 +1242,7 @@ starters.rules :: rules(list: readonly StarterRuleSpec[]): StarterRules
 starters.sources :: sources(): readonly StarterRuleSource[]
 structural.acceptMasonryWall :: acceptMasonryWall(ctx: ScriptContext, id: string, options?: { readonly despite?: string }): void
 structural.acceptSteelFloor :: acceptSteelFloor(ctx: ScriptContext, idOrFloor: string, options?: { despite?: string }): void
+structural.acceptSteelPurlins :: acceptSteelPurlins(ctx: ScriptContext, idOrHost: string, options?: { despite?: string }): void
 structural.acceptSteelRoof :: acceptSteelRoof(ctx: ScriptContext, idOrRoof: string, options?: { despite?: string }): void
 structural.acceptSteelWall :: acceptSteelWall(ctx: ScriptContext, id: string, options?: { readonly despite?: string }): void
 structural.adoptConnector :: adoptConnector(ctx: ScriptContext, id: string, record: { readonly catalog: string; readonly model: string; readonly as?: string; readonly replace?: boolean }): string
@@ -1364,6 +1365,10 @@ structural.steelPrescriptive :: steelPrescriptive(input: SteelPrescriptiveInput)
 structural.steelProductCheck :: steelProductCheck(product: SteelProduct): SteelPublishedRow[]
 structural.steelProfiles :: steelProfiles(): SteelProfile[]
 structural.steelPunchouts :: steelPunchouts(preset: "standard" | "largest", stud: string, products?: SteelWallSpec["products"]): NonNullable<SteelWallSpec["layout"]["punchouts"]>
+structural.steelPurlinOptions :: steelPurlinOptions(ctx: ScriptContext, idOrHost: string, choices: CfsPurlinSearchInput): CfsPurlinComparison
+structural.steelPurlinSets :: steelPurlinSets(ctx: ScriptContext): SteelPurlinInfo[]
+structural.steelPurlins :: steelPurlins(ctx: ScriptContext, spec: SteelPurlinsSpec): string
+structural.steelPurlinsOf :: steelPurlinsOf(ctx: ScriptContext, idOrHost: string): SteelPurlinInfo
 structural.steelRollFormers :: steelRollFormers(): SteelRollFormerRow[]
 structural.steelRoof :: steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): string
 structural.steelRoofOf :: steelRoofOf(ctx: ScriptContext, idOrRoof: string): SteelDeckInfo
@@ -1394,6 +1399,7 @@ structural.unsaveSteelRoof :: unsaveSteelRoof(ctx: ScriptContext, idOrRoof: stri
 structural.unsaveWallFraming :: unsaveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly deleted: number }
 structural.useNetworkRoute :: useNetworkRoute(ctx: ScriptContext, from: Pick<NetworkRouteSuggestions, "spec" | "basis">, candidate: Pick<NetworkRouteCandidate, "commands" | "rank">): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[]; readonly notes: readonly string[] }
 structural.useServiceRoute :: useServiceRoute(ctx: ScriptContext, from: Pick<ServiceRouteSuggestions, "run" | "basis" | "clearance">, route: Pick<ServiceRouteCandidate, "points" | "slopeInPerFt" | "rank">, options?: { readonly holeRules?: readonly HoleRuleSpec[] }): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[] }
+structural.useSteelPurlins :: useSteelPurlins(ctx: ScriptContext, idOrHost: string, choices: CfsPurlinSearchInput, use: { id: string; basis: string }): string
 structural.wallBracing :: wallBracing(ctx: ScriptContext, spec: WallBracingSpec): string
 structural.wallBracingOf :: wallBracingOf(ctx: ScriptContext, id: string): WallBracingInfo
 structural.wallBracings :: wallBracings(ctx: ScriptContext): WallBracingInfo[]

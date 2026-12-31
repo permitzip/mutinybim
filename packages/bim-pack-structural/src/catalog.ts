@@ -24,6 +24,7 @@ import { WOOD_PANELS_CLASS, woodPanelsParameters } from "./wood-panels/panel-set
 import { WOOD_ENGINEERING_CLASS, woodEngineeringParameters } from "./wood-engineering/engineering-record";
 import { WOOD_PURCHASE_CLASS, woodPurchaseParameters } from "./wood-purchase/purchase-settings";
 import { WOOD_FABRICATION_CLASS, woodFabricationParameters } from "./wood-fabrication/fabrication-settings";
+import { CFS_PURLIN_CLASS, cfsPurlinParameters } from "./cfs/cfs-purlin-settings";
 import { CFS_FLOOR_CLASS, CFS_ROOF_CLASS, cfsDeckParameters } from "./cfs/cfs-deck-settings";
 import { cfsMemberClasses } from "./cfs/cfs-member-classes";
 import { cfsSearchParameters } from "./cfs/cfs-search";
@@ -97,6 +98,7 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: CFS_WALL_CLASS, label: "Steel wall framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of one straight wall: tracks, studs, kings, jacks, headers, sills, cripples and bridging, worked out from the wall and its openings on every read. Every section, spacing and load is stated by the engineer, and bearing is stated, never assumed. Members are checked to AISI S100-16 where the project records that edition." },
   { id: CFS_FLOOR_CLASS, label: "Steel floor framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of a floor: joists, rim track, headers, trimmers, tails, girders, posts, blocking and bridging, worked out from the floor, its openings and its supports." },
   { id: CFS_ROOF_CLASS, label: "Steel roof framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of a roof: rafters, jacks, hips, a ridge that carries them, headers, trimmers, posts, blocking and bridging, worked out from the roof, its openings and its supports." },
+  { id: CFS_PURLIN_CLASS, label: "Steel purlins and girts", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "Cold-formed steel Z purlins on a roof, or girts on a wall: simple spans, continuous or lapped lines worked out from the roof or wall and the frames, walls or columns named under it. Sections, laps, loads and what holds the steel are stated by the engineer." },
   ...cfsMemberClasses(FRAMING_PART_CLASS_ID),
   { id: MASONRY_WALL_CLASS, label: "Masonry wall", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The concrete masonry of one straight wall: units in running or stack bond with cut, half and half-high units, movement joints, joint reinforcement, a veneer, lintels, bond beams, grouted cells, bars, dowels and anchor bolts, worked out from the wall and its openings on every read. Units, bars, support and loads are stated by the engineer, and bearing is stated, never assumed. Strength is checked to the edition of TMS 402 the project records." },
   { id: ROOF_UPLIFT_CLASS, label: "Roof uplift path", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The wind uplift an engineer states on framed roofs, and a truss supplier's uplift reactions, carried down the gravity transfer's own path to the foundations, less the dead load the engineer allows against it. The net force at each roof connection, stud line and post is worked out on every read. It works out no wind pressure and checks no connection itself." },
@@ -252,6 +254,7 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     ...woodFabricationParameters(),
     ...cfsWallParameters(),
     ...cfsDeckParameters(FRAMING_PART_CLASS_ID),
+    ...cfsPurlinParameters(),
     ...cfsSearchParameters(),
     ...cfsBuildingParameters(),
     ...masonryWallParameters(),

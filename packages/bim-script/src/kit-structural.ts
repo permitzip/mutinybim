@@ -54,6 +54,7 @@ import { masonry } from "./kit-masonry";
 import { structuralSheetSet } from "./kit-structural-sheet-set";
 import { steelFraming } from "./kit-steel-framing";
 import { steelDecks } from "./kit-steel-deck";
+import { steelPurlins } from "./kit-steel-purlins";
 import { steelBuilding } from "./kit-steel-building";
 import { steelOptions } from "./kit-steel-options";
 import { woodDesign } from "./kit-wood-design";
@@ -308,4 +309,4 @@ function steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string {
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, simpleBeamReactionBounds, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...steelOptions, ...steelBuilding, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, simpleBeamReactionBounds, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...steelPurlins, ...steelOptions, ...steelBuilding, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });

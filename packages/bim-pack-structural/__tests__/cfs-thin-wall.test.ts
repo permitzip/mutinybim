@@ -208,7 +208,8 @@ describe("what it says", () => {
     expect(box.notes.join(" ")).toMatch(/don't make a tube/);
   });
   it("says no strength check takes a Z, a hat or an angle", () => {
-    for (const input of [{ kind: "z", webIn: 8, flangeIn: 2.5, ...S }, { kind: "hat", depthIn: 1.5, topIn: 2, brimIn: 0.75, ...S }, { kind: "angle", legsIn: [2, 2], ...S }] satisfies CfsSectionInput[]) expect(work(input).checks).toMatch(/^None/);
+    for (const input of [{ kind: "hat", depthIn: 1.5, topIn: 2, brimIn: 0.75, ...S }, { kind: "angle", legsIn: [2, 2], ...S }] satisfies CfsSectionInput[]) expect(work(input).checks).toMatch(/^None/);
+    expect(work({ kind: "z", webIn: 8, flangeIn: 2.5, ...S }).checks).toMatch(/^struct\.cfs_purlin.*No other strength of a Z/);
     expect(work({ kind: "designation", designation: "600S162-54" }).checks).toMatch(/struct.cfs_member/);
   });
   it("prints the same numbers as a calculation and on a sheet", () => {

@@ -2790,6 +2790,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "floor framing", "joist", "rim track", "girder", "header", "trimmer", "tail joist", "flush beam", "blocking", "bridging", "L-shaped", "cut list"],
   },
   {
+    name: "steel-purlins-and-girts",
+    title: "Z purlins and girts",
+    builds: "Lapped cold-formed Z purlins on a 76 ft x 30 ft shed roof over four frames, and Z girts on a wall over four columns, from stated SAMPLE loads and evidence. Checked to AISI S100-16 under gravity and wind lifting: bending with either flange pressed, shear, web crippling, the lap's sections and bolts, and deflection. A lap under 1.5 depths is refused with its reason, and lines with no evidence of what holds them stay open. Lighter sections, simple spans and longer laps are compared by steel weight, and the lightest that passes is used and accepted.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "Z purlin", "zee purlin", "purlin", "girt", "lapped purlin", "metal building", "wind uplift", "bridging", "sag rod", "web crippling", "lightest", "weight"],
+  },
+  {
     name: "steel-trusses",
     title: "Supplier-designed steel trusses",
     builds: "A gable roof and a floor on cold-formed steel trusses entered from SAMPLE shop drawings, checked for height, spacing, bearing and openings. The loads the project asks for are compared with those the drawings state, and the seat strengths with the supplier's reactions. A drawing that leaves out its snow load is reported as not checked, and a drawing revised for less load as over.",

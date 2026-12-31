@@ -70,6 +70,10 @@
     "struct.cfs_deck_inputs",
     "struct.cfs_deck_review"
   ],
+  "packages/bim-first-party/__tests__/showcase-steel-purlins-s662.test.ts": [
+    "struct.cfs_purlin_inputs",
+    "struct.cfs_purlin_review"
+  ],
   "packages/bim-first-party/__tests__/showcase-steel-framing-s631.test.ts": [
     "struct.cfs_wall_inputs",
     "struct.cfs_wall_review"

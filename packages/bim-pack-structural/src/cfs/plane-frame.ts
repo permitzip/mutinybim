@@ -131,14 +131,15 @@ export interface BeamResult { readonly stations: readonly BeamStation[]; /** Upw
 export interface BeamCase { /** The load on the length between breakpoints i and i+1. */ readonly w: readonly number[]; readonly points: readonly BeamPoint[] }
 
 /**
- * A straight beam of one stiffness on simple supports, with overhangs where
+ * A straight beam on simple supports, of one stiffness or of one for each
+ * length between breakpoints, with overhangs where
  * the supports stop short of an end. Loads are downward, sagging moment is
  * positive. Every case is solved on the same stations and the stiffness is
  * reduced once, so results of cases may be added place by place. Null when
  * the beam can move freely. `per` is how many steps each length is read in;
  * none gives the reactions alone.
  */
-export function solveBeams(breaks: readonly number[], supports: readonly number[], cases: readonly BeamCase[], ei: number, per = 40): BeamResult[] | null {
+export function solveBeams(breaks: readonly number[], supports: readonly number[], cases: readonly BeamCase[], ei: number | readonly number[], per = 40): BeamResult[] | null {
   const xs = [...new Set([...breaks, ...supports, ...cases.flatMap((c) => c.points.map((p) => p.at))])].sort((a, b) => a - b);
   const [n, spans] = [xs.length, xs.length - 1];
   const held = xs.map((x) => supports.includes(x));
@@ -151,9 +152,10 @@ export function solveBeams(breaks: readonly number[], supports: readonly number[
   const load = (c: number, r: number, v: number): void => { const f = pick(F, c); f[r] = pick(f, r) + v; };
   const lengthOf = (i: number): number => pick(xs, i + 1) - pick(xs, i);
   const loadOn = (c: BeamCase, i: number): number => -(c.w[pick(seg, i)] ?? 0);
+  const stiff = (i: number): number => (typeof ei === "number" ? ei : pick(ei, pick(seg, i)));
   for (let i = 0; i < spans; i++) {
     const L = lengthOf(i);
-    const b = ei / L ** 3;
+    const b = stiff(i) / L ** 3;
     const k = [[12 * b, 6 * b * L, -12 * b, 6 * b * L], [0, 4 * b * L * L, -6 * b * L, 2 * b * L * L], [0, 0, 12 * b, -6 * b * L], [0, 0, 0, 4 * b * L * L]];
     k.forEach((row, r) => row.forEach((v, c) => put(i * 2 + r, i * 2 + c, v)));
     cases.forEach((one, c) => { const w = loadOn(one, i); [(w * L) / 2, (w * L * L) / 12, (w * L) / 2, (-w * L * L) / 12].forEach((v, r) => load(c, i * 2 + r, v)); });
@@ -182,7 +184,8 @@ export function solveBeams(breaks: readonly number[], supports: readonly number[
     const push = new Float64Array(n);
     for (let i = 0; i < spans; i++) {
       const L = lengthOf(i);
-      const b = ei / L ** 3;
+      const e = stiff(i);
+      const b = e / L ** 3;
       const w = loadOn(one, i);
       const [y0, t0, y1, t1] = [pick(u, i * 2), pick(u, i * 2 + 1), pick(u, i * 2 + 2), pick(u, i * 2 + 3)];
       const v = 12 * b * (y0 - y1) + 6 * b * L * (t0 + t1);
@@ -192,7 +195,7 @@ export function solveBeams(breaks: readonly number[], supports: readonly number[
       push[i + 1] = pick(push, i + 1) - v - (w * L) / 2;
       for (let k = 0; per > 0 && k <= per; k++) {
         const x = (k / per) * L;
-        stations.push({ x: pick(xs, i) + x, moment: -m1 + v1 * x + (w * x * x) / 2, shear: v1 + w * x, sag: -(y0 + t0 * x + (-m1 * x * x / 2 + (v1 * x ** 3) / 6 + (w * x ** 4) / 24) / ei) });
+        stations.push({ x: pick(xs, i) + x, moment: -m1 + v1 * x + (w * x * x) / 2, shear: v1 + w * x, sag: -(y0 + t0 * x + (-m1 * x * x / 2 + (v1 * x ** 3) / 6 + (w * x ** 4) / 24) / e) });
       }
     }
     for (const p of one.points) { const at = xs.indexOf(p.at); push[at] = pick(push, at) + p.load; }

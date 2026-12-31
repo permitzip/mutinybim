@@ -558,6 +558,48 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("steel-roof-framing"),
   },
   {
+    name: "structural.steelPurlins",
+    summary: "Lay cold-formed Z purlins on a roof's planes, or Z girts on a wall, over the frames, walls or columns named under them, and check them to AISI S100-16. on is the roof or wall. layout states supports (ids), sections (name, depthIn, topFlangeIn, bottomFlangeIn, lipIn, lipAngleDeg, thicknessIn, radiusIn, source), spacingMm or atMm, and optionally spanSections, lowEdgeMm, highEdgeMm, planes, directionDeg (a flat roof needs it), outerFlange and joints: through, meet, or a lap { leftFt, rightFt, bolt, boltsEachEnd, flangeBolts, nested, source }. design states method, steel, support (on the flange or by the web, bearingIn, connection strengths, heldBy), loads (deadPsf on the surface; roofLivePsf and snowPsf on plan; windPressurePsf and windSuctionPsf, both positive; strips, points, notActing), restraint, panelScrews and service limits. Nothing holds a flange unless restraint says what does and where that is shown: panel, bridging, throughFastened (the S100 I6.2.1 roof), tested or inflection. Only rectangular planes, square crossings and laps the published tests stand for are worked out; anything else is refused or left open with its reason. No frame moves, and frames, columns and footings are not checked. Returns the set's id.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "Z purlin", "zee purlin", "Z-section", "purlin", "girt", "lapped purlin", "lap", "roof framing", "wall framing", "metal building", "wind uplift", "bridging", "sag rod", "web crippling", "takeoff", "cut list"],
+    signature: "steelPurlins(ctx: ScriptContext, spec: SteelPurlinsSpec): string",
+    example: kitExampleSource("steel-purlins-and-girts"),
+  },
+  {
+    name: "structural.steelPurlinsOf",
+    summary: "Read Z purlins or girts as the model is now, by their set or the roof or wall they are on: each line with its spans, supports and pieces, every check with the combination that governs, reactions by case and at their most and least, deflections, supportLoads (what each frame gets, square to the roof, negative where wind lifts), weight with the laps' share, the cut list, what is checked elsewhere, what is unresolved, and the acceptance.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "Z purlin", "zee purlin", "Z-section", "purlin", "girt", "lapped purlin", "lap", "roof framing", "wall framing", "metal building", "wind uplift", "bridging", "sag rod", "web crippling", "takeoff", "cut list"],
+    signature: "steelPurlinsOf(ctx: ScriptContext, idOrHost: string): SteelPurlinInfo",
+    example: kitExampleSource("steel-purlins-and-girts"),
+  },
+  {
+    name: "structural.steelPurlinSets",
+    summary: "Every set of Z purlins and girts in the model, read as structural.steelPurlinsOf reads one.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "Z purlin", "zee purlin", "Z-section", "purlin", "girt", "lapped purlin", "lap", "roof framing", "wall framing", "metal building", "wind uplift", "bridging", "sag rod", "web crippling", "takeoff", "cut list"],
+    signature: "steelPurlinSets(ctx: ScriptContext): SteelPurlinInfo[]",
+    example: kitExampleSource("steel-purlins-and-girts"),
+  },
+  {
+    name: "structural.acceptSteelPurlins",
+    summary: "Record that purlins or girts are accepted for their loads, evidence and geometry as they are now. Refused while anything is open unless despite gives the engineer's reason. A later change makes the acceptance stale.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "Z purlin", "zee purlin", "Z-section", "purlin", "girt", "lapped purlin", "lap", "roof framing", "wall framing", "metal building", "wind uplift", "bridging", "sag rod", "web crippling", "takeoff", "cut list"],
+    signature: "acceptSteelPurlins(ctx: ScriptContext, idOrHost: string, options?: { despite?: string }): void",
+    example: kitExampleSource("steel-purlins-and-girts"),
+  },
+  {
+    name: "structural.steelPurlinOptions",
+    summary: "Compare Z sections, steels, spacings, joints and bridging for one set by total steel weight, laps and bridging counted. Each combination is laid out and weighed, then checked from the lightest up by the set's own checks. A strength or test stated for the lines as they are holds for another choice only if carries (support, panel, tested, panelScrews, bridging, load) says why. One with an open lap, connection or restraint is incomplete and is never recommended. searched says whether everything was looked at. Changes nothing.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "Z purlin", "zee purlin", "Z-section", "purlin", "girt", "lapped purlin", "lap", "roof framing", "wall framing", "metal building", "wind uplift", "bridging", "sag rod", "web crippling", "takeoff", "cut list"],
+    signature: "steelPurlinOptions(ctx: ScriptContext, idOrHost: string, choices: CfsPurlinSearchInput): CfsPurlinComparison",
+    example: kitExampleSource("steel-purlins-and-girts"),
+  },
+  {
+    name: "structural.useSteelPurlins",
+    summary: "Put one choice from structural.steelPurlinOptions on the set, by its id and the comparison's basis. Refused if it doesn't pass every check, or if the model, the loads or the choices have changed since. It is not accepted until structural.acceptSteelPurlins says so.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "Z purlin", "zee purlin", "Z-section", "purlin", "girt", "lapped purlin", "lap", "roof framing", "wall framing", "metal building", "wind uplift", "bridging", "sag rod", "web crippling", "takeoff", "cut list"],
+    signature: "useSteelPurlins(ctx: ScriptContext, idOrHost: string, choices: CfsPurlinSearchInput, use: { id: string; basis: string }): string",
+    example: kitExampleSource("steel-purlins-and-girts"),
+  },
+  {
     name: "structural.steelWallOptions",
     summary: "Try other studs, tracks, headers, jacks, kings, spacings or products on a steel wall, each framed and checked in full from the wall's own openings and loads: what fits, lightest first, then why each other doesn't, with weight and the governing check. rollFormer limits it to what a machine makes, and verifiedOnly to verified products. The load on each stud goes with the spacing, up or down, and the wall's uplift and header details are kept. Anything not shown to hold for an option leaves it open. It takes no evidence and chooses nothing: structural.optimizeSteelFraming does both.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
@@ -5080,6 +5122,88 @@ export interface SteelFramingPreview {
   /** After less before. */ readonly weightLb: number | null;
   readonly reactions: readonly { readonly at: string; readonly beforeLb: number; readonly afterLb: number; readonly upliftBeforeLb: number; readonly upliftAfterLb: number }[];
   /** Left to settle once it is on. */ readonly outstanding: readonly string[];
+}
+/** A Z's sizes, out to out, bare steel, and where they are printed. name is a name: it isn't read for sizes. */
+export interface SteelZee { readonly name: string; readonly depthIn: number; readonly topFlangeIn: number; readonly bottomFlangeIn: number; readonly lipIn: number; /** 40 to 90. */ readonly lipAngleDeg: number; readonly thicknessIn: number; readonly radiusIn: number; readonly source: string }
+/** Two Zs over a support, each side measured from its center to the bolts. Under 1.5 depths a side, or anything else the published tests don't stand for, gets no moment and no strength. */
+export interface SteelZeeLap {
+  readonly leftFt: number; readonly rightFt: number;
+  readonly bolt: { readonly type: "A307" | "A325" | "A449" | "A490"; readonly diameterIn: number; readonly threadsExcluded?: boolean; readonly holes: "standard" | "slotted_in_lap"; readonly washers: "both_sides" | "one_or_none" };
+  readonly boltsEachEnd: number; /** Through the flanges, into the support. */ readonly flangeBolts: number; /** One Z turned end for end inside the other, their webs touching. */ readonly nested: boolean; readonly source: string;
+}
+/** At a support between the ends: one piece runs through, two only meet, or they lap. */
+export type SteelPurlinJoint = "through" | "meet" | SteelZeeLap;
+/** D dead, Lr roof live, S snow, W wind pressing on the surface, Wu wind pulling off it. */
+export type SteelPurlinCase = "D" | "Lr" | "S" | "W" | "Wu";
+export interface SteelPurlinLayout {
+  /** The beams, walls or columns under the lines. Each must cross them squarely and touch them: nothing is moved to meet a line. */ readonly supports: readonly string[];
+  readonly sections: readonly SteelZee[]; /** Which section each span has, counted from 0. The first for all unless given. */ readonly spanSections?: readonly number[];
+  /** Center to center along the surface, no more than this. */ readonly spacingMm: number; /** From an edge to the nearest line: 150 unless given. */ readonly lowEdgeMm?: number; readonly highEdgeMm?: number;
+  /** Every line's distance up from the low edge, in place of the spacing. */ readonly atMm?: readonly number[]; /** Roof planes to frame, as "f0". All unless given. */ readonly planes?: readonly string[]; /** A flat roof only. */ readonly directionDeg?: number;
+  readonly outerFlange?: "upslope" | "downslope"; /** "meet" unless given: one for all, or one for each support between the ends. */ readonly joints?: SteelPurlinJoint | readonly SteelPurlinJoint[]; readonly coating?: string;
+}
+export interface SteelPurlinStrip { readonly case: SteelPurlinCase; readonly fromFt: number; readonly toFt: number; readonly psf: number }
+/** Through a connection to the web, square to the surface: toward the frames is positive. */
+export interface SteelPurlinPoint { readonly case: SteelPurlinCase; readonly atFt: number; readonly loadLb: number; readonly what: string }
+export interface SteelPurlinLoads {
+  readonly edition: "2016" | "2022"; readonly deadPsf: number; /** The line's own weight: added here, or already in deadPsf. */ readonly selfWeight: "added" | "in_dead"; readonly roofLivePsf?: number; readonly snowPsf?: number;
+  /** Each a positive number, square to the surface. */ readonly windPressurePsf?: number; readonly windSuctionPsf?: number; readonly strips?: readonly SteelPurlinStrip[]; readonly points?: readonly SteelPurlinPoint[];
+  /** Why a case doesn't act. One neither stated nor listed here is reported as missing. */ readonly notActing?: { readonly Lr?: string; readonly S?: string; readonly W?: string; readonly Wu?: string }; readonly source: string;
+}
+/** flange: the inner flange sits on the support. web: a clip or plate takes the web. */
+export interface SteelPurlinSupport { readonly on: "flange" | "web"; readonly bearingIn?: number; readonly fastened?: boolean; /** Strength of the connection, by the design method. */ readonly downLb?: number; readonly upLb?: number; readonly source?: string; /** What keeps the section from rolling here. */ readonly heldBy?: string }
+type SteelEvidence = { readonly basis: "published" | "tested" | "calculated"; readonly source: string };
+export type SteelPurlinBridging = SteelEvidence & { readonly perSpan: number; readonly kind: "sag_rod" | "sag_angle" | "bridging"; readonly eachFlangeLb: number; readonly anchorage: string; readonly plf?: number };
+/** What holds the lines. Anything left out counts for nothing. */
+export interface SteelPurlinRestraint {
+  readonly panel?: SteelEvidence & { /** Strength against the sideways force of the line, lb per ft. */ readonly sidewaysPlf: number; /** What takes that force out of the panel. */ readonly anchorage: string; readonly holdsTwist: boolean; readonly conditions?: readonly string[] };
+  /** S100 I6.2.1, for wind that lifts. */
+  readonly throughFastened?: { readonly panelDepthIn: number; readonly panelThicknessIn: number; readonly panelFyKsi: number; readonly ribSpacingIn: number; readonly insulationIn: number; readonly fastener: "no_12_screw_or_larger" | "3_16_rivet_or_larger" | "smaller"; readonly washerIn: number; readonly standoff: boolean; readonly spacingIn: number; readonly centered: boolean; readonly source: string };
+  /** A factor found by testing the roof itself. It holds only for what was tested. */
+  readonly tested?: { readonly gravity?: number; readonly uplift?: number; readonly report: string; readonly depthIn: readonly [number, number]; readonly thicknessIn: readonly [number, number]; readonly mostSpanFt: number; readonly conditions: readonly string[] };
+  readonly bridging?: SteelPurlinBridging; /** Counts a change of sign in the moment, and the lap, as a brace: a custom, not an S100 rule. */ readonly inflection?: { readonly source: string };
+  /** What holds an overhang's free end. */ readonly freeEnds?: string; readonly twist?: string;
+}
+export interface SteelPurlinDesign {
+  readonly method: "ASD" | "LRFD"; readonly fyKsi: number; readonly fuKsi: number; readonly materialSource: string; readonly support: SteelPurlinSupport; /** Those that differ, by the support's id. */ readonly supportAt?: Readonly<Record<string, SteelPurlinSupport>>;
+  /** From the web's middle to where the panel's load comes onto the flange. */ readonly loadOffWebIn: number; readonly loads: SteelPurlinLoads;
+  /** What one line has that the others don't, by its key: "f0-P1" or "G2". */ readonly lines?: Readonly<Record<string, Partial<Pick<SteelPurlinLoads, "deadPsf" | "roofLivePsf" | "snowPsf" | "windPressurePsf" | "windSuctionPsf" | "strips" | "points">> & { readonly source: string }>>;
+  /** What takes the outer half of an edge gap in place of the line beside it. */ readonly edges?: { readonly low?: string; readonly high?: string }; readonly restraint?: SteelPurlinRestraint;
+  readonly panelScrews?: { readonly elsewhere: string } | { readonly diameterIn: number; readonly headIn: number; readonly nominalTensionLb: number; readonly spacingIn: number; readonly panelThicknessIn: number; readonly panelFuKsi: number; readonly source: string };
+  /** Service loads, apart from the strength combinations. */ readonly service?: readonly { readonly name: string; readonly factors: Readonly<Partial<Record<SteelPurlinCase, number>>>; readonly spanOver: number; readonly source: string }[];
+}
+export interface SteelPurlinsSpec { /** The roof the purlins carry, or the wall the girts carry. */ readonly on: string; readonly layout: SteelPurlinLayout; /** Without it nothing is checked. */ readonly design?: SteelPurlinDesign; /** Change this set. Leave out to create one. */ readonly id?: string }
+export interface SteelPurlinLine {
+  readonly key: string; readonly plane: string; readonly lengthMm: number; readonly upMm: number; readonly tributaryMm: number; readonly slope: number;
+  readonly from: { readonly x: number; readonly y: number; readonly z: number }; readonly to: { readonly x: number; readonly y: number; readonly z: number }; readonly spansMm: readonly number[]; readonly overhangMm: readonly [number, number];
+  readonly supports: readonly { readonly id: string; readonly atMm: number }[]; readonly pieces: readonly { readonly id: string; readonly section: string; readonly fromMm: number; readonly toMm: number }[];
+}
+export interface SteelPurlinWeight { readonly lengthMm: number; readonly steelLb: number; /** Of that, what the laps add. */ readonly lapsLb: number; readonly bridgingLb: number; readonly totalLb: number }
+export interface SteelPurlinInfo {
+  readonly id: string; readonly on: string | null; readonly role: "purlin" | "girt"; /** The lines could be laid out. Read engineering for their strength. */ readonly complete: boolean;
+  /** none: no loads stated. open: something is unchecked. over: something fails. complete: every check is worked out. */ readonly engineering: "none" | "open" | "over" | "complete";
+  readonly code: string; readonly lines: readonly SteelPurlinLine[];
+  /** One row for lines that are the same in every way that counts. */
+  readonly design: readonly {
+    readonly lines: readonly string[]; readonly status: "ok" | "over" | "not_checked"; readonly worst: number | null; readonly why: string; readonly checks: readonly (SteelCheck & { readonly combination?: string })[];
+    readonly reactions: readonly { readonly atFt: number; readonly cases: Readonly<Partial<Record<SteelPurlinCase, number>>>; readonly mostLb: number; readonly leastLb: number }[];
+    readonly deflections: readonly { readonly name: string; readonly spanFt: number; readonly sagIn: number; readonly limitIn: number }[]; /** Largest that compress each flange. */ readonly momentsLbFt: { readonly outer: number; readonly inner: number } | null;
+  }[];
+  /** What the lines bring to each frame, wall or column, by case, square to the surface: positive presses on it. */
+  readonly supportLoads: readonly { readonly id: string; readonly places: readonly { readonly line: string; readonly plane: string; readonly upMm: number; readonly cases: Readonly<Partial<Record<SteelPurlinCase, number>>>; readonly mostLb: number; readonly leastLb: number }[]; readonly cases: Readonly<Partial<Record<SteelPurlinCase, number>>> }[];
+  readonly weight: SteelPurlinWeight; readonly cutList: readonly { readonly section: string; readonly lengthMm: number; readonly count: number; readonly weightLb: number }[];
+  /** What the checks lean on and don't work out. */ readonly checkedElsewhere: readonly string[]; readonly unresolved: readonly string[]; readonly acceptance: { readonly state: "current" | "stale"; readonly despite: string | null } | null;
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
+}
+/** What to try in place of what the set has. Evidence for the lines as they are holds for another choice only where carries says why. */
+export interface CfsPurlinSearchInput {
+  readonly sections?: readonly SteelZee[]; readonly steels?: readonly { readonly fyKsi: number; readonly fuKsi: number; readonly source: string }[]; readonly spacingsMm?: readonly number[]; readonly joints?: readonly SteelPurlinJoint[]; readonly bridging?: readonly ("none" | SteelPurlinBridging)[];
+  readonly carries?: { readonly support?: string; readonly panel?: string; readonly tested?: string; readonly panelScrews?: string; readonly bridging?: string; readonly load?: string }; readonly stockMm?: readonly number[]; /** 60 unless given, 200 at most. */ readonly most?: number;
+}
+export interface SteelPurlinCandidate { readonly id: string; readonly label: string; readonly standing: "feasible" | "failed" | "incomplete" | "unsupported"; readonly reasons: readonly string[]; readonly weight: SteelPurlinWeight; readonly lines: number; readonly pieces: number; readonly worst: number | null; readonly governs: string | null; readonly waste: { readonly percent: number | null; readonly boughtMm: number | null; readonly why: string | null } | null; readonly carried: readonly string[] }
+export interface CfsPurlinComparison {
+  readonly set: string; /** Hand it to useSteelPurlins. */ readonly basis: string; readonly current: SteelPurlinCandidate; readonly candidates: readonly SteelPurlinCandidate[]; readonly outcome: "change" | "keep" | "none"; readonly recommended: string | null; readonly why: string;
+  readonly stops: readonly { readonly what: string; readonly count: number }[]; readonly searched: { readonly possible: number; readonly made: number; readonly same: number; readonly checked: number; readonly heavier: number; readonly unchecked: number; readonly exhaustive: boolean; readonly said: string };
 }
 /** Each set's own search, by its id, and which walls have to agree. */
 export interface SteelBuildingSearch {

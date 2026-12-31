@@ -10,6 +10,8 @@ import { cfsBracingSchema, checkCfsBracing, type CfsBracingInput, type CfsBracin
 import { cfsBearingSchema, checkCfsBearing, type CfsBearingInput, type CfsBearingResult } from "./cfs-stiffener";
 import { cfsConnectorSchema, checkCfsConnector, type CfsConnectorInput, type CfsConnectorResult } from "./cfs-connector";
 import { cfsShearWallSchema, checkCfsShearWall, type CfsShearWallInput, type CfsShearWallResult } from "./cfs-shear-wall";
+import { checkCfsPurlin, type CfsPurlinResult } from "./cfs-purlin";
+import { cfsPurlinSchema, type CfsPurlinInput } from "./cfs-purlin-input";
 import { cfsSpansSchema, checkCfsSpans, type CfsSpansInput, type CfsSpansResult } from "./cfs-spans";
 import { cfsTrackSchema, cfsUpliftSchema, checkCfsTrack, checkCfsUplift, type CfsTrackInput, type CfsUpliftInput, type CfsTrackResult, type CfsUplift } from "./cfs-track";
 
@@ -158,4 +160,31 @@ export const CFS_BEARING_CALC = defineCalc({
   ]),
 });
 
-export const CFS_SYSTEM_CALCS = [CFS_SPANS_CALC, CFS_BUILT_UP_COLUMN_CALC, CFS_HEADER_CALC, CFS_TRACK_CALC, CFS_UPLIFT_CALC, CFS_SHEAR_WALL_CALC, CFS_CONNECTOR_CALC, CFS_BRACING_CALC, CFS_BEARING_CALC] as const;
+const LAP = {
+  leftFt: 2.5, rightFt: 2.5, bolt: { type: "A307", diameterIn: 0.5, holes: "slotted_in_lap", washers: "both_sides" }, boltsEachEnd: 2, flangeBolts: 2, nested: true, source: "SAMPLE: lap detail",
+} as const;
+const PURLIN_EXAMPLE: CfsPurlinInput = {
+  role: "purlin", fyKsi: 55, fuKsi: 70, materialSource: "SAMPLE: ASTM A1011 SS Grade 55", method: "ASD",
+  sections: [{ name: "SAMPLE 8 x 2.75 x 0.085 Z", depthIn: 8, topFlangeIn: 2.75, bottomFlangeIn: 2.75, lipIn: 0.95, lipAngleDeg: 50, thicknessIn: 0.085, radiusIn: 0.1875, source: "SAMPLE" }],
+  spansFt: [25, 25, 25], joints: LAP, spacingFt: 5, slopeIn12: 1, loadOffWebIn: 0.9,
+  supports: { on: "web", fastened: true, downLb: 6000, upLb: 4000, source: "SAMPLE: web clip", heldBy: "SAMPLE: antiroll clip" },
+  loads: { edition: "2022", deadPsf: 3, selfWeight: "added", roofLivePsf: 20, windSuctionPsf: 20, notActing: { S: "SAMPLE: no snow here", W: "SAMPLE: suction only at this slope" }, source: "SAMPLE" },
+  restraint: {
+    panel: { basis: "tested", source: "SAMPLE: panel test", sidewaysPlf: 60, anchorage: "SAMPLE: eave strut and bracing", holdsTwist: true },
+    bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 600, basis: "calculated", source: "SAMPLE: bridging calculation", anchorage: "SAMPLE: eave strut" },
+  },
+  panelScrews: { elsewhere: "SAMPLE: panel maker's table" }, service: [{ name: "Roof live", factors: { Lr: 1 }, spanOver: 180, source: "SAMPLE" }],
+};
+export const CFS_PURLIN_CALC = defineCalc({
+  id: "struct.cfs_purlin", version: "1.0.0", domain: "struct", title: "Cold-formed steel Z purlin or girt (AISI S100-16)",
+  summary: "One line of Z purlins or girts: simple spans, continuous or lapped over its supports, by ASD or LRFD. Bending both ways, shear, the web at each support, the lap and its bolts, twist, deflection and the connections, for gravity and wind each way. What has no stated evidence stays open.",
+  codeFamily: null, needsModel: false, input: cfsPurlinSchema, example: PURLIN_EXAMPLE,
+  run: (input: z.output<typeof cfsPurlinSchema>) => report<CfsPurlinResult>(checkCfsPurlin(input), AID, (r): CalcValue[] => [
+    { key: "outer_flange", label: "Largest moment that compresses the outer flange", value: Math.round(r.momentsLbFt.outer), unit: "lbf.ft", cite: FROM_STATED_LOADS },
+    { key: "inner_flange", label: "Largest moment that compresses the inner flange", value: Math.round(r.momentsLbFt.inner), unit: "lbf.ft", cite: FROM_STATED_LOADS },
+    ...r.reactions.flatMap((x, i) => [lb(`reaction_${i + 1}`, `Most on support ${i + 1}, at ${x.atFt.toFixed(1)} ft`, x.mostLb), lb(`least_${i + 1}`, `Least on support ${i + 1}, negative lifts it`, x.leastLb)]),
+    lb("weight", "Steel in the line, laps included", r.weightLb), lb("lap_weight", "Of that, in the laps", r.lapWeightLb),
+  ]),
+});
+
+export const CFS_SYSTEM_CALCS = [CFS_SPANS_CALC, CFS_PURLIN_CALC, CFS_BUILT_UP_COLUMN_CALC, CFS_HEADER_CALC, CFS_TRACK_CALC, CFS_UPLIFT_CALC, CFS_SHEAR_WALL_CALC, CFS_CONNECTOR_CALC, CFS_BRACING_CALC, CFS_BEARING_CALC] as const;

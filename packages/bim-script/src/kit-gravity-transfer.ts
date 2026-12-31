@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
 import {
-  forceSum, GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, gravityTransferOf, gravityTransferPlacement, gravityTransferSets, isFloorFraming, isGravityTransfer, isRoofFraming, cfsDeckKind, LOAD_SOURCE_MAX, readTransferSettings, reviewValues,
+  forceSum, GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, gravityTransferOf, gravityTransferPlacement, gravityTransferSets, isFloorFraming, isGravityTransfer, isRoofFraming, cfsDeckKind, isCfsPurlins, readCfsPurlinSettings, LOAD_SOURCE_MAX, readTransferSettings, reviewValues,
   transferSettingValues, type CaseForces, type StatedAddedLoad, type Target, type TransferCase,
 } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -186,7 +186,7 @@ export const gravityTransfer = {
     if (!Array.isArray(spec.framing) || !spec.framing.length || spec.framing.some((s) => typeof s !== "string")) fail(call, "framing is a list of floor and roof framing set ids.");
     for (const f of spec.framing) {
       const set = elements[f];
-      if (!set || !(isFloorFraming(set) || isRoofFraming(set) || cfsDeckKind(set))) fail(call, `${f} is not a floor or roof framing set. Frame it with structural.frameFloor or structural.frameRoof, or in cold-formed steel with structural.steelFloor or structural.steelRoof, and read components.`);
+      if (!set || !(isFloorFraming(set) || isRoofFraming(set) || cfsDeckKind(set) || (isCfsPurlins(set) && elements[readCfsPurlinSettings(set).settings.hostId ?? ""]?.kind !== "wall"))) fail(call, `${f} is not a floor or roof framing set. Frame it with structural.frameFloor or structural.frameRoof, or in cold-formed steel with structural.steelFloor, structural.steelRoof or structural.steelPurlins on a roof, and read components.`);
     }
     if (new Set(spec.framing).size !== spec.framing.length) fail(call, "framing lists a set twice: its loads would be counted twice.");
     if (spec.floorLoads) assertKnownOptions(spec.floorLoads, FLOOR_OPTIONS, `${call} floorLoads`);

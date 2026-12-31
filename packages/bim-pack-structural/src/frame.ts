@@ -354,6 +354,14 @@ function placementReader(elements: Elements): PlacementOf {
   };
 }
 
+/** One beam's body where it is placed, without reading the rest of the frame. Null with no line or level. */
+export function placedBeam(elements: Elements, b: Extract<BimElement, { kind: "beam" }>): BeamBody | null {
+  const at = placementReader(elements)(b);
+  return at?.p.kind === "line" ? beamBodyOf(elements, b, at.p, at.z0) : null;
+}
+/** One column as a support, without reading the rest of the frame. */
+export const placedColumn = (elements: Elements, c: ColumnElement): FrameSupportColumn | null => readColumn(levelRows(elements), placementReader(elements), c);
+
 const levelRows = (elements: Elements): LevelRow[] => elementsOfKind(elements, "level").map((l) => ({ id: l.id, elevationMm: l.elevationMm }));
 
 type ColumnElement = Extract<BimElement, { kind: "column" }>;
