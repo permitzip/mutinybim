@@ -556,12 +556,14 @@ inviter's access leaves those shares in place. Only the link's digest is stored.
   any of them. Other senders can replace their own invitations. Their
   invitations leave existing personal roles unchanged.
 - Owners can see **Who can open this model** on the Share page. The card
-  lists the owner, personal shares and the role and date of each organization
-  grant. It omits organization names and members. It counts stored files and
-  shows the most recent invitation outcome for up to 20 addresses the owner
-  invited. Removed shares and role changes have no history in the records.
-  To try it, share a demo model with another account, then open **Share** as
-  the owner.
+  lists the owner, personal shares (with a **Remove** button for each direct
+  share) and the role and date of each organization grant. It omits
+  organization names and members, and keeps team grants read-only (managed on
+  **Organizations**). It counts stored files, lists up to 20 recent personal
+  share grants, role changes and removals newest first, and shows the most
+  recent invitation outcome for up to 20 addresses the owner invited. To try
+  it, share a demo model with another account, then open **Share** as the
+  owner.
 - Shares made before invitations keep working. Changing a share's role needs
   no invitation.
 

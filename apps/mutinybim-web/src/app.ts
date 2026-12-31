@@ -111,7 +111,7 @@ import { earlyAccessPage, invitationStatus, readChoice, type EarlyAccessProvider
 import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
 import type { LargeModelFile } from "./model-file-size";
-import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
+import { ANSWERED_WINDOW, buildModelAudience, SHARE_HISTORY_LIMIT } from "./model-audience";
 import { companyCoversPage, releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, exportModelPage, filesPage, forgotPage, forkPage, importModelPage, importResultPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
 import { assignableRole, capabilities, permissions, rolePolicy } from "./organization-permissions";
@@ -1152,14 +1152,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const companyCovers = (await releaseActions.companyPage(user, model.id)).length > 0;
       return sharePage(config, user, model, [], { ...options, access, companyCovers, mail: mailer !== null });
     }
-    const [shares, offer, invitations, teams, accepted, answered, files, directory] = await Promise.all([
+    const [shares, offer, invitations, teams, accepted, answered, shareEvents, files, directory] = await Promise.all([
       db.sharesOf(model.id), db.transfers.outgoing(model.id), db.invitations.outgoing(model.id, user.id), db.teamGrantsOf(model.id),
-      db.invitations.accepted(model.id), db.invitations.answered(model.id, user.id, ANSWERED_WINDOW), db.files.of(model.id),
+      db.invitations.accepted(model.id), db.invitations.answered(model.id, user.id, ANSWERED_WINDOW),
+      db.shareHistoryOf(model.id, user.id, SHARE_HISTORY_LIMIT), db.files.of(model.id),
       db.organizations.read(user.id, model.id),
     ]);
     // A handover can complete while the owner-only records are being read.
     const current = await ownModel(user, model.id);
-    const audience = buildModelAudience({ owner: user, shares, teams, accepted, answered, open: invitations, fileCount: files.length });
+    const audience = buildModelAudience({ owner: user, shares, teams, accepted, answered, open: invitations, shareEvents, fileCount: files.length });
     return sharePage(config, user, current, shares, { ...options, offer, invitations, audience, groups: directory.groups, mail: mailer !== null });
   }
 
