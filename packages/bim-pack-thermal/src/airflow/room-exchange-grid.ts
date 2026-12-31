@@ -31,7 +31,7 @@ export function roomBoxesSeparated(a: RoomBox, b: RoomBox): boolean {
 }
 
 /** Count only frames from the final, timestep-refined run. */
-export function roomPlaybackBudget(cells: number, intervals: number, substeps: number, perInterval: number) {
+export function roomPlaybackBudget(cells: number, intervals: number, substeps: number, perInterval: number): { refused: string } | { frames: number; samples: number } {
   const frames = intervals * perInterval;
   if (!Number.isSafeInteger(perInterval) || perInterval < 1 || perInterval > 32 ||
       (2 * substeps) % perInterval !== 0 || frames < 2 || frames > 256 || cells * frames > 500_000) {
