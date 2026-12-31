@@ -250,7 +250,7 @@ import { resolveSurfaceThermalAssembly, type AssemblySurface } from "@permitzip/
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { convert, isKind, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measure, type UnitCode, type UnitFor } from "@permitzip/bim-units";
-import { placeAssetMembers, regenerateAssetMembers, type AssetEnvelopeReferenceOnly } from "./asset-basis-placement";
+import { placeAssetMembers, regenerateAssetMembers, type AssetEnvelopeReferenceOnly, type AssetEnvelopeWallReferenceOnly } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { setValueBasis, valueBasisResult } from "./kit-value-basis";
 import { similarSpaces, type SimilarSpacesSpec } from "./kit-similar-spaces";
@@ -2476,8 +2476,11 @@ export const building = {
   /**
    * Checked dimensions, axis slopes, rectangular 3D members and section intersections. No model edit.
    * Optional `envelopes` outline floors and flat, shed or multi-plane covers by grid-station corners; each section
-   * then lists where it crosses them (`envelopeCuts`, one run per plane of a multi-plane cover). A concave cover,
-   * a notched plane, planes that meet at a step, or a provisional entry stays reference only.
+   * then lists where it crosses them (`envelopeCuts`, one run per plane of a multi-plane cover). Optional
+   * `envelopeWalls` declare perimeter or selected edge walls along declared envelope outlines (standing on a floor
+   * top or explicit base, and rising to a height, elevation, or declared cover underside); each section then lists
+   * where it crosses or runs along them (`envelopeWallCuts`). A concave cover, a notched plane, planes that meet at
+   * a step, or a provisional entry stays reference only.
    */
   previewAssetBasis(basis: AssetDesignBasis) {
     return generateAssetBasis(basis);
@@ -2487,12 +2490,14 @@ export const building = {
     return compareAssetBases(previous, revised);
   },
   /**
-   * Author fresh native datum lines, specified 3D member candidates, and a native slab or flat or shed roof
-   * for each placeable envelope, one roof per plane of a multi-plane cover such as a gable or hip
-   * (heights from model zero, stored as offsets from `level`); no approval of engineering.
-   * Roofs need the Architecture pack. Reference-only envelopes come back in `envelopeReferenceOnly` with the reason.
-   * With `previous` (the basis placed earlier), regenerate only the changed members in place under their
-   * stable IDs. `locked` IDs, such as a frame or annex, must come through unchanged or nothing is staged.
+   * Author fresh native datum lines, specified 3D member candidates, a native slab or flat or shed roof
+   * for each placeable envelope (one roof per plane of a multi-plane cover such as a gable or hip), and native walls
+   * along declared envelope edges (bound to a cover's underside when `top: { cover }` is used, so shed slopes and
+   * gable peaks follow the roof; heights from model zero, stored as offsets from `level`); no approval of engineering.
+   * Roofs need the Architecture pack. Reference-only envelopes and walls come back in `envelopeReferenceOnly` and
+   * `wallReferenceOnly` with the reason. With `previous` (the basis placed earlier), regenerate only the changed
+   * members in place under their stable IDs. `locked` IDs, such as a frame or annex, must come through unchanged or
+   * nothing is staged.
    */
   placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: {
     readonly level: string; readonly reviewedSha256: string; readonly previous?: AssetDesignBasis; readonly locked?: readonly string[];
@@ -2502,7 +2507,7 @@ export const building = {
     if (proof.sha256 !== spec.reviewedSha256) throw new ScriptRunError("The design basis changed since review. Preview the new revision before placing datum lines.");
     if (spec.previous) {
       const members = regenerateAssetMembers(ctx, generateAssetBasis(spec.previous), proof, levelOf(ctx, spec.level), spec.locked);
-      return { gridIds: [] as string[], placed: [] as string[], envelopes: [] as string[], envelopeReferenceOnly: [] as AssetEnvelopeReferenceOnly[], ...members, proof };
+      return { gridIds: [] as string[], placed: [] as string[], envelopes: [] as string[], envelopeReferenceOnly: [] as AssetEnvelopeReferenceOnly[], walls: [] as string[], wallReferenceOnly: [] as AssetEnvelopeWallReferenceOnly[], ...members, proof };
     }
     const levelId = levelOf(ctx, spec.level);
     const grids = assetDatumCommands(proof, levelId);

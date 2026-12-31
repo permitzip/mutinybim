@@ -76,8 +76,13 @@ export * from "./partition";
 export * from "./disciplines";
 export * from "./responsibility";
 export * from "./authorship";
-export { assetDatumCommands, assetPlaneElementId, planAssetEnvelopes, planAssetMembers, planAssetRegeneration } from "./coordination/asset-placement";
-export type { AssetEnvelopeCut, AssetEnvelopeGrade, AssetEnvelopePlane, AssetEnvelopeReferenceReason, GeneratedAssetEnvelope } from "./coordination/asset-envelope";
+export { assetDatumCommands, assetEnvelopeWallElementId, assetPlaneElementId, planAssetEnvelopes, planAssetEnvelopeWalls, planAssetMembers, planAssetRegeneration } from "./coordination/asset-placement";
+export type {
+  AssetEnvelopeCut, AssetEnvelopeGrade, AssetEnvelopePlane, AssetEnvelopeReferenceReason,
+  AssetEnvelopeWallBody, AssetEnvelopeWallCoverBinding, AssetEnvelopeWallCut, AssetEnvelopeWallInput,
+  AssetEnvelopeWallReferenceReason, AssetEnvelopeWallSegment, AssetEnvelopeWallStation,
+  GeneratedAssetEnvelope, GeneratedAssetEnvelopeWall,
+} from "./coordination/asset-envelope";
 export { compareAssetBases, generateAssetBasis, type AssetDesignBasis, type GeneratedAssetBasis } from "./coordination/asset-basis";
 export * from "./coordination/project-intake";
 export * from "./coordination/blocking-inputs";
@@ -117,6 +122,7 @@ export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
 export { elementInCrop, elementsDrawnInView } from "./drawing/element-in-crop";
 export * from "./drawing/views";
+export * from "./drawing/staged-iso";
 export * from "./drawing/graphic-style";
 export * from "./drawing/graphics-profile";
 export { BREAKABLE_SHAPES, BREAK_CUT_SYMBOL } from "./drawing/break-cuts";
