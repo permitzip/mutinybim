@@ -145,15 +145,15 @@ export function openingRunsPastTop(el: PlainSource): boolean {
   return el.openingType === "opening" && el.values?.[OPENING_PAST_TOP_KEY] === true;
 }
 
-function combineNameOf(el: PlainSource): string | null {
+export function openingCombineName(el: PlainSource): string | null {
   const name = el.openingType === "opening" ? el.values?.[OPENING_COMBINE_KEY] : undefined;
   return typeof name === "string" && name.trim() !== "" ? name.trim() : null;
 }
 
 /** Whether two openings in one wall were both told they may overlap each other (`OPENING_COMBINE_KEY`). */
 export function openingsCombine(a: PlainSource, b: PlainSource): boolean {
-  const name = combineNameOf(a);
-  return name !== null && name === combineNameOf(b);
+  const name = openingCombineName(a);
+  return name !== null && name === openingCombineName(b);
 }
 
 /** Why these values can't be an opening's, or null. Only a plain opening runs past the wall's top or into another. */
@@ -175,10 +175,17 @@ export function profileCovers(outer: readonly Vec2[], inner: readonly Vec2[]): b
   }));
 }
 
+type HoleSource = OpeningSource & Pick<Opening, "width" | "height" | "offset">;
+interface Bore { readonly center: Vec2; readonly radiusMm: number }
+
+function boreAt(el: OpeningSource, elements: Elements, at: number, sill: number, width: number, height: number): Bore | undefined {
+  if (!roundOpening(el, elements) || width <= 0 || height <= 0) return undefined;
+  return { center: { x: at, y: sill + height / 2 }, radiusMm: Math.min(width, height) / 2 };
+}
+
 /** Inscribed bore in host stations and heights above the host base, in mm. */
-export function openingBore(el: Opening, elements: Elements): { center: Vec2; radiusMm: number } | undefined {
-  if (!roundOpening(el, elements) || el.width <= 0 || el.height <= 0) return undefined;
-  return { center: { x: el.offset, y: effectiveSillMm(el, elements) + el.height / 2 }, radiusMm: Math.min(el.width, el.height) / 2 };
+export function openingBore(el: Opening, elements: Elements): Bore | undefined {
+  return boreAt(el, elements, el.offset, effectiveSillMm(el, elements), el.width, el.height);
 }
 
 /** Effective extensions of the cut. A round bore ignores stored rectangular extensions, including on moves. */
@@ -209,12 +216,14 @@ export function openingCutValuesProblem(what: string, values: Readonly<Record<st
  * The hole an opening cuts, in its host's elevation: `a..b` along the wall from its start, `lo..hi` above the host's
  * base. `width`, `height` and `sillMm` default to the opening's own (pass the new ones to check an edit).
  */
-export function openingHoleSpan(el: Opening, elements: Elements, size: { readonly width?: number; readonly height?: number; readonly sillMm?: number; readonly offset?: number } = {}): { readonly a: number; readonly b: number; readonly lo: number; readonly hi: number } {
+export function openingHoleSpan(el: HoleSource, elements: Elements, size: { readonly width?: number; readonly height?: number; readonly sillMm?: number; readonly offset?: number } = {}): { readonly a: number; readonly b: number; readonly lo: number; readonly hi: number; readonly bore?: Bore } {
   const cut = openingCutOf(el, elements);
   const w = size.width ?? el.width;
   const at = size.offset ?? el.offset;
   const lo = size.sillMm ?? effectiveSillMm(el, elements);
-  return { a: at - w / 2 - cut.start, b: at + w / 2 + cut.end, lo: lo - cut.below, hi: lo + (size.height ?? el.height) + cut.above };
+  const h = size.height ?? el.height;
+  const bore = boreAt(el, elements, at, lo, w, h);
+  return { a: at - w / 2 - cut.start, b: at + w / 2 + cut.end, lo: lo - cut.below, hi: lo + h + cut.above, ...(bore ? { bore } : {}) };
 }
 
 // A jamb (or head and sill) computed from different inch dimensions can differ by a few
@@ -226,7 +235,17 @@ function spansOverlap(a: number, b: number, c: number, d: number): boolean {
 
 /** Two wall cuts can share an edge. Only their interiors must stay clear. */
 export function openingHolesOverlap(left: ReturnType<typeof openingHoleSpan>, right: ReturnType<typeof openingHoleSpan>): boolean {
-  return spansOverlap(left.a, left.b, right.a, right.b) && spansOverlap(left.lo, left.hi, right.lo, right.hi);
+  if (!spansOverlap(left.a, left.b, right.a, right.b) || !spansOverlap(left.lo, left.hi, right.lo, right.hi)) return false;
+  // Bounding boxes are sufficient only for rectangular openings. Compare the
+  // bore to the other centre or to the nearest point of the rectangular cut.
+  const circle = left.bore ?? right.bore;
+  if (!circle) return true;
+  const other = left.bore ? right : left;
+  const { x, y } = circle.center;
+  const dx = x - (other.bore?.center.x ?? Math.max(other.a, Math.min(other.b, x)));
+  const dy = y - (other.bore?.center.y ?? Math.max(other.lo, Math.min(other.hi, y)));
+  const reach = circle.radiusMm + (other.bore?.radiusMm ?? 0);
+  return reach - Math.hypot(dx, dy) > 4 * Number.EPSILON * Math.max(1, Math.abs(x), Math.abs(y), reach);
 }
 
 /**

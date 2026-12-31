@@ -133,6 +133,26 @@ describe("openings that overlap after a wall is raised (#492)", () => {
     expect(await words(log, (ctx) => { building.resizeOpening(ctx, "d", { width: mm(2600), combineWith: "a" }); })).toMatch(/Only a plain wall opening/);
   });
 
+  it("does not reuse a generated name already taken on the same wall", async () => {
+    const log = await raised((ctx) => {
+      building.wallOpening(ctx, { ...cut("other", 2400, 200, 400, 2400), combine: "with a" });
+    });
+    expect(await words(log, (ctx) => {
+      building.wallOpening(ctx, { ...cut("b", 2200, 400, 400, 2600), combineWith: "a" });
+    })).toMatch(/overlap opening OTHER/i);
+  });
+
+  it("uses the actual circular cut when two bounding boxes overlap near their corners", async () => {
+    const bore = (id: string, along: number, sill: number) =>
+      ({ id, wall: "w", along: mm(along), diameter: mm(400), sill: mm(sill) });
+    const log = await raised((ctx) => { building.wallOpening(ctx, bore("round", 3000, 1000)); });
+    const apart = bore("apart", 3350, 1350);
+    expect(await words(log, (ctx) => { building.wallOpening(ctx, { ...apart, combineWith: "round" }); })).toMatch(/doesn't reach/);
+    save(log, await run(script((ctx) => { building.wallOpening(ctx, apart); }), log));
+    expect(await words(log, (ctx) => { building.wallOpening(ctx, bore("hit", 2700, 1200)); })).toMatch(/overlap/);
+    save(log, await run(script((ctx) => { building.wallOpening(ctx, { ...bore("hit", 2700, 1200), combineWith: "round" }); }), log));
+  });
+
   it("leaves an opening of another phase out of it", async () => {
     const log = await raised();
     // A is demolished in the phase the new one is built in, so the two never stand together.

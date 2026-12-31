@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  OPENING_COMBINE_KEY, OPENING_VOID_ROW, isLiveElement, openingHoleSpan, openingHolesOverlap, organizationOf, phasesCoexist, profileCovers,
+  OPENING_COMBINE_KEY, OPENING_VOID_ROW, isLiveElement, openingCombineName, openingHoleSpan, openingHolesOverlap, organizationOf, phasesCoexist, profileCovers,
   type ModelState, type Opening,
 } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -13,10 +13,19 @@ import { onWorking, withWorkingEdits } from "./working";
  * is cut once. If any part of it can't be done, none of it is.
  */
 const nameOf = (o: Opening): string => `opening ${o.mark ? `${o.mark} (${o.id})` : o.id}`;
-const combineName = (o: Opening): string | undefined => {
-  const name = o.values?.[OPENING_COMBINE_KEY];
-  return typeof name === "string" && name.trim() !== "" ? name.trim() : undefined;
-};
+/** Never attach a new pair to an unrelated group that happens to use our suggested name. */
+function unusedName(model: ModelState, wall: string, first: string): string {
+  const taken = new Set<string>();
+  for (const el of Object.values(model.elements)) {
+    if (el.kind !== "opening" || el.hostId !== wall || !isLiveElement(el)) continue;
+    const name = openingCombineName(el);
+    if (name) taken.add(name);
+  }
+  const base = `with ${first}`;
+  let name = base;
+  for (let suffix = 2; taken.has(name); suffix++) name = `${base} (${suffix})`;
+  return name;
+}
 
 export function combiningOpenings(
   ctx: ScriptContext,
@@ -30,7 +39,8 @@ export function combiningOpenings(
 ): string {
   const fail = (why: string): never => { throw new ScriptRunError(`${helper}: ${why}`); };
   const ids = [...new Set(typeof combineWith === "string" ? [combineWith] : combineWith)];
-  if (ids.length === 0 || ids.some((id) => typeof id !== "string" || !id.trim())) return fail("combineWith is the id, or ids, of plain openings already in this wall.");
+  const first = ids[0];
+  if (!first || ids.some((id) => typeof id !== "string" || !id.trim())) return fail("combineWith is the id, or ids, of plain openings already in this wall.");
   const plain = (model: ModelState, id: string): Opening => {
     const el = model.elements[id];
     if (!el || !isLiveElement(el)) return fail(`combineWith names "${id}", which isn't in what this script read. Add it to reads, or check the id.`);
@@ -42,9 +52,9 @@ export function combiningOpenings(
     const others = ids.map((id) => plain(model, id));
     const away = others.find((o) => o.hostId !== wall);
     if (away) return fail(`${nameOf(away)} is in wall "${away.hostId}", not in "${wall}".`);
-    const names = [...new Set([own, ...others.map(combineName)].filter((n) => n !== undefined))];
+    const names = [...new Set([own, ...others.map((o) => openingCombineName(o) ?? undefined)].filter((n) => n !== undefined))];
     if (names.length > 1) return fail(`these openings already combine under different names (${names.map((n) => JSON.stringify(n)).join(", ")}). Changing one could undo an overlap it already has. Set the same "${OPENING_COMBINE_KEY}" on every opening of both groups first.`);
-    return { name: names[0] ?? `with ${ids[0]}`, unnamed: others.filter((o) => combineName(o) === undefined).map((o) => o.id) };
+    return { name: names[0] ?? unusedName(model, wall, first), unnamed: others.filter((o) => openingCombineName(o) === null).map((o) => o.id) };
   });
   return withWorkingEdits(ctx, helper, () => {
     if (unnamed.length > 0) ctx.edit({ type: "set_element_values", elementIds: unnamed, values: { [OPENING_COMBINE_KEY]: name } });
