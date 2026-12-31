@@ -20,6 +20,7 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import { powerFactorCapacitor, powerFactorCapacitorBlock } from "./kit-power-factor-capacitor";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -29,6 +30,15 @@ export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, P
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 export type { TransformerCandidateCheck, TransformerCandidatesResult, TransformerCandidatesSpec } from "./kit-transformer-candidates";
+export type {
+  PowerFactorCapacitorBlock,
+  PowerFactorCapacitorDetail,
+  PowerFactorCapacitorResult,
+  PowerFactorCapacitorSpec,
+  PowerFactorCapacitorStatus,
+  PowerFactorDirection,
+  ShortCircuitSource,
+} from "./kit-power-factor-capacitor";
 export type {
   AnnualDaylightNoteCode,
   AnnualDaylightOccupiedHoursSpec,
@@ -919,6 +929,8 @@ export const electrical = {
   utilityBoundary,
   transformerCandidates,
   annualDaylightStudy,
+  powerFactorCapacitor,
+  powerFactorCapacitorBlock,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);

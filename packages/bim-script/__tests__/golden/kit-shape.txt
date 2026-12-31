@@ -975,6 +975,8 @@ electrical.luminaireSourceEvidence :: luminaireSourceEvidence<T = unknown>(ctx: 
 electrical.officeReceptacleMinimum2020 :: officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum
 electrical.placeConduitBox :: placeConduitBox(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; kind?: "pull" | "junction"; type?: string; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly before: string; readonly after: string; connector(hub: string): ReturnType<PlacedPart["connector"]> }
 electrical.placeLoadScenarios :: placeLoadScenarios(ctx: ScriptContext, sheet: string, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[], at: { x: Measure; y: Measure }, opts?: { id?: string; title?: string; textSize?: Measure }): string
+electrical.powerFactorCapacitor :: powerFactorCapacitor(ctx: ScriptContext, spec: PowerFactorCapacitorSpec): PowerFactorCapacitorResult
+electrical.powerFactorCapacitorBlock :: powerFactorCapacitorBlock(spec: PowerFactorCapacitorSpec): PowerFactorCapacitorBlock
 electrical.powerScenario :: powerScenario(ctx: ScriptContext, input: PowerScenarioSpec): PowerScenarioReport
 electrical.racewayProduct :: racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition
 electrical.recordLoadScenarioDraft :: recordLoadScenarioDraft(ctx: ScriptContext, panel: string | PlacedPart, scenario: LoadScenarioSpec, opts: RecordLoadScenarioDraftOptions): string

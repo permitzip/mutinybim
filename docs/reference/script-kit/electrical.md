@@ -29,6 +29,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.runPhotometrics`](#electricalrunphotometrics): Runs point-by-point IES LM-63 normal illuminance, 4-bounce spatially-resolved diffuse patch radiosity, optional CIE daylighting, and ASHRAE 90.1 LPD across active spaces/rooms on the script's live working model.
 - [`electrical.runDaylightAnalysis`](#electricalrundaylightanalysis): Runs a CIE Sky Dome + direct solar beam daylighting and Daylight Factor (DF%) study across active spaces/rooms with 4-bounce diffuse patch radiosity, glazing visible transmittance (T_vis), and 3D wall/ceiling/roof/furniture occlusion (skyModel: "cie_overcast" | "cie_clear" | "cie_intermediate").
 - [`electrical.annualDaylightStudy`](#electricalannualdaylightstudy): Runs a climate-based annual daylight study (sDA 300/50%, ASE 1000,250h, and annual occupied illuminance per IES LM-83-12 / LM-83-23) from caller-supplied hourly sky/weather data: either standard EnergyPlus Weather text (`epw`) or explicit hourly `{ month, day, hour, dniWm2, dhiWm2 }` records (`hourly`), with explicit `source` / `location` attribution.
+- [`electrical.powerFactorCapacitor`](#electricalpowerfactorcapacitor): Sizes a three-phase shunt capacitor bank per IEEE Std 1036-2020 and NEC 2023 Article 460 (`electrical.power_factor_capacitor`).
+- [`electrical.powerFactorCapacitorBlock`](#electricalpowerfactorcapacitorblock): Builds a live `electrical.power_factor_capacitor` calculation sheet block payload (`{ template, options }`) for `documents.placeCalcBlock`.
 - [`electrical.exportRadiance`](#electricalexportradiance): Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs.
 - [`electrical.exportRadianceFile`](#electricalexportradiancefile): Queues a downloadable LBNL Radiance scene `.zip` archive (`target: "radiance"` on `EXPORT_TARGET_POINT`) written by the host from the saved model and returned in `exported_files`.
 - [`electrical.runEgressLightingCheck`](#electricalrunegresslightingcheck): Check modeled egress routes against the configured lighting limits at the start and after 90 minutes.
@@ -1086,6 +1088,83 @@ export default defineScript({
     const hourly = Array.from({ length: 365 }, (_, d) => Array.from({ length: 10 }, (_, i) => ({ month: Math.min(12, Math.floor(d / 30.44) + 1), day: Math.min(28, (d % 28) + 1), hour: 8 + i, dniWm2: 500, dhiWm2: 120 }))).flat();
     const res = electrical.annualDaylightStudy(ctx, { level: "Level 1", hourly, source: "Caller hourly sky profile", site: { latitudeDeg: 37.54, longitudeDeg: -77.44, tzOffsetHours: -5 } });
     ctx.report("Annual daylight (sDA / ASE)", { summary: res.summary, rooms: res.rooms.map((r) => ({ room: r.number, sdaPct: r.sdaPct, asePct: r.asePct, meanLux: r.meanOccupiedLux })) });
+  },
+});
+```
+
+</details>
+
+## electrical.powerFactorCapacitor
+
+Sizes a three-phase shunt capacitor bank per IEEE Std 1036-2020 and NEC 2023 Article 460 (`electrical.power_factor_capacitor`). Computes required reactive power `Q_req`, auto-selects a standard commercial 3-phase bank (15–3000 kvar) or evaluates an explicit `providedKvar` override, checks corrected power factor with a leading over-correction guard, reports released kVA capacity, line current reduction, and feeder I²R loss reduction, screens parallel harmonic resonance `h_r = sqrt(MVA_sc / MVAR_cap)` against characteristic harmonics (3, 5, 7, 11, 13) with detuning reactor tuning order `h_t` and capacitor voltage rise `V_cap = V_sys / (1 - p)`, evaluates steady-state bus voltage rise, and sizes NEC §460.8(A) 135% conductors, §460.8(B)/§240.6(A) standard OCPD, §460.8(C) 135% disconnect, and §460.6/§460.28 discharge timing. Read-only. Put `electrical.power_factor_capacitor` in reads.calc.
+
+```ts
+powerFactorCapacitor(ctx: ScriptContext, spec: PowerFactorCapacitorSpec): PowerFactorCapacitorResult
+```
+
+Topics: power factor, capacitor bank, kvar, reactive power, harmonic resonance, detuning reactor, IEEE 1036, IEEE 519, NEC 460, VFD, capacitors, electrical.power_factor_capacitor
+
+Search phrases: size a power factor correction capacitor bank, check capacitor harmonic resonance and detuning reactor, NEC 460 capacitor conductor and OCPD sizing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.power_factor_capacitor"] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.powerFactorCapacitor(ctx, {
+      mark: "CAP-MDP-1",
+      realPowerKw: 600,
+      existingPf: 0.78,
+      targetPf: 0.95,
+      systemVoltageV: 480,
+      transformerKva: 1500,
+      transformerZPct: 5.75,
+      nonlinearLoadPct: 35,
+      detuningReactorPct: 7,
+    });
+    ctx.report("Capacitor bank", { status: res.status, selectedKvar: res.detail.selectedKvar, actualPf: res.detail.actualPf, seriesTunedOrder: res.detail.seriesTunedOrder, standardOcpdA: res.detail.standardOcpdA });
+  },
+});
+```
+
+</details>
+
+## electrical.powerFactorCapacitorBlock
+
+Builds a live `electrical.power_factor_capacitor` calculation sheet block payload (`{ template, options }`) for `documents.placeCalcBlock`. Validates all IEEE Std 1036-2020 & NEC 2023 Article 460 inputs upfront so script and sheet outputs cannot diverge. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+powerFactorCapacitorBlock(spec: PowerFactorCapacitorSpec): PowerFactorCapacitorBlock
+```
+
+Topics: power factor, capacitor bank, calc block, live block, sheet, placeCalcBlock, IEEE 1036, NEC 460, harmonic resonance, electrical.power_factor_capacitor
+
+Search phrases: place power factor capacitor bank calc block on sheet, capacitor sizing calculation sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-708", name: "Power Factor Capacitor Bank", discipline: "electrical" });
+    const block = electrical.powerFactorCapacitorBlock({
+      mark: "CAP-MDP-1",
+      realPowerKw: 600,
+      existingPf: 0.78,
+      targetPf: 0.95,
+      systemVoltageV: 480,
+      transformerKva: 1500,
+      transformerZPct: 5.75,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
 });
 ```

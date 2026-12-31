@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "power-factor-capacitor", title: "Power factor correction capacitor bank sizing and harmonic resonance screening",
+    builds: "Sizes three-phase shunt capacitor banks per IEEE Std 1036-2020 and NEC 2023 Article 460 (`electrical.powerFactorCapacitor`), screens parallel harmonic resonance on both a 480 V commercial bus and a 35% nonlinear VFD bus with a 7% series detuning reactor, and places both live calculation blocks on sheet E-708.",
+    topics: ["power factor", "capacitor bank", "kvar", "reactive power", "harmonic resonance", "detuning reactor", "IEEE 1036", "IEEE 519", "NEC 460", "electrical.powerFactorCapacitor", "electrical.powerFactorCapacitorBlock", "electrical.power_factor_capacitor", "E-708"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

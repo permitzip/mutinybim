@@ -5887,6 +5887,22 @@ export default defineScript({
     searchPhrases: ["annual daylight sDA ASE", "compute sDA 300/50 and ASE 1000 250h from EPW weather file", "climate-based annual daylight study IES LM-83"],
   },
   {
+    name: "electrical.powerFactorCapacitor",
+    summary: "Sizes a three-phase shunt capacitor bank per IEEE Std 1036-2020 and NEC 2023 Article 460 (`electrical.power_factor_capacitor`). Computes required reactive power `Q_req`, auto-selects a standard commercial 3-phase bank (15–3000 kvar) or evaluates an explicit `providedKvar` override, checks corrected power factor with a leading over-correction guard, reports released kVA capacity, line current reduction, and feeder I²R loss reduction, screens parallel harmonic resonance `h_r = sqrt(MVA_sc / MVAR_cap)` against characteristic harmonics (3, 5, 7, 11, 13) with detuning reactor tuning order `h_t` and capacitor voltage rise `V_cap = V_sys / (1 - p)`, evaluates steady-state bus voltage rise, and sizes NEC §460.8(A) 135% conductors, §460.8(B)/§240.6(A) standard OCPD, §460.8(C) 135% disconnect, and §460.6/§460.28 discharge timing. Read-only. Put `electrical.power_factor_capacitor` in reads.calc.",
+    signature: "powerFactorCapacitor(ctx: ScriptContext, spec: PowerFactorCapacitorSpec): PowerFactorCapacitorResult",
+    example: layout(`    const res = electrical.powerFactorCapacitor(ctx, {\n      mark: "CAP-MDP-1",\n      realPowerKw: 600,\n      existingPf: 0.78,\n      targetPf: 0.95,\n      systemVoltageV: 480,\n      transformerKva: 1500,\n      transformerZPct: 5.75,\n      nonlinearLoadPct: 35,\n      detuningReactorPct: 7,\n    });\n    ctx.report("Capacitor bank", { status: res.status, selectedKvar: res.detail.selectedKvar, actualPf: res.detail.actualPf, seriesTunedOrder: res.detail.seriesTunedOrder, standardOcpdA: res.detail.standardOcpdA });`, '{ calc: ["electrical.power_factor_capacitor"] }'),
+    topics: ["power factor", "capacitor bank", "kvar", "reactive power", "harmonic resonance", "detuning reactor", "IEEE 1036", "IEEE 519", "NEC 460", "VFD", "capacitors", "electrical.power_factor_capacitor"],
+    searchPhrases: ["size a power factor correction capacitor bank", "check capacitor harmonic resonance and detuning reactor", "NEC 460 capacitor conductor and OCPD sizing"],
+  },
+  {
+    name: "electrical.powerFactorCapacitorBlock",
+    summary: "Builds a live `electrical.power_factor_capacitor` calculation sheet block payload (`{ template, options }`) for `documents.placeCalcBlock`. Validates all IEEE Std 1036-2020 & NEC 2023 Article 460 inputs upfront so script and sheet outputs cannot diverge. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "powerFactorCapacitorBlock(spec: PowerFactorCapacitorSpec): PowerFactorCapacitorBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "E-708", name: "Power Factor Capacitor Bank", discipline: "electrical" });\n    const block = electrical.powerFactorCapacitorBlock({\n      mark: "CAP-MDP-1",\n      realPowerKw: 600,\n      existingPf: 0.78,\n      targetPf: 0.95,\n      systemVoltageV: 480,\n      transformerKva: 1500,\n      transformerZPct: 5.75,\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet"] }'),
+    topics: ["power factor", "capacitor bank", "calc block", "live block", "sheet", "placeCalcBlock", "IEEE 1036", "NEC 460", "harmonic resonance", "electrical.power_factor_capacitor"],
+    searchPhrases: ["place power factor capacitor bank calc block on sheet", "capacitor sizing calculation sheet block"],
+  },
+  {
     name: "electrical.exportRadiance",
     summary: "Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs. For a downloadable `.zip` archive written by the host from the saved model without `ctx.report` size limits, use `electrical.exportRadianceFile` (or `documents.exportModel` with `format: \"radiance\"`).",
     signature: "exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T",

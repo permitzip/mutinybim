@@ -10454,6 +10454,104 @@ export type TransformerCandidatesResult = { readonly refused: string } | {
 };
 export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
 
+export type PowerFactorCapacitorStatus = "PASS" | "FAIL";
+export type PowerFactorDirection = "lagging" | "unity" | "leading";
+export type ShortCircuitSource = "short_circuit_mva" | "available_fault_ka" | "transformer_kva" | "none";
+
+/** Inputs for electrical.powerFactorCapacitor and electrical.powerFactorCapacitorBlock (IEEE Std 1036-2020 & NEC 2023 Art. 460). */
+export interface PowerFactorCapacitorSpec {
+  readonly mark?: string;
+  readonly basis?: string;
+  readonly realPowerKw: number;
+  readonly existingPf: number;
+  readonly targetPf: number;
+  readonly systemVoltageV: number;
+  readonly frequencyHz?: 50 | 60;
+  readonly transformerKva?: number;
+  readonly transformerZPct?: number;
+  readonly shortCircuitMva?: number;
+  readonly availableFaultKa?: number;
+  readonly nonlinearLoadPct?: number;
+  readonly detuningReactorPct?: number;
+  readonly providedKvar?: number;
+}
+
+/** Structured result detail from electrical.power_factor_capacitor. */
+export interface PowerFactorCapacitorDetail {
+  readonly mark: string | null;
+  readonly basis: string | null;
+  readonly status: PowerFactorCapacitorStatus;
+  readonly failedChecks: readonly string[];
+  readonly realPowerKw: number;
+  readonly existingPf: number;
+  readonly targetPf: number;
+  readonly systemVoltageV: number;
+  readonly frequencyHz: 50 | 60;
+  readonly existingReactiveKvar: number;
+  readonly targetReactiveKvar: number;
+  readonly requiredKvar: number;
+  readonly selectionMode: "standard_bank" | "override";
+  readonly selectedKvar: number;
+  readonly remainingReactiveKvar: number;
+  readonly actualPf: number;
+  readonly pfDirection: PowerFactorDirection;
+  readonly isLeading: boolean;
+  readonly targetPfMet: boolean;
+  readonly apparentPowerBeforeKva: number;
+  readonly apparentPowerAfterKva: number;
+  readonly releasedCapacityKva: number;
+  readonly releasedCapacityPct: number;
+  readonly lineCurrentBeforeA: number;
+  readonly lineCurrentAfterA: number;
+  readonly currentReductionA: number;
+  readonly feederLossReductionPct: number;
+  readonly shortCircuitSource: ShortCircuitSource;
+  readonly shortCircuitMva: number | null;
+  readonly transformerKva: number | null;
+  readonly transformerZPct: number;
+  readonly nonlinearLoadPct: number;
+  readonly detuningReactorPct: number;
+  readonly parallelResonanceOrder: number | null;
+  readonly detunedParallelResonanceOrder: number | null;
+  readonly nearestCharacteristicHarmonic: number | null;
+  readonly nearestHarmonicDelta: number | null;
+  readonly nearCharacteristicHarmonic: boolean;
+  readonly detuningRequired: boolean;
+  readonly harmonicResonanceHazard: boolean;
+  readonly seriesTunedOrder: number | null;
+  readonly seriesTunedFrequencyHz: number | null;
+  readonly capacitorVoltageV: number;
+  readonly recommendedCapVoltageV: number;
+  readonly installedCanKvar: number;
+  readonly busVoltageRisePct: number | null;
+  readonly voltageRiseWarning: boolean;
+  readonly ratedCapacitorCurrentA: number;
+  readonly minConductorAmpacityA: number;
+  readonly minOcpdA: number;
+  readonly advisoryMaxOcpdA: number;
+  readonly standardOcpdA: number | null;
+  readonly advisory150OcpdA: number | null;
+  readonly minDisconnectA: number;
+  readonly standardDisconnectA: number | null;
+  readonly dischargeMaxVoltageV: number;
+  readonly dischargeMaxTimeMin: number;
+  readonly dischargeClause: "460.6(A)" | "460.28(A)";
+}
+
+/** Result returned by electrical.powerFactorCapacitor. */
+export interface PowerFactorCapacitorResult {
+  readonly calc: "electrical.power_factor_capacitor";
+  readonly status: PowerFactorCapacitorStatus;
+  readonly detail: PowerFactorCapacitorDetail;
+  readonly calculation: RunResult;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PowerFactorCapacitorBlock {
+  readonly template: "electrical.power_factor_capacitor";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
