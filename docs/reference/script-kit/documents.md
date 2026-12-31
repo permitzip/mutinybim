@@ -14251,13 +14251,13 @@ export default defineScript({
 
 ## documents.formSchedule
 
-A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, omit `rules` to follow the model's recorded electrical code (`code_of_record.electrical` / `jurisdiction`) or pass `rules` (a load read's rules.id or saved profile name) to pin a specific edition or profile (prints a mismatch note when it differs from the project's recorded code), and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place. Leave name off and a schedule of one element is named for that element.
+A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, omit `rules` to follow the model's recorded electrical code (`code_of_record.electrical` / `jurisdiction`) or pass `rules` (a load read's rules.id or saved profile name) to pin a specific edition or profile (prints a mismatch note when it differs from the project's recorded code), and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place. Leave name off and a schedule of one element is named for that element. See fp-study-forms for live fp_balanced_study outlet and fp_loss_detail fitting schedules bound to a wet system. Both need complete connections. Standard headings follow the model unit system. Use plumbing.wetTree for full snapshot, request and result digests. Synthetic study only.
 
 ```ts
 formSchedule(ctx: ScriptContext, spec: FormScheduleSpec): string
 ```
 
-Topics: panel schedule, form schedule, switchboard schedule, lighting controls schedule, controls schedule, pipe insulation schedule, insulation schedule, schedule a panel, table graphics, fp_minimum_demand, sprinkler schedule
+Topics: panel schedule, form schedule, switchboard schedule, lighting controls schedule, controls schedule, pipe insulation schedule, insulation schedule, schedule a panel, table graphics, fp_minimum_demand, sprinkler schedule, fp_balanced_study, fp_loss_detail, wet study forms
 
 <details><summary>Example script</summary>
 

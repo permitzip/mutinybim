@@ -389,7 +389,7 @@ export const photometricsSiteInput = z
 
 export const photometricsSiteCalc = defineCalc({
   id: "electrical.photometrics_site",
-  version: "1.1.0",
+  version: "1.1.1",
   domain: "electrical",
   title: "Exterior site lighting photometrics, uniformity & property-line spill light (IES LM-63 / RP-8)",
   summary:
