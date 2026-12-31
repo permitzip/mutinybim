@@ -342,7 +342,7 @@ export default defineScript({
     name: "documents.recordCommissioningResult",
     summary: "Record or update a commissioning field test result on a placed part's step through the normal edit spine (one undo step, synced, merged, in history). Takes element (part id or unique mark), templateId, stepKey, status (pass | fail | not_tested), and optional measured value + unit, tolerance ({ percent } or { absolute, unit? }), recordedBy, recordedOn (YYYY-MM-DD), and note. Does not modify design values: design targets remain live and deviation / withinTolerance / passConflictsWithTolerance are evaluated whenever the checklist or summary is read or drawn. Passing status: \"not_tested\" with no other fields clears the step's stored result.",
     signature: "recordCommissioningResult(ctx: ScriptContext, input: CommissioningResultInput): { readonly elementId: string }",
-    topics: ["commissioning", "record commissioning result", "commissioning result", "test result", "measured", "tolerance", "pass", "fail", "deviation", "out of tolerance", "functional test", "field test", "balancing"],
+    topics: ["commissioning", "record commissioning result", "commissioning result", "test result", "measured", "pass", "fail", "deviation", "acceptable range", "functional test", "field test", "balancing"],
     example: kitExampleSource("commissioning-checklist"),
   },
   {

@@ -1458,7 +1458,7 @@ Record or update a commissioning field test result on a placed part's step throu
 recordCommissioningResult(ctx: ScriptContext, input: CommissioningResultInput): { readonly elementId: string }
 ```
 
-Topics: commissioning, record commissioning result, commissioning result, test result, measured, tolerance, pass, fail, deviation, out of tolerance, functional test, field test, balancing
+Topics: commissioning, record commissioning result, commissioning result, test result, measured, pass, fail, deviation, acceptable range, functional test, field test, balancing
 
 <details><summary>Example script</summary>
 
