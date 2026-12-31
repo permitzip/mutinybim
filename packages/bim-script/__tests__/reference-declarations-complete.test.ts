@@ -205,6 +205,18 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["PlanCrop", "Same<K.PlanCrop, G.PlanCrop>"],
+  ["PlanControl", "Same<K.PlanControl, G.PlanControl>"],
+  ["PlanSetEntrySpec", "Same<K.PlanSetEntrySpec, G.PlanSetEntrySpec>"],
+  ["PlanSetSpec", "Same<K.PlanSetSpec, G.PlanSetSpec>"],
+  ["PlanGridResidual", "Same<K.PlanGridResidual, G.PlanGridResidual>"],
+  ["PlanLevelCounts", "Same<K.PlanLevelCounts, G.PlanLevelCounts>"],
+  ["PlanSetLevelRead", "Same<K.PlanSetLevelRead, G.PlanSetLevelRead>"],
+  ["PlanSetSummary", "Same<K.PlanSetSummary, G.PlanSetSummary>"],
+  ["PlanWallStackComparison", "Same<K.PlanWallStackComparison, G.PlanWallStackComparison>"],
+  ["PlanAdjacentLevelAlignment", "Same<K.PlanAdjacentLevelAlignment, G.PlanAdjacentLevelAlignment>"],
+  ["PlanVerticalAlignmentReport", "Same<K.PlanVerticalAlignmentReport, G.PlanVerticalAlignmentReport>"],
+  ["PlanSetRead", "Same<K.PlanSetRead, G.PlanSetRead>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

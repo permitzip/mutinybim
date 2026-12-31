@@ -172,6 +172,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.editUnderlay`](#documentseditunderlay): Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.
 - [`documents.checkUnderlayAlignment`](#documentscheckunderlayalignment): Verifies whether native 3D modeled elements (walls, columns, beams, slabs, equipment, duct/pipe runs) align with a linked CAD or vector PDF underlay in its 3D plane (floor plan, reference plane, or section/elevation).
 - [`documents.readPlan`](#documentsreadplan): Reads wall candidates, doors, windows and room labels from a window on a level-hosted vector PDF or CAD (DWG/DXF) underlay, checked on three grid points.
+- [`documents.readPlanSet`](#documentsreadplanset): Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one read-only call, checking shared or per-level grid controls and returning a grid residual per level (maxMm, rmsMm, perPointMm, withinLimit, limitMm), per-level wall/door/window/room candidates ordered by elevation, summary counts with exceededLevelIds and worstResidualMm, and cross-level verticalAlignment comparing stacked vs offset high-confidence walls between adjacent levels.
 - [`documents.pcfLinework`](#documentspcflinework): Reads the straight PIPE records in a PCF (piping component file) the script supplies as text: end points as reference linework in model millimetres, nominal bore as written and in mm, pipeline reference and source line.
 - [`documents.placePcfLinework`](#documentsplacepcflinework): Places a live sheet table of a PCF's straight pipes (the documents.pcfLinework read, stored text up to 64 KiB).
 - [`documents.compareUnderlayLinework`](#documentscompareunderlaylinework): Compares stored segments and vector text from two placed vector underlays on the same plane.
@@ -7782,6 +7783,53 @@ export default defineScript({
     for (const win of plan.windows) if (placedWalls[win.wallIndex])
       building.window(ctx, { wall: placedWalls[win.wallIndex]!, along: units.mm(win.alongMm), width: units.mm(win.widthMm) });
     ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), doors: plan.doors.length, windows: plan.windows.length, notes: plan.notes });
+  },
+});
+```
+
+</details>
+
+## documents.readPlanSet
+
+Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one read-only call, checking shared or per-level grid controls and returning a grid residual per level (maxMm, rmsMm, perPointMm, withinLimit, limitMm), per-level wall/door/window/room candidates ordered by elevation, summary counts with exceededLevelIds and worstResidualMm, and cross-level verticalAlignment comparing stacked vs offset high-confidence walls between adjacent levels. Places nothing. Refuses empty or >32 sets, duplicate levels or underlays, and sheets hosted on the wrong level.
+
+```ts
+readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead
+```
+
+Topics: multi-level plan, plan set, readPlanSet, several sheets, one plan per level, residual per level, grid residual, vertical alignment, stacked walls, shifted sheet, misaligned floor, multi-storey plan, multi-story plan, DWG plan set, DXF plan set, PDF plan set
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const l1 = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { id: "L2", name: "Level 2", elevation: units.mm(3600) });
+    const box = [
+      { x1: -100, y1: -100, x2: 6100, y2: -100 }, { x1: 100, y1: 100, x2: 5900, y2: 100 },
+      { x1: -100, y1: 4100, x2: 6100, y2: 4100 }, { x1: 100, y1: 3900, x2: 5900, y2: 3900 },
+      { x1: -100, y1: -100, x2: -100, y2: 4100 }, { x1: 100, y1: 100, x2: 100, y2: 3900 },
+      { x1: 6100, y1: -100, x2: 6100, y2: 4100 }, { x1: 5900, y1: 100, x2: 5900, y2: 3900 },
+    ];
+    const u1 = documents.linkCad(ctx, { name: "A-101.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l1 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const u2 = documents.linkCad(ctx, { name: "A-102.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l2 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const set = documents.readPlanSet(ctx, {
+      plans: [{ level: l1, underlayId: u1 }, { level: l2, underlayId: u2 }],
+      crop: { minX: -200, minY: -200, maxX: 6200, maxY: 4200 },
+      controls: [
+        { sheet: { x: 0, y: 0 }, modelMm: { x: 0, y: 0 } },
+        { sheet: { x: 6000, y: 0 }, modelMm: { x: 6000, y: 0 } },
+        { sheet: { x: 0, y: 4000 }, modelMm: { x: 0, y: 4000 } },
+      ],
+      maxResidualMm: 2,
+      stackToleranceMm: 150,
+    });
+    ctx.report("Multi-level plan read", { summary: set.summary, residuals: set.levels.map((lv) => [lv.levelName, lv.gridResidual]), alignment: set.verticalAlignment });
   },
 });
 ```

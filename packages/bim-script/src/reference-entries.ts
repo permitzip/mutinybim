@@ -6161,6 +6161,34 @@ export default defineScript({
     topics: ["vector PDF", "PDF plan", "DWG plan", "DXF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "windows from plan", "glazing break", "wall break", "hingeSide", "swingSide", "linked sheet", "read plan", "takeoff from drawing"],
   },
   {
+    name: "documents.readPlanSet",
+    summary: "Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one read-only call, checking shared or per-level grid controls and returning a grid residual per level (maxMm, rmsMm, perPointMm, withinLimit, limitMm), per-level wall/door/window/room candidates ordered by elevation, summary counts with exceededLevelIds and worstResidualMm, and cross-level verticalAlignment comparing stacked vs offset high-confidence walls between adjacent levels. Places nothing. Refuses empty or >32 sets, duplicate levels or underlays, and sheets hosted on the wrong level.",
+    signature: "readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead",
+    example: layout(`    const l1 = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { id: "L2", name: "Level 2", elevation: units.mm(3600) });
+    const box = [
+      { x1: -100, y1: -100, x2: 6100, y2: -100 }, { x1: 100, y1: 100, x2: 5900, y2: 100 },
+      { x1: -100, y1: 4100, x2: 6100, y2: 4100 }, { x1: 100, y1: 3900, x2: 5900, y2: 3900 },
+      { x1: -100, y1: -100, x2: -100, y2: 4100 }, { x1: 100, y1: 100, x2: 100, y2: 3900 },
+      { x1: 6100, y1: -100, x2: 6100, y2: 4100 }, { x1: 5900, y1: 100, x2: 5900, y2: 3900 },
+    ];
+    const u1 = documents.linkCad(ctx, { name: "A-101.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l1 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const u2 = documents.linkCad(ctx, { name: "A-102.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l2 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const set = documents.readPlanSet(ctx, {
+      plans: [{ level: l1, underlayId: u1 }, { level: l2, underlayId: u2 }],
+      crop: { minX: -200, minY: -200, maxX: 6200, maxY: 4200 },
+      controls: [
+        { sheet: { x: 0, y: 0 }, modelMm: { x: 0, y: 0 } },
+        { sheet: { x: 6000, y: 0 }, modelMm: { x: 6000, y: 0 } },
+        { sheet: { x: 0, y: 4000 }, modelMm: { x: 0, y: 4000 } },
+      ],
+      maxResidualMm: 2,
+      stackToleranceMm: 150,
+    });
+    ctx.report("Multi-level plan read", { summary: set.summary, residuals: set.levels.map((lv) => [lv.levelName, lv.gridResidual]), alignment: set.verticalAlignment });`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["multi-level plan", "plan set", "readPlanSet", "several sheets", "one plan per level", "residual per level", "grid residual", "vertical alignment", "stacked walls", "shifted sheet", "misaligned floor", "multi-storey plan", "multi-story plan", "DWG plan set", "DXF plan set", "PDF plan set"],
+  },
+  {
     name: "documents.pcfLinework",
     summary: "Reads the straight PIPE records in a PCF (piping component file) the script supplies as text: end points as reference linework in model millimetres, nominal bore as written and in mm, pipeline reference and source line. Places nothing. The file's coordinate and bore units are reported separately and never assumed. Elbows, tees, valves, supports and straight pipes it can't read are counted in skipped by keyword and listed in notRead with their line and reason. A file it can't trust (no units, units after the pipeline, a control character, past the size, line or pipe limits) is refused with the line. With underlay, the pipes are placed through that calibrated linked drawing's frame (its calibration source origin, in mm, lands on its model origin; elevation follows its normal). documents.placePcfLinework puts the same read on a sheet as a live table.",
     signature: "pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead",

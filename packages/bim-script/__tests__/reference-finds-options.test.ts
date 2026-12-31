@@ -246,3 +246,7 @@ it.each(["RFI sheet", "drawing reference"])("finds how to pin an RFI to a drawin
 it.each(["windows from plan", "DWG plan", "DXF plan", "glazing break", "hingeSide"])("finds documents.readPlan for %s", (query) => {
   expect(names(searchReference(query, 3))).toContain("documents.readPlan");
 });
+
+it.each(["multi-level plan set", "residual per level", "one plan per level", "stacked walls"])("finds documents.readPlanSet for %s", (query) => {
+  expect(names(searchReference(query, 3))).toContain("documents.readPlanSet");
+});
