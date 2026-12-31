@@ -71,7 +71,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.scanSlice`](#buildingscanslice): A horizontal cut through a linked point cloud's sample: the points within half of `thickness` (default 50 mm, at most 2 m) of `at`, measured above `level` when given, else above the model's zero.
 - [`building.fitWalls`](#buildingfitwalls): Straight wall candidates fitted to a `building.scanSlice` cut, longest first.
 - [`building.fitHorizontalPlanes`](#buildingfithorizontalplanes): Candidate floor, ceiling and horizontal slab planes fitted from a linked point cloud, sorted by `elevationMm` ascending.
-- [`building.fitWallOpenings`](#buildingfitwallopenings): Candidate door, window and cased openings fitted from gaps in a wall's scan points.
+- [`building.fitWallOpenings`](#buildingfitwallopenings): Candidate door, window and cased openings fitted from voids in a wall's scan points.
 - [`building.scanDeviation`](#buildingscandeviation): How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points.
 - [`building.wallSupport`](#buildingwallsupport): Reads where a structural wall stands: `state` is one of unlinked, ok, moved (a fixed wall whose footing top is no longer at its base), stale, off_footing, broken (the footing is no longer in the model) or incompatible, with `footingId`, `mode` and a plain-words `message`.
 - [`building.setBeamBlockouts`](#buildingsetbeamblockouts): Replace a precast beam's blockouts, or clear them with `[]` or null.
@@ -3161,13 +3161,13 @@ export default defineScript({
 
 ## building.fitWallOpenings
 
-Candidate door, window and cased openings fitted from gaps in a wall's scan points. Accepts a placed wall id or an inline `{ from, to, thicknessMm?, baseElevationMm?, heightMm? }` definition, projects points within `band` (default 150 mm) of the wall faces into local `(s, z)` coordinates, builds a 2D occupancy grid (`gridStep`, default 100 mm), and finds contiguous low-density rectangles (`maxDensityRatio`, default 0.15) bounded on both sides by solid wall points. Reports `coverage` and `unmeasuredSpans` explicitly so unmeasured wall ends outside the scan's horizontal extent are never mistaken for openings. Each opening returns `{ alongMm, widthMm, sillMm, heightMm, headMm, confidence, kind, surroundingPoints, gapPoints }`: `kind` is `"door"` when the sill reaches within 100 mm of the wall base with wall above, `"window"` when clear wall points sit both below the sill and above the head, and `"opening"` otherwise. Read-only: never mutates the model.
+Candidate door, window and cased openings fitted from voids in a wall's scan points. Accepts a placed wall id or an inline `{ from, to, thicknessMm?, baseElevationMm?, heightMm? }` definition, projects points within `band` (default 150 mm) of the wall faces into local `(s, z)` coordinates, builds a 2D occupancy grid (`gridStep`, default 100 mm), and finds contiguous low-density rectangles (`maxDensityRatio`, default 0.15) bounded on both sides by solid wall points. Reports `coverage` and `unmeasuredSpans` explicitly so unmeasured wall ends outside the scan's horizontal extent are never mistaken for openings. Each opening returns `{ alongMm, widthMm, sillMm, heightMm, headMm, confidence, kind, surroundingPoints, gapPoints }`: `kind` is `"door"` when the sill reaches within 100 mm of the wall base with wall above, `"window"` when clear wall points sit both below the sill and above the top, and `"opening"` otherwise. Read-only: never mutates the model.
 
 ```ts
 fitWallOpenings(ctx: ScriptContext, spec: FitWallOpeningsSpec): WallOpeningsReport
 ```
 
-Topics: point cloud, scan to model, wall openings, doors from scan, windows from scan, fit openings, gap detection, as-built
+Topics: point cloud, scan to model, wall openings, doors from scan, windows from scan, fit openings, opening detection, as-built
 
 Search phrases: doors and windows from a point cloud, detect wall openings from scan, find openings in a scanned wall, fit doors from point cloud
 

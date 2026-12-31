@@ -3066,14 +3066,14 @@ export default defineScript({
   },
   {
     name: "building.fitWallOpenings",
-    summary: "Candidate door, window and cased openings fitted from gaps in a wall's scan points. Accepts a placed wall id or an inline `{ from, to, thicknessMm?, baseElevationMm?, heightMm? }` definition, projects points within `band` (default 150 mm) of the wall faces into local `(s, z)` coordinates, builds a 2D occupancy grid (`gridStep`, default 100 mm), and finds contiguous low-density rectangles (`maxDensityRatio`, default 0.15) bounded on both sides by solid wall points. Reports `coverage` and `unmeasuredSpans` explicitly so unmeasured wall ends outside the scan's horizontal extent are never mistaken for openings. Each opening returns `{ alongMm, widthMm, sillMm, heightMm, headMm, confidence, kind, surroundingPoints, gapPoints }`: `kind` is `\"door\"` when the sill reaches within 100 mm of the wall base with wall above, `\"window\"` when clear wall points sit both below the sill and above the head, and `\"opening\"` otherwise. Read-only: never mutates the model.",
+    summary: "Candidate door, window and cased openings fitted from voids in a wall's scan points. Accepts a placed wall id or an inline `{ from, to, thicknessMm?, baseElevationMm?, heightMm? }` definition, projects points within `band` (default 150 mm) of the wall faces into local `(s, z)` coordinates, builds a 2D occupancy grid (`gridStep`, default 100 mm), and finds contiguous low-density rectangles (`maxDensityRatio`, default 0.15) bounded on both sides by solid wall points. Reports `coverage` and `unmeasuredSpans` explicitly so unmeasured wall ends outside the scan's horizontal extent are never mistaken for openings. Each opening returns `{ alongMm, widthMm, sillMm, heightMm, headMm, confidence, kind, surroundingPoints, gapPoints }`: `kind` is `\"door\"` when the sill reaches within 100 mm of the wall base with wall above, `\"window\"` when clear wall points sit both below the sill and above the top, and `\"opening\"` otherwise. Read-only: never mutates the model.",
     signature: "fitWallOpenings(ctx: ScriptContext, spec: FitWallOpeningsSpec): WallOpeningsReport",
     example: layout(`    const found = building.fitWallOpenings(ctx, {
       link: "showcase-scan",
       wall: { from: { x: units.m(-56.5), y: units.m(92) }, to: { x: units.m(-56.5), y: units.m(96) }, thicknessMm: 100, heightMm: 2700 },
     });
     ctx.report("Wall openings", { coverage: found.coverage, unmeasured: found.unmeasuredSpans, openings: found.openings });`, '{ levels: true, pointClouds: true }'),
-    topics: ["point cloud", "scan to model", "wall openings", "doors from scan", "windows from scan", "fit openings", "gap detection", "as-built"],
+    topics: ["point cloud", "scan to model", "wall openings", "doors from scan", "windows from scan", "fit openings", "opening detection", "as-built"],
     searchPhrases: ["doors and windows from a point cloud", "detect wall openings from scan", "find openings in a scanned wall", "fit doors from point cloud"],
   },
   {
