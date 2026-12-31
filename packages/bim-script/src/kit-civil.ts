@@ -255,7 +255,7 @@ const LAND_XML_FILE_OPTIONS = knownOptionKeys<CivilExportLandXmlFileSpec>({
 });
 const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
 const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
-const STORM_HYDRAULICS_OPTIONS = knownOptionKeys<CivilStormHydraulicsSpec>({ returnPeriodYr: true, useIdf: true, tailwaterElev: true, minFreeboard: true });
+const STORM_HYDRAULICS_OPTIONS = knownOptionKeys<CivilStormHydraulicsSpec>({ returnPeriodYr: true, depths: true, useIdf: true, tailwaterElev: true, minFreeboard: true });
 const SWEPT_PATH_OPTIONS = knownOptionKeys<CivilSweptPathSpec>({
   vehicle: true, featureLineId: true, centerlineFt: true, clearanceBufferFt: true, terrain: true, stepFt: true,
 });
@@ -715,7 +715,13 @@ export interface CivilTimeOfConcentrationSpec {
 }
 
 export interface CivilStormHydraulicsSpec {
+  /** Default 10. Required with `depths`. */
   readonly returnPeriodYr?: number;
+  /**
+   * The site's own rainfall depths for `returnPeriodYr`, such as NOAA Atlas 14, in place of the built-in made-up table.
+   * A pipe whose time of concentration falls outside their durations is refused. A plain number is inches.
+   */
+  readonly depths?: CivilDesignStormSpec["depths"];
   readonly useIdf?: boolean;
   readonly tailwaterElev?: Measure | number;
   readonly minFreeboard?: Measure | number;
@@ -2223,11 +2229,15 @@ export const civil = {
     return ctx.calc({ calc: "civil.time_of_concentration", inputs });
   },
 
-  /** Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results (`civil.storm_hydraulics`). */
+  /** Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results (`civil.storm_hydraulics`). `rainfall` says which rain it used. */
   stormHydraulics(ctx: ScriptContext, options: CivilStormHydraulicsSpec = {}): unknown {
     assertKnownOptions(options, STORM_HYDRAULICS_OPTIONS, "civil.stormHydraulics");
+    for (const d of options.depths ?? []) assertKnownOptions(d, STORM_DEPTH_OPTIONS, "civil.stormHydraulics rainfall depth");
     return ctx.read("civil.storm_hydraulics", {
       ...(options.returnPeriodYr !== undefined ? { returnPeriodYr: options.returnPeriodYr } : {}),
+      ...(options.depths !== undefined
+        ? { depths: options.depths.map((d) => ({ durationMin: d.durationMin, depthIn: lengthIn(d.depth, `${d.durationMin}-minute rainfall depth`) })) }
+        : {}),
       ...(options.useIdf !== undefined ? { useIdf: options.useIdf } : {}),
       ...(options.tailwaterElev !== undefined ? { tailwaterElevFt: lengthFt(options.tailwaterElev, "Tailwater elevation") } : {}),
       ...(options.minFreeboard !== undefined ? { minFreeboardFt: lengthFt(options.minFreeboard, "Minimum freeboard") } : {}),

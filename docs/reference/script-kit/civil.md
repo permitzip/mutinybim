@@ -607,13 +607,13 @@ export default defineScript({
 
 ## civil.stormHydraulics
 
-Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results from the model's storm network (`civil.storm_hydraulics`).
+Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results from the model's storm network (`civil.storm_hydraulics`). Give the site's own rainfall `depths` for one return period, or it uses a built-in made-up table; `rainfall` in the answer says which.
 
 ```ts
 stormHydraulics(ctx: ScriptContext, options?: CivilStormHydraulicsSpec): unknown
 ```
 
-Topics: civil, storm, hec-22, hgl, egl, hydraulics, pipe capacity, backwater
+Topics: civil, storm, hec-22, hgl, egl, hydraulics, pipe capacity, backwater, rainfall depth, noaa atlas 14
 
 <details><summary>Example script</summary>
 
@@ -624,7 +624,10 @@ export default defineScript({
   reads: { levels: true, kinds: ["part", "run_segment", "zone", "mep_system", "civil.grading_surface"] },
   parameters: {},
   run(ctx) {
-    const hyd = civil.stormHydraulics(ctx, { returnPeriodYr: 10, useIdf: true });
+    const hyd = civil.stormHydraulics(ctx, {
+      returnPeriodYr: 10,
+      depths: [{ durationMin: 5, depth: units.in(0.52) }, { durationMin: 10, depth: units.in(0.83) }, { durationMin: 60, depth: units.in(1.94) }],
+    });
     ctx.report("Storm hydraulics", hyd);
   },
 });
