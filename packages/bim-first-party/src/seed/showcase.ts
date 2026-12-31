@@ -3926,7 +3926,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "save_catalog_entry",
       entry: {
         type: "feeder_type", mark: "F225", ratingA: 225, poles: 3,
-        conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", material: "cu" },
+        conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", groundRole: "egc", material: "cu" },
         insulation: "THHN", conduit: { type: "EMT", tradeSize: "2-1/2" }, conduitBelowGrade: null, description: "Panel feeders",
       },
     },

@@ -2,7 +2,9 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { buildSheetSceneFor, builtinFormTemplate, type Command } from '@permitzip/bim-kernel'
-import { feederTypeOf, type FeederTypeEntry } from '@permitzip/bim-pack-electrical'
+import { necEdition } from '@permitzip/bim-calc'
+import { EditCircuitDialog } from '../src/editor/electrical/EditCircuitDialog'
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, feederTypeOf, type FeederTypeEntry } from '@permitzip/bim-pack-electrical'
 import { Building, referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
@@ -289,4 +291,19 @@ test('an unrelated catalog edit keeps a bonding jumper separate from the neutral
   const text = buildSheetSceneFor(b.head, 'sheet', { projectName: 'Sample' }).primitives.flatMap(p => p.kind === 'text' ? [p.text] : []).join(' ')
   expect(text).toContain('#3 SSBJ')
   expect(text).toContain('#1 N')
+})
+
+test.each(['a catalog', 'an override'])('circuit sizing respects %s supply-side bonding jumper', source => {
+  const b = referenceDistribution()
+  const jumper = { ...type.conductors, groundRole: 'ssbj' as const }
+  b.ok({ type: 'save_catalog_entry', entry: { ...type, conductors: source === 'a catalog' ? jumper : type.conductors } })
+  if (source === 'an override') b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { conductors: jumper } })
+  const sizing = { edition: necEdition('2023'), engine: new ElectricalLoadEngine(CONNECTED_LOAD_ONLY) }
+  const panel = () => <EditCircuitDialog model={b.head} linkId="f-h1" sizing={sizing} submit={() => null} onClose={() => undefined} />
+  const { rerender } = render(panel())
+  expect(screen.getByTestId('edit-circuit-size-it')).toBeDisabled()
+  expect(screen.getByTestId('edit-circuit-sizing')).toHaveTextContent(/supply-side bonding jumper/i)
+  b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { conductors: { ...jumper, groundRole: 'egc' } } })
+  rerender(panel())
+  expect(screen.getByTestId('edit-circuit-size-it')).toBeEnabled()
 })

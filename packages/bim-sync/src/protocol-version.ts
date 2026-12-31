@@ -73,6 +73,8 @@ export const PROTOCOL_FEATURES = {
   servicesRegistry: SERVICES_REGISTRY_FEATURE,
   /** Service links carry `adapter` and per-adapter `design` (round 5b): the peer reads and stores them. */
   linksDesign: LINKS_DESIGN_FEATURE,
+  /** Preserves an explicit EGC or supply-side bonding jumper on a conductor set. */
+  linksGroundRole: "links:ground_role",
   /** Part-type connectors carry `values` keyed by parameter keys (round 5b): the peer reads and stores them. */
   partsConnectorValues: PARTS_CONNECTOR_VALUES_FEATURE,
   /** Model settings carry the add-on packs the model uses (round 5c): the peer reads and stores them. */
@@ -572,6 +574,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.recordSchemaVersion,
   PROTOCOL_FEATURES.servicesRegistry,
   PROTOCOL_FEATURES.linksDesign,
+  PROTOCOL_FEATURES.linksGroundRole,
   PROTOCOL_FEATURES.partsConnectorValues,
   PROTOCOL_FEATURES.packsPins,
   PROTOCOL_FEATURES.elementsCore,
@@ -776,6 +779,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.recordSchemaVersion,
   PROTOCOL_FEATURES.servicesRegistry,
   PROTOCOL_FEATURES.linksDesign,
+  PROTOCOL_FEATURES.linksGroundRole,
   PROTOCOL_FEATURES.partsConnectorValues,
   PROTOCOL_FEATURES.packsPins,
   PROTOCOL_FEATURES.elementsCore,

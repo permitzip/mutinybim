@@ -2017,9 +2017,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "feeder-schedule",
     title: "Feeder schedule",
-    builds: "Lists the two feeders using F225 and updates their shared description on Showcase E-101. Add a remarks column in Edit template to see the change.",
+    builds: "Lists the two feeders using F225 on Showcase E-101, reports the recorded ground role and updates their shared description. Add a remarks column in Edit template to see the change.",
     fixture: "showcase",
-    topics: ["edit feeder type", "feeder schedule", "save_catalog_entry", "electrical catalog", "remarks"],
+    topics: ["edit feeder type", "feeder schedule", "save_catalog_entry", "electrical catalog", "remarks", "ground role", "SSBJ", "EGC"],
   },
   {
     name: "electrical-room",

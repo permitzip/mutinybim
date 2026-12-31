@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { CircleAlert, Ruler, Save, Trash2, X } from 'lucide-react'
 import { CONDUCTOR_SIZES, PERMITZIP_DESIGN_CRITERIA, sizeLabel, type NecEdition } from '@permitzip/bim-calc'
-import { branchWireForVoltageDrop, readBranchWireSettings, electricalLinkDesign, electricalNodeSizingReport, sizeFeederFromDemand, describeCircuit, distributionOf, feederTypeText, slotChoiceLabel, slotChoices, type ElectricalLoadEngine, planEditCircuit, linkLoad } from '@permitzip/bim-pack-electrical'
+import { branchWireForVoltageDrop, readBranchWireSettings, electricalLinkDesign, electricalNodeSizingReport, sizeFeederFromDemand, describeCircuit, distributionOf, feederTypeText, slotChoiceLabel, slotChoices, type ElectricalLoadEngine, planEditCircuit, linkLoad, linkConstruction } from '@permitzip/bim-pack-electrical'
 import { organizationOf, type ConductorSet, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
@@ -93,9 +93,10 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
   const fedId = circuit.role === 'feeder' ? circuit.feeds?.elementId : undefined
   const fedPart = fedId ? els[fedId] : undefined
   const fedInfo = fedPart?.kind === 'part' ? distributionOf(els, fedPart) : null
-  const sizeBlocked = !sizing || !sizing.edition ? 'Set the NEC edition in the Code Study to size feeders.' : !fedInfo ? 'This feeder serves nothing to size it for.' : lengthBad ? 'The length is feet, a number above 0.' : null
+  const bondingJumper = circuit.role === 'feeder' && linkConstruction(els, link).conductors?.groundRole === 'ssbj'
+  const sizeBlocked = bondingJumper ? 'Size the supply-side bonding jumper separately. Automatic feeder sizing chooses an equipment ground.' : !sizing || !sizing.edition ? 'Set the NEC edition in the Code Study to size feeders.' : !fedInfo ? 'This feeder serves nothing to size it for.' : lengthBad ? 'The length is feet, a number above 0.' : null
   const sizeIt = () => {
-    if (!sizing || !fedInfo || !fedId) return
+    if (sizeBlocked !== null || !sizing || !fedInfo || !fedId) return
     const { report, refused } = electricalNodeSizingReport(model, fedId, sizing.engine)
     if (refused) return setSized(refused)
     const s = sizeFeederFromDemand(sizing.edition, PERMITZIP_DESIGN_CRITERIA, { system: fedInfo.supply, ...(report ? { report } : {}), demandVa: report?.demand.demandVa ?? 0, continuousVa: report?.demand.continuousVa ?? 0, ...(lengthNum !== null && !lengthBad ? { lengthFt: lengthNum } : {}) })
