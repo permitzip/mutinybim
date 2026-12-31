@@ -115,8 +115,8 @@ const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall
 /** The Architecture add-on's door clearance check (MEP and components in a door's swing or landing), in the coordination group after the stair arrival. */
 // A typed wall checked against its type's thickness: after the door clearance rules, before the 1300 add-on group.
 const ADDED_TYPE_SIZES = ["wall-thickness-differs-from-type"];
-/** #2279: constructability-only rules for unsupported long runs and ceiling/suspended parts with no structure above within reach. */
-const ADDED_CONSTRUCTABILITY = ["unsupported-run", "ceiling-no-structure-above"];
+/** #2279: constructability-only rules for unsupported long runs, ceiling/suspended parts with no structure above within reach, and elevated openings without edge framing. */
+const ADDED_CONSTRUCTABILITY = ["unsupported-run", "ceiling-no-structure-above", "floor-opening-no-edge-framing"];
 // Opt-in submittal coverage check (#2303): off by default, ranked at 1299 after the constructability support rules.
 const ADDED_SUBMITTAL_MISSING = ["submittal-missing"];
 const ADDED_DOOR_CLEARANCE = ["architecture.door_clearance", "architecture.exterior_door_landing", "architecture.door_landing_side"];
@@ -326,6 +326,7 @@ describe("c6x-lint-order", () => {
     const rules = activeLintRules().filter((r) => ADDED_CONSTRUCTABILITY.includes(r.id));
     expect(rules.map((r) => r.id)).toEqual(ADDED_CONSTRUCTABILITY);
     expect(rules.map((r) => [r.pack, r.version, lintRuleRank(r)])).toEqual([
+      ["constructability", 1, 1298],
       ["constructability", 1, 1298],
       ["constructability", 1, 1298],
     ]);
