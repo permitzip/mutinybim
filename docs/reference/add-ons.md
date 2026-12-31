@@ -124,8 +124,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 7 |
 | Block tables | 7 |
 | Built-in part types | 44 |
-| Calculation sheets | 6 |
-| Calculations | 25 |
+| Calculation sheets | 7 |
+| Calculations | 26 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
 | Chart data sources | 5 |
@@ -186,6 +186,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 
 | What it contributes | Items |
 | --- | --- |
+| Built-in part types | 3 |
 | Disciplines | 3 |
 | Form schedules | 1 |
 | Linked model categories in plans | 1 |
