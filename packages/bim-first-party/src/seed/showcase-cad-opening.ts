@@ -244,7 +244,7 @@ export function showcaseCadOpeningSheet(model: ModelState, run: CadOpeningRunner
     },
     {
       type: "create_view", viewId: SCHEDULE_VIEW, name: "Reviewed openings — A-1263", viewType: "schedule",
-      props: { scheduleV2: reviewedTable },
+      props: { discipline: "architecture", scheduleV2: reviewedTable },
     },
     {
       type: "create_sheet", sheetId: SHEET_ID, number: "A-1263", name: "WALL OPENING FROM DXF", discipline: "architecture",
