@@ -3230,6 +3230,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["load calculation report", "load report", "loads", "manual n", "cooling load", "heating load", "unit peak hour", "assumptions", "sheet", "mechanical.loadCalculationReport", "mechanical.placeLoadReport", "M-310"],
   },
   {
+    name: "ashrae901-fan-power",
+    title: "ASHRAE 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1 fan system power limitation",
+    builds: "Runs mech.ashrae901_fan_power via mechanical.ashrae901FanPower for a 20,000 CFM VAV AHU (Option 2 BHP with Table 6.5.3.1-2 credits for fully ducted return, MERV 13 filtration, and 70% ERV) and a 12,000 CFM CV AHU (Option 1 motor nameplate HP with NEMA MG 1 motor efficiency defaults), computing per-fan shaft BHP, electrical input power kW_e, specific fan power W/CFM, utilization, margin, and PASS/FAIL status, then places live calculation blocks on sheet M-503 via mechanical.ashrae901FanPowerBlock + documents.placeCalcBlock.",
+    topics: ["mechanical", "hvac", "fan power", "fan power limitation", "ASHRAE 90.1", "ASHRAE 90.1-2022", "6.5.3.1", "Table 6.5.3.1-1", "Table 6.5.3.1-2", "IECC 2021", "C403.8.1", "pressure drop adjustment", "BHP", "nameplate HP", "VAV", "constant volume", "MERV 13", "HEPA", "ERV", "energy recovery", "NEMA", "AMCA 208", "FEI", "W/CFM", "mech.ashrae901_fan_power", "mechanical.ashrae901FanPower", "mechanical.ashrae901FanPowerBlock", "calc block", "M-503"],
+  },
+  {
     name: "plenum-return-coil-load",
     title: "Coil load with a ceiling plenum return",
     fixture: "showcase",

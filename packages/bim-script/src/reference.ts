@@ -18115,6 +18115,140 @@ export interface DwellingVentilationSpec {
 
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
 
+export type Ashrae901FanSystemType = "constant_volume" | "variable_volume";
+export type Ashrae901FanComplianceOption = "option1_nameplate_hp" | "option2_bhp";
+export type Ashrae901FanPowerStandard = "ashrae_90_1_2022" | "iecc_2021";
+export type Ashrae901FanRole = "supply" | "return" | "relief" | "exhaust" | "series_fan_powered_box";
+export type Ashrae901FanDriveType = "direct" | "belt";
+export type Ashrae901FanPowerStatus = "PASS" | "FAIL" | "NOT_CHECKED";
+export type Ashrae901PressureDropAdjustmentKind =
+  | "fully_ducted_return_or_exhaust"
+  | "return_exhaust_airflow_control"
+  | "exhaust_filters_scrubbers_particulate"
+  | "particulate_filtration_merv9_12"
+  | "particulate_filtration_merv13_15"
+  | "particulate_filtration_merv16_hepa"
+  | "carbon_gas_phase_filtration"
+  | "biosafety_cabinet_or_fume_hood"
+  | "energy_recovery_device"
+  | "coil_runaround_loop"
+  | "evaporative_humidifier_cooler"
+  | "sound_attenuation_section"
+  | "deduction_systems_without_central_heating"
+  | "deduction_systems_without_central_cooling"
+  | "deduction_systems_with_electric_resistance_heat";
+export interface Ashrae901PressureDropAdjustmentSpec {
+  readonly kind: Ashrae901PressureDropAdjustmentKind;
+  readonly cfm_d?: number;
+  readonly label?: string;
+  readonly laboratory_high_plume?: boolean;
+  readonly pressure_drop_inwg?: number;
+  readonly clean_filter_pd_inwg?: number;
+  readonly erv_effectiveness?: number;
+  readonly airstreams?: 1 | 2;
+}
+export interface Ashrae901FanSpec {
+  readonly name: string;
+  readonly role: Ashrae901FanRole;
+  readonly airflow_cfm: number;
+  readonly total_static_pressure_inwg?: number;
+  readonly bhp?: number;
+  readonly nameplate_hp?: number;
+  readonly fan_total_efficiency?: number;
+  readonly drive_type?: Ashrae901FanDriveType;
+  readonly drive_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly has_vfd?: boolean;
+  readonly vfd_efficiency?: number;
+}
+export interface Ashrae901FanPowerSpec {
+  readonly system_name?: string;
+  readonly standard?: Ashrae901FanPowerStandard;
+  readonly system_type: Ashrae901FanSystemType;
+  readonly compliance_option: Ashrae901FanComplianceOption;
+  readonly design_supply_cfm: number;
+  readonly pressure_drop_adjustments?: readonly Ashrae901PressureDropAdjustmentSpec[];
+  readonly fans?: readonly Ashrae901FanSpec[];
+}
+export interface Ashrae901PressureDropAdjustmentRow {
+  readonly index: number;
+  readonly kind: Ashrae901PressureDropAdjustmentKind;
+  readonly label: string;
+  readonly pdPerAirstreamInWg: number;
+  readonly airstreams: number;
+  readonly effectivePdInWg: number;
+  readonly cfmD: number;
+  readonly cfmDDefaulted: boolean;
+  readonly adjustmentBhp: number;
+  readonly isDeduction: boolean;
+  readonly basis: string;
+}
+export interface Ashrae901FanPowerFanRow {
+  readonly index: number;
+  readonly name: string;
+  readonly role: Ashrae901FanRole;
+  readonly airflowCfm: number;
+  readonly totalStaticPressureInWg: number | null;
+  readonly fanTotalEfficiency: number | null;
+  readonly driveType: Ashrae901FanDriveType;
+  readonly driveEfficiency: number;
+  readonly driveEfficiencyDefaulted: boolean;
+  readonly bhp: number | null;
+  readonly bhpSource: "explicit" | "calculated" | "not_given";
+  readonly nameplateHp: number | null;
+  readonly motorEfficiency: number | null;
+  readonly motorEfficiencySource: "explicit" | "nema_premium_default" | "fractional_default" | "not_applicable";
+  readonly motorReferenceHp: number | null;
+  readonly hasVfd: boolean;
+  readonly vfdEfficiency: number;
+  readonly electricalKw: number | null;
+}
+export interface Ashrae901FanPowerDetail {
+  readonly systemName: string | null;
+  readonly standard: Ashrae901FanPowerStandard;
+  readonly systemType: Ashrae901FanSystemType;
+  readonly complianceOption: Ashrae901FanComplianceOption;
+  readonly designSupplyCfm: number;
+  readonly baseFactor: number;
+  readonly baseAllowableHp: number;
+  readonly positiveCreditBhp: number;
+  readonly deductionBhp: number;
+  readonly computedAdjustmentABhp: number;
+  readonly appliedAdjustmentABhp: number;
+  readonly allowableHp: number;
+  readonly adjustments: readonly Ashrae901PressureDropAdjustmentRow[];
+  readonly fans: readonly Ashrae901FanPowerFanRow[];
+  readonly totalBhp: number | null;
+  readonly totalNameplateHp: number | null;
+  readonly actualHp: number | null;
+  readonly totalElectricalKw: number | null;
+  readonly wPerCfm: number | null;
+  readonly utilization: number | null;
+  readonly marginHp: number | null;
+  readonly passes: boolean | null;
+  readonly status: Ashrae901FanPowerStatus;
+  readonly smallSystemExempt: boolean | null;
+}
+export interface Ashrae901FanPowerResult {
+  readonly calc: "mech.ashrae901_fan_power";
+  readonly passes: boolean | null;
+  readonly status: Ashrae901FanPowerStatus;
+  readonly allowableHp: number;
+  readonly actualHp: number | null;
+  readonly utilization: number | null;
+  readonly detail: Ashrae901FanPowerDetail;
+  readonly calculation: RunResult;
+}
+export interface Ashrae901FanPowerBlockSpec extends Ashrae901FanPowerSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface Ashrae901FanPowerBlockOptions {
+  readonly template: "mech.ashrae901_fan_power";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 /** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */
 export interface DryerExhaustSpec {
   readonly basis: {

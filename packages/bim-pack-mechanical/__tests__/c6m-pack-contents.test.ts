@@ -26,6 +26,7 @@ import {
   type ExtensionPoint,
 } from "@permitzip/bim-pack";
 import { CLEARANCE_PURPOSE_POINT, DEFAULT_SETTINGS, DIAGRAM_GRAPH_POINT, DIAGRAM_LAYOUT_POINT, type ModelState } from "@permitzip/bim-kernel";
+import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { MECHANICAL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { MECHANICAL_ADDON } from "@permitzip/bim-first-party";
 import { MECHANICAL_PACK } from "../src";
@@ -56,6 +57,10 @@ describe("the Mechanical add-on", () => {
     expect(count(PRESSURE_TARGET_POINT)).toBe(1);
     expect(count(OCCUPANT_DENSITY_SOURCE_POINT)).toBe(1);
     expect(count(CALC_POINT)).toBeGreaterThanOrEqual(4);
+    const calcs = MECHANICAL_PACK.contributions.filter((c) => c.pointId === CALC_POINT.id).flatMap((c) => c.items);
+    expect(calcs.map((row) => (typeof row === "object" && row !== null && "info" in row && typeof row.info === "object" && row.info !== null && "id" in row.info ? row.info.id : null))).toContain("mech.ashrae901_fan_power");
+    const sheets = MECHANICAL_PACK.contributions.filter((c) => c.pointId === CALC_SHEET_POINT.id).flatMap((c) => c.items);
+    expect(sheets.map((row) => (typeof row === "object" && row !== null && "id" in row ? row.id : null))).toContain("mech.ashrae901_fan_power");
     // Round 14 M14: the rated-crossing and ceiling-clearance route checks join the four balance rules.
     // #1247: the opposed-takeoff advice on a level duct.
     const lint = MECHANICAL_PACK.contributions.filter((c) => c.pointId === LINT_RULE_POINT.id).flatMap((c) => c.items);

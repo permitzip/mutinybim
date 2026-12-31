@@ -81,6 +81,7 @@ import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits, withWorkingPreview } from "./working";
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
+import { ashrae901FanPowerKit } from "./kit-ashrae901-fan-power";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
@@ -1579,6 +1580,7 @@ function terminalAirflowEdit(m: ModelState, id: string, portId: string, cfm: num
 const TERMINAL_RUN_READS = ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"];
 
 export const mechanical = {
+  ...ashrae901FanPowerKit,
   /**
    * Configures design parameters on a duct system via `set_system_design`:
    * altitude, air temperature, duct material, friction method, wrap/liner

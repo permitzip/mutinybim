@@ -53,6 +53,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Schematic development pro forma from the model": { stage: "check" },
   "Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)": { stage: "check", packs: ["struct"] },
   "Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)": { stage: "check", packs: ["struct"] },
+  "Fan system power limitation and pressure drop allowance (ASHRAE 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1)": { stage: "check", packs: ["mechanical"] },
   "Monthly development cash flow and IRR": { stage: "check" },
   "Concrete footings and columns (ACI 318-19)": { stage: "check", packs: ["struct"] },
   "Prestressed precast member check": { stage: "check", packs: ["struct"] },

@@ -597,6 +597,18 @@ Run an engineering calculation from a script and act on the answer.
 
 Uses: `ctx.calcs`, `ctx.calc`, `ctx.label`
 
+## Fan system power limitation and pressure drop allowance (ASHRAE 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1)
+
+Task: fan power limitation and pressure drop allowance
+
+Check HVAC fan system power against ANSI/ASHRAE/IES Standard 90.1-2022 §6.5.3.1 (Tables 6.5.3.1-1 & 6.5.3.1-2) and IECC 2021 §C403.8.1 using `mechanical.ashrae901FanPower` (`mech.ashrae901_fan_power`). Evaluates CV and VAV systems under Option 1 (motor nameplate HP) or Option 2 (fan system BHP + pressure drop adjustment A = sum(PD × CFM_D / 4131) across credits and deductions), per-fan shaft BHP and electrical input kW_e (with NEMA MG 1 motor defaults and VFD losses), W/CFM, <= 5 hp exemption threshold, and places live calculation blocks on a sheet with `mechanical.ashrae901FanPowerBlock`.
+
+1. Call mechanical.ashrae901FanPower(ctx, spec) with system_type ("constant_volume" | "variable_volume"), compliance_option ("option1_nameplate_hp" | "option2_bhp"), design_supply_cfm, optional pressure_drop_adjustments (Table 6.5.3.1-2 credits/deductions), and optional fans (supply/return/relief/exhaust/series_fan_powered_box).
+2. Inspect status (PASS/FAIL/NOT_CHECKED), allowableHp, actualHp, utilization, detail.appliedAdjustmentABhp, detail.totalElectricalKw, detail.wPerCfm, detail.smallSystemExempt, and per-fan / per-adjustment breakdowns.
+3. On a sheet: const block = mechanical.ashrae901FanPowerBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `mechanical.ashrae901FanPower`, `mechanical.ashrae901FanPowerBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)
 
 Task: seismic vertical distribution
