@@ -11,6 +11,7 @@ export * from "./opening-review";
 export * from "./underlay-vector-marks";
 export * from "./underlay-vector-mark-search";
 export * from "./underlay-cited-headings";
+export * from "./underlay-vector-help";
 export * from "./analytical-boundaries";
 export { planPiecesOutside } from "./uncovered-plan";
 export { OverheadReader, type SlabOverhead } from "./overhead";
