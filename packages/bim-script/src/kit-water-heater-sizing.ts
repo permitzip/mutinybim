@@ -1,40 +1,214 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isReadonlyArray } from "@permitzip/bim-kernel";
-import {
-  WATER_HEATER_SIZING_CALC_ID,
-  waterHeaterSizingInputSchema,
-  waterHeaterSizingSheetOptions,
-  type WaterHeaterBuildingType,
-  type WaterHeaterDemandMode,
-  type WaterHeaterFixtureLine,
-  type WaterHeaterFixtureType,
-  type WaterHeaterFuelType,
-  type WaterHeaterProfileIntervalResult,
-  type WaterHeaterProposedCheck,
-  type WaterHeaterRedundancy,
-  type WaterHeaterRedundancyBreakdown,
-  type WaterHeaterSizingInput,
-  type WaterHeaterSizingMode,
-  type WaterHeaterSizingResult,
-} from "@permitzip/bim-pack-plumbing";
+import { CALC_OPTION_LENGTH, optionPieces } from "@permitzip/bim-kernel/calc-sheets";
 import type { Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
-export type {
-  WaterHeaterBuildingType,
-  WaterHeaterDemandMode,
-  WaterHeaterFixtureLine,
-  WaterHeaterFixtureType,
-  WaterHeaterFuelType,
-  WaterHeaterProfileIntervalResult,
-  WaterHeaterProposedCheck,
-  WaterHeaterRedundancy,
-  WaterHeaterRedundancyBreakdown,
-  WaterHeaterSizingMode,
-  WaterHeaterSizingResult,
-};
+const WATER_HEATER_SIZING_CALC_ID = "plumbing.water_heater_sizing" as const;
+
+export type WaterHeaterBuildingType =
+  | "apartment"
+  | "club"
+  | "gymnasium"
+  | "hospital"
+  | "hotel"
+  | "industrial"
+  | "office"
+  | "school"
+  | "restaurant_full"
+  | "restaurant_fast";
+
+export type WaterHeaterFixtureType =
+  | "lavatory_private"
+  | "lavatory_public"
+  | "shower"
+  | "kitchen_sink"
+  | "pantry_sink"
+  | "service_sink"
+  | "mop_basin"
+  | "dishwasher"
+  | "clothes_washer"
+  | "bathtub"
+  | "foot_basin"
+  | "pot_sink"
+  | "pre_rinse_spray"
+  | "custom";
+
+export type WaterHeaterFuelType =
+  | "gas_condensing"
+  | "gas_non_condensing"
+  | "electric_resistance"
+  | "heat_pump"
+  | "steam_or_boiler_indirect";
+
+export type WaterHeaterRedundancy = "N" | "N+1" | "2x67%" | "3x50%";
+export type WaterHeaterDemandMode = "fixture_count" | "direct_peak" | "demand_profile";
+export type WaterHeaterSizingMode = "balanced" | "fixed_storage" | "fixed_recovery";
+
+export interface WaterHeaterFixtureLine {
+  readonly fixtureType: WaterHeaterFixtureType;
+  readonly label: string;
+  readonly quantity: number;
+  readonly gphEach: number;
+  readonly gphTotal: number;
+  readonly source: "ashrae_table_7" | "user_override";
+}
+
+export interface WaterHeaterProfileIntervalResult {
+  readonly index: number;
+  readonly label: string;
+  readonly durationHours: number;
+  readonly rawDemandGph: number;
+  readonly storageDemandGph: number;
+  readonly storageVolumeGal: number;
+}
+
+export interface WaterHeaterRedundancyBreakdown {
+  readonly arrangement: WaterHeaterRedundancy;
+  readonly totalUnits: number;
+  readonly activeUnits: number;
+  readonly standbyUnits: number;
+  readonly perUnitShare: number;
+  readonly totalInstalledFactor: number;
+  readonly firmCapacityPct: number;
+  readonly perUnitRecoveryGph: number;
+  readonly perUnitStorageGal: number;
+  readonly perUnitOutputMbh: number;
+  readonly perUnitInputMbh: number;
+  readonly perUnitInputKw: number;
+  readonly perUnitGasCfh: number | null;
+  readonly perUnitElectricAmps: number | null;
+  readonly totalInstalledInputMbh: number;
+  readonly totalInstalledInputKw: number;
+}
+
+export interface WaterHeaterProposedCheck {
+  readonly proposedStorageGal: number | null;
+  readonly proposedUsableStorageGal: number | null;
+  readonly proposedRecoveryGph: number | null;
+  readonly proposedRecoveryDerivedFromInput: boolean;
+  readonly proposedInputMbh: number | null;
+  readonly proposedInputKw: number | null;
+  readonly proposedFirstHourGal: number | null;
+  readonly proposedPeakPeriodDeliveryGal: number | null;
+  readonly requiredPeakPeriodDemandGal: number;
+  readonly firstHourUtilization: number | null;
+  readonly firstHourPass: boolean | null;
+  readonly recoveryUtilization: number | null;
+  readonly recoveryPass: boolean | null;
+  readonly storageUtilization: number | null;
+  readonly storagePass: boolean | null;
+  readonly inputUtilization: number | null;
+  readonly inputPass: boolean | null;
+  readonly pass: boolean;
+}
+
+export interface WaterHeaterSizingResult {
+  readonly demandMode: WaterHeaterDemandMode;
+  readonly sizingMode: WaterHeaterSizingMode;
+  readonly buildingType: WaterHeaterBuildingType | null;
+  readonly buildingLabel: string | null;
+  readonly fixtures: readonly WaterHeaterFixtureLine[];
+  readonly demandProfile: readonly WaterHeaterProfileIntervalResult[];
+  readonly governingWindowLabel: string;
+  readonly durationHours: number;
+  readonly grossDemandGph: number;
+  readonly demandFactor: number;
+  readonly demandFactorSource: string;
+  readonly storageFactor: number | null;
+  readonly storageFactorSource: string | null;
+  readonly probableMaxDemandGph: number;
+  readonly coldWaterTempF: number;
+  readonly storageTempF: number;
+  readonly deliveryTempF: number | null;
+  readonly tempRiseF: number;
+  readonly hotWaterFraction: number;
+  readonly storageDemandGph: number;
+  readonly usableStorageFraction: number;
+  readonly requiredStorageGal: number;
+  readonly usableStorageGal: number;
+  readonly requiredRecoveryGph: number;
+  readonly firstHourDeliveryGal: number;
+  readonly recoveryOutputBtuh: number;
+  readonly recirculationLossBtuh: number;
+  readonly standbyLossBtuh: number;
+  readonly standbyLossPct: number | null;
+  readonly totalOutputBtuh: number;
+  readonly totalOutputMbh: number;
+  readonly totalOutputKw: number;
+  readonly fuelType: WaterHeaterFuelType;
+  readonly fuelLabel: string;
+  readonly efficiencyOrCop: number;
+  readonly isHeatPumpCop: boolean;
+  readonly factorSource: string;
+  readonly totalInputBtuh: number;
+  readonly totalInputMbh: number;
+  readonly totalInputKw: number;
+  readonly gasHeatingValueBtuPerCf: number;
+  readonly gasInputCfh: number | null;
+  readonly voltageV: number | null;
+  readonly phase: 1 | 3 | null;
+  readonly powerFactor: number | null;
+  readonly electricAmps: number | null;
+  readonly redundancy: WaterHeaterRedundancyBreakdown;
+  readonly proposedCheck: WaterHeaterProposedCheck | null;
+  readonly pass: boolean | null;
+}
+
+const SHEET_SCALAR_KEYS = [
+  "building_type",
+  "peak_demand_gph",
+  "duration_hours",
+  "demand_factor",
+  "storage_factor",
+  "usable_storage_fraction",
+  "storage_tank_gal",
+  "heater_recovery_gph",
+  "cold_water_temp_f",
+  "storage_temp_f",
+  "delivery_temp_f",
+  "recirculation_loss_btuh",
+  "standby_loss_btuh",
+  "standby_loss_pct",
+  "fuel_type",
+  "efficiency",
+  "cop",
+  "gas_heating_value_btu_per_cf",
+  "voltage_v",
+  "phase",
+  "power_factor",
+  "redundancy",
+  "active_units",
+] as const;
+
+function buildSheetOptions(inputs: Record<string, unknown>, mark?: string): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const k of SHEET_SCALAR_KEYS) {
+    const v = inputs[k];
+    if (typeof v === "string" || typeof v === "number") out[k] = v;
+  }
+  if (inputs.fixtures !== undefined) {
+    const encoded = JSON.stringify(inputs.fixtures);
+    if (encoded.length <= CALC_OPTION_LENGTH) out.fixtures_json = encoded;
+    else Object.assign(out, optionPieces("fixtures_json_", encoded));
+  }
+  if (inputs.demand_profile !== undefined) {
+    const encoded = JSON.stringify(inputs.demand_profile);
+    if (encoded.length <= CALC_OPTION_LENGTH) out.demand_profile_json = encoded;
+    else Object.assign(out, optionPieces("demand_profile_json_", encoded));
+  }
+  const proposed = inputs.proposed as Record<string, unknown> | undefined;
+  if (proposed !== undefined) {
+    if (typeof proposed.storage_gal === "number") out.proposed_storage_gal = proposed.storage_gal;
+    if (typeof proposed.recovery_gph === "number") out.proposed_recovery_gph = proposed.recovery_gph;
+    if (typeof proposed.input_mbh === "number") out.proposed_input_mbh = proposed.input_mbh;
+    if (typeof proposed.input_kw === "number") out.proposed_input_kw = proposed.input_kw;
+  }
+  if (mark !== undefined) out.mark = mark;
+  return out;
+}
 
 export interface WaterHeaterFixtureSpec {
   readonly fixtureType: WaterHeaterFixtureType;
@@ -157,7 +331,7 @@ const PLACE_OPTIONS_KEYS = knownOptionKeys<PlaceWaterHeaterSizingOptions>({
   textSize: true,
 });
 
-function toCalcInput(spec: WaterHeaterSizingSpec, helper: string): WaterHeaterSizingInput {
+function toCalcInput(spec: WaterHeaterSizingSpec, helper: string): Record<string, unknown> {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
     throw new ScriptRunError(`${helper} requires a sizing spec object.`);
   }
@@ -190,7 +364,7 @@ function toCalcInput(spec: WaterHeaterSizingSpec, helper: string): WaterHeaterSi
     assertKnownOptions(spec.proposed, PROPOSED_KEYS, `${helper}.proposed`);
   }
 
-  const raw: WaterHeaterSizingInput = {
+  const raw: Record<string, unknown> = {
     ...(spec.buildingType !== undefined ? { building_type: spec.buildingType } : {}),
     ...(spec.fixtures !== undefined
       ? {
@@ -245,13 +419,6 @@ function toCalcInput(spec: WaterHeaterSizingSpec, helper: string): WaterHeaterSi
       : {}),
   };
 
-  const parsed = waterHeaterSizingInputSchema.safeParse(raw);
-  if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    throw new ScriptRunError(
-      `${helper}: invalid input${first ? ` (${first.path.join(".") || "spec"}: ${first.message})` : ""}.`,
-    );
-  }
   return raw;
 }
 
@@ -292,7 +459,9 @@ export function placeWaterHeaterSizing(
 ): string {
   assertKnownOptions(options, PLACE_OPTIONS_KEYS, "plumbing.placeWaterHeaterSizing");
   const inputs = toCalcInput(spec, "plumbing.placeWaterHeaterSizing");
-  const blockOptions = waterHeaterSizingSheetOptions(inputs, options.mark);
+  const validation = ctx.calc({ calc: WATER_HEATER_SIZING_CALC_ID, inputs });
+  if (!validation.ok) throw new ScriptRunError(`plumbing.placeWaterHeaterSizing: ${validation.reason}`);
+  const blockOptions = buildSheetOptions(inputs, options.mark);
   return documents.placeCalcBlock(ctx, sheet, WATER_HEATER_SIZING_CALC_ID, at, {
     title: options.title ?? (options.mark ? `DHW WATER HEATER SIZING — ${options.mark}` : "DHW WATER HEATER & STORAGE SIZING"),
     options: blockOptions,
