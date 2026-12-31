@@ -17387,6 +17387,8 @@ export interface RainwaterHarvestingDetail {
   readonly year1EndStorageGal: number;
   readonly year2StartStorageGal: number;
   readonly year2EndStorageGal: number;
+  readonly periodicStartStorageGal: number;
+  readonly periodicEndStorageGal: number;
   readonly annualRainfallIn: number;
   readonly annualGrossHarvestGal: number;
   readonly annualFirstFlushDivertedGal: number;

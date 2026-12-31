@@ -20,7 +20,7 @@ export default defineScript({
     ctx.label("Rainwater harvesting cistern sizing and monthly water balance on a new sheet");
     ctx.note({
       publicNote:
-        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and 2-year steady-state monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
+        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and periodic monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
     });
 
     const seattleOfficeSpec = {

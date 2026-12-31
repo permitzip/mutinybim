@@ -9321,7 +9321,7 @@ export default defineScript({
   },
   {
     name: "plumbing.rainwaterHarvesting",
-    summary: "Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, steady-state 12-month water balance (2-year spin-up), annual potable water offset, capture efficiency, recommended commercial cistern volume, and potable makeup air-gap refill check via `plumbing.rainwater_harvesting`. Supports roof-surface runoff coefficients (`metal_standing_seam`, `membrane_tpo_epdm`, `asphalt_shingle`, `gravel_ballasted`, `green_roof`) or explicit `runoff_coeff`, direct `monthly_demand_gal` or structured end-uses (`toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`), and auto-sizing when `cistern_capacity_gal` is omitted. Read only.",
+    summary: "Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, steady-state 12-month water balance, annual potable water offset, capture efficiency, recommended commercial cistern volume, and potable makeup air-gap refill check via `plumbing.rainwater_harvesting`. Supports roof-surface runoff coefficients (`metal_standing_seam`, `membrane_tpo_epdm`, `asphalt_shingle`, `gravel_ballasted`, `green_roof`) or explicit `runoff_coeff`, direct `monthly_demand_gal` or structured end-uses (`toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`), and auto-sizing when `cistern_capacity_gal` is omitted. Read only.",
     signature: "rainwaterHarvesting(ctx: ScriptContext, spec: RainwaterHarvestingSpec): RainwaterHarvestingResult",
     example: kitExampleSource("rainwater-harvesting"),
     topics: ["plumbing", "rainwater", "rainwater harvesting", "cistern", "cistern sizing", "first flush", "first-flush diverter", "water balance", "monthly water balance", "potable makeup", "potable water offset", "capture efficiency", "ARCSA 63", "ASPE 63", "CSA B805", "IPC Chapter 13", "nonpotable water", "air gap makeup", "purple pipe", "green roof runoff", "plumbing.rainwater_harvesting", "read only"],
@@ -12727,7 +12727,7 @@ const authoredRecipes = defineRecipes([
   {
     name: "Rainwater harvesting cistern sizing and monthly water balance",
     task: "rainwater harvesting",
-    summary: "Size a commercial rainwater harvesting cistern, first-flush diverter (ARCSA/ASPE 63 §5.2), 2-year steady-state monthly water balance, potable water offset, and IPC Chapter 13 potable makeup air-gap check via `plumbing.rainwaterHarvesting` (`plumbing.rainwater_harvesting`), and place the live calculation block on a sheet with `plumbing.rainwaterHarvestingBlock`.",
+    summary: "Size a commercial rainwater harvesting cistern, first-flush diverter (ARCSA/ASPE 63 §5.2), periodic monthly water balance, potable water offset, and IPC Chapter 13 potable makeup air-gap check via `plumbing.rainwaterHarvesting` (`plumbing.rainwater_harvesting`), and place the live calculation block on a sheet with `plumbing.rainwaterHarvestingBlock`.",
     steps: [
       "Call `plumbing.rainwaterHarvesting(ctx, spec)` with `catchment_area_sf`, `roof_surface` (or `runoff_coeff`), `monthly_rainfall_in` [12], and non-potable demand (`monthly_demand_gal` [12] or `toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`).",
       "Omit `cistern_capacity_gal` to auto-size the recommended commercial cistern from drought-day reserve and seasonal mass-curve storage, or supply a provided gross volume with optional `target_potable_offset_pct` and `makeup_supply_gpm`.",

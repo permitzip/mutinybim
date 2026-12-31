@@ -65,7 +65,7 @@ export interface RainwaterHarvestingSpec {
   readonly drought_reserve_days?: number;
   /** Usable storage fraction of gross cistern volume (dead bottom + top freeboard, default 0.85). */
   readonly usable_fraction?: number;
-  /** Year-1 initial storage fraction before steady-state Year 2 spin-up (default 0.50). */
+  /** Initial storage fraction for the first two years of operation (default 0.50). */
   readonly initial_storage_fraction?: number;
   /** Optional LEED or project target annual potable water offset (%) for pass/fail check. */
   readonly target_potable_offset_pct?: number;
@@ -122,6 +122,8 @@ export interface RainwaterHarvestingDetail {
   readonly year1EndStorageGal: number;
   readonly year2StartStorageGal: number;
   readonly year2EndStorageGal: number;
+  readonly periodicStartStorageGal: number;
+  readonly periodicEndStorageGal: number;
   readonly annualRainfallIn: number;
   readonly annualGrossHarvestGal: number;
   readonly annualFirstFlushDivertedGal: number;
@@ -284,7 +286,7 @@ function validateBlockSpec(spec: RainwaterHarvestingSpec, who: string): void {
 /**
  * Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial
  * rainwater harvesting cistern sizing, first-flush diversion, steady-state
- * 12-month water balance (2-year spin-up), potable water offset, and potable
+ * 12-month water balance, potable water offset, and potable
  * makeup air-gap sizing check via `ctx.calc` (`plumbing.rainwater_harvesting`).
  * Read only.
  */

@@ -9,9 +9,8 @@ import { RAINWATER_HARVESTING_REFERENCES } from "./rainwater-harvesting-referenc
  * first-flush diversion, steady-state 12-month water balance, potable water
  * offset, capture efficiency, and potable makeup air-gap sizing check.
  *
- * Self-contained and deterministic (no model required). Uses a 2-year
- * monthly spin-up (Year 1 → Year 2) so the reported 12-month annual balance
- * reflects periodic steady-state operation rather than initial tank fill.
+ * Self-contained and deterministic (no model required). Solves for a repeating
+ * storage level so that initial tank fill cannot inflate the annual supply.
  */
 
 export const RAINWATER_HARVESTING_CALC_ID = "plumbing.rainwater_harvesting" as const;
@@ -107,7 +106,7 @@ export const rainwaterHarvestingInputSchema = z
     drought_reserve_days: z.number().finite().min(1).max(180).default(14),
     /** Usable storage fraction of gross cistern volume (dead bottom + top freeboard/overflow, default 0.85). */
     usable_fraction: z.number().finite().min(0.5).max(0.98).default(0.85),
-    /** Year-1 starting storage fraction (default 0.50); Year 1 spins up into Year 2 steady-state annual balance. */
+    /** Initial fraction for the first two years of operation (default 0.50). */
     initial_storage_fraction: z.number().finite().min(0).max(1.0).default(0.5),
     /** Optional LEED or project target annual potable water offset (%) for pass/fail verification. */
     target_potable_offset_pct: z.number().finite().min(0).max(100).optional(),
@@ -203,6 +202,8 @@ export interface RainwaterHarvestingDetail {
   readonly year1EndStorageGal: number;
   readonly year2StartStorageGal: number;
   readonly year2EndStorageGal: number;
+  readonly periodicStartStorageGal: number;
+  readonly periodicEndStorageGal: number;
   readonly annualRainfallIn: number;
   readonly annualGrossHarvestGal: number;
   readonly annualFirstFlushDivertedGal: number;
@@ -361,19 +362,26 @@ export function runRainwaterHarvesting(input: RainwaterHarvestingInput): {
   const activeCisternGal = input.cistern_capacity_gal ?? recommendedCisternGal;
   const usableStorageGal = activeCisternGal * input.usable_fraction;
 
-  // Year 1 steady-state spin-up (so initial_storage_fraction does not bias the reported annual balance).
-  let storage = usableStorageGal * input.initial_storage_fraction;
-  for (let m = 0; m < 12; m++) {
-    const avail = storage + (monthlyYields[m] ?? 0);
-    const used = Math.min(avail, monthlyDemands[m] ?? 0);
-    const postDraw = avail - used;
-    const overflow = Math.max(0, postDraw - usableStorageGal);
-    storage = postDraw - overflow;
+  // Preserve the first two years as startup diagnostics. Even a second year can
+  // draw down water that was already in the tank when the study started.
+  function storageAfterYear(start: number): number {
+    let stored = start;
+    for (let m = 0; m < 12; m++) {
+      const afterDraw = stored + (monthlyYields[m] ?? 0) - (monthlyDemands[m] ?? 0);
+      stored = Math.min(usableStorageGal, Math.max(0, afterDraw));
+    }
+    return stored;
   }
-  const year1EndStorageGal = storage;
-  const year2StartStorageGal = storage;
+  const year1EndStorageGal = storageAfterYear(usableStorageGal * input.initial_storage_fraction);
+  const year2StartStorageGal = year1EndStorageGal;
+  const year2EndStorageGal = storageAfterYear(year2StartStorageGal);
 
-  // Year 2 periodic steady-state 12-month water balance.
+  // Each month adds net water and clips to the tank bounds. Composing these
+  // maps gives the annual net change clipped to [F(empty), F(full)]. For a
+  // deficit the lower endpoint repeats, for a surplus the upper one repeats.
+  // At zero net change choose the least starting inventory that repeats.
+  const periodicStartStorageGal = storageAfterYear(annualYieldGal > annualDemandGal ? usableStorageGal : 0);
+  let storage = periodicStartStorageGal;
   const months: RainwaterMonthlyBalanceRow[] = [];
   let annualRainwaterUsedGal = 0;
   let annualPotableMakeupGal = 0;
@@ -397,7 +405,7 @@ export function runRainwaterHarvesting(input: RainwaterHarvestingInput): {
     const potableMakeup = Math.max(0, demand - rainwaterUsed);
     const postDraw = available - rainwaterUsed;
     const overflow = Math.max(0, postDraw - usableStorageGal);
-    storage = postDraw - overflow;
+    storage = Math.min(usableStorageGal, postDraw);
 
     annualRainwaterUsedGal += rainwaterUsed;
     annualPotableMakeupGal += potableMakeup;
@@ -427,7 +435,7 @@ export function runRainwaterHarvesting(input: RainwaterHarvestingInput): {
       endStorageGal: round(storage, 1),
     });
   }
-  const year2EndStorageGal = storage;
+  const periodicEndStorageGal = storage;
 
   const potableOffsetPct = (annualRainwaterUsedGal / annualDemandGal) * 100;
   const captureEfficiencyPct = annualYieldGal > 0 ? Math.min(100, (annualRainwaterUsedGal / annualYieldGal) * 100) : 0;
@@ -518,8 +526,8 @@ export function runRainwaterHarvesting(input: RainwaterHarvestingInput): {
       cite: [ARCSA_CISTERN],
     },
     {
-      label: "Steady-state 12-month water balance (Year 2 after Year 1 spin-up)",
-      detail: `Year 2 starts at ${Math.round(year2StartStorageGal).toLocaleString("en-US")} gal and ends at ${Math.round(year2EndStorageGal).toLocaleString("en-US")} gal: demand ${Math.round(annualDemandGal).toLocaleString("en-US")} gal, rainwater used ${Math.round(annualRainwaterUsedGal).toLocaleString("en-US")} gal (${round(potableOffsetPct, 1)}% potable offset), potable makeup ${Math.round(annualPotableMakeupGal).toLocaleString("en-US")} gal (peak: ${peakDeficitMonth}), overflow ${Math.round(annualOverflowGal).toLocaleString("en-US")} gal (${round(captureEfficiencyPct, 1)}% capture efficiency).`,
+      label: "Steady-state 12-month water balance",
+      detail: `The periodic year starts at ${Math.round(periodicStartStorageGal).toLocaleString("en-US")} gal and ends at ${Math.round(periodicEndStorageGal).toLocaleString("en-US")} gal: demand ${Math.round(annualDemandGal).toLocaleString("en-US")} gal, rainwater used ${Math.round(annualRainwaterUsedGal).toLocaleString("en-US")} gal (${round(potableOffsetPct, 1)}% potable offset), potable makeup ${Math.round(annualPotableMakeupGal).toLocaleString("en-US")} gal (peak: ${peakDeficitMonth}), overflow ${Math.round(annualOverflowGal).toLocaleString("en-US")} gal (${round(captureEfficiencyPct, 1)}% capture efficiency).`,
       cite: [ARCSA_CISTERN],
     },
     {
@@ -557,6 +565,8 @@ export function runRainwaterHarvesting(input: RainwaterHarvestingInput): {
     year1EndStorageGal: round(year1EndStorageGal, 1),
     year2StartStorageGal: round(year2StartStorageGal, 1),
     year2EndStorageGal: round(year2EndStorageGal, 1),
+    periodicStartStorageGal: round(periodicStartStorageGal, 1),
+    periodicEndStorageGal: round(periodicEndStorageGal, 1),
     annualRainfallIn: round(annualRainfallIn, 2),
     annualGrossHarvestGal: round(annualGrossHarvestGal, 1),
     annualFirstFlushDivertedGal: round(annualFirstFlushDivertedGal, 1),
@@ -591,7 +601,7 @@ export const rainwaterHarvestingCalc = defineCalc({
   domain: "plumbing",
   title: "Rainwater harvesting cistern sizing & water balance (ARCSA/ASPE 63)",
   summary:
-    "Commercial rainwater harvesting cistern sizing, ARCSA/ASPE 63-2020 §5.2 first-flush diversion, steady-state 12-month water balance (2-year spin-up), annual potable water offset, capture efficiency, and IPC Chapter 13 potable makeup air-gap & treatment compliance check.",
+    "Commercial rainwater harvesting cistern sizing, ARCSA/ASPE 63-2020 §5.2 first-flush diversion, steady-state 12-month water balance, annual potable water offset, capture efficiency, and IPC Chapter 13 potable makeup air-gap & treatment compliance check.",
   codeFamily: null,
   needsModel: false,
   input: rainwaterHarvestingInputSchema,

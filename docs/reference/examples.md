@@ -353,7 +353,7 @@ export default defineScript({
 
 ## Rainwater harvesting cistern sizing and monthly water balance (ARCSA/ASPE 63)
 
-Runs ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, and 2-year steady-state monthly water balance via `plumbing.rainwaterHarvesting` across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then places the live calculation block on sheet P-507 via `plumbing.rainwaterHarvestingBlock` and `documents.placeCalcBlock`.
+Runs ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, and periodic monthly water balance via `plumbing.rainwaterHarvesting` across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then places the live calculation block on sheet P-507 via `plumbing.rainwaterHarvestingBlock` and `documents.placeCalcBlock`.
 
 Run it: `npm run example -- rainwater-harvesting`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rainwater-harvesting.ts`](../../packages/bim-script/examples/rainwater-harvesting.ts).
 
@@ -380,7 +380,7 @@ export default defineScript({
     ctx.label("Rainwater harvesting cistern sizing and monthly water balance on a new sheet");
     ctx.note({
       publicNote:
-        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and 2-year steady-state monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
+        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and periodic monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
     });
 
     const seattleOfficeSpec = {

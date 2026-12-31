@@ -934,7 +934,7 @@ Uses: `plumbing.waterHeaterSizing`, `plumbing.placeWaterHeaterSizing`, `ctx.calc
 
 Task: rainwater harvesting
 
-Size a commercial rainwater harvesting cistern, first-flush diverter (ARCSA/ASPE 63 §5.2), 2-year steady-state monthly water balance, potable water offset, and IPC Chapter 13 potable makeup air-gap check via `plumbing.rainwaterHarvesting` (`plumbing.rainwater_harvesting`), and place the live calculation block on a sheet with `plumbing.rainwaterHarvestingBlock`.
+Size a commercial rainwater harvesting cistern, first-flush diverter (ARCSA/ASPE 63 §5.2), periodic monthly water balance, potable water offset, and IPC Chapter 13 potable makeup air-gap check via `plumbing.rainwaterHarvesting` (`plumbing.rainwater_harvesting`), and place the live calculation block on a sheet with `plumbing.rainwaterHarvestingBlock`.
 
 1. Call `plumbing.rainwaterHarvesting(ctx, spec)` with `catchment_area_sf`, `roof_surface` (or `runoff_coeff`), `monthly_rainfall_in` [12], and non-potable demand (`monthly_demand_gal` [12] or `toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`).
 2. Omit `cistern_capacity_gal` to auto-size the recommended commercial cistern from drought-day reserve and seasonal mass-curve storage, or supply a provided gross volume with optional `target_potable_offset_pct` and `makeup_supply_gpm`.

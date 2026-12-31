@@ -201,7 +201,7 @@ export function rainwaterHarvestingSheetSpec(request: CalcSheetBuildRequest): Ca
     typed("first_flush_gal", "First-flush diverter", "gal", d.firstFlushGal, `${fmtDec(d.firstFlushGalPer1000Sf, 1)} gal/1,000 sf per storm (ARCSA/ASPE 63 5.2)`, 1),
     typed("annual_yield_gal", "Annual net harvestable yield", "gal", d.annualYieldGal, `${fmtDec(d.annualRainfallIn, 2)} in/yr rain less ${fmtInt(d.annualFirstFlushDivertedGal)} gal first-flush`, 0),
     typed("annual_demand_gal", "Annual non-potable demand", "gal", d.annualDemandGal, d.demandMode === "monthly_array" ? "Monthly demand schedule" : `${d.operatingDaysPerMonth} operating days/mo`, 0),
-    typed("annual_rainwater_used_gal", "Annual rainwater utilized", "gal", d.annualRainwaterUsedGal, `Steady-state Year 2 (${fmtInt(d.annualPotableMakeupGal)} gal potable makeup)`, 0),
+    typed("annual_rainwater_used_gal", "Annual rainwater utilized", "gal", d.annualRainwaterUsedGal, `Periodic year (${fmtInt(d.annualPotableMakeupGal)} gal potable makeup)`, 0),
     typed("active_cistern_gal", "Evaluated gross cistern", "gal", d.activeCisternGal, `${d.cisternSizingMode === "provided" ? "Provided" : "Auto-sized"}; ${fmtInt(d.usableStorageGal)} gal usable (${Math.round(d.usableFraction * 100)}%)`, 0),
     typed("recommended_cistern_gal", "Recommended gross cistern", "gal", d.recommendedCisternGal, `Max(${d.droughtReserveDays}-day drought ${fmtInt(d.droughtReserveNetGal)} gal, mass-curve ${fmtInt(d.massCurveNetGal)} gal) / ${fmtDec(d.usableFraction, 2)}`, 0),
   ];
@@ -224,7 +224,7 @@ export function rainwaterHarvestingSheetSpec(request: CalcSheetBuildRequest): Ca
 
   const sections: NonNullable<CalcSheetSpec["sections"]>[number][] = [
     {
-      title: "Steady-state 12-month water balance (Year 2 after Year 1 spin-up)",
+      title: "Steady-state 12-month water balance",
       headers: ["Mo", "Rain (in)", "Yield (gal)", "Demand (gal)", "Used (gal)", "Makeup (gal)", "Overflow (gal)", "End Vol (gal)"],
       rows: [
         ...d.months.map((m) => [
@@ -245,7 +245,7 @@ export function rainwaterHarvestingSheetSpec(request: CalcSheetBuildRequest): Ca
           fmtInt(d.annualRainwaterUsedGal),
           fmtInt(d.annualPotableMakeupGal),
           fmtInt(d.annualOverflowGal),
-          fmtInt(d.year2EndStorageGal),
+          fmtInt(d.periodicEndStorageGal),
         ],
       ],
     },
@@ -277,7 +277,7 @@ export function rainwaterHarvestingSheetSpec(request: CalcSheetBuildRequest): Ca
     checks: [],
     citations: [
       { section: "ARCSA/ASPE/ANSI 63-2020 4.2, 5.1 & 5.2", note: "Yield = A x 0.623377 gal/(in-ft2) x R x C x eta_filter minus first-flush diversion (7.48052 / 12)." },
-      { section: "ARCSA/ASPE/ANSI 63-2020 6 & CSA B805", note: "2-year monthly water balance spin-up (Year 1 -> Year 2 steady state) with drought-day reserve and mass-curve cistern sizing." },
+      { section: "ARCSA/ASPE/ANSI 63-2020 6 & CSA B805", note: "Periodic monthly water balance with drought-day reserve and mass-curve cistern sizing." },
       { section: "IPC 2021 Ch. 13 (1301.2, 1301.4, 1302.6, 1302.7)", note: "Air-gap potable makeup backflow protection (608.15.1), purple non-potable identification, filtration/UV disinfection, and screened cistern overflow." },
       { section: "Summary", note: `${statusText}: ${fmtDec(d.potableOffsetPct, 1)}% potable offset, ${fmtDec(d.captureEfficiencyPct, 1)}% capture efficiency, ${fmtInt(d.activeCisternGal)} gal cistern (${fmtInt(d.recommendedCisternGal)} gal recommended).` },
       { section: "Not checked here", note: "Sub-monthly storm intensity peaking, structural foundation/buoyancy design of underground cisterns, booster pump head curves, and AHJ water-quality sampling schedules." },

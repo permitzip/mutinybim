@@ -5,8 +5,8 @@
  * Verification of `plumbing.rainwater_harvesting` (ARCSA/ASPE/ANSI 63-2020,
  * CSA B805, and IPC 2021 Chapter 13):
  * - All 4 pinned synthetic reference cases via the real builtinCalcRegistry
- * - Conservation of mass on Year 2 steady-state monthly balance
- * - 2-year steady-state spin-up independence from initial_storage_fraction
+ * - Conservation of mass on the periodic monthly balance
+ * - Periodic balance independence from initial_storage_fraction
  * - Commercial cistern increment rounding & auto-sizing
  * - Potable makeup air-gap rate pass/fail check
  * - Explicit runoff_coeff override vs roof_surface lookup
@@ -39,6 +39,47 @@ const ATLANTA_INPUTS = RAINWATER_HARVESTING_REFERENCES[1]!.inputs as Record<stri
 const ARID_INPUTS = RAINWATER_HARVESTING_REFERENCES[2]!.inputs as Record<string, unknown>;
 
 describe("plumbing.rainwater_harvesting calc & physics", () => {
+
+  it.each([1199, 1201])("balances seasonal carryover with %s gal of December rain", (annual) => {
+    const res = registry.run({
+      calc: RAINWATER_HARVESTING_CALC_ID,
+      inputs: {
+        catchment_area_sf: 1000, runoff_coeff: 1, filter_efficiency: 1,
+        first_flush_gal_per_1000sf: 0,
+        monthly_rainfall_in: [...Array(11).fill(0), annual * 12 / (1000 * 7.48052)],
+        monthly_demand_gal: Array(12).fill(100),
+        cistern_capacity_gal: 10000, usable_fraction: 0.85, initial_storage_fraction: 0.5,
+      },
+    });
+    if (!res.ok) throw new Error(res.reason);
+    const d = res.run.detail as RainwaterHarvestingDetail;
+    expect(d.periodicStartStorageGal).toBe(annual < 1200 ? 1099 : 8500);
+    expect(d.periodicEndStorageGal).toBe(d.periodicStartStorageGal);
+    expect(d.annualRainwaterUsedGal).toBe(Math.min(1200, annual));
+    expect(d.annualPotableMakeupGal).toBe(Math.max(0, 1200 - annual));
+    expect(d.annualOverflowGal).toBe(Math.max(0, annual - 1200));
+  });
+
+  it.each([0, 0.5, 1])("does not count initial fill %s as renewable yield", (initial) => {
+    const res = registry.run({
+      calc: RAINWATER_HARVESTING_CALC_ID,
+      inputs: {
+        catchment_area_sf: 1000, runoff_coeff: 1, filter_efficiency: 1,
+        monthly_rainfall_in: Array(12).fill(0), monthly_demand_gal: Array(12).fill(100),
+        cistern_capacity_gal: 10000, usable_fraction: 0.85, initial_storage_fraction: initial,
+        target_potable_offset_pct: 90,
+      },
+    });
+    if (!res.ok) throw new Error(res.reason);
+    const d = res.run.detail as RainwaterHarvestingDetail;
+    expect(d.annualRainwaterUsedGal).toBe(0);
+    expect(d.annualPotableMakeupGal).toBe(1200);
+    expect(d.offsetTargetPass).toBe(false);
+    expect(d.year2StartStorageGal).toBe(Math.max(0, initial * 8500 - 1200));
+    expect(d.year2EndStorageGal).toBe(Math.max(0, initial * 8500 - 2400));
+    expect(d.months[0]?.startStorageGal).toBe(0);
+    expect(d.months[11]?.endStorageGal).toBe(0);
+  });
   it("runs all 4 pinned synthetic reference cases cleanly through the registry", () => {
     expect(RAINWATER_HARVESTING_REFERENCES).toHaveLength(4);
     for (const ref of RAINWATER_HARVESTING_REFERENCES) {
@@ -72,16 +113,16 @@ describe("plumbing.rainwater_harvesting calc & physics", () => {
     const dLow = lowInit.run.detail as RainwaterHarvestingDetail;
     const dHigh = highInit.run.detail as RainwaterHarvestingDetail;
 
-    // 2-year spin-up converges to identical Year 2 steady-state results.
-    expect(dLow.year2StartStorageGal).toBe(dHigh.year2StartStorageGal);
+    // periodic balance is independent of starting inventory.
+    expect(dLow.periodicStartStorageGal).toBe(dHigh.periodicStartStorageGal);
     expect(dLow.annualRainwaterUsedGal).toBe(dHigh.annualRainwaterUsedGal);
     expect(dLow.annualPotableMakeupGal).toBe(dHigh.annualPotableMakeupGal);
     expect(dLow.annualOverflowGal).toBe(dHigh.annualOverflowGal);
     expect(dLow.potableOffsetPct).toBe(dHigh.potableOffsetPct);
 
     // Exact mass conservation: inflow + start = used + overflow + end; used + makeup = demand.
-    expect(dLow.annualYieldGal + dLow.year2StartStorageGal).toBeCloseTo(
-      dLow.annualRainwaterUsedGal + dLow.annualOverflowGal + dLow.year2EndStorageGal,
+    expect(dLow.annualYieldGal + dLow.periodicStartStorageGal).toBeCloseTo(
+      dLow.annualRainwaterUsedGal + dLow.annualOverflowGal + dLow.periodicEndStorageGal,
       0,
     );
     expect(dLow.annualRainwaterUsedGal + dLow.annualPotableMakeupGal).toBeCloseTo(dLow.annualDemandGal, 0);

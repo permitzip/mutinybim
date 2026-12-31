@@ -56,7 +56,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.fireHydraulicsBlock`](#plumbingfirehydraulicsblock): Places a live NFPA 13 (2022) fire sprinkler hydraulic demand calculation sheet block (`plumbing.fire_hydraulics`) on a sheet: design basis, remote branch and main segment friction/elevation/velocity schedule, and water supply margin summary (`PASS`/`FAIL`).
 - [`plumbing.waterHeaterSizing`](#plumbingwaterheatersizing): Commercial domestic hot water (DHW) heater recovery & storage tank sizing (`plumbing.water_heater_sizing`) per ASHRAE Applications Chapter 50 Table 7 and ASPE PEDH Vol. 2.
 - [`plumbing.placeWaterHeaterSizing`](#plumbingplacewaterheatersizing): Places a live commercial DHW water heater & storage tank sizing calculation block (`plumbing.water_heater_sizing`) on a sheet at `at`, validated through the exact same ASHRAE Ch. 50 / ASPE Vol. 2 schema and solver as `plumbing.waterHeaterSizing`.
-- [`plumbing.rainwaterHarvesting`](#plumbingrainwaterharvesting): Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, steady-state 12-month water balance (2-year spin-up), annual potable water offset, capture efficiency, recommended commercial cistern volume, and potable makeup air-gap refill check via `plumbing.rainwater_harvesting`.
+- [`plumbing.rainwaterHarvesting`](#plumbingrainwaterharvesting): Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, steady-state 12-month water balance, annual potable water offset, capture efficiency, recommended commercial cistern volume, and potable makeup air-gap refill check via `plumbing.rainwater_harvesting`.
 - [`plumbing.rainwaterHarvestingBlock`](#plumbingrainwaterharvestingblock): Validate ARCSA/ASPE 63 rainwater harvesting cistern and water-balance inputs and build flat live calculation sheet block options (`template: "plumbing.rainwater_harvesting"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.
 - [`plumbing.sumpEjectorPump`](#plumbingsumpejectorpump): IPC 2021 §712, ASPE Vol. 2, Hydraulic Institute, and ASME A17.1 commercial sump and sewage ejector pit sizing, duplex pump GPM/TDH, detention storage, and motor starts/hour cycle-time calculator (`plumbing.sump_ejector_pump`).
 - [`plumbing.sumpEjectorPumpBlock`](#plumbingsumpejectorpumpblock): Places a live IPC 2021 §712 & ASPE Vol. 2 commercial sump and sewage ejector sizing calculation sheet block (`plumbing.sump_ejector_pump`) on a sheet: pump hydraulics and NEMA motor selection, basin geometry and simplex/duplex cycle-time analysis, and IPC §712 compliance checks (`PASS`/`FAIL`).
@@ -3133,7 +3133,7 @@ export default defineScript({
 
 ## plumbing.rainwaterHarvesting
 
-Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, steady-state 12-month water balance (2-year spin-up), annual potable water offset, capture efficiency, recommended commercial cistern volume, and potable makeup air-gap refill check via `plumbing.rainwater_harvesting`. Supports roof-surface runoff coefficients (`metal_standing_seam`, `membrane_tpo_epdm`, `asphalt_shingle`, `gravel_ballasted`, `green_roof`) or explicit `runoff_coeff`, direct `monthly_demand_gal` or structured end-uses (`toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`), and auto-sizing when `cistern_capacity_gal` is omitted. Read only.
+Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, steady-state 12-month water balance, annual potable water offset, capture efficiency, recommended commercial cistern volume, and potable makeup air-gap refill check via `plumbing.rainwater_harvesting`. Supports roof-surface runoff coefficients (`metal_standing_seam`, `membrane_tpo_epdm`, `asphalt_shingle`, `gravel_ballasted`, `green_roof`) or explicit `runoff_coeff`, direct `monthly_demand_gal` or structured end-uses (`toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`), and auto-sizing when `cistern_capacity_gal` is omitted. Read only.
 
 ```ts
 rainwaterHarvesting(ctx: ScriptContext, spec: RainwaterHarvestingSpec): RainwaterHarvestingResult
@@ -3166,7 +3166,7 @@ export default defineScript({
     ctx.label("Rainwater harvesting cistern sizing and monthly water balance on a new sheet");
     ctx.note({
       publicNote:
-        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and 2-year steady-state monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
+        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and periodic monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
     });
 
     const seattleOfficeSpec = {
@@ -3294,7 +3294,7 @@ export default defineScript({
     ctx.label("Rainwater harvesting cistern sizing and monthly water balance on a new sheet");
     ctx.note({
       publicNote:
-        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and 2-year steady-state monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
+        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and periodic monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
     });
 
     const seattleOfficeSpec = {
