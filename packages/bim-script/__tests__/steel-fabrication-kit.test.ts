@@ -11,7 +11,7 @@ import { PackSet, bindModelPacks } from "@permitzip/bim-pack";
 import { asElementId, asRevision, DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, withUpgradePolicy } from "@permitzip/bim-kernel";
 import type { Command } from "@permitzip/bim-kernel/commands";
 import type { ModelState } from "@permitzip/bim-kernel/types";
-import { building, defineScript, runScript, searchReference, sliceModel, structural, units, type BasePlateSpecification, type ShearPlateFabricationReport, type ShearPlateFabricationSpec, type SinglePlateSpecification, type SteelFrameFabricationReport, type SteelFrameJob } from "../src";
+import { building, defineScript, runScript, searchReference, sliceModel, structural, units, type BasePlateSpecification, type EndPlateSpecification, type ScriptContext, type ShearPlateFabricationReport, type ShearPlateFabricationSpec, type SinglePlateSpecification, type SteelFrameFabricationReport, type SteelFrameJob } from "../src";
 
 const packs = PackSet.create([STRUCTURAL_PACK]), { in: inch, ft } = units;
 const connection = {
@@ -88,7 +88,7 @@ const design: SinglePlateSpecification = {
   plateThickness: inch(7 / 16), plateWidth: inch(5), plateHeight: inch(9), plateGrade: "A36", plateTopBelowBeamTop: inch(3), boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
   boltRows: 3, boltPitch: inch(3), boltVerticalEdge: inch(1.5), boltLineFromSupport: inch(3), firstBoltBelowBeamTop: inch(4.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5),
 };
-async function frame(change: Partial<SteelFrameJob> | ((beam: string, columns: readonly string[]) => Partial<SteelFrameJob>), output?: "complete_job" | "ready_pieces") {
+async function frame(change: Partial<SteelFrameJob> | ((beam: string, columns: readonly string[]) => Partial<SteelFrameJob>), output?: "complete_job" | "ready_pieces", and?: (ctx: ScriptContext, job: SteelFrameJob) => void) {
   const model = withOtherColumn();
   bindModelPacks(model.modelId, packs);
   let report: SteelFrameFabricationReport | undefined;
@@ -103,10 +103,11 @@ async function frame(change: Partial<SteelFrameJob> | ((beam: string, columns: r
         fabricator: { source: "Synthetic", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ANSI-B" }, ...(typeof change === "function" ? change(beam, columns) : change),
       };
       report = output ? structural.exportSteelFrameFabrication(ctx, { ...job, output, label: "B1" }) : structural.checkSteelFrameFabrication(ctx, job);
+      and?.(ctx, job);
     },
   });
   try {
-    return { output: await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE]), values: {}, scriptHash: "frame", packs }), report };
+    return { output: await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, "kinds:addon_owned"]), values: {}, scriptHash: "frame", packs }), report };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
@@ -181,6 +182,29 @@ describe("steel frame fabrication files from a script", () => {
     expect(plain.error).toBeUndefined();
     expect(plain.report).toMatchObject({ complete: true, totals: { bolts: 0 }, joints: [] });
     expect((await frame({ shapes: { catalogue: { format: "another" } } })).error).toMatch(/shapes\.catalogue/);
+  });
+
+  it("takes an end plate and flange plates by their sizes, in place of the single plate", async () => {
+    const bolts = { design: design.design, boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltPitch: inch(3) }, end: EndPlateSpecification = {
+      ...bolts, kind: "end_plate", support: "column_flange", plateThickness: inch(0.5), plateWidth: inch(7.5), plateHeight: inch(18.75), plateGrade: "A572 Gr 50", plateAboveBeam: inch(0.5), boltLength: inch(2), boltRows: 4, boltGauge: inch(5), firstRowBelowPlateTop: inch(4.875), weldType: "fillet_all_around", weldSize: inch(0.25),
+    };
+    const r = await frame({ specifications: { A: end } }, "complete_job");
+    expect(r.error).toBeUndefined();
+    // Two columns, the beam and a plate at each end of it, with 4 rows of 2 bolts.
+    expect(r.report).toMatchObject({ complete: true, totals: { pieces: 5, bolts: 16 } });
+    expect((await frame({ specifications: { A: { ...end, plateWidth: 7.5 as unknown as EndPlateSpecification["plateWidth"] } } })).error).toMatch(/plateWidth/);
+  });
+
+  it("keeps a job in the model by name, lists it and takes it away", async () => {
+    let jobs: readonly string[] = ["not read"];
+    const saved = await frame({}, undefined, (ctx, job) => { structural.saveSteelFrameJob(ctx, "North frame", job); jobs = structural.steelFrameJobs(ctx).map((j) => j.name); });
+    expect(saved.error).toBeUndefined();
+    // A script reads its own edits.
+    expect(jobs).toEqual(["North frame"]);
+    const edits = saved.output && "batches" in saved.output ? saved.output.batches.flatMap((b) => b.commands) : [];
+    expect(edits).toContainEqual(expect.objectContaining({ type: "struct.save_fabrication_job", job: "North frame", request: expect.objectContaining({ specifications: { A: expect.objectContaining({ boltPitch: 76.2 }) } }) }));
+    expect((await frame({}, undefined, (ctx) => structural.removeSteelFrameJob(ctx, "South frame"))).error).toMatch(/South frame/);
+    expect((await frame({}, undefined, (ctx, job) => structural.saveSteelFrameJob(ctx, "North frame", { ...job, issue: { revision: "A", date: "2026-12-31", note: "x" } } as SteelFrameJob))).error).toMatch(/issue/);
   });
 
   it("puts PARTIAL in the saved file name when something is left out", async () => {

@@ -61,6 +61,7 @@ import {
   type Command,
   type DesignOptionBrief,
   type ModelState,
+  type PackCommand,
   type PartSection,
   type PartTypeDefinition,
   type Revision,
@@ -524,7 +525,7 @@ import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseShearPlateMembers, showcaseShearPlateSheet } from "./showcase-shear-plate-fabrication";
-import { showcaseSteelFrameMembers, showcaseSteelFrameSheet } from "./showcase-steel-frame-fabrication";
+import { showcaseSteelFrameMembers, showcaseSteelFrameSheet, STEEL_FRAME_JOB } from "./showcase-steel-frame-fabrication";
 import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
 import { FOUNDATION_TYPES_GROUP, F5_REINFORCEMENT, showcaseFoundationTypeDefinitions, showcaseFoundationTypes } from "./showcase-foundation-types";
@@ -809,7 +810,7 @@ const eastRoofZones = (() => {
 
 const SHOWCASE_SEED_ACTOR = { actorId: "campus-eor", actor: { id: "campus-eor", name: "Campus EOR", kind: "human" as const } };
 
-function runCmds(model: ModelState, commands: readonly Command[]): ModelState {
+function runCmds(model: ModelState, commands: readonly (Command | PackCommand)[]): ModelState {
   let cur = model;
   for (const command of commands) {
     const res = executeCommand(cur, command, SHOWCASE_SEED_ACTOR);
@@ -10003,7 +10004,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseShearPlateMembers());
   m = runCmds(m, showcaseShearPlateSheet(m));
   // S-546: the frame a steel frame fabrication job reads (structural.exportSteelFrameFabrication). Its files are not drawn here.
-  m = runCmds(m, showcaseSteelFrameMembers());
+  m = runCmds(m, [...showcaseSteelFrameMembers(), STEEL_FRAME_JOB]);
   m = runCmds(m, showcaseSteelFrameSheet(m));
   // S-532: a bay of columns and girder moved whole, then copied with its anchored footings.
   m = runCmds(m, showcaseMemberMoveCopy());

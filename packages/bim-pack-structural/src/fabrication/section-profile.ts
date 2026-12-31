@@ -92,6 +92,11 @@ export function catalogSection(s: Extract<SteelSection, { id: string }>): Member
   return made(s.id, sizes, to(s.weight, "N/m") / STANDARD_GRAVITY, { source: "Mutiny's wide-flange catalog", massSource: "Mutiny's wide-flange catalog", inexact: core ? [] : ["its fillet is not in the catalog"], own: false });
 }
 
+/** An angle that is a part of a connection, from the sizes its design states. Its weight is that of its own shape. */
+export function angleSection(name: string, a: { readonly legOnBeam: number; readonly legOnSupport: number; readonly thickness: number; readonly rootRadius: number }): MemberSectionMm {
+  return made(name, { kind: "L", depth: Math.max(a.legOnBeam, a.legOnSupport), width: Math.min(a.legOnBeam, a.legOnSupport), web: a.thickness, flange: a.thickness, slope: 0, root: a.rootRadius, toe: 0, outside: 0, inside: 0 }, null, { source: "the connection's design", massSource: "its own shape", inexact: [], simplified: ["the curves at the ends of its legs are not stated and not shown"] });
+}
+
 /** Every size the model's contour and a catalogue row disagree on. */
 function against(sizes: SectionSizes, row: Row, mm: (v: number) => string): readonly string[] {
   const off = (what: string, got: number, want: number) => (Math.abs(got - want) > PUBLISHED_MM ? [`${what} ${mm(got)}, not ${mm(want)}`] : []);

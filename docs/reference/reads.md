@@ -110,4 +110,5 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `struct.shear_plate_fabrication` | Structural: checks an experimental fabrication package, not for fabrication, for a beam with a single plate at each end |
 | `struct.steel_frame_fabrication` | Structural: lists the joints and column bases of a steel frame with what each still needs for fabrication files, and checks an experimental package, not for fabrication |
 | `struct.steel_frame_issues` | Structural: lists the issues of a steel frame's fabrication files that the model keeps, with every drawing, member mark and file digest of each |
+| `struct.steel_frame_jobs` | Structural: lists the steel fabrication jobs a model keeps for its 3D fabrication view, and gives the edit that saves or removes one |
 | `structural.load_criteria` | Structural: project-level gravity load criteria by model level, including explicit floor/roof classification, source, unset values, and whether the criteria are applied |

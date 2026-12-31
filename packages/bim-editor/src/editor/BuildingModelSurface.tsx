@@ -3654,6 +3654,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** A floor or ceiling plan opened on the open sheet: plan tools take their points through the sheet. */
   const sheetPlan = showDrawing && open.kind === 'sheet' && sheetPlanPointer && sheetPlanPointer.viewId === sheetModelView ? sheetPlanPointer : null
   const sheetOpenedViewType = sheetOpenedView?.kind === 'view' ? sheetOpenedView.viewType : null
+  const derived3d = useMemo<WorkflowServices['derived3d']>(
+    () =>
+      viewer
+        ? {
+            setDerivedParts: (shown) => viewer.setDerivedParts(shown),
+            hideDerived: (kinds) => viewer.hideDerived(kinds),
+            selectDerived: (ids) => viewer.selectDerived(ids),
+            frameDerived: (ids) => viewer.frameDerived(ids),
+            onPick: (listener) => sessionRef.current?.onPartPick(listener) ?? (() => undefined),
+          }
+        : undefined,
+    [viewer],
+  )
   const workflowServices: WorkflowServices = {
     actorName: userName,
     modelCopy: {
@@ -3695,6 +3708,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     routeAs,
     previewParts: previewProposal,
     ...(live3dOpen && viewer && !scheduleGridOpen ? { view3d: viewer } : {}),
+    ...(live3dOpen && derived3d ? { derived3d } : {}),
     setScalarHeatmap: setViewerScalarHeatmap,
     setLightingPreset: viewLight.setPreset,
     lightingPreset: viewLight.value.preset,

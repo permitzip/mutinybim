@@ -207,7 +207,7 @@ function drawPart(part, info) {
   track.using(own);
   if (DS.overall) dimH(ex(0), ex(L), Math.min(low - far(DS.clear ? 5 : 3.5), ey(-h2) - far(9)), stations.length > 2 ? low - 0.5 : ey(-h2) - 1, L);   // its extension lines start under the row, not through it
   // face hole heights on the right, from the underside
-  const ys = DS.heights && !own3 ? uniq(seenHoles.map((h) => h.y)) : [];
+  const ys = DS.heights ? uniq((own3 ? seenHoles.filter((h) => Math.min(h.x, L - h.x) >= Math.min(L / 2, 1.5 * p.depth)) : seenHoles).map((h) => h.y)) : [];   // MutinyBIM change: with the caller's ends drawn larger, the holes between them
   let right = ex(L) + far(18), after = ex(L) + 1;
   if (ys.length && !part.outline) {
     track.using(holeConns(seenHoles, 'y'));

@@ -16,8 +16,8 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /** The turns that put a member back on itself: none, end over end, and about its own line. */
 const TURNS = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
 
-export function erectionViews(views, { state, built, marks, toLocal, topOf, middleOf, levelText, lenText, sizeText, textWidth, hull, crosses, print, metric, stated, north, withheld }) {
-  const { across, inch } = views, by = new Map(state.connections.map((c) => [c.id, c])), out = new Set(withheld);
+export function erectionViews(views, { state, built, marks, toLocal, topOf, middleOf, levelText, lenText, sizeText, textWidth, hull, crosses, print, metric, stated, north, turnDeg = 0, withheld, band, names = [] }) {
+  const { across, inch } = views, by = new Map(state.connections.map((c) => [c.id, c])), out = new Set(withheld), called = new Map(names);
   /** Which way round a member stands beside the one its assembly drawing shows. */
   const turnOf = (part) => {
     const row = marks.assemblies.find((a) => a.ids.includes(part.id)), shown = row && built.byId.get(row.ids[0]);
@@ -30,9 +30,16 @@ export function erectionViews(views, { state, built, marks, toLocal, topOf, midd
   const steel = built.parts.filter((p) => !p.conn);
 
   const plateOf = (c) => built.byId.get(`${c.id}:base.plate`), tall = (c) => Math.max(c.start[2], c.end[2]), plateFoot = (q) => Math.min(q.start[2], q.end[2]) - q.profile.t / 2;
+  /** Whether some level's plan cuts through this column: how far one looks up and down is the copied drawings' own. */
+  const cutBy = (c) => { const z = state.levels.map((l) => l.z).sort((p, q) => p - q); return z.some((at, i) => Math.min(c.start[2], c.end[2]) <= at + Math.min(band, ((z[i + 1] ?? Infinity) - at) / 2) && tall(c) >= at - Math.min(band, (at - (z[i - 1] ?? -Infinity)) / 2)); };
+  /** The columns standing one on another over this one that no plan cuts. They are named with it. */
+  const above = (part) => { const at = [0, 1].map((i) => part.start[i]), up = built.parts.find((c) => c.type === "column" && c.id !== part.id && Math.hypot(c.start[0] - at[0], c.start[1] - at[1]) < 1 && Math.abs(Math.min(c.start[2], c.end[2]) - tall(part)) < 50 && !cutBy(c)); return up ? [up, ...above(up)] : []; };
   /** What a member's label adds on a plan or an elevation: the top of its steel. An elevation has the columns' tops as levels. */
   const after = (part, kind) => {
-    if (part.type === "column") return kind === "plan" ? `\nT.O. COL ${levelText(tall(part))}` : "";
+    if (part.type === "column") {
+      if (kind !== "plan") return "";
+      return [part, ...above(part)].map((c, i) => `${i ? `\n${marks.asmMark.get(c.id) || `${called.get(c.id) ?? c.id} WITHHELD`} ${c.profileName}` : ""}\nT.O. COL ${levelText(tall(c))}`).join("");
+    }
     return part.type !== "beam" ? "" : kind === "plan" ? ` [${levelText(topOf(part))}]` : `, T.O.S. ${levelText(topOf(part))}`;
   };
   const notesAt = (S, area, title, notes, beside = []) => {
@@ -70,14 +77,29 @@ export function erectionViews(views, { state, built, marks, toLocal, topOf, midd
   /** Where a drawing in parts goes on: a heavy broken line beyond its steel, with the drawing that has the rest. */
   const matchLines = (S, { here, sheets }, frame, named) => {
     const box = sheets.map((q) => [0, 1].flatMap((k) => [Math.min(...q.map((p) => p[k])), Math.max(...q.map((p) => p[k]))])), mine = box[here], over = (a, b, k) => Math.min(a[2 * k + 1], b[2 * k + 1]) - Math.max(a[2 * k], b[2 * k]) > 1;
-    const next = (k, end) => sheets.map((_q, i) => i).filter((i) => i !== here && Math.abs(box[i][2 * k + (end ? 0 : 1)] - mine[2 * k + (end ? 1 : 0)]) < 1500 && over(box[i], mine, 1 - k)).map((i) => `E-${sheets[i].number}`);
+    /** The side of this steel that another part goes on from. Parts can reach past each other, since a bay's beams are divided at their middles. */
+    const mid = (b, k) => (b[2 * k] + b[2 * k + 1]) / 2, beyond = (b, k) => { const s = Math.sign(mid(b, k) - mid(mine, k)); return s && s * (b[2 * k + (s > 0 ? 1 : 0)] - mine[2 * k + (s > 0 ? 1 : 0)]) > 1 && (s > 0 ? b[2 * k] - mine[2 * k + 1] : mine[2 * k] - b[2 * k + 1]) < 1500 && over(b, mine, 1 - k) ? s : 0; };
+    const sides = box.map((b, i) => {
+      if (i === here) return [0, 0];
+      const by = [beyond(b, 0), beyond(b, 1)], far = Math.abs(mid(b, 0) - mid(mine, 0)) >= Math.abs(mid(b, 1) - mid(mine, 1)) ? 0 : 1;
+      // Joined steel is always named, and a part past both sides at once by the side it is further off on.
+      if (by[0] && by[1]) by[1 - far] = 0;
+      if (!by[0] && !by[1] && sheets[here].joined.includes(i)) by[far] = Math.sign(mid(b, far) - mid(mine, far)) || 1;
+      return by;
+    });
+    const next = (k, end) => sides.flatMap((s, i) => (s[k] === (end ? 1 : -1) ? [`E-${sheets[i].number}`] : []));
     const say = (list) => `MATCH LINE, SEE ${list.join(", ")}`, line = (a, b) => S.P([a, b], { w: 0.5, dash: [6, 1.5, 1, 1.5] }), { x0, x1, y0, y1 } = frame, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, up = { align: "center", rot: Math.PI / 2 };
     const put = (text, x, y, o, a, b) => { line(a, b); S.label(text, x, y, 2.2, o); };
+    /** Further out, past the words already there: a line and its own words, `lo` to `hi` across it, `from` to `to` along it. */
+    const clear = (at, out, lo, hi, k, from, to) => {
+      const hits = (v) => S.taken.filter((t) => { const [a0, a1, b0, b1] = k ? [t.y0, t.y1, t.x0, t.x1] : [t.x0, t.x1, t.y0, t.y1]; return a0 < v + hi && a1 > v + lo && b0 < to && b1 > from; });
+      let v = at; while (Math.abs(v - at) < 40 && hits(v).length) v += out; return v;
+    };
     const [w, e, s, n] = [next(0, false), next(0, true), next(1, false), next(1, true)];
-    if (e.length) { const x = x1 + (named.y ? 16 : 3); put(say(e), x + 3, my, up, [x, y0], [x, y1]); }
-    if (w.length) { const x = x0 - (named.y ? 31 : 3); put(say(w), x - 1, my, up, [x, y0], [x, y1]); }
-    if (n.length) { const y = y1 + (named.x ? 31 : 3); put(say(n), mx, y + 1, { align: "center" }, [x0, y], [x1, y]); }
-    if (s.length) { const y = y0 - (named.x ? 16 : 3); put(say(s), mx, y - 3, { align: "center" }, [x0, y], [x1, y]); }
+    if (e.length) { const x = clear(x1 + (named.y ? 16 : 3), 1, -1, 6, 0, y0, y1); put(say(e), x + 3, my, up, [x, y0], [x, y1]); }
+    if (w.length) { const x = clear(x0 - (named.y ? 31 : 3), -1, -4, 1, 0, y0, y1); put(say(w), x - 1, my, up, [x, y0], [x, y1]); }
+    if (n.length) { const y = clear(y1 + (named.x ? 31 : 3), 1, -1, 4, 1, x0, x1); put(say(n), mx, y + 1, { align: "center" }, [x0, y], [x1, y]); }
+    if (s.length) { const y = clear(y0 - (named.x ? 16 : 3), -1, -4, 1, 1, x0, x1); put(say(s), mx, y - 3, { align: "center" }, [x0, y], [x1, y]); }
   };
 
   const arrow = (S, [x, y], angle, size) => { const at = (r, a) => [x + r * Math.cos(angle + a), y + r * Math.sin(angle + a)]; S.P([at(size, 0), at(size, 2.5), at(size * 0.3, Math.PI), at(size, -2.5)], { ...THIN, closed: true, fill: true }); };
@@ -89,11 +111,12 @@ export function erectionViews(views, { state, built, marks, toLocal, topOf, midd
     S.T("N", tip[0], tip[1], 3.5, { bold: true, align: "center" });
     S.taken.push({ x0: c[0] - 12, x1: c[0] + 12, y0: c[1] - 12, y1: c[1] + 12 });
   };
-  const northWords = north === null ? `True north: ${NONE.toLowerCase()} in the model. Up this sheet is the model's plan north.` : north === 0 ? "True north is plan north, up this sheet." : `True north is ${Math.abs(Number(north.toFixed(3)))} degrees ${north > 0 ? "clockwise" : "counterclockwise"} from plan north, which is up this sheet.`;
+  const upWords = turnDeg ? `Up this sheet is ${Math.abs(Number(turnDeg.toFixed(3)))} degrees ${turnDeg > 0 ? "counterclockwise" : "clockwise"} of the model's plan north, along the steel.` : "Up this sheet is the model's plan north.";
+  const northWords = turnDeg && north !== null ? `True north is ${Math.abs(Number(north.toFixed(3)))} degrees ${north > 0 ? "clockwise" : "counterclockwise"} from up this sheet. ${upWords}` : north === null ? `True north: ${NONE.toLowerCase()} in the model. ${upWords}` : north === 0 ? "True north is plan north, up this sheet." : `True north is ${Math.abs(Number(north.toFixed(3)))} degrees ${north > 0 ? "clockwise" : "counterclockwise"} from plan north, which is up this sheet.`;
   const boltName = (b) => `Ø${sizeText(b.d)}`;
 
   return {
-    notesRoom: NOTES, after,
+    notesRoom: NOTES, after, carried: (ids) => ids.flatMap((id) => { const c = built.byId.get(id); return c?.type === "column" ? above(c).map((q) => q.id) : []; }),
     /** Whether steel drawn `per` times smaller on the layout would be too small to read on the printed sheet. */
     tooSmall: (per) => per / print > (metric ? SMALLEST.metric : SMALLEST.inches) * (print > 1 ? 1 : HALF) + 1e-6,
     /** Where a long elevation can be cut: at the columns that stand on its line. */
@@ -148,16 +171,22 @@ export function erectionViews(views, { state, built, marks, toLocal, topOf, midd
     },
     /** What a field detail says under its views. */
     field(g) {
-      const c = g.conn, p = c.params, b = g.bolts[0], f = stated.get(c.id) ?? {}, plate = g.plates[0], web = g.parts.find((q) => q.id === c.beam), weld = built.welds.find((w) => w.conn === c.id), main = g.parts.find((q) => q.id === c.column), reach = main && p.out === 1 || main?.type === "beam" ? main.profile.width / 2 - main.profile.tw / 2 : 0;
+      const c = g.conn, p = c.params, b = g.bolts[0], f = stated.get(c.id) ?? {}, plate = g.plates.find((q) => q.id.endsWith(".plate")) ?? g.plates[0], web = g.parts.find((q) => q.id === c.beam), weld = built.welds.find((w) => w.conn === c.id), main = g.parts.find((q) => q.id === c.column), reach = main && p.out === 1 || main?.type === "beam" ? main.profile.width / 2 - main.profile.tw / 2 : 0;
+      const own = [`Nuts: ${f.nutsPerBolt && f.nutGrade ? `${f.nutsPerBolt} per bolt, ${f.nutGrade}` : NONE.toLowerCase()}. Washers: ${f.washersPerBolt === 0 ? "none" : f.washersPerBolt && f.washerGrade ? `${f.washersPerBolt} per bolt, ${f.washerGrade}${f.washerPlace ? `, ${f.washerPlace}` : ""}` : NONE.toLowerCase()}.`, `Installation: ${f.installation ?? NONE.toLowerCase()}.`];
+      const holes = (d) => `Holes ${boltName({ d })}${f.holeType ? `, ${f.holeType}` : `. Hole type: ${NONE.toLowerCase()}`}.`, gripOf = (q) => across(q.grip), last = f.room ?? [];
+      if (c.type === "endplate") return [`Grip ${gripOf(b)}, the plate and the support. ${holes(p.hole)}`, ...own, `Shop weld: ${across(weld.size)} fillet, all around the beam's end to its plate.`, "The plate is drawn tight against the support. Shims: none stated.", ...last];
+      if (c.type === "clipangle") { const shop = g.bolts.find((q) => q.shop), field = g.bolts.find((q) => !q.shop); return [`Field bolts: grip ${gripOf(field)}, one angle and the support. ${holes(p.hole)}`, `Shop bolts through both angles and the beam's web: grip ${gripOf(shop)}, ${g.bolts.filter((q) => q.shop).length} x ${boltName(shop)} x ${sizeText(shop.length)}.`, ...own, `Beam end to the face of the support ${across(p.gap)}.`, ...last]; }
+      if (c.type === "splice") { const flange = g.bolts[0], webBolt = g.bolts[g.bolts.length - 1]; return [`Grip ${gripOf(flange)} at the flanges and ${gripOf(webBolt)} at the web. ${holes(p.hole)}`, ...own, p.jointGap > 0 ? `Gap between the two pieces ${across(p.jointGap)}.` : "The two pieces are drawn end to end with no gap. How they bear on each other: not stated.", "All splice plates ship loose.", ...last]; }
       if (!b || !plate || !web) return [];
       const line = Math.min(...plate.holes.map((h) => Math.min(Math.abs(h.y - plate.profile.b / 2), Math.abs(h.y + plate.profile.b / 2)))), from = plate.profile.b - line, clear = from - reach;
       return [
         `Grip ${across(b.grip)}. Holes ${boltName({ d: p.hole })} in the plate and the web${f.holeType ? `, ${f.holeType}` : `. Hole type: ${NONE.toLowerCase()}`}.`,
-        `Nuts: ${f.nutsPerBolt && f.nutGrade ? `${f.nutsPerBolt} per bolt, ${f.nutGrade}` : NONE.toLowerCase()}. Washers: ${f.washersPerBolt === 0 ? "none" : f.washersPerBolt && f.washerGrade ? `${f.washersPerBolt} per bolt, ${f.washerGrade}${f.washerPlace ? `, ${f.washerPlace}` : ""}` : NONE.toLowerCase()}.`,
+        own[0],
         `Installation: ${f.installation ?? NONE.toLowerCase()}. Bolts go in at the site.`,
         ...(weld ? [`Shop weld: ${across(weld.size)} fillet, both sides, ${inch(plate.length)} long.`] : []),
         `Beam end to ${!reach ? "the face of the support" : p.copeL > 0 ? "the face of the support's web" : "the edge of the support's flange"} ${across(p.gap)}.${reach ? ` Bolt line to the edge of the support's flange ${across(Math.abs(clear))}${clear > 0 ? " clear" : " INSIDE"}.` : ""}`,
-        ...(f.room ?? []),
+        ...(c.type === "moment" ? [`Flange plates: grip ${gripOf(g.bolts[g.bolts.length - 1])}, ${across(p.fpT)} plate to the beam's flange. Fillers: none stated.`, `Flange plates' shop weld: ${across(p.fpWeld)} fillet, both sides of each plate to the support.`] : []),
+        ...last,
       ];
     },
     /** The foot of an anchor rod plan: each pattern seen from above, its section on the concrete, and the notes. Returns how high it reaches. */
@@ -205,10 +234,12 @@ export function erectionViews(views, { state, built, marks, toLocal, topOf, midd
       const drawn = (n) => [...patterns.flatMap((q) => [patternView(q, n), section(q, n)]), ...(key ? [keyPlan({ ...key, sheets: key.sheets.map((q) => q.flatMap(([x, y]) => [-1, 1].flatMap((a) => [-1, 1].map((b) => [x + a * 600, y + b * 600])))) }, key.sheets.map((_q, i) => `AR-${i + 1}`))] : [])], at = views.shelveAll(S.items, [(n) => [...drawn(n), views.notes("NOTES", say, 96)], (n) => [...drawn(n), views.notes("NOTES", say, area.x1 - area.x0)]], area, 5);
       return at;
     },
+    /** What a column goes by where no two grid lines cross at it. */
+    columnName: (id) => called.get(id) ?? id,
     /** For the bill of a plan: where each column stands, its mark, and the side of it that its assembly drawing shows. */
     columnFaces: (ids) => steel.filter((p) => ids.has(p.id) && p.type === "column").map((p) => {
       const t = turnOf(p), on = (list, v) => list.find((g) => Math.abs(g.at - v) < SAME)?.label, x = on(state.grids.x, p.start[0]), y = on(state.grids.y, p.start[1]), face = p.frame.u.map((v) => -v * (t?.[1] ?? 1));
-      return { at: x && y ? `${y}/${x}` : `${lenText(p.start[0])}, ${lenText(p.start[1])}`, mark: marks.asmMark.get(p.id) ?? "", top: levelText(tall(p)), plate: plateOf(p) ? levelText(plateFoot(plateOf(p)) + plateOf(p).profile.t) : "-", side: !t ? "SEE DRAWING" : Math.abs(face[0]) > 0.99 ? (face[0] > 0 ? "RIGHT" : "LEFT") : Math.abs(face[1]) > 0.99 ? (face[1] > 0 ? "TOP" : "BOTTOM") : "TURNED" };
+      return { at: x && y ? `${y}/${x}` : called.get(p.id) ?? p.id, mark: marks.asmMark.get(p.id) ?? "", top: levelText(tall(p)), plate: plateOf(p) ? levelText(plateFoot(plateOf(p)) + plateOf(p).profile.t) : "-", side: !t ? "SEE DRAWING" : Math.abs(face[0]) > 0.99 ? (face[0] > 0 ? "RIGHT" : "LEFT") : Math.abs(face[1]) > 0.99 ? (face[1] > 0 ? "TOP" : "BOTTOM") : "TURNED" };
     }).sort((a, b) => a.at.localeCompare(b.at, "en", { numeric: true })),
   };
 }
