@@ -122,13 +122,15 @@ export default defineScript({
 
 ## civil.safetyZones
 
-Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: "site-zones-geojson", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file's `mutinybim` metadata names the model revision (no digest is embedded in the GeoJSON), and the host's export record carries the file's digest (`digest` as `sha384:<hex>`, alongside legacy `sha256` during transition). Reads every level, site, zone, space, room and slab, and construction stages when a zone follows one; a level or zone filtered run is refused. For the zones in force period by period, see civil.safetyZoneSeries. See site-safety-zones.
+Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: "site-zones-geojson", zones }) (GeoJSON in the saved projected CRS, easting/northing, refused without a survey basis) or documents.exportModel(ctx, { format: "kml-zones", zones }) (open OGC KML 2.2 in WGS84 lon,lat,alt with 3D extruded polygons, level folders, styles and ExtendedData; optional `options: { groupBy: "level" | "kind" }`; refused without a saved WGS84 site location). The host's export record carries the file's digest (`digest` as `sha384:<hex>`). Reads every level, site, zone, space, room and slab, and construction stages when a zone follows one; a level or zone filtered run is refused. For the zones in force period by period, see civil.safetyZoneSeries. See site-safety-zones.
 
 ```ts
 safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
 ```
 
-Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone, muster point, assembly point, level boundary, floor boundary, worker tracking, equipment tracking, geofence, geojson, site-zones-geojson, site logistics, crane swing, survey basis, C-120
+Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone, muster point, assembly point, level boundary, floor boundary, worker tracking, equipment tracking, geofence, geojson, site-zones-geojson, kml, kml-zones, ogc kml 2.2, google earth, wgs84, site logistics, crane swing, survey basis, C-120
+
+Search phrases: export site safety zones KML, export safety zones to KML 2.2, Google Earth safety zones
 
 <details><summary>Example script</summary>
 
@@ -142,6 +144,7 @@ export default defineScript({
     const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
     ctx.report("Site safety zones", zones.items.map((z) => ({ zone: z.name, kind: z.kind, level: z.levelName, ...(z.site?.centre ?? {}) })));
     if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });
+    if (zones.items.length) documents.exportModel(ctx, { format: "kml-zones", zones, fileName: "site-zones.kml" });
   },
 });
 ```

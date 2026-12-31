@@ -83,7 +83,7 @@ export const MAX_SCRIPT_BCF_TOPICS = MAX_BCF_TOPICS;
 /** At most this many points in one layout point file. */
 export const MAX_SCRIPT_LAYOUT_POINTS = 5000;
 
-/** One site safety zone of a `site-zones-geojson` file (`civil.safetyZones`): outlines in model millimetres, floor range as project elevations in mm. */
+/** One site safety zone of a `site-zones-geojson` or `kml-zones` file (`civil.safetyZones`): outlines in model millimetres, floor range as project elevations in mm. */
 export type ScriptSiteZone = SiteZoneFeature;
 
 /** At most this many zones in one site zone file. */
@@ -149,7 +149,7 @@ export interface ScriptExportRequest {
   readonly points?: readonly ScriptLayoutPoint[];
   /** Coordinate column order of a `layout-points-csv` file (default `"northing_easting"`). */
   readonly columns?: "northing_easting" | "easting_northing";
-  /** The zones of a `site-zones-geojson` file (`civil.safetyZones`). */
+  /** The zones of a `site-zones-geojson` or `kml-zones` file (`civil.safetyZones`). */
   readonly zones?: readonly ScriptSiteZone[];
   /** The questions a `bcf` file writes as topics, by id or number (`documents.exportModel` format `"bcf"`). Absent: every question. */
   readonly questions?: readonly string[];
