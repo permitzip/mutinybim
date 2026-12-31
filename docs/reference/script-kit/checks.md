@@ -1451,16 +1451,21 @@ Search phrases: compare point cloud scan against hidden services, services not w
 <details><summary>Example script</summary>
 
 ```ts
-import { checks, defineScript, units } from "@permitzip/bim-script";
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { all: true, pointClouds: true },
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Compare a linked point-cloud scan against modeled hidden services in a cut zone." });
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("Scan comparison", "No linked point cloud on this model.");
+      return;
+    }
     const cmp = checks.compareScannedServices(ctx, {
       zone: { wall: "w-l1-wet", face: "left", region: { from: units.ft(1), to: units.ft(9), bottom: units.ft(0), top: units.ft(8) } },
-      scan: "showcase-scan",
+      scan: scan.link,
       tolerance: units.mm(25),
       searchRadius: units.mm(300),
       minPoints: 5,
