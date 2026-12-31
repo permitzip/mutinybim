@@ -49,3 +49,9 @@ Use the same scalar filters in hosted `values`, the `branches.reconcileModel` re
 - `total` and `counts` describe the entire comparison. `filteredTotal` and `filteredCounts` cover every matching row before paging. Counts group by state, kind, action and focus. Focus counts overlap. `distinctDependencies` and `distinctImpacts` count unique IDs across those rows. Missing dependencies, problems and removals remain separate.
 - Follow `next_offset` until absent, preserving both revision pins, filters and choices. Pages sort by source ID. **Filters only change the report.** Decisions outside the page still apply. Check the full selection before approval.
 - For hosted adoptions, check `branchCheck` and `branchImpacts`. Each checked branch reports its revision, distinct affected object total, counts by kind, nearby count and up to 20 sample IDs with a truncation flag. Nearby means within 600 mm in plan. Other hits follow references to changed or nearby objects. A partial or unavailable check leaves branches for manual review. Branch heads can move independently of the Main pins.
+
+### Review a later authorized snapshot
+
+Select revision 0 of a personal fork to compare the exact shared snapshot. While the original grant and owners are still current, the host identifies the upstream model and revision. An accepted match on Main then follows that object across new authorized snapshots, even if it moves. Comparing the shared original directly uses the same matches in preview. Incoming edits to objects you also changed are conflicts. Older snapshots cannot replace newer decisions.
+
+Subsequent edits made inside a fork belong to that fork. A fork with a withdrawn share remains independent and does not provide access to newer revisions. Check the origin shown before selecting objects. The review branch always starts from destination Main.

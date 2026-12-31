@@ -84,6 +84,7 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
       const selected = rows.filter(row => row.action !== "defer" && row.state !== "accepted" && row.state !== "local edits");
       const reasons = [
         "Source " + source + " r" + review.revision + ". Existing branches and both Main models stay unchanged.",
+        ...(review.upstream ? ["Fork snapshot r0 represents upstream revision " + review.upstream.revision + "."] : []),
         changes.creates + " new objects and " + changes.edits + " updates including accepted matches.",
         ...selected.slice(0, 10).map(row => row.action + " " + JSON.stringify(row.id) + " → " +
           (row.target ? JSON.stringify(row.target) : "new object") + " (" + row.state + ")" + (row.caution ? " " + row.caution : "")),

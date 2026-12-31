@@ -2051,7 +2051,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!parsed.success) throw new Refusal(400, "Check the source revision and selection.");
       const actor = { id: user.id, name: user.display_name, kind: "human" as const };
       try {
-        const reply = await reconcileModels(models, actor, destination, parsed.data, async () => {
+        const reply = await reconcileModels(models, db, actor, destination, parsed.data, async () => {
           // Reading a shared model alone does not confer permission to retain it.
           const source = await liveFileGrant(req, user, db.accessTo(user.id, parsed.data.source));
           const to = await grant();
@@ -4851,7 +4851,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     showcase: releaseActions.run,
     stageCover: releaseActions.stageCover,
-    ...(importLandDeps ? { reconciliation: hostedReconciliation(models, user => proposalStarts.allow(user)) } : {}),
+    ...(importLandDeps ? { reconciliation: hostedReconciliation(models, db, user => proposalStarts.allow(user)) } : {}),
     modelAccess: modelAccessActions({
       fork: forkAction,
       refreshMember: refreshMemberAccess,

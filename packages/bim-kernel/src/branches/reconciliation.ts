@@ -180,13 +180,22 @@ export function reconciliationRefs(el: BimElement, model: ModelState) {
   return [...ids];
 }
 
-export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[]) {
-  return withModelStatePacks(local, () => planInDestination(local, incoming, choices));
+/** The host may attest the immutable snapshot that created an independent copy.
+ * This selects a correspondence namespace, never a branch parent or a permission. */
+export interface ReconciliationOrigin {
+  readonly modelId: string;
+  readonly revision: number;
 }
 
-function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[]) {
-  if (local.modelId === incoming.modelId) throw Error("Choose an independent model.");
-  const source = hash([local.modelId, incoming.modelId]);
+export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[], origin?: ReconciliationOrigin) {
+  if (origin && (incoming.revision !== 0 || !origin.modelId || origin.modelId === incoming.modelId ||
+      !Number.isSafeInteger(origin.revision) || origin.revision < 0)) throw Error("Only an original fork snapshot can represent an upstream revision.");
+  return withModelStatePacks(local, () => planInDestination(local, incoming, choices, origin ?? incoming));
+}
+
+function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[], identity: ReconciliationOrigin) {
+  if (local.modelId === incoming.modelId || local.modelId === identity.modelId) throw Error("Choose an independent model.");
+  const source = hash([local.modelId, identity.modelId]);
   const objects = elementValues(incoming.elements).filter(isLiveElement);
   const current: Tracked[] = elementValues(local.elements).filter(isLiveElement);
   const decisions = new Map(choices.map(c => [c.id, c]));
@@ -232,7 +241,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     const state = base ? changed ? edited ? "conflict" : "updated" : edited ? "local edits" : "accepted"
       : ambiguous ? "ambiguous" : target ? "match" : "new";
     const out = target ?? asElementId("rc-" + hash([source, el.id]).slice(7, 39));
-    const blocked = (!allowed.has(el.kind) && !surfaceFaceRow(el.kind)) || !!(base && incoming.revision < base.revision) ||
+    const blocked = (!allowed.has(el.kind) && !surfaceFaceRow(el.kind)) || !!(base && identity.revision < base.revision) ||
       (!target && Object.hasOwn(local.elements, out)) || !!destination?.reconciliation?.some(m => m.source === source && m.object !== el.id);
     if (action !== "defer") {
       if (blocked || ambiguous || (!target && action === "keep")) throw Error("Resolve or defer " + el.id);
@@ -273,7 +282,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     }) : old;
     if (!next) throw Error("Choose an existing record to keep.");
     const record = { ...next, id, version: old?.version ?? 0, authoredRev: old?.authoredRev ?? {} };
-    const baseline = { source, object: el.id, revision: incoming.revision, incoming: stamp(el), local: stamp(record) };
+    const baseline = { source, object: el.id, revision: identity.revision, incoming: stamp(el), local: stamp(record) };
     const tracked: Tracked = { ...record, reconciliation: [...(old?.reconciliation ?? []).filter(m => m.source !== source), baseline] };
     if (take) changes.push(tracked);
     writes.push({ elementId: id, record: tracked });

@@ -141,12 +141,22 @@ test("an invited editor can keep an independent model only with the owner's spec
       expect(await cards()).toContain("Latest revision unavailable");
     } finally { changed.mockRestore(); }
 
+    const destination = modelIdOf(await post("/models", { name: "Existing engineering", start: "blank" }, recipient));
+    const compare = (expectedOrigin: typeof origin | null) => fetch(base + "/api/models/" + destination + "/reconcile", {
+      method: "POST", headers: { origin: base, cookie: recipient, "content-type": "application/json" },
+      body: JSON.stringify({ source: copyId, revision: 0, choices: [], expectedOrigin }),
+    });
+    expect(await (await compare(origin)).json()).toMatchObject({ upstream: origin, canStage: true, revision: 0 });
+    expect((await compare(null)).status).toBe(409);
+
     // Revocation during the head read hides even an in-flight result. The copy survives.
     const updates = await forkUpdates(app.db, grant.recipient, async () => {
       expect((await post(`${share}/${grant.recipient}/delete`, {}, owner)).status).toBe(200);
       return source.revision + 1;
     });
     expect(updates.has(copyId)).toBe(false);
+    expect((await compare(origin)).status).toBe(409);
+    expect(await (await compare(null)).json()).toMatchObject({ upstream: null, canStage: true });
     expect(await forkOrigin(app.db, grant.recipient, copyId)).toBeNull();
     expect(await cards()).not.toContain("Forked from");
     expect((await get(`/api/hosted/models/${modelId}/summary`, recipient)).status).toBe(404);
