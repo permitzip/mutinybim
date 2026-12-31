@@ -19482,7 +19482,24 @@ export interface AssetIntakeReview {
   readonly notChecked: readonly string[];
 }
 
-/** One asset. assetId: the part's element id (stable). missing: the fields with no value, in register order. */
+/** Ordering urgency for an asset row when includeProcurement is enabled. */
+export type AssetProcurementUrgency = "late" | "order_now" | "at_risk" | "ok" | "scheduled" | "no_need_date" | "no_lead_time";
+/** Opt-in procurement enrichment options for schedule.assetRegister, schedule.assetHandover and documents.assetRegisterSchedule. */
+export interface AssetRegisterProcurementOptions { readonly longLeadOverWeeks?: number; readonly statusDate?: string; readonly atRiskWindowDays?: number }
+/** Row-level procurement status fed from the bill of materials and long-lead timeline. */
+export interface AssetRegisterRowProcurement {
+  readonly selectionState: ProductSelectionState; readonly leadTimeWeeks: number | null; readonly leadTimeSource: string | null; readonly longLead: boolean;
+  readonly cutSheet: string | null; readonly submittalCount: number; readonly earliestNeedStage: string | null; readonly needDate: string | null;
+  readonly orderByDate: string | null; readonly floatDays: number | null; readonly urgency: AssetProcurementUrgency;
+}
+/** Register-level procurement rollup across the filtered asset rows. statusDate is omitted unless supplied. */
+export interface AssetRegisterProcurementSummary {
+  readonly bySelectionState: { readonly selected: number; readonly allowance: number; readonly generic: number };
+  readonly longLeadCount: number; readonly withCutSheetCount: number; readonly missingLeadTimeCount: number;
+  readonly byUrgency: { readonly late: number; readonly orderNow: number; readonly atRisk: number; readonly ok: number; readonly scheduled: number; readonly noNeedDate: number; readonly noLeadTime: number };
+  readonly thresholdWeeks: number | null; readonly atRiskWindowDays: number; readonly statusDate?: string;
+}
+/** One asset. assetId: the part's element id (stable). missing: the fields with no value, in register order. procurement: present when includeProcurement is enabled. */
 export interface AssetRegisterRow {
   readonly assetId: string; readonly elementId: string; readonly mark: string | null;
   readonly type: { readonly id: string; readonly family: string; readonly typeName: string; readonly label: string; readonly category: string };
@@ -19493,12 +19510,13 @@ export interface AssetRegisterRow {
   readonly warrantyStart: AssetValue<string>; readonly warrantyYears: AssetValue<number>; readonly warrantyEnd: AssetValue<string>;
   readonly expectedLifeYears: AssetValue<number>; readonly maintenance: AssetValue<readonly MaintenanceTask[]>;
   readonly missing: readonly AssetRegisterField[];
+  readonly procurement?: AssetRegisterRowProcurement;
 }
 export interface AssetRegisterProblem { readonly elementId: string; readonly message: string }
-/** missing: rows lacking each field (all listed). summary: one sentence per field some rows lack. notPlaced: parts the filter takes that aren't placed yet. */
-export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[] }
-/** schedule.assetRegister / documents.assetRegisterSchedule filter. Each list: omitted takes all, an empty list none. spaces: space or room ids. */
-export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[] }
+/** missing: rows lacking each field (all listed). summary: one sentence per field some rows lack. notPlaced: parts the filter takes that aren't placed yet. procurement: present when includeProcurement is enabled. */
+export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[]; readonly procurement?: AssetRegisterProcurementSummary }
+/** schedule.assetRegister / schedule.assetHandover / documents.assetRegisterSchedule options. Each list: omitted takes all, an empty list none. spaces: space or room ids. includeProcurement: true or { longLeadOverWeeks, statusDate, atRiskWindowDays }. */
+export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[]; readonly includeProcurement?: boolean | AssetRegisterProcurementOptions }
 /** schedule.assetHandover cell: text, or a number a spreadsheet can add up. */
 export type AssetHandoverCell = string | number;
 /** One handover workbook sheet: its tab name, column names and rows of cells in column order. */
