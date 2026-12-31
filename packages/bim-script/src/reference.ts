@@ -9834,6 +9834,28 @@ export type TransformerCandidatesResult = { readonly refused: string } | {
 };
 export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
 
+export interface TransformerSizingSpec {
+  readonly kva: number;
+  readonly phases?: 1 | 3;
+  readonly primaryVoltageV: number;
+  readonly secondaryVoltageV: number;
+  readonly protectionMethod?: "primary_only" | "primary_and_secondary";
+  readonly conductorMaterial?: "copper" | "aluminum";
+  readonly insulationTempC?: 60 | 75 | 90;
+  readonly primaryContinuousFactor?: number;
+  readonly primaryConductorSets?: number;
+  readonly secondaryConductorSets?: number;
+  readonly impedancePct?: number;
+  readonly necEdition?: "2020" | "2023";
+}
+export interface TransformerSizingBlockSpec extends TransformerSizingSpec {
+  readonly mark?: string;
+}
+export interface TransformerSizingBlock {
+  readonly template: "electrical.transformer_sizing";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;

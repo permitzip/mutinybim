@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 11/61 (36 cases, 3 edge).
+Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 6/14 (13 cases, 5 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 11/61 (36 cases, 3 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
-| `electrical` | 5 / 13 | 9 | 4 |
+| `electrical` | 6 / 14 | 13 | 5 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 11 / 61 | 36 | 3 |
-| **Total** | **28 / 131** | **70** | **21** |
+| **Total** | **29 / 132** | **74** | **22** |
 
 ## Calculations
 
@@ -41,6 +41,7 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `electrical.photometrics_egress` | Modeled egress lighting against configured criteria (NFPA 101 / IBC basis) | electrical | Evaluates emergency/egress floor-plane (Z = 0" AFF) illuminance using strictly emergency-backed luminaires (battery pack, generator circuit, inverter, or emergency circuit) along corridors, stairs, exit discharge pads, and explicit egress paths against NFPA 101 §7.9.2.1 & IBC §1008.3.5 initial (≥1.0 fc avg, ≥0.1 fc min, ≤40:1) and 90-minute end-of-discharge (≥0.6 fc avg, ≥0.06 fc min, ≤40:1) criteria. | none yet |
 | `electrical.photometrics_normal` | Normal room illuminance & LPD photometrics (IES LM-63 / ASHRAE 90.1) | electrical | Point-by-point IES LM-63 photometric illuminance calculation across active spaces/rooms (or custom zones) on a configurable grid with luminaire rotation/aim, 3D wall/slab/column occlusion ray-casting, optional 80/50/20 zonal-cavity diffuse inter-reflectance, uniformity checks, and ASHRAE 90.1 Space-by-Space LPD verification. | none yet |
 | `electrical.photometrics_site` | Exterior site lighting photometrics, uniformity & property-line spill light (IES LM-63 / RP-8) | electrical | Evaluates point-by-point IES LM-63 exterior footcandle grids draped over parking/drive/sidewalk zones (with 3D building shadow occlusion and optional TIN grade), computes IES RP-8/RP-20 uniformity (min/max/avg, max:min, avg:min), checks property-line spill light (≤ 0.5 fc default), and compiles the Exterior Luminaire Schedule. PASS requires a sampled property line and grid points in every calculation zone, with at least one zone. | none yet |
+| `electrical.transformer_sizing` | Transformer OCPD, conductor, GEC & SBJ sizing (NEC Article 450) | electrical | For dry-type or liquid-filled transformers 1000 V nominal or less (NEC Table 450.3(B)): primary and secondary full-load currents, maximum primary and secondary overcurrent protection (240.6(A), Table 450.3(B) Note 1 round-up rules vs strict ceilings, plus 125% primary inrush allowance and 240.21(C)(1) primary-only secondary warning), Table 310.16 primary and secondary conductors (including parallel sets per 310.10(G)), Grounding Electrode Conductor (Table 250.66) and System Bonding Jumper (Table 250.102(C)(1) including the 12.5% rule), and optional upper-bound infinite-bus bolted secondary fault current when %Z is supplied. | 4 (4 hand; 1 edge) |
 | `mech.building_envelope_summary` | Building envelope & HVAC load basis summary (ASHRAE 90.1 / IECC 2021 + EnergyPlus 26.1) | mechanical | Extracts the complete EnergyPlus 26.1-synced building envelope assembly schedule (walls, roofs, slabs, windows, doors, U-factor, R-eff, SHGC, prescriptive checks against ASHRAE 90.1-2019 or IECC 2021 C402 by climate zone), cardinal orientation WWR breakdown, and per-space internal load/infiltration/ventilation assumptions. Reports the climate zone's source and warns when it is estimated or assumed. | none yet |
 | `mech.dryer_exhaust_length` | Clothes dryer exhaust duct length | mechanical | Measures one clothes dryer exhaust duct, from the dryer or its transition duct to the outlet terminal you name, and compares its developed length with the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions. You give that length, the diameter it is for and each elbow's allowance with their source, because they differ. None is built in. Reports straight duct, elbow allowances and transition duct apart. A missing length, an elbow without an allowance, a branch, a size change or an unnamed fan gives `Not verified`. Doesn't check duct material, joints, supports, where the duct ends, makeup air or the dryer's airflow. | none yet |
 | `mech.duct_acoustics` | Duct sound attenuation and room noise | mechanical | Octave band attenuation (63 to 8000 Hz) of duct, lined duct, elbows, branches, end reflection and plenum along a path, read from the model or entered. With a manufacturer's sound power and a room it gives the room's sound pressure, NC and dBA. Withholds any band or piece with no published value. An engineering estimate, not a measurement or a rating. | none yet |

@@ -1,5 +1,14 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { SUPPLY_STANDARD_NAME, supplyStandardOf, type SupplyStandard } from "@permitzip/bim-pack-electrical";
+import {
+  SUPPLY_STANDARD_NAME,
+  TRANSFORMER_SIZING_CALC_ID,
+  TRANSFORMER_SIZING_SHEET_ID,
+  supplyStandardOf,
+  transformerSizingBlockOptions,
+  transformerSizingInputSchema,
+  transformerSizingInputsFromOptions,
+  type SupplyStandard,
+} from "@permitzip/bim-pack-electrical";
 import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type InputRef, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
@@ -433,6 +442,46 @@ export interface BoxFillSpec {
   readonly necEdition?: "2020" | "2023";
 }
 
+/** Inputs for `electrical.transformerSizing` (NEC Article 450 Table 450.3(B), Table 310.16, Table 250.66 & Table 250.102(C)(1)). */
+export interface TransformerSizingSpec {
+  /** Transformer nameplate kVA rating (positive, up to 10,000 kVA). */
+  readonly kva: number;
+  /** Phase count: 1 or 3 (default 3). */
+  readonly phases?: 1 | 3;
+  /** Primary line-to-line voltage in volts (<= 1000 V nominal per Table 450.3(B)). */
+  readonly primaryVoltageV: number;
+  /** Secondary line-to-line voltage in volts (<= 1000 V nominal per Table 450.3(B)). */
+  readonly secondaryVoltageV: number;
+  /** Protection method: "primary_only" or "primary_and_secondary" (default "primary_and_secondary"). */
+  readonly protectionMethod?: "primary_only" | "primary_and_secondary";
+  /** Conductor material for primary, secondary, GEC and SBJ (default "copper"). */
+  readonly conductorMaterial?: "copper" | "aluminum";
+  /** Table 310.16 temperature column in °C (default 75 per NEC 110.14(C)). */
+  readonly insulationTempC?: 60 | 75 | 90;
+  /** Continuous-load sizing multiplier for primary conductors (default 1.25; pass 1.0 for explicitly non-continuous). */
+  readonly primaryContinuousFactor?: number;
+  /** Number of parallel primary phase conductor sets (default 1; >= 1/0 AWG per NEC 310.10(G) when > 1). */
+  readonly primaryConductorSets?: number;
+  /** Number of parallel secondary phase conductor sets (default 1; >= 1/0 AWG per NEC 310.10(G) when > 1). */
+  readonly secondaryConductorSets?: number;
+  /** Optional nameplate %Z impedance for upper-bound infinite-bus bolted secondary fault current estimate. */
+  readonly impedancePct?: number;
+  /** NEC edition ("2020" or "2023"). Left out, the project's recorded electrical code decides. */
+  readonly necEdition?: "2020" | "2023";
+}
+
+/** Inputs for `electrical.transformerSizingBlock` (live calculation block for `documents.placeCalcBlock`). */
+export interface TransformerSizingBlockSpec extends TransformerSizingSpec {
+  /** Optional transformer mark printed in the calculation block title (e.g. "T-1"). */
+  readonly mark?: string;
+}
+
+/** Template id and flat scalar options returned by `electrical.transformerSizingBlock` for `documents.placeCalcBlock`. */
+export interface TransformerSizingBlock {
+  readonly template: "electrical.transformer_sizing";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+
 const RADIANCE_FILE_OPTIONS = knownOptionKeys<RadianceExportFileSpec>({
   skyModel: true, sunAzimuthDeg: true, sunElevationDeg: true, includeLuminaires: true,
   gridSpacing: true, workplaneHeight: true, fileName: true, label: true,
@@ -452,6 +501,37 @@ const BOX_WIRE_KEYS = knownOptionKeys<NonNullable<BoxFillSpec["conductors"]>[num
 const BOX_DEVICE_KEYS = knownOptionKeys<NonNullable<BoxFillSpec["devices"]>[number]>({ label: true, largestConductor: true, gangs: true });
 const BOX_GROUND_KEYS = knownOptionKeys<NonNullable<BoxFillSpec["equipmentGrounds"]>[number]>({ size: true, count: true });
 const BOX_BLOCK_KEYS = knownOptionKeys<NonNullable<BoxFillSpec["terminalBlocks"]>[number]>({ label: true, largestConductor: true });
+
+const TRANSFORMER_SIZING_OPTIONS = knownOptionKeys<TransformerSizingSpec>({
+  kva: true,
+  phases: true,
+  primaryVoltageV: true,
+  secondaryVoltageV: true,
+  protectionMethod: true,
+  conductorMaterial: true,
+  insulationTempC: true,
+  primaryContinuousFactor: true,
+  primaryConductorSets: true,
+  secondaryConductorSets: true,
+  impedancePct: true,
+  necEdition: true,
+});
+
+const TRANSFORMER_SIZING_BLOCK_OPTIONS = knownOptionKeys<TransformerSizingBlockSpec>({
+  kva: true,
+  phases: true,
+  primaryVoltageV: true,
+  secondaryVoltageV: true,
+  protectionMethod: true,
+  conductorMaterial: true,
+  insulationTempC: true,
+  primaryContinuousFactor: true,
+  primaryConductorSets: true,
+  secondaryConductorSets: true,
+  impedancePct: true,
+  necEdition: true,
+  mark: true,
+});
 
 /** One declared simultaneous-load scenario on a panel's circuits (#2323). The assumptions are yours. */
 export interface LoadScenarioSpec {
@@ -904,6 +984,68 @@ export const electrical = {
   loadBasis,
   utilityBoundary,
   transformerCandidates,
+  /**
+   * Sizes primary and secondary overcurrent protection (NEC Table 450.3(B), §240.6(A)),
+   * primary and secondary conductors (Table 310.16, §240.4, §240.21(C), §310.10(G)),
+   * Grounding Electrode Conductor (Table 250.66), System Bonding Jumper (Table 250.102(C)(1)
+   * including the 12.5% rule), and optional infinite-bus bolted secondary fault current for a
+   * transformer rated 1000 V nominal or less (`electrical.transformer_sizing`). Reads nothing
+   * from the model and edits nothing.
+   */
+  transformerSizing(ctx: ScriptContext, spec: TransformerSizingSpec): RunResult {
+    assertKnownOptions(spec, TRANSFORMER_SIZING_OPTIONS, "electrical.transformerSizing");
+    return ctx.calc({
+      calc: TRANSFORMER_SIZING_CALC_ID,
+      ...(spec.necEdition !== undefined ? { necEdition: spec.necEdition } : {}),
+      inputs: {
+        kva: spec.kva,
+        ...(spec.phases !== undefined ? { phases: spec.phases } : {}),
+        primary_voltage_v: spec.primaryVoltageV,
+        secondary_voltage_v: spec.secondaryVoltageV,
+        ...(spec.protectionMethod !== undefined ? { protection_method: spec.protectionMethod } : {}),
+        ...(spec.conductorMaterial !== undefined ? { conductor_material: spec.conductorMaterial } : {}),
+        ...(spec.insulationTempC !== undefined ? { insulation_temp_c: spec.insulationTempC } : {}),
+        ...(spec.primaryContinuousFactor !== undefined ? { primary_continuous_factor: spec.primaryContinuousFactor } : {}),
+        ...(spec.primaryConductorSets !== undefined ? { primary_conductor_sets: spec.primaryConductorSets } : {}),
+        ...(spec.secondaryConductorSets !== undefined ? { secondary_conductor_sets: spec.secondaryConductorSets } : {}),
+        ...(spec.impedancePct !== undefined ? { impedance_pct: spec.impedancePct } : {}),
+      },
+    });
+  },
+  /**
+   * Builds a live `electrical.transformer_sizing` calculation block descriptor (`{ template, options }`)
+   * for `documents.placeCalcBlock`. Validates options upfront and refuses unknown or out-of-scope inputs.
+   */
+  transformerSizingBlock(spec: TransformerSizingBlockSpec): TransformerSizingBlock {
+    const helper = "electrical.transformerSizingBlock";
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec)) {
+      throw new ScriptRunError(`${helper}({ kva, primaryVoltageV, secondaryVoltageV, ... }) takes a transformer sizing spec object.`);
+    }
+    assertKnownOptions(spec, TRANSFORMER_SIZING_BLOCK_OPTIONS, helper);
+    const options = transformerSizingBlockOptions({
+      kva: spec.kva,
+      ...(spec.phases !== undefined ? { phases: spec.phases } : {}),
+      primary_voltage_v: spec.primaryVoltageV,
+      secondary_voltage_v: spec.secondaryVoltageV,
+      ...(spec.protectionMethod !== undefined ? { protection_method: spec.protectionMethod } : {}),
+      ...(spec.conductorMaterial !== undefined ? { conductor_material: spec.conductorMaterial } : {}),
+      ...(spec.insulationTempC !== undefined ? { insulation_temp_c: spec.insulationTempC } : {}),
+      ...(spec.primaryContinuousFactor !== undefined ? { primary_continuous_factor: spec.primaryContinuousFactor } : {}),
+      ...(spec.primaryConductorSets !== undefined ? { primary_conductor_sets: spec.primaryConductorSets } : {}),
+      ...(spec.secondaryConductorSets !== undefined ? { secondary_conductor_sets: spec.secondaryConductorSets } : {}),
+      ...(spec.impedancePct !== undefined ? { impedance_pct: spec.impedancePct } : {}),
+      ...(spec.necEdition !== undefined ? { nec_edition: spec.necEdition } : {}),
+      ...(spec.mark !== undefined ? { mark: spec.mark } : {}),
+    });
+    const checked = transformerSizingInputsFromOptions(options);
+    if ("refused" in checked) throw new ScriptRunError(`${helper}: ${checked.refused}`);
+    const parsed = transformerSizingInputSchema.safeParse(checked.inputs);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      throw new ScriptRunError(`${helper}: ${first ? `${first.path.join(".") || "inputs"}: ${first.message}` : "invalid inputs"}`);
+    }
+    return { template: TRANSFORMER_SIZING_SHEET_ID, options };
+  },
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);

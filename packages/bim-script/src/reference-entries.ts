@@ -5593,6 +5593,20 @@ export default defineScript({
     topics: ["transformer selection", "transformer candidates", "transformer size", "transformer kVA", "step-down transformer", "impedance", "percent Z", "secondary fault current", "full-load amps", "transformer loading"],
   },
   {
+    name: "electrical.transformerSizing",
+    summary: "Size primary and secondary overcurrent protection (NEC Table 450.3(B), §240.6(A)), primary and secondary phase conductors (Table 310.16, §110.14(C), §240.4, §240.21(C), parallel sets per §310.10(G)), Grounding Electrode Conductor (Table 250.66) and System Bonding Jumper (Table 250.102(C)(1), including the 12.5% Note 1 rule) for a transformer rated 1000 V nominal or less (`electrical.transformer_sizing`). Applies Table 450.3(B) current thresholds (< 2 A, 2–9 A, >= 9 A), Note 1 next-size-up vs strict round-down ceilings, reports recommended 125% primary minimum OCPD under primary_and_secondary, warns per §240.21(C)(1) under primary_only, and computes an optional upper-bound infinite-bus bolted secondary fault current when impedancePct (%Z) is given (or null / Not checked when omitted). Read only.",
+    signature: "transformerSizing(ctx: ScriptContext, spec: TransformerSizingSpec): RunResult",
+    example: layout(`    const res = electrical.transformerSizing(ctx, { kva: 75, phases: 3, primaryVoltageV: 480, secondaryVoltageV: 208, protectionMethod: "primary_and_secondary", conductorMaterial: "copper", insulationTempC: 75, necEdition: "2023" });\n    ctx.report("Transformer sizing", res);`, "{}"),
+    topics: ["transformer OCPD", "transformer sizing", "NEC 450.3", "Table 450.3(B)", "primary OCPD", "secondary OCPD", "transformer breaker", "transformer conductor", "GEC", "SBJ", "Table 250.66", "Table 250.102(C)(1)", "separately derived system", "electrical.transformer_sizing"],
+  },
+  {
+    name: "electrical.transformerSizingBlock",
+    summary: "Build a live `electrical.transformer_sizing` calculation block descriptor (`{ template, options }`) for `documents.placeCalcBlock`. Validates NEC Table 450.3(B) inputs upfront and stores flat options on the sheet block so editing any option redraws the OCPD, conductor, GEC, SBJ, and fault-current tables.",
+    signature: "transformerSizingBlock(spec: TransformerSizingBlockSpec): TransformerSizingBlock",
+    example: layout(`    const sh = documents.sheet(ctx, { number: "E-602", name: "Transformer Sizing" });\n    const block = electrical.transformerSizingBlock({ mark: "T-1", kva: 75, phases: 3, primaryVoltageV: 480, secondaryVoltageV: 208, impedancePct: 4.5, necEdition: "2023" });\n    documents.placeCalcBlock(ctx, sh, block.template, { x: units.mm(45), y: units.mm(45) }, { options: block.options });`, "{ ids: [] }"),
+    topics: ["transformer sizing block", "transformer calc sheet", "NEC 450.3 sheet block", "electrical.transformer_sizing", "live calculation block"],
+  },
+  {
     name: "electrical.officeReceptacleMinimum2020",
     summary: "Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K). Give the positive area served and the actual count of ordinary single or duplex yokes. Count each duplex once. The higher of 1 VA/ft² and 180 VA per yoke sets minimumVa. Use only where the office building rule applies and all general receptacles use this yoke rate. Verify scope and adopted rates. This check leaves connected loads, schedules and demand unchanged.",
     signature: "officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum",

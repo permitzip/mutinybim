@@ -12,6 +12,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.loadBasis`](#electricalloadbasis): An electrical load basis for an engineering handoff, one row per listed consumer: a part and its electrical connector in the model, a source that declares its facts, or both.
 - [`electrical.utilityBoundary`](#electricalutilityboundary): A utility service boundary for an engineering handoff.
 - [`electrical.transformerCandidates`](#electricaltransformercandidates): Compare transformer types with what a board needs: its demand under the rules you name, its voltage and phases, and its source's voltage when you give one. types takes library ids or ids in the model; leave it out to compare every transformer type in the model.
+- [`electrical.transformerSizing`](#electricaltransformersizing): Size primary and secondary overcurrent protection (NEC Table 450.3(B), §240.6(A)), primary and secondary phase conductors (Table 310.16, §110.14(C), §240.4, §240.21(C), parallel sets per §310.10(G)), Grounding Electrode Conductor (Table 250.66) and System Bonding Jumper (Table 250.102(C)(1), including the 12.5% Note 1 rule) for a transformer rated 1000 V nominal or less (`electrical.transformer_sizing`).
+- [`electrical.transformerSizingBlock`](#electricaltransformersizingblock): Build a live `electrical.transformer_sizing` calculation block descriptor (`{ template, options }`) for `documents.placeCalcBlock`.
 - [`electrical.officeReceptacleMinimum2020`](#electricalofficereceptacleminimum2020): Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K).
 - [`electrical.schoolLightingMinimum2020`](#electricalschoollightingminimum2020): Check the NEC 2020 Table 220.12 general lighting minimum for a school or university.
 - [`electrical.racewayProduct`](#electricalracewayproduct): Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing.
@@ -335,6 +337,61 @@ export default defineScript({
     ctx.report("What LP-1 needs", answer.basis);
     ctx.report("Candidates", answer.candidates);
     ctx.report("Still open", answer.unresolved);
+  },
+});
+```
+
+</details>
+
+## electrical.transformerSizing
+
+Size primary and secondary overcurrent protection (NEC Table 450.3(B), §240.6(A)), primary and secondary phase conductors (Table 310.16, §110.14(C), §240.4, §240.21(C), parallel sets per §310.10(G)), Grounding Electrode Conductor (Table 250.66) and System Bonding Jumper (Table 250.102(C)(1), including the 12.5% Note 1 rule) for a transformer rated 1000 V nominal or less (`electrical.transformer_sizing`). Applies Table 450.3(B) current thresholds (< 2 A, 2–9 A, >= 9 A), Note 1 next-size-up vs strict round-down ceilings, reports recommended 125% primary minimum OCPD under primary_and_secondary, warns per §240.21(C)(1) under primary_only, and computes an optional upper-bound infinite-bus bolted secondary fault current when impedancePct (%Z) is given (or null / Not checked when omitted). Read only.
+
+```ts
+transformerSizing(ctx: ScriptContext, spec: TransformerSizingSpec): RunResult
+```
+
+Topics: transformer OCPD, transformer sizing, NEC 450.3, Table 450.3(B), primary OCPD, secondary OCPD, transformer breaker, transformer conductor, GEC, SBJ, Table 250.66, Table 250.102(C)(1), separately derived system, electrical.transformer_sizing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.transformerSizing(ctx, { kva: 75, phases: 3, primaryVoltageV: 480, secondaryVoltageV: 208, protectionMethod: "primary_and_secondary", conductorMaterial: "copper", insulationTempC: 75, necEdition: "2023" });
+    ctx.report("Transformer sizing", res);
+  },
+});
+```
+
+</details>
+
+## electrical.transformerSizingBlock
+
+Build a live `electrical.transformer_sizing` calculation block descriptor (`{ template, options }`) for `documents.placeCalcBlock`. Validates NEC Table 450.3(B) inputs upfront and stores flat options on the sheet block so editing any option redraws the OCPD, conductor, GEC, SBJ, and fault-current tables.
+
+```ts
+transformerSizingBlock(spec: TransformerSizingBlockSpec): TransformerSizingBlock
+```
+
+Topics: transformer sizing block, transformer calc sheet, NEC 450.3 sheet block, electrical.transformer_sizing, live calculation block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "E-602", name: "Transformer Sizing" });
+    const block = electrical.transformerSizingBlock({ mark: "T-1", kva: 75, phases: 3, primaryVoltageV: 480, secondaryVoltageV: 208, impedancePct: 4.5, necEdition: "2023" });
+    documents.placeCalcBlock(ctx, sh, block.template, { x: units.mm(45), y: units.mm(45) }, { options: block.options });
   },
 });
 ```

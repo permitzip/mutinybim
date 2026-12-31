@@ -54,6 +54,7 @@ import { CONDUIT_FITTINGS } from "./conduit/fittings";
 import { declaredPoint, type KnownPoint } from "@permitzip/bim-pack/runtime";
 import { necRuleSets } from "./calc/aggregation-rules";
 import { ELECTRICAL_CALCS, PREVIEW_ELECTRICAL_CALCS } from "./calc/plugins";
+import { TRANSFORMER_SIZING_SHEET } from "./calc/transformer-sizing-sheet";
 import { conduitBoxes } from "./library/conduit-boxes";
 import { deviceProducts, earlierDeviceProducts } from "./library/device-products";
 import { gearProducts } from "./library/gear-products";
@@ -392,7 +393,7 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CONNECTION_FIELD_POINT, ELECTRICAL_CONNECTION_FIELDS),
   contribute(DIAGRAM_LAYOUT_POINT, [ONE_LINE_LAYOUT_ROW, CONTROLS_DIAGRAM_LAYOUT_ROW]),
   contribute(VIEW_GRAPHICS_POINT, [CIRCUIT_GRAPHICS_ROW, PHOTOMETRIC_GRID_ROW]),
-  contribute(CALC_SHEET_POINT, [LIGHTING_SHEET_CHECK, LOAD_SCENARIO_SHEET]),
+  contribute(CALC_SHEET_POINT, [LIGHTING_SHEET_CHECK, LOAD_SCENARIO_SHEET, TRANSFORMER_SIZING_SHEET]),
   contribute(LOAD_SECTION_POINT, [ELECTRICAL_LOAD_SECTION]),
   contribute(SERVICE_POINT, [...ELECTRICAL_SERVICE_ROWS, ...ELECTRICAL_PROFILE_SERVICE_ROWS, CONTROL_SERVICE, BATTERY_DC_SERVICE]),
   contribute(FITTING_FAMILY_POINT, [...ELECTRICAL_PROFILE_FITTINGS, ...CONDUIT_FITTINGS]),
