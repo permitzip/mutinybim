@@ -253,6 +253,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["AnonymisedFactsOptions", "Same<K.AnonymisedFactsOptions, R.AnonymisedFactsOptions>"],
   ["AnonymisedFactsPayload", "Same<K.AnonymisedFactsPayload, R.AnonymisedFactsPayload>"],
   ["AnonymisedFactsReport", "Same<K.AnonymisedFactsReport, R.AnonymisedFactsReport>"],
+  ["ProgressVsBaselineSpec", "Same<K.ProgressVsBaselineSpec, R.ProgressVsBaselineSpec>"],
+  ["ProgressVsBaselineResult", "Same<K.ProgressVsBaselineResult, R.ProgressVsBaselineResult>"],
   ["ReadPlanFrame", "Same<K.ReadPlanFrame, R.ReadPlanFrame>"],
   ["PlanReadNearestLabel", "Same<K.PlanReadNearestLabel, R.PlanReadNearestLabel>"],
   ["PlanReadTag", "Same<K.PlanReadTag, R.PlanReadTag>"],
