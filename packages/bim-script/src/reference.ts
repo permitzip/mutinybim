@@ -6886,6 +6886,140 @@ export interface MaterialFlowReport { readonly schema: "material-flow-layout/1";
     readonly location: "within_named_zone" | "not_within_named_zone" | "other_level" | "unresolved"; readonly changed: MaterialChange | null; readonly reviewBecauseZoneChanged: boolean;
     readonly services: readonly (MaterialService & { readonly state: "matched" | "connection_differs" | "not_connected" | "unresolved" })[] }[];
   readonly comparison: { readonly state: "not_requested" | "compared_supplied_receipt" | "receipt_mismatch"; readonly previous: HandoffSnapshot | null }; readonly footprints: MaterialFlowFootprints }
+export type RoofReservationKind = "access" | "clearance" | "service" | "drainage" | "other";
+export interface RoofInterfaceReservationInput {
+  readonly id: string; readonly kind: RoofReservationKind; readonly label: string;
+  /** Give either a positive typed area Measure or a plan outline of 3–64 corners. */
+  readonly area?: Measure; readonly outline?: readonly PlanPoint[]; readonly source?: HandoffSourcePin;
+}
+export interface RoofInterfaceInstallationInput {
+  readonly id: string; readonly label: string; readonly partId: string;
+  readonly curb?: { readonly stated?: string; readonly openingIndex?: number; readonly source?: HandoffSourcePin };
+  /** Supplied operating mass (kg/lb) with its source pin; kept separate from gravity weight. */
+  readonly mass?: { readonly value: Measure; readonly source: HandoffSourcePin };
+  /** Supplied gravity weight / force (kN/lbf) with its source pin; kept separate from mass. */
+  readonly weight?: { readonly value: Measure; readonly source: HandoffSourcePin };
+  readonly powerBasis?: { readonly note: string; readonly source?: HandoffSourcePin };
+}
+export interface RoofInterfaceSpec {
+  readonly expected?: HandoffSnapshot; readonly roofId: string; readonly roofSource?: HandoffSourcePin;
+  readonly reserve?: readonly RoofInterfaceReservationInput[]; readonly installations: readonly RoofInterfaceInstallationInput[];
+}
+export interface RoofInterfaceReport {
+  readonly schema: "roof-interface-handoff/1"; readonly purpose: "interface_handoff_only"; readonly snapshot: HandoffSnapshot;
+  readonly roof: {
+    readonly id: string; readonly state: "read" | "not_in_model" | "not_a_roof"; readonly levelId: string | null;
+    readonly levelElevation: HandoffValue<"length"> | null; readonly baseOffset: HandoffValue<"length"> | null;
+    readonly thickness: HandoffValue<"length"> | null; readonly topElevation: HandoffValue<"length"> | null;
+    readonly form: string | null; readonly slope: { readonly directionDeg: number; readonly rise: number } | null;
+    readonly slopeZonesCount: number; readonly openingCount: number;
+    readonly grossPlanArea: HandoffValue<"area"> | null; readonly openingsArea: HandoffValue<"area"> | null;
+    readonly netPlanArea: HandoffValue<"area"> | null; readonly source: HandoffSourceReceipt | null;
+  };
+  readonly reservations: readonly {
+    readonly id: string; readonly kind: RoofReservationKind; readonly label: string;
+    readonly area: HandoffValue<"area"> | null; readonly outline: readonly { readonly x: HandoffValue<"length">; readonly y: HandoffValue<"length"> }[] | null;
+    readonly source: HandoffSourceReceipt | null; readonly evidenced: boolean; readonly missing: readonly string[];
+  }[];
+  readonly installations: readonly {
+    readonly id: string; readonly label: string; readonly state: "unverified" | "ready_for_review";
+    readonly modeled: {
+      readonly partId: string; readonly state: "read" | "not_in_model" | "planned_not_placed" | "no_part_type";
+      readonly mark: string | null; readonly typeId: string | null; readonly typeName: string | null;
+      readonly levelId: string | null; readonly hostElementId: string | null;
+      readonly at: { readonly x: HandoffValue<"length">; readonly y: HandoffValue<"length">; readonly z: HandoffValue<"length"> } | null;
+      readonly roofSurfaceZ: HandoffValue<"length"> | null;
+      readonly footprint: readonly { readonly x: HandoffValue<"length">; readonly y: HandoffValue<"length"> }[];
+      readonly footprintArea: HandoffValue<"area"> | null;
+      readonly onRoofPlan: "inside" | "partial" | "outside" | "over_opening" | "unknown";
+      readonly curbParam: string | null; readonly mass: HandoffValue<"mass"> | null; readonly weight: HandoffValue<"force"> | null;
+      readonly untypedWeightParams: readonly { readonly name: string; readonly label: string; readonly rawValue: number }[];
+      readonly electricalConnectors: readonly { readonly connectorId: string; readonly voltage?: HandoffValue<"voltage">; readonly poles?: number }[];
+      readonly mca: HandoffValue<"current"> | null; readonly mocp: HandoffValue<"current"> | null;
+    };
+    readonly supplied: {
+      readonly curb: { readonly stated: string | null; readonly openingIndex: number | null; readonly openingMatchesModel: boolean | null; readonly source: HandoffSourceReceipt | null; readonly evidenced: boolean } | null;
+      readonly mass: { readonly value: HandoffValue<"mass"> | null; readonly source: HandoffSourceReceipt; readonly evidenced: boolean } | null;
+      readonly weight: { readonly value: HandoffValue<"force"> | null; readonly source: HandoffSourceReceipt; readonly evidenced: boolean } | null;
+      readonly powerBasis: { readonly note: string; readonly source: HandoffSourceReceipt | null; readonly evidenced: boolean } | null;
+    };
+    readonly missing: readonly string[];
+  }[];
+  readonly summary: {
+    readonly netRoofPlanArea: HandoffValue<"area"> | null; readonly reservedPlanArea: HandoffValue<"area">;
+    readonly reservationCount: number; readonly evidencedReservationCount: number;
+    readonly equipmentFootprintArea: HandoffValue<"area">; readonly equipmentFootprintCount: number; readonly installationCount: number;
+    readonly evidencedMassTotal: HandoffValue<"mass"> | null; readonly evidencedMassRows: number;
+    readonly evidencedWeightTotal: HandoffValue<"force"> | null; readonly evidencedWeightRows: number;
+    readonly readyForReviewCount: number; readonly unverifiedCount: number;
+  };
+  readonly state: "unverified" | "ready_for_review"; readonly missing: readonly string[]; readonly digest: string;
+}
+export type FoundationBasisKind = "geotechnical" | "structural" | "survey" | "other";
+export interface FoundationAnchorRefInput {
+  readonly id: string; readonly padId: string; readonly assemblyId?: string;
+  readonly offsets?: readonly PlanPoint[]; readonly source?: HandoffSourcePin;
+}
+export interface FoundationReactionInput {
+  readonly id: string; readonly padId: string; readonly loadCase: string; readonly signConvention: string;
+  /** Signed forces and moments; positive and negative signs are preserved. */
+  readonly vertical?: Measure; readonly shearX?: Measure; readonly shearY?: Measure;
+  readonly momentX?: Measure; readonly momentY?: Measure; readonly source: HandoffSourcePin;
+}
+export interface FoundationBasisInput { readonly id: string; readonly kind: FoundationBasisKind; readonly description: string; readonly source?: HandoffSourcePin }
+export interface FoundationHandoffSpec {
+  readonly expected?: HandoffSnapshot; readonly pads: readonly string[];
+  readonly anchors?: readonly FoundationAnchorRefInput[]; readonly reactions?: readonly FoundationReactionInput[];
+  readonly basisInputs?: readonly FoundationBasisInput[];
+}
+export interface FoundationHandoffReport {
+  readonly schema: "foundation-handoff/1"; readonly purpose: "foundation_handoff_only"; readonly snapshot: HandoffSnapshot;
+  readonly site: {
+    readonly state: "defined" | "incomplete" | "absent"; readonly crsCode: string | null; readonly crsLabel: string | null;
+    readonly horizontalDatum: string | null; readonly verticalDatum: string | null; readonly linearUnit: string | null;
+    readonly trueNorthDeg: number | null; readonly coordinatesIncluded: boolean;
+  };
+  readonly pads: readonly {
+    readonly id: string; readonly state: "read" | "not_in_model" | "not_a_foundation"; readonly readiness: "ready_for_review" | "unverified";
+    readonly mark: string | null; readonly kind: string | null; readonly classId: string | null; readonly typeId: string | null;
+    readonly levelId: string | null; readonly levelElevation: HandoffValue<"length"> | null;
+    readonly localPosition: { readonly x: HandoffValue<"length">; readonly y: HandoffValue<"length">; readonly zTop: HandoffValue<"length"> } | null;
+    readonly rotationDeg: number | null;
+    readonly sitePosition: { readonly eastWest: HandoffValue<"length">; readonly northSouth: HandoffValue<"length">; readonly elevation: HandoffValue<"length"> } | null;
+    readonly dimensions: { readonly width: HandoffValue<"length"> | null; readonly depth: HandoffValue<"length"> | null; readonly thickness: HandoffValue<"length"> | null; readonly bearingArea: HandoffValue<"area"> | null };
+    readonly supportedMembers: readonly { readonly id: string; readonly kind: string | null; readonly mark: string | null; readonly section: string | null }[];
+    readonly modeledAnchorAssemblies: readonly {
+      readonly id: string; readonly mark: string | null;
+      readonly plateWidth: HandoffValue<"length"> | null; readonly plateDepth: HandoffValue<"length"> | null; readonly plateThickness: HandoffValue<"length"> | null;
+      readonly rodDiameter: HandoffValue<"length"> | null; readonly rodLength: HandoffValue<"length"> | null; readonly rodEmbedment: HandoffValue<"length"> | null; readonly rodProjection: HandoffValue<"length"> | null;
+      readonly rodCount: number; readonly pattern: unknown;
+      readonly rodOffsetsFromPad: readonly { readonly x: HandoffValue<"length">; readonly y: HandoffValue<"length"> }[];
+      readonly columnId: string | null; readonly plateMaterial: string | null; readonly rodMaterial: string | null; readonly geometryFindings: readonly string[];
+    }[];
+    readonly missing: readonly string[];
+  }[];
+  readonly anchors: readonly {
+    readonly id: string; readonly padId: string; readonly assemblyId: string | null;
+    readonly assemblyState: "not_named" | "matched_pad" | "other_support" | "not_in_model" | "not_anchor_assembly";
+    readonly declaredOffsets: readonly { readonly x: HandoffValue<"length">; readonly y: HandoffValue<"length"> }[] | null;
+    readonly source: HandoffSourceReceipt | null; readonly evidenced: boolean; readonly missing: readonly string[];
+  }[];
+  readonly reactions: readonly {
+    readonly id: string; readonly padId: string; readonly loadCase: string; readonly signConvention: string;
+    readonly values: {
+      readonly vertical?: HandoffValue<"force">; readonly shearX?: HandoffValue<"force">; readonly shearY?: HandoffValue<"force">;
+      readonly momentX?: HandoffValue<"moment">; readonly momentY?: HandoffValue<"moment">;
+    };
+    readonly source: HandoffSourceReceipt; readonly evidenced: boolean; readonly missing: readonly string[];
+  }[];
+  readonly basisInputs: readonly { readonly id: string; readonly kind: FoundationBasisKind; readonly description: string; readonly source: HandoffSourceReceipt | null; readonly status: "supplied" | "outstanding" }[];
+  readonly summary: {
+    readonly padCount: number; readonly readPadCount: number; readonly modeledAnchorAssemblyCount: number; readonly declaredAnchorRefCount: number;
+    readonly reactionCount: number; readonly evidencedReactionCount: number; readonly totalBearingArea: HandoffValue<"area"> | null;
+    readonly siteCoordinatesIncluded: boolean; readonly readyForReviewCount: number; readonly unverifiedCount: number;
+  };
+  readonly state: "unverified" | "ready_for_review"; readonly missing: readonly string[]; readonly digest: string;
+}
 /** Where a route starts: a plan point, or a space (id or number) on the level, from its most open spot. */
 export type PathOfTravelFrom = { readonly at: PlanPoint; readonly label?: string } | { readonly space: string; readonly label?: string };
 export interface PathOfTravelPlace { readonly at: PlanPoint; readonly label?: string }

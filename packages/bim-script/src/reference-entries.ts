@@ -3240,6 +3240,22 @@ export default defineScript({
     topics: ["material flow", "production", "storage", "room", "receiving", "dispatch", "layout"],
   },
   {
+    name: "building.roofInterface",
+    summary: "Read-only rooftop equipment and roof interface handoff on a saved revision (#2348). Reads one modeled roof's gross plan area, openings deducted, net plan area, elevation and slope/zones; declared access/clearance/service reservations (area or plan outline, each with an optional source pin); and placed rooftop equipment footprints from part geometry with roof-plan containment, curb/penetration status, modeled electrical connectors and untyped weight notes, plus separately supplied mass (kg) or gravity weight (kN) checked against saved drawing_underlay source pins (sha256, sha384 or sha512). Keeps what the model says, what a pinned source says, and what nobody has supplied yet strictly apart. Never invents weights or performs a structural load or capacity check. Runs on a saved revision without edits; include the roof, parts, part types, levels and source underlays in reads.",
+    signature: "roofInterface(ctx: ScriptContext, spec: RoofInterfaceSpec): RoofInterfaceReport",
+    example: kitExampleSource("roof-interface"),
+    searchPhrases: ["roof interface handoff", "rooftop equipment handoff", "rooftop unit weight and footprint handoff", "roof curb and penetration handoff"],
+    topics: ["roof interface", "rooftop equipment", "rooftop unit", "RTU", "roof curb", "roof opening", "roof penetration", "access reservation", "service clearance", "equipment footprint", "equipment mass", "equipment weight", "engineering handoff", "source pin", "missing inputs"],
+  },
+  {
+    name: "building.foundationHandoff",
+    summary: "Read-only pad, anchor and foundation interface handoff on a saved revision (#2348). Reads selected modeled foundations (pad footings, strip footings, foundation walls, pedestals, pile caps) with level, local position, dimensions, bearing footprint, supported columns and modeled anchor assemblies (plate, rods, embedment, projection and rod offsets from pad center). Emits site coordinates only when the saved site record names both a CRS and a vertical datum; otherwise withholds site coordinates and states why. Checks declared anchor offsets, signed reactions (vertical, shearX, shearY in kN and momentX, momentY in kN.m, signs preserved including negative uplift) and geotechnical/structural basis inputs against saved drawing_underlay source pins (sha256, sha384 or sha512). Keeps what the model says, what a pinned source says, and what nobody has supplied yet strictly apart; never invents soil bearing capacity or anchor ratings. Runs on a saved revision without edits; include the pads, element types, levels, anchor assemblies and source underlays in reads.",
+    signature: "foundationHandoff(ctx: ScriptContext, spec: FoundationHandoffSpec): FoundationHandoffReport",
+    example: kitExampleSource("foundation-anchor-handoff"),
+    searchPhrases: ["foundation handoff", "pad anchor handoff", "pad footing and anchor bolt handoff", "foundation reactions and site coordinates handoff"],
+    topics: ["foundation handoff", "pad anchor", "pad footing", "strip footing", "foundation wall", "anchor assembly", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "engineering handoff", "source pin", "missing inputs"],
+  },
+  {
     name: "building.turningSpace",
     summary: "The largest unobstructed circle in a room at a band of heights, and whether the diameter you ask for fits (a wheelchair turning circle, a cart, a service clearance). Uses the room's outline and the bodies standing in the band: walls, columns, furniture, casework, equipment. Gives centre, diameterMm { found, atMost }, tolerance and what limits it, in mm. result is fits, too_small (proven), uncertain (the bounds fall either side, or a body wasn't read) or no_outline. You supply the diameter and the band: it isn't an accessibility check and knows no code. Door swings aren't read. Needs reads: { all: true }. Changes nothing.",
     signature: "turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec): TurningSpace",

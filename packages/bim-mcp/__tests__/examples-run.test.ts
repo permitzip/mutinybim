@@ -6087,4 +6087,30 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(optReport.rows[2]?.firstCost).toBe("not compared");
     expect(optReport.areaBrief.program[0]?.status).toBe("met");
   }, 120_000);
+
+  it("roof-interface reads Showcase east flat roof and RTU-1 without editing the model (#2348)", async () => {
+    const start = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["roof-interface"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(result.model.revision).toBe(start.revision);
+    const report = result.report?.find((r) => r.label === "Full roof interface report")?.value as Record<string, unknown>;
+    expect(report).toMatchObject({
+      schema: "roof-interface-handoff/1",
+      purpose: "interface_handoff_only",
+      state: "unverified",
+      roof: { id: "roof-east-flat", state: "read", openingCount: 1, slopeZonesCount: 5 },
+    });
+  }, 120_000);
+
+  it("foundation-anchor-handoff reads Showcase pads, S521-BP1 anchor assembly, site coordinates and signed reactions without editing the model (#2348)", async () => {
+    const start = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["foundation-anchor-handoff"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(result.model.revision).toBe(start.revision);
+    const report = result.report?.find((r) => r.label === "Full foundation handoff report")?.value as Record<string, unknown>;
+    expect(report).toMatchObject({
+      schema: "foundation-handoff/1",
+      purpose: "foundation_handoff_only",
+      state: "unverified",
+      site: { state: "defined", crsCode: "EPSG:2283", verticalDatum: "NAVD88", coordinatesIncluded: true },
+    });
+  }, 120_000);
 });
