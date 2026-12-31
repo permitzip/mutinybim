@@ -34,7 +34,7 @@ From an add-on.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
-| `architecture.stair_arrival` | warning | 1 | `default`, `coordination`, `issue` | none | Check the stair exit against its named upper slab |
+| `architecture.stair_arrival` | warning | 1 | `default`, `coordination`, `issue` | [`require_both_ends`](#architecturestair_arrival), [`min_usable_width_in`](#architecturestair_arrival) | Check stair lower entry and upper exit landings against their named slabs |
 | `architecture.wall_rating_metadata` | warning | 1 | `default`, `coordination`, `issue` | none | Wall rating in name only |
 | `architecture.continuous_surface_split` | info | 1 | `default`, `coordination`, `issue` | [`min_seam_mm`](#architecturecontinuous_surface_split) | Check whether a continuous roof or wall was split intentionally |
 | `architecture.door_clearance` | warning | 9 | `default`, `coordination`, `issue`, `constructability` | [`code_basis`](#architecturedoor_clearance), [`landing_depth_in`](#architecturedoor_clearance), [`width_allowance_in`](#architecturedoor_clearance); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. A landing is as wide as the door and starts at the wall's face; what stands only within width_allowance_in beside it is a note (architecture.door_landing_side). A solid in a native door's doorway, inside the wall's thickness, counts too, except frame solids at the jambs and head and a part mounted on the wall at the door. At a native rolling door, a warning checks both approaches at the selected depth, within the opening width only. This is a coordination screen, independent of pedestrian landing requirements. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. A part declared opening_accessory and mounted at a native door is its hardware: solids over 4 in. proud of the wall, or in the clear width below 34 in., still count, but not a leaf's sweep or kick plate up to 1/2 in. thick. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Native door checks measure neighboring walls in each shared construction phase. A path wall with openings or a varying height may require manual verification. Parameters code_basis, landing_depth_in and width_allowance_in are the same on every rule here (checks.doorClearance sets them all; checks.clashes takes ruleParams by rule id). | Wall, beam, pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5), or rolling door approach |
@@ -104,6 +104,15 @@ Built in.
 | `equipment-air-clearance-missing` | warning | 3 | `default`, `coordination`, `issue` | none | Standing equipment that takes in outdoor air or rejects heat, with no clearance declared where that air enters or leaves |
 | `equipment-service-space` | warning | 1 | `default`, `coordination`, `issue` | [`depth_in`](#equipment-service-space), [`height_in`](#equipment-service-space), [`width_in`](#equipment-service-space) | Mechanical equipment with no clear space to service it, or a closed ceiling through its service access |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
+
+## constructability
+
+Built in.
+
+| Rule | Severity | Version | Runs in | Parameters | What it flags |
+| --- | --- | --- | --- | --- | --- |
+| `unsupported-run` | warning | 1 | `constructability` | [`max_unsupported_span_mm`](#unsupported-run) | A horizontal run longer than its support spacing with no declared support |
+| `ceiling-no-structure-above` | warning | 1 | `constructability` | [`max_reach_mm`](#ceiling-no-structure-above) | A ceiling-mounted or suspended part with no slab, roof or structural member within reach above it |
 
 ## coordination
 
@@ -213,6 +222,7 @@ Built in.
 | `lighting-control-plan-symbol` | warning | 1 | `default`, `coordination`, `issue` | none | A lighting control with no plan symbol at any detail level |
 | `electrical-plan-symbol-review` | warning | 2 | `default`, `coordination`, `issue` | none | A wall outlet resembling a floor box, a boxed disconnect label or a fixture drawn over a downlight |
 | `wall-receptacle-host` | warning | 1 | `default`, `coordination`, `issue` | none | A wall receptacle with no attached host |
+| `wall-control-host` | warning | 1 | `default`, `coordination`, `issue` | none | A wall lighting control with no attached host |
 | `client-layout-drift` | warning | 1 | `default`, `coordination`, `issue` | none | Room layout differs from the client review or cannot be verified |
 
 ## process
@@ -250,9 +260,9 @@ From an add-on.
 | `struct.floor_framing_inputs` | error | 1 | `default`, `issue` | limits: Geometry and stated inputs only. It does not size a joist, header or girder, and checks no code requirement. | Wood floor framing that cannot be framed: a joist end over no support, an opening or girder it cannot frame, an edge too short or too near the joists' direction, a cantilever without its backspan, or a setting not stated |
 | `struct.floor_framing_review` | warning | 1 | `default`, `issue` | limits: Geometry and stated inputs only; it states nothing about strength. | Wood floor framing to review: a listed support that does not bear, a sawn piece over 24 ft, an override for a hole that is gone, or saved framing that no longer matches its floor |
 | `struct.floor_framing_clash` | error | 1 | `default`, `coordination`, `issue` | limits: Derived (unsaved) floor framing only; saved parts are checked as parts. One finding per element met. Services are reported by the service clash rules. Nothing is cut or moved. | Wood floor framing overlapping a beam, column, wall, floor, roof or other framing (its own floor and listed supports excepted) |
-| `struct.roof_framing_inputs` | error | 1 | `default`, `issue` | limits: Geometry and stated inputs only. It does not size a rafter, ridge or header, checks no truss design, and checks no code requirement. | Wood roof framing that cannot be framed: a rafter over no support, a valley, an opening or ridge beam it cannot frame, a truss bearing on no listed wall, or a setting not stated |
+| `struct.roof_framing_inputs` | error | 1 | `default`, `issue` | limits: Geometry and stated inputs only. It does not size a rafter, ridge or header, checks no truss design, and checks no code requirement. | Wood roof framing that cannot be framed: a rafter over no support, a valley, an opening or ridge beam it cannot frame, a truss without adequate bearing on a listed wall or beam, or a setting not stated |
 | `struct.roof_framing_review` | warning | 1 | `default`, `issue` | limits: Geometry and stated inputs only; it states nothing about strength. | Wood roof framing to review: ridge board thrust, a support that does not bear, a shallow ridge or hip, a long piece, a truss off its slope or spacing, or saved framing that no longer matches its roof |
-| `struct.roof_framing_clash` | error | 1 | `default`, `coordination`, `issue` | limits: Derived (unsaved) roof framing only; saved parts are checked as parts. One finding per element met. Services are reported by the service clash rules. Nothing is cut or moved. | Wood roof framing overlapping a beam, column, wall, floor or other framing (its own roof and listed walls excepted) |
+| `struct.roof_framing_clash` | error | 1 | `default`, `coordination`, `issue` | limits: Derived (unsaved) roof framing only; saved parts are checked as parts. One finding per element met. Services are reported by the service clash rules. Nothing is cut or moved. | Wood roof framing overlapping a beam, column, wall, floor or other framing (its own roof and listed supports excepted) |
 | `struct.gravity_transfer_path` | error | 1 | `default`, `issue` | limits: Geometric bearing and the engineer's stated loads only. It sizes nothing and checks no capacity, connection or code requirement. | Gravity load that reaches no support: a member end or bearing wall over nothing, a loop in the supports, a framing set counted twice, or no stated load |
 | `struct.gravity_transfer_review` | warning | 1 | `default`, `issue` | limits: Geometric bearing and the engineer's stated loads only; it states nothing about strength. | Gravity load path to review: a concentrated load on a wall or over an opening, a wall or post on floor framing, a reaction left to another analysis, or a stale review |
 | `struct.gravity_transfer_coordination` | error | 1 | `default`, `coordination`, `issue` | limits: Posts on the path (a storey of height above each base) and the posts and supports the path proposes (a storey below the load). Services only: framing clashes are the framing checks'. Nothing is moved. | A duct, pipe or equipment through a post on the gravity load path, or through a post the path needs |
@@ -286,10 +296,11 @@ From an add-on.
 | `struct.foundation_depth_review` | warning | 1 | `default`, `issue` | limits: Only the footings and walls a review lists, against the depths it states. Slopes are read only as far as the ground surface goes. Bolt and hold-down strength needs stated loads. Soil and slope stability are outside it. | Foundation depth not settled: no confirmed frost depth, jurisdiction or ground, a footing nobody reviewed, or sill bolts or a hold-down not laid or not checked |
 | `struct.foundation_check_stale` | warning | 2 | `default`, `issue` | limits: Only footings and stem walls laid by structural.layFoundation with a design. It compares the footing, what stands on it, the inputs kept with it and the gravity transfer with what was checked. Values changed only in the script show when the foundation is planned again. A neighboring footing that moves is reported on itself, not on the footings whose elastic settlement counted it. | Footing or stem wall's strength check is out of date, or not met |
 | `struct.roof_uplift_path` | error | 1 | `default`, `issue` | limits: Uplift the engineer or the truss supplier states, or works out from a stated site, down the gravity transfer's path, with the overturning, members and footings the set names. Not checked: Whether the stated pressures, coefficients and nominal values are the right ones; tornado loads (ASCE 7-22 Chapter 32), which are only said to apply or not; strength across the grain of a bottom plate, which has no design value and is only detailed against; seats under straps, members, shear walls and footings that this set does not name. | Roof uplift that is not carried to a foundation: a roof or truss with none stated, a support with nothing under it, overturning paired with the wrong wind, or no confirmed loading standard |
-| `struct.roof_uplift_review` | warning | 1 | `default`, `issue` | limits: Uplift the engineer or the truss supplier states, or works out from a stated site, down the gravity transfer's path, with the overturning, members and footings the set names. Not checked: Whether the stated pressures, coefficients and nominal values are the right ones; tornado loads (ASCE 7-22 Chapter 32), which are only said to apply or not; strength across the grain of a bottom plate, which has no design value and is only detailed against; seats under straps, members, shear walls and footings that this set does not name. | Roof uplift to look at: more than a hold-down, member or footing can take, into floor framing, steel or concrete, or across a ridge board |
+| `struct.roof_uplift_review` | warning | 1 | `default`, `issue` | limits: Uplift the engineer or the truss supplier states, or works out from a stated site, down the gravity transfer's path, with the overturning, members and footings the set names. Not checked: Whether the stated pressures, coefficients and nominal values are the right ones; tornado loads (ASCE 7-22 Chapter 32), which are only said to apply or not; strength across the grain of a bottom plate, which has no design value and is only detailed against; seats under straps, members, shear walls and footings that this set does not name. | Roof uplift to look at: more than a hold-down, member or footing can take, transferred to floor framing, a beam or a column, or across a ridge board |
 | `struct.footing_outline_invalid` | error | 1 | `default`, `issue` | none | Footing with an outline that can't be used |
 | `struct.footing_butt_inactive` | warning | 1 | `default`, `issue` | none | Strip footing whose link to a pad no longer applies |
 | `struct.beam_section_unresolved` | warning | 1 | `default`, `coordination`, `issue` | none | Beam section isn't in the steel catalogue |
+| `struct.beam_serviceability` | error | 1 | `default`, `issue` | limits: Simple spans with modeled dead, live and equipment loads. Snow and wind are outside this check. Firm/project lookup_table in slot "struct.deflection_limits", applicable design_limit records, and member struct.serviceability.* criteria. | Structural beam serviceability deflection check against firm/project policy criteria |
 
 ## systems
 
@@ -383,6 +394,15 @@ Built in.
 ## Parameters
 
 The parameters each rule declares, with the value it uses when nobody has set one.
+
+### architecture.stair_arrival
+
+Check stair lower entry and upper exit landings against their named slabs. Pack `architecture`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `require_both_ends` | boolean | `false` |  |  | Require every native stair to bind both its lower entry and upper exit walking surfaces (unless explicitly exempt). |
+| `min_usable_width_in` | number | `0` | in | 0 to 240 | Minimum continuous usable contact width across the stair entry or exit edge (0 requires the full flight width). |
 
 ### architecture.continuous_surface_split
 
@@ -532,6 +552,22 @@ Mechanical equipment with no clear space to service it, or a closed ceiling thro
 | `depth_in` | number | `30` | in | 12 to 60 | How far out from the equipment the service space reaches, for equipment that states no service access of its own. IMC 306.1 asks for 30 in. |
 | `height_in` | number | `30` | in | 12 to 80 | How high the space beside the equipment is. IMC 306.1 gives no height. |
 | `width_in` | number | `30` | in | 12 to 60 | How wide that space is along the equipment. IMC 306.1 asks for 30 in. |
+
+### unsupported-run
+
+A horizontal run longer than its support spacing with no declared support. Pack `constructability`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `max_unsupported_span_mm` | number | `3048` | mm | 300 to 30480 | Horizontal runs longer than this span (default 3048 mm / 10 ft) with no declared support (routes.setSupport / supportedRunId) are reported. |
+
+### ceiling-no-structure-above
+
+A ceiling-mounted or suspended part with no slab, roof or structural member within reach above it. Pack `constructability`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `max_reach_mm` | number | `3658` | mm | 300 to 30480 | Maximum vertical distance above a ceiling-mounted or suspended part to look for a slab, roof or structural member to hang from (default 3658 mm / 12 ft). |
 
 ### wall-top-structure-gap
 
