@@ -233,6 +233,7 @@ describe("the catalogue", () => {
       "struct.w_beam_design",
       "struct.w_beam_strength",
       "struct.w_beam_strength_model",
+      "struct.w_column_strength",
       "struct.wall_footing",
       "struct.wood_anchorage",
       "struct.wood_beam",
