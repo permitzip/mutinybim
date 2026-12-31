@@ -4197,7 +4197,6 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     readonly userId: string;
     readonly access: ModelAccess;
     canWrite: boolean;
-    readonly connectionId: string;
     principal: ConnectionPrincipal;
     readonly auth: ConnectionAuth;
     active: boolean;
