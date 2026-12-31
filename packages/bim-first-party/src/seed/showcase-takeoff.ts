@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { WYE_HEIGHT } from "./showcase-wye-height";
 import { ASSET_INTAKE } from "./showcase-asset-intake";
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
 import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
@@ -120,6 +121,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     WOOD_PANELS_GROUP,
     ...COMPLEX_FRAMING_GROUPS,
     SERVICE_NETWORKS_GROUP,
+    WYE_HEIGHT.groupId,
     WALL_FRAMING_GROUP,
     WALL_COPY_GROUP,
     WOOD_DESIGN_GROUP,

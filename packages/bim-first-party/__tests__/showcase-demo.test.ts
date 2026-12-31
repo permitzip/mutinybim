@@ -74,6 +74,7 @@ import { IFC_ROOM_IDS } from "../src/seed/showcase-ifc-rooms";
 import { RISK_REPORT_ROOMS } from "../src/seed/showcase-risk-report";
 import { TYPICAL_FLOOR_DIFFUSERS } from "../src/seed/showcase-typical-floors";
 import { REJOIN_DIFFUSER } from "../src/seed/showcase-typical-floor-rejoin";
+import { showcaseWyeHeightRows } from "../src/seed/showcase-wye-height";
 import { CHANGE_HEIGHT_REGISTERS } from "../src/seed/showcase-change-height";
 import { AIR_SCHEMATIC_FIT_DIFFUSERS } from "../src/seed/showcase-air-schematic-fit";
 import { REGISTER_DETAIL_IDS } from "../src/seed/showcase-duct-registers";
@@ -2165,6 +2166,7 @@ describe("createShowcaseDemoModel", () => {
       "P-160",
       "P-162",
       "P-164",
+      "P-172",
       "P-501",
       "Q-001",
       "Q-005",
@@ -3698,6 +3700,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-148") {
         // One live block of fixture units and their sources, no views (showcase-fixture-unit-sources.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
+      } else if (sh.number === "P-172") {
+        // The top run is 200 mm higher, the wye 200 mm back along its trunk, and the leg between them that much shorter in each direction.
+        expect(showcaseWyeHeightRows(model)).toEqual([{ wye: 6000, leg: 1414, top: 3100 }, { wye: 5800, leg: 1131, top: 3300 }]);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-944") {
         // This sheet is a text report. Check the three IDS outcomes and their evidence on paper.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
