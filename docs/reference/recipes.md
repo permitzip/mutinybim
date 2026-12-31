@@ -310,6 +310,30 @@ Check sensible heat loss and heat pump electrical demand at the same operating p
 
 Uses: `building.walls`, `building.room`, `ctx.calc`, `ctx.report`
 
+## Cooling tower thermal duty, water balance & fan power (ASHRAE Ch. 40 / 90.1)
+
+Task: cooling tower sizing
+
+Compute cooling tower heat rejection, circulation GPM, range/approach/effectiveness, multi-cell N+1 layout, evaporation/drift/blowdown/make-up water balance, TDS limit, ASHRAE 90.1 fan efficiency, and basin draindown, then place a live calculation sheet block.
+
+1. Call mechanical.coolingTowerSizing(ctx, spec) with chiller_tons (or direct heat_rejection_btuh / heat_rejection_mbtuh), ewt_f, lwt_f, wet_bulb_f, cells/redundancy, cycles_of_concentration, and optional TDS, fan_hp_total, and basin volume.
+2. Inspect detail.makeupGpm, detail.blowdownGpm, detail.recommendedMakeupPipeIn, detail.fanPowerPass, detail.waterChemistryPass, and detail.basinPass.
+3. Build flat options with mechanical.coolingTowerBlock(spec) and place on a sheet with documents.placeCalcBlock.
+
+Uses: `mechanical.coolingTowerSizing`, `mechanical.coolingTowerBlock`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Commercial heating boiler plant sizing (ASHRAE Ch. 32 & 90.1-2022)
+
+Task: size a commercial heating boiler plant
+
+Size a heating boiler plant with redundancy (N+1, 2x67%, 3x50%), ASHRAE 90.1-2022 Table 6.8.1-6 efficiency check, NFPA 54 high-altitude derating, condensing dew-point & turndown checks, and place a live calculation sheet block.
+
+1. Call mechanical.boilerSizing with design load, redundancy mode, boiler type, water temps, elevation, and turndown.
+2. Review firm capacity, ASHRAE 90.1-2022 efficiency check, sea-level input, gas/oil/electric demand, hydronic GPM, and condensing/short-cycling warnings.
+3. Build block options with mechanical.boilerSizingBlock and place on a sheet via documents.placeCalcBlock.
+
+Uses: `mechanical.boilerSizing`, `mechanical.boilerSizingBlock`, `documents.sheet`, `documents.placeCalcBlock`
+
 ## Duct routing
 
 Task: duct routing
@@ -597,6 +621,18 @@ Run an engineering calculation from a script and act on the answer.
 
 Uses: `ctx.calcs`, `ctx.calc`, `ctx.label`
 
+## Fan system power limitation and PD allowance (ASHRAE 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1)
+
+Task: fan power limitation and PD credit allowance
+
+Check HVAC fan system power against ANSI/ASHRAE/IES Standard 90.1-2022 §6.5.3.1 (Tables 6.5.3.1-1 & 6.5.3.1-2) and IECC 2021 §C403.8.1 using `mechanical.ashrae901FanPower` (`mech.ashrae901_fan_power`). Evaluates CV and VAV systems under Option 1 (motor nameplate HP) or Option 2 (fan system BHP + PD credit adjustment A = sum(PD × CFM_D / 4131) across credits and deductions), per-fan shaft BHP and electrical input kW_e (with NEMA MG 1 motor defaults and VFD losses), W/CFM, <= 5 hp exemption threshold, and places live calculation blocks on a sheet with `mechanical.ashrae901FanPowerBlock`.
+
+1. Call mechanical.ashrae901FanPower(ctx, spec) with system_type ("constant_volume" | "variable_volume"), compliance_option ("option1_nameplate_hp" | "option2_bhp"), design_supply_cfm, optional pressure_drop_adjustments (Table 6.5.3.1-2 credits/deductions), and optional fans (supply/return/relief/exhaust/series_fan_powered_box).
+2. Inspect status (PASS/FAIL/NOT_CHECKED), allowableHp, actualHp, utilization, detail.appliedAdjustmentABhp, detail.totalElectricalKw, detail.wPerCfm, detail.smallSystemExempt, and per-fan / per-adjustment breakdowns.
+3. On a sheet: const block = mechanical.ashrae901FanPowerBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `mechanical.ashrae901FanPower`, `mechanical.ashrae901FanPowerBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)
 
 Task: seismic vertical distribution
@@ -620,6 +656,30 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 3. On a sheet: const block = structural.seismicDriftBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Saturated steam & condensate return pipe sizing (ASHRAE Ch. 22)
+
+Task: saturated steam and condensate pipe sizing
+
+Size or check saturated steam supply and condensate return piping (0–250 psig) per ASHRAE Handbook—Fundamentals Ch. 22 and ASME B36.10M Schedule 40/80 carbon steel via `mechanical.steamPipeSizing` (`mech.steam_pipe_sizing`). Computes IAPWS-95 saturated steam properties, Babcock/Unwin and Darcy–Weisbach pressure drops, ASHRAE Table 16 velocity limits (including 2,000 fpm counterflow risers), adiabatic flash steam across traps, and gravity/vacuum or pumped condensate return pipe sizes, and places live calculation blocks on sheets via `mechanical.steamPipeSizingBlock`.
+
+1. Call mechanical.steamPipeSizing(ctx, { inlet_psig, steam_lb_hr | load_mbh, schedule, service, equiv_length_ft, return_type?, trap_downstream_psig? }) to auto-size or pass nominal_pipe_in to check an existing size.
+2. Inspect nominalPipeIn, returnNominalPipeIn, passes, detail.supply (velocityFpm, dpBabcockPsiPer100Ft, dpDarcyPsiPer100Ft, totalDpPsi, outletPsig), detail.flash, and detail.condensateReturn.
+3. On a sheet: const block = mechanical.steamPipeSizingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `mechanical.steamPipeSizing`, `mechanical.steamPipeSizingBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Commercial chiller plant sizing & ASHRAE 90.1-2022 compliance
+
+Task: commercial chiller plant sizing, IPLV/NPLV & 90.1-2022 compliance
+
+Size a commercial chiller plant per ASHRAE Handbook Ch. 43, compute AHRI 550/590 IPLV/NPLV (0.01/0.42/0.45/0.12 weighting), verify full-load and IPLV/NPLV against ASHRAE 90.1-2022 Table 6.8.1-3 Path A/B limits, and compute CHW flow (with optional propylene glycol cp/sg correction), condenser heat rejection, CW flow, and peak electrical demand via `mechanical.chillerPlantSizing` (`mech.chiller_plant`).
+
+1. mechanical.chillerPlantSizing(ctx, spec) with design_cooling_tons (or design_cooling_mbh), redundancy ('N' | 'N+1' | '2x67%' | '3x50%'), chiller_type, compliance_path ('path_a' | 'path_b'), and either direct FL/IPLV (kW/ton or EER) or 4-point AHRI 550/590 ratings.
+2. Inspect detail.passes, detail.flPasses, detail.iplvPasses, detail.firmCapacityTons, detail.peakKw, detail.plantChwGpm, detail.plantCwGpm, and detail.plantHeatRejMbh.
+3. On a sheet: const block = mechanical.chillerPlantBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `mechanical.chillerPlantSizing`, `mechanical.chillerPlantBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
 ## Concrete footings and columns (ACI 318-19)
 
