@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaConvexPieces, clipPolygonToConvex, readableSlab, slabTopElevationMm, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, clipPolygonToConvex, readableSlab, signedPolygonArea, slabTop, tiltedZ, viewFloorMm, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { GRADING_SURFACE_KIND, decodeGradingRecord, gradingSurfaceQuery } from "./surfaces";
-import { makePlanTri, splitValuedByTri, vertex, type ValuedPt } from "./tin-clip";
+import { makePlanTri, splitValuedByTri, type ValuedPt } from "./tin-clip";
 
 /**
  * How a flat area (ground cover, paving, mulch) sits on a terrain surface: how much of it has ground under it, that
@@ -43,16 +43,7 @@ export interface AreaGroundReview {
   readonly underside: AreaFaceHeights | null;
 }
 
-function areaOf(poly: readonly ValuedPt[]): number {
-  if (poly.length < 3) return 0;
-  const a = vertex(poly, 0);
-  let twice = 0;
-  for (let i = 2; i < poly.length; i++) {
-    const b = vertex(poly, i - 1), c = vertex(poly, i);
-    twice += (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-  }
-  return Math.abs(twice) / 2;
-}
+const areaOf = (poly: readonly Vec2[]): number => Math.abs(signedPolygonArea(poly));
 
 const boxOf = (poly: readonly Vec2[]) => {
   const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
@@ -94,12 +85,18 @@ export function reviewAreaGround(model: ModelState, { areaId, surfaceId }: AreaG
   const pieces = areaConvexPieces(slab.outline, holes);
   if (pieces.length === 0) return { refused: `"${areaId}" encloses no area.` };
   // The top is one plane, so its height over a triangle is furthest from the ground at a corner of their overlap.
-  const topAt = (p: Vec2): number => slabTopElevationMm(model, slab, p);
+  // Resolve its plane once, including the slab level. A missing named level is not project zero.
+  const levelId = slab.placement?.kind === "area" ? slab.placement.levelId : undefined;
+  const level = levelId ? model.elements[levelId] : undefined;
+  const elevation = levelId ? (level?.kind === "level" ? level.elevationMm : null) : viewFloorMm(model, slab.partition?.level);
+  if (elevation === null || !Number.isFinite(elevation)) return { refused: `"${areaId}" has no readable level elevation. Restore the level before comparing heights.` };
+  const plane = slabTop(slab);
+  const topAt = (p: Vec2): number => tiltedZ(elevation + plane.topMm, plane.tilt, p);
 
   let planMm2 = 0, groundPlan = 0, groundSlope = 0, missingMm2 = 0, pieceCount = 0, lowest = Infinity, highest = -Infinity;
   const missing: Vec2[][] = [];
   for (const piece of pieces) {
-    planMm2 += areaOf(piece.map((p) => ({ ...p, h: 0 })));
+    planMm2 += areaOf(piece);
     for (const tile of tiles(piece, terrain.facesIn(boxOf(piece)).length)) {
       let open: ValuedPt[][] = [tile.map((p) => ({ x: p.x, y: p.y, h: topAt(p) }))];
       for (const face of terrain.facesIn(boxOf(tile))) {

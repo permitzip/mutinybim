@@ -1,6 +1,6 @@
 import { parseConductorSize, sizeLabel } from "@permitzip/bim-calc";
 import { isPlanSwitchLoad } from "../controls/plan-switch-load";
-import { electricalLinkDesign } from "../catalog/feeder-types";
+import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
 import { readBranchWireSettings, DEFAULT_BRANCH_WIRE_SETTINGS } from "../circuiting/wire-settings";
 import {
   drawingCaps,
@@ -164,7 +164,8 @@ export function circuitConductorMarks(model: Pick<ModelState, "elements">, linkI
   const upstream = rawSrc?.kind === "part" && isLocalDisconnectPart(model, rawSrc) ? upstreamLinkOfPart(model, rawSrc.id) : null;
   const link = upstream ?? raw;
   const hots = linkHotConductors(model.elements, link);
-  const neutral = hots === 1 || link.electrical?.conductors?.neutralSize !== undefined;
+  const neutralSize: unknown = linkConstruction(model.elements, link).conductors?.neutralSize;
+  const neutral = hots === 1 || (typeof neutralSize === "string" && neutralSize.trim() !== "");
   return [...Array.from({ length: hots }, () => "hot" as const), ...(neutral ? ["neutral" as const] : []), ...(style === "hots_neutral_ground" ? ["ground" as const] : [])];
 }
 
@@ -435,7 +436,13 @@ export interface CircuitGraphic {
     /** Total hot conductors on a combined MWBC home run (absent for single-link circuits). */
     readonly mwbcHots?: number;
   } | null;
-  readonly numbers: readonly { readonly memberId: string; readonly at: Vec2; readonly text: string }[];
+  readonly numbers: readonly {
+    readonly memberId: string;
+    readonly at: Vec2;
+    readonly text: string;
+    /** A letter-keyed label can be stored separately from its controller's wire path. */
+    readonly labelHintKey?: string;
+  }[];
 }
 
 /** Paper mm: home-run arrow length, label size, the gap each side of a crossing. */
@@ -1587,8 +1594,8 @@ function spaceSwitchLetters(model: ModelState, view: ViewElement, legs: CircuitG
   const moved = new Set<CircuitGraphic["numbers"][number]>();
   for (const pinned of [true, false]) {
     for (const leg of legs) {
-      const offsets = settings.hints[leg.hintKey ?? leg.key]?.memberLabelOffsets;
       for (const n of leg.numbers) {
+        const offsets = settings.hints[n.labelHintKey ?? leg.hintKey ?? leg.key]?.memberLabelOffsets;
         if ((offsets?.[n.memberId] !== undefined) !== pinned) continue;
         const bounds = box(taken.page.to(n.at), switchLetterWidth(n.text, size, style?.bold));
         if (!pinned && taken.overlaps(bounds)) moved.add(n);
@@ -1683,7 +1690,16 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
     loads.sort((a, b) => (a.id < b.id ? -1 : 1));
     const key = split || ctrls.length === 1 ? `switch:${firstCtrl.id}` : `switch:${leg}`;
     const byLetter = `switch:${leg}`;
-    const hintKey = !split && !settings.hints[key] && settings.hints[byLetter] ? byLetter : key;
+    let hintKey = key;
+    if (!split && !settings.hints[key]) {
+      if (settings.hints[byLetter]) hintKey = byLetter;
+      else if (ctrls.length > 1) {
+        // A crop can reveal additional controllers after a path was edited.
+        // Keep the original editing key only when a single owner is clear.
+        const owners = ctrls.filter(c => settings.hints[`switch:${c.id}`]);
+        if (owners.length === 1 && owners[0]) hintKey = `switch:${owners[0].id}`;
+      }
+    }
     const hint = settings.hints[hintKey];
     const ctrlNodes = ctrls.map((c) => nodeOf(model, c, "power", scale, detail, symbolScale));
     const loadNodes = loads.map((f) => nodeOf(model, f, "power", scale, detail, symbolScale));
@@ -1721,11 +1737,18 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
     for (const [a, b] of joinPairs(style, chainStart, loadNodes, laterCtrls, pinned)) join(a, b);
     const lowVolt = ctrls.some(part => isLowVoltageControl(model.elements, part));
     const numbers = settings.switchLegLabels
-      ? [...orderedCtrls, ...loadNodes].map((n) => ({
-          memberId: n.id,
-          at: switchLegLabelPoint(model, n, scale, symbolScale, detail, hint?.memberLabelOffsets?.[n.id]),
-          text: leg,
-        }))
+      ? [...orderedCtrls, ...loadNodes].map((n) => {
+          const own = hint?.memberLabelOffsets?.[n.id];
+          // A script may position a letter even when the editor has pinned a wire by controller ID.
+          const fallback = !split && ctrls.length === 1 && hintKey !== byLetter && !own
+            ? settings.hints[byLetter]?.memberLabelOffsets?.[n.id] : undefined;
+          return {
+            memberId: n.id,
+            at: switchLegLabelPoint(model, n, scale, symbolScale, detail, own ?? fallback),
+            text: leg,
+            ...(fallback ? { labelHintKey: byLetter } : {}),
+          };
+        })
       : [];
     out.push({
       key,
@@ -1782,7 +1805,8 @@ export function typLabel(g: CircuitGraphic, spec: TypicalSpec, template: string 
  */
 export function deriveCircuitGraphics(model: ModelState, view: ViewElement, shown: ReadonlyMap<string, PartInstance>, scale: number, detail: DetailLevel = view.props?.detailLevel ?? "medium"): CircuitGraphic[] {
   const settings = resolveCircuitGraphics(view);
-  if (settings.style === "off") return [];
+  // The editor derives drag targets directly, outside the drawing pass that checks category visibility.
+  if (settings.style === "off" || !categoryLook(view, CIRCUIT_GRAPHICS_CATEGORY).visible) return [];
   const links = new Map<string, ServiceLink>();
   for (const part of shown.values()) {
     for (const id of Object.values(part.served ?? {})) {
@@ -1856,11 +1880,12 @@ export function deriveCircuitGraphics(model: ModelState, view: ViewElement, show
     // Combine Multi-Wire Branch Circuits (MWBC, NEC 210.4) sharing a panel + `mwbcGroup` into one multi-arrowhead home run.
     const mwbcBuckets = new Map<string, { readonly idx: number; readonly g: CircuitGraphic; readonly link: ServiceLink }[]>();
     out.forEach((g, idx) => {
-      if (g.kind !== "circuit" || !g.linkId || g.key.includes("@") || !g.homeRun) return;
+      if (g.kind !== "circuit" || !g.linkId || g.key !== g.linkId || !g.homeRun) return;
       const grp = settings.hints[g.linkId]?.mwbcGroup?.trim();
       const link = model.elements[g.linkId];
       if (!grp || link?.kind !== "service_link") return;
-      pushTo(mwbcBuckets, `${link.source.elementId}:${grp}`, { idx, g, link });
+      // Both the panel ID and the group name can contain colons.
+      pushTo(mwbcBuckets, JSON.stringify([link.source.elementId, grp]), { idx, g, link });
     });
     for (const linksInGroup of mwbcBuckets.values()) {
       linksInGroup.sort((a, b) => (a.link.source.positions[0] ?? 0) - (b.link.source.positions[0] ?? 0));
@@ -2049,7 +2074,8 @@ export function circuitJoinsOnPaper(model: ModelState, rawView: ViewElement, sho
   const settings = resolveCircuitGraphics(view);
   const out: CircuitJoinOnPaper[] = [];
   for (const g of deriveCircuitGraphics(model, view, shown, scale)) {
-    if (g.key.includes("@")) continue;
+    // Only a repeated circuit has a different drawing key. Original link and switch ids may contain @.
+    if (g.kind === "circuit" && g.key !== g.linkId) continue;
     const hintKey = g.hintKey ?? g.linkId ?? g.key;
     const hint = settings.hints[hintKey];
     const link = g.linkId ? model.elements[g.linkId] : undefined;
@@ -2211,7 +2237,7 @@ export interface CircuitSwitchLegLabelOnPaper {
   readonly custom: boolean;
 }
 
-/** Every editable switch-leg label on a plan (excludes typical copies), on paper. */
+/** Every editable switch-leg label on a plan, on paper. */
 export function circuitSwitchLegLabelsOnPaper(
   model: ModelState,
   rawView: ViewElement,
@@ -2224,10 +2250,10 @@ export function circuitSwitchLegLabelsOnPaper(
   const symbolScale = view.props?.symbolScale ?? 1;
   const out: CircuitSwitchLegLabelOnPaper[] = [];
   for (const g of deriveCircuitGraphics(model, view, shown, scale, view.props?.detailLevel ?? "medium")) {
-    if (g.kind !== "switch_leg" || g.key.includes("@")) continue;
-    const hintKey = g.hintKey ?? g.key;
-    const hint = settings.hints[hintKey];
+    if (g.kind !== "switch_leg") continue;
     for (const num of g.numbers) {
+      const hintKey = num.labelHintKey ?? g.hintKey ?? g.key;
+      const hint = settings.hints[hintKey];
       const part = shown.get(num.memberId);
       if (!part) continue;
       const node = nodeOf(model, part, "power", scale, view.props?.detailLevel ?? "medium", symbolScale);

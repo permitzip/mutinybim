@@ -99,6 +99,13 @@ describe("a flat area against terrain", () => {
     expect(r.ground.slopeMm2 / r.ground.planMm2).toBeCloseTo(1.25, 6);
   });
 
+  it("does not place a slab at project zero when its level has disappeared", () => {
+    const model = site(bed(rect(1, 1, 5, 5), 1, { levelId: "L2" }));
+    const elements = { ...model.elements };
+    delete elements.L2;
+    expect(reviewAreaGround({ ...model, elements }, { areaId: "bed", surfaceId: "gs-bank" })).toEqual({ refused: expect.stringMatching(/level elevation/) });
+  });
+
   it("refuses what it can't compare, and a read of half the model", () => {
     const m = site(bed(rect(1, 1, 5, 5), 3));
     expect(reviewAreaGround(m, { areaId: "L1", surfaceId: "gs-bank" })).toEqual({ refused: expect.stringMatching(/"L1" isn't a floor or a site surface/) });
