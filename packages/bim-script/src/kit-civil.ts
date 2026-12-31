@@ -55,6 +55,7 @@ import {
   type CivilStandardNarrativeSummary,
   type CivilStandardNarrativesFilter,
 } from "./kit-civil-library";
+import { slopeStabilityKit } from "./kit-slope-stability";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -3386,4 +3387,6 @@ export const civil = {
   ): CivilPlacedNarrativeBlock {
     return placeNarrativeBlock(ctx, sheet, at, narrativeId, options);
   },
+
+  ...slopeStabilityKit,
 };

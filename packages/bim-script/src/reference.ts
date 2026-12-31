@@ -19421,6 +19421,134 @@ export interface CivilFireFlowSpec {
   /** Floor on the required flow. Default 1,500 gpm, or 1,000 with a sprinkler reduction. */
   readonly minFireFlowGpm?: number;
 }
+export type CivilSlopeStabilityMode = "infinite_slope" | "circular_bishop";
+export type CivilSlopeStabilityStatus = "pass" | "fail";
+export interface CivilSlopeStabilitySlipCircleSpec {
+  readonly center_x_ft: number;
+  readonly center_y_ft: number;
+  readonly radius_ft: number;
+}
+export interface CivilSlopeStabilitySpec {
+  readonly mode: CivilSlopeStabilityMode;
+  readonly slope_height_ft: number;
+  readonly slope_angle_deg?: number;
+  readonly horizontal_to_vertical?: number;
+  readonly surcharge_psf?: number;
+  readonly c_psf: number;
+  readonly phi_deg: number;
+  readonly gamma_pcf: number;
+  readonly ru?: number;
+  readonly kh?: number;
+  readonly slip_depth_ft?: number;
+  readonly seepage_depth_ratio?: number;
+  readonly n_slices?: number;
+  readonly slip_circle?: CivilSlopeStabilitySlipCircleSpec;
+  readonly required_fs_static?: number;
+  readonly required_fs_seismic?: number;
+  readonly mark?: string;
+}
+export interface CivilSlopeStabilitySlice {
+  readonly index: number;
+  readonly xLeftFt: number;
+  readonly xMidFt: number;
+  readonly xRightFt: number;
+  readonly widthFt: number;
+  readonly midHeightFt: number;
+  readonly baseElevFt: number;
+  readonly topElevFt: number;
+  readonly alphaDeg: number;
+  readonly baseArcLengthFt: number;
+  readonly weightLbPerFt: number;
+  readonly surchargeLbPerFt: number;
+  readonly porePressurePsf: number;
+  readonly poreForceLbPerFt: number;
+  readonly leverRatio: number;
+  readonly mAlpha: number;
+}
+export interface CivilSlopeStabilityCircularSolve {
+  readonly centerXFt: number;
+  readonly centerYFt: number;
+  readonly radiusFt: number;
+  readonly entryXFt: number;
+  readonly exitXFt: number;
+  readonly sliceCount: number;
+  readonly fsBishop: number;
+  readonly fsFellenius: number;
+  readonly bishopIterations: number;
+  readonly bishopConverged: boolean;
+  readonly minMAlpha: number;
+  readonly mAlphaGuardPassed: boolean;
+  readonly drivingMomentKipFtPerFt: number;
+  readonly resistingMomentBishopKipFtPerFt: number;
+  readonly resistingMomentFelleniusKipFtPerFt: number;
+  readonly totalWeightKipPerFt: number;
+  readonly slices: readonly CivilSlopeStabilitySlice[];
+}
+export interface CivilSlopeStabilityInfiniteDetail {
+  readonly slipDepthFt: number;
+  readonly seepageDepthRatio: number | null;
+  readonly effectiveRu: number;
+  readonly porePressurePsf: number;
+  readonly overburdenPsf: number;
+  readonly normalStressStaticPsf: number;
+  readonly effectiveNormalStaticPsf: number;
+  readonly drivingShearStaticPsf: number;
+  readonly resistingShearStaticPsf: number;
+  readonly fsStatic: number;
+  readonly normalStressSeismicPsf: number | null;
+  readonly effectiveNormalSeismicPsf: number | null;
+  readonly drivingShearSeismicPsf: number | null;
+  readonly resistingShearSeismicPsf: number | null;
+  readonly fsSeismic: number | null;
+}
+export interface CivilSlopeStabilityCircularDetail {
+  readonly searchMode: "explicit" | "grid_search";
+  readonly nSlicesRequested: number;
+  readonly trialsEvaluated: number;
+  readonly staticResult: CivilSlopeStabilityCircularSolve;
+  readonly seismicResult: CivilSlopeStabilityCircularSolve | null;
+  readonly governingResult: CivilSlopeStabilityCircularSolve;
+}
+export interface CivilSlopeStabilityDetail {
+  readonly mode: CivilSlopeStabilityMode;
+  readonly mark: string | null;
+  readonly status: CivilSlopeStabilityStatus;
+  readonly staticPass: boolean;
+  readonly seismicPass: boolean | null;
+  readonly slopeHeightFt: number;
+  readonly slopeAngleDeg: number;
+  readonly horizontalToVertical: number;
+  readonly slopeLengthFt: number;
+  readonly surchargePsf: number;
+  readonly cPsf: number;
+  readonly phiDeg: number;
+  readonly gammaPcf: number;
+  readonly ru: number;
+  readonly kh: number;
+  readonly requiredFsStatic: number;
+  readonly requiredFsSeismic: number;
+  readonly fsStatic: number;
+  readonly fsSeismic: number | null;
+  readonly governingFs: number;
+  readonly infinite: CivilSlopeStabilityInfiniteDetail | null;
+  readonly circular: CivilSlopeStabilityCircularDetail | null;
+}
+export interface CivilSlopeStabilityResult {
+  readonly calc: "civil.slope_stability";
+  readonly status: CivilSlopeStabilityStatus;
+  readonly fsStatic: number;
+  readonly fsSeismic: number | null;
+  readonly detail: CivilSlopeStabilityDetail;
+  readonly calculation: RunResult;
+}
+export interface CivilSlopeStabilityBlockSpec extends CivilSlopeStabilitySpec {
+  readonly title?: string;
+}
+export interface CivilSlopeStabilityBlockResult {
+  readonly template: "civil.slope_stability";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilUtilityDemandUseSpec {
   readonly label?: string;
   readonly useType: "office" | "warehouse" | "industrial_flex" | "retail" | "restaurant" | "assembly" | "residential" | "medical";

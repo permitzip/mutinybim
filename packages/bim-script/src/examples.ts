@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "slope-stability", title: "Geotechnical slope stability (Simplified Bishop, Fellenius OMS & Infinite Slope) on sheet C-506",
+    builds: "Runs deterministic USACE EM 1110-2-1902 / FHWA GEC-11 geotechnical slope stability checks (`civil.slopeStability`) for a 2H:1V compacted embankment, a pseudostatic seismic 2.5H:1V berm (`kh = 0.15`), and a shallow translational infinite slope (`ru = 0.25`), and places live `civil.slope_stability` calculation blocks on civil sheet C-506 via `civil.slopeStabilityBlock` + `documents.placeCalcBlock`.",
+    topics: ["civil", "geotechnical", "slope stability", "simplified bishop", "fellenius", "ordinary method of slices", "infinite slope", "slip circle", "factor of safety", "pseudostatic", "seismic slope", "ru", "kh", "civil.slopeStability", "civil.slopeStabilityBlock", "C-506"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

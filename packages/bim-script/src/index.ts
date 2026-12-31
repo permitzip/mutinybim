@@ -535,5 +535,20 @@ export type {
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
 
+export type {
+  CivilSlopeStabilityBlockResult,
+  CivilSlopeStabilityBlockSpec,
+  CivilSlopeStabilityCircularDetail,
+  CivilSlopeStabilityCircularSolve,
+  CivilSlopeStabilityDetail,
+  CivilSlopeStabilityInfiniteDetail,
+  CivilSlopeStabilityMode,
+  CivilSlopeStabilityResult,
+  CivilSlopeStabilitySlice,
+  CivilSlopeStabilitySlipCircleSpec,
+  CivilSlopeStabilitySpec,
+  CivilSlopeStabilityStatus,
+} from "./kit-slope-stability";
+
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

@@ -501,6 +501,8 @@ civil.siteLight :: siteLight(ctx: ScriptContext, spec: CivilSiteLightSpec): Plac
 civil.siteStatistics :: siteStatistics(ctx: ScriptContext, options?: CivilSiteStatisticsSpec): RunResult
 civil.siteUtilities :: siteUtilities(ctx: ScriptContext, options?: CivilSiteUtilitiesSpec): unknown
 civil.siteZone :: siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string
+civil.slopeStability :: slopeStability(ctx: ScriptContext, spec: CivilSlopeStabilitySpec): CivilSlopeStabilityResult
+civil.slopeStabilityBlock :: slopeStabilityBlock(spec: CivilSlopeStabilityBlockSpec): CivilSlopeStabilityBlockResult
 civil.slopeTieIn :: slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn
 civil.spotElevation :: spotElevation(ctx: ScriptContext, spec: CivilSpotElevationSpec): string
 civil.standardDetails :: standardDetails(spec?: CivilStandardDetailsFilter): readonly CivilStandardDetailSummary[]

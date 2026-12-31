@@ -96,6 +96,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.placeStandardDetail`](#civilplacestandarddetail): Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`.
 - [`civil.standardNarratives`](#civilstandardnarratives): Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings.
 - [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
+- [`civil.slopeStability`](#civilslopestability): Deterministic USACE EM 1110-2-1902 / FHWA GEC-11 geotechnical slope stability analysis (`civil.slope_stability`): closed-form infinite slope translational check (with pore-water ratio `ru` or parallel seepage ratio `seepage_depth_ratio`) or circular slip Ordinary Method of Slices (Fellenius) plus Simplified Bishop iterative solver (`m_alpha > 0.2` guard, explicit slip circle or deterministic toe/base critical circle grid search), crest surcharge, and pseudostatic seismic loading (`kh`).
+- [`civil.slopeStabilityBlock`](#civilslopestabilityblock): Build a live `civil.slope_stability` calculation sheet block (`{ template, title, options }`) for Simplified Bishop, Fellenius OMS, or infinite slope stability to pass directly into `documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.
 
 ## civil.importLandXml
 
@@ -4249,6 +4251,86 @@ export default defineScript({
     const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });
     const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");
     ctx.report("Placed civil narratives", { seq, seed });
+  },
+});
+```
+
+</details>
+
+## civil.slopeStability
+
+Deterministic USACE EM 1110-2-1902 / FHWA GEC-11 geotechnical slope stability analysis (`civil.slope_stability`): closed-form infinite slope translational check (with pore-water ratio `ru` or parallel seepage ratio `seepage_depth_ratio`) or circular slip Ordinary Method of Slices (Fellenius) plus Simplified Bishop iterative solver (`m_alpha > 0.2` guard, explicit slip circle or deterministic toe/base critical circle grid search), crest surcharge, and pseudostatic seismic loading (`kh`). Read-only.
+
+```ts
+slopeStability(ctx: ScriptContext, spec: CivilSlopeStabilitySpec): CivilSlopeStabilityResult
+```
+
+Topics: civil, geotechnical, slope stability, bishop, simplified bishop, fellenius, ordinary method of slices, infinite slope, slip circle, factor of safety, pore water ratio, ru, pseudostatic, seismic slope, kh, embankment, cut slope, usace em 1110-2-1902, fhwa gec-11
+
+Search phrases: geotechnical slope stability, simplified bishop circular slip, ordinary method of slices fellenius, infinite slope factor of safety, pseudostatic seismic slope stability, embankment slope stability check, critical slip circle search
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = civil.slopeStability(ctx, {
+      mode: "circular_bishop",
+      slope_height_ft: 25,
+      horizontal_to_vertical: 2.0,
+      c_psf: 250,
+      phi_deg: 28,
+      gamma_pcf: 120,
+      ru: 0.1,
+      kh: 0,
+      n_slices: 20,
+      required_fs_static: 1.5,
+      mark: "East Embankment 2H:1V",
+    });
+    ctx.report("Slope stability", { status: res.status, fsStatic: res.fsStatic, fsFellenius: res.detail.circular?.governingResult.fsFellenius });
+  },
+});
+```
+
+</details>
+
+## civil.slopeStabilityBlock
+
+Build a live `civil.slope_stability` calculation sheet block (`{ template, title, options }`) for Simplified Bishop, Fellenius OMS, or infinite slope stability to pass directly into `documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.
+
+```ts
+slopeStabilityBlock(spec: CivilSlopeStabilityBlockSpec): CivilSlopeStabilityBlockResult
+```
+
+Topics: civil, geotechnical, slope stability, bishop, fellenius, infinite slope, calc block, calculation sheet, C-506
+
+Search phrases: place slope stability calculation block on sheet, geotechnical slope stability sheet block, bishop slope stability calc block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = civil.slopeStabilityBlock({
+      mode: "circular_bishop",
+      slope_height_ft: 25,
+      horizontal_to_vertical: 2.0,
+      c_psf: 250,
+      phi_deg: 28,
+      gamma_pcf: 120,
+      ru: 0.1,
+      mark: "East Embankment 2H:1V",
+    });
+    const sheet = documents.sheet(ctx, { number: "C-506", name: "GEOTECHNICAL SLOPE STABILITY CALCULATIONS", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: block.title, options: block.options });
   },
 });
 ```

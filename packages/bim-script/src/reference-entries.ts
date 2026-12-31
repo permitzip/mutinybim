@@ -9965,6 +9965,22 @@ export default defineScript({
     topics: ["civil", "narrative", "esc", "erosion control", "seeding", "seeding table", "stabilization", "general notes", "utility notes", "certification", "approval block", "model quantities", "disturbed area", "pipe length"],
   },
   {
+    name: "civil.slopeStability",
+    summary: "Deterministic USACE EM 1110-2-1902 / FHWA GEC-11 geotechnical slope stability analysis (`civil.slope_stability`): closed-form infinite slope translational check (with pore-water ratio `ru` or parallel seepage ratio `seepage_depth_ratio`) or circular slip Ordinary Method of Slices (Fellenius) plus Simplified Bishop iterative solver (`m_alpha > 0.2` guard, explicit slip circle or deterministic toe/base critical circle grid search), crest surcharge, and pseudostatic seismic loading (`kh`). Read-only.",
+    signature: "slopeStability(ctx: ScriptContext, spec: CivilSlopeStabilitySpec): CivilSlopeStabilityResult",
+    example: layout(`    const res = civil.slopeStability(ctx, {\n      mode: "circular_bishop",\n      slope_height_ft: 25,\n      horizontal_to_vertical: 2.0,\n      c_psf: 250,\n      phi_deg: 28,\n      gamma_pcf: 120,\n      ru: 0.1,\n      kh: 0,\n      n_slices: 20,\n      required_fs_static: 1.5,\n      mark: "East Embankment 2H:1V",\n    });\n    ctx.report("Slope stability", { status: res.status, fsStatic: res.fsStatic, fsFellenius: res.detail.circular?.governingResult.fsFellenius });`, "{}"),
+    searchPhrases: ["geotechnical slope stability", "simplified bishop circular slip", "ordinary method of slices fellenius", "infinite slope factor of safety", "pseudostatic seismic slope stability", "embankment slope stability check", "critical slip circle search"],
+    topics: ["civil", "geotechnical", "slope stability", "bishop", "simplified bishop", "fellenius", "ordinary method of slices", "infinite slope", "slip circle", "factor of safety", "pore water ratio", "ru", "pseudostatic", "seismic slope", "kh", "embankment", "cut slope", "usace em 1110-2-1902", "fhwa gec-11"],
+  },
+  {
+    name: "civil.slopeStabilityBlock",
+    summary: "Build a live `civil.slope_stability` calculation sheet block (`{ template, title, options }`) for Simplified Bishop, Fellenius OMS, or infinite slope stability to pass directly into `documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.",
+    signature: "slopeStabilityBlock(spec: CivilSlopeStabilityBlockSpec): CivilSlopeStabilityBlockResult",
+    example: layout(`    const block = civil.slopeStabilityBlock({\n      mode: "circular_bishop",\n      slope_height_ft: 25,\n      horizontal_to_vertical: 2.0,\n      c_psf: 250,\n      phi_deg: 28,\n      gamma_pcf: 120,\n      ru: 0.1,\n      mark: "East Embankment 2H:1V",\n    });\n    const sheet = documents.sheet(ctx, { number: "C-506", name: "GEOTECHNICAL SLOPE STABILITY CALCULATIONS", discipline: "civil" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: block.title, options: block.options });`, "{}"),
+    searchPhrases: ["place slope stability calculation block on sheet", "geotechnical slope stability sheet block", "bishop slope stability calc block"],
+    topics: ["civil", "geotechnical", "slope stability", "bishop", "fellenius", "infinite slope", "calc block", "calculation sheet", "C-506"],
+  },
+  {
     name: "branches.current",
     summary: "Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.",
     signature: "current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null",

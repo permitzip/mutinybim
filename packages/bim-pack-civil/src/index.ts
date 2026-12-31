@@ -81,6 +81,7 @@ export * from "./zoning-envelope";
 export * from "./zoning-check";
 export * from "./zoning-envelope-sheet";
 export * from "./slope-tie-in";
+export * from "./slope-stability";
 export * from "./feature-line-exchange";
 export * from "./street-reference";
 export * from "./pack";
