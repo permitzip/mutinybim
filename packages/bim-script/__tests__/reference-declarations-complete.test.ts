@@ -161,6 +161,9 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["RcBeamTorsionCheckResult", 'Same<Omit<K.RcBeamTorsionCheckResult, "calculation">, Omit<R.RcBeamTorsionCheckResult, "calculation">>'],
   ["RcBeamTorsionBlockSpec", "Same<Parameters<typeof K.structural.rcBeamTorsionBlock>[0], R.RcBeamTorsionBlockSpec>"],
   ["RcBeamTorsionBlockResult", "Same<ReturnType<typeof K.structural.rcBeamTorsionBlock>, R.RcBeamTorsionBlockResult>"],
+  ["DataCenterCoolingSpec", "Same<Parameters<typeof K.mechanical.dataCenterCooling>[1], R.DataCenterCoolingSpec>"],
+  ["DataCenterCoolingBlockSpec", "Same<Parameters<typeof K.mechanical.dataCenterCoolingBlock>[0], R.DataCenterCoolingBlockSpec>"],
+  ["DataCenterCoolingBlock", "Same<ReturnType<typeof K.mechanical.dataCenterCoolingBlock>, R.DataCenterCoolingBlock>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],
