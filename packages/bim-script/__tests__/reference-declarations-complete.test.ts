@@ -256,6 +256,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["ProposedSubstituteInput", 'Same<Omit<K.ProposedSubstituteInput, "catalog">, Omit<G.ProposedSubstituteInput, "catalog">>'],
   ["ProposedConnectionInput", "Same<K.ProposedConnectionInput, G.ProposedConnectionInput>"],
   ["SubstitutionCheckResult", "Same<K.SubstitutionCheckResult, G.SubstitutionCheckResult>"],
+  ["ProgressVsBaselineSpec", "Same<K.ProgressVsBaselineSpec, R.ProgressVsBaselineSpec>"],
+  ["ProgressVsBaselineResult", "Same<K.ProgressVsBaselineResult, R.ProgressVsBaselineResult>"],
   ["ReadPlanFrame", "Same<K.ReadPlanFrame, R.ReadPlanFrame>"],
   ["PlanReadNearestLabel", "Same<K.PlanReadNearestLabel, R.PlanReadNearestLabel>"],
   ["PlanReadTag", "Same<K.PlanReadTag, R.PlanReadTag>"],

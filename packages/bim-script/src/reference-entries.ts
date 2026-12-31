@@ -262,6 +262,32 @@ export default defineScript({
     example: kitExampleSource("install-progress"),
   },
   {
+    name: "schedule.progressVsBaseline",
+    summary: "Compare installed-status progress on a day (on, YYYY-MM-DD; never the clock) alongside stage-assignment and planned-date drift since a baseline stage snapshot (baseline: from schedule.stageAt at a saved revision, or schedule.stageNow / StageAtSnapshot). Reuses schedule.progress and compareStageAt so each stage reports baselineCount vs currentCount, reassignedIn, reassignedOut (with deferredIncomplete, movedLater, wasLateUnderBaselineStage), newlyStaged, unstaged, deferredIncompleteCount (elements in the stage at baseline that are not installed by on and were moved to another stage), and plannedDatesShift. Preserves the 40-element assessment cap in notAssessed, fails closed on unread history, and warns when baseline equals current revision or coverage is partial. Read-only; needs reads: { all: true }.",
+    signature: "progressVsBaseline(ctx: ScriptContext, spec: ProgressVsBaselineSpec): ProgressVsBaselineResult",
+    topics: ["progress", "installed", "4d", "baseline", "stage history", "reassigned", "restaged", "re-staged", "deferred", "late", "schedule drift", "saved version", "stageAt", "plan vs actual"],
+    searchPhrases: ["install progress baseline", "stage history in progress", "progress vs baseline", "reassigned elements late work", "deferred incomplete stage progress", "4d plan shift installed status", "stage drift install progress"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    all: true,
+  },
+  parameters: {},
+  run(ctx) {
+    const baseline = schedule.stageNow(ctx, ["w-1"]);
+    const report = schedule.progressVsBaseline(ctx, { on: "2027-01-31", baseline });
+    ctx.report("Progress vs baseline", {
+      totals: report.progress.totals,
+      drift: report.stageHistory.totals,
+      warnings: report.stageHistory.warnings,
+    });
+  },
+});
+`,
+  },
+  {
     name: "schedule.installStatusFilter",
     summary: "The installed-status view filter on a day (on, YYYY-MM-DD; never the clock): the classes the editor colours the live model by, and printed views with a saved `installStatusFilter` hatch by in monochrome, in legend order (inspected, installed, late, not_started, unreadable), each with its element ids. Save a filter on a view with `documents.setView(ctx, view, { installStatusFilter: { on, display?, other?, hatch? } })`. Only elements in a construction stage or with an installed record are classed; late: the stage's planned finish has passed by the day (finish day included) with no install counted. Needs reads: { all: true }.",
     signature: "installStatusFilter(ctx: ScriptContext, options: { on: string }): InstallStatusFilter",
@@ -8997,6 +9023,21 @@ export default defineScript({
     topics: ["plumbing", "civil", "service availability", "availability letter", "will serve", "utility demand", "water demand", "sewer flow", "sewer demand", "wastewater flow", "gpd", "gallons per day", "peak gpm", "wsfu", "fixture units", "unit mix", "bedrooms", "dwelling units", "multifamily", "amenities", "pool", "clubhouse", "meter size", "water meter", "service size", "peak factor", "harmon", "hunter curve"],
   },
   {
+    name: "plumbing.fireHydraulics",
+    summary: "NFPA 13 (2022) Hazen-Williams fire sprinkler remote branch-line and feed-main hydraulic demand calculator (`plumbing.fire_hydraulics`). Balances K-factor discharge from remote end head #1 (with the 7.0 psi minimum operating pressure floor per §28.2.4.11) back to the cross main, computes Table 28.2.3.1.1 fitting equivalent lengths with the Table 28.2.3.2.1 (C/120)^1.85 multiplier, marches through cross main, feed main, riser, elevation head (0.433 psi/ft), and explicit backflow/device losses, and compares combined sprinkler + hose demand against a hydrant flow test supply curve. Tree/remote-branch scope only (looped Hardy-Cross grids are out of scope).",
+    signature: "fireHydraulics(ctx: ScriptContext, spec: FireHydraulicsSpec): FireHydraulicsResult",
+    example: layout(`    const calc = plumbing.fireHydraulics(ctx, {\n      hazard_class: "light",\n      design_density_gpm_sqft: 0.10,\n      system_type: "wet",\n      pipe_schedule: "sch40_steel",\n      active_branch_lines: 2,\n      branch_heads: [\n        { id: "H1", k_factor: 5.6, coverage_area_sqft: 130, length_to_next_ft: 12, nominal_size_in: 1 },\n        { id: "H2", k_factor: 5.6, coverage_area_sqft: 130, length_to_next_ft: 12, nominal_size_in: 1.25 },\n        { id: "H3", k_factor: 5.6, coverage_area_sqft: 130, length_to_next_ft: 10, nominal_size_in: 1.5, fittings: [{ kind: "tee_90", count: 1 }] },\n      ],\n      main_segments: [\n        { name: "Feed Main FM-1", nominal_size_in: 3, length_ft: 80, fittings: [{ kind: "elbow_90", count: 2 }] },\n        { name: "Riser R-1", nominal_size_in: 4, length_ft: 20, elevation_rise_ft: 15, fittings: [{ kind: "swing_check", count: 1 }, { kind: "gate_valve", count: 1 }] },\n      ],\n      outside_hose_gpm: 100,\n      water_supply: { static_psi: 65, residual_psi: 50, test_flow_gpm: 500, safety_margin_psi: 5 },\n    });\n    ctx.report("NFPA 13 Hydraulics", { status: calc.status, demandPsi: calc.demandPressurePsi, availablePsi: calc.availableSupplyPsi, marginPsi: calc.pressureMarginPsi, totalGpm: calc.totalFlowGpm });`, '{ levels: true, calc: ["plumbing.fire_hydraulics"] }'),
+    topics: ["nfpa 13", "fire sprinkler hydraulics", "sprinkler calculation", "hazen williams", "k-factor", "branch line", "feed main", "hydrant flow test", "water supply curve", "pressure margin", "sprinkler demand", "fire protection"],
+    searchPhrases: ["nfpa 13 hydraulic calculation", "fire sprinkler hydraulic demand", "hazen williams sprinkler branch line"],
+  },
+  {
+    name: "plumbing.fireHydraulicsBlock",
+    summary: "Places a live NFPA 13 (2022) fire sprinkler hydraulic demand calculation sheet block (`plumbing.fire_hydraulics`) on a sheet: design basis, remote branch and main segment friction/elevation/velocity schedule, and water supply margin summary (`PASS`/`FAIL`). Validates all inputs through `plumbing.fire_hydraulics` before placing.",
+    signature: "fireHydraulicsBlock(ctx: ScriptContext, spec: FireHydraulicsBlockSpec): FireHydraulicsBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "FP-101", name: "FIRE SPRINKLER HYDRAULICS" });\n    const placed = plumbing.fireHydraulicsBlock(ctx, {\n      sheet,\n      at: { x: units.mm(25), y: units.mm(25) },\n      mark: "Riser R-1",\n      inputs: {\n        hazard_class: "light",\n        design_density_gpm_sqft: 0.10,\n        system_type: "wet",\n        pipe_schedule: "sch40_steel",\n        active_branch_lines: 2,\n        branch_heads: [\n          { id: "H1", k_factor: 5.6, coverage_area_sqft: 130, length_to_next_ft: 12, nominal_size_in: 1 },\n          { id: "H2", k_factor: 5.6, coverage_area_sqft: 130, length_to_next_ft: 12, nominal_size_in: 1.25 },\n          { id: "H3", k_factor: 5.6, coverage_area_sqft: 130, length_to_next_ft: 10, nominal_size_in: 1.5, fittings: [{ kind: "tee_90", count: 1 }] },\n        ],\n        main_segments: [\n          { name: "Feed Main FM-1", nominal_size_in: 3, length_ft: 80, fittings: [{ kind: "elbow_90", count: 2 }] },\n          { name: "Riser R-1", nominal_size_in: 4, length_ft: 20, elevation_rise_ft: 15, fittings: [{ kind: "swing_check", count: 1 }, { kind: "gate_valve", count: 1 }] },\n        ],\n        outside_hose_gpm: 100,\n        water_supply: { static_psi: 65, residual_psi: 50, test_flow_gpm: 500, safety_margin_psi: 5 },\n      },\n    });\n    ctx.report("Placed NFPA 13 block", { itemId: placed.itemId, status: placed.result.status, marginPsi: placed.result.pressureMarginPsi });`, '{ levels: true, kinds: ["sheet"], calc: ["plumbing.fire_hydraulics"] }'),
+    topics: ["nfpa 13", "fire sprinkler calc block", "hydraulic calculation sheet", "sprinkler sheet block", "placeCalcBlock", "plumbing.fire_hydraulics", "water supply margin"],
+  },
+  {
     name: "plumbing.connectCombustionVent",
     summary: "Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.",
     signature: "connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult",
@@ -10547,10 +10588,10 @@ export default defineScript({
   },
   {
     name: "ifc.exportReport",
-    summary: "What an IFC export of the whole model would write, skip and say, from the writer itself, with no file: `schema` (\"IFC4X3_ADD2\"), `summary`, `counts` (the export answer's: elements, openings, storeys, spaces, propertySets, quantitySets…), `byEntity` (\"IfcWall\": 12), `skipped` (each kind left out, how many and why), `coverage` by IFC class (`elements`, and how many have a property set and a quantity set of their own, not their type's), `approximated` (each element the file would hold other than as the model has it, by id: `kind` \"proxy\" for IfcBuildingElementProxy, \"predefined_type\" for an adjusted predefined type, \"placeholder_body\" for a box, a flat body or a leg per port, \"no_body\", \"mesh\" for a modelled solid as triangles, or \"without_recesses\" for a wall written whole though the model cuts recesses into it, with `ifcClass` and the writer's `why`, decided as it writes each one), and the writer's `warnings` and `notes` unchanged. An export's answer carries the same schema, notes, coverage and approximated in exported_files[].metadata (approximated: the first 100 and approximated_total past that). It runs the same writer as documents.exportModel(ctx, { format: \"ifc\" }) on the model as the script has it now, its own edits included, and drops the bytes. Makes no edit. Needs reads: { all: true }; it walks the whole model like an export, so call it once. Showcase sheet G-932 shows the coverage table.",
+    summary: "What an IFC export of the whole model would write, skip and say, from the writer itself, with no file: `schema` (\"IFC4X3_ADD2\"), `summary`, `counts` (the export answer's: elements, openings, storeys, spaces, propertySets, quantitySets…), `byEntity` (\"IfcWall\": 12), `skipped` (each kind left out, how many and why), `coverage` by IFC class (`elements`, and how many have a property set and a quantity set of their own, not their type's), `approximated` (each element the file would hold other than as the model has it, by id: `kind` \"proxy\" for IfcBuildingElementProxy, \"predefined_type\" for an adjusted predefined type, \"placeholder_body\" for a box, a flat body or a leg per port, \"no_body\", \"mesh\" for a modelled solid as triangles, or \"without_recesses\" for a wall written whole though the model cuts recesses into it, with `ifcClass` and the writer's `why`, decided as it writes each one), and the writer's `warnings` and `notes` unchanged. An export's answer carries the same schema, notes, coverage and approximated in exported_files[].metadata (approximated: the first 100 and approximated_total past that). It runs the same writer as documents.exportModel(ctx, { format: \"ifc\" }) on the model as the script has it now, its own edits included, and drops the bytes. Makes no edit. Needs reads: { all: true }; it walks the whole model like an export, so call it once. Examples: ifc-export-report and ifc-qto-coverage-check. Showcase sheet G-932 shows the coverage table.",
     signature: "exportReport(ctx: ScriptContext): IfcExportReportRead",
     example: kitExampleSource("ifc-export-report"),
-    searchPhrases: ["what will the IFC export write", "check the IFC export before exporting", "which walls have no quantity set in IFC", "IFC export coverage by class", "will my walls export as IfcWall or proxies", "IFC export report in a script", "count IFC entities before export", "base quantities missing from the IFC export", "which elements does the IFC export approximate", "which elements leave as proxies"],
+    searchPhrases: ["what will the IFC export write", "check the IFC export before exporting", "which walls have no quantity set in IFC", "IFC export coverage by class", "will my walls export as IfcWall or proxies", "IFC export report in a script", "count IFC entities before export", "base quantities missing from the IFC export", "fail when walls slabs beams or columns lack IFC quantity sets", "which elements does the IFC export approximate", "which elements leave as proxies"],
     topics: ["ifc", "export", "export report", "coverage", "property set", "quantity set", "base quantities", "qto", "pset", "IfcWall", "IfcBuildingElementProxy", "proxy", "byEntity", "skipped", "warnings", "schema", "IFC4X3_ADD2", "approximated", "placeholder body", "no body", "mesh", "predefined type", "G-932"],
   },
   {
