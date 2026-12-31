@@ -10,6 +10,8 @@ export interface RafterTieGeometry {
   readonly rafter_spacing_in: number;
   readonly every: number;
   readonly collar_every?: number;
+  /** To the collar tie's centre, for one over this pair or, where the pair has none, one like it. */
+  readonly collar_above_plate_in?: number;
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -27,9 +29,10 @@ export function rafterTieGeometryOf(read: RoofFramingRead, key?: string): Rafter
   const held = read.members.find((m) => pair.rafters.includes(m.key) && m.between?.length);
   if (held) return { refused: `Rafter ${held.key} also bears on ${held.between?.map((b) => b.on).join(", ")} between its wall and the ridge. How much that takes of the push depends on stiffness, so work the tie force out by hand.` };
   if (settings.spacingMm === null || !settings.rafterTies) return { refused: `${read.framingId} has no rafter spacing.` };
+  const over = settings.collarTies ? read.members.filter((m) => m.role === "collar_tie" && m.pair).sort((x, y) => Number(y.pair?.rafters.some((k) => pair.rafters.includes(k))) - Number(x.pair?.rafters.some((k) => pair.rafters.includes(k))))[0]?.pair : undefined;
   return {
     pair: `${tie.key}: ${pair.rafters.join(" and ")}`,
     runs_ft: [r3(pair.runsMm[0] / 304.8), r3(pair.runsMm[1] / 304.8)], ridge_above_plate_in: r3(pair.ridgeAbovePlateMm / 25.4), tie_above_plate_in: r3(pair.tieAbovePlateMm / 25.4),
-    rafter_spacing_in: r3(settings.spacingMm / 25.4), every: settings.rafterTies.every, ...(settings.collarTies ? { collar_every: settings.collarTies.every } : {}),
+    rafter_spacing_in: r3(settings.spacingMm / 25.4), every: settings.rafterTies.every, ...(settings.collarTies ? { collar_every: settings.collarTies.every } : {}), ...(over ? { collar_above_plate_in: r3(over.tieAbovePlateMm / 25.4) } : {}),
   };
 }
