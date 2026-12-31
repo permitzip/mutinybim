@@ -139,6 +139,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["StructuralSimpleBeamResult", 'Same<Omit<K.StructuralSimpleBeamFromCriteriaResult, "calculation">, Omit<R.StructuralSimpleBeamFromCriteriaResult, "calculation">>'],
   ["SimpleBeamReactionBoundsInput", "Same<Parameters<typeof K.structural.simpleBeamReactionBounds>[0], R.SimpleBeamReactionBoundsInput>"],
   ["SimpleBeamReactionBoundsResult", "Same<ReturnType<typeof K.structural.simpleBeamReactionBounds>, R.SimpleBeamReactionBoundsResult>"],
+  ["SeismicDriftCheckSpec", "Same<Parameters<typeof K.structural.seismicDriftCheck>[1], R.SeismicDriftCheckSpec>"],
+  ["SeismicDriftCheckResult", 'Same<Omit<K.SeismicDriftCheckResult, "calculation">, Omit<R.SeismicDriftCheckResult, "calculation">>'],
+  ["SeismicDriftBlockSpec", "Same<Parameters<typeof K.structural.seismicDriftBlock>[0], R.SeismicDriftBlockSpec>"],
+  ["SeismicDriftBlockOptions", "Same<ReturnType<typeof K.structural.seismicDriftBlock>, R.SeismicDriftBlockOptions>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],
@@ -187,6 +191,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["ScriptExportOptions", 'Same<Pick<K.ScriptExportRequest, "options">, Pick<R.ScriptExportRequest, "options">>'],
   ["CivilExportLandXmlFileSpec", "Same<K.CivilExportLandXmlFileSpec, NonNullable<Parameters<typeof R.civil.exportLandXmlFile>[1]>>"],
   ["RadianceExportFileSpec", "Same<K.RadianceExportFileSpec, NonNullable<Parameters<typeof R.electrical.exportRadianceFile>[1]>>"],
+  ["AnnualDaylightStudySpec", "Same<K.AnnualDaylightStudySpec, Parameters<typeof R.electrical.annualDaylightStudy>[1]>"],
+  ["AnnualDaylightStudyResult", "Same<K.AnnualDaylightStudyResult, ReturnType<typeof R.electrical.annualDaylightStudy>>"],
+  ["AnnualDaylightRoomResult", "Same<K.AnnualDaylightRoomResult, R.AnnualDaylightRoomResult>"],
+  ["AnnualDaylightUnstudiedRoom", "Same<K.AnnualDaylightUnstudiedRoom, R.AnnualDaylightUnstudiedRoom>"],
   ["ExportModelSpec", "Same<K.ExportModelSpec, NonNullable<Parameters<typeof R.documents.exportModel>[1]>>"],
   ["SheetLayoutItemBox", "Same<K.SheetLayoutItemBox, R.SheetLayoutItemBox>"],
   ["InsertDisconnectSpec", "Same<K.InsertDisconnectSpec, R.InsertDisconnectSpec>"],
@@ -214,6 +222,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["SafetyZoneFallHazardsSpec", "Same<K.SafetyZoneFallHazardsSpec, R.SafetyZoneFallHazardsSpec>"],
+  ["ScriptSiteZone", "Same<K.ScriptSiteZone, R.ScriptSiteZone>"],
   ["ReadPlanFrame", "Same<K.ReadPlanFrame, R.ReadPlanFrame>"],
   ["PlanReadNearestLabel", "Same<K.PlanReadNearestLabel, R.PlanReadNearestLabel>"],
   ["PlanReadTag", "Same<K.PlanReadTag, R.PlanReadTag>"],
@@ -223,6 +233,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadFixtures", "Same<K.PlanReadFixtures, R.PlanReadFixtures>"],
   ["PlanReadSummary", "Same<K.PlanReadSummary, R.PlanReadSummary>"],
   ["RegisteredPlanReport", "Same<K.RegisteredPlanReport, ReturnType<typeof R.documents.readPlan>>"],
+  ["WallSlabContactSpec", "Same<K.WallSlabContactSpec, R.WallSlabContactSpec>"],
+  ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
+  ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
+  ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {
