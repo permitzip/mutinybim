@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
+Reference case coverage: **30/133 calcs** (79 cases, 24 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (45 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 12 / 62 | 40 | 4 |
-| **Total** | **29 / 132** | **74** | **22** |
+| `struct` | 13 / 63 | 45 | 6 |
+| **Total** | **30 / 133** | **79** | **24** |
 
 ## Calculations
 
@@ -149,6 +149,7 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `struct.wood_header_design` | Wood header design and size selection (NDS 2018 or 2024) | struct | Selects a header size for one opening: every size the stated design value sets are made in, within the depth, breadth and ply limits, is checked with struct.wood_beam (bending, shear, bearing, deflection; NDS 2018 or 2024, ASD) under stated loads, from the shallowest. Returns the selected size, its governing check, and every rejected size with why. Selects nothing when no size passes or an input is missing. | none yet |
 | `struct.wood_member` | Wood member on several supports (NDS 2018 or 2024, ASD or LRFD) | struct | A continuous, cantilevered or simple wood beam, joist or girder under signed dead, live, roof live, snow, wind and seismic loads: every ASCE 7 basic combination with live load span by span, moment and shear envelopes, bending with each edge's own bracing, shear, end notches, bearing and net uplift at each support, and deflection. Sawn dimension lumber, LVL, PSL, LSL, glulam or an I-joist, from the values the engineer states. A design aid. | none yet |
 | `struct.wood_roof_member` | Wood roof member (NDS 2018 or 2024, ASD) | struct | One sawn member of a wood roof (rafter, tail rafter, trimmer, header or ridge beam piece) as a simply supported rectangular beam with struct.wood_beam: the span along the slope, the load square to the member and the level seat as its bearing, then bending with beam stability, shear, bearing and deflection. The roof framing gives the geometry; the engineer states the loads, their basis and source, the design values and their source, and the limits. Runs only under a confirmed NDS 2018 Code of Record. Axial force, rafters on a ridge board, hips, valleys, jacks and trusses are not designed here. A design aid, not a finding of NDS compliance. | none yet |
+| `struct.wood_shear_wall` | Wood structural panel shear wall design (AWC SDPWS-2021 Ch. 4) | struct | ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design: §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal unit shear v_n, framing specific gravity factor C_G = min(1, 1 - (0.50 - G)), double-sided sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 / §4.3.5.5.1 aspect ratio reductions (1.25 - 0.125 h/b or 2b/h), overturning, hold-down tension, compression chord, sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection. | 5 (5 hand; 2 edge) |
 | `struct.wood_sloped_member` | Sloped rafter, hip or valley with its ties (NDS 2018 or 2024) | struct | A rafter pair at a ridge board, or one rafter, hip or valley held up at its peak or under a stated push: axial force, bending and shear along the slope for every ASCE 7 combination, the rafter tie as a member with its connection, and the collar tie when the roof lifts. An overhang's relief counts only by choice, and a collar tie never counts as a rafter tie. | none yet |
 | `struct.wood_stud` | Wood stud in axial compression (NDS 2018 or 2024) | struct | A wood stud or group of studs in concentric axial compression to the NDS, 2018 or 2024: compression with the column stability factor CP, le/d ≤ 50, and bearing on the plates. Loads, Ke, weak-axis bracing and design values are stated. For bending with axial load use struct.wood_beam_column. | none yet |
 | `struct.wood_truss_analysis` | Wood truss forces, lumber and reactions (NDS 2018 or 2024) | struct | A plane wood truss under load sets you state: force along every member, bending in the chords, the lumber checked through struct.wood_beam_column, and reactions by load case with sideways force and uplift. Plates are compared only with the plate maker's values you state. Without them the truss is incomplete, never a pass. | none yet |

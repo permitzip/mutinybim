@@ -3205,6 +3205,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
   },
   {
+    name: "wood-shear-wall",
+    title: "Wood structural panel shear wall design (AWC SDPWS-2021 Ch. 4)",
+    builds: "Runs struct.wood_shear_wall via structural.woodShearWallCheck for a single-sided seismic ASD Structural I wall and a multi-segment seismic LRFD SPF wall line (with 2b/h aspect ratio reduction and C_d drift check): §4.1.4 ASD/LRFD capacity conversion from sourced Table 4.3A v_n, specific gravity C_G, unblocked C_ub, Table 4.3.3 fail-closed aspect ratio limits, overturning, hold-down tension, compression chord, sill anchor bolts, and §4.3.2 Eq. 4.3-1 three-term deflection, then places live calculation blocks on a new sheet via structural.woodShearWallBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "wood shear wall", "shear wall", "SDPWS", "SDPWS-2021", "AWC SDPWS", "Table 4.3A", "Table 4.3.3", "Table 4.3.5.3", "Eq. 4.3-1", "wood structural panel", "hold-down", "sill anchor bolt", "aspect ratio", "shear wall deflection", "structural.woodShearWallCheck", "structural.woodShearWallBlock", "struct.wood_shear_wall", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

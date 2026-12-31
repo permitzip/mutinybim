@@ -621,6 +621,18 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Wood structural panel shear wall design (AWC SDPWS-2021 Ch. 4)
+
+Task: wood shear wall design
+
+Design single- or multi-segment wood structural panel shear walls per ANSI/AWC SDPWS-2021 Chapter 4 via `structural.woodShearWallCheck` (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal v_n, specific gravity C_G, double-sided sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 / §4.3.5.5.1 aspect ratio reductions, overturning/hold-down tension, compression chord, sill anchor bolts, and §4.3.2 Eq. 4.3-1 three-term deflection.
+
+1. structural.woodShearWallCheck(ctx, spec) (or ctx.calc({ calc: "struct.wood_shear_wall", inputs })) with basis, load_type, panel_grade, panel_thickness_in, nail_size, edge_nail_spacing_in, blocked, sheathing_sides, sourced specific_gravity and nominal_unit_shear_plf (plus optional apparent_shear_stiffness_kips_in, hold_down_capacity_kip, anchor_bolt_capacity_kip, chord_area_in2, chord_e_psi, delta_a_in, cd, ie, allowable_drift_ratio), v_demand_kip, and segments.
+2. Inspect detail.baseDesignCapacityPlf, detail.segments (aspectRatio, aspectFactor, unitShearPlf, designCapacityPlf, shearUtilization, holdDownTensionKip, chordCompressionKip, requiredAnchorSpacingIn, deflectionTotalIn, designDeflectionIn, driftUtilization), and detail.passes.
+3. On a sheet: const block = structural.woodShearWallBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `structural.woodShearWallCheck`, `structural.woodShearWallBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

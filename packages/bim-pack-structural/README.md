@@ -112,6 +112,20 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   segments. When dead load is given, `dead_load_factor` must be supplied with
   its source; omitted dead loads or capacities produce `null` with a "Not
   checked" warning. Shown live on Showcase S-703.
+- **Wood structural panel shear wall design** (`struct.wood_shear_wall`):
+  ANSI/AWC SDPWS-2021 Chapter 4 shear wall design using sourced Table 4.3A
+  nominal unit shear `v_n` and apparent shear stiffness `G_a`, §4.1.4 ASD
+  (wind `/ 2.0`, seismic `/ 2.8`) and LRFD (wind `× 0.80`, seismic `× 0.50`)
+  conversion, framing specific gravity factor `C_G = min(1, 1 - (0.50 - G))`,
+  double-sided sheathing (§4.3.5.4.1), unblocked factor `C_ub` (Table 4.3.5.3),
+  Table 4.3.3 fail-closed aspect ratio limits (`3.5:1` blocked, `2.0:1`
+  unblocked), §4.3.3.2 (`1.25 - 0.125 h/b`) and §4.3.5.5.1 Exception 1 (`2b/h`)
+  aspect ratio reductions, overturning/hold-down tension, compression chord,
+  sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection
+  (`8vh³/(EAb) + vh/(1000Ga) + hΔa/b`). Runs standalone via `ctx.calc` /
+  `structural.woodShearWallCheck` and as a live calculation sheet block
+  (`CALC_SHEET_POINT` / `structural.woodShearWallBlock`). Five hand-worked
+  reference cases ship with it.
 - **Geotechnical bearing capacity and settlement** (`struct.geo_bearing_capacity_general`,
   `struct.geo_consolidation_settlement`, `struct.geo_immediate_settlement`):
   standalone shallow-foundation calcs run with `ctx.calc` (no model needed) and

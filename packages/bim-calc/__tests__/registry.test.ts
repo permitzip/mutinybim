@@ -253,6 +253,8 @@ describe("the catalogue", () => {
       "struct.wood_member",
       // Sawn wood roof members, from the roof framing.
       "struct.wood_roof_member",
+      // AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design (#76).
+      "struct.wood_shear_wall",
       "struct.wood_sloped_member",
       "struct.wood_stud",
       "struct.wood_truss_analysis",

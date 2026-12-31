@@ -115,6 +115,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("seismic-drift-pdelta"),
   },
   {
+    name: "structural.woodShearWallCheck",
+    summary: "Run ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal unit shear v_n, framing specific gravity factor C_G = min(1, 1 - (0.50 - G)), double-sided identical sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 (1.25 - 0.125 h/b) and §4.3.5.5.1 Exception 1 (2b/h) aspect ratio factors, overturning/hold-down tension, compression chord, sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection (`8vh^3/(EAb) + vh/(1000Ga) + h*Delta_a/b`). Sourced Table 4.3A values required; omitted optional capacities/deflection inputs return null with explicit Not checked warnings. Read only.",
+    topics: ["structural", "wood shear wall", "shear wall", "SDPWS", "SDPWS-2021", "AWC SDPWS", "Table 4.3A", "Table 4.3.3", "Table 4.3.5.3", "Eq. 4.3-1", "wood structural panel", "hold-down", "sill anchor bolt", "aspect ratio", "deflection", "struct.wood_shear_wall", "lateral", "read only"],
+    signature: "woodShearWallCheck(ctx: ScriptContext, spec: WoodShearWallCheckSpec): WoodShearWallCheckResult",
+    example: kitExampleSource("wood-shear-wall"),
+  },
+  {
+    name: "structural.woodShearWallBlock",
+    summary: "Validate ANSI/AWC SDPWS-2021 Chapter 4 wood shear wall inputs and build flat sheet block options (`template: \"struct.wood_shear_wall\"`, `title`, `options`, chunking `segments_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.",
+    topics: ["structural", "wood shear wall", "shear wall", "SDPWS", "SDPWS-2021", "calc block", "sheet block", "struct.wood_shear_wall", "documents.placeCalcBlock"],
+    signature: "woodShearWallBlock(spec: WoodShearWallBlockSpec): WoodShearWallBlockOptions",
+    example: kitExampleSource("wood-shear-wall"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -3760,6 +3774,156 @@ export interface SeismicDriftBlockOptions {
   readonly template: "struct.asce7_seismic_drift";
   readonly title: string;
   readonly options: Readonly<Record<string, string | number>>;
+}
+export type WoodShearWallBasis = "ASD" | "LRFD";
+export type WoodShearWallLoadType = "seismic" | "wind";
+export type WoodShearWallPanelGrade = "structural_i" | "sheathing";
+export type WoodShearWallNailSize = "6d_common" | "8d_common" | "10d_common";
+export type WoodShearWallHoldDownFace = "inside" | "outside" | "centered";
+export type WoodShearWallAspectMethod = "sdpws_4_3_3_2" | "two_b_over_h";
+export interface WoodShearWallSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface WoodShearWallSegmentSpec {
+  readonly id: string;
+  readonly length_ft: number;
+  readonly height_ft: number;
+  readonly hold_down_arm_ft?: number;
+  readonly dead_load_plf?: number;
+  readonly m_top_kip_ft?: number;
+  readonly chord_area_in2?: number;
+  readonly chord_e_psi?: number;
+  readonly delta_a_in?: number;
+  readonly hold_down_capacity_kip?: WoodShearWallSourcedInput;
+}
+export interface WoodShearWallCheckSpec {
+  readonly basis: WoodShearWallBasis;
+  readonly load_type: WoodShearWallLoadType;
+  readonly panel_grade: WoodShearWallPanelGrade;
+  readonly panel_thickness_in: number;
+  readonly nail_size: WoodShearWallNailSize;
+  readonly edge_nail_spacing_in: number;
+  readonly field_nail_spacing_in?: number;
+  readonly stud_spacing_in?: number;
+  readonly blocked?: boolean;
+  readonly sheathing_sides?: 1 | 2;
+  readonly hold_down_face?: WoodShearWallHoldDownFace;
+  readonly specific_gravity: WoodShearWallSourcedInput;
+  readonly nominal_unit_shear_plf: WoodShearWallSourcedInput;
+  readonly apparent_shear_stiffness_kips_in?: WoodShearWallSourcedInput;
+  readonly v_demand_kip: number;
+  readonly dead_load_factor?: WoodShearWallSourcedInput;
+  readonly hold_down_capacity_kip?: WoodShearWallSourcedInput;
+  readonly anchor_bolt_capacity_kip?: WoodShearWallSourcedInput;
+  readonly chord_area_in2?: number;
+  readonly chord_e_psi?: number;
+  readonly delta_a_in?: number;
+  readonly cd?: WoodShearWallSourcedInput;
+  readonly ie?: WoodShearWallSourcedInput;
+  readonly allowable_drift_ratio?: WoodShearWallSourcedInput;
+  readonly aspect_ratio_method?: WoodShearWallAspectMethod;
+  readonly segments: readonly WoodShearWallSegmentSpec[];
+}
+export interface WoodShearWallSegmentResult {
+  readonly index: number;
+  readonly id: string;
+  readonly lengthFt: number;
+  readonly heightFt: number;
+  readonly aspectRatio: number;
+  readonly maxAspectRatio: number;
+  readonly aspectRatioPass: boolean;
+  readonly aspectFactor: number | null;
+  readonly aspectFactorSection: string | null;
+  readonly effectiveLengthFt: number;
+  readonly designCapacityPlf: number | null;
+  readonly shearKip: number | null;
+  readonly unitShearPlf: number | null;
+  readonly shearUtilization: number | null;
+  readonly shearPass: boolean;
+  readonly overturningMomentKipFt: number | null;
+  readonly resistingMomentKipFt: number | null;
+  readonly holdDownArmFt: number;
+  readonly holdDownArmAssumedFull: boolean;
+  readonly holdDownTensionKip: number | null;
+  readonly chordCompressionKip: number | null;
+  readonly holdDownUtilization: number | null;
+  readonly holdDownPass: boolean | null;
+  readonly requiredAnchorSpacingIn: number | null;
+  readonly requiredAnchorCount: number | null;
+  readonly deflectionBendIn: number | null;
+  readonly deflectionShearIn: number | null;
+  readonly deflectionAnchIn: number | null;
+  readonly deflectionTotalIn: number | null;
+  readonly designDeflectionIn: number | null;
+  readonly driftRatio: number | null;
+  readonly allowableDriftIn: number | null;
+  readonly driftUtilization: number | null;
+  readonly driftPass: boolean | null;
+  readonly deflectionMissing: readonly string[];
+}
+export interface WoodShearWallResult {
+  readonly basis: WoodShearWallBasis;
+  readonly loadType: WoodShearWallLoadType;
+  readonly panelGrade: WoodShearWallPanelGrade;
+  readonly panelThicknessIn: number;
+  readonly nailSize: WoodShearWallNailSize;
+  readonly edgeNailSpacingIn: number;
+  readonly fieldNailSpacingIn: number;
+  readonly studSpacingIn: number;
+  readonly blocked: boolean;
+  readonly sheathingSides: 1 | 2;
+  readonly specificGravity: number;
+  readonly cgFactor: number;
+  readonly tenDFactor: number;
+  readonly cubFactor: number;
+  readonly designFactorValue: number;
+  readonly designFactorLabel: string;
+  readonly maxAspectRatio: number;
+  readonly aspectRatioMethod: WoodShearWallAspectMethod;
+  readonly nominalUnitShearPlf: number;
+  readonly adjustedNominalPlf: number;
+  readonly baseDesignCapacityPlf: number;
+  readonly totalGaKipsIn: number | null;
+  readonly deadLoadFactor: number;
+  readonly deadLoadFactorDefaulted: boolean;
+  readonly chordCompDeadFactor: number;
+  readonly driftAmplificationFactor: number;
+  readonly totalLengthFt: number;
+  readonly totalEffectiveLengthFt: number;
+  readonly vDemandKip: number;
+  readonly maxShearUtilization: number | null;
+  readonly maxHoldDownTensionKip: number | null;
+  readonly maxHoldDownUtilization: number | null;
+  readonly maxChordCompressionKip: number | null;
+  readonly maxDesignDeflectionIn: number | null;
+  readonly maxDriftRatio: number | null;
+  readonly maxDriftUtilization: number | null;
+  readonly aspectRatioPasses: boolean;
+  readonly shearPasses: boolean;
+  readonly holdDownPasses: boolean | null;
+  readonly driftPasses: boolean | null;
+  readonly passes: boolean;
+  readonly segments: readonly WoodShearWallSegmentResult[];
+}
+export interface WoodShearWallCheckResult {
+  readonly calc: "struct.wood_shear_wall";
+  readonly passes: boolean;
+  readonly aspectRatioPasses: boolean;
+  readonly shearPasses: boolean;
+  readonly holdDownPasses: boolean | null;
+  readonly driftPasses: boolean | null;
+  readonly detail: WoodShearWallResult;
+  readonly calculation: RunResult;
+}
+export interface WoodShearWallBlockSpec extends WoodShearWallCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface WoodShearWallBlockOptions {
+  readonly template: "struct.wood_shear_wall";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 /** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
 export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }
