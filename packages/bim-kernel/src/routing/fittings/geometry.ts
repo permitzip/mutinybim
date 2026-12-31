@@ -1,3 +1,4 @@
+import { livePartType } from "../../parts";
 import { asElementId, type BimElement } from "../../types";
 import { add3, dir3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isRiserDirection, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
 import { riserBranchFitTarget } from "../rules";
@@ -183,8 +184,8 @@ const sameDim = (a: number | undefined, b: number): boolean => a !== undefined &
  */
 function connectorWidthAxis(elements: Elements, ref: PortRef, size: RunSize): RunPoint | null {
   const part = elements[ref.elementId];
-  const type = part?.kind === "part" ? elements[part.typeId] : undefined;
-  if (part?.kind !== "part" || type?.kind !== "part_type") return null;
+  const type = part?.kind === "part" ? livePartType(elements, part) : undefined;
+  if (part?.kind !== "part" || !type) return null;
   const declared = type.definition.connectors.find((c) => c.id === ref.port)?.widthAxis;
   const world = declared ? partConnector(part, type, ref.port) : null;
   if (!declared || !world || world.connector.shape !== "rect") return null;
