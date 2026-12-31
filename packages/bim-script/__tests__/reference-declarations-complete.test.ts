@@ -145,6 +145,9 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["SeismicDriftCheckResult", 'Same<Omit<K.SeismicDriftCheckResult, "calculation">, Omit<R.SeismicDriftCheckResult, "calculation">>'],
   ["SeismicDriftBlockSpec", "Same<Parameters<typeof K.structural.seismicDriftBlock>[0], R.SeismicDriftBlockSpec>"],
   ["SeismicDriftBlockOptions", "Same<ReturnType<typeof K.structural.seismicDriftBlock>, R.SeismicDriftBlockOptions>"],
+  ["Asce7SnowLoadsSpec", "Same<Parameters<typeof K.structural.asce7SnowLoadsCheck>[1], R.Asce7SnowLoadsSpec>"],
+  ["Asce7SnowLoadsCheckResult", 'Same<Omit<K.Asce7SnowLoadsCheckResult, "calculation">, Omit<R.Asce7SnowLoadsCheckResult, "calculation">>'],
+  ["Asce7SnowLoadsBlockResult", "Same<ReturnType<typeof K.structural.asce7SnowLoadsBlock>, R.Asce7SnowLoadsBlockResult>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],

@@ -191,6 +191,7 @@ describe("the catalogue", () => {
       "struct.asce7_seismic_base_shear",
       "struct.asce7_seismic_drift",
       "struct.asce7_seismic_vertical_distribution",
+      "struct.asce7_snow_loads",
       "struct.asce7_wind_mwfrs_directional",
       "struct.cfs_bearing",
       "struct.cfs_bracing",

@@ -2994,6 +2994,20 @@ export default defineScript({
     topics: ["structural", "concrete", "rc beam", "t-beam", "ACI 318-19", "calc block", "live block", "sheet", "placeCalcBlock", "struct.rc_beam"],
   },
   {
+    name: "structural.asce7SnowLoadsCheck",
+    summary: "Evaluate ASCE/SEI 7-22 Chapter 7 roof snow and drift loads (`struct.asce7_snow_loads`) using reliability-targeted ground snow load pg by Risk Category (no Is factor): flat roof pf = 0.7·Ce·Ct·pg (Eq. 7.3-1, Tables 7.3-1 & 7.3-2), low-slope minimum pm (Table 7.3-4: 25/30/35/40 psf by Risk Category), sloped roof ps = Cs·pf (Fig. 7.4-1a/b/c), snow density gamma = min(0.13·pg + 14, 30) pcf and balanced depth hb, §7.10 rain-on-snow surcharge (+8 psf), §7.6.1 unbalanced gable loads, and §7.7–§7.8 leeward/windward roof step and parapet drifts with ASCE 7-22 winter wind parameter W2 (Eq. 7.6-1), plus optional provided roof snow capacity evaluation. Read-only.",
+    signature: "asce7SnowLoadsCheck(ctx: ScriptContext, spec: Asce7SnowLoadsSpec): Asce7SnowLoadsCheckResult",
+    example: kitExampleSource("asce7-snow-loads"),
+    topics: ["structural", "snow", "snow load", "roof snow", "snow drift", "leeward drift", "windward drift", "parapet drift", "step drift", "rain on snow", "unbalanced gable", "winter wind parameter", "W2", "ASCE 7-22", "ASCE 7", "Chapter 7", "Table 7.3-1", "Table 7.3-2", "Table 7.3-4", "Fig. 7.4-1", "Eq. 7.6-1", "struct.asce7_snow_loads"],
+  },
+  {
+    name: "structural.asce7SnowLoadsBlock",
+    summary: "Validate ASCE/SEI 7-22 Chapter 7 roof snow and drift load inputs and build a live `struct.asce7_snow_loads` calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.",
+    signature: "asce7SnowLoadsBlock(spec: Asce7SnowLoadsSpec): Asce7SnowLoadsBlockResult",
+    example: kitExampleSource("asce7-snow-loads"),
+    topics: ["structural", "snow", "snow load", "roof snow", "snow drift", "ASCE 7-22", "Chapter 7", "calc block", "live block", "sheet", "placeCalcBlock", "struct.asce7_snow_loads"],
+  },
+  {
     name: "building.annotateDeck",
     summary: "Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE \"B\"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.",
     signature: "annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void",

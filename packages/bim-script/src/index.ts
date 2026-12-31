@@ -534,6 +534,23 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  Asce7SnowLoadsBlockResult,
+  Asce7SnowLoadsCheckResult,
+  Asce7SnowLoadsResult,
+  Asce7SnowLoadsSpec,
+  SnowCapacityStatus,
+  SnowGoverningCase,
+  SnowLoadsSourcedValue,
+  SnowRiskCategory,
+  SnowRoofExposure,
+  SnowRoofGeometry,
+  SnowStepDriftResult,
+  SnowSurfaceType,
+  SnowTerrainCategory,
+  SnowThermalCondition,
+  SnowUnbalancedGableResult,
+} from "./kit-snow-loads";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

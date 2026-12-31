@@ -3217,6 +3217,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "wind", "wind pressure", "wind mwfrs", "mwfrs", "directional procedure", "asce 7", "asce 7-22", "velocity pressure", "qz", "qh", "gcpi", "diaphragm", "diaphragm shear", "chord force", "shear wall", "shear wall unit shear", "unit shear", "hold-down", "hold down", "hold-down tension", "overturning", "lateral load", "calc block", "S-702", "S-703"],
   },
   {
+    name: "asce7-snow-loads",
+    title: "Roof snow and drift loads (ASCE 7-22 Chapter 7)",
+    builds: "Runs struct.asce7_snow_loads via structural.asce7SnowLoadsCheck on synthetic flat-roof step drift and 6:12 gable roofs using ASCE 7-22 reliability-targeted ground snow load pg (no Is factor), Table 7.3-1 Ce, Table 7.3-2 Ct, Table 7.3-4 low-slope minimum pm, Fig. 7.4-1 Cs, §7.10 rain-on-snow surcharge (+8 psf), §7.6.1 unbalanced gable loads, and §7.7–§7.8 leeward/windward drifts with winter wind parameter W2 (Eq. 7.6-1), then places a live calculation block on sheet S-796 via structural.asce7SnowLoadsBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "snow", "snow load", "roof snow", "snow drift", "leeward drift", "windward drift", "parapet drift", "step drift", "rain on snow", "unbalanced gable", "winter wind parameter", "W2", "asce 7", "asce 7-22", "chapter 7", "Table 7.3-1", "Table 7.3-2", "Table 7.3-4", "Fig. 7.4-1", "Eq. 7.6-1", "structural.asce7SnowLoadsCheck", "structural.asce7SnowLoadsBlock", "struct.asce7_snow_loads", "calc block", "S-796"],
+  },
+  {
     name: "geotech-bearing-settlement",
     title: "Geotechnical bearing capacity, consolidation and immediate settlement",
     builds: "Read-only: runs struct.geo_bearing_capacity_general (Vesic/Meyerhof with water table adjustment), struct.geo_consolidation_settlement (1D Terzaghi primary consolidation across layered OC/NC clay) and struct.geo_immediate_settlement (elastic half-space settlement) via ctx.calc on synthetic soil inputs carrying explicit sources, and shows null + 'Not checked' warnings when optional demand/allowable inputs are omitted.",

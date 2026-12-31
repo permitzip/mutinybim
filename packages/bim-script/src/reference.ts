@@ -3837,6 +3837,52 @@ export interface RcBeamResult {
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
 export interface RcBeamBlockResult { readonly template: "struct.rc_beam"; readonly options: Readonly<Record<string, string | number>> }
+export type SnowRiskCategory = "I" | "II" | "III" | "IV";
+export type SnowTerrainCategory = "B" | "C" | "D" | "above_treeline" | "alaska_treeless";
+export type SnowRoofExposure = "fully_exposed" | "partially_exposed" | "sheltered";
+export type SnowThermalCondition = "heated" | "just_above_freezing" | "unheated" | "freezer" | "continuously_heated_greenhouse";
+export type SnowRoofGeometry = "flat" | "gable" | "shed";
+export type SnowSurfaceType = "unobstructed_slippery" | "all_other";
+export type SnowGoverningCase = "balanced" | "minimum_low_slope" | "balanced_plus_rain_on_snow" | "unbalanced_gable_leeward" | "step_drift_peak";
+export type SnowCapacityStatus = "pass" | "fail" | "not_checked";
+export interface SnowLoadsSourcedValue { readonly value: number; readonly source: string }
+export interface Asce7SnowLoadsSpec {
+  readonly mark?: string; readonly pg_psf: SnowLoadsSourcedValue; readonly risk_category: SnowRiskCategory;
+  readonly terrain_category: SnowTerrainCategory; readonly roof_exposure: SnowRoofExposure; readonly thermal_condition: SnowThermalCondition;
+  readonly roof_geometry?: SnowRoofGeometry; readonly roof_slope_deg?: number; readonly roof_pitch_in_per_ft?: number;
+  readonly surface_type?: SnowSurfaceType; readonly warm_slippery_qualified?: boolean; readonly eave_to_ridge_ft?: number;
+  readonly simple_prismatic_members?: boolean; readonly winter_wind_parameter_w2?: SnowLoadsSourcedValue;
+  readonly step_height_ft?: number; readonly upper_roof_fetch_ft?: number; readonly lower_roof_fetch_ft?: number;
+  readonly provided_capacity_psf?: SnowLoadsSourcedValue;
+}
+export interface SnowUnbalancedGableResult {
+  readonly applicable: boolean; readonly checked: boolean; readonly mode: "narrow_prismatic" | "standard" | "not_applicable" | "not_checked";
+  readonly windwardPsf: number | null; readonly leewardSurchargePsf: number | null; readonly leewardPeakPsf: number | null;
+  readonly surchargeWidthFt: number | null; readonly hdGableFt: number | null; readonly slopeRatioS: number | null;
+}
+export interface SnowStepDriftResult {
+  readonly evaluated: boolean; readonly applicable: boolean; readonly skipReason: string | null;
+  readonly stepHeightFt: number | null; readonly clearHeightHcFt: number | null; readonly hcOverHb: number | null;
+  readonly hdLeeRawFt: number | null; readonly hdWindRawFt: number | null; readonly hdLeeClippedFt: number | null; readonly hdWindClippedFt: number | null;
+  readonly pdLeePsf: number | null; readonly pdWindPsf: number | null; readonly governingDirection: "leeward" | "windward" | null;
+  readonly hdUnclippedFt: number | null; readonly hdFt: number | null; readonly clippedByHc: boolean;
+  readonly pdPsf: number | null; readonly wdFt: number | null; readonly totalPeakPsf: number | null;
+}
+export interface Asce7SnowLoadsResult {
+  readonly pgPsf: number; readonly riskCategory: SnowRiskCategory; readonly terrainCategory: SnowTerrainCategory;
+  readonly roofExposure: SnowRoofExposure; readonly thermalCondition: SnowThermalCondition; readonly roofGeometry: SnowRoofGeometry;
+  readonly surfaceType: SnowSurfaceType; readonly roofSlopeDeg: number; readonly roofPitchInPerFt: number;
+  readonly ce: number; readonly ct: number; readonly cs: number; readonly csCurve: string;
+  readonly pfPsf: number; readonly psPsf: number; readonly isLowSlope: boolean; readonly pmCapPsf: number; readonly pmPsf: number | null;
+  readonly rainOnSnowChecked: boolean; readonly rainOnSnowApplies: boolean; readonly rainOnSnowPsf: number;
+  readonly balancedWithRainPsf: number; readonly uniformGoverningPsf: number; readonly gammaPcf: number; readonly hbFt: number;
+  readonly w2Used: number | null; readonly w2Assumed: boolean;
+  readonly unbalancedGable: SnowUnbalancedGableResult; readonly stepDrift: SnowStepDriftResult;
+  readonly governingPsf: number; readonly governingCase: SnowGoverningCase;
+  readonly providedCapacityPsf: number | null; readonly utilization: number | null; readonly status: SnowCapacityStatus;
+}
+export interface Asce7SnowLoadsCheckResult { readonly calc: "struct.asce7_snow_loads"; readonly status: SnowCapacityStatus; readonly governingPsf: number; readonly governingCase: SnowGoverningCase; readonly detail: Asce7SnowLoadsResult; readonly calculation: RunResult }
+export interface Asce7SnowLoadsBlockResult { readonly template: "struct.asce7_snow_loads"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
