@@ -39,6 +39,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
 - [`checks.stairArrival`](#checksstairarrival): Read a native stair by ID.
 - [`checks.stairContinuity`](#checksstaircontinuity): Check both the lower entry (first flight start at z0) and upper exit (last flight exit at z1, accounting for the intentional final rise) of a native straight, L-shape, or U-shape stair against their named horizontal slabs (including authored holes) or explicit exemptions.
+- [`checks.wallSlabContact`](#checkswallslabcontact): Check continuous wall-to-slab support/contact coverage across an explicit station span (`"full"` or `{ from, to }`) for one `(wall, slab)` target or a batch (`requirements`), distinguishing explicitly required contact (`intent: "contact_required"`, default) from ordinary elevation binding (`intent: "elevation_only"`, which reports `status: "not_required"` with informational overhang/opening measurements instead of false-positive failures).
 - [`checks.verificationCoverage`](#checksverificationcoverage): Enumerate per-connection verification coverage (`pass`, `fail`, `unknown`, `not_applicable`) before any finding or severity filtering, so zero findings never silently certifies an unmeasured, unbound, disabled, or unsupported connection.
 - [`checks.partialApplyPlan`](#checkspartialapplyplan): Keep some of a proposal's changes and drop the rest: runs the commands in memory on the working model, then checks the kept changes alone the way the editor's review queue does before applying them. missingDependencies names each kept change that needs a dropped one (a door in a new wall, a tag on a new part, joined pieces of run): keep both or drop both. ok is true only when the reduced change also passes the kernel's validation; same is true when every change is kept.
 - [`checks.blockingInputs`](#checksblockinginputs): Count, per missing input, how many of a run's results it holds back, and name the one to ask for first.
@@ -1717,6 +1718,44 @@ export default defineScript({
 
 </details>
 
+## checks.wallSlabContact
+
+Check continuous wall-to-slab support/contact coverage across an explicit station span (`"full"` or `{ from, to }`) for one `(wall, slab)` target or a batch (`requirements`), distinguishing explicitly required contact (`intent: "contact_required"`, default) from ordinary elevation binding (`intent: "elevation_only"`, which reports `status: "not_required"` with informational overhang/opening measurements instead of false-positive failures). Evaluates slab outer edges (`beyond_edge`), authored slab openings (`over_opening`), and vertical clearance against `tolerance` (`vertical_gap`, default 1/2 in.) for either wall `"base"` or `"top"`. Returns exact unsupported intervals (`startMm`, `endMm`, `lengthMm`, `kind`, `maxGapMm`, display-unit `summary`), `requiredLengthMm`, `supportedLengthMm`, `unsupportedLengthMm`, `coverageRatio`, witnesses with coordinates/stations/gaps formatted in model display units, and fail-closed `status: "not_verified"` on missing elements/levels, sloped slabs, invalid rings, or hosted slab cutters. Strictly read-only. Declare `reads: { levels: true, kinds: ["wall", "slab"] }` (or `{ all: true }` when slab cutters are registered).
+
+```ts
+wallSlabContact(ctx: ScriptContext, spec: WallSlabContactSpec): WallSlabContactReport
+```
+
+Topics: wall slab contact, wall-slab contact, contact span, support span, wall overhang, beyond edge, over opening, vertical gap, elevation binding, elevation_only, contact_required, coverage ratio, unsupported span, bearing span, wall base support, slab opening, slab edge
+
+Search phrases: wall slab contact span, wall slab overhang gap, required contact span vs elevation binding, wall over slab opening
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab"] },
+  parameters: {},
+  run(ctx) {
+    const slab = building.floor(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], thickness: units.in(8) });
+    const supported = building.wall(ctx, { level: "L1", from: { x: units.ft(2), y: units.ft(2) }, to: { x: units.ft(18), y: units.ft(2) }, thickness: units.in(6), height: units.ft(10), base: "slab below" });
+    const wing = building.wall(ctx, { level: "L1", from: { x: units.ft(2), y: units.ft(10) }, to: { x: units.ft(24), y: units.ft(10) }, thickness: units.in(6), height: units.ft(10) });
+    const report = checks.wallSlabContact(ctx, {
+      requirements: [
+        { wall: supported, slab, span: "full", intent: "contact_required" },
+        { wall: wing, slab, span: { from: units.ft(0), to: units.ft(18) }, intent: "contact_required" },
+        { wall: wing, slab, span: "full", intent: "elevation_only" },
+      ],
+    });
+    ctx.report("Wall-slab contact coverage", report);
+  },
+});
+```
+
+</details>
+
 ## checks.verificationCoverage
 
 Enumerate per-connection verification coverage (`pass`, `fail`, `unknown`, `not_applicable`) before any finding or severity filtering, so zero findings never silently certifies an unmeasured, unbound, disabled, or unsupported connection. Covers every rule implementing verification coverage (including `architecture.stair_arrival` for stair entry/exit landing continuity and `wall-floor-junction-clearance` / `wall-top-slab-clearance` for wall-to-slab junctions). Reports `summary` (`total`, `pass`, `fail`, `unknown`, `not_applicable`, `complete`, `certified`), `by_rule`, structured `items` with element/target IDs, end, point, measured values, requirement, and tolerance, plus `disabled_rules` and `partial` flags.
@@ -2314,6 +2353,11 @@ Topics: lint, rules, rule list, lint rules, list rules, check rules, rule severi
 // the check takes the highest roof over the vent. Where only the linked roof's bounds were read, it asks
 // for a look by hand, and it says when linked models were not fully read.
 //
+// With no roof modeled there, a building level above the open end is enough for the same rule to report it.
+//
+// Set `capVent` and the vent ends in a cap: no air reaches the lavatory, nor the two fixtures its drain
+// wet vents, and `unvented-fixture-trap` reports that one vent as an error that names all three.
+//
 // `checks.rules` lists the rule ids; `onlyRules` runs those rules and no others, so the check
 // costs what the venting rules cost, on a model of any size.
 //
@@ -2330,8 +2374,9 @@ export default defineScript({
   parameters: {
     floorDrainArm: { type: "quantity", kind: "length", unit: "ft", label: "Floor drain to the wet-vented branch", default: ft(6), min: ft(2), max: ft(20) },
     ventTop: { type: "quantity", kind: "length", unit: "ft", label: "Top of the lavatory's vent above the floor", default: ft(12), min: ft(8), max: ft(14) },
+    capVent: { type: "boolean", label: "Cap the lavatory's vent (the check then reports it)", default: false },
   },
-  run(ctx, { floorDrainArm, ventTop }) {
+  run(ctx, { floorDrainArm, ventTop, capVent }) {
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     // Well clear of the Showcase building, on its own systems.
     const X = 200000;
@@ -2355,7 +2400,7 @@ export default defineScript({
     // well over 6 in. above its rim (IPC 905.4), then across and up to an open end above the roof over it. No roof terminal is specified.
     building.roof(ctx, { id: "venting-check-roof", level, points: [at(2, -8), at(7, -8), at(7, -3), at(2, -3)], form: "flat", baseOffset: ft(10) });
     const riser = (yMm: number, height: number) => ({ x: units.mm(units.in_(at(4, -3).x, "mm") - 55), y: units.mm(units.in_(at(4, -3).y, "mm") + yMm), height: ft(height) });
-    routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, units.in_(ventTop, "ft"))] });
+    routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), capEnd: capVent, points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, units.in_(ventTop, "ft"))] });
 
     // The venting rules by name, and what each one checks.
     const rules = checks.rules(ctx, { search: "IPC 9" }).filter((rule) => rule.pack === "systems" && rule.scope === "system");
