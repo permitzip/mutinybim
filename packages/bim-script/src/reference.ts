@@ -3837,6 +3837,49 @@ export interface RcBeamResult {
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
 export interface RcBeamBlockResult { readonly template: "struct.rc_beam"; readonly options: Readonly<Record<string, string | number>> }
+export type NdsTimberColumnMemberType = "sawn_lumber" | "glulam" | "scl";
+export type NdsTimberColumnDesignBasis = "ASD" | "LRFD";
+export type NdsTimberColumnPresetId = "df_larch_no1" | "df_larch_no2" | "sp_no1" | "sp_no2" | "hf_no1" | "spf_no1" | "glulam_24f_v4_df" | "glulam_24f_v8_df" | "glulam_24f_v3_sp" | "psl_2_0e";
+export type NdsTimberColumnStatus = "PASS" | "FAIL";
+export type NdsTimberColumnGoverningAxis = "X-X" | "Y-Y" | "equal";
+export type NdsTimberColumnBearingAdvisory = "ok" | "exceeds_fc_perp" | "not_evaluated";
+export interface NdsTimberColumnCheckSpec {
+  readonly mark?: string; readonly design_basis?: NdsTimberColumnDesignBasis; readonly member_type?: NdsTimberColumnMemberType;
+  readonly preset?: NdsTimberColumnPresetId; readonly Fc_psi?: number; readonly Fb_psi?: number; readonly Fb2_psi?: number;
+  readonly E_min_psi?: number; readonly E_min_y_psi?: number; readonly Fv_psi?: number; readonly Fc_perp_psi?: number; readonly design_value_source?: string;
+  readonly b_in: number; readonly d_in: number; readonly lx_ft: number; readonly ly_ft?: number;
+  readonly kx?: number; readonly ky?: number; readonly lu_ft?: number; readonly compression_edge_braced?: boolean;
+  readonly P_kips: number; readonly Mx_kip_ft?: number; readonly My_kip_ft?: number; readonly ex_in?: number; readonly ey_in?: number;
+  readonly CD?: number; readonly lambda?: number; readonly wet_service?: boolean; readonly CM?: number;
+  readonly Ct?: number; readonly Ci?: number; readonly CF?: number; readonly CV?: number; readonly southern_pine?: boolean;
+}
+export interface NdsTimberColumnBlockSpec extends NdsTimberColumnCheckSpec { readonly title?: string }
+export interface NdsTimberColumnResult {
+  readonly status: NdsTimberColumnStatus; readonly failedChecks: readonly string[]; readonly mark: string | null;
+  readonly designBasis: NdsTimberColumnDesignBasis; readonly memberType: NdsTimberColumnMemberType; readonly preset: NdsTimberColumnPresetId | null;
+  readonly materialLabel: string; readonly designValueSource: string; readonly cFactor: number;
+  readonly bIn: number; readonly dIn: number; readonly areaIn2: number; readonly sxIn3: number; readonly syIn3: number; readonly ixIn4: number; readonly iyIn4: number;
+  readonly lxFt: number; readonly lyFt: number; readonly kx: number; readonly ky: number; readonly le1In: number; readonly le2In: number;
+  readonly slendernessX: number; readonly slendernessY: number; readonly maxSlenderness: number; readonly slendernessOk: boolean; readonly governingAxis: NdsTimberColumnGoverningAxis;
+  readonly fcRefPsi: number; readonly fbRefPsi: number | null; readonly fb2RefPsi: number | null; readonly eMinXRefPsi: number; readonly eMinYRefPsi: number; readonly fvRefPsi: number | null; readonly fcPerpRefPsi: number | null;
+  readonly factors: {
+    readonly CD: number | null; readonly lambda: number | null; readonly kfFc: number; readonly kfFb: number; readonly kfEmin: number;
+    readonly phiC: number; readonly phiB: number; readonly phiS: number; readonly cmFc: number; readonly cmFb: number; readonly cmEmin: number; readonly cmFcPerp: number;
+    readonly Ct: number; readonly CiStrength: number; readonly CiEmin: number; readonly CF: number; readonly CV: number; readonly CL: number; readonly CP: number;
+  };
+  readonly eMinXAdjustedPsi: number; readonly eMinYAdjustedPsi: number; readonly fcE1Psi: number; readonly fcE2Psi: number; readonly fcEGoverningPsi: number;
+  readonly fcStarPsi: number; readonly alphaC: number; readonly fcPrimePsi: number; readonly axialCapacityKips: number;
+  readonly pKips: number; readonly mxInputKipFt: number; readonly myInputKipFt: number; readonly exIn: number; readonly eyIn: number; readonly mxTotalKipFt: number; readonly myTotalKipFt: number;
+  readonly fcStressPsi: number; readonly fb1StressPsi: number; readonly fb2StressPsi: number;
+  readonly rb: number | null; readonly rbOk: boolean; readonly fbEPsi: number | null; readonly fb1StarPsi: number | null; readonly fb1PrimePsi: number | null; readonly fb2PrimePsi: number | null;
+  readonly axialUtilization: number; readonly axialOk: boolean; readonly bendingXUtilization: number; readonly bendingYUtilization: number;
+  readonly magnificationDenom1: number; readonly magnificationDenom2: number; readonly eulerBucklingOk: boolean;
+  readonly combinedDcr: number | null; readonly combinedOk: boolean; readonly governingUtilization: number | null;
+  readonly hasBending: boolean; readonly isBiaxial: boolean;
+  readonly fcPerpPrimePsi: number | null; readonly bearingPerpRatio: number | null; readonly bearingPerpAdvisory: NdsTimberColumnBearingAdvisory;
+}
+export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
+export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }

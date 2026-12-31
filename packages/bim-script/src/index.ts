@@ -561,6 +561,19 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  NdsTimberColumnBearingAdvisory,
+  NdsTimberColumnBlockResult,
+  NdsTimberColumnBlockSpec,
+  NdsTimberColumnCheckResult,
+  NdsTimberColumnCheckSpec,
+  NdsTimberColumnDesignBasis,
+  NdsTimberColumnGoverningAxis,
+  NdsTimberColumnMemberType,
+  NdsTimberColumnPresetId,
+  NdsTimberColumnResult,
+  NdsTimberColumnStatus,
+} from "./kit-nds-timber-column";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

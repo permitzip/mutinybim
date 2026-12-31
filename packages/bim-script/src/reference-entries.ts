@@ -3020,6 +3020,20 @@ export default defineScript({
     topics: ["structural", "concrete", "rc beam", "t-beam", "ACI 318-19", "calc block", "live block", "sheet", "placeCalcBlock", "struct.rc_beam"],
   },
   {
+    name: "structural.ndsTimberColumnCheck",
+    summary: "Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda). Supports built-in NDS species/grade presets (`df_larch_no1`, `sp_no2`, `glulam_24f_v4_df`, `psl_2_0e`, etc.) and explicit custom reference values (`Fc_psi`, `Fb_psi`, `E_min_psi`, `Fv_psi`). Read-only.",
+    signature: "ndsTimberColumnCheck(ctx: ScriptContext, spec: NdsTimberColumnCheckSpec): NdsTimberColumnCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.ndsTimberColumnCheck(ctx, {\n      mark: "GLC-2",\n      design_basis: "ASD",\n      preset: "glulam_24f_v4_df",\n      b_in: 6.75,\n      d_in: 12,\n      lx_ft: 16,\n      ly_ft: 8,\n      P_kips: 45,\n      Mx_kip_ft: 12,\n      CD: 1.6,\n    });\n    ctx.report("Timber column", { status: res.status, cp: res.detail.factors.CP, combinedDcr: res.detail.combinedDcr });\n  },\n});\n`,
+    topics: ["structural", "timber column", "wood column", "glulam column", "sawn lumber column", "column buckling", "column stability", "CP", "NDS", "NDS 2024", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "beam-column", "struct.nds_timber_column"],
+  },
+  {
+    name: "structural.ndsTimberColumnBlock",
+    summary: "Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates section dimensions, unbraced lengths, preset or custom reference values, ASD/LRFD adjustment factors, and axial/bending demands upfront.",
+    signature: "ndsTimberColumnBlock(spec: NdsTimberColumnBlockSpec): NdsTimberColumnBlockResult",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const block = structural.ndsTimberColumnBlock({\n      mark: "GLC-2",\n      design_basis: "ASD",\n      preset: "glulam_24f_v4_df",\n      b_in: 6.75,\n      d_in: 12,\n      lx_ft: 16,\n      ly_ft: 8,\n      P_kips: 45,\n      Mx_kip_ft: 12,\n      CD: 1.6,\n    });\n    const sheet = documents.sheet(ctx, { number: "S-795", name: "NDS-2024 TIMBER COLUMN CHECK" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });\n  },\n});\n`,
+    topics: ["structural", "timber column", "wood column", "glulam column", "NDS-2024", "column buckling", "calc block", "live block", "sheet", "placeCalcBlock", "struct.nds_timber_column"],
+  },
+  {
     name: "building.annotateDeck",
     summary: "Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE \"B\"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.",
     signature: "annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void",

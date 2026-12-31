@@ -224,6 +224,7 @@ describe("the catalogue", () => {
       "struct.masonry_shear_wall_allowable",
       "struct.masonry_wall",
       "struct.masonry_wall_allowable",
+      "struct.nds_timber_column",
       "struct.pad_footing_assembly",
       "struct.prestressed_member",
       "struct.rafter_ties",

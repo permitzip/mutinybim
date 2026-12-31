@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **32/135 calcs** (86 cases, 27 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **33/136 calcs** (91 cases, 28 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (49 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **32/135 calcs** (86 cases, 27 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
 | `plumbing` | 5 / 17 | 12 | 6 |
-| `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **32 / 135** | **86** | **27** |
+| `struct` | 14 / 64 | 49 | 6 |
+| **Total** | **33 / 136** | **91** | **28** |
 
 ## Calculations
 
@@ -127,6 +127,7 @@ Reference case coverage: **32/135 calcs** (86 cases, 27 edge-of-range) — `civi
 | `struct.masonry_shear_wall_allowable` | Reinforced masonry shear wall, allowable stress (TMS 402) | struct | One segment loaded along its length: stresses under bending with axial load, shear, sliding, and the prescriptive bars of the wall type declared. Allowable stress design under service loads, on a cracked section that stays elastic. The engineer states units, strengths, bars and loads with their sources. | none yet |
 | `struct.masonry_wall` | Reinforced masonry wall out of plane (TMS 402) | struct | One foot of a wall pinned top and bottom: axial load with slenderness, bending with the axial load acting on the deflected shape, shear, most reinforcement and service deflection. Strength design of reinforced concrete masonry. The engineer states units, strengths, bars and factored loads with their sources. Detailing limits are listed apart from strength. | none yet |
 | `struct.masonry_wall_allowable` | Reinforced masonry wall out of plane, allowable stress (TMS 402) | struct | One foot of a wall pinned top and bottom: axial load with slenderness, stresses in the masonry and bars, and shear. Allowable stress design under service loads, on a cracked section that stays elastic. The engineer states units, strengths, bars and loads with their sources. | none yet |
+| `struct.nds_timber_column` | AWC NDS-2024 timber column buckling (CP) & combined bending (Eq. 3.9-3) | struct | Sawn lumber, glulam, and structural composite lumber (SCL) column stability factor CP (AWC NDS-2024 §3.7, Eq. 3.7-1), dual-axis slenderness le/d <= 50 (§3.7.1.4), and combined axial compression + biaxial bending interaction (§3.9.2, Eq. 3.9-3) for ASD and LRFD (Appendix N), with built-in NDS-2024 species/grade presets and custom reference values. | 5 (5 hand; 1 edge) |
 | `struct.pad_footing_assembly` | Pad footing, base plate and anchor rods (ACI 318-19, AISC 360-22 / DG1) | struct | One isolated pad footing under a steel W or rectangular/square HSS column on a base plate with four cast-in anchor rods, designed (auto) or checked together from engineer-supplied service and strength reaction sets: gross or net soil bearing with self-weight, soil cover and dead and live surcharge, sliding, uplift and overturning, punching, one-way shear and flexure both ways, reinforcement, J8 concrete bearing, DG1 plate thickness, welds, friction or rod shear transfer (DG1-3 Eq. 4-30), AISC J3.7–J3.8 rod tension and shear, and the ACI 318-19 Chapter 17 rod checks. Defaults follow Tekla Structural Designer 2026 (US): moment and shear sections at the column face, λs applied, soil over the footing less the column; `code` selects the ACI 318-19 13.2.7 plate-midway section or neglects λs. Status PASS, FAIL, INCOMPLETE INPUTS, UNSUPPORTED or UNVERIFIED; never PASS with a missing, unsupported or unconfirmed check. | none yet |
 | `struct.prestressed_member` | Prestressed precast member | struct | A simply supported pretensioned member (double tee, inverted tee, rectangular or L beam), with or without a composite topping, to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn with the approximate fps against Mu, 1.2 Mcr, simplified shear at h/2, camber with the PCI long-time multipliers and live-load deflection. A design aid. | none yet |
 | `struct.rafter_ties` | Rafter tie and collar tie forces | struct | Two rafters leaning on a ridge board: the pull in the ties that stop them pushing the walls out, the moment a raised tie puts in the rafters, and the pull at the ridge under uplift, by statics, against capacities the engineer states with a source. A collar tie is never counted as a rafter tie. | 2 (2 hand; 1 edge) |
