@@ -1406,6 +1406,8 @@ structural.setStudPacks :: setStudPacks(ctx: ScriptContext, framing: string, pac
 structural.sheetSet :: sheetSet(ctx: ScriptContext, spec?: StructuralSheetSetSpec): StructuralSheetSetResult
 structural.simpleBeamFromCriteria :: simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: Measure; readonly supportCondition: "simply_supported"; readonly elasticModulus?: Measure; readonly momentOfInertia?: Measure }): StructuralSimpleBeamFromCriteriaResult
 structural.simpleBeamReactionBounds :: simpleBeamReactionBounds(input: SimpleBeamReactionBoundsInput): SimpleBeamReactionBoundsResult
+structural.steelBasePlateBlock :: steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock
+structural.steelBasePlateCheck :: steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult
 structural.steelBearing :: steelBearing(input: SteelBearingInput): SteelBearingResult
 structural.steelBracing :: steelBracing(input: SteelBracingInput): SteelBracingResult
 structural.steelBuiltUpColumn :: steelBuiltUpColumn(input: SteelBuiltUpColumnInput): SteelBuiltUpColumnResult

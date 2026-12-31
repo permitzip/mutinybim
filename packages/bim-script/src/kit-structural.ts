@@ -4,8 +4,17 @@ import {
   equipmentWeight,
   metalDeckChecks as checkMetalDecks,
   simpleBeamReactionBounds,
+  STEEL_BASE_PLATE_CALC_ID,
+  STEEL_BASE_PLATE_SHEET_ID,
+  steelBasePlateInputSchema,
+  steelBasePlateSheetOptions,
+  steelBasePlateSheetSpec,
   type MetalDeckCheck,
+  type SteelBasePlateInput,
+  type SteelBasePlateRegime,
+  type SteelBasePlateResult,
 } from "@permitzip/bim-pack-structural";
+import { ScriptRunError, type ScriptContext } from "./context";
 import { building, type PlanPoint } from "./kit-building";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking } from "./working";
@@ -25,8 +34,11 @@ export type {
   SimpleBeamReactionBoundsProvenance,
   SimpleBeamReactionBoundsResult,
   SimpleBeamReactionEnd,
+  SteelBasePlateBasis,
+  SteelBasePlateInput,
+  SteelBasePlateRegime,
+  SteelBasePlateResult,
 } from "@permitzip/bim-pack-structural";
-import type { ScriptContext } from "./context";
 import { padFooting } from "./kit-pad-footing";
 import { wallFraming } from "./kit-wall-framing";
 import { floorFraming } from "./kit-floor-framing";
@@ -324,5 +336,111 @@ function steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string {
   return building.beam(ctx, { ...placement, mark: mark.trim(), ...steelJoistProperties(role, totalLoad, liveLoad) });
 }
 
+export interface SteelBasePlateCheckResult {
+  readonly calc: "struct.steel_base_plate";
+  readonly status: "pass" | "fail";
+  readonly regime: SteelBasePlateRegime;
+  readonly detail: SteelBasePlateResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
+
+export interface SteelBasePlateBlockSpec extends SteelBasePlateInput {
+  /** Optional piece/column mark appended to the calc block title (e.g. "BP-1 / Col A1"). */
+  readonly mark?: string;
+}
+
+export interface SteelBasePlateBlock {
+  readonly template: "struct.steel_base_plate";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
+const SOURCED_KEYS = knownOptionKeys<{ readonly value: number; readonly source: string }>({ value: true, source: true });
+const STEEL_BASE_PLATE_CHECK_KEYS = knownOptionKeys<SteelBasePlateInput>({
+  basis: true,
+  section: true,
+  column_d_in: true,
+  column_bf_in: true,
+  plate_n_in: true,
+  plate_b_in: true,
+  plate_thickness_in: true,
+  plate_fy_ksi: true,
+  concrete_fc_ksi: true,
+  support_area_a2_in2: true,
+  axial_kip: true,
+  moment_kip_ft: true,
+  anchor_edge_distance_in: true,
+});
+const STEEL_BASE_PLATE_BLOCK_KEYS = knownOptionKeys<SteelBasePlateBlockSpec>({
+  basis: true,
+  section: true,
+  column_d_in: true,
+  column_bf_in: true,
+  plate_n_in: true,
+  plate_b_in: true,
+  plate_thickness_in: true,
+  plate_fy_ksi: true,
+  concrete_fc_ksi: true,
+  support_area_a2_in2: true,
+  axial_kip: true,
+  moment_kip_ft: true,
+  anchor_edge_distance_in: true,
+  mark: true,
+});
+
+function assertBasePlateNested(spec: SteelBasePlateInput, helper: string): void {
+  if (spec.plate_fy_ksi && typeof spec.plate_fy_ksi === "object") {
+    assertKnownOptions(spec.plate_fy_ksi, SOURCED_KEYS, `${helper} plate_fy_ksi`);
+  }
+  if (spec.concrete_fc_ksi && typeof spec.concrete_fc_ksi === "object") {
+    assertKnownOptions(spec.concrete_fc_ksi, SOURCED_KEYS, `${helper} concrete_fc_ksi`);
+  }
+}
+
+/**
+ * Check a steel column base plate per AISC 360-22 §J8 (concrete bearing) and
+ * AISC Design Guide 1 (3rd Ed.) plate flexural yielding across LRFD or ASD,
+ * supporting concentric compression, small-moment eccentricity (e <= e_crit),
+ * and large-moment eccentricity with tension anchor rods (e > e_crit). Read only.
+ */
+function steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult {
+  assertKnownOptions(spec, STEEL_BASE_PLATE_CHECK_KEYS, "structural.steelBasePlateCheck");
+  assertBasePlateNested(spec, "structural.steelBasePlateCheck");
+  const calculation = ctx.calc({ calc: STEEL_BASE_PLATE_CALC_ID, inputs: spec });
+  if (!calculation.ok) throw new ScriptRunError(`struct.steel_base_plate did not run: ${calculation.reason}`);
+  const detail = calculation.run.detail as SteelBasePlateResult;
+  return {
+    calc: STEEL_BASE_PLATE_CALC_ID,
+    status: detail.status,
+    regime: detail.regime,
+    detail,
+    calculation,
+  };
+}
+
+/**
+ * Build a live `struct.steel_base_plate` sheet calculation block payload
+ * (`{ template, options }`) for `documents.placeCalcBlock`. Validates all
+ * geometry, material provenance, and equilibrium constraints up front.
+ */
+function steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock {
+  assertKnownOptions(spec, STEEL_BASE_PLATE_BLOCK_KEYS, "structural.steelBasePlateBlock");
+  assertBasePlateNested(spec, "structural.steelBasePlateBlock");
+  const { mark, ...input } = spec;
+  if (mark !== undefined && typeof mark !== "string") {
+    throw new ScriptRunError("structural.steelBasePlateBlock: mark must be a string.");
+  }
+  const parsed = steelBasePlateInputSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new ScriptRunError(
+      `structural.steelBasePlateBlock: ${first ? `${first.path.join(".") || "spec"}: ${first.message}` : "invalid input"}`,
+    );
+  }
+  const options = steelBasePlateSheetOptions(input, mark);
+  const preview = steelBasePlateSheetSpec({ options });
+  if ("refused" in preview) throw new ScriptRunError(`structural.steelBasePlateBlock: ${preview.refused}`);
+  return { template: STEEL_BASE_PLATE_SHEET_ID, options };
+}
+
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });
+export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, steelBasePlateCheck, steelBasePlateBlock, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });

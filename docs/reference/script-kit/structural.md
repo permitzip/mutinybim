@@ -15,6 +15,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
 - [`structural.simpleBeamFromCriteria`](#structuralsimplebeamfromcriteria): After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc.
 - [`structural.simpleBeamReactionBounds`](#structuralsimplebeamreactionbounds): Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities.
+- [`structural.steelBasePlateCheck`](#structuralsteelbaseplatecheck): Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67).
+- [`structural.steelBasePlateBlock`](#structuralsteelbaseplateblock): Build a validated live calculation sheet block payload (`{ template: "struct.steel_base_plate", options }`) for `documents.placeCalcBlock`.
 - [`structural.padFootingAssembly`](#structuralpadfootingassembly): Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED).
 - [`structural.padFootingAssemblyFromModel`](#structuralpadfootingassemblyfrommodel): Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly.
 - [`structural.applyPadFootingAssembly`](#structuralapplypadfootingassembly): Write a calculated pad, bottom-bar note, linked base plate and rods.
@@ -674,6 +676,84 @@ export default defineScript({
         "No load factors, real equipment ratings, dynamic support, or field/design approval claims.",
       ],
     });
+  },
+});
+```
+
+</details>
+
+## structural.steelBasePlateCheck
+
+Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67). Runs `struct.steel_base_plate` across concentric axial compression (m, n, lambda·n'), small-moment eccentricity (e <= e_crit, zero anchor tension), and large-moment eccentricity (e > e_crit, requiring anchor_edge_distance_in to solve bearing length Y, anchor rod tension Tu/Ta, and bearing + tension plate thicknesses). Accepts either a Structural catalog W-shape section or explicit column_d_in and column_bf_in; requires `{ value, source }` provenance on plate_fy_ksi and concrete_fc_ksi; fails closed on invalid geometry or non-equilibrium plate dimensions. Anchor rod steel/ACI 318 Ch. 17 breakout is flagged for separate verification. Read only.
+
+```ts
+steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult
+```
+
+Topics: structural, steel column base plate, base plate, AISC Design Guide 1, DG1, AISC 360-22, J8, concrete bearing, plate thickness, concentric, eccentric, small moment, large moment, anchor tension, anchor rods, LRFD, ASD, struct.steel_base_plate, steelBasePlateCheck, read only
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const check = structural.steelBasePlateCheck(ctx, {
+      basis: "lrfd",
+      section: "W10X33",
+      plate_n_in: 18,
+      plate_b_in: 16,
+      plate_thickness_in: 1.5,
+      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },
+      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },
+      support_area_a2_in2: 1152,
+      axial_kip: 350,
+      moment_kip_ft: 80,
+    });
+    ctx.report("Steel base plate check", { status: check.status, regime: check.regime, tReqIn: check.detail.requiredThicknessIn, anchorTensionKip: check.detail.anchorTensionKip });
+  },
+});
+```
+
+</details>
+
+## structural.steelBasePlateBlock
+
+Build a validated live calculation sheet block payload (`{ template: "struct.steel_base_plate", options }`) for `documents.placeCalcBlock`. Serializes sourced plate Fy and concrete f'c into flat `<key>_source` sheet options, validates column/plate geometry and large-moment equilibrium up front, and prints AISC 360-22 §J8 concrete bearing, Design Guide 1 plate flexure utilization, and large-moment anchor tension notes on the sheet.
+
+```ts
+steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock
+```
+
+Topics: structural, steel column base plate, base plate, AISC Design Guide 1, J8, calc block, calculation sheet, placeCalcBlock, struct.steel_base_plate, steelBasePlateBlock, anchor tension, bearing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "S-501", name: "Base Plate Calculations" });
+    const block = structural.steelBasePlateBlock({
+      basis: "lrfd",
+      section: "W10X33",
+      plate_n_in: 18,
+      plate_b_in: 16,
+      plate_thickness_in: 1.5,
+      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },
+      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },
+      support_area_a2_in2: 1152,
+      axial_kip: 350,
+      mark: "BP-1",
+    });
+    const blockId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(40), y: units.mm(40) }, { options: block.options });
+    ctx.report("Placed base plate block", { sheet, blockId });
   },
 });
 ```

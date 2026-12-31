@@ -101,6 +101,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("structural-reaction-bounds-handover"),
   },
   {
+    name: "structural.steelBasePlateCheck",
+    summary: "Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67). Runs `struct.steel_base_plate` across concentric axial compression (m, n, lambda·n'), small-moment eccentricity (e <= e_crit, zero anchor tension), and large-moment eccentricity (e > e_crit, requiring anchor_edge_distance_in to solve bearing length Y, anchor rod tension Tu/Ta, and bearing + tension plate thicknesses). Accepts either a Structural catalog W-shape section or explicit column_d_in and column_bf_in; requires `{ value, source }` provenance on plate_fy_ksi and concrete_fc_ksi; fails closed on invalid geometry or non-equilibrium plate dimensions. Anchor rod steel/ACI 318 Ch. 17 breakout is flagged for separate verification. Read only.",
+    topics: ["structural", "steel column base plate", "base plate", "AISC Design Guide 1", "DG1", "AISC 360-22", "J8", "concrete bearing", "plate thickness", "concentric", "eccentric", "small moment", "large moment", "anchor tension", "anchor rods", "LRFD", "ASD", "struct.steel_base_plate", "steelBasePlateCheck", "read only"],
+    signature: "steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const check = structural.steelBasePlateCheck(ctx, {\n      basis: "lrfd",\n      section: "W10X33",\n      plate_n_in: 18,\n      plate_b_in: 16,\n      plate_thickness_in: 1.5,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },\n      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },\n      support_area_a2_in2: 1152,\n      axial_kip: 350,\n      moment_kip_ft: 80,\n    });\n    ctx.report("Steel base plate check", { status: check.status, regime: check.regime, tReqIn: check.detail.requiredThicknessIn, anchorTensionKip: check.detail.anchorTensionKip });\n  },\n});\n`,
+  },
+  {
+    name: "structural.steelBasePlateBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.steel_base_plate\", options }`) for `documents.placeCalcBlock`. Serializes sourced plate Fy and concrete f'c into flat `<key>_source` sheet options, validates column/plate geometry and large-moment equilibrium up front, and prints AISC 360-22 §J8 concrete bearing, Design Guide 1 plate flexure utilization, and large-moment anchor tension notes on the sheet.",
+    topics: ["structural", "steel column base plate", "base plate", "AISC Design Guide 1", "J8", "calc block", "calculation sheet", "placeCalcBlock", "struct.steel_base_plate", "steelBasePlateBlock", "anchor tension", "bearing"],
+    signature: "steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-501", name: "Base Plate Calculations" });\n    const block = structural.steelBasePlateBlock({\n      basis: "lrfd",\n      section: "W10X33",\n      plate_n_in: 18,\n      plate_b_in: 16,\n      plate_thickness_in: 1.5,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },\n      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },\n      support_area_a2_in2: 1152,\n      axial_kip: 350,\n      mark: "BP-1",\n    });\n    const blockId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(40), y: units.mm(40) }, { options: block.options });\n    ctx.report("Placed base plate block", { sheet, blockId });\n  },\n});\n`,
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -3703,6 +3717,85 @@ export interface PadFootingAssemblyDetail {
   readonly governingStrengthSet: string | null; readonly iterations: number; readonly designLog: readonly string[]; readonly notes: readonly string[];
   readonly reactions: readonly { readonly id: string; readonly label: string; readonly level: string; readonly compression: number; readonly uplift: number; readonly vx: number; readonly vy: number; readonly mx: number; readonly my: number; readonly torsion: number }[];
   readonly input: PadFootingAssemblyInputSpec;
+}
+export type SteelBasePlateBasis = "lrfd" | "asd";
+export type SteelBasePlateRegime = "concentric" | "small_moment" | "large_moment";
+export interface SteelBasePlateSourced { readonly value: number; readonly source: string }
+export interface SteelBasePlateInput {
+  readonly basis?: SteelBasePlateBasis;
+  readonly section?: string;
+  readonly column_d_in?: number;
+  readonly column_bf_in?: number;
+  readonly plate_n_in: number;
+  readonly plate_b_in: number;
+  readonly plate_thickness_in: number;
+  readonly plate_fy_ksi: SteelBasePlateSourced;
+  readonly concrete_fc_ksi: SteelBasePlateSourced;
+  readonly support_area_a2_in2?: number;
+  readonly axial_kip: number;
+  readonly moment_kip_ft?: number;
+  readonly anchor_edge_distance_in?: number;
+}
+export interface SteelBasePlateResult {
+  readonly basis: SteelBasePlateBasis;
+  readonly regime: SteelBasePlateRegime;
+  readonly status: "pass" | "fail";
+  readonly columnSection: string | null;
+  readonly columnSource: "catalog" | "explicit";
+  readonly columnDIn: number;
+  readonly columnBfIn: number;
+  readonly plateNIn: number;
+  readonly plateBIn: number;
+  readonly plateThicknessIn: number;
+  readonly plateAreaA1In2: number;
+  readonly supportAreaA2In2: number;
+  readonly supportAreaDefaulted: boolean;
+  readonly confinementFactor: number;
+  readonly confinementCapped: boolean;
+  readonly nominalBearingKip: number;
+  readonly availableBearingKip: number;
+  readonly maxBearingStressKsi: number;
+  readonly maxBearingLineForceKipIn: number;
+  readonly axialKip: number;
+  readonly momentKipFt: number;
+  readonly eccentricityIn: number;
+  readonly criticalEccentricityIn: number;
+  readonly bearingLengthYIn: number;
+  readonly actualBearingStressKsi: number;
+  readonly bearingUtilization: number;
+  readonly bearingPasses: boolean;
+  readonly cantileverMIn: number;
+  readonly cantileverNIn: number;
+  readonly cantileverNPrimeIn: number | null;
+  readonly xFactor: number | null;
+  readonly lambda: number | null;
+  readonly lambdaNPrimeIn: number | null;
+  readonly governingCantileverLIn: number | null;
+  readonly anchorEdgeDistanceIn: number | null;
+  readonly anchorCenterlineDistanceFIn: number | null;
+  readonly anchorCantileverXIn: number | null;
+  readonly anchorTensionKip: number;
+  readonly requiredThicknessBearingIn: number;
+  readonly requiredThicknessTensionIn: number;
+  readonly requiredThicknessIn: number;
+  readonly plateThicknessUtilization: number;
+  readonly plateThicknessPasses: boolean;
+  readonly governingCheck: "concrete_bearing" | "plate_thickness";
+  readonly governingUtilization: number;
+}
+export interface SteelBasePlateCheckResult {
+  readonly calc: "struct.steel_base_plate";
+  readonly status: "pass" | "fail";
+  readonly regime: SteelBasePlateRegime;
+  readonly detail: SteelBasePlateResult;
+  readonly calculation: RunResult;
+}
+export interface SteelBasePlateBlockSpec extends SteelBasePlateInput {
+  readonly mark?: string;
+}
+export interface SteelBasePlateBlock {
+  readonly template: "struct.steel_base_plate";
+  readonly options: Readonly<Record<string, string | number>>;
 }
 export interface PadFootingAssemblyResult { readonly calc: "struct.pad_footing_assembly"; readonly status: PadFootingStatus; readonly detail: PadFootingAssemblyDetail; readonly calculation: RunResult }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
