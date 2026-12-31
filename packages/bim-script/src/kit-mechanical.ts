@@ -88,6 +88,13 @@ import {
   type CondensationRiskBlockSpec,
   type CondensationRiskSpec,
 } from "./kit-condensation-risk";
+import {
+  stairwellPressurization,
+  stairwellPressurizationBlock,
+  type StairwellPressurizationBlock,
+  type StairwellPressurizationBlockSpec,
+  type StairwellPressurizationSpec,
+} from "./kit-stairwell-pressurization";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
@@ -2779,6 +2786,26 @@ export const mechanical = {
    */
   condensationRiskBlock(spec: CondensationRiskBlockSpec): CondensationRiskBlock {
     return condensationRiskBlock(spec);
+  },
+
+  /**
+   * NFPA 92-2024 & IBC 2021 §909.20 stairwell smoke-control pressurization,
+   * winter/summer stack effect, door opening force (Eq. 4.4.2.2), orifice
+   * leakage + open-door airflow, multiple-injection staging, and barometric
+   * relief damper sizing. Edits nothing. Needs
+   * `mech.stairwell_pressurization_nfpa92` in reads.calc.
+   */
+  stairwellPressurization(ctx: ScriptContext, spec: StairwellPressurizationSpec): RunResult {
+    return stairwellPressurization(ctx, spec);
+  },
+
+  /**
+   * Live NFPA 92 stairwell pressurization calculation sheet block
+   * (`mech.stairwell_pressurization_nfpa92`) ready to hand to
+   * `documents.placeCalcBlock`.
+   */
+  stairwellPressurizationBlock(spec: StairwellPressurizationBlockSpec): StairwellPressurizationBlock {
+    return stairwellPressurizationBlock(spec);
   },
 
   /**

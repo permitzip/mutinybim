@@ -18911,6 +18911,47 @@ export interface CondensationRiskBlock {
   readonly options: Readonly<Record<string, string | number>>;
 }
 
+/** ASHRAE Smoke Control Table 4.1 stairwell enclosure wall tightness class. */
+export type StairwellWallLeakageClass = "tight" | "average" | "loose";
+
+/** Inputs for mechanical.stairwellPressurization (NFPA 92-2024 / IBC 2021 §909.20). */
+export interface StairwellPressurizationSpec {
+  readonly stairName?: string;
+  readonly basis?: string;
+  readonly stories: number;
+  readonly floorToFloor?: Measure | number;
+  readonly sprinklered?: boolean;
+  readonly stairDoorsPerFloor?: number;
+  readonly doorWidth?: Measure | number;
+  readonly doorHeight?: Measure | number;
+  readonly doorCloserForceLbf?: number;
+  readonly doorHandleSetback?: Measure | number;
+  readonly crackGap?: Measure | number;
+  readonly wallLeakageClass?: StairwellWallLeakageClass;
+  readonly wallLeakageRatio?: number;
+  readonly stairWallPerimeter?: Measure | number;
+  readonly openDoorsCount?: number;
+  readonly outdoorTemp?: Measure | number;
+  readonly indoorTemp?: Measure | number;
+  readonly targetMinDpInWc?: number;
+  readonly maxDoorForceLbf?: number;
+  readonly providedSupplyCfm?: number;
+  readonly multipleInjection?: boolean;
+  readonly openDoorVelocityMinFpm?: number;
+  readonly safetyFactorPct?: number;
+}
+
+/** Inputs for mechanical.stairwellPressurizationBlock: same as StairwellPressurizationSpec plus optional sheet title mark. */
+export interface StairwellPressurizationBlockSpec extends StairwellPressurizationSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface StairwellPressurizationBlock {
+  readonly template: "mech.stairwell_pressurization_nfpa92";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

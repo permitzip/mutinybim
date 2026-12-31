@@ -38,6 +38,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
 - [`mechanical.condensationRisk`](#mechanicalcondensationrisk): ISO 13788 / ASHRAE Handbook—Fundamentals Ch. 25 steady-state Glaser interstitial condensation, interior surface mold risk (`f_Rsi`, `φ_si >= 80%`), and dew-point profile across an ordered multi-layer wall or roof assembly (interior to exterior).
 - [`mechanical.condensationRiskBlock`](#mechanicalcondensationriskblock): Builds a live Glaser condensation & dew-point profile calculation sheet block (`mech.condensation_risk`) for `documents.placeCalcBlock`.
+- [`mechanical.stairwellPressurization`](#mechanicalstairwellpressurization): NFPA 92-2024, IBC 2021 §909.20, and ASHRAE Handbook of Smoke Control Engineering stairwell pressurization calculator (`mech.stairwell_pressurization_nfpa92`).
+- [`mechanical.stairwellPressurizationBlock`](#mechanicalstairwellpressurizationblock): Builds a live NFPA 92-2024 / IBC 2021 §909.20 stairwell pressurization calculation sheet block (`mech.stairwell_pressurization_nfpa92`) for `documents.placeCalcBlock`.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
 - [`mechanical.outdoorAirDelivery`](#mechanicaloutdoorairdelivery): One modeled room on one site summer day, 08–17 solar time.
@@ -2507,6 +2509,85 @@ export default defineScript({
         { name: "Mineral wool", thickness: units.mm(140), thermalConductivityWMK: 0.035, mu: 1, source: "ISO 10456 Table 4" },
         { name: "OSB sheathing", thickness: units.mm(12), thermalConductivityWMK: 0.13, mu: 50, source: "ISO 10456 Table 3" },
       ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## mechanical.stairwellPressurization
+
+NFPA 92-2024, IBC 2021 §909.20, and ASHRAE Handbook of Smoke Control Engineering stairwell pressurization calculator (`mech.stairwell_pressurization_nfpa92`). Computes maximum allowable pressure difference from door opening force (Eq. 4.4.2.2, `K = 5.20`, `0.35 in. w.g.` cap), winter/summer hydrostatic stack-effect pressure gradient across shaft height, integrated per-floor closed-door perimeter crack and shaft wall orifice leakage (`Q = 2610·A·√ΔP`, `C_d = 0.65`), open-door smoke-control airflow (default `200 fpm`) with ASHRAE 15% safety factor, achieved open-door air velocity, multiple-injection staging (> 100 ft or > 8 stories), and barometric relief damper free area when peak shaft ΔP exceeds ΔP_max. Defaults to `0.05 in. w.g.` min (sprinklered) or `0.10 in. w.g.` (unsprinklered) and `30 lbf` max door force. Edits nothing. Put `mech.stairwell_pressurization_nfpa92` in reads.calc.
+
+```ts
+stairwellPressurization(ctx: ScriptContext, spec: StairwellPressurizationSpec): RunResult
+```
+
+Topics: mechanical, hvac, smoke control, stairwell, stairwell pressurization, pressurization, nfpa 92, ibc 909.20, stack effect, door opening force, barometric relief damper, multiple injection, pressure difference, mech.stairwell_pressurization_nfpa92
+
+Search phrases: stairwell pressurization NFPA 92 airflow, stairwell stack effect and door opening force, barometric relief damper area for pressurized stair, IBC 909.20 smokeproof enclosure pressurization
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { calc: ["mech.stairwell_pressurization_nfpa92"] },
+  parameters: {},
+  run(ctx) {
+    const res = mechanical.stairwellPressurization(ctx, {
+      stairName: "Stair A (8-Story Office)",
+      stories: 8,
+      floorToFloor: units.ft(12),
+      sprinklered: true,
+      doorWidth: units.in(36),
+      doorHeight: units.in(84),
+      doorCloserForceLbf: 12,
+      wallLeakageClass: "average",
+      openDoorsCount: 1,
+      outdoorTemp: units.of("temperature", 15, "degF"),
+      indoorTemp: units.of("temperature", 70, "degF"),
+    });
+    if (res.ok) ctx.report("Stairwell pressurization", res.run.values);
+  },
+});
+```
+
+</details>
+
+## mechanical.stairwellPressurizationBlock
+
+Builds a live NFPA 92-2024 / IBC 2021 §909.20 stairwell pressurization calculation sheet block (`mech.stairwell_pressurization_nfpa92`) for `documents.placeCalcBlock`. Validates stairwell geometry, door hardware, climate, and fan inputs upfront and returns `{ template, options }` to pass to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+stairwellPressurizationBlock(spec: StairwellPressurizationBlockSpec): StairwellPressurizationBlock
+```
+
+Topics: mechanical, smoke control, stairwell, stairwell pressurization, nfpa 92, ibc 909.20, stack effect, door opening force, calc block, live block, sheet, placeCalcBlock, mech.stairwell_pressurization_nfpa92
+
+Search phrases: place NFPA 92 stairwell pressurization calc block on sheet, stairwell smoke control calculation sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "M-512", name: "Stairwell Pressurization", discipline: "mechanical" });
+    const block = mechanical.stairwellPressurizationBlock({
+      mark: "STAIR A",
+      stories: 8,
+      floorToFloor: units.ft(12),
+      sprinklered: true,
+      outdoorTemp: units.of("temperature", 15, "degF"),
+      indoorTemp: units.of("temperature", 70, "degF"),
+      openDoorsCount: 1,
     });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },

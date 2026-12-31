@@ -124,3 +124,7 @@ export * from "./condensation-risk-id";
 export * from "./condensation-risk";
 export * from "./condensation-risk-references";
 export * from "./condensation-risk-sheet";
+export * from "./stairwell-pressurization-id";
+export * from "./stairwell-pressurization";
+export * from "./stairwell-pressurization-references";
+export * from "./stairwell-pressurization-sheet";

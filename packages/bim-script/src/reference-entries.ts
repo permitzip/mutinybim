@@ -9324,6 +9324,45 @@ export default defineScript({
     searchPhrases: ["place Glaser condensation calc block on sheet", "wall condensation calculation sheet block"],
   },
   {
+    name: "mechanical.stairwellPressurization",
+    summary: "NFPA 92-2024, IBC 2021 §909.20, and ASHRAE Handbook of Smoke Control Engineering stairwell pressurization calculator (`mech.stairwell_pressurization_nfpa92`). Computes maximum allowable pressure difference from door opening force (Eq. 4.4.2.2, `K = 5.20`, `0.35 in. w.g.` cap), winter/summer hydrostatic stack-effect pressure gradient across shaft height, integrated per-floor closed-door perimeter crack and shaft wall orifice leakage (`Q = 2610·A·√ΔP`, `C_d = 0.65`), open-door smoke-control airflow (default `200 fpm`) with ASHRAE 15% safety factor, achieved open-door air velocity, multiple-injection staging (> 100 ft or > 8 stories), and barometric relief damper free area when peak shaft ΔP exceeds ΔP_max. Defaults to `0.05 in. w.g.` min (sprinklered) or `0.10 in. w.g.` (unsprinklered) and `30 lbf` max door force. Edits nothing. Put `mech.stairwell_pressurization_nfpa92` in reads.calc.",
+    signature: "stairwellPressurization(ctx: ScriptContext, spec: StairwellPressurizationSpec): RunResult",
+    example: route(`    const res = mechanical.stairwellPressurization(ctx, {
+      stairName: "Stair A (8-Story Office)",
+      stories: 8,
+      floorToFloor: units.ft(12),
+      sprinklered: true,
+      doorWidth: units.in(36),
+      doorHeight: units.in(84),
+      doorCloserForceLbf: 12,
+      wallLeakageClass: "average",
+      openDoorsCount: 1,
+      outdoorTemp: units.of("temperature", 15, "degF"),
+      indoorTemp: units.of("temperature", 70, "degF"),
+    });
+    if (res.ok) ctx.report("Stairwell pressurization", res.run.values);`, '{ calc: ["mech.stairwell_pressurization_nfpa92"] }'),
+    topics: ["mechanical", "hvac", "smoke control", "stairwell", "stairwell pressurization", "pressurization", "nfpa 92", "ibc 909.20", "stack effect", "door opening force", "barometric relief damper", "multiple injection", "pressure difference", "mech.stairwell_pressurization_nfpa92"],
+    searchPhrases: ["stairwell pressurization NFPA 92 airflow", "stairwell stack effect and door opening force", "barometric relief damper area for pressurized stair", "IBC 909.20 smokeproof enclosure pressurization"],
+  },
+  {
+    name: "mechanical.stairwellPressurizationBlock",
+    summary: "Builds a live NFPA 92-2024 / IBC 2021 §909.20 stairwell pressurization calculation sheet block (`mech.stairwell_pressurization_nfpa92`) for `documents.placeCalcBlock`. Validates stairwell geometry, door hardware, climate, and fan inputs upfront and returns `{ template, options }` to pass to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "stairwellPressurizationBlock(spec: StairwellPressurizationBlockSpec): StairwellPressurizationBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-512", name: "Stairwell Pressurization", discipline: "mechanical" });
+    const block = mechanical.stairwellPressurizationBlock({
+      mark: "STAIR A",
+      stories: 8,
+      floorToFloor: units.ft(12),
+      sprinklered: true,
+      outdoorTemp: units.of("temperature", 15, "degF"),
+      indoorTemp: units.of("temperature", 70, "degF"),
+      openDoorsCount: 1,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet"] }'),
+    topics: ["mechanical", "smoke control", "stairwell", "stairwell pressurization", "nfpa 92", "ibc 909.20", "stack effect", "door opening force", "calc block", "live block", "sheet", "placeCalcBlock", "mech.stairwell_pressurization_nfpa92"],
+    searchPhrases: ["place NFPA 92 stairwell pressurization calc block on sheet", "stairwell smoke control calculation sheet block"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",

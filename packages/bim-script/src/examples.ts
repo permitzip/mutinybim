@@ -4636,6 +4636,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "stairwell-pressurization-nfpa92",
+    title: "NFPA 92 stairwell pressurization, stack effect and door opening force",
+    builds: "Runs NFPA 92-2024 and IBC 2021 §909.20 stairwell pressurization for an 8-story office stair and a 20-story high-rise stair (comparing single-point vs multiple-point injection for winter stack effect and 30 lbf door opening force), records the governing injection decision in Storybook, and places live calculation blocks on sheet M-512.",
+    topics: ["stairwell pressurization", "NFPA 92", "IBC 909.20", "smoke control", "stack effect", "door opening force", "barometric relief damper", "multiple injection", "pressure difference", "M-512", "mech.stairwell_pressurization_nfpa92"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));
