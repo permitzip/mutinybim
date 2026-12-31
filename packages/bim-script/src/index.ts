@@ -346,6 +346,7 @@ export type {
   DataCenterRedundancyMode,
   DataCenterThermalClass,
 } from "./kit-data-center-cooling";
+export type { PowerFactorCapacitorBlock, PowerFactorCapacitorDetail, PowerFactorCapacitorResult, PowerFactorCapacitorSpec, PowerFactorCapacitorStatus, PowerFactorDirection, ShortCircuitSource } from "./kit-power-factor-capacitor";
 export type { ClearDuctSize, DuctAcousticsResult, DuctAcousticsSpec, OctaveBandHz, OctaveBandLevels, OctaveBandValues, RoomCrosstalkResult, RoomCrosstalkSpec, SoundAbsorption, SoundIssue, SoundPathPiece, SoundPathResult, SoundRoomSpec, SoundSurfaceSpec } from "./kit-duct-acoustics";
 export type { AirCleanerRemoval, AirCleanerSpec, AreaEmissionUnit, ConcentrationUnit, ContaminantEmission, EmissionUnit, IaqAirResult, IaqOutcome, IaqTable, IndoorAirQualityReport, IndoorAirQualitySpec, IndoorContaminantSpec, KnownContaminantId } from "./kit-indoor-air-quality";
 export type { ScheduledFlowSource, UnitFlowLoadPoint, UnitFlowRow, UnitFlowTerminal, UnitFlowsOptions, UnitFlowsReport } from "./kit-unit-flow";
@@ -630,6 +631,15 @@ export type {
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
 export type {
+  SolarPvInterconnectionMethod,
+  SolarPvInterconnectionStatus,
+  SolarPvResult,
+  SolarPvSizingBlockResult,
+  SolarPvSizingResult,
+  SolarPvSizingSpec,
+  SolarPvStatus,
+} from "./kit-solar-pv";
+export type {
   RcBeamAsMinStatus,
   RcBeamBarSize,
   RcBeamBlockResult,
@@ -667,6 +677,38 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+export type {
+  BatteryChemistry,
+  BatteryDutyPeriodSpec,
+  BatteryDutySectionResult,
+  BatterySystemMode,
+  BatteryUpsIeee485BlockResult,
+  BatteryUpsIeee485CheckResult,
+  BatteryUpsIeee485Result,
+  BatteryUpsIeee485Spec,
+  BatteryUpsStatus,
+} from "./kit-battery-ups";
+export type {
+  EvseChargerLevel,
+  EvseComplianceStatus,
+  EvseConductorSelection,
+  EvseConduitType,
+  EvseEmsMode,
+  EvseEmsNec625BlockResult,
+  EvseEmsNec625BlockSpec,
+  EvseEmsNec625CheckResult,
+  EvseEmsNec625Result,
+  EvseEmsNec625Spec,
+  EvsePhase,
+  EvseServiceVoltage,
+} from "./kit-evse-ems-nec625";
+export type {
+  ElectricalSelectiveCoordinationBlock,
+  ElectricalSelectiveCoordinationBlockSpec,
+  ElectricalSelectiveCoordinationSpec,
+  ElectricalSelectiveDeviceType,
+  ElectricalSelectiveSystemClass,
+} from "./kit-selective-coordination";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

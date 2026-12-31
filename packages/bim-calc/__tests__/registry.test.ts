@@ -74,7 +74,9 @@ describe("inputs", () => {
 
   it("an unknown calc lists what exists", () => {
     const r = registry.run({ calc: "nec.arc_flash", inputs: {} });
-    expect(!r.ok && r.reason).toMatch(/^No calc "nec\.arc_flash"\. Available: civil\.bioretention_basin, civil\.design_storm, civil\.detention_routing, civil\.earthwork_balance, civil\.esc_quantities, civil\.fire_flow, civil\.hec22_hgl, civil\.inlet_capacity, civil\.landscape_compliance, civil\.manning_full_capacity, civil\.pressure_hydraulics, civil\.rational_runoff, civil\.sanitary_hydraulics, civil\.sheet_pile_wall, civil\.site_statistics, civil\.surface_cut_fill, civil\.swept_path, civil\.time_of_concentration, civil\.utility_demand, electrical\.photometrics_egress/);
+    expect(!r.ok && r.reason).toMatch(/^No calc "nec\.arc_flash"\. Available: civil\.bioretention_basin, civil\.design_storm, civil\.detention_routing, civil\.earthwork_balance, civil\.esc_quantities, civil\.fire_flow, civil\.hec22_hgl, civil\.inlet_capacity, civil\.landscape_compliance, civil\.manning_full_capacity, civil\.pressure_hydraulics, civil\.rational_runoff, civil\.sanitary_hydraulics, civil\.sheet_pile_wall, civil\.site_statistics, civil\.surface_cut_fill, civil\.swept_path, civil\.time_of_concentration, civil\.utility_demand, electrical\.arc_flash_ieee1584/);
+    const ids = registry.list().map((calc) => calc.id);
+    expect(!r.ok && r.reason).toBe(`No calc "nec.arc_flash". Available: ${ids.join(", ")}.`);
   });
 
   it("model calcs refuse without a model", () => {
@@ -134,9 +136,24 @@ describe("the catalogue", () => {
       "civil.swept_path",
       "civil.time_of_concentration",
       "civil.utility_demand",
+      "electrical.arc_flash_ieee1584",
+      "electrical.battery_ups_ieee485",
+      "electrical.cable_tray_nec392",
+      "electrical.evse_ems_nec625",
+      "electrical.generator_sizing",
+      "electrical.ground_grid_ieee80",
+      "electrical.harmonic_distortion_ieee519",
+      "electrical.lightning_nfpa780",
+      "electrical.lpd_compliance",
+      "electrical.motor_starting_vd",
+      "electrical.nac_voltage_drop",
       "electrical.photometrics_egress",
       "electrical.photometrics_normal",
       "electrical.photometrics_site",
+      "electrical.power_factor_capacitor",
+      "electrical.selective_coordination",
+      "electrical.solar_pv_nec690",
+      "electrical.transformer_sizing",
       "mech.building_envelope_summary",
       "mech.condensation_risk",
       "mech.data_center_cooling",
