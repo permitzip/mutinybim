@@ -418,6 +418,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "warehouse-bay-starter", title: "Warehouse starter with a rule trace",
     builds: "Builds a single-storey warehouse of repeated bays (grid, per-bay dock and back walls, a dock door in each bay, end walls, interior columns, and an office traced from its walls with the office space use) from a rule table whose every rule says its source: the firm's standard, a code with its citation, or a rule of thumb. A value the person gives (bays, bay width, nominal wall and column height) wins over the rule. Reports each rule's use and a rule trace (element, field, value, from: given or the rule id, basis), and stamps each element so starters.read and the live rule trace schedule read it back. Stable ids: the same values build the same model.",
     topics: ["starter", "building type", "warehouse", "warehouse bay", "dock door", "office", "rule table", "rule trace", "firm standard", "rule of thumb", "code citation", "given value", "defaults", "value basis", "repeated building"] },
+  { name: "housing-unit-starter", title: "Housing unit starter with a rule trace",
+    builds: "Builds a repeatable 1-bedroom housing unit (entry foyer, living/kitchen, bedroom, and bath) with perimeter and partition walls, doors, exterior windows, floor slab, ceiling, and rooms traced from walls using building.spaceUses citations and a sourced rule table (firm, code, rule_of_thumb, or person-given overrides). Auto-clears existing geometry when run on a populated model. Stamps every traced field under architecture.starter_trace so starters.read, starters.unconfirmedValues, and the opt-in starter-assumed-values lint rule audit defaults before issue.",
+    topics: ["starter", "building type", "housing unit", "apartment", "one bedroom", "residential starter", "rule table", "rule trace", "unconfirmed values", "rule of thumb", "given value", "repeated building"] },
+  { name: "classroom-starter", title: "Classroom starter with a rule trace",
+    builds: "Builds a repeatable instruction classroom bay with an optional coat/storage alcove, corridor wall with entry door, exterior daylight wall with windows, floor slab, 2x4 ACT ceiling, and rooms using building.spaceUses education and storage citations (classroom_9_plus or classroom_5_8 and storage) from a sourced rule table (firm, code, rule_of_thumb, or person-given overrides). Auto-clears existing geometry on a populated model. Stamps every traced field under architecture.starter_trace so starters.read, starters.unconfirmedValues, and starter-assumed-values audit defaults before issue.",
+    topics: ["starter", "building type", "classroom starter", "classroom bay", "school starter", "alcove", "rule table", "rule trace", "building.spaceUses", "unconfirmed values", "rule of thumb", "given value", "repeated building"] },
   { name: "precast-parking-bay", title: "Precast parking bay",
     builds: "Draws one bay of a precast parking structure from the precast catalogue: PC24X24 columns on pad footings, an L42/24 exterior beam and an IT42/24 interior girder, three 12DT30 double tees spanning 60 ft on their ledges, and SP72/8 spandrels. Reports concrete cubic yards and tons by member class from the true sections and prices them with a synthetic private estimator's book.",
     topics: ["precast", "prestressed", "double tee", "12DT30", "inverted tee", "L-beam", "spandrel", "parking garage", "parking structure", "precast column", "concrete volume", "cubic yards", "takeoff", "pricing", "cost"] },
@@ -1863,6 +1869,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "approval", "approvals", "protected branch", "branch protection", "no approval on branch", "owner", "settings"],
   },
   {
+    name: "branch-review-rules",
+    title: "Automatic branch review submissions and updates",
+    builds: "Reports Main's independent branch review rule (step \"inspect\"), or for a model manager on Main configures source branch names or glob patterns (step \"set\") allowed to submit and update merge reviews automatically without a separate confirmation while keeping the same discussion, expiring outdated decisions, refreshing checks, and requiring a separate decision to approve or land a merge.",
+    topics: ["branch", "branches", "review rules", "auto submit review", "auto update review", "pull request", "merge proposal", "pattern", "owner", "settings"],
+  },
+  {
     name: "branch-proposals",
     title: "Which branches have a pending merge",
     builds: "Lists visible branches, pending proposals and partial merges. An approved proposal can still be open. Check Merges in the editor for decisions. Changes nothing.",
@@ -2449,7 +2461,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "boiler-plant-sizing",
     title: "Commercial heating boiler plant sizing (ASHRAE Ch. 32 & 90.1-2022)",
-    builds: "Runs mech.boiler_sizing via mechanical.boilerSizing on three plants (1,200 MBH office 2x67% gas condensing HW, 2,400 MBH Denver 5,280 ft hospital N+1 with 4%/1,000 ft NFPA 54 derating, and an 800 MBH high-return-temp condensing & short-cycling warning case with 30% glycol), then places live calculation blocks on a new sheet M-505 via mechanical.boilerSizingBlock + documents.placeCalcBlock.",
+    builds: "Runs mech.boiler_sizing via mechanical.boilerSizing on three heating systems (1,200 MBH office 2x67% gas condensing HW, 2,400 MBH Denver 5,280 ft hospital N+1 with 4%/1,000 ft NFPA 54 derating, and an 800 MBH high-return-temp condensing & short-cycling warning case with 30% glycol), then places live calculation blocks on a new sheet M-505 via mechanical.boilerSizingBlock + documents.placeCalcBlock.",
     topics: ["boiler", "boiler sizing", "boiler plant", "heating boiler", "ASHRAE Ch. 32", "ASHRAE 90.1", "Table 6.8.1-6", "condensing boiler", "dew point", "altitude derating", "NFPA 54", "turndown", "short cycling", "firm capacity", "N+1", "2x67%", "3x50%", "hydronic", "glycol", "steam boiler", "BHP", "condensate neutralizer", "mechanical.boilerSizing", "mechanical.boilerSizingBlock", "mech.boiler_sizing", "calc block"],
   },
   {
