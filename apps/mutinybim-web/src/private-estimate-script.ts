@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-/** Private rates are host data. Only the authenticated browser prices the changing model. */
+/** Private rates are host data. The editor and explicit account reads price the same model with the same kernel. */
 import { z } from "zod";
-import { branchModelId, canonicalJson, isBranchId } from "@permitzip/bim-kernel";
-import { privateBookUnitError, privateEstimateAnswer, privatePriceBook } from "@permitzip/bim-editor-contracts/bim/cost-source/private-book";
+import { branchModelId, canonicalJson, constructionEstimate, isBranchId, type ModelState } from "@permitzip/bim-kernel";
+import { pricePrivateBook, privateBookUnitError, privateEstimateAnswer, privatePriceBook } from "@permitzip/bim-editor-contracts/bim/cost-source/private-book";
 import { approvalIoFromRequest, type ApprovalGate } from "@permitzip/bim-mcp";
 import type { ModelAccess } from "./db";
 import type { modelAccessPreviews } from "./model-access-script";
@@ -15,6 +15,7 @@ interface Session {
   approvals: ApprovalGate;
   previews: ReturnType<typeof modelAccessPreviews>;
   access(model: string): Promise<ModelAccess | null>;
+  head(model: string): Promise<ModelState | null>;
   revision(model: string): Promise<number | undefined>;
   unattended(model: string, branch: string): Promise<boolean>;
 }
@@ -31,13 +32,16 @@ const example = {
 const help = {
   script, check: { tool: "bim_check_output", args: target },
   inspect: { tool: "bim_run_script", args: { ...target, values: { action: "status" } } },
+  rates: { tool: "bim_run_script", args: { ...target, values: { action: "rates" } } },
+  totals: { tool: "bim_run_script", args: { ...target, values: { action: "totals" } } },
   preview: { tool: "bim_run_script", args: { ...target, values: { action: "set", expectedRevision: "0", part0: JSON.stringify(example) } } },
   clear: { action: "clear", expectedRevision: "<status revision>" },
   instructions: [
     'Use branch "main" or the exact branch ID. Check status and use its revision, including after clearing.',
     "To replace the complete private book, send JSON.stringify(book) split into consecutive part0, part1, etc., at most 400 characters each and 128 KiB total. Use the same rate selectors and breakdowns as cost.price.",
     "Show the preview and send apply_with.args unchanged for approval. If asked to retry after approval use the same arguments. Check status after an uncertain result.",
-    "Only this account on this branch gets the book. Construction cost recalculates from live quantities. This changes no model elements. Rates cannot be read through this script.",
+    "Only this account on this branch gets the book. Construction cost recalculates from live quantities. This changes no model elements. Use totals for the latest committed modelRevision, currency, minor units, hours, coverage and stages. No book means a null estimate.",
+    "Only rates reads your full private book into this assistant. Use it only when you intend to share rates. For either read, pass expectedRevision from status to reject a changed book.",
   ].join(" "),
 };
 
@@ -54,7 +58,9 @@ const stale = "The private estimate preview expired, changed or was already used
 const unavailable = "Choose a native model and a branch you can edit.";
 const unconfirmed = () => reply({ status: "not_saved_yet", message: "Check private estimate status before retrying." }, true);
 const status = z.strictObject({ action: z.literal("status").optional() });
-const change = z.strictObject({ action: z.enum(["set", "clear"]), expectedRevision: z.union([z.literal("0"), z.uuid()]) });
+const bookRevision = z.union([z.literal("0"), z.uuid()]);
+const read = z.strictObject({ action: z.enum(["rates", "totals"]), expectedRevision: bookRevision.optional() });
+const change = z.strictObject({ action: z.enum(["set", "clear"]), expectedRevision: bookRevision });
 
 // The existing script protocol accepts flat values. Bound both work and the retained preview size.
 function parseChange({ action, expectedRevision, ...parts }: Record<string, string>) {
@@ -99,12 +105,28 @@ export function privateEstimateScript(store: PrivateEstimates, ctx: Session) {
       const current = privateEstimateAnswer.safeParse(await store.read(user, model, branch));
       if (!current.success || await ctx.access(line) !== access) return refuse(unavailable);
       const { revision, book } = current.data;
-      if (!apply && status.safeParse(values).success) return reply({
-        status: "reported", revision, active: book !== null, rateCount: book?.rates.length ?? 0, nothing_changed: true,
-      });
+      const info = { status: "reported", revision, active: book !== null, rateCount: book?.rates.length ?? 0, nothing_changed: true };
+      if (!apply && status.safeParse(values).success) return reply(info);
+      const query = !apply && read.safeParse(values).data;
+      if (query) {
+        if (query.expectedRevision !== undefined && query.expectedRevision !== revision)
+          return refuse("The private estimate changed. Check status and read again.");
+        // An explicit read is the only way private inputs can leave the account store.
+        // No user-supplied model, script, party ID or cost source runs in this path.
+        if (query.action === "rates") return reply({ ...info, book });
+        const snapshot = await ctx.head(line);
+        if (!snapshot || snapshot.modelId !== line || await ctx.access(line) !== access) return refuse(unavailable);
+        const priced = book && pricePrivateBook(snapshot, book);
+        if (typeof priced === "string") return refuse(priced);
+        const estimate = priced && constructionEstimate(snapshot, priced);
+        // A concurrent replace or clear must not be reported as the active revision.
+        const latest = await store.read(user, model, branch, revision);
+        if (latest.revision !== revision || await ctx.access(line) !== access)
+          return refuse("The estimate or access changed. Check status and read again.");
+        return reply({ ...info, modelRevision: snapshot.revision, estimate });
+      }
 
-      // The preview registry binds the account, grant, exact public envelope and private snapshot.
-      // Never send a book through a tool result, approval record or script sandbox.
+      // Keep rates out of previews, approvals and the script sandbox.
       const proposed = kept
         ? change.extend({ book: privatePriceBook.nullable() }).safeParse(JSON.parse(kept.snapshot)).data
         : parseChange(values);
@@ -170,7 +192,7 @@ export function privateEstimateScript(store: PrivateEstimates, ctx: Session) {
   return (tool: string, args: unknown, extra: unknown) => {
     if (tool === "bim_script_reference") {
       const query = z.strictObject({ topic: z.string().optional(), search: z.string().optional() }).safeParse(args).data;
-      if (query && /^(?:host\.)?(?:(?:private|active|live)[- ](?:construction )?estimate|(?:link|load|set|clear|update|save|active|private|live)(?: my| a)?(?: private)? price book|link (?:an? )?estimate|live construction cost|price book status)$/i.test(
+      if (query && /^(?:host\.)?(?:(?:private|active|live)[- ](?:construction )?estimate|(?:link|load|set|clear|update|save|active|private|live)(?: my| a)?(?: private)? price book|link (?:an? )?estimate|live construction cost|price book status|(?:read|get|show|list|export)(?: my)?(?: private| linked)? (?:rates|price book|unit rates)|(?:read |get |show )?(?:my )?(?:live |private |linked )?(?:estimate|construction cost) (?:rates|totals?|breakdown)|live totals?)$/i.test(
         query.topic ?? query.search ?? "",
       )) return reply(help);
     }

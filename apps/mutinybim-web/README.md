@@ -209,6 +209,40 @@ It returns the new revision, active state and rate count only. Use the current
 revision on every replacement or removal. To clear, preview with
 `{ action: "clear", expectedRevision: status.revision }` and no parts.
 
+#### Read your saved rates and live totals without the editor
+
+Use the same authenticated hosted MCP connection and target. This example
+continues from the `target` and `call` above. A fresh connection works too.
+
+```js
+const read = values => call("bim_run_script", { ...target, values })
+const state = await read({ action: "status" })
+if (state.status !== "reported" || !state.active) throw new Error("Check the linked estimate")
+const expectedRevision = state.revision
+const live = await read({ action: "totals", expectedRevision })
+if (live.status !== "reported") throw new Error("Refresh the estimate status")
+const { summary, total, stages } = live.estimate
+// total.amount and the components use minor units of summary.currency.
+// Compare live.modelRevision to the saved revision shown in the editor.
+// Request this only if the client should receive private unit rates.
+const own = await read({ action: "rates", expectedRevision })
+if (own.status !== "reported") throw new Error("Refresh the estimate status")
+const bookToEdit = own.book
+```
+
+Call `totals` again after a model change. Each read prices the latest saved
+branch snapshot using the ribbon calculation. Check `summary.missing` and
+`summary.warnings` before quoting. `total.laborHours` is in hours. The stage
+rows include unassigned work. A cleared link returns `active: false` and
+a null estimate or book. Omit `expectedRevision` to read the current book,
+or supply it to refuse a concurrent replacement. Never log the book.
+
+These actions use the connected account and require edit access to that
+copy. Another editor sees their own book. A model-only CLI token and a
+standalone runner do not grant access to private account data. For a
+caller-supplied price source in BIMScript, use `cost.price` and
+`cost.constructionEstimate(ctx, priced)` without a hosted link.
+
 The hosted script accepts up to 128 KiB of private book JSON, split into at
 most 1,024 consecutive parts of up to 400 characters. Only submit rates your
 assistant and host are authorized to receive. Keep rates out of script source,

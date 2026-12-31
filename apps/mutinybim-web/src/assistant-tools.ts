@@ -1634,6 +1634,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       ...shared, user: person.id, previews: accessPreviews,
     }) : undefined;
     const estimate = shared && options.canEditCopy ? privateEstimateScript(db.privateEstimates, {
+      head: async model => await options.modelHead?.(model) ?? null,
       ...shared, user: person.id, previews: accessPreviews,
       async unattended(model, branch) {
         // A model manager cannot waive approvals on somebody else's private book.

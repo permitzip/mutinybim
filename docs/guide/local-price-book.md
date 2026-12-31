@@ -16,7 +16,7 @@ branch. Reloading restores the linked book. Select **Trade allowances**
 to try a separate estimate, then choose the linked book to resume.
 Ask your assistant to clear the link to remove the saved book.
 See the [hosted script instructions](../../apps/mutinybim-web/README.md#link-a-private-estimate-to-construction-cost)
-for the status, preview, approval and clear steps. Send only rates you
+for the status, preview, approval, readback and clear steps. Ask for **live estimate totals** to check the saved model revision, hours and costs. **Read my rates** sends your full book to the connected assistant. Send only rates you
 can share with the assistant and host.
 
 ## Try the sample

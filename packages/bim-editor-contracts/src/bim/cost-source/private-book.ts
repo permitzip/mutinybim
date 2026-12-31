@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod'
-import { measureDefs, type CostRate } from '@permitzip/bim-kernel'
+import { COST_SOURCE_POINT, measureDefs, priceTakeoff, type CostRate, type CostSourceDef, type ModelState } from '@permitzip/bim-kernel'
 import { activePackSet, modelPackSet } from '@permitzip/bim-kernel/packs'
 import { isCurrencyCode, isKind, unitAllowed } from '@permitzip/bim-units'
 
@@ -81,4 +81,23 @@ export function privateBookUnitError(modelId: string, book: PrivatePriceBook): s
       return `Check rate ${i + 1}. Use a model takeoff measure and a compatible unit, such as qto.length and ft.`
   }
   return undefined
+}
+
+/** The private book supplies data only. It cannot name a host book, establish access or grant visibility. */
+export function pricePrivateBook(model: ModelState, book: PrivatePriceBook) {
+  const packs = modelPackSet(model.modelId) ?? activePackSet()
+  const issue = privateBookUnitError(model.modelId, book)
+  if (issue) return issue
+  const source: CostSourceDef = {
+    id: 'editor.local_price_book',
+    party: { kind: 'estimator', id: 'editor.local_reader', label: book.name },
+    basis: 'estimate',
+    currency: book.currency,
+    effectiveDate: book.effectiveDate,
+    visibility: { kind: 'party_only' },
+    rates: () => book.rates,
+  }
+  if (packs.packItems(COST_SOURCE_POINT).some((entry) => entry.id === source.id))
+    return 'A model add-on uses the local price book ID. Remove the conflict before pricing.'
+  return priceTakeoff(model, source.id, source.party.id, { sources: [source], phaseId: book.phaseId })
 }

@@ -17,6 +17,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { CORE_TOOLS, CORE_TOOL_BUDGET, PACK_CONTROL_TOOL, toolFamily } from "@permitzip/bim-mcp";
+import { asElementId } from "@permitzip/bim-kernel";
 import { AgentSession, SyncClient } from "@permitzip/bim-sync";
 import { WebSocket } from "ws";
 import { createUploads } from "../src/uploads";
@@ -1876,6 +1877,18 @@ test("private estimate links the approved book to just that account and branch w
   const baseRevision = (await host.models.head(model))!.revision;
   const copies = await host.models.host(model);
   const { branchId } = await copies.registry.create({ baseModelId: model, name: "Study", createdBy: owner, baseRevision });
+  const branch = (await copies.open(model + "~" + branchId))!;
+  const addWall = async (y: number) => {
+    const result = await branch.sequencer.submit({
+      idempotencyKey: randomUUID(), actor: { id: owner, name: "Sam", kind: "human" },
+      baseRevision: (await branch.sequencer.head()).revision,
+      command: { type: "create_element", elementId: asElementId("wall-" + y), kind: "wall", levelId: "level-1",
+        size: { thicknessMm: 200 }, placement: { kind: "line", start: { x: 0, y }, end: { x: 3000, y } } },
+    });
+    expect(result.status).toBe("committed");
+    return (await branch.sequencer.head()).revision;
+  };
+  const firstRevision = await addWall(0);
   const { access } = await signInAssistant(cookie);
   const prompts: string[] = [];
   const client = await connect(access, "/mcp", message => { prompts.push(message); return "accept"; });
@@ -1894,7 +1907,7 @@ test("private estimate links the approved book to just that account and branch w
     const { script } = await call("bim_script_reference", { topic: "private-estimate" });
     expect(script).toEqual({ key: "host.private-estimate", version: "1" });
     for (const search of ["private estimate", "live estimate", "link a price book", "set price book", "clear my price book",
-      "live construction cost", "active price book", "price book status"]) {
+      "live construction cost", "active price book", "price book status", "read my rates", "live estimate totals"]) {
       expect(await call("bim_script_reference", { search })).toMatchObject({ script, preview: { tool: "bim_run_script" } });
     }
     const target = { model_id: model, branch: branchId, script };
@@ -1905,7 +1918,9 @@ test("private estimate links the approved book to just that account and branch w
     expect(await call("bim_check_output", target)).toMatchObject({ ok: true });
     expect(await run({})).toMatchObject({ status: "reported", revision: "0", active: false });
     const book = { name: "Sensitive rates", currency: "USD", effectiveDate: "2026-01-01", rates: [{
-      typeId: "door-a", measure: "qto.count", per: "ea", unitRate: { minor: 135791, currency: "USD" },
+      classId: "arch.wall", measure: "qto.length", per: "m", unitRate: { minor: 135791, currency: "USD" },
+      breakdown: { material: { minor: 130791, currency: "USD" },
+        labor: { hoursPerUnit: 0.5, ratePerHour: { minor: 10000, currency: "USD" } } },
       provenance: { ownedBy: { party: "local" }, source: "Private supplier A", date: "2026-01-01" },
     }] };
     const input = JSON.stringify(book);
@@ -1914,7 +1929,7 @@ test("private estimate links the approved book to just that account and branch w
     expect(await run(set, "absent")).toMatchObject({ status: "refused" });
     expect(await run(set, "main", other)).toMatchObject({ status: "refused" });
     expect(await run({ ...set, part3: "bad" })).toMatchObject({ status: "refused" });
-    expect(await run({ ...set, part1: set.part1.replace('"ea"', '"ft"') })).toMatchObject({ status: "refused" });
+    expect(await run({ ...set, part1: set.part1.replace('"per":"m"', '"per":"ea"') })).toMatchObject({ status: "refused" });
     const preview = await run(set);
     expect(preview).toMatchObject({ status: "preview", nothing_changed: true });
     expect(JSON.stringify(preview)).not.toMatch(withheld);
@@ -1933,27 +1948,65 @@ test("private estimate links the approved book to just that account and branch w
     expect(await (await read()).json()).toEqual({ revision: saved.revision, book });
     expect((await read(branchId, saved.revision)).status).toBe(304);
     expect(await (await read("main")).json()).toEqual({ book: null, revision: "0" });
+    const rates = { action: "rates", expectedRevision: saved.revision };
+    const totals = { action: "totals", expectedRevision: saved.revision };
+    expect(await run(rates)).toMatchObject({ status: "reported", revision: saved.revision, active: true, rateCount: 1, book, nothing_changed: true });
+    expect(await run({ action: "rates" }, "main")).toMatchObject({ active: false, book: null });
+    expect(await run({ action: "totals" }, "main")).toMatchObject({ active: false, estimate: null });
+    const initial = await run(totals);
+    expect(initial).toMatchObject({
+      status: "reported", revision: saved.revision, active: true, modelRevision: firstRevision, nothing_changed: true,
+      estimate: { total: { amount: 407373, laborHours: 1.5 }, summary: { currency: "USD" },
+        stages: [{ stageId: null, amount: 407373 }] },
+    });
+    expect(JSON.stringify(initial)).not.toMatch(withheld);
+    for (const action of ["rates", "totals"]) {
+      const stale = await run({ action, expectedRevision: "0" });
+      expect(stale).toMatchObject({ status: "refused", nothing_changed: true });
+      expect(JSON.stringify(stale)).not.toMatch(withheld);
+    }
+    expect((await branch.sequencer.head()).revision).toBe(firstRevision);
     expect(await host.db.share({ modelId: model, userId: editor, invitedBy: owner, role: "view" })).toBe(true);
+    for (const action of ["rates", "totals"]) {
+      const denied = await run({ action }, branchId, other);
+      expect(denied).toMatchObject({ status: "refused", nothing_changed: true });
+      expect(JSON.stringify(denied)).not.toMatch(withheld);
+    }
     expect(await run(set, "main", other)).toMatchObject({ status: "refused" });
     expect(await host.db.share({ modelId: model, userId: editor, invitedBy: owner, role: "edit" })).toBe(true);
+    const secondRevision = await addWall(1000);
     const resumed = await connect(access, "/mcp", () => "accept");
     try {
       const fresh = await run({}, branchId, resumed);
       expect(fresh).toMatchObject({ revision: saved.revision, active: true, rateCount: 1 });
       expect(JSON.stringify(fresh)).not.toMatch(withheld);
+      expect(await run(rates, branchId, resumed)).toMatchObject({ revision: saved.revision, book });
+      const updated = await run(totals, branchId, resumed);
+      expect(updated).toMatchObject({
+        revision: saved.revision, modelRevision: secondRevision, nothing_changed: true,
+        estimate: { total: { amount: 814746, laborHours: 3 }, stages: [{ stageId: null, amount: 814746 }] },
+      });
+      expect(JSON.stringify(updated)).not.toMatch(withheld);
+      expect(prompts).toHaveLength(1);
       const clear = (await run({ action: "clear", expectedRevision: saved.revision })).apply_with.args;
       expect(await apply(clear, resumed)).toMatchObject({ status: "saved", active: false });
       expect(await (await read()).json()).toMatchObject({ book: null });
       expect(await run(set, branchId, resumed)).toMatchObject({ status: "refused" });
+      expect(await run({ action: "rates" }, branchId, resumed)).toMatchObject({ active: false, book: null });
+      expect(await run({ action: "totals" }, branchId, resumed)).toMatchObject({ active: false, estimate: null });
       const main = (await run(set, "main")).apply_with.args;
       expect(await apply(main, resumed)).toMatchObject({ status: "saved" });
       expect(await run({}, "main", other)).toMatchObject({ active: false, revision: "0" });
+      expect(await run({ action: "rates" }, "main", other)).toMatchObject({ active: false, book: null });
+      expect(await run({ action: "totals" }, "main", other)).toMatchObject({ active: false, estimate: null });
       const revoke = (await run(set, "main", other)).apply_with.args;
       expect(await apply(revoke, other)).toMatchObject({ status: "refused" });
+      expect(await run({ action: "rates" }, "main", other)).toMatchObject({ status: "refused" });
+      expect(await run({ action: "totals" }, "main", other)).toMatchObject({ status: "refused" });
       expect(await host.db.privateEstimates.read(editor, model, "main")).toEqual({ revision: "0", book: null });
     } finally { await resumed.close(); }
     expect((await host.models.head(model))!.revision).toBe(baseRevision);
-    expect((await host.models.headFor(model, model + "~" + branchId))!.revision).toBe(baseRevision);
+    expect((await host.models.headFor(model, model + "~" + branchId))!.revision).toBe(secondRevision);
 
     const configure = async (approvals: "none" | "each_step") => {
       const sequencer = copies.main.sequencer;
