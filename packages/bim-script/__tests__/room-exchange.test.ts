@@ -130,3 +130,37 @@ it("reports the modeled opening movements and gaps without accepting agent-suppl
   expect(plan).toMatchObject({spec:request,review:expect.arrayContaining([expect.stringContaining("D1 (slide), W1 (fixed or missing motion)")])});
   expect(() => thermal.planRoomExchange(source,{...request,...{travel:[0,1]}})).toThrow(/travel/);
 });
+
+it("reviews ceiling contacts and keeps model terminal inputs on the operator side", () => {
+  const request = jest.fn((id: string) => id === "mechanical.room-mesh" ? { mesh } : { mapping: { issues: [], faces: [{ id: "supply" }] } });
+  const local = { ...ctx, read: request } as unknown as ScriptContext;
+  expect(thermal.roomTerminals(local, { spaceId: spec.spaceId }).mapping?.faces[0]?.id).toBe("supply");
+  expect(request).toHaveBeenCalledWith("mechanical.room-terminals", { spaceId: spec.spaceId });
+  const invalid = { spaceId: spec.spaceId, terminalOverride: [] };
+  expect(() => thermal.roomTerminals(local, invalid)).toThrow(/terminalOverride/);
+  const input = { ...spec, withModelTerminals: true, withTerminals: true };
+  expect(thermal.planRoomExchange(local, { ...input, withTerminals: false })).toHaveProperty("refused");
+  const plan = thermal.planRoomExchange(local, input);
+  expect(plan).toMatchObject({ status: "review", spec: input });
+  expect(plan).not.toHaveProperty("terminals");
+  const blocked = { ...local, read: (id: string) => id === "mechanical.room-mesh" ? { mesh } : { mapping: { issues: ["Check flow."] } } } as unknown as ScriptContext;
+  expect(thermal.planRoomExchange(blocked, input)).toEqual({ refused: "Check flow." });
+});
+
+it("requests model inputs without accepting script values or dropping the outdoor intake", () => {
+  const input = { ...spec, withModelHVAC: true };
+  const mapping = { spaceId: spec.spaceId, revision: 4, issues: [], faces: [{ id: "terminal", fromM: [1,1], toM: [1.6,1.6] }] };
+  const hvac = { modelId: "branch", issues: [] as string[], modelTerminals: [{ id: "terminal", clearSizeM: [0.25,0.25], temperatureK: 290 }], sources: [{ id: "terminal", outdoorM3s: .005 }] };
+  const local = { ...ctx, read: (id: string) => id === "mechanical.room-mesh" ? { mesh } : { mapping, hvac } } as unknown as ScriptContext;
+  const plan = thermal.planRoomExchange(local, input);
+  expect(plan).toMatchObject({ status: "review", modelId: "branch", spec: { withModelHVAC: true, withTerminals: true, withModelTerminals: true, withOutdoorAir: true } });
+  expect(JSON.stringify(plan)).not.toContain("temperatureK");
+  expect(thermal.planRoomExchange(local, { ...input, withOutdoorAir: false })).toHaveProperty("refused");
+  expect(thermal.planRoomExchange(local, { ...input, withModelTerminals: false })).toHaveProperty("refused");
+  const override = { ...input, modelTerminals: hvac.modelTerminals };
+  expect(() => thermal.planRoomExchange(local, override)).toThrow(/modelTerminals/);
+  mapping.revision++;
+  expect(thermal.planRoomExchange(local, input)).toHaveProperty("refused");
+  hvac.issues.push("Supply temperature missing.");
+  expect(thermal.planRoomExchange(local, input)).toEqual({ refused: "Supply temperature missing." });
+});

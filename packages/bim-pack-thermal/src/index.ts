@@ -12,6 +12,7 @@ export * from "./epjson/compiler";
 export * from "./epjson/curves-and-schedules";
 export * from "./airflow/cfd-mesh-check";
 export * from "./airflow/room-exchange-grid";
+export * from "./airflow/room-intake";
 export * from "./epjson/run-input-refusal";
 export * from "./gains/seating-gains";
 export * from "./epjson/room-capacitance";

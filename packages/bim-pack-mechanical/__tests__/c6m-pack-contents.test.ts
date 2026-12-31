@@ -104,6 +104,7 @@ describe("the Mechanical add-on", () => {
       "mechanical.sequence_starter",
       "mechanical.energy_code",
       "mechanical.duct_blanks",
+      "mechanical.room-terminals",
       "mechanical.diffuser-jets",
       "mechanical.rtu_controls", "mechanical.rtu_simulation", "mechanical.rtu_drawings",
     ]);

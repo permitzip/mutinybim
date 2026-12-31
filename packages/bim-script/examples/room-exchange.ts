@@ -2,7 +2,7 @@
 import { defineScript, thermal } from "@permitzip/bim-script";
 
 // The operator verifies occupied sample locations in the trusted case before either solver runs.
-// The default case label is illustrative. Supply a trusted case ID for the active project.
+// Model HVAC uses the active space as a case label unless a design day is selected.
 export default defineScript({
   kind: "layout",
   reads: { all: true },
@@ -13,6 +13,8 @@ export default defineScript({
     withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
     playbackFrames: { type: "number", label: "CFD playback frames per interval (0 disables)", default: 0 },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
+    withModelHVAC: { type: "boolean", label: "Derive HVAC and the energy case from the saved model", default: false },
+    withModelTerminals: { type: "boolean", label: "Map terminals from the model", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
     maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
@@ -20,13 +22,15 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withModelHVAC, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
-      ctx.report("Input", "Select a rectangular space in the active model and supply its host thermal case ID.");
+      ctx.report("Input", "Select a rectangular space in the active model to review its thermal case.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation, withTerminals,
+      spaceId, caseId: withModelHVAC && caseId === "example-only" ? spaceId : caseId, maxCellM, start, intervals, substeps, withOpenings,
+      ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation,
+      ...(withModelHVAC ? { withModelHVAC, ...(withOutdoorAir && { withOutdoorAir }) } : { withOutdoorAir, withModelTerminals, withTerminals }),
     }));
   },
 });

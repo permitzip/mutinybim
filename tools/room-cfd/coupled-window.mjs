@@ -105,7 +105,7 @@ export async function solveWindow({captureFrames,model,weather,dimensionsM,spec,
   const fallback = reason => ({mode:"one-way",parent,reason});
   const accepted = [], loads = [], steps = [], fields = [];
   try {
-    room = await thermalRoom({captureFrames,dimensionsM,originM,occupied,initialK:parent.steps[0].initialK,maxCellM,terminals,jets,openings,layers:spec.layers ?? 4},AbortSignal.any([signal,controller.signal]));
+    room = await thermalRoom({fitTerminals:spec.withModelTerminals,captureFrames,dimensionsM,originM,occupied,initialK:parent.steps[0].initialK,maxCellM,terminals,jets,openings,layers:spec.layers ?? 4},AbortSignal.any([signal,controller.signal]));
     for (const base of parent.steps) {
       const durationS = base.durationS;
       const stepId = base.environment+"/"+base.index;

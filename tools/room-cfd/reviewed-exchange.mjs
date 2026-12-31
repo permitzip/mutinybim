@@ -3,10 +3,12 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { z } from "zod";
+import { roomModel, roomRequest } from "./room-request.mjs";
+import { buildBimCase } from "./bim-case.mjs";
 import { asElementId, computeAnalysisInputFingerprint } from "@permitzip/bim-kernel";
 import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid, roomPlaybackBudget } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { roomMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
+import { modelPorts } from "./model-terminals.mjs";
 import { extractRoomShell } from "../../packages/bim-pack-mechanical/src/airflow/room-shell.ts";
 import { outdoorSensitivity, reviewOutdoorAir } from "./outdoor-air.mjs";
 import { bindOpenings, apertureDifference } from "./dynamic-openings.mjs";
@@ -22,16 +24,7 @@ import { roundJetBenchmark } from "./round-jet.mjs";
 import { projectPlayback } from "./project-playback.mjs";
 import { checkTerminals, patches } from "./thermal-foam.mjs";
 
-const id = z.string().min(1).max(256).refine(s => s === s.trim());
-const triple = z.array(z.number().finite()).length(3);
-export const roomRequest = z.strictObject({
-  status:z.literal("review"), revision:z.int().nonnegative(), originM:triple, dimensionsM:triple,
-  counts:triple, cells:z.int().positive().max(ROOM_EXCHANGE_CELL_LIMIT), review:z.array(z.string().max(512)).max(12),
-  spec:z.strictObject({playbackFrames:z.int().min(1).max(32).optional(),
-    withOpenings:z.boolean().optional(),withTerminals:z.boolean().optional(),withRadiation:z.boolean().optional(),withLiveJets:z.boolean().optional(),
-    withOutdoorAir:z.boolean().optional(),spaceId:id,caseId:id,maxCellM:z.number().positive().finite(),start:z.int().min(0).max(1439),
-    intervals:z.int().min(1).max(48),substeps:z.int().min(1).max(1000)}),
-});
+export {roomRequest};
 const protocol = {
   version:1, engines:["EnergyPlus 26.1","OpenFOAM Foundation 14"],
   scope:"Dry sealed opaque box, passive zone, laminar air, uniform sensible gains, initially still. Research only.",
@@ -42,8 +35,27 @@ const protocol = {
 
 export {protocol as roomProtocol};
 
+// Rebuild against the authorized host snapshot on every review, read and release.
+// The plan may identify the room, never supply solver inputs or a model.
+function resolveCase(plan,data) {
+  if (!plan.spec.withModelHVAC) {
+    if (plan.modelId!==undefined || data.hvacReview!==undefined) throw Error("Check the room request mode.");
+    return data;
+  }
+  const {model:raw,...inputs} = data;
+  const model = roomModel.parse(raw);
+  if (model.modelId!==plan.modelId || model.revision!==plan.revision) {
+    throw Error("Refresh the plan for the active model and revision.");
+  }
+  const result = buildBimCase(model,plan.spec,inputs);
+  const {spaceId,caseId,zone} = result.source;
+  const zones = Object.keys(result.epJSON.Zone);
+  if (zones.length!==1 || zones[0]!==zone) throw Error("Check the thermal zone for this room.");
+  return {...result,spaceId,caseId};
+}
+
 export function roomSnapshot(plan,current) {
-  const {model,spaceId,caseId,epJSON,playbackFrames,terminals,liveHVAC,jets,openings:input,occupied:selection,radiation:assumptions,epw = null} = current();
+  const {model,spaceId,caseId,epJSON,playbackFrames,terminals:manual,modelTerminals,liveHVAC,jets,openings:input,occupied:selection,radiation:assumptions,epw = null,hvacReview} = resolveCase(plan,current());
   const {spec} = plan;
   if (spaceId !== spec.spaceId || caseId !== spec.caseId || model.revision !== plan.revision ||
       !model.elements[spaceId] || !epJSON || Buffer.byteLength(JSON.stringify(epJSON)) > 2_000_000 ||
@@ -78,11 +90,17 @@ export function roomSnapshot(plan,current) {
     release:"Export the model ID, room, revision, case, geometry, probes, terminal conditions and full temperature and velocity fields. Shared offline copies cannot be revoked."};
   const occupied = occupiedPoints(selection,dimensionsM);
   const radiation = reviewRadiation(spec.withRadiation ?? false,assumptions);
+  if ((spec.withModelTerminals ?? false)!==(modelTerminals!==undefined) ||
+      (modelTerminals!==undefined && (manual!==undefined || !spec.withTerminals))) {
+    throw Error("Use either reviewed model terminals or manual terminals. Match the requested mode.");
+  }
+  const derived = spec.withModelTerminals ? modelPorts(model,spaceId,modelTerminals) : undefined;
+  const terminals = derived?.terminals ?? manual;
   if ((spec.withTerminals ?? false) !== (terminals !== undefined)) throw Error("Terminal mode differs from the plan.");
   if ((spec.withLiveJets ?? false) !== Boolean(liveHVAC && jets)) throw Error("Live jet mode differs from the plan.");
   checkLiveCase(liveHVAC,terminals,jets);
   const outdoorAir = reviewOutdoorAir(spec,liveHVAC,epJSON);
-  checkTerminals(terminals,mesh,jets,model,openings,spec.maxCellM);
+  checkTerminals(terminals,mesh,jets,model,openings,spec.maxCellM,spec.withModelTerminals);
   const active = liveHVAC ? {terminals,liveHVAC,protocol:{...protocol,version:3,
     scope:"One sensible ideal loads system. Live nodes replace both nominal flows and supply temperature. Research only.",
     ...(outdoorAir && {outdoorAir}),
@@ -91,6 +109,9 @@ export function roomSnapshot(plan,current) {
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
     protocol,epJSON,epw,occupied,...active,...(playback && {playback}),...(radiation && {radiation}),
+    ...(hvacReview && {hvacReview}),
+    ...(derived && {modelTerminalFaces:derived.faces,
+      terminalReview:"Compare the mapped ceiling plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
     ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:6,
       scope:"Dry pressure-driven openings in an equivalent opaque room. Zero heat through closed inserts. Prescribed reservoirs. With live HVAC, only opening heat is added separately. Research only.",
       pressure:"Review operability, effective free-area fractions and discharge coefficients. Check reservoir pressures at room floor. Add wind speed and coefficients only if wind is excluded from those pressures. Two equal-area strips per aperture. Travel animates the released viewer only. No solar gain, moving mesh, humidity or adjacent-zone feedback."}}),
@@ -99,6 +120,10 @@ export function roomSnapshot(plan,current) {
       scope:liveHVAC ? "Live ideal loads and realizable k-epsilon. Check the measured flow range and axial decay each active interval on all three runs. Research only." :
         "Prescribed dry-air jets, realizable k-epsilon. Check measured axial decay at the final endpoint on all three runs. Research only."}})};
   const watched = [asElementId(spaceId)];
+  for (const source of hvacReview?.sources ?? []) {
+    if (source.handlerId) watched.push(asElementId(source.handlerId));
+  }
+  for (const face of derived?.faces ?? []) watched.push(asElementId(face.id),asElementId(face.typeId));
   for (const row of openings ?? []) {
     watched.push(asElementId(row.elementId));
     if (row.adjacency.kind==="surface") watched.push(asElementId(row.adjacency.adjacentSpaceId));

@@ -4,9 +4,11 @@ import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
+import { roomModel } from "./room-request.mjs";
 import { liveHVACSchema } from "./live-hvac.mjs";
 import { jetSpec, liveJetSpec } from "./jet-profile.mjs";
 import { openingSpec } from "./dynamic-openings.mjs";
+import { modelTerminalSpec } from "./model-terminals.mjs";
 import { terminalSpec } from "./terminal-ports.mjs";
 import { radiationSpec } from "./occupied-radiation.mjs";
 import { occupiedSelection } from "./occupied-sampling.mjs";
@@ -18,10 +20,11 @@ const id = z.string().min(1).max(256);
 const revision = z.int().nonnegative();
 const dictionary = z.record(z.string(),z.unknown());
 const binding = z.strictObject({
-  model:z.looseObject({modelId:id,revision,elements:dictionary,connections:z.array(z.unknown()),settings:dictionary}),
+  model:roomModel,
   source:z.strictObject({modelId:id,revision,spaceId:id,caseId:id,zone:id}),
   epJSON:z.looseObject({Zone:dictionary}),
   terminals:terminalSpec.optional(),
+  modelTerminals:modelTerminalSpec.optional(),
   openings:openingSpec.optional(),
   liveHVAC:liveHVACSchema.optional(),
   jets:z.union([jetSpec,liveJetSpec]).optional(),
@@ -51,8 +54,12 @@ export function load(file,limit) {
   }
 }
 
-export function currentCase(file) {
-  const parsed = binding.safeParse(load(file,64_000_000));
+export function currentCase(file,fromModel=false) {
+  const data = load(file,64_000_000);
+  // A native snapshot alone is sufficient. The host validates any wrapper
+  // supplements separately, without accepting an HVAC or epJSON override.
+  if (fromModel) return data?.modelId && !data.model ? {model:data} : data;
+  const parsed = binding.safeParse(data);
   if (!parsed.success) throw Error("Check the local room binding.");
   const {model,source,epJSON,epw,terminals,liveHVAC,jets} = parsed.data;
   if (model.modelId !== source.modelId || model.revision !== source.revision ||
@@ -61,6 +68,7 @@ export function currentCase(file) {
     throw Error("The thermal export and current space do not match.");
   }
   return {model,caseId:source.caseId,spaceId:source.spaceId,epJSON,epw,occupied:parsed.data.occupied,
+    ...(parsed.data.modelTerminals && {modelTerminals:parsed.data.modelTerminals}),
     ...(parsed.data.openings && {openings:parsed.data.openings}),
     playbackFrames:parsed.data.playbackFrames,radiation:parsed.data.radiation,...(terminals && {terminals}),...(jets && {jets}),...(liveHVAC && {liveHVAC})};
 }
@@ -73,7 +81,7 @@ function printable(value) {
 
 export function roomSummary(receipt) {
   const {epJSON,epw,...summary} = receipt;
-  return {...summary,zone:Object.keys(epJSON.Zone),surfaces:Object.keys(epJSON["BuildingSurface:Detailed"] ?? {}),
+  return {...summary,...(receipt.hvacReview && {derivedInputs:epJSON}),zone:Object.keys(epJSON.Zone),surfaces:Object.keys(epJSON["BuildingSurface:Detailed"] ?? {}),
     weather:epw ? epw.split("\n",1)[0].slice(0,256) : "Design day",clock:epJSON.Timestep};
 }
 
@@ -116,16 +124,17 @@ export async function localStudy(planFile,caseFile,signal,html=false,viewer=fals
   // reviewedExchange owns its strict schema and re-derives the grid and limits.
   const plan = load(planFile,16_384);
   if ((html || viewer) && !plan.spec?.playbackFrames) throw Error("Request playback before exporting a section.");
-  if (plan.spec?.withOpenings && plan.spec.playbackFrames) {
+  if (plan.spec?.withModelHVAC || (plan.spec?.withOpenings && plan.spec.playbackFrames)) {
     const {installFirstPartyAddOns} = await import("@permitzip/bim-first-party");
     installFirstPartyAddOns();
   }
-  const job = reviewedExchange(plan,{current:() => currentCase(caseFile),review:terminalReview},signal);
+  const readCase = () => currentCase(caseFile,plan.spec?.withModelHVAC);
+  const job = reviewedExchange(plan,{current:readCase,review:terminalReview},signal);
   const timer = setInterval(job.read,5000);
   try {
     const record = await job.done;
     if (viewer && record.status==="complete" && record.result.qualified) {
-      const current = currentCase(caseFile);
+      const current = readCase();
       if (roomSnapshot(plan,()=>current).fingerprint!==record.fingerprint) return {status:"stale"};
       const text = viewerFile(record,current.model);
       const latest = job.read();
