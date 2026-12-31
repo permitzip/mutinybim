@@ -128,7 +128,7 @@ export const RC_CORBEL_BRACKET_REFERENCES: readonly CalcReferenceCase[] = [
   {
     calc: RC_CORBEL_BRACKET_CALC_ID,
     version: RC_CORBEL_BRACKET_CALC_VERSION,
-    label: "Case 3: Sand-lightweight monolithic corbel (lambda=0.85, mu=1.19, 800bd cap, Nuc raised to 0.2Vu PASS)",
+    label: "Case 3: Sand-lightweight monolithic corbel (lambda=0.85, mu=1.19, av/d cap, Nuc raised to 0.2Vu PASS)",
     inputs: {
       mark: "COR-3-SLW",
       width_in: 14,
@@ -152,8 +152,8 @@ export const RC_CORBEL_BRACKET_REFERENCES: readonly CalcReferenceCase[] = [
       mu_friction: { value: 1.19, unit: "1", tol: 0.001 },
       nuc_design_kips: { value: 15.0, unit: "kip", tol: 0.01 },
       mu_factored_in_kips: { value: 442.5, unit: "kip.in", tol: 0.1 },
-      vn_max_kips: { value: 201.6, unit: "kip", tol: 0.05 },
-      phi_vn_max_kips: { value: 151.2, unit: "kip", tol: 0.05 },
+      vn_max_kips: { value: 180.04, unit: "kip", tol: 0.05 },
+      phi_vn_max_kips: { value: 135.03, unit: "kip", tol: 0.05 },
       avf_sqin: { value: 1.401, unit: "in2", tol: 0.002 },
       an_sqin: { value: 0.333, unit: "in2", tol: 0.002 },
       af_sqin: { value: 0.555, unit: "in2", tol: 0.002 },
@@ -177,7 +177,7 @@ export const RC_CORBEL_BRACKET_REFERENCES: readonly CalcReferenceCase[] = [
         "Sand-lightweight monolithic concrete: lambda = 0.85, mu = 1.4 * 0.85 = 1.19 (§19.2.4.2, Table 22.9.4.2).",
         "Mandatory minimum horizontal tension (§16.5.3.5): input Nuc = 5 kips < 0.2*Vu = 15.0 kips -> raised to Nuc,design = 15.0 kips.",
         "Moment: Mu = 75*5.5 + 15*(20 - 18) = 442.5 in-kips.",
-        "Lightweight shear cap (Table 22.9.4.4 'all other cases'): min(0.2*5000=1000, 800) = 800 psi; Vn,max = 800*14*18/1000 = 201.60 kips; phi*Vn,max = 151.20 kips >= 75 kips.",
+        "Lightweight shear cap (§16.5.2.5): 800 - 280(5.5/18) = 714.44 psi governs. Vn,max = 714.44*14*18/1000 = 180.04 kips. phi*Vn,max = 135.03 kips >= 75 kips.",
         "Steel: Avf = 75,000 / (0.75 * 1.19 * 60,000) = 1.401 in^2; An = 15,000 / 45,000 = 0.333 in^2; Af = 0.555 in^2.",
         "Asc,req = max(0.888, (2/3)*1.401 + 0.333 = 1.267, 0.840) = 1.267 in^2 <= 2.00 in^2; Ah,req = 0.5*(1.267 - 0.333) = 0.467 in^2 <= 0.80 in^2.",
         "Bearing (12x6 = 72 in^2): phi*Bn = 0.65 * 0.85 * 5000 * 72 / 1000 = 198.90 kips >= 75 kips -> PASS.",

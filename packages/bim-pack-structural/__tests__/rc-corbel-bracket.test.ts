@@ -99,7 +99,7 @@ describe("struct.rc_corbel_bracket ACI 318-19 engineering physics", () => {
     expect(g80.issues.some((i) => i.severity === "warning" && i.message.includes("22.9.1.4"))).toBe(true);
   });
 
-  it("evaluates all-lightweight and cold-joint interface friction and 800bd shear cap", () => {
+  it("evaluates all-lightweight and cold-joint interface friction and span-reduced shear cap", () => {
     const alwCold = rcCorbelBracket(
       rcCorbelBracketInputSchema.parse({
         ...RC_CORBEL_BRACKET_EXAMPLE,
@@ -110,7 +110,11 @@ describe("struct.rc_corbel_bracket ACI 318-19 engineering physics", () => {
     );
     expect(alwCold.lambda).toBe(0.75);
     expect(alwCold.muFriction).toBeCloseTo(0.75, 6);
-    expect(alwCold.shearCapStressPsi).toBe(800);
+    expect(alwCold.shearCapStressPsi).toBeCloseTo(716);
+    const edge = rcCorbelBracket(rcCorbelBracketInputSchema.parse({
+      ...RC_CORBEL_BRACKET_EXAMPLE, concrete_type: "sand_lightweight", shear_span_in: 20, fc_psi: 3000,
+    }));
+    expect(edge.shearCapStressPsi).toBeCloseTo(390);
 
     const unroughened = rcCorbelBracket(
       rcCorbelBracketInputSchema.parse({
@@ -148,8 +152,10 @@ describe("struct.rc_corbel_bracket ACI 318-19 engineering physics", () => {
     const autoOut = parseAndRun(autoInputs);
     expect(autoOut.detail.ascAutoRecommended).toBe(true);
     expect(autoOut.detail.ahAutoRecommended).toBe(true);
-    expect(autoOut.detail.primarySteelOk).toBe(true);
-    expect(autoOut.detail.stirrupSteelOk).toBe(true);
+    expect(autoOut.detail.primarySteelOk).toBe(false);
+    expect(autoOut.detail.stirrupSteelOk).toBe(false);
+    expect(autoOut.detail.status).toBe("REQUIRED AREA");
+    expect(autoOut.detail.overallPass).toBe(false);
     expect(autoOut.detail.recommendedPrimaryBars).toContain("#");
     expect(autoOut.detail.recommendedStirrups).toContain("closed ties");
 

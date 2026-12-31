@@ -88,6 +88,7 @@ export default defineScript({
     });
 
     ctx.report("Seismic SDC D pedestal group (0.75x concrete, grout pad, narrow h'_ef, f'c cap)", {
+      status: seisCheck.status,
       passes: seisCheck.passes,
       overall_utilization: seisCheck.overallUtilization,
       h_ef_eff_in: seisCheck.detail.hEfEffIn,

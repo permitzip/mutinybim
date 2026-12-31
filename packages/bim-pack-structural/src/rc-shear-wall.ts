@@ -37,7 +37,7 @@ import { RC_SHEAR_WALL_REFERENCES } from "./rc-shear-wall-references";
  *   (§11.6.2 / §18.10.2.1), §18.10.4.3 squat-wall ρl >= ρt check, two-curtain
  *   requirement (§18.10.2.2 / §11.7.2.3), and maximum bar spacing (<= 18 in).
  * - In-plane shear strength Vn = Acv(αc·λ·√f'c + ρt·fy) capped at
- *   10·Acv·√f'c (single wall) or 8·Acv·√f'c (wall group per §18.10.4.4),
+ *   10·Acv·√f'c (individual special wall) or 8·Acv·√f'c (wall group per §18.10.4.4),
  *   with √f'c <= 100 psi (§22.5.3.1) and φv = 0.75 (ordinary or
  *   flexure-controlled special) or 0.60 (special shear-controlled §21.2.4.1).
  * - In-plane axial-flexural (P-M) interaction via exact strain-compatibility
@@ -125,7 +125,9 @@ export const rcShearWallInputSchema = z
     cover_in: z.number().finite().min(0.75).max(12).default(2),
     /** Factored axial load Pu, kip (compression positive, net tension/uplift negative). */
     pu_kip: z.number().finite().min(-1_000_000).max(1_000_000),
-    /** Factored in-plane shear force Vu, kip. */
+    /** True only when the entered demand includes ACI 318-19 §18.10.3 amplification for a special wall. */
+    vu_amplified: z.boolean().optional(),
+    /** Factored shear in kip. Supply amplified Ve for special walls. */
     vu_kip: z.number().finite().nonnegative().max(1_000_000),
     /** Factored in-plane bending moment Mu, kip-ft. */
     mu_kip_ft: z.number().finite().nonnegative().max(10_000_000),
@@ -133,7 +135,7 @@ export const rcShearWallInputSchema = z
     delta_u_over_hw: z.number().finite().positive().max(0.1).optional(),
     /** For special walls: set true when design shear strength exceeds shear corresponding to nominal flexural strength (§21.2.4.1 exception, φv = 0.75 instead of 0.60). */
     flexure_controlled_shear: z.boolean().default(false),
-    /** Shear strength upper-limit mode: single_wall (10·Acv·√f'c) or wall_group (8·Acv·√f'c per §18.10.4.4). */
+    /** Shear strength upper-limit mode: single_wall (8 ordinary, 10 special) or wall_group (8·Acv·√f'c per §18.10.4.4). */
     shear_cap_mode: z.enum(["single_wall", "wall_group"]).default("single_wall"),
     /** Shear friction coefficient μ at base construction joint (Table 22.9.4.2: 1.4 monolithic, 1.0 roughened, 0.6 not roughened, 0.7 steel). */
     friction_mu: z.number().finite().min(0.4).max(1.4).default(1.0),
@@ -193,7 +195,7 @@ export type RcShearWallShearCapMode = "single_wall" | "wall_group";
 export type RcShearWallDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
 export type RcShearWallSbeStatus = "required" | "not_required" | "not_applicable";
 export type RcShearWallSbeMethod = "displacement_18_10_6_2" | "stress_18_10_6_3" | "not_applicable";
-export type RcShearWallStatus = "PASS" | "FAIL";
+export type RcShearWallStatus = "PASS" | "FAIL" | "NOT CHECKED";
 
 export interface RcShearWallOutputItem<T extends number | string | boolean | null = number | string | boolean | null> {
   readonly value: T;
@@ -259,6 +261,7 @@ export interface RcShearWallResult {
   readonly phiShearBasis: string;
   readonly phiVnKip: number;
   readonly vuKip: number;
+  readonly shearDemandConfirmed: boolean;
   readonly shearUtilization: number;
   readonly shearOk: boolean;
   // Axial-flexural P-M (§11.5.2 / §22.2 / §22.4)
@@ -308,12 +311,12 @@ export interface RcShearWallResult {
 }
 
 // Citations
-const CITE_ALPHA_C = aci("11.5.4.3 / 18.10.4.1", "wall aspect ratio coefficient αc");
+const CITE_ALPHA_C = aci("11.5.4.3–4 / 18.10.4.1", "wall aspect ratio coefficient αc");
 const CITE_MIN_REINF = aci("11.6.2 / 18.10.2.1", "minimum distributed web reinforcement ρt, ρl ≥ 0.0025 and max spacing");
 const CITE_CURTAINS = aci("18.10.2.2 / 11.7.2.3", "two curtains of distributed web reinforcement");
 const CITE_SQUAT_RHOL = aci("18.10.4.3", "for special walls with hw/lw ≤ 2.0, ρl shall not be less than ρt");
-const CITE_SHEAR_VN = aci("11.5.4.3 / 18.10.4.1", "in-plane nominal shear strength Vn = Acv(αc·λ·√f'c + ρt·fy)");
-const CITE_SHEAR_CAP = aci("11.5.4.2 / 18.10.4.4", "upper limit on wall nominal shear strength (10·Acv·√f'c single wall; 8·Acv·√f'c wall group)");
+const CITE_SHEAR_VN = aci("11.5.4.3–4 / 18.10.4.1", "in-plane nominal shear strength Vn = Acv(αc·λ·√f'c + ρt·fy)");
+const CITE_SHEAR_CAP = aci("11.5.4.2 / 18.10.4.4", "upper limit on wall nominal shear strength (10·Acv·√f'c individual special wall; 8·Acv·√f'c ordinary wall or group)");
 const CITE_ROOT_FC = aci("22.5.3.1", "√f'c limited to 100 psi for shear");
 const CITE_PHI_SHEAR = aci("Table 21.2.1 / 21.2.4.1", "shear strength reduction factor φv");
 const CITE_FLEXURE = aci("11.5.2 / 22.2 / 22.4", "in-plane axial-flexural strength by strain compatibility and Whitney stress block");
@@ -323,7 +326,7 @@ const CITE_PN_MAX = aci("Table 22.4.2.1 / 22.4.2.2", "maximum axial compression 
 const CITE_SBE_DISP = aci("18.10.6.2", "displacement-based special boundary element trigger c ≥ lw / (600·max(1.5·δu/hw, 0.005))");
 const CITE_SBE_STRESS = aci("18.10.6.3", "stress-based special boundary element trigger σmax > 0.2·f'c");
 const CITE_SBE_LENGTH = aci("18.10.6.4(a)", "required special boundary element length lbe,req = max(c − 0.1·lw, c/2)");
-const CITE_SLIDING = aci("22.9.4.2 / 22.9.4.4 / 22.9.4.5", "base construction-joint shear friction strength Vn = μ·λ·(Avf·fy + Pu)");
+const CITE_SLIDING = aci("22.9.4.2 / 22.9.4.4 / 22.9.4.5", "base construction-joint shear friction strength Vn = μ·λ·(Avf·min(fy, 60 ksi) + Pu)");
 const CITE_REBAR_TABLE = {
   source: "code",
   code: "ASTM A615 / A706",
@@ -513,7 +516,8 @@ export function rcShearWall(i: RcShearWallParsed): RcShearWallResult {
   const acvIn2 = agIn2;
   const sElasticIn3 = (i.h_in * i.lw_in * i.lw_in) / 6;
   const hwOverLw = i.hw_in / i.lw_in;
-  const alphaC = wallAlphaC(hwOverLw);
+  // §11.5.4.4 uses signed axial stress in psi for net tension.
+  const alphaC = i.pu_kip < 0 ? Math.max(0, 2 * (1 + (i.pu_kip * 1000) / (500 * agIn2))) : wallAlphaC(hwOverLw);
   const hStoryIn = i.h_story_in ?? null;
   const storySlenderness = hStoryIn !== null ? hStoryIn / i.h_in : null;
 
@@ -601,7 +605,7 @@ export function rcShearWall(i: RcShearWallParsed): RcShearWallResult {
   const vnConcreteKip = (acvIn2 * alphaC * lambda * rootFcShearPsi) / 1000;
   const vnSteelKip = (acvIn2 * rhoT * fyPsi) / 1000;
   const vnRawKip = vnConcreteKip + vnSteelKip;
-  const vnMaxSingleKip = (10 * acvIn2 * rootFcShearPsi) / 1000;
+  const vnMaxSingleKip = ((i.category === "ordinary" ? 8 : 10) * acvIn2 * rootFcShearPsi) / 1000;
   const vnMaxGroupKip = (8 * acvIn2 * rootFcShearPsi) / 1000;
   const vnMaxGoverningKip = i.shear_cap_mode === "wall_group" ? vnMaxGroupKip : vnMaxSingleKip;
   const vnCapped = vnRawKip > vnMaxGoverningKip + 1e-9;
@@ -690,7 +694,7 @@ export function rcShearWall(i: RcShearWallParsed): RcShearWallResult {
 
   // 5. Base construction-joint shear friction / sliding check (§22.9)
   const avfIn2 = asTotalVertIn2;
-  const clampingKip = Math.max((avfIn2 * fyPsi) / 1000 + i.pu_kip, 0);
+  const clampingKip = Math.max((avfIn2 * Math.min(fyPsi, 60_000)) / 1000 + i.pu_kip, 0);
   const vnSlidingRawKip = i.friction_mu * lambda * clampingKip;
   const vnSlidingMaxKip =
     lambda === 1 && i.friction_mu >= 1.0
@@ -715,7 +719,8 @@ export function rcShearWall(i: RcShearWallParsed): RcShearWallResult {
   if (!flexureOk) failedChecks.push("flexure");
   if (!sbeLengthOk) failedChecks.push("sbe_length");
   if (i.check_sliding && !slidingOk) failedChecks.push("sliding");
-  const status: RcShearWallStatus = failedChecks.length === 0 ? "PASS" : "FAIL";
+  const shearDemandConfirmed = i.category === "ordinary" || i.vu_amplified === true;
+  const status: RcShearWallStatus = failedChecks.length ? "FAIL" : shearDemandConfirmed ? "PASS" : "NOT CHECKED";
 
   const outputs: Record<string, RcShearWallOutputItem> = {
     hw_over_lw: { value: roundTo(hwOverLw, 3), unit: "1", basis: "ACI 318-19 §11.5.4.3 / §18.10.4.1" },
@@ -815,6 +820,7 @@ export function rcShearWall(i: RcShearWallParsed): RcShearWallResult {
     phiShearBasis,
     phiVnKip,
     vuKip: i.vu_kip,
+    shearDemandConfirmed,
     shearUtilization,
     shearOk,
     puKip: i.pu_kip,
@@ -890,7 +896,7 @@ export function runRcShearWall(i: RcShearWallParsed): Output {
     },
     { key: "as_total_vert_in2", label: "Total vertical steel area As,total", value: roundTo(r.asTotalVertIn2, 3), unit: "in2", cite: [CITE_FLEXURE] },
     { key: "vn_raw_kip", label: "Uncapped nominal shear strength Vn,raw", value: roundTo(r.vnRawKip, 2), unit: "kip", cite: [CITE_SHEAR_VN, CITE_ROOT_FC, fcCite, fyCite] },
-    { key: "vn_max_single_kip", label: "Single-wall shear cap 10·Acv·√f'c", value: roundTo(r.vnMaxSingleKip, 2), unit: "kip", cite: [CITE_SHEAR_CAP, CITE_ROOT_FC, fcCite] },
+    { key: "vn_max_single_kip", label: "Single-wall shear cap (8 ordinary, 10 special)·Acv·√f'c", value: roundTo(r.vnMaxSingleKip, 2), unit: "kip", cite: [CITE_SHEAR_CAP, CITE_ROOT_FC, fcCite] },
     { key: "vn_max_group_kip", label: "Wall-group shear cap 8·Acv·√f'c", value: roundTo(r.vnMaxGroupKip, 2), unit: "kip", cite: [CITE_SHEAR_CAP, CITE_ROOT_FC, fcCite] },
     { key: "vn_kip", label: "Nominal in-plane shear strength Vn", value: roundTo(r.vnKip, 2), unit: "kip", cite: [CITE_SHEAR_VN, CITE_SHEAR_CAP] },
     { key: "phi_v", label: "Shear strength reduction factor φv", value: roundTo(r.phiShear, 2), unit: "1", cite: [CITE_PHI_SHEAR] },
@@ -952,7 +958,7 @@ export function runRcShearWall(i: RcShearWallParsed): Output {
     },
     {
       label: "In-plane shear strength",
-      detail: `Vn,raw = Acv·(αc·λ·√f'c + ρt·fy) = ${roundTo(r.vnConcreteKip, 2)} + ${roundTo(r.vnSteelKip, 2)} = ${roundTo(r.vnRawKip, 2)} kip; cap (${r.shearCapMode}) = ${roundTo(r.vnMaxGoverningKip, 2)} kip (10√f'c = ${roundTo(r.vnMaxSingleKip, 2)}, 8√f'c = ${roundTo(r.vnMaxGroupKip, 2)}) → Vn = ${roundTo(r.vnKip, 2)} kip; φv = ${r.phiShear} (${r.phiShearBasis}) → φv·Vn = ${roundTo(r.phiVnKip, 2)} kip vs Vu = ${r.vuKip} kip (D/C = ${roundTo(r.shearUtilization, 3)})`,
+      detail: `Vn,raw = Acv·(αc·λ·√f'c + ρt·fy) = ${roundTo(r.vnConcreteKip, 2)} + ${roundTo(r.vnSteelKip, 2)} = ${roundTo(r.vnRawKip, 2)} kip; cap (${r.shearCapMode}) = ${roundTo(r.vnMaxGoverningKip, 2)} kip (single = ${roundTo(r.vnMaxSingleKip, 2)}, group = ${roundTo(r.vnMaxGroupKip, 2)}) → Vn = ${roundTo(r.vnKip, 2)} kip; φv = ${r.phiShear} (${r.phiShearBasis}) → φv·Vn = ${roundTo(r.phiVnKip, 2)} kip vs Vu = ${r.vuKip} kip (D/C = ${roundTo(r.shearUtilization, 3)})`,
       cite: [CITE_SHEAR_VN, CITE_SHEAR_CAP, CITE_PHI_SHEAR],
     },
     {
@@ -974,7 +980,7 @@ export function runRcShearWall(i: RcShearWallParsed): Output {
     },
     {
       label: "Base construction-joint sliding (§22.9)",
-      detail: `μ = ${r.frictionMu}, λ = ${r.lambda}, Avf = ${roundTo(r.asTotalVertIn2, 3)} in², clamping = max(Avf·fy + Pu, 0) = ${roundTo(r.clampingKip, 2)} kip → Vn,sf = min(${roundTo(r.vnSlidingRawKip, 2)}, cap ${roundTo(r.vnSlidingMaxKip, 2)}) = ${roundTo(r.vnSlidingKip, 2)} kip; φVn,sliding = ${roundTo(r.phiVnSlidingKip, 2)} kip vs Vu = ${r.vuKip} kip (D/C = ${r.slidingUtilization !== null ? roundTo(r.slidingUtilization, 3) : "exceeds capacity"})`,
+      detail: `μ = ${r.frictionMu}, λ = ${r.lambda}, Avf = ${roundTo(r.asTotalVertIn2, 3)} in², clamping = max(Avf·min(fy, 60 ksi) + Pu, 0) = ${roundTo(r.clampingKip, 2)} kip → Vn,sf = min(${roundTo(r.vnSlidingRawKip, 2)}, cap ${roundTo(r.vnSlidingMaxKip, 2)}) = ${roundTo(r.vnSlidingKip, 2)} kip; φVn,sliding = ${roundTo(r.phiVnSlidingKip, 2)} kip vs Vu = ${r.vuKip} kip (D/C = ${r.slidingUtilization !== null ? roundTo(r.slidingUtilization, 3) : "exceeds capacity"})`,
       cite: [CITE_SLIDING],
     },
   ];
@@ -1007,6 +1013,9 @@ export function runRcShearWall(i: RcShearWallParsed): Output {
       message: `Two curtains required FAIL: ${r.twoCurtainsReason}, but only ${r.curtains} curtain provided.`,
       cite: [CITE_CURTAINS],
     });
+  }
+  if (!r.shearDemandConfirmed) {
+    issues.push(notChecked("Special wall demand must include ACI 318-19 §18.10.3 amplification. Enter Ve in vu_kip and confirm with vu_amplified."));
   }
   if (r.spacingTOk === false) {
     issues.push({
@@ -1099,6 +1108,7 @@ export function runRcShearWall(i: RcShearWallParsed): Output {
 export const RC_SHEAR_WALL_EXAMPLE: RcShearWallInput = {
   mark: "SW-1",
   category: "special",
+  vu_amplified: true,
   lw_in: 180,
   h_in: 12,
   hw_in: 420,

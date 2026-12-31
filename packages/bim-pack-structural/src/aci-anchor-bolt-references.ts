@@ -13,7 +13,7 @@ import { ACI_ANCHOR_BOLT_CALC_ID } from "./aci-anchor-bolt-id";
  *    and side-face blowout governing tension + shear breakout governing shear (PASS).
  * 3. Seismic SDC D 2×2 7/8" F1554 Gr. 105 pedestal group exercising §17.10.5.4 0.75 concrete
  *    factor, §17.7.1.2.1 grout pad 0.80 shear factor, §17.6.2.1.2 narrow-section h'_ef reduction,
- *    §17.3.1 f'c > 10,000 psi cap, and lightweight lambda_a = 0.85 (PASS).
+ *    §17.3.1 f'c > 10,000 psi cap, and lightweight lambda_a = 0.85 (INCOMPLETE pending §17.10).
  * 4. High combined tension+shear interaction FAIL edge case with brittle steel, 1.9 f_ya cap,
  *    and eccentric tension psi_ec,N where tension and shear each pass individually (< 1.0)
  *    but fail the §17.8 trilinear interaction (> 1.2).
@@ -157,7 +157,7 @@ export const ACI_ANCHOR_BOLT_REFERENCES: readonly CalcReferenceCase[] = [
   {
     calc: ACI_ANCHOR_BOLT_CALC_ID,
     version: "1.0.0",
-    label: "Seismic SDC D 2×2 7/8 in F1554 Gr. 105 pedestal group with 0.75 concrete factor, grout pad, narrow h'_ef & f'c cap (PASS)",
+    label: "Seismic SDC D 2×2 7/8 in F1554 Gr. 105 pedestal group with 0.75 concrete factor, grout pad, narrow h'_ef & f'c cap (INCOMPLETE)",
     inputs: {
       steel_grade: "F1554-105",
       d_a_in: 0.875,
@@ -208,7 +208,8 @@ export const ACI_ANCHOR_BOLT_REFERENCES: readonly CalcReferenceCase[] = [
       trilinear_utilization: { value: 0.738, unit: "ratio", tol: 1e-3 },
       power_5_3_value: { value: 0.5156, unit: "ratio", tol: 1e-3 },
       overall_utilization: { value: 0.738, unit: "ratio", tol: 1e-3 },
-      passes: { value: true },
+      passes: { value: false },
+      status: { value: "INCOMPLETE" },
     },
     source: {
       kind: "hand",
@@ -216,7 +217,7 @@ export const ACI_ANCHOR_BOLT_REFERENCES: readonly CalcReferenceCase[] = [
         "§17.3.1: f'c = 12,000 psi > 10,000 => sqrt(f'c,eff) = 100 psi; §17.6.2.1.2: all 4 edges = 6 in < 1.5×12 = 18 in => h'_ef = max(6/1.5, 6/3) = 4.0 in",
         "Tension breakout (§17.6.2 + §17.10.5.4): A_Nco = 144 in², A_Nc = 18×18 = 324 in², N_b = 24×0.85×100×4^1.5/1000 = 16.320 kip, psi_ed,N = 1.0 => phi N_cbg = 0.70×0.75×(324/144)×16.320 = 19.278 kip",
         "Shear steel (§17.7.1.2.1 grout pad 0.80): phi V_sa = 0.65×4×0.6×0.4617×125×0.80 = 72.031 kip; shear breakout: A_Vco = 162 in², A_Vc = 18×9 = 162 in², V_b = 9×0.85×100×6^1.5/1000 = 11.243 kip, psi_ed,V = 0.90 => phi V_cbg = 0.70×0.75×0.90×11.243 = 5.312 kip",
-        "Interaction (§17.8): r_N = 8/19.278 = 0.4150, r_V = 2.5/5.312 = 0.4706 => r_N + r_V = 0.8856 <= 1.20, util = 0.7380 (PASS)",
+        "Interaction (§17.8): r_N = 8/19.278 = 0.4150, r_V = 2.5/5.312 = 0.4706 => r_N + r_V = 0.8856 <= 1.20, util = 0.7380 (interaction passes, §17.10 incomplete)",
       ],
     },
   },
@@ -250,7 +251,7 @@ export const ACI_ANCHOR_BOLT_REFERENCES: readonly CalcReferenceCase[] = [
     expect: {
       anchor_count: { value: 2, unit: null, tol: 0 },
       f_uta_eff_ksi: { value: 95, unit: "ksi", tol: 1e-4 },
-      phi_n_sa_kip: { value: 27.911, unit: "kip", tol: 0.01 },
+      phi_n_sa_kip: { value: 18.607, unit: "kip", tol: 0.01 },
       psi_ec_n: { value: 0.8571, unit: "ratio", tol: 1e-3 },
       psi_ed_n: { value: 0.9, unit: "ratio", tol: 1e-4 },
       phi_n_cbg_kip: { value: 14.054, unit: "kip", tol: 0.01 },
@@ -273,6 +274,7 @@ export const ACI_ANCHOR_BOLT_REFERENCES: readonly CalcReferenceCase[] = [
       kind: "hand",
       steps: [
         "§17.6.1.2: f_uta = min(100, 1.9×50, 125) = 95 ksi; brittle steel phi_s,N = 0.65, phi_s,V = 0.60; 5/8 in UNC A_se = 0.2260 in²",
+        "Rigid plate: peak/average = 1 + 2(1.5)/6 = 1.5, so equivalent steel strength = 27.911/1.5 = 18.607 kip.",
         "Tension breakout: A_Nco = 324 in², A_Nc = (6+6+9)×(9+9) = 378 in², N_b = 24×sqrt(4000)×6^1.5/1000 = 22.308 kip, psi_ec,N = 1/(1+1.5/9) = 0.8571, psi_ed,N = 0.90 => phi N_cbg = 0.70×(378/324)×0.8571×0.90×22.308 = 14.054 kip (r_N = 11/14.054 = 0.7827 <= 1.0)",
         "Shear breakout: c_a1 = 6 in, A_Vco = A_Vc = 162 in², l_e = min(6, 5) = 5 in, V_b = min(7×8^0.2×sqrt(0.625), 9)×sqrt(4000)×6^1.5/1000 = 7.797 kip => phi V_cbg = 0.70×7.797 = 5.458 kip (r_V = 4.5/5.458 = 0.8245 <= 1.0)",
         "Interaction (§17.8): individually r_N < 1.0 and r_V < 1.0, but r_N + r_V = 1.6072 > 1.20 => util = 1.3393 (FAIL); 5/3 power-law = 1.3897 > 1.0",

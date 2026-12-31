@@ -24,6 +24,19 @@ import {
 const FC_4000 = { value: 4000, source: "Project structural notes, normalweight concrete" };
 
 describe("struct.aci_punching_shear calculation physics & ACI 318-19 equations", () => {
+  it("distinguishes explicit zero edge moment and flags the separate minimum slab steel trigger", () => {
+    const edge = { ...ACI_PUNCHING_SHEAR_EXAMPLE, column_location: "edge" as const, vu_kip: 1, mu_kip_ft: undefined };
+    const result = aciPunchingShear(aciPunchingShearInputSchema.parse(edge));
+    expect(result.status).toBe("NOT CHECKED");
+    const options = aciPunchingShearSheetOptions({ ...edge, mu_kip_ft: 0 });
+    expect(options.mu_kip_ft).toBe(0);
+    const confirmed = aciPunchingShear(aciPunchingShearInputSchema.parse({ ...edge, mu_kip_ft: 0 }));
+    expect(confirmed.status).toBe("PASS");
+    const high = aciPunchingShear(aciPunchingShearInputSchema.parse({ ...edge, vu_kip: 300 }));
+    expect(high.minimumSlabSteelTriggered).toBe(true);
+    expect(high.status).toBe("FAIL");
+  });
+
   it("runs all four hand-worked reference cases with version pinned to 1.0.0", () => {
     expect(ACI_PUNCHING_SHEAR_CALC.info.id).toBe(ACI_PUNCHING_SHEAR_CALC_ID);
     expect(ACI_PUNCHING_SHEAR_CALC.info.version).toBe(ACI_PUNCHING_SHEAR_CALC_VERSION);

@@ -7,7 +7,7 @@
  *
  * Demonstrates:
  * 1. COR-1: Precast parking garage monolithic normalweight corbel (16x22, d=20, av=6, Vu=90, Nuc=20) -> PASS
- * 2. COR-2: Sand-lightweight monolithic corbel (lambda=0.85, mu=1.19, 800bd cap, Nuc auto-raised to 0.2 Vu) -> PASS
+ * 2. COR-2: Sand-lightweight monolithic corbel (lambda=0.85, mu=1.19, av/d cap, Nuc auto-raised to 0.2 Vu) -> PASS
  * 3. Overstressed undersized corbel violating max shear cap and bearing stress -> FAIL
  * 4. Applicability edge violation (av/d = 1.15 > 1.0 and h_outer = 8 < 0.5d = 10) -> FAIL
  *

@@ -35,6 +35,7 @@ function makeWall(overrides: Partial<RcShearWallInput> = {}): RcShearWallInput {
   return {
     mark: "SW-T1",
     category: "special",
+    vu_amplified: true,
     lw_in: 180,
     h_in: 12,
     hw_in: 420,
@@ -119,6 +120,7 @@ describe("struct.rc_shear_wall — ACI 318-19 Chapter 11 & §18.10", () => {
     const parsed = rcShearWallInputSchema.parse({
       mark: "SW-SBE",
       category: "special",
+      vu_amplified: true,
       lw_in: 144,
       h_in: 12,
       hw_in: 432,
@@ -152,7 +154,7 @@ describe("struct.rc_shear_wall — ACI 318-19 Chapter 11 & §18.10", () => {
     expect(r.status).toBe("FAIL");
   });
 
-  it("caps Vn at 10·Acv·√f'c (single_wall) and 8·Acv·√f'c (wall_group) and checks §22.9 sliding", () => {
+  it("caps ordinary Vn at 8·Acv·√f'c in both modes and checks §22.9 sliding", () => {
     const single = rcShearWall(
       rcShearWallInputSchema.parse({
         category: "ordinary",
@@ -202,12 +204,13 @@ describe("struct.rc_shear_wall — ACI 318-19 Chapter 11 & §18.10", () => {
       }),
     );
     expect(group.vnKip).toBeCloseTo(group.vnMaxGroupKip, 4);
-    expect(group.vnMaxGroupKip).toBeCloseTo(0.8 * group.vnMaxSingleKip, 4);
+    expect(group.vnMaxGroupKip).toBeCloseTo(group.vnMaxSingleKip, 4);
   });
 
   it("shifts neutral axis depth c smaller under net axial tension Pu < 0 vs compression Pu > 0", () => {
     const base: RcShearWallInput = {
       category: "special",
+      vu_amplified: true,
       lw_in: 160,
       h_in: 12,
       hw_in: 280,
@@ -234,12 +237,19 @@ describe("struct.rc_shear_wall — ACI 318-19 Chapter 11 & §18.10", () => {
     expect(tens.phiMnKipFt).toBeLessThan(comp.phiMnKipFt);
     expect(tens.clampingKip).toBeLessThan(comp.clampingKip);
     expect(tens.status).toBe("PASS");
+    expect(tens.alphaC).toBeCloseTo(1.625);
+    const evaluate = (changes: Partial<RcShearWallInput>) => rcShearWall(rcShearWallInputSchema.parse({ ...base, ...changes }));
+    expect(evaluate({ vu_amplified: false }).status).toBe("NOT CHECKED");
+    expect(evaluate({ vu_amplified: undefined }).status).toBe("NOT CHECKED");
+    expect(evaluate({ pu_kip: -1000 }).alphaC).toBe(0);
+    expect(evaluate({ fy_psi: s(80000) }).clampingKip).toBeCloseTo(comp.clampingKip);
   });
 
   it("enforces minimum web steel ratios, two curtains (§18.10.2.2), max spacing (<= 18 in), and squat special rho_l >= rho_t", () => {
     const failMinAndCurtains = rcShearWall(
       rcShearWallInputSchema.parse({
         category: "special",
+        vu_amplified: true,
         lw_in: 120,
         h_in: 10,
         hw_in: 240,

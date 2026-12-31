@@ -429,6 +429,10 @@ export interface AciAnchorBoltResult {
   readonly power53Pass: boolean;
   readonly overallUtilization: number;
   readonly passes: boolean;
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE";
+  readonly peakTensionKip: number;
+  readonly peakFactor: number;
+  readonly partialContact: boolean;
 }
 
 /** Pure ACI 318-19 Chapter 17 arithmetic for cast-in-place headed anchor bolts/studs (US customary units). */
@@ -489,7 +493,18 @@ export function aciAnchorBolt(i: AciAnchorBoltParsed): AciAnchorBoltResult {
 
   // 1. Steel strength in tension (§17.6.1)
   const nSaSingleKip = aSeNIn2 * fUtaEffKsi;
-  const nSaGroupKip = anchorCount * nSaSingleKip;
+  // Rigid plate, identical elastic anchors. At an outside corner, Mx*y/Σy²
+  // adds 6e/((n+1)s) times the average tension for a uniform rectangular grid.
+  // Inputs are magnitudes: use the adverse sign for each edge. Once the
+  // opposite corner would unload, compression contact needs a separate solve.
+  const peakX = i.nx > 1 ? 6 * i.e_nx_in / ((i.nx + 1) * sx) : 0;
+  const peakY = i.ny > 1 ? 6 * i.e_ny_in / ((i.ny + 1) * sy) : 0;
+  const peakFactor = 1 + peakX + peakY;
+  const peakTensionKip = (i.n_ua_kip / anchorCount) * peakFactor;
+  const partialContact = i.n_ua_kip > 0 && peakFactor > 2 + 1e-12;
+  // Convert the most heavily loaded single-anchor limits to equivalent
+  // group resistance before combining with the group breakout check.
+  const nSaGroupKip = anchorCount * nSaSingleKip / peakFactor;
   const phiNSaKip = phiSteelTension * nSaGroupKip;
 
   // 2. Concrete breakout strength in tension (§17.6.2)
@@ -526,7 +541,7 @@ export function aciAnchorBolt(i: AciAnchorBoltParsed): AciAnchorBoltResult {
   // 3. Concrete pullout strength (§17.6.3)
   const nPSingleKip = (8 * aBrgIn2 * fcEffPsi) / 1000;
   const psiCP = i.cracked ? 1.0 : 1.4;
-  const nPnGroupKip = anchorCount * psiCP * nPSingleKip;
+  const nPnGroupKip = anchorCount * psiCP * nPSingleKip / peakFactor;
   const phiNPnKip = phiPullout * seismicConcreteFactor * nPnGroupKip;
 
   // 4. Concrete side-face blowout (§17.6.4, when h_ef > 2.5 c_a1)
@@ -539,7 +554,7 @@ export function aciAnchorBolt(i: AciAnchorBoltParsed): AciAnchorBoltResult {
     readonly nSbgGroupKip: number;
   }
   const blowoutCandidates: BlowoutCandidate[] = [];
-  const evalBlowoutEdge = (cNear: number, cPerpMin: number, mEdge: number, sEdge: number) => {
+  const evalBlowoutEdge = (cNear: number, cPerpMin: number, mEdge: number, sEdge: number, edgePeak: number) => {
     if (!Number.isFinite(cNear) || i.h_ef_in <= 2.5 * cNear) return;
     const nSbBasicKip = (160 * cNear * Math.sqrt(aBrgIn2) * i.lambda_a * sqrtFcEffPsi) / 1000;
     let rowCapKip: number;
@@ -553,18 +568,20 @@ export function aciAnchorBolt(i: AciAnchorBoltParsed): AciAnchorBoltResult {
     } else {
       const corner = Number.isFinite(cPerpMin) ? sideFaceCorner(cNear, cPerpMin) : 1.0;
       // Independent anchors along edge; outermost corner anchor(s) may be reduced by corner factor.
-      rowCapKip = nSbBasicKip * corner + (mEdge - 1) * nSbBasicKip;
+      rowCapKip = mEdge * nSbBasicKip * corner;
     }
-    // Scale from edge row carrying (mEdge / anchorCount) share of concentric tension to equivalent group capacity.
-    const nSbgGroupKip = (anchorCount / mEdge) * rowCapKip;
+    // Along a shared failure edge the tangential bending contributions sum
+    // to zero. Independent anchors instead use the most loaded corner.
+    const demandFactor = sEdge < 6 * cNear ? 1 + edgePeak : peakFactor;
+    const nSbgGroupKip = (anchorCount / mEdge) * rowCapKip / demandFactor;
     blowoutCandidates.push({ cNear, cPerp: cPerpMin, mEdge, sEdge, nSbgGroupKip });
   };
   const cYMin = Math.min(edgeYPos, edgeYNeg);
   const cXMin = Math.min(edgeXPos, edgeXNeg);
-  evalBlowoutEdge(edgeXPos, cYMin, i.ny, sy);
-  evalBlowoutEdge(edgeXNeg, cYMin, i.ny, sy);
-  evalBlowoutEdge(edgeYPos, cXMin, i.nx, sx);
-  evalBlowoutEdge(edgeYNeg, cXMin, i.nx, sx);
+  evalBlowoutEdge(edgeXPos, cYMin, i.ny, sy, peakX);
+  evalBlowoutEdge(edgeXNeg, cYMin, i.ny, sy, peakX);
+  evalBlowoutEdge(edgeYPos, cXMin, i.nx, sx, peakY);
+  evalBlowoutEdge(edgeYNeg, cXMin, i.nx, sx, peakY);
 
   let sideFaceBlowoutStatus: SideFaceBlowoutStatus = "not_applicable";
   let nSbgKip: number | null = null;
@@ -657,7 +674,8 @@ export function aciAnchorBolt(i: AciAnchorBoltParsed): AciAnchorBoltResult {
   const power53Value = tensionUtilization ** (5 / 3) + shearUtilization ** (5 / 3);
   const power53Pass = power53Value <= 1.0 + 1e-12;
   const overallUtilization = trilinearUtilization;
-  const passes = overallUtilization <= 1.0 + 1e-12;
+  const status = overallUtilization > 1.0 + 1e-12 ? "FAIL" : i.seismic || partialContact ? "INCOMPLETE" : "PASS";
+  const passes = status === "PASS";
 
   const finiteChecks = [
     phiNSaKip,
@@ -680,6 +698,10 @@ export function aciAnchorBolt(i: AciAnchorBoltParsed): AciAnchorBoltResult {
 
   return {
     anchorCount,
+    peakFactor,
+    peakTensionKip,
+    partialContact,
+    status,
     nx: i.nx,
     ny: i.ny,
     nShear,
@@ -849,6 +871,8 @@ export function runAciAnchorBolt(i: AciAnchorBoltParsed): Output {
     { key: "sqrt_fc_eff_psi", label: "Effective sqrt(f'c) (capped at 100 psi)", value: roundTo(r.sqrtFcEffPsi, 4), unit: "psi", cite: [CITE_FC_CAP] },
     { key: "seismic_factor", label: "Seismic concrete reduction factor", value: roundTo(r.seismicConcreteFactor, 4), unit: "ratio", cite: [CITE_SEISMIC] },
     // Tension
+    { key: "peak_tension_kip", label: "Elastic peak anchor tension", value: roundTo(r.peakTensionKip, 3), unit: "kip", cite: steelNCites },
+    { key: "status", label: "Anchor group review", value: r.status, unit: null, cite: allTensionCites },
     { key: "phi_n_sa_kip", label: "Design steel tension strength phi N_sa", value: roundTo(r.phiNSaKip, 3), unit: "kip", cite: steelNCites },
     { key: "a_nco_in2", label: "Single-anchor tension breakout area A_Nco", value: roundTo(r.aNcoIn2, 2), unit: "in2", cite: [CITE_BREAKOUT_N, ...hefCites] },
     { key: "a_nc_in2", label: "Group tension breakout projected area A_Nc", value: roundTo(r.aNcIn2, 2), unit: "in2", cite: [CITE_BREAKOUT_N, ...hefCites] },
@@ -895,7 +919,7 @@ export function runAciAnchorBolt(i: AciAnchorBoltParsed): Output {
     },
     {
       label: "Tension — Steel strength (§17.6.1)",
-      detail: `N_sa = ${r.anchorCount} × ${roundTo(r.aSeNIn2, 4)} × ${roundTo(r.fUtaEffKsi, 2)} = ${roundTo(r.nSaGroupKip, 3)} kip; phi = ${r.phiSteelTension} => phi N_sa = ${roundTo(r.phiNSaKip, 3)} kip`,
+      detail: `N_sa = ${r.anchorCount} × ${roundTo(r.aSeNIn2, 4)} × ${roundTo(r.fUtaEffKsi, 2)} / ${roundTo(r.peakFactor, 3)} (peak/average) = ${roundTo(r.nSaGroupKip, 3)} kip; phi = ${r.phiSteelTension} => phi N_sa = ${roundTo(r.phiNSaKip, 3)} kip`,
       cite: steelNCites,
     },
     {
@@ -905,7 +929,7 @@ export function runAciAnchorBolt(i: AciAnchorBoltParsed): Output {
     },
     {
       label: "Tension — Concrete pullout (§17.6.3)",
-      detail: `N_p = 8 × ${roundTo(r.aBrgIn2, 4)} × ${r.fcEffPsi} / 1000 = ${roundTo(r.nPSingleKip, 3)} kip/bolt; psi_c,P = ${r.psiCP}; group N_pn = ${roundTo(r.nPnGroupKip, 3)} kip; phi = ${r.phiPullout}${r.seismic ? " × 0.75" : ""} => phi N_pn = ${roundTo(r.phiNPnKip, 3)} kip`,
+      detail: `N_p = 8 × ${roundTo(r.aBrgIn2, 4)} × ${r.fcEffPsi} / 1000 = ${roundTo(r.nPSingleKip, 3)} kip/bolt; psi_c,P = ${r.psiCP}; equivalent group N_pn at peak/average = ${roundTo(r.peakFactor, 3)} is ${roundTo(r.nPnGroupKip, 3)} kip; phi = ${r.phiPullout}${r.seismic ? " × 0.75" : ""} => phi N_pn = ${roundTo(r.phiNPnKip, 3)} kip`,
       cite: pulloutCites,
     },
     {
@@ -942,6 +966,13 @@ export function runAciAnchorBolt(i: AciAnchorBoltParsed): Output {
 
   const issues: CalcIssueRow[] = [];
 
+  if (r.partialContact) {
+    issues.push({
+      severity: "warning",
+      message: "Elastic tension would unload an anchor. Verify plate contact and the actual anchor forces before accepting these estimates.",
+      cite: [CITE_STEEL_N, CITE_PULLOUT],
+    });
+  }
   if (!r.passes) {
     if (r.tensionUtilization > 1.0 + 1e-12) {
       issues.push({

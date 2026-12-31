@@ -39,7 +39,7 @@ export const RC_CORBEL_INTERFACE_CONDITIONS = ["monolithic", "roughened_cold_joi
 export type RcCorbelInterfaceCondition = (typeof RC_CORBEL_INTERFACE_CONDITIONS)[number];
 
 export type RcCorbelGoverningAscCriterion = "flexure_plus_tension" | "shear_friction_plus_tension" | "minimum_steel";
-export type RcCorbelStatus = "PASS" | "FAIL";
+export type RcCorbelStatus = "PASS" | "FAIL" | "REQUIRED AREA";
 
 export const RC_CORBEL_BRACKET_INPUTS_NOTE =
   "Inputs taken as given: concrete strength f'c, steel yield strength fy, corbel dimensions, bearing plate dimensions, reinforcement areas, and factored loads Vu and Nuc are supplied by the engineer. Four hand-worked ACI 318-19 reference cases are attached.";
@@ -228,7 +228,7 @@ const CITE_OUTER_DEPTH = aci("16.5.2.2", "depth at outside edge of bearing area 
 const CITE_PHI = aci("16.5.3.1", "strength reduction factor phi = 0.75 for all bracket and corbel design calculations");
 const CITE_MOMENT = aci("16.5.3.4", "factored moment at face of support Mu = Vu*av + Nuc*(h - d)");
 const CITE_MIN_TENSION = aci("16.5.3.5", "minimum factored horizontal tensile force Nuc >= 0.2*Vu unless special provisions prevent tension");
-const CITE_SHEAR_CAP = aci("16.5.2.4 / Table 22.9.4.4", "maximum shear-friction strength Vn,max");
+const CITE_SHEAR_CAP = aci("16.5.2.4–5 / Table 22.9.4.4", "maximum shear-friction strength Vn,max");
 const CITE_LAMBDA = aci("Table 19.2.4.2", "lightweight concrete modification factor lambda");
 const CITE_MU = aci("Table 22.9.4.2", "coefficient of friction mu for shear-friction transfer");
 const CITE_FY_CAP = aci("22.9.1.4", "shear-friction reinforcement design yield strength fy <= 60,000 psi");
@@ -330,7 +330,7 @@ export function rcCorbelBracket(i: RcCorbelBracketParsed): RcCorbelBracketResult
   // §16.5.3.4 factored moment at column face (in-kips)
   const muFactoredInKips = vu * av + nucDesignKips * (h - d);
 
-  // §16.5.2.4 / Table 22.9.4.4 maximum shear-friction cap
+  // §16.5.2.4–5 / Table 22.9.4.4 maximum shear-friction cap
   let shearCapStressPsi: number;
   let shearCapRule: string;
   if (i.concrete_type === "normalweight" && i.interface_condition === "monolithic") {
@@ -352,6 +352,13 @@ export function rcCorbelBracket(i: RcCorbelBracketParsed): RcCorbelBracketResult
       shearCapStressPsi === capA
         ? "0.2*f'c (lightweight or non-monolithic)"
         : "800 psi cap (lightweight or non-monolithic)";
+  }
+  if (lambda < 1) {
+    // §16.5.2.5 reduces both stress limits with av/d. Outside the applicable
+    // range, keep the end-of-range bound and report the geometry failure.
+    const ratio = Math.min(avOverD, 1);
+    shearCapStressPsi = Math.min((0.2 - 0.07 * ratio) * fc, 800 - 280 * ratio);
+    shearCapRule = "min((0.2 - 0.07av/d)f'c, 800 - 280av/d) lightweight";
   }
   const vnMaxKips = (shearCapStressPsi * b * d) / 1000;
   const phiVnMaxKips = PHI_CORBEL * vnMaxKips;
@@ -390,7 +397,7 @@ export function rcCorbelBracket(i: RcCorbelBracketParsed): RcCorbelBracketResult
   const providedAscIn2 = i.provided_asc_in2 ?? null;
   const ascAutoRecommended = providedAscIn2 === null;
   const primarySteelUtilization = providedAscIn2 !== null ? ascReqIn2 / providedAscIn2 : null;
-  const primarySteelOk = flexureSectionOk && (providedAscIn2 === null || providedAscIn2 >= ascReqIn2 - 1e-9);
+  const primarySteelOk = flexureSectionOk && (providedAscIn2 !== null && providedAscIn2 >= ascReqIn2 - 1e-9);
 
   // §16.5.5.2 closed horizontal stirrups/ties Ah distributed within upper (2/3)d
   const ahReqIn2 = Math.max(0, 0.5 * (ascReqIn2 - anIn2));
@@ -398,7 +405,7 @@ export function rcCorbelBracket(i: RcCorbelBracketParsed): RcCorbelBracketResult
   const providedAhIn2 = i.provided_ah_in2 ?? null;
   const ahAutoRecommended = providedAhIn2 === null;
   const stirrupSteelUtilization = providedAhIn2 !== null ? ahReqIn2 / providedAhIn2 : null;
-  const stirrupSteelOk = providedAhIn2 === null || providedAhIn2 >= ahReqIn2 - 1e-9;
+  const stirrupSteelOk = providedAhIn2 !== null && providedAhIn2 >= ahReqIn2 - 1e-9;
 
   // §22.8.3.2 bearing plate concrete stress check (phi = 0.65)
   const bearingAreaIn2 = i.bearing_plate_width_in * i.bearing_plate_length_in;
@@ -431,12 +438,12 @@ export function rcCorbelBracket(i: RcCorbelBracketParsed): RcCorbelBracketResult
   if (!nucLimitOk) failedChecks.push("nuc_upper_limit");
   if (!shearCapOk) failedChecks.push("max_shear_friction_cap");
   if (!flexureSectionOk) failedChecks.push("flexure_concrete_capacity");
-  if (!primarySteelOk) failedChecks.push("primary_tension_steel");
-  if (!stirrupSteelOk) failedChecks.push("closed_horizontal_stirrups");
+  if (!ascAutoRecommended && !primarySteelOk) failedChecks.push("primary_tension_steel");
+  if (!ahAutoRecommended && !stirrupSteelOk) failedChecks.push("closed_horizontal_stirrups");
   if (!bearingOk) failedChecks.push("bearing_plate_stress");
 
-  const overallPass = failedChecks.length === 0;
-  const status: RcCorbelStatus = overallPass ? "PASS" : "FAIL";
+  const status: RcCorbelStatus = failedChecks.length ? "FAIL" : ascAutoRecommended || ahAutoRecommended ? "REQUIRED AREA" : "PASS";
+  const overallPass = status === "PASS";
 
   const checkFinite = [
     d,
@@ -659,7 +666,7 @@ export function runRcCorbelBracket(i: RcCorbelBracketParsed): Output {
   if (!r.shearCapOk) {
     issues.push({
       severity: "error",
-      message: `Maximum shear-friction cap FAIL (ACI 318-19 §16.5.2.4 / Table 22.9.4.4): Vu = ${r.vuKips} kips exceeds phi*Vn,max = ${roundTo(r.phiVnMaxKips, 2)} kips (D/C = ${roundTo(r.shearCapUtilization, 3)}). Increase b, d, or f'c.`,
+      message: `Maximum shear-friction cap FAIL (ACI 318-19 §16.5.2.4–5 / Table 22.9.4.4): Vu = ${r.vuKips} kips exceeds phi*Vn,max = ${roundTo(r.phiVnMaxKips, 2)} kips (D/C = ${roundTo(r.shearCapUtilization, 3)}). Increase b, d, or f'c.`,
       cite: [CITE_SHEAR_CAP, CITE_PHI],
     });
   }

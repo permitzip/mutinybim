@@ -84,7 +84,7 @@ export function aciPunchingShearSheetOptions(input: AciPunchingShearInput): Read
   };
   if (v.mark !== undefined) out.mark = v.mark;
   if (v.edge_offset_in !== undefined) out.edge_offset_in = v.edge_offset_in;
-  if (v.mu_kip_ft > 0) out.mu_kip_ft = v.mu_kip_ft;
+  if (v.mu_kip_ft !== undefined) out.mu_kip_ft = v.mu_kip_ft;
   if (v.is_isolated_footing) out.is_isolated_footing = true;
   return out;
 }
@@ -131,7 +131,7 @@ export function aciPunchingShearSheetSpec(request: CalcSheetBuildRequest): CalcS
     given("fc", "Concrete strength f'c", "psi", i.fc_psi),
     typed("lambda", "Lightweight factor lambda", "1", r.lambda, r.lambda === 1 ? "Normalweight concrete (Table 19.2.4.2)" : "Lightweight concrete (Table 19.2.4.2)", 3),
     typed("vu", "Factored direct shear Vu", "kip", r.vuKip, "Typed on the block"),
-    typed("mu", "Factored unbalanced moment Mu", "kip.ft", r.muKipFt, r.momentApplied ? "Typed on the block (about axis perp to c1)" : "Concentric shear (Mu = 0)"),
+    typed("mu", "Factored unbalanced moment Mu", "kip.ft", r.muKipFt, r.missingMoment ? "Missing Mu about critical section centroid" : r.momentApplied ? "About critical section centroid, perp to c1" : "Concentric shear (Mu = 0)"),
     typed("b1", "Critical section side b1", "in", r.b1In, r.columnLocation === "interior" ? "c1 + d (22.6.4.1)" : r.columnLocation === "edge" ? "c1 + d/2 + e (22.6.4.1)" : "c1 + d/2 (22.6.4.1)", 3),
     typed("b2", "Critical section side b2", "in", r.b2In, r.columnLocation === "corner" ? "c2 + d/2 (22.6.4.1)" : "c2 + d (22.6.4.1)", 3),
     typed("vc", "Governing nominal shear stress vc", "psi", r.vcPsi, `Table 22.6.5.2 Eq. (${r.governingVcEquation}) governs; lambda_s = ${fmt(r.lambdaS, 4)}`, 4),
@@ -173,16 +173,17 @@ export function aciPunchingShearSheetSpec(request: CalcSheetBuildRequest): CalcS
 
   const stressRows: string[][] = [
     ["Direct shear stress vu_direct", `${fmt(r.vuDirectPsi, 2)} psi`, "Vu / (b0 x d)"],
-    ["Moment shear stress vu_moment", `${fmt(r.vuMomentAbPsi, 2)} psi`, r.momentApplied ? `gamma_v = ${fmt(r.gammaV, 4)}, Mu = ${fmt(r.muKipFt, 2)} kip-ft` : "Mu = 0 (concentric)"],
+    ["Moment shear stress vu_moment", `${fmt(r.vuMomentAbPsi, 2)} psi`, r.momentApplied ? `gamma_v = ${fmt(r.gammaV, 4)}, Mu = ${fmt(r.muKipFt, 2)} kip-ft` : r.missingMoment ? "Mu NOT CHECKED" : "Mu = 0 (concentric)"],
     ["Interior face stress vu_max", `${fmt(r.vuMaxPsi, 2)} psi`, `c_AB = ${fmt(r.cAbIn, 3)} in, Jc = ${fmt(r.jcIn4, 1)} in4`],
     ["Opposite / free-edge stress vu_min", `${fmt(r.vuMinPsi, 2)} psi`, `c_CD = ${fmt(r.cCdIn, 3)} in`],
     ["Design capacity phi vc (phi = 0.75)", `${fmt(r.phiVcPsi, 2)} psi`, `phi Vc = ${fmt(r.phiVcKip, 2)} kip`],
-    ["Utilization and status", `${fmt(r.utilization, 3)} (${r.status})`, r.status === "PASS" ? "Within unreinforced concrete limit" : "Exceeds phi vc; revise depth or add shear reinf"],
+    ["Utilization and status", `${fmt(r.utilization, 3)} (${r.status})`, r.status === "NOT CHECKED" ? "Enter Mu at critical section centroid" : r.status === "PASS" ? "Within unreinforced concrete limit" : "Exceeds phi vc; revise depth or add shear reinf"],
   ];
 
   const citations: CalcSheetSpec["citations"] = [
     { section: "ACI 318-19 22.6.4, Table 22.6.5.2, 22.5.5.1.3", edition: "2019", note: "Critical section at d/2, three-equation vc, and size-effect factor lambda_s" },
     { section: "ACI 318-19 8.4.4.2, R8.4.4.2.3, Table 21.2.1", edition: "2019", note: "Eccentric moment transfer gamma_v, Jc, and strength reduction phi = 0.75" },
+    ...(r.minimumSlabSteelTriggered ? [{ section: "ACI 318-19 8.6.1.2", note: "Direct shear triggers a separate minimum slab flexural steel check." }] : []),
     ...(r.sqrtFcCapped ? [{ section: "ACI 318-19 22.6.3.1", edition: "2019", note: `sqrt(f'c) capped at 100 psi for f'c = ${r.fcPsi} psi` }] : []),
     ...(r.status === "FAIL"
       ? [{ section: "Remediation (FAIL)", note: "Increase slab thickness h, add drop panel or column capital, or design shear studs/stirrups per ACI 318-19 22.6.6-22.6.8 (outside this unreinforced-concrete check's scope)." }]

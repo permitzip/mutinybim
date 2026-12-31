@@ -238,14 +238,14 @@ export function rcCorbelBracketSheetSpec(request: CalcSheetBuildRequest): CalcSh
       r.providedAscIn2 !== null ? `Prov = ${fmt(r.providedAscIn2, 3)} in2` : `Rec: ${r.recommendedPrimaryBars}`,
       `Req = ${fmt(r.ascReqIn2, 3)} in2 (min ${fmt(r.ascMinIn2, 3)})`,
       r.primarySteelUtilization !== null ? fmt(r.primarySteelUtilization, 3) : "Auto",
-      r.primarySteelOk ? "PASS" : "FAIL",
+      r.ascAutoRecommended ? "REQUIRED" : r.primarySteelOk ? "PASS" : "FAIL",
     ],
     [
       "Closed stirrups Ah (16.5.5.2)",
       r.providedAhIn2 !== null ? `Prov = ${fmt(r.providedAhIn2, 3)} in2` : `Rec: ${r.recommendedStirrups}`,
       `Req = ${fmt(r.ahReqIn2, 3)} in2 in upper ${fmt(r.stirrupZoneDepthIn, 2)} in`,
       r.stirrupSteelUtilization !== null ? fmt(r.stirrupSteelUtilization, 3) : "Auto",
-      r.stirrupSteelOk ? "PASS" : "FAIL",
+      r.ahAutoRecommended ? "REQUIRED" : r.stirrupSteelOk ? "PASS" : "FAIL",
     ],
   ];
 

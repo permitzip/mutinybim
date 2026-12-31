@@ -37,6 +37,11 @@ export const COMPOSITE_STEEL_BEAM_PLAIN_KEYS = [
   "stud_fu_ksi",
   "studs_per_half_span",
   "stud_spacing_in",
+  "studs_over_web",
+  "construction_bracing_confirmed",
+  "ribs_per_half_span",
+  "construction_deflection_limit",
+  "camber_in",
   "studs_per_rib",
   "e_mid_ht_in",
   "dead_construction_plf",
@@ -215,11 +220,11 @@ export function compositeSteelBeamSheetSpec(request: CalcSheetBuildRequest): Cal
 
   const deflectionRows: string[][] = [
     [
-      "Wet concrete (bare)",
+      `Wet (camber ${i.camber_in} in)`,
       `${fmt(r.section.ixIn4, 0)} (Ix)`,
       r.deltaConstIn !== null ? `${fmt(r.deltaConstIn, 3)} in` : "not given",
-      "camber / ref",
-      r.deltaConstIn !== null ? `L/${Math.round((r.spanFt * 12) / Math.max(r.deltaConstIn, 1e-6))}` : "NOT CHECKED",
+      r.deltaConstLimitIn !== null ? `net ≤ ${fmt(r.deltaConstLimitIn, 3)} in` : "not given",
+      statusWord(r.constructionDeflectionUtil),
     ],
     [
       `Live load (L/${i.live_deflection_limit})`,
@@ -251,7 +256,8 @@ export function compositeSteelBeamSheetSpec(request: CalcSheetBuildRequest): Cal
       { section: "AISC 360-22 I8.2a Eq. I8-1", edition: "2022", note: text(`Headed stud strength Q_n; R_g (${r.rgBasis}); R_p (${r.rpBasis})`) },
       { section: `AISC 360-22 I4 & ${r.shearClause}`, edition: "2022", note: `Steel web shear strength (phi_v = ${r.phiV.toFixed(2)})` },
       { section: "AISC 360-22 Commentary I3.2", edition: "2022", note: `Serviceability inertia: I_tr = ${fmt(r.iTrIn4, 0)}, I_eff = ${fmt(r.iEffIn4, 0)}, I_LB = ${fmt(r.iLbIn4, 0)} in4` },
-      { section: "Overall status", note: `${r.passes ? "PASS" : "FAIL"} (governing: ${r.governingCheck.replace(/_/g, " ")}, D/C = ${fmt(r.maxUtil, 3)})` },
+      { section: "Overall status", note: `${r.status} (governing: ${r.governingCheck.replace(/_/g, " ")}, D/C = ${fmt(r.maxUtil, 3)})` },
+      ...(r.violations.length ? [{ section: "Failed limits", note: text(r.violations.join(" ")) }] : []),
       ...(r.warnings.length > 0 ? [{ section: "Warnings", note: text(r.warnings.join("; ")) }] : []),
       { section: "Scope", note: text(COMPOSITE_STEEL_BEAM_SCOPE_NOTE) },
     ],
@@ -272,7 +278,7 @@ export function compositeSteelBeamSheetSpec(request: CalcSheetBuildRequest): Cal
         rows: deflectionRows.map((row) => row.map(text)),
       },
     ],
-    result: { key: "phi_mn", label: `Design flexural strength phi_b M_n (${r.passes ? "PASS" : "FAIL"})` },
+    result: { key: "phi_mn", label: `Design flexural strength phi_b M_n (${r.status})` },
   };
 }
 

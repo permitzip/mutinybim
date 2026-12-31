@@ -46,7 +46,7 @@ export const RC_SHEAR_WALL_NUMBER_KEYS = [
 const TRANSVERSE_BAR_KEYS = ["transverse_bar_size", "transverse_spacing_in"] as const;
 const LONGITUDINAL_BAR_KEYS = ["longitudinal_bar_size", "longitudinal_spacing_in"] as const;
 const BOUNDARY_BAR_KEYS = ["boundary_bar_count", "boundary_bar_size"] as const;
-const FLAG_AND_ENUM_KEYS = ["category", "shear_cap_mode", "flexure_controlled_shear", "check_sliding"] as const;
+const FLAG_AND_ENUM_KEYS = ["category", "vu_amplified", "shear_cap_mode", "flexure_controlled_shear", "check_sliding"] as const;
 
 const KNOWN = new Set<string>([
   ...RC_SHEAR_WALL_SOURCED_KEYS,
@@ -123,6 +123,7 @@ export function rcShearWallSheetOptions(
     options.boundary_bar_count = i.boundary_bars.count;
     options.boundary_bar_size = i.boundary_bars.bar_size;
   }
+  if (i.vu_amplified !== undefined) options.vu_amplified = i.vu_amplified;
   if (i.delta_u_over_hw !== undefined) options.delta_u_over_hw = i.delta_u_over_hw;
   return { options };
 }
@@ -220,7 +221,7 @@ export function rcShearWallSheetSpec(request: CalcSheetBuildRequest): CalcSheetS
     given("fc", "Concrete f'c", "psi", i.fc_psi),
     given("fy", "Steel fy", "psi", i.fy_psi),
     typed("pu", "Factored axial Pu", "kip", r.puKip, r.puKip < 0 ? "Net tension / uplift" : "Compression positive"),
-    typed("vu", "Factored shear Vu", "kip", r.vuKip, "Typed in-plane shear demand"),
+    typed("vu", "Factored shear Vu", "kip", r.vuKip, r.category === "ordinary" ? "Typed in-plane shear demand" : r.shearDemandConfirmed ? "Amplified Ve supplied" : "Ve amplification unconfirmed"),
     typed("mu", "Factored moment Mu", "kip.ft", r.muKipFt, "Typed in-plane moment demand"),
     typed("phi_v", "Shear factor phi_v", "1", roundTo(r.phiShear, 2), r.phiShearBasis, 2),
     typed("vn", "Nominal shear Vn", "kip", roundTo(r.vnKip, 2), r.vnCapped ? `Capped at ${r.shearCapMode} limit (${fmt(r.vnMaxGoverningKip, 1)} kip)` : `Acv(alpha_c*lambda*sqrt(f'c)+rho_t*fy)`, 2),
@@ -235,7 +236,7 @@ export function rcShearWallSheetSpec(request: CalcSheetBuildRequest): CalcSheetS
       `Vu = ${fmt(r.vuKip, 2)} kip`,
       `phi_v Vn = ${fmt(r.phiVnKip, 2)} kip (phi_v=${fmt(r.phiShear, 2)})`,
       fmt(r.shearUtilization, 3),
-      r.shearOk ? "PASS" : "FAIL",
+      r.shearOk ? (r.shearDemandConfirmed ? "PASS" : "NOT CHECKED") : "FAIL",
     ],
     [
       "Shear caps (18.10.4.4)",
@@ -296,7 +297,7 @@ export function rcShearWallSheetSpec(request: CalcSheetBuildRequest): CalcSheetS
       text(mark ?? "RC Shear Wall"),
       text(wallDesc),
       `Shear ${fmt(r.shearUtilization, 3)}, Flexure ${r.flexureUtilization !== null ? fmt(r.flexureUtilization, 3) : ">1.0"}`,
-      r.failedChecks.length === 0 ? "All checks satisfied" : text(`Failed: ${r.failedChecks.join(", ")}`),
+      r.status === "NOT CHECKED" ? "Confirm amplified Ve (§18.10.3)" : r.failedChecks.length === 0 ? "All checks satisfied" : text(`Failed: ${r.failedChecks.join(", ")}`),
       r.status,
     ],
   ];

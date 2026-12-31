@@ -17,6 +17,7 @@ export const RC_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
     inputs: {
       mark: "REF-SW-1",
       category: "special",
+      vu_amplified: true,
       lw_in: 180,
       h_in: 12,
       hw_in: 420,
@@ -77,6 +78,7 @@ export const RC_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
     inputs: {
       mark: "REF-SW-2-SBE",
       category: "special",
+      vu_amplified: true,
       lw_in: 144,
       h_in: 12,
       hw_in: 432,
@@ -128,7 +130,7 @@ export const RC_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
   {
     calc: RC_SHEAR_WALL_CALC_ID,
     version: RC_SHEAR_WALL_CALC_VERSION,
-    label: "Case 3: Squat ordinary RC shear wall (hw/lw=0.80, αc=3.0, Vn capped at 10·Acv·√f'c, sliding FAIL)",
+    label: "Case 3: Squat ordinary RC shear wall (hw/lw=0.80, αc=3.0, Vn capped at 8·Acv·√f'c, sliding FAIL)",
     inputs: {
       mark: "REF-SW-3-SQUAT",
       category: "ordinary",
@@ -156,11 +158,11 @@ export const RC_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
       hw_over_lw: { value: 0.8, unit: "1", tol: 0.001 },
       alpha_c: { value: 3.0, unit: "1", tol: 0.001 },
       vn_raw_kip: { value: 1313.53, unit: "kip", tol: 0.1 },
-      vn_max_single_kip: { value: 1138.42, unit: "kip", tol: 0.1 },
-      vn_kip: { value: 1138.42, unit: "kip", tol: 0.1 },
+      vn_max_single_kip: { value: 910.74, unit: "kip", tol: 0.1 },
+      vn_kip: { value: 910.74, unit: "kip", tol: 0.1 },
       phi_v: { value: 0.75, unit: "1", tol: 0.001 },
-      phi_vn_kip: { value: 853.81, unit: "kip", tol: 0.1 },
-      shear_utilization: { value: 0.726, unit: "ratio", tol: 0.002 },
+      phi_vn_kip: { value: 683.05, unit: "kip", tol: 0.1 },
+      shear_utilization: { value: 0.908, unit: "ratio", tol: 0.002 },
       c_in: { value: 17.27, unit: "in", tol: 0.02 },
       phi_mn_kip_ft: { value: 3591.56, unit: "kip.ft", tol: 1.0 },
       sbe_status: { value: "not_applicable" },
@@ -172,8 +174,8 @@ export const RC_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
       kind: "hand",
       steps: [
         "Ordinary squat wall hw/lw = 144 / 180 = 0.80 <= 1.5 → αc = 3.0 (§11.5.4.3); SBE not applicable.",
-        "Acv = 1800 in²; Vn,raw = 1800 × (3.0 × √4000 + 0.009 × 60000) / 1000 = 1313.53 kip > 10·Acv·√f'c = 1138.42 kip → capped at Vn = 1138.42 kip.",
-        "φv·Vn = 0.75 × 1138.42 = 853.81 kip >= Vu = 620 kip (in-plane shear PASS, D/C = 0.726).",
+        "Acv = 1800 in²; Vn,raw = 1800 × (3.0 × √4000 + 0.009 × 60000) / 1000 = 1313.53 kip > 8·Acv·√f'c = 910.74 kip → capped at Vn = 910.74 kip.",
+        "φv·Vn = 0.75 × 910.74 = 683.05 kip >= Vu = 620 kip (in-plane shear PASS, D/C = 0.908).",
         "Base sliding (§22.9, μ = 0.6 not roughened): Avf = 0.004 × 1800 = 7.20 in²; Vn,sf = 0.6 × (7.20 × 60 + 150) = 349.20 kip; φVn,sf = 0.75 × 349.20 = 261.90 kip < 620 kip (D/C = 2.367) → FAIL.",
       ],
     },
@@ -182,10 +184,11 @@ export const RC_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
     calc: RC_SHEAR_WALL_CALC_ID,
     version: RC_SHEAR_WALL_CALC_VERSION,
     edge: true,
-    label: "Case 4: Tension-axial uplift overturning check (Pu = -180 kip, hw/lw = 1.75 interpolated αc = 2.50, φf = 0.90, PASS)",
+    label: "Case 4: Tension-axial uplift overturning check (Pu = -180 kip, hw/lw = 1.75 tension αc = 1.625, φf = 0.90, PASS)",
     inputs: {
       mark: "REF-SW-4-UPLIFT",
       category: "special",
+      vu_amplified: true,
       lw_in: 160,
       h_in: 12,
       hw_in: 280,
@@ -210,9 +213,9 @@ export const RC_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
     },
     expect: {
       hw_over_lw: { value: 1.75, unit: "1", tol: 0.001 },
-      alpha_c: { value: 2.5, unit: "1", tol: 0.001 },
-      vn_kip: { value: 742.61, unit: "kip", tol: 0.1 },
-      phi_vn_kip: { value: 556.96, unit: "kip", tol: 0.1 },
+      alpha_c: { value: 1.625, unit: "1", tol: 0.001 },
+      vn_kip: { value: 623.82, unit: "kip", tol: 0.1 },
+      phi_vn_kip: { value: 467.86, unit: "kip", tol: 0.1 },
       c_in: { value: 10.029, unit: "in", tol: 0.02 },
       phi_f: { value: 0.9, unit: "1", tol: 0.001 },
       mn_kip_ft: { value: 4278.2, unit: "kip.ft", tol: 1.0 },
@@ -226,8 +229,8 @@ export const RC_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
     source: {
       kind: "hand",
       steps: [
-        "hw/lw = 280 / 160 = 1.75 → linear interpolation αc = 3.0 − 2.0 × (1.75 − 1.5) = 2.50 (§18.10.4.1).",
-        "Acv = 1920 in²; Vn = 1920 × (2.5 × √5000 + 0.0035 × 60000) / 1000 = 742.61 kip; φv·Vn = 0.75 × 742.61 = 556.96 kip >= 220 kip.",
+        "αc = 2(1 − 180000 / (500 × 1920)) = 1.625 (§11.5.4.4).",
+        "Acv = 1920 in²; Vn = 1920 × (1.625 × √5000 + 0.0035 × 60000) / 1000 = 623.82 kip; φv·Vn = 0.75 × 623.82 = 467.86 kip >= 220 kip.",
         "Net tension Pu = −180 kip reduces neutral axis c, yielding large εt and tension-controlled φf = 0.90 (Table 21.2.2).",
         "As,total = 2(4.80) + 0.0035 × 12 × 120 = 14.64 in²; base sliding clamping = 14.64 × 60 − 180 = 698.4 kip; φVn,sliding = 0.75 × 698.4 = 523.80 kip >= 220 kip → PASS.",
       ],

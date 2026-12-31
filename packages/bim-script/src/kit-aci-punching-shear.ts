@@ -30,13 +30,14 @@ export interface AciPunchingShearCheckSpec {
   readonly fc_psi: { readonly value: number; readonly source: string };
   readonly lambda?: number;
   readonly vu_kip: number;
+  /** About the critical section centroid. Confirm explicit zero at an edge or corner. */
   readonly mu_kip_ft?: number;
   readonly is_isolated_footing?: boolean;
 }
 
 export interface AciPunchingShearCheckResult {
   readonly calc: "struct.aci_punching_shear";
-  readonly status: "PASS" | "FAIL";
+  readonly status: AciPunchingShearResult["status"];
   readonly utilization: number;
   readonly detail: AciPunchingShearResult;
   readonly calculation: ReturnType<ScriptContext["calc"]>;

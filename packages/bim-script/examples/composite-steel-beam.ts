@@ -40,6 +40,7 @@ export default defineScript({
       stud_fu_ksi: 65,
       studs_per_half_span: 20,
       dead_construction_plf: 600,
+      construction_deflection_limit: 240,
       construction_live_plf: 200,
       superimposed_dead_plf: 150,
       live_plf: 800,
@@ -64,6 +65,7 @@ export default defineScript({
       studs_per_rib: 2,
       e_mid_ht_in: 1.5,
       dead_construction_plf: 350,
+      construction_deflection_limit: 240,
       superimposed_dead_plf: 100,
       live_plf: 450,
     };

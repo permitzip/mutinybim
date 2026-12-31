@@ -118,7 +118,7 @@ describe("structural.rcCorbelBracket and structural.rcCorbelBracketBlock", () =>
       cor2Status: "PASS",
       cor2NucDesign: 15,
       cor2NucMinGoverned: true,
-      cor2PhiVnMax: expect.closeTo(151.2, 2),
+      cor2PhiVnMax: expect.closeTo(135.03, 2),
     });
   });
 

@@ -66,6 +66,8 @@ export interface RcShearWallCheckSpec {
   readonly lbe_in?: number;
   readonly cover_in?: number;
   readonly pu_kip: number;
+  /** For special walls confirm the supplied shear is amplified Ve per §18.10.3. */
+  readonly vu_amplified?: boolean;
   readonly vu_kip: number;
   readonly mu_kip_ft: number;
   readonly delta_u_over_hw?: number;
@@ -109,6 +111,7 @@ const RC_SHEAR_WALL_SPEC_KEYS = knownOptionKeys<RcShearWallCheckSpec>({
   lbe_in: true,
   cover_in: true,
   pu_kip: true,
+  vu_amplified: true,
   vu_kip: true,
   mu_kip_ft: true,
   delta_u_over_hw: true,

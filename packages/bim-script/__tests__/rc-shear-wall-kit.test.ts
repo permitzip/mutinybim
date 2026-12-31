@@ -37,6 +37,7 @@ const FEATURES = [...new Set([...Object.values(PROTOCOL_FEATURES), ...serverProt
 const SPECIAL_WALL_SPEC: RcShearWallCheckSpec = {
   mark: "SW-1",
   category: "special",
+  vu_amplified: true,
   lw_in: 180,
   h_in: 12,
   hw_in: 420,
@@ -70,6 +71,7 @@ describe("structural.rcShearWallCheck and structural.rcShearWallBlock", () => {
         const sw4 = structural.rcShearWallCheck(ctx, {
           mark: "SW-4",
           category: "special",
+          vu_amplified: true,
           lw_in: 160,
           h_in: 12,
           hw_in: 280,
@@ -112,7 +114,7 @@ describe("structural.rcShearWallCheck and structural.rcShearWallBlock", () => {
       sw1Status: "PASS",
       sw1PhiVn: 553.1,
       sw1Sbe: "not_required",
-      sw4AlphaC: 2.5,
+      sw4AlphaC: 1.625,
       sw4PhiF: 0.9,
       sw4Status: "PASS",
     });

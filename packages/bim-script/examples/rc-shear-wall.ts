@@ -7,7 +7,7 @@
  * Exercises:
  * - Passing special RC shear wall (hw/lw = 2.33, αc = 2.0, flexure-controlled, SBE not required)
  * - High-demand special RC shear wall triggering Special Boundary Elements (§18.10.6.2 & §18.10.6.3)
- * - Squat ordinary RC shear wall (hw/lw = 0.80, αc = 3.0, Vn capped at 10·Acv·√f'c, base sliding check)
+ * - Net axial tension reduces the concrete shear contribution. All three examples use supplied amplified Ve.
  * - Tension-axial / uplift overturning wall (Pu < 0, neutral axis shift, φf = 0.90)
  *
  * Run it: `npm run example -- rc-shear-wall`
@@ -31,6 +31,7 @@ export default defineScript({
     const specialPassingSpec = {
       mark: "SW-1",
       category: "special" as const,
+      vu_amplified: true,
       lw_in: 180,
       h_in: 12,
       hw_in: 420,
@@ -59,6 +60,7 @@ export default defineScript({
     const sbeTriggered = structural.rcShearWallCheck(ctx, {
       mark: "SW-2",
       category: "special",
+      vu_amplified: true,
       lw_in: 144,
       h_in: 12,
       hw_in: 432,
@@ -86,6 +88,7 @@ export default defineScript({
     const upliftWall = structural.rcShearWallCheck(ctx, {
       mark: "SW-4",
       category: "special",
+      vu_amplified: true,
       lw_in: 160,
       h_in: 12,
       hw_in: 280,

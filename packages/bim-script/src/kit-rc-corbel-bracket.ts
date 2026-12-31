@@ -15,7 +15,7 @@ export type RcCorbelBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "
 export type RcCorbelConcreteType = "normalweight" | "sand_lightweight" | "all_lightweight";
 export type RcCorbelInterfaceCondition = "monolithic" | "roughened_cold_joint" | "unroughened_cold_joint";
 export type RcCorbelGoverningAscCriterion = "flexure_plus_tension" | "shear_friction_plus_tension" | "minimum_steel";
-export type RcCorbelStatus = "PASS" | "FAIL";
+export type RcCorbelStatus = "PASS" | "FAIL" | "REQUIRED AREA";
 
 export interface RcCorbelBracketSpec {
   readonly mark?: string;

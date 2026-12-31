@@ -162,7 +162,7 @@ export function aciAnchorBoltSheetSpec(request: CalcSheetBuildRequest): CalcShee
       r.narrowHefReduced ? `Reduced from h_ef = ${fmt(r.hEfIn, 2)} in (17.6.2.1.2 narrow section); h_a = ${fmt(r.hAIn, 2)} in` : `Member thickness h_a = ${fmt(r.hAIn, 2)} in; c_a1 = ${fmt(r.cA1In, 2)} in, c_a2 = ${fmt(r.cA2In, 2)} in`,
       3,
     ),
-    typed("n_ua", "Factored tension demand N_ua", "kip", r.nUaKip, "Factored strength-level tension demand on group", 3),
+    typed("n_ua", "Factored tension demand N_ua", "kip", r.nUaKip, `Group tension. Elastic peak = ${fmt(r.peakTensionKip, 2)} kip/anchor`, 3),
     typed("v_ua", "Factored shear demand V_ua", "kip", r.vUaKip, `Factored shear demand${r.groutPad ? " (grout pad 0.80x on V_sa)" : ""}`, 3),
     typed("phi_n_n", "Governing design tension capacity phi N_n", "kip", r.phiNNKip, TENSION_MODE_LABEL[r.governingTensionMode], 3),
     typed("phi_v_n", "Governing design shear capacity phi V_n", "kip", r.phiVNKip, SHEAR_MODE_LABEL[r.governingShearMode], 3),
@@ -262,7 +262,7 @@ export function aciAnchorBoltSheetSpec(request: CalcSheetBuildRequest): CalcShee
           r.interactionApplies ? `${fmt(r.tensionUtilization, 3)} + ${fmt(r.shearUtilization, 3)} = ${fmt(r.trilinearSum, 3)}` : "Independent (<= 0.20)",
           r.interactionApplies ? "1.200" : "1.000",
           fmt(r.trilinearUtilization, 3),
-          r.passes ? "PASS" : "FAIL",
+          r.status,
         ],
         [
           "5/3 Power-law (ref.)",
@@ -275,7 +275,9 @@ export function aciAnchorBoltSheetSpec(request: CalcSheetBuildRequest): CalcShee
     },
   ];
 
-  const overallWord = r.passes
+  const overallWord = r.status === "INCOMPLETE"
+    ? (r.partialContact ? "INCOMPLETE: verify plate contact and anchor forces" : "INCOMPLETE: verify seismic anchorage under 17.10")
+    : r.passes
     ? `PASS (governing utilization = ${fmt(r.overallUtilization, 3)} <= 1.000)`
     : `FAIL (governing utilization = ${fmt(r.overallUtilization, 3)} > 1.000)`;
 
@@ -323,7 +325,7 @@ export function aciAnchorBoltSheetSpec(request: CalcSheetBuildRequest): CalcShee
       { section: "Scope", note: text(ACI_ANCHOR_BOLT_SCOPE_NOTE) },
     ],
     sections,
-    result: { key: "governing_util", label: `Overall utilization (${r.passes ? "PASS" : "FAIL"})` },
+    result: { key: "governing_util", label: `Overall utilization (${r.status})` },
   };
 }
 

@@ -47,6 +47,7 @@ const SOLID_BASE = {
   stud_fu_ksi: 65,
   studs_per_half_span: 20,
   dead_construction_plf: 600,
+  construction_deflection_limit: 240,
   construction_live_plf: 200,
   superimposed_dead_plf: 150,
   live_plf: 800,
@@ -187,6 +188,25 @@ describe("struct.composite_steel_beam (AISC 360-22 Chapter I)", () => {
     expect(val(overridden, "r_p")).toBe(0.7);
   });
 
+  it("checks deck limits and actual rib count independently from strength", () => {
+    const deck = { ...SOLID_BASE, deck_orientation: "perpendicular", deck_depth_in: 2, deck_rib_width_in: 3, ribs_per_half_span: 20 };
+    for (const invalid of [{ stud_diameter_in: 0.8 }, { deck_rib_width_in: 1.9 }, { slab_depth_in: 3.9 }, { studs_per_half_span: 21 }]) {
+      const result = run({ ...deck, ...invalid });
+      expect(val(result, "status")).toBe("FAIL");
+      expect(result.issues.some(issue => issue.severity === "error")).toBe(true);
+    }
+    expect(val(run({ ...deck, ribs_per_half_span: undefined }), "status")).toBe("INCOMPLETE");
+  });
+
+  it("uses a project construction limit and specified camber without changing live deflection", () => {
+    const bare = run({ ...SOLID_BASE, construction_deflection_limit: 1000 });
+    expect(val(bare, "status")).toBe("FAIL");
+    const camber = run({ ...SOLID_BASE, construction_deflection_limit: 1000, camber_in: val(bare, "delta_const") });
+    expect(val(camber, "passes")).toBe(true);
+    expect(val(camber, "delta_live")).toBe(val(bare, "delta_live"));
+    expect(val(run({ ...SOLID_BASE, construction_deflection_limit: undefined }), "status")).toBe("INCOMPLETE");
+  });
+
   it("supports custom section_props and flags slender webs over 3.76*sqrt(E/Fy)", () => {
     const custom = run({
       section_props: {
@@ -207,6 +227,7 @@ describe("struct.composite_steel_beam (AISC 360-22 Chapter I)", () => {
       slab_depth_in: 5.0,
       studs_per_half_span: 24,
       dead_construction_plf: 550,
+      construction_deflection_limit: 240,
       live_plf: 700,
       deflection_inertia_basis: "reduced_effective",
     });

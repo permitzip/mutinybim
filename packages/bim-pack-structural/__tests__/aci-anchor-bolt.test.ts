@@ -172,6 +172,18 @@ describe("struct.anchor_bolt_aci318 (ACI 318-19 Chapter 17)", () => {
     expect(narrowShear.issues.some((i) => i.message.includes("17.7.2.1.2"))).toBe(true);
   });
 
+  it("loads the critical anchor, the adjacent row and the opposite corner independently", () => {
+    const inputs = { ...ACI_ANCHOR_BOLT_EXAMPLE, nx: 2, ny: 2, sx_in: 6, sy_in: 6, c_a1_in: 2, h_ef_in: 8, n_ua_kip: 2, v_ua_kip: 0 };
+    const solve = (ex: number, ey: number) => run("struct.anchor_bolt_aci318", { ...inputs, e_nx_in: ex, e_ny_in: ey }).detail as AciAnchorBoltResult;
+    const central = solve(0, 0);
+    const eccentric = solve(1.5, 0.75);
+    expect(eccentric.peakTensionKip).toBeCloseTo(0.875);
+    expect(eccentric.phiNSaKip).toBeCloseTo(central.phiNSaKip / 1.75);
+    expect(eccentric.phiNPnKip).toBeCloseTo(central.phiNPnKip / 1.75);
+    expect(eccentric.phiNSbgKip).toBeCloseTo(Number(central.phiNSbgKip) / 1.5);
+    expect(solve(3, 1.5).status).toBe("INCOMPLETE");
+  });
+
   it("emits explicit seismic, f'c cap, narrow h'_ef, spacing, and failure diagnostics", () => {
     const seismicRun = run("struct.anchor_bolt_aci318", ACI_ANCHOR_BOLT_REFERENCES[2]!.inputs);
     expect(seismicRun.issues.some((i) => i.severity === "warning" && i.message.includes("17.10.5.4"))).toBe(true);

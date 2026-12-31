@@ -141,6 +141,12 @@ export const compositeSteelBeamInputSchema = z
     deck_depth_in: z.number().finite().min(0).max(12).default(0),
     /** Average metal deck concrete rib width w_r, in (required > 0 for decked slabs). */
     deck_rib_width_in: z.number().finite().positive().max(24).optional(),
+    /** Confirm the stud welds lie directly over the web (I8.1 diameter exception). */
+    studs_over_web: z.boolean().default(false),
+    /** Confirm separate top-flange bracing for parallel deck during construction. */
+    construction_bracing_confirmed: z.boolean().default(false),
+    /** Usable transverse deck ribs between the support and point of maximum moment. */
+    ribs_per_half_span: z.number().int().positive().max(1000).optional(),
     /** Headed stud shank diameter d_sa, in (default 0.75 in). */
     stud_diameter_in: z.number().finite().positive().max(2).default(0.75),
     /** Headed stud tensile strength F_u, ksi (default 65 ksi for AWS D1.1 Type B). */
@@ -171,6 +177,10 @@ export const compositeSteelBeamInputSchema = z
     vu_kip: z.number().finite().min(0).max(10_000).optional(),
     /** Factored construction-stage moment demand on bare steel M_u,const, kip·ft (optional). */
     mu_const_kip_ft: z.number().finite().min(0).max(100_000).optional(),
+    /** Project limit L/N on net construction dead-load deflection. No code limit is assumed. */
+    construction_deflection_limit: z.number().finite().positive().max(2000).optional(),
+    /** Specified upward camber, in. No camber credit unless provided. */
+    camber_in: z.number().finite().nonnegative().max(48).default(0),
     /** Live-load deflection limit denominator L/N (default 360 for L/360). */
     live_deflection_limit: z.number().finite().positive().max(2000).default(360),
     /** Post-composite total deflection limit denominator L/N (default 240 for L/240). */
@@ -332,6 +342,11 @@ export interface CompositeSteelBeamResult {
   readonly iLbIn4: number;
   readonly iDeflectionIn4: number;
   readonly deflectionInertiaBasis: DeflectionInertiaBasis;
+  readonly deltaConstNetIn: number | null;
+  readonly deltaConstLimitIn: number | null;
+  readonly constructionDeflectionUtil: number | null;
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE";
+  readonly violations: readonly string[];
   readonly deltaConstIn: number | null;
   readonly deltaLiveIn: number | null;
   readonly deltaLiveLimitIn: number;
@@ -403,6 +418,7 @@ function resolveSection(i: CompositeSteelBeamParsed): ResolvedSteelSection {
 export function compositeSteelBeam(i: CompositeSteelBeamParsed): CompositeSteelBeamResult {
   const sec = resolveSection(i);
   const warnings: string[] = [];
+  const violations: string[] = [];
 
   // 1. Effective slab width per side (AISC 360-22 §I3.1a)
   const eighthSpanFt = i.span_ft / 8;
@@ -429,18 +445,18 @@ export function compositeSteelBeam(i: CompositeSteelBeamParsed): CompositeSteelB
   const ecKsi = i.wc_pcf ** 1.5 * Math.sqrt(i.fc_ksi);
   const modularRatio = i.es_ksi / ecKsi;
 
-  if (i.fc_ksi < 3.0) warnings.push(`Concrete f'_c = ${i.fc_ksi} ksi is below the AISC 360-22 §I1.3 minimum of 3.0 ksi.`);
-  if (i.wc_pcf >= 135 && i.fc_ksi > 10.0) warnings.push(`Normalweight concrete f'_c = ${i.fc_ksi} ksi exceeds the AISC 360-22 §I1.3 upper limit of 10.0 ksi.`);
-  if (i.wc_pcf < 135 && i.fc_ksi > 6.0) warnings.push(`Lightweight concrete f'_c = ${i.fc_ksi} ksi exceeds the AISC 360-22 §I1.3 upper limit of 6.0 ksi.`);
+  if (i.fc_ksi < 3.0) violations.push(`Concrete f'_c = ${i.fc_ksi} ksi is below the AISC 360-22 §I1.3 minimum of 3.0 ksi.`);
+  if (i.wc_pcf >= 135 && i.fc_ksi > 10.0) violations.push(`Normalweight concrete f'_c = ${i.fc_ksi} ksi exceeds the AISC 360-22 §I1.3 upper limit of 10.0 ksi.`);
+  if (i.wc_pcf < 135 && i.fc_ksi > 6.0) violations.push(`Lightweight concrete f'_c = ${i.fc_ksi} ksi exceeds the AISC 360-22 §I1.3 upper limit of 6.0 ksi.`);
 
   if (i.deck_orientation !== "solid_slab") {
-    if (hrIn > 3.0) warnings.push(`Deck rib depth h_r = ${hrIn} in exceeds the AISC 360-22 §I3.2c(1) limit of 3.0 in.`);
-    if ((i.deck_rib_width_in ?? 0) < 2.0) warnings.push(`Deck average rib width w_r = ${i.deck_rib_width_in} in is below the AISC 360-22 §I3.2c(1) minimum of 2.0 in.`);
-    if (tcIn < 2.0) warnings.push(`Concrete thickness above deck t_c = ${roundTo(tcIn, 2)} in is below the AISC 360-22 §I3.2c(1) minimum of 2.0 in.`);
-    if (i.stud_diameter_in > 0.75) warnings.push(`Headed stud diameter d_sa = ${i.stud_diameter_in} in exceeds the AISC 360-22 §I3.2c(2) limit of 0.75 in for formed steel deck.`);
+    if (hrIn > 3.0) violations.push(`Deck rib depth h_r = ${hrIn} in exceeds the AISC 360-22 §I3.2c(1) limit of 3.0 in.`);
+    if ((i.deck_rib_width_in ?? 0) < 2.0) violations.push(`Deck average rib width w_r = ${i.deck_rib_width_in} in is below the AISC 360-22 §I3.2c(1) minimum of 2.0 in.`);
+    if (tcIn < 2.0) violations.push(`Concrete thickness above deck t_c = ${roundTo(tcIn, 2)} in is below the AISC 360-22 §I3.2c(1) minimum of 2.0 in.`);
+    if (i.stud_diameter_in > 0.75) violations.push(`Headed stud diameter d_sa = ${i.stud_diameter_in} in exceeds the AISC 360-22 §I3.2c(2) limit of 0.75 in for formed steel deck.`);
   }
-  if (i.stud_diameter_in > 2.5 * sec.tfIn) {
-    warnings.push(`Stud diameter d_sa = ${i.stud_diameter_in} in exceeds 2.5 * t_f (${roundTo(2.5 * sec.tfIn, 3)} in); AISC 360-22 §I8.1 requires studs to be welded directly over the web.`);
+  if (i.stud_diameter_in > 2.5 * sec.tfIn && !i.studs_over_web) {
+    violations.push(`Stud diameter d_sa = ${i.stud_diameter_in} in exceeds 2.5 * t_f (${roundTo(2.5 * sec.tfIn, 3)} in); AISC 360-22 §I8.1 requires studs to be welded directly over the web.`);
   }
 
   // 3. Headed stud anchor strength Q_n (AISC 360-22 §I8.2a Eq. I8-1)
@@ -505,6 +521,12 @@ export function compositeSteelBeam(i: CompositeSteelBeamParsed): CompositeSteelB
   const qnKip = Math.min(qnConcreteKip, qnSteelKip);
 
   const studsPerHalfSpan = i.studs_per_half_span ?? i.studs_per_rib * Math.floor((i.span_ft * 6) / (i.stud_spacing_in ?? 1));
+  const missingRibCount = i.deck_orientation === "perpendicular" && i.studs_per_half_span !== undefined && i.ribs_per_half_span === undefined;
+  if (missingRibCount) warnings.push("Give ribs_per_half_span to verify that the specified studs fit the transverse deck.");
+  if (i.deck_orientation === "perpendicular" && i.ribs_per_half_span !== undefined && studsPerHalfSpan > i.ribs_per_half_span * i.studs_per_rib) {
+    violations.push("Stud count exceeds the available deck ribs at the specified studs_per_rib. Revise the layout and recalculate the group reduction.");
+  }
+  if (i.deck_orientation === "parallel" && !i.construction_bracing_confirmed) warnings.push("Verify continuous construction bracing independently. Parallel deck alone does not establish top-flange restraint.");
   const sumQnKip = studsPerHalfSpan * qnKip;
 
   // 4. Web compactness check for plastic stress distribution (AISC §I3.2a)
@@ -657,6 +679,11 @@ export function compositeSteelBeam(i: CompositeSteelBeamParsed): CompositeSteelB
   // Simple-span uniform load elastic deflection: delta = 5 * w * L^4 / (384 * E * I) = 0.0225 * w_plf * L_ft^4 / (E_ksi * I_in4)
   const deflCoeff = (0.0225 * i.span_ft ** 4) / i.es_ksi;
   const deltaConstIn = i.dead_construction_plf !== undefined ? (deflCoeff * i.dead_construction_plf) / sec.ixIn4 : null;
+  const deltaConstNetIn = deltaConstIn === null ? null : Math.abs(deltaConstIn - i.camber_in);
+  const deltaConstLimitIn = i.construction_deflection_limit === undefined ? null : i.span_ft * 12 / i.construction_deflection_limit;
+  const constructionDeflectionUtil = deltaConstNetIn === null || deltaConstLimitIn === null ? null : deltaConstNetIn / deltaConstLimitIn;
+  if (constructionDeflectionUtil === null) warnings.push("Construction deflection unchecked. Supply dead_construction_plf including self-weight and a project construction_deflection_limit (L/N).");
+  if (i.deflection_inertia_basis === "effective") warnings.push("Unreduced effective inertia is for comparison. Verify deflection with reduced effective or lower-bound inertia.");
   const deltaLiveIn = i.live_plf !== undefined ? (deflCoeff * i.live_plf) / iDeflectionIn4 : null;
   const deltaLiveLimitIn = (i.span_ft * 12) / i.live_deflection_limit;
   const liveDeflectionUtil = deltaLiveIn !== null ? deltaLiveIn / deltaLiveLimitIn : null;
@@ -667,10 +694,11 @@ export function compositeSteelBeam(i: CompositeSteelBeamParsed): CompositeSteelB
 
   const checkCandidates: readonly (readonly [string, number])[] = [
     ["composite_flexure", flexureUtil],
+    ...(constructionDeflectionUtil !== null ? ([["construction_deflection", constructionDeflectionUtil]] as const) : []),
     ...(shearUtil !== null ? ([["web_shear", shearUtil]] as const) : []),
     ...(constructionFlexureUtil !== null ? ([["construction_flexure", constructionFlexureUtil]] as const) : []),
     ...(liveDeflectionUtil !== null ? ([["live_deflection", liveDeflectionUtil]] as const) : []),
-    ...(totalDeflectionUtil !== null ? ([["total_deflection", totalDeflectionUtil]] as const) : []),
+    ...(totalDeflectionUtil !== null ? ([["post_composite_deflection", totalDeflectionUtil]] as const) : []),
   ];
 
   let governingCheck = "composite_flexure";
@@ -681,7 +709,11 @@ export function compositeSteelBeam(i: CompositeSteelBeamParsed): CompositeSteelB
       governingCheck = name;
     }
   }
-  const passes = webCompactForPlastic && maxUtil <= 1.0 + 1e-9;
+  const failed = !webCompactForPlastic || maxUtil > 1.0 + 1e-9 || violations.length > 0;
+  const incomplete = missingRibCount || constructionDeflectionUtil === null || compositeActionPct < 25 ||
+    i.deflection_inertia_basis === "effective" || (i.deck_orientation === "parallel" && !i.construction_bracing_confirmed);
+  const status = failed ? "FAIL" : incomplete ? "INCOMPLETE" : "PASS";
+  const passes = status === "PASS";
 
   if (![bEffIn, ecKsi, qnKip, phiMnKipFt, phiVnKip, iTrIn4, iEffIn4, iLbIn4, maxUtil].every((n) => Number.isFinite(n) && n >= 0)) {
     throw new CalcRangeError();
@@ -744,6 +776,11 @@ export function compositeSteelBeam(i: CompositeSteelBeamParsed): CompositeSteelB
     iDeflectionIn4,
     deflectionInertiaBasis: i.deflection_inertia_basis,
     deltaConstIn,
+    deltaConstNetIn,
+    deltaConstLimitIn,
+    constructionDeflectionUtil,
+    status,
+    violations,
     deltaLiveIn,
     deltaLiveLimitIn,
     liveDeflectionUtil,
@@ -813,6 +850,9 @@ export function runCompositeSteelBeam(i: CompositeSteelBeamParsed): Output {
     { key: "i_lb", label: "Lower-bound moment of inertia I_LB", value: roundTo(r.iLbIn4, 1), unit: "in4", cite: [AISC_360_22_COMP.deflection, secCite] },
     { key: "i_deflection", label: `Composite deflection inertia (${r.deflectionInertiaBasis})`, value: roundTo(r.iDeflectionIn4, 1), unit: "in4", cite: [AISC_360_22_COMP.deflection] },
     { key: "delta_const", label: "Wet-concrete construction dead deflection Δ_const", value: r.deltaConstIn === null ? null : roundTo(r.deltaConstIn, 3), unit: r.deltaConstIn === null ? null : "in", cite: [AISC_360_22_COMP.deflection, secCite] },
+    { key: "delta_const_net", label: "Magnitude of construction deflection after camber", value: r.deltaConstNetIn === null ? null : roundTo(r.deltaConstNetIn, 3), unit: r.deltaConstNetIn === null ? null : "in", cite: [AISC_360_22_COMP.deflection] },
+    { key: "construction_deflection_utilization", label: "Construction deflection D/C", value: r.constructionDeflectionUtil === null ? null : roundTo(r.constructionDeflectionUtil, 4), unit: r.constructionDeflectionUtil === null ? null : "ratio", cite: [AISC_360_22_COMP.deflection] },
+    { key: "status", label: "Overall status", value: r.status, unit: null, cite: [AISC_360_22_COMP.deckLimits] },
     { key: "delta_live", label: "Composite live-load deflection Δ_L", value: r.deltaLiveIn === null ? null : roundTo(r.deltaLiveIn, 3), unit: r.deltaLiveIn === null ? null : "in", cite: [AISC_360_22_COMP.deflection] },
     { key: "delta_live_limit", label: `Live-load deflection limit (L/${i.live_deflection_limit})`, value: roundTo(r.deltaLiveLimitIn, 3), unit: "in", cite: [AISC_360_22_COMP.deflection] },
     { key: "live_deflection_utilization", label: "Live-load deflection D/C (Δ_L / limit)", value: r.liveDeflectionUtil === null ? null : roundTo(r.liveDeflectionUtil, 4), unit: r.liveDeflectionUtil === null ? null : "ratio", cite: [AISC_360_22_COMP.deflection] },
@@ -902,6 +942,12 @@ export function runCompositeSteelBeam(i: CompositeSteelBeamParsed): Output {
     });
   }
 
+  if (r.constructionDeflectionUtil !== null && r.constructionDeflectionUtil > 1 + 1e-9) {
+    issues.push({ severity: "error", message: "Construction dead-load deflection after camber exceeds the project limit.", cite: [AISC_360_22_COMP.deflection] });
+  }
+  for (const v of r.violations) {
+    issues.push({ severity: "error", message: v, cite: [AISC_360_22_COMP.deckLimits] });
+  }
   for (const w of r.warnings) {
     issues.push({ severity: "warning", message: w, cite: [AISC_360_22_COMP.deckLimits, AISC_360_22_COMP.minComposite] });
   }
@@ -928,6 +974,7 @@ export const COMPOSITE_STEEL_BEAM_EXAMPLE: CompositeSteelBeamInput = {
   stud_fu_ksi: 65,
   studs_per_half_span: 20,
   dead_construction_plf: 600,
+  construction_deflection_limit: 240,
   construction_live_plf: 200,
   superimposed_dead_plf: 150,
   live_plf: 800,

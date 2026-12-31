@@ -92,6 +92,7 @@ export interface AciAnchorBoltCheckSpec {
 export interface AciAnchorBoltCheckResult {
   readonly calc: "struct.anchor_bolt_aci318";
   readonly passes: boolean;
+  readonly status: AciAnchorBoltResult["status"];
   readonly overallUtilization: number;
   readonly governingTensionMode: TensionLimitState;
   readonly governingShearMode: ShearLimitState;
@@ -197,6 +198,7 @@ function aciAnchorBoltCheck(ctx: ScriptContext, spec: AciAnchorBoltCheckSpec): A
   return {
     calc: ACI_ANCHOR_BOLT_CALC_ID,
     passes: detail.passes,
+    status: detail.status,
     overallUtilization: detail.overallUtilization,
     governingTensionMode: detail.governingTensionMode,
     governingShearMode: detail.governingShearMode,

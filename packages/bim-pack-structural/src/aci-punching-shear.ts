@@ -55,7 +55,7 @@ export const ACI_PUNCHING_SHEAR_INPUTS_NOTE =
   "Inputs taken as given: column geometry, effective depth d, factored shear V_u, optional unbalanced moment M_u, and concrete compressive strength f'c (with explicit source) are supplied by the caller; none are inferred from a model. Compare results against the calc's four hand-worked reference cases.";
 
 export const ACI_PUNCHING_SHEAR_SCOPE_NOTE =
-  "Scope: unreinforced two-way concrete slab-column punching shear per ACI 318-19 Table 22.6.5.2 (lambda_s applied to all two-way slabs without shear reinforcement; optional is_isolated_footing neglects lambda_s per 13.2.6.2) with uniaxial unbalanced moment M_u about the centroidal axis perpendicular to c1. Outside scope: shear studs or stirrups (22.6.6–22.6.8), biaxial unbalanced moments, slab openings near the column (22.6.4.3), prestress compression f_pc (22.6.5.5), drop panels / column capitals stepped perimeters, and seismic drift-ratio checks (18.14.5).";
+  "Scope: unreinforced two-way concrete slab-column punching shear per ACI 318-19 Table 22.6.5.2 (lambda_s applied to all two-way slabs without shear reinforcement; optional is_isolated_footing neglects lambda_s per 13.2.6.2) with uniaxial unbalanced moment M_u about the critical section centroidal axis perpendicular to c1. Outside scope: minimum slab flexural steel (§8.6.1.2), flexural transfer of the remaining moment (γf), shear studs or stirrups (22.6.6–22.6.8), biaxial unbalanced moments, slab openings near the column (22.6.4.3), prestress compression f_pc (22.6.5.5), drop panels / column capitals stepped perimeters, and seismic drift-ratio checks (18.14.5).";
 
 export const aciPunchingShearInputSchema = z
   .object({
@@ -77,8 +77,8 @@ export const aciPunchingShearInputSchema = z
     lambda: z.number().finite().min(0.75).max(1.0).default(1.0),
     /** Factored direct shear force V_u transferred at the slab-column connection, kip. */
     vu_kip: z.number().finite().positive().max(100_000),
-    /** Optional factored unbalanced moment M_u about the centroidal axis perpendicular to c1, kip-ft (default 0 concentric). */
-    mu_kip_ft: z.number().finite().nonnegative().max(100_000).default(0),
+    /** Optional factored unbalanced moment M_u about the critical section centroidal axis perpendicular to c1, kip-ft (enter zero to confirm concentric edge or corner demand). */
+    mu_kip_ft: z.number().finite().nonnegative().max(100_000).optional(),
     /** Set true only for two-way isolated footings where ACI 318-19 13.2.6.2 permits neglecting lambda_s (lambda_s = 1.0). Default false. */
     is_isolated_footing: z.boolean().default(false),
   })
@@ -147,7 +147,10 @@ export interface AciPunchingShearResult {
   readonly vuGoverningPsi: number;
   readonly freeEdgeReversalGoverns: boolean;
   readonly utilization: number;
-  readonly status: "PASS" | "FAIL";
+  readonly missingMoment: boolean;
+  /** Null for isolated footings. Slab steel itself requires separate verification. */
+  readonly minimumSlabSteelTriggered: boolean | null;
+  readonly status: "PASS" | "FAIL" | "NOT CHECKED";
 }
 
 /** Pure ACI 318-19 Chapter 22 two-way punching shear arithmetic (inches, pounds, psi, kip, kip-ft). */
@@ -223,7 +226,9 @@ export function aciPunchingShear(i: AciPunchingShearParsed): AciPunchingShearRes
 
   const gammaV = 1 - 1 / (1 + (2 / 3) * Math.sqrt(b1 / b2));
   const vuDirectPsi = (i.vu_kip * 1000) / criticalAreaIn2;
-  const muKipFt = i.mu_kip_ft;
+  const missingMoment = i.column_location !== "interior" && i.mu_kip_ft === undefined;
+  const muKipFt = i.mu_kip_ft ?? 0;
+  const minimumSlabSteelTriggered = i.is_isolated_footing ? null : vuDirectPsi > 2 * phi * baseStrength;
   const momentApplied = muKipFt > 0;
   const vuMomentAbPsi = momentApplied ? (gammaV * muKipFt * 12_000 * cAb) / jc : 0;
   const vuMomentCdPsi = momentApplied ? (gammaV * muKipFt * 12_000 * cCd) / jc : 0;
@@ -232,7 +237,7 @@ export function aciPunchingShear(i: AciPunchingShearParsed): AciPunchingShearRes
   const vuGoverningPsi = Math.max(Math.abs(vuMaxPsi), Math.abs(vuMinPsi));
   const freeEdgeReversalGoverns = Math.abs(vuMinPsi) > vuMaxPsi + 1e-9;
   const utilization = vuGoverningPsi / phiVcPsi;
-  const status: "PASS" | "FAIL" = utilization <= 1 + 1e-9 ? "PASS" : "FAIL";
+  const status = utilization > 1 + 1e-9 ? "FAIL" : missingMoment ? "NOT CHECKED" : "PASS";
 
   const requiredPositive = [b1, b2, b0, criticalAreaIn2, beta, sqrtFcEffective, lambdaS, vcEqA, vcEqB, vcEqC, vcPsi, phiVcPsi, phiVcKip, gammaV, jc, cAb, cCd, vuDirectPsi, vuGoverningPsi, utilization];
   if (!requiredPositive.every((n) => Number.isFinite(n) && n > 0) || !Number.isFinite(vuMaxPsi) || !Number.isFinite(vuMinPsi)) {
@@ -271,6 +276,8 @@ export function aciPunchingShear(i: AciPunchingShearParsed): AciPunchingShearRes
     vuKip: i.vu_kip,
     muKipFt,
     momentApplied,
+    missingMoment,
+    minimumSlabSteelTriggered,
     gammaV,
     jcIn4: jc,
     cAbIn: cAb,
@@ -353,7 +360,7 @@ export function runAciPunchingShear(i: AciPunchingShearParsed): Output {
       label: "Factored shear stress & utilization",
       detail: r.momentApplied
         ? `vu_direct = ${r.vuKip}×1000 / ${roundTo(r.criticalAreaIn2, 2)} = ${roundTo(r.vuDirectPsi, 2)} psi; vu_moment = ${roundTo(r.vuMomentAbPsi, 2)} psi (Mu = ${r.muKipFt} kip·ft); vu_max = ${roundTo(r.vuMaxPsi, 2)} psi, vu_min = ${roundTo(r.vuMinPsi, 2)} psi → utilization = ${roundTo(r.vuGoverningPsi, 2)} / ${roundTo(r.phiVcPsi, 2)} = ${roundTo(r.utilization, 4)} (${r.status})`
-        : `Concentric shear (Mu = 0): vu_direct = vu_max = ${r.vuKip}×1000 / ${roundTo(r.criticalAreaIn2, 2)} = ${roundTo(r.vuDirectPsi, 2)} psi → utilization = ${roundTo(r.vuGoverningPsi, 2)} / ${roundTo(r.phiVcPsi, 2)} = ${roundTo(r.utilization, 4)} (${r.status})`,
+        : r.missingMoment ? "Moment omitted. Only direct shear was evaluated." : `Concentric shear (Mu = 0): vu_direct = vu_max = ${r.vuKip}×1000 / ${roundTo(r.criticalAreaIn2, 2)} = ${roundTo(r.vuDirectPsi, 2)} psi → utilization = ${roundTo(r.vuGoverningPsi, 2)} / ${roundTo(r.phiVcPsi, 2)} = ${roundTo(r.utilization, 4)} (${r.status})`,
       cite: [CITE_ECCENTRIC_SHEAR, CITE_PHI_SHEAR],
     },
   ];
@@ -380,7 +387,20 @@ export function runAciPunchingShear(i: AciPunchingShearParsed): Output {
       cite: [CITE_PHI_SHEAR, CITE_VC_TABLE, CITE_SHEAR_REINF_SCOPE],
     });
   }
-  if (!r.momentApplied) {
+  if (r.minimumSlabSteelTriggered) {
+    issues.push({
+      severity: "warning",
+      message: "Direct shear exceeds 2φλsλ√f'c. Verify minimum slab flexural reinforcement separately before relying on the punching check.",
+      cite: [aci("8.6.1.2", "minimum slab flexural reinforcement")],
+    });
+  }
+  if (r.missingMoment) {
+    issues.push({
+      severity: "warning",
+      message: "Moment transfer NOT CHECKED. Enter Mu about the critical section centroid, including any shift from the column centroid. Enter zero only when confirmed.",
+      cite: [CITE_ECCENTRIC_SHEAR],
+    });
+  } else if (!r.momentApplied) {
     issues.push({
       severity: "info",
       message: "Unbalanced moment Mu = 0 kip-ft (concentric shear check only; vu_moment = 0 psi and vu_max = vu_direct).",
