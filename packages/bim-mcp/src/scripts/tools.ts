@@ -168,7 +168,7 @@ import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed, type ScriptApprovalPolicy } from "./tier";
 import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
-import { readCompareToBaseForScript, readCompareToBaseWithSnapshotsForScript } from "../compare-to-base";
+import { readCompareToBaseForScript, readCompareToBaseWithSnapshotsForScript, readOptionCopiesForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import {
   changedAssumptionsForApply,
@@ -1459,6 +1459,11 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       : undefined;
     const compareToBase = compareToBaseRead?.review;
     const compareToBaseSnapshots = compareToBaseRead?.snapshots;
+    const optionCopies = script.reads.optionCopies
+      ? (branchesAvailable
+        ? await readOptionCopiesForScript(helpers, extra, args.project_id, head.modelId, Number(head.revision), script.reads.optionCopies)
+        : { available: false as const, reason: "This host does not support lineage copies." })
+      : undefined;
     const asked = script.reads.branchQuestions !== undefined && branchesAvailable
       ? await readBranchQuestions(helpers, extra, args, session, liveBranches, script.reads.branchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS)
       : undefined;
@@ -1498,6 +1503,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(orderedVariants ? { orderedVariants } : {}),
         ...(compareToBase ? { compareToBase } : {}),
         ...(compareToBaseSnapshots ? { compareToBaseSnapshots } : {}),
+        ...(optionCopies ? { optionCopies } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
         ...(script.reads.coordination === true && coordinationState ? { coordination: coordinationState } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals, session.actorId?.()) : {}),
@@ -1724,6 +1730,29 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
       if (canonicalJson(current) !== canonicalJson(input.slice.compareToBase)) {
         throw new ScriptToolRefusal("An option, its base or your access changed during the run. Compare the options again.");
       }
+    }
+  }
+  if (script.reads.optionCopies && input.slice.optionCopies?.available) {
+    const current = await readOptionCopiesForScript(
+      helpers,
+      extra,
+      args.project_id,
+      input.head.modelId,
+      Number(input.head.revision),
+      script.reads.optionCopies,
+    );
+    const fingerprint = (r: NonNullable<ModelSlice["optionCopies"]>) =>
+      r.available
+        ? {
+            available: true,
+            parentModelId: r.parentModelId,
+            baseRevision: r.baseRevision,
+            copies: r.copies.map((c) => ({ lineageId: c.lineageId, headRevision: c.headRevision, baseRevision: c.baseRevision, state: c.state })),
+            refused: r.refused.map((x) => ({ requested: x.requested, reason: x.reason })),
+          }
+        : { available: false, reason: r.reason };
+    if (canonicalJson(fingerprint(current)) !== canonicalJson(fingerprint(input.slice.optionCopies))) {
+      throw new ScriptToolRefusal("An option copy, its base or your access changed during the run. Compare the options again.");
     }
   }
   if (input.verifyLinks) {

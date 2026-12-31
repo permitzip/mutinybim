@@ -5801,10 +5801,13 @@ export interface CompareToBaseMetricsSpec {
 export type CompareToBaseOptionMetricsReview =
   | Extract<CompareToBaseOptionReview, { readonly state: "not_comparable" }>
   | (Extract<CompareToBaseOptionReview, { readonly state: "compared" }> & {
+      readonly sourceKind?: DesignOptionSourceKind;
+      readonly provenance?: DesignOptionSourceProvenance;
       readonly energy?: DesignOptionEnergy;
       readonly quantities?: readonly QuantityDelta[];
       readonly cost?: DesignOptionCost;
       readonly carbon?: DesignOptionCarbon;
+      readonly maintenance?: DesignOptionMaintenance;
       readonly notCompared: readonly DesignOptionNotCompared[];
     });
 export type CompareToBaseMetricsResult =
@@ -8816,7 +8819,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[]; metrics?: boolean }; savedVersionGuard?: { version: string | number; previousVersion?: string | number }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[]; metrics?: boolean }; optionCopies?: true | string[]; savedVersionGuard?: { version: string | number; previousVersion?: string | number }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -24036,9 +24039,37 @@ export interface DesignOptionMaintenance {
   readonly coverage: DesignOptionMaintenanceCoverage;
   readonly unrated: readonly string[];
 }
+export type DesignOptionSourceKind = "baseline" | "overlay" | "branch" | "option_copy";
+export interface DesignOptionSourceProvenance {
+  readonly sourceKind: DesignOptionSourceKind;
+  readonly modelId: string;
+  readonly lineageId?: string;
+  readonly lineageRole?: string;
+  readonly parentModelId?: string;
+  readonly parentLineageId?: string;
+  readonly baseRevision?: number;
+  readonly headRevision?: number;
+  readonly label?: string;
+}
+export interface DesignOptionCopyBasis {
+  readonly modelId: string;
+  readonly lineageId: string;
+  readonly lineageRole: "option";
+  readonly parentModelId: string;
+  readonly baseRevision: number;
+  readonly headRevision: number;
+}
+export interface CompareOptionCopyRef {
+  /** Lineage id or exact name of an option copy declared in reads.optionCopies. */
+  readonly id: string;
+  /** Optional display label for the comparison table (defaults to the copy's lineage name). */
+  readonly label?: string;
+}
 export interface CompareOptionsSpec {
-  /** One to four options, each with its own scenario.id (not "baseline"). */
-  readonly options: readonly ScenarioOverlay[];
+  /** One to four ScenarioOverlay options, each with its own scenario.id (not "baseline"). Optional when optionCopies is given. */
+  readonly options?: readonly ScenarioOverlay[];
+  /** Compare design options stored as option lineage copies (role: "option") declared in reads.optionCopies: true for all discovered copies or 1 to 4 ids/names or { id, label? }. Combined count with options must be 1 to 4. */
+  readonly optionCopies?: true | readonly (string | CompareOptionCopyRef)[];
   /** Default ["energy", "quantities", "cost"], plus "carbon" when carbon is given and "maintenance" when maintenance is given. An empty list is refused. */
   readonly metrics?: readonly DesignOptionMetric[];
   /** Your own price book, read in memory only. Without it cost is "not compared". */
@@ -24075,9 +24106,13 @@ export interface DesignOptionCost {
   readonly unpriced: readonly string[];
 }
 export interface DesignOptionRow {
-  /** "baseline", or the option's scenario id. */
+  /** "baseline", the option's scenario id, or the option copy's lineage id. */
   readonly option: string;
   readonly label: string;
+  /** Where this row came from ("baseline", "overlay", "branch", or "option_copy"). */
+  readonly sourceKind?: DesignOptionSourceKind;
+  /** Lineage and model provenance for this row. */
+  readonly provenance?: DesignOptionSourceProvenance;
   readonly changedIds: readonly string[];
   /** Ids the option names that aren't in the model. */
   readonly skippedIds: readonly string[];
@@ -24089,7 +24124,12 @@ export interface DesignOptionRow {
   readonly notCompared: readonly DesignOptionNotCompared[];
 }
 export interface DesignOptionComparison {
-  readonly basis: { readonly modelId: string; readonly revision: number; readonly overlayDigests: Readonly<Record<string, string>> };
+  readonly basis: {
+    readonly modelId: string;
+    readonly revision: number;
+    readonly overlayDigests: Readonly<Record<string, string>>;
+    readonly optionCopyRevisions?: Readonly<Record<string, DesignOptionCopyBasis>>;
+  };
   readonly metrics: readonly DesignOptionMetric[];
   readonly baseline: DesignOptionRow;
   readonly rows: readonly DesignOptionRow[];

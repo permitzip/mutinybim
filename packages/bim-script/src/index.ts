@@ -36,6 +36,10 @@ export {
   type SliceCompareToBase,
   type SliceCompareToBaseOptionSnapshot,
   type SliceCompareToBaseSnapshots,
+  type SliceOptionCopies,
+  type SliceOptionCopyRefusal,
+  type SliceOptionCopyRefusalReason,
+  type SliceOptionCopySnapshot,
   type SliceSavedVersionGuard,
   type SliceSavedVersionGuardReason,
   type SliceBranchProposal,
@@ -267,6 +271,7 @@ export type {
   FfeValuesSpec,
 } from "./kit-ffe";
 export type {
+  CompareOptionCopyRef,
   CompareOptionsSpec,
   PlaceOptionComparisonSpec,
   DesignOptionCarbon,
@@ -277,6 +282,7 @@ export type {
   DesignOptionCarbonLine,
   DesignOptionCarbonSource,
   DesignOptionComparison,
+  DesignOptionCopyBasis,
   DesignOptionCost,
   DesignOptionEnergy,
   DesignOptionMaintenance,
@@ -289,6 +295,8 @@ export type {
   DesignOptionMetric,
   DesignOptionNotCompared,
   DesignOptionRow,
+  DesignOptionSourceKind,
+  DesignOptionSourceProvenance,
 } from "./kit-design-options";
 export type { DesignValueSpec, PlaceDesignValueSpec, DesignValueCarbon, DesignValueCarbonInput, DesignValueColumn, DesignValueDecisionInput, DesignValueEnergy, DesignValueEnergyCost, DesignValueEnergyPrice, DesignValueFirstCost, DesignValueLedger, DesignValueMaintenanceCost, DesignValueNotCompared, DesignValuePayback, DesignValueRecord, DesignValueRow, DesignValueTotal, EmbodiedCarbonCoverage, EmbodiedCarbonFactor, EmbodiedCarbonFactorRef, EmbodiedCarbonSource, EmbodiedCarbonUnfactored, MaintenanceCostRate, MaintenanceCostSource } from "./kit-design-value";
 export type { CompareMeasuredSpec, DegreeDayUnit, MeasuredEnergyAnnual, MeasuredEnergyComparison, MeasuredEnergyFuel, MeasuredEnergyMeter, MeasuredEnergyMeterBreakdown, MeasuredEnergyMeterMonthBreakdown, MeasuredEnergyMonth, MeasuredEnergyRecord, MeasuredEnergyRecordRef, MeasuredEnergyRevisionEntry, MeasuredEnergySharedMeter, MeasuredEnergySkipped, MeasuredEnergySource, MeasuredEnergySystemBreakdown, MeasuredEnergySystemLinkSource, MeasuredEnergySystemMonthBreakdown, MeasuredEnergySystemRef, MeasuredEnergyUnit, MeasuredEnergyUnlinkedMeter, MeasuredEnergyWeatherNormalization, MeasuredEnergyWithheld, MeasuredReading, MeasuredSeries, PlaceMeasuredEnergySpec, PredictedFuelSeries, PredictedRun, ReadingSource, SaveMeasuredSeriesSpec, SavedMeasuredSeriesResult, WeatherNormalizationFuelConfig, WeatherNormalizationInput, WeatherNormalizationMode, WeatherNormalizationTarget, WeatherNormalizedAnnual, WeatherNormalizedMonth } from "./kit-measured-energy";

@@ -36,7 +36,7 @@ import {
 import {
   compareDesignOptionModels, readDesignOptionCarbonInput, readDesignOptionMaintenanceInput, readDesignOptionMetrics,
   type CompareScenariosOptions, type DesignOptionCarbon, type DesignOptionCarbonInput, type DesignOptionCost, type DesignOptionEnergy, type DesignOptionMaintenance, type DesignOptionMaintenanceInput,
-  type DesignOptionMetric, type DesignOptionNotCompared, type DesignOptionRow,
+  type DesignOptionMetric, type DesignOptionNotCompared, type DesignOptionRow, type DesignOptionSourceKind, type DesignOptionSourceProvenance,
 } from "@permitzip/bim-pack-thermal";
 import type { SliceBranchQuestions } from "./branch-questions";
 import type { SliceCoordination } from "./branch-coordination";
@@ -381,6 +381,8 @@ export interface CompareToBaseMetricsSpec {
 export type CompareToBaseOptionMetricsReview =
   | (Extract<CompareToBaseOptionReview, { readonly state: "not_comparable" }>)
   | (Extract<CompareToBaseOptionReview, { readonly state: "compared" }> & {
+      readonly sourceKind?: DesignOptionSourceKind;
+      readonly provenance?: DesignOptionSourceProvenance;
       readonly energy?: DesignOptionEnergy;
       readonly quantities?: readonly QuantityDeltaEvidence[];
       readonly cost?: DesignOptionCost;
@@ -662,7 +664,27 @@ export const branches = {
       const snap = snapById.get(o.id);
       if (!snap) return [];
       const note = notes.get(o.id);
-      return [{ id: o.id, label: note?.title ?? o.id, model: snap.model, changedIds: snap.changedIds }];
+      const label = note?.title ?? o.id;
+      const sourceKind: Exclude<DesignOptionSourceKind, "baseline"> = snap.lineageRole === "option" ? "option_copy" : "branch";
+      return [{
+        id: o.id,
+        label,
+        model: snap.model,
+        changedIds: snap.changedIds,
+        sourceKind,
+        allowElementAddRemove: true,
+        provenance: {
+          sourceKind,
+          modelId: snap.model.modelId,
+          lineageId: snap.saved.lineageId,
+          ...(snap.lineageRole ? { lineageRole: snap.lineageRole } : {}),
+          parentModelId: snapshots.base.modelId,
+          parentLineageId: read.base.lineageId,
+          baseRevision: read.base.revision,
+          headRevision: snap.saved.revision,
+          label,
+        },
+      }];
     });
 
     const evaluated = compareDesignOptionModels(snapshots.base, alternatives, {
@@ -684,6 +706,8 @@ export const branches = {
       return {
         ...option,
         ...meta,
+        ...(row?.sourceKind !== undefined ? { sourceKind: row.sourceKind } : {}),
+        ...(row?.provenance !== undefined ? { provenance: row.provenance } : {}),
         ...(row?.energy ? { energy: row.energy } : {}),
         ...(row?.quantities !== undefined ? { quantities: row.quantities } : {}),
         ...(row?.cost ? { cost: row.cost } : {}),
