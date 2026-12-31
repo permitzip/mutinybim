@@ -18600,12 +18600,21 @@ export interface CivilZoningCheck {
   readonly encroachments: readonly CivilZoningEncroachment[];
   readonly reasons: readonly string[];
 }
-/** One band of storeys for building.stackFloors. inset is measured from the outline, not the band below. */
-export interface MassingBandSpec { readonly storeys: number; readonly use: string; readonly floorToFloor: Measure; readonly inset?: Measure }
+/** One band of storeys for building.stackFloors. inset is measured from the outline, not the band below; holes overrides outline holes for this band (pass [] for solid floors). */
+export interface MassingBandSpec { readonly storeys: number; readonly use: string; readonly floorToFloor: Measure; readonly inset?: Measure; readonly holes?: readonly (readonly PlanPoint[])[] }
+/** One building or wing in a multi-building massing option staged into the same group (tagged with development.building). */
+export interface MassingBuildingSpec {
+  readonly name: string; readonly outline: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[];
+  readonly bands: readonly MassingBandSpec[]; readonly thickness?: Measure; readonly roof?: boolean; readonly baseOffset?: Measure;
+}
 /** The zoning envelope to check an option against: a parcel and the controls, as civil.yieldStudy states them. */
 export interface MassingEnvelopeSpec { readonly parcel: string; readonly controls?: CivilYieldStudySpec["controls"]; readonly buildableZone?: string; readonly display?: "imperial" | "metric" }
 export interface StackFloorsSpec {
-  readonly outline: readonly PlanPoint[]; readonly level: string; readonly bands: readonly MassingBandSpec[];
+  /** Single-building outline, optional courtyard/lightwell holes, bands and optional building name. Omit when buildings is given. */
+  readonly outline?: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[]; readonly bands?: readonly MassingBandSpec[]; readonly building?: string;
+  /** Multi-building volumes staged into the same option group. Mutually exclusive with outline/holes/bands/building. */
+  readonly buildings?: readonly MassingBuildingSpec[];
+  readonly level: string;
   /** The group id: made if missing, refused if it already holds anything. */
   readonly group: string; readonly groupName?: string; readonly visibility?: "show" | "halftone" | "hide";
   /** Default 300 mm. */
@@ -18637,10 +18646,19 @@ export interface MassingFit {
   readonly checks: readonly { readonly control: "setbacks" | "height" | "coverage" | "far"; readonly label: string; readonly value: string; readonly limit: string; readonly result: "inside" | "outside" | "unknown" | "none"; readonly source: string; readonly verified: boolean }[];
   readonly breaches: readonly MassingFitBreachRead[];
 }
+export interface StackedBandResult {
+  readonly use: string; readonly storeys: number; readonly floorToFloor: Measure; readonly inset: Measure;
+  /** Net floor area per storey (holes subtracted). */
+  readonly floorArea: Measure; readonly holeCount: number; readonly slabIds: readonly string[];
+}
+export interface StackedBuildingResult {
+  readonly name: string; readonly slabIds: readonly string[]; readonly roofId: string | null; readonly storeys: number;
+  readonly height: Measure; readonly grossArea: Measure; readonly bands: readonly StackedBandResult[];
+}
 export interface StackedOption {
-  readonly group: string; readonly slabIds: readonly string[]; readonly roofId: string | null; readonly storeys: number;
-  readonly height: Measure; readonly grossArea: Measure;
-  readonly bands: readonly { readonly use: string; readonly storeys: number; readonly floorToFloor: Measure; readonly inset: Measure; readonly floorArea: Measure; readonly slabIds: readonly string[] }[];
+  readonly group: string; readonly slabIds: readonly string[]; readonly roofId: string | null; readonly roofIds: readonly string[];
+  readonly storeys: number; readonly height: Measure; readonly grossArea: Measure;
+  readonly bands: readonly StackedBandResult[]; readonly buildings: readonly StackedBuildingResult[];
   readonly target: { readonly area: Measure; readonly difference: Measure; readonly met: boolean } | null;
   readonly envelope: "inside" | "outside" | "unknown"; readonly breaches: readonly MassingFitBreachRead[]; readonly fit: MassingFit | null;
 }

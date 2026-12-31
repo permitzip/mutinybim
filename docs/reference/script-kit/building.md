@@ -16,7 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.moveBeamEnd`](#buildingmovebeamend): Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip.
 - [`building.setWallBase`](#buildingsetwallbase): Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it), and `{ offset, endOffset }` slopes the base from start to end (a dormer cheek on a roof); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it.
 - [`building.floor`](#buildingfloor): A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id.
-- [`building.stackFloors`](#buildingstackfloors): A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top.
+- [`building.stackFloors`](#buildingstackfloors): A massing option from a plan outline (with optional courtyard or lightwell holes) or multiple buildings staged in one option group: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height, an optional inset from the outline for a tower on a podium, and optional band holes so upper bands can open a courtyard over a solid podium), written as ordinary slabs tagged with their use (struct.occupancy) and building name (development.building, what cost.proForma columns: "building" reads), with roof slabs carrying the top band's cutouts.
 - [`building.readCampusFootprints`](#buildingreadcampusfootprints): Read two to six explicitly selected, flat rectangular native slabs at a common datum.
 - [`building.scaffoldCampus`](#buildingscaffoldcampus): Review rectangular footprint slabs on separately named native levels in a synthetic target.
 - [`building.readCampusDisciplineHandoff`](#buildingreadcampusdisciplinehandoff): Read named architecture, structure, equipment, zone and route plan anchors by native building footprint and level.
@@ -662,15 +662,15 @@ export default defineScript({
 
 ## building.stackFloors
 
-A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top. Reports storeys, height and gross area against an optional target and, given envelope { parcel, controls }, the fit in the parcel's zoning envelope (civil.massingFit: setbacks, height, coverage, FAR). Never trims: an option that breaks the envelope is drawn as asked and each breach says by how much and where. Refuses an outline that crosses itself, an inset too deep for the outline and a group that already holds anything. Run each option on its own branch to compare them.
+A massing option from a plan outline (with optional courtyard or lightwell holes) or multiple buildings staged in one option group: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height, an optional inset from the outline for a tower on a podium, and optional band holes so upper bands can open a courtyard over a solid podium), written as ordinary slabs tagged with their use (struct.occupancy) and building name (development.building, what cost.proForma columns: "building" reads), with roof slabs carrying the top band's cutouts. Measures floorArea and grossArea net of holes, reports per-building totals, storeys, height and target, and given envelope { parcel, controls }, checks combined coverage, FAR, height and setbacks (civil.massingFit). Never trims: an option that breaks the envelope is drawn as asked and each breach says by how much and where. Refuses self-crossing outlines, holes outside or touching the outline, overlapping holes, insets too deep or hitting an inherited hole, and a group that already holds anything.
 
 ```ts
 stackFloors(ctx: ScriptContext, spec: StackFloorsSpec): StackedOption
 ```
 
-Topics: massing, massing option, stack floors, storeys, floor-to-floor, podium, tower, setback inset, bar, L shape, target area, zoning envelope, design options, test fit
+Topics: massing, massing option, stack floors, storeys, floor-to-floor, podium, tower, courtyard, courtyard massing, lightwell, holes, multi-building, multiple buildings, campus massing, two buildings, wings, setback inset, bar, L shape, target area, zoning envelope, design options, test fit
 
-Search phrases: massing option, stack floors from an outline, podium and tower massing, generate massing in the zoning envelope, test fit massing
+Search phrases: massing option, stack floors from an outline, podium and tower massing, courtyard massing option, multi-building massing option, two buildings on one parcel, generate massing in the zoning envelope, test fit massing
 
 <details><summary>Example script</summary>
 

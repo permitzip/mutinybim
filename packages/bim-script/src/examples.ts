@@ -2685,6 +2685,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building.stackFloors", "massing", "podium", "tower", "inset", "height cap", "breach", "zoning envelope", "C-121"],
   },
   {
+    name: "massing-courtyard-campus",
+    title: "Massing options: courtyard block and two-building campus on one parcel",
+    fixture: "showcase",
+    builds: "Stacks two options on Lot M-1 using building.stackFloors: a courtyard option (solid retail podium under a 3-storey residential ring around an open courtyard hole) and a two-building option (West Retail + Residential and East Residential wings in one group tagged with development.building). Checks both against Lot M-1's combined coverage, FAR, height and setbacks, compares them with civil.compareMassing, and breaks down the two-building option by building with cost.proForma.",
+    topics: ["building.stackFloors", "civil.compareMassing", "cost.proForma", "massing", "courtyard", "courtyard massing", "holes", "lightwell", "multi-building", "multiple buildings", "two buildings", "campus massing", "development.building", "zoning envelope"],
+  },
+  {
     name: "massing-compare",
     title: "Massing options compared in one table (C-138)",
     fixture: "showcase",
