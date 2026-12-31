@@ -421,6 +421,7 @@ checks.uses :: uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<
 checks.validateFloorFinishCoverage :: validateFloorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageValidationSpec): FloorFinishCoverageValidation
 checks.vehicleSteer :: vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>
 checks.verificationCoverage :: verificationCoverage(ctx: ScriptContext, spec?: VerificationCoverageSpec): VerificationCoverageReport
+checks.wallSlabContact :: wallSlabContact(ctx: ScriptContext, spec: WallSlabContactSpec): WallSlabContactReport
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
 civil.addCadSurveyPipe :: addCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyNewPipeSpec): CivilCadSurveyNewPipe
 civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
@@ -461,6 +462,8 @@ civil.placeFeatureLineExchange :: placeFeatureLineExchange(ctx: ScriptContext, s
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
 civil.placeMassingComparison :: placeMassingComparison(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: Omit<CompareMassingSpec, "proForma">, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeMassingFit :: placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
+civil.placeNarrativeBlock :: placeNarrativeBlock(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, narrativeId: string, options?: CivilPlaceNarrativeBlockOptions): CivilPlacedNarrativeBlock
+civil.placeStandardDetail :: placeStandardDetail(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, detailId: string, options?: CivilPlaceStandardDetailOptions): CivilPlacedStandardDetail
 civil.placeStreetReference :: placeStreetReference(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, referenceId: string, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
@@ -497,6 +500,8 @@ civil.siteUtilities :: siteUtilities(ctx: ScriptContext, options?: CivilSiteUtil
 civil.siteZone :: siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string
 civil.slopeTieIn :: slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn
 civil.spotElevation :: spotElevation(ctx: ScriptContext, spec: CivilSpotElevationSpec): string
+civil.standardDetails :: standardDetails(spec?: CivilStandardDetailsFilter): readonly CivilStandardDetailSummary[]
+civil.standardNarratives :: standardNarratives(spec?: CivilStandardNarrativesFilter): readonly CivilStandardNarrativeSummary[]
 civil.stormHydraulics :: stormHydraulics(ctx: ScriptContext, options?: CivilStormHydraulicsSpec): unknown
 civil.stormNetwork :: stormNetwork(ctx: ScriptContext, options?: { readonly elementId?: string }): unknown
 civil.streetReferences :: streetReferences(ctx: ScriptContext): readonly CivilStreetReference[]
@@ -620,6 +625,7 @@ documents.addSubmittal :: addSubmittal(ctx: ScriptContext, spec: { readonly id?:
 documents.alignReferenceRevision :: alignReferenceRevision(ctx: ScriptContext, spec: AlignReferenceRevisionSpec): ReferenceRevisionAlignment
 documents.alignmentGuides :: alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; clearColumns: readonly { readonly left: number; readonly right: number }[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null
 documents.applyBcfImport :: applyBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string; topics?: readonly string[] }): BcfImportApplied
+documents.applyCitedPdfHeadings :: applyCitedPdfHeadings(ctx: ScriptContext, spec: ApplyCitedPdfHeadingsSpec): ApplyCitedPdfHeadingsResult
 documents.applyDecisionTemplate :: applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
 documents.applyNativeStageDateRebase :: applyNativeStageDateRebase(ctx: ScriptContext, input: unknown, reviewedDigest: string): NativeStageDateRebaseReview
 documents.applyViewTemplate :: applyViewTemplate(ctx: ScriptContext, viewRef: string | readonly string[], templateRef: string | null, opts?: DetachViewTemplateOptions): void
@@ -768,6 +774,7 @@ documents.profileView :: profileView(ctx: ScriptContext, spec: ProfileViewInputS
 documents.projectIntakeBoard :: projectIntakeBoard(input: unknown, version?: 'v1'): ProjectIntakeBoardV1; projectIntakeBoard(input: unknown, version: 'v2'): ProjectIntakeBoardV2
 documents.proofSet :: proofSet(ctx: ScriptContext, spec?: { sheets?: readonly string[]; projectName?: string; labelsOnly?: boolean; kinds?: readonly SetProofKind[]; maxFindings?: number }): ProofSetReport
 documents.proofSheet :: proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; kinds?: readonly SheetProofKind[]; maxFindings?: number }): ProofSheetReport
+documents.proposeCitedPdfHeadings :: proposeCitedPdfHeadings(ctx: ScriptContext, spec: ProposeCitedPdfHeadingsSpec): CitedPdfHeadingsProposal
 documents.proposeInstallSequence :: proposeInstallSequence(ctx: ScriptContext, spec: ProposeInstallSequenceSpec): InstallSequenceProposal
 documents.readDrawingSchedule :: readDrawingSchedule(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingScheduleSpec): DrawingScheduleRead
 documents.readDrawingTags :: readDrawingTags(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingTagsSpec): DrawingTagRead
