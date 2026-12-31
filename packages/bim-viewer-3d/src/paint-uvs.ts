@@ -11,6 +11,7 @@
  * shared by two sides needs one on each. Grows with the triangles, once per
  * shape and way of laying it.
  */
+import { FINISH_UV_MM as UNIT_MM, finishFace as faceOf, finishU as uOf, finishV as vOf } from "@permitzip/bim-kernel/geometry";
 import { laidWhole, type DrawnSurface, type MaterialTextureMaps } from "@permitzip/bim-kernel";
 
 /** Triangles in the object's own frame, millimetres. */
@@ -18,34 +19,9 @@ export type PaintSurface = DrawnSurface;
 
 type Laying = Pick<MaterialTextureMaps, "fit" | "faces">;
 
-/** The size one unit of u or v covers at real size, as `ensureBoxUVs` has it. */
-const UNIT_MM = 1500;
 /** Off the painting: a side it isn't on reads the plain edge around it. */
 const OFF = -1;
-/** Sides meeting at 45 degrees go to the first of these, whatever the last digit of their normals says. */
-const TIE = 1e-3;
-
 const FACES = ["top", "bottom", "front", "back", "left", "right"] as const;
-
-/** The side a triangle faces, as an index into `FACES`. */
-function faceOf(nx: number, ny: number, nz: number): number {
-  const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-  const tie = TIE * (ax + ay + az);
-  if (az >= ax - tie && az >= ay - tie) return nz >= 0 ? 0 : 1;
-  if (ax >= ay - tie) return nx >= 0 ? 2 : 3;
-  return ny >= 0 ? 4 : 5;
-}
-
-/** u to the right and v up, as someone looking at that side sees them. */
-function uOf(face: number, x: number, y: number): number {
-  if (face === 3) return -y;
-  if (face === 4) return -x;
-  return face === 5 ? x : y;
-}
-function vOf(face: number, x: number, z: number): number {
-  if (face === 0) return -x;
-  return face === 1 ? x : z;
-}
 
 function layPiece({ positions: p, indices, unrolled }: PaintSurface, laying: Laying, out: Float32Array, at: number): void {
   const own = unrolled && !(laying.fit === "once" && laying.faces) ? unrolled[laidWhole(laying.fit) ? "whole" : "real"] : undefined;
@@ -113,17 +89,30 @@ export function layingKey(textures: MaterialTextureMaps | undefined): string {
   return laidWhole(textures.fit) ? `once:${textures.faces ? [...textures.faces].sort().join() : "all"}` : "repeat";
 }
 
-const laid = new WeakMap<Float32Array, Map<string, Float32Array>>();
+interface CachedLayout {
+  readonly pieces: readonly PaintSurface[];
+  readonly uvs: Float32Array;
+}
 
-/** `paintUVs`, kept for as long as the shape's own points are: every redraw and every wearer of one type reads the same answer. */
+const laid = new WeakMap<Float32Array, Map<string, CachedLayout>>();
+
+/** A replacement panel can have the same triangle count but a different outline or corner order. */
+function sameBuffers(a: PaintSurface, b: PaintSurface | undefined): boolean {
+  return a.positions === b?.positions && a.indices === b.indices &&
+    a.unrolled?.whole === b.unrolled?.whole && a.unrolled?.real === b.unrolled?.real;
+}
+
+/** Keep just the last assembly for each layout on these points, even as its other pieces change. */
 export function laidUVs(pieces: readonly PaintSurface[], textures: MaterialTextureMaps): Float32Array {
   const first = pieces[0]?.positions;
   if (!first) return new Float32Array(0);
-  const key = `${layingKey(textures)}|${pieces.map((p) => p.indices.length).join()}`;
+  const key = layingKey(textures);
   let byKey = laid.get(first);
-  if (!byKey) laid.set(first, (byKey = new Map<string, Float32Array>()));
-  let uvs = byKey.get(key);
-  if (!uvs) byKey.set(key, (uvs = paintUVs(pieces, textures)));
+  if (!byKey) laid.set(first, (byKey = new Map<string, CachedLayout>()));
+  const cached = byKey.get(key);
+  if (cached && cached.pieces.length === pieces.length && pieces.every((p, i) => sameBuffers(p, cached.pieces[i]))) return cached.uvs;
+  const uvs = paintUVs(pieces, textures);
+  byKey.set(key, { pieces: [...pieces], uvs });
   return uvs;
 }
 

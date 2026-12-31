@@ -29,6 +29,7 @@ const KIND_VIEW_CATEGORY: Readonly<Partial<Record<ElementKind, ViewCategory>>> =
   beam: "structure",
   tag: "tags",
   dimension: "dimensions",
+  load_point: "load_point",
 };
 
 /** Duct runs are duct, duct fittings duct fittings, every other run pipe (and fittings). */
@@ -241,6 +242,19 @@ export function halftoneById(props: ViewProps | undefined, id: string): boolean 
   if (!set) {
     set = new Set(props.halftoneElementIds);
     halftoneElementSets.set(props, set);
+  }
+  return set.has(id);
+}
+
+const hatchedElementSets = new WeakMap<ViewProps, ReadonlySet<string>>();
+
+/** An element whose seen faces the view hatches by its own id (`hatchedElementIds`), for black and white print. */
+export function hatchedById(props: ViewProps | undefined, id: string): boolean {
+  if (!props?.hatchedElementIds?.length) return false;
+  let set = hatchedElementSets.get(props);
+  if (!set) {
+    set = new Set(props.hatchedElementIds);
+    hatchedElementSets.set(props, set);
   }
   return set.has(id);
 }

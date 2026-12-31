@@ -1,4 +1,5 @@
 import { gridArcOf, gridCurveExtremes } from "../datums/grid-curve";
+import { beamPlanOutline, hasBeamEndCuts } from "../elements/beam-prism";
 import { beamDimensions } from "../elements/read";
 import { kindRowOf } from "../kinds/rows";
 import { fileShapeKeys, shapesFromFiles } from "../part-model/bodies";
@@ -14,7 +15,7 @@ import type { RunSize } from "../routing/types";
 import { elementsOfKind } from "../store";
 import type { BimElement, Component, ModelState, PartInstance, PartTypeElement, Vec2 } from "../types";
 import { growBox } from "./part-outline";
-import { elementSolid, hull2, type ElementSolid } from "./solids";
+import { elementSolid, hull2, planPointsOf, type ElementSolid } from "./solids";
 
 /**
  * Where an element is in plan, for the test every drawing makes before it
@@ -52,6 +53,14 @@ export function reachesPlanBox(model: ModelState, el: BimElement, box: PlanBox):
     // The line can miss entirely while the cross section reaches the crop.
     // Bound each direction of a rolled section, including a plumb riser.
     if (el.kind === "run_segment" || el.kind === "wall" || el.kind === "beam") {
+      if (el.kind === "beam" && hasBeamEndCuts(el)) {
+        const outline = beamPlanOutline(el, model.elements);
+        if (outline) {
+          const area = nothing();
+          for (const corner of outline) growBox(area, corner);
+          if (planBoxesMeet(area, box)) return true;
+        }
+      }
       const extent = el.kind === "run_segment" ? runReach(el.size) :
         el.kind === "wall" ? el.thickness / 2 : beamDimensions(model.elements, el).widthMm / 2;
       const area = nothing();
@@ -305,6 +314,24 @@ function partReaches(model: ModelState, part: PartInstance, box: PlanBox): boole
   const placed = nothing();
   for (const x of [local.minX, local.maxX]) for (const y of [local.minY, local.maxY]) growBox(placed, partToWorld(part, { x, y }));
   return planBoxesMeet(placed, box);
+}
+
+/** The box an element fills in plan: its body's where it is placed by a point, else round the points it was drawn by. Null for one with no place in plan. */
+export function elementPlanBox(model: ModelState, el: BimElement): PlanBox | null {
+  const box = nothing();
+  if (el.kind === "part") {
+    const type = model.elements[el.typeId];
+    if (type?.kind !== "part_type") return null;
+    const { box: local } = withModelInForce(model.modelId, () => partSize(type, el));
+    for (const x of [local.minX, local.maxX]) for (const y of [local.minY, local.maxY]) growBox(box, partToWorld(el, { x, y }));
+  } else if (el.kind === "component") {
+    const solid = elementSolid(model, el, 0);
+    const body = (solid ? solidBox(solid) : null) ?? componentBox(model, el);
+    if (body) return body;
+  }
+  for (const q of planPointsOf(el)) growBox(box, q);
+  if (box.minX <= box.maxX) return box;
+  return kindRowOf(el.kind)?.solid ? derivedBody(model, el) : null;
 }
 
 /** The body's feature bounds and the plan symbol at model size. Paper-size symbols are left to the drawing's margin. */

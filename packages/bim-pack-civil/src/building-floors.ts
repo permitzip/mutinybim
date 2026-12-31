@@ -162,7 +162,7 @@ function middleOf(shape: Shape): Vec2 {
 }
 
 export interface BuildingSlabs {
-  /** The model's elements, without levels that can't be read. */
+  /** The model's elements, without levels whose names cannot be indexed. */
   readonly elements: Elements;
   /** Slabs people use as floors: what gross floor area and the building's footprint count. */
   readonly floors: readonly Slab[];
@@ -192,9 +192,10 @@ function field(of: unknown, key: string): unknown {
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
-/** A model's elements without the levels whose name or height can't be read: nothing stands on those. */
+/** Preserve exact names even when a height is missing. Otherwise removing "Level 01"
+ * lets a room on it match "Level 1" through the kernel's legacy name lookup. */
 function onReadableLevels(elements: Elements): Elements {
-  const bad = new Set<string>(elementsOfKind(elements, "level").filter((level) => !isNumber(level.elevationMm) || typeof (level.name as unknown) !== "string").map((level) => level.id));
+  const bad = new Set<string>(elementsOfKind(elements, "level").filter((level) => typeof (level.name as unknown) !== "string").map((level) => level.id));
   return bad.size === 0 ? elements : Object.fromEntries(Object.entries(elements).filter(([id]) => !bad.has(id)));
 }
 
@@ -217,7 +218,7 @@ export function levelMm(elements: Elements, el: Slab | Room | Space | Wall): num
   // A model may have no levels at all. Then a name says nothing.
   const missing = placed ? level?.id !== placed : !level && named.some(Boolean);
   if (missing && elementsOfKind(elements, "level").length > 0) return NaN;
-  return level?.elevationMm ?? 0;
+  return !level ? 0 : isNumber(level.elevationMm) ? level.elevationMm : NaN;
 }
 
 /** An area placement's height above its level: zero without a placement, NaN when it can't be read. */
@@ -294,7 +295,7 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const held = sorted.get(model.elements);
   if (held) return held;
   const elements = onReadableLevels(model.elements);
-  const damaged: (Slab | Room | Space | Wall | Level)[] = elements === model.elements ? [] : elementsOfKind(model.elements, "level").filter((level) => !elements[level.id]);
+  const damaged: (Slab | Room | Space | Wall | Level)[] = elementsOfKind(model.elements, "level").filter((level) => !elements[level.id] || !isNumber(level.elevationMm));
   const slabs: Floor[] = [];
   for (const slab of elementsOfKind(elements, "slab")) {
     if (!isLiveElement(slab) || !isBuildingSlab(elements, slab)) continue;
@@ -357,13 +358,16 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const mayBeUnder = (s: Floor): Floor[] => slabs.filter((o) => o !== s && o.lowMm < s.highMm - FLOOR_STEP_MM && (!s.shaped || !o.shaped || overlaps(s, o)));
   // The kernel looks at the placement's outline first, so one that is whole there still shows what it covers.
   const mayBeCovered = (s: Floor): boolean => lost.some((o) => o !== s && o.highMm > s.lowMm && !(o.lowMm === o.highMm && isWholeOutline(field(o.slab.placement, "outline"))));
+  // A surviving corner cannot establish the height of a sloping floor. Its
+  // apparent overlap with a room at that height is no proof that it is in use.
+  const provenUse = (s: Floor) => used.has(s) && s.lowMm === s.highMm;
   const mayBeRoof = (s: Floor): boolean => {
-    if (damaged.length === 0 || used.has(s)) return false;
+    if (damaged.length === 0 || provenUse(s)) return false;
     const under = mayBeUnder(s);
     return under.length > 0 && (!(s.raisedMm <= FLOOR_STEP_MM) || (under.some(mayBeUsed) && (!s.sound || mayBeCovered(s) || readOr(() => open(s), true))));
   };
   /** One that lost a corner can be smaller than the rest shows, and reach further. */
-  const mayBePad = (s: Floor): boolean => damaged.length > 0 && !used.has(s)
+  const mayBePad = (s: Floor): boolean => damaged.length > 0 && !provenUse(s)
     && slabs.some((o) => o !== s && mayBeUsed(o) && o.lowMm <= s.highMm + FLOOR_STEP_MM && o.highMm >= s.lowMm - FLOOR_STEP_MM && (!s.shaped || !o.shaped || smallBeside(s, o)));
   /** True when what is damaged could change where the slab belongs. */
   const isInDoubt = (s: Floor, place: "floor" | "pad" | "roof"): boolean => {

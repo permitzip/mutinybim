@@ -60,7 +60,7 @@ The `core` family is the catalogue's core pack less the four reads already in th
 | `bim_print_view_pdf` | none | host step | printing writes files through the host |
 | `bim_print_set_pdf` | none | host step | printing writes files through the host |
 | `bim_issue_set` | none | host step | issuing records a set and its files in the host |
-| `bim_place_part` | `equipment.place`; ctx.edit: `place_part` | covered | script covers it → retirement candidate (maintainer's call) |
+| `bim_place_part` | `equipment.place`; ctx.edit: `place_part`, or `place_planned_part` for a part not placed yet | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_move_elements` | ctx.edit: `move_elements` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_rotate_elements` | ctx.edit: `rotate_elements` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_copy_elements` | ctx.edit: `copy_elements` | covered | script covers it → retirement candidate (maintainer's call) |
@@ -172,7 +172,7 @@ The `core` family is the catalogue's core pack less the four reads already in th
 | `bim_edit_text_note` | `drafting.editNote` (or ctx.edit: `edit_text_note`); ctx.edit: `resize_text_note` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_create_3d_view` | `documents.view3d(ctx, spec)` (emits `create_3d_view` with typed units, `lookFrom`, `fovDeg` 5–120°, `projection`, and 3D crop) | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_set_3d_view_camera` | `documents.setCamera3d(ctx, view, camera)` (emits `set_3d_view_camera`; preserves unspecified fields so `{ fovDeg }` updates the lens cleanly) | covered | script covers it → retirement candidate (maintainer's call) |
-| `bim_set_3d_crop_box` | ctx.edit: `set_3d_crop_box` | covered | script covers it → retirement candidate (maintainer's call) |
+| `bim_set_3d_crop_box` | `documents.setCrop3d(ctx, view, crop)` (emits `set_3d_crop_box`) | covered | script covers it → retirement candidate (maintainer's call) |
 
 ## coordination
 

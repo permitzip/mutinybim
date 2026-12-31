@@ -13,11 +13,12 @@ import { registerAddonContributions } from '../src/editor/contributions/registry
 import { useRibbonFocus } from '../src/editor/layout/use-focused-ribbon'
 import { CLASS_POINT, DEFAULT_SETTINGS, asRevision, disciplinesInUse, executeCommand, withUpgradePolicy, type ModelState } from '@permitzip/bim-kernel'
 import { Ribbon } from '../src/editor/ribbon/Ribbon'
+import { ToolDock } from '../src/editor/ribbon/Studio'
 import { Appearance } from '../src/editor/ribbon/Appearance'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { LayoutPrefsProviderFrom, WORKSPACE_SURFACE, useLayoutPrefs } from '../src/editor/layout/LayoutPrefsProvider'
 import { FocusButton, WorkspaceBand, WorkspaceProvider } from '../src/editor/layout/Workspace'
-import { FOCUSED_CORE_TABS, createUsedDisciplinesSelector, focusedHubItems, focusedTabs, sameDisciplines } from '../src/editor/layout/focused-layout'
+import { FOCUSED_CORE_TABS, FOCUSED_PRESET_KEY_PREFIX, FOCUSED_ROLE_PRESETS, createUsedDisciplinesSelector, focusedHubItems, focusedTabs, parseFocusedPreset, readFocusedPresetFromCollapsed, sameDisciplines, withFocusedPresetInCollapsed } from '../src/editor/layout/focused-layout'
 import { ModelStore, type ModelSnapshot } from '../src/editor/model-store'
 import { ProjectHub } from '../src/editor/SurfaceRail'
 import { EditorHostProvider } from '../src/host'
@@ -390,4 +391,379 @@ it('uses model packs and recounts unchanged placements after type, system or reg
     unbindModelPacks(modelId)
   }
   expect(step(6, [], 'pump', 'xy.storm')).toEqual(baseline)
+})
+
+describe('the More tabs hint (where did it go?)', () => {
+  function ribbonWith(mem: ReturnType<typeof memoryPort>, onValueChange = jest.fn()) {
+    const view = render(
+      <TooltipProvider>
+        <LayoutPrefsProviderFrom port={mem.port as never}>
+          <LayoutProbe />
+          <Ribbon tabs={TABS} value="model" onValueChange={onValueChange} focus={{ used: [], tabDiscipline: DISCIPLINE }} />
+        </LayoutPrefsProviderFrom>
+      </TooltipProvider>,
+    )
+    return { ...view, onValueChange }
+  }
+  async function search(tool: string) {
+    act(() => {
+      fireEvent.keyDown(window, { key: '/' })
+    })
+    const input = await screen.findByPlaceholderText('Find a tool…')
+    fireEvent.change(input, { target: { value: tool } })
+    fireEvent.click(await screen.findByRole('option', { name: new RegExp(tool) }))
+    await waitFor(() => expect(screen.queryByPlaceholderText('Find a tool…')).toBeNull())
+  }
+
+  it('shows once in Focused when search opens a hidden tab, says where it lives, and never again once dismissed', async () => {
+    const mem = memoryPort([{ surface: WORKSPACE_SURFACE, collapsed: { focused: true }, widthPx: null }])
+    const first = ribbonWith(mem)
+    await waitFor(() => expect(screen.getByTestId('layout')).toHaveTextContent('ready:focused'))
+    // A tab on the ribbon raises nothing.
+    await search('model-c')
+    expect(screen.queryByTestId('ribbon-more-tabs-hint')).toBeNull()
+
+    await search('electrical-c')
+    expect(first.onValueChange).toHaveBeenLastCalledWith('electrical')
+    const hint = screen.getByTestId('ribbon-more-tabs-hint')
+    expect(hint).toHaveAttribute('role', 'status')
+    expect(hint).toHaveTextContent(/Electrical is under More tabs/)
+    fireEvent.click(within(hint).getByRole('button', { name: 'Got it' }))
+    expect(screen.queryByTestId('ribbon-more-tabs-hint')).toBeNull()
+    await waitFor(() => expect(mem.saved().find((s) => s.surface === WORKSPACE_SURFACE)?.collapsed).toEqual({ focused: true, 'more-tabs-hint-seen': true }), { timeout: 3000 })
+
+    // Another hidden tab this visit: no hint.
+    await search('plumbing-c')
+    expect(first.onValueChange).toHaveBeenLastCalledWith('plumbing')
+    expect(screen.queryByTestId('ribbon-more-tabs-hint')).toBeNull()
+    first.unmount()
+
+    // Nor on the next visit: the dismissal was saved with the layout.
+    ribbonWith(mem)
+    await waitFor(() => expect(screen.getByTestId('layout')).toHaveTextContent('ready:focused'))
+    await search('manage-c')
+    expect(screen.queryByTestId('ribbon-more-tabs-hint')).toBeNull()
+  })
+
+  it("in the Building Model's tool dock it floats beside the dock and names the Trades menu", async () => {
+    const mem = memoryPort([{ surface: WORKSPACE_SURFACE, collapsed: { focused: true }, widthPx: null }])
+    const onValueChange = jest.fn()
+    render(
+      <TooltipProvider>
+        <LayoutPrefsProviderFrom port={mem.port as never}>
+          <LayoutProbe />
+          <ToolDock tabs={TABS} value="model" onValueChange={onValueChange} quick={[]} openLibrary={() => {}} focus={{ used: [], tabDiscipline: DISCIPLINE }} />
+        </LayoutPrefsProviderFrom>
+      </TooltipProvider>,
+    )
+    await waitFor(() => expect(screen.getByTestId('layout')).toHaveTextContent('ready:focused'))
+    await search('manage-c')
+    expect(onValueChange).toHaveBeenLastCalledWith('manage')
+    const hint = screen.getByTestId('ribbon-more-tabs-hint')
+    expect(hint).toHaveTextContent(/Manage is under More tabs in the Trades menu/)
+    expect(screen.getByTestId('ribbon-more-tabs-hint-anchor')).toContainElement(hint)
+    // The shared bim-ui controls (themed by --mutiny-*), not the editor's legacy copies.
+    for (const name of ['Show every tab', 'Got it']) expect(within(hint).getByRole('button', { name }).className).not.toMatch(/bg-background|--radius-md|hover:bg-muted/)
+    expect(hint.className).not.toMatch(/group\/alert/)
+    fireEvent.click(within(hint).getByRole('button', { name: 'Got it' }))
+    expect(screen.queryByTestId('ribbon-more-tabs-hint')).toBeNull()
+  })
+
+  it('leaves with the dock when a part or shape editor hides the model chrome, and comes back with it', async () => {
+    const mem = memoryPort([{ surface: WORKSPACE_SURFACE, collapsed: { focused: true }, widthPx: null }])
+    const onValueChange = jest.fn()
+    const ui = (chromeHidden: boolean) => (
+      <TooltipProvider>
+        <LayoutPrefsProviderFrom port={mem.port as never}>
+          <LayoutProbe />
+          <div className={chromeHidden ? 'hidden' : 'contents'} inert={chromeHidden}>
+            <ToolDock tabs={TABS} value="model" onValueChange={onValueChange} quick={[]} openLibrary={() => {}} focus={{ used: [], tabDiscipline: DISCIPLINE }} chromeHidden={chromeHidden} />
+          </div>
+        </LayoutPrefsProviderFrom>
+      </TooltipProvider>
+    )
+    const { rerender } = render(ui(false))
+    await waitFor(() => expect(screen.getByTestId('layout')).toHaveTextContent('ready:focused'))
+    await search('manage-c')
+    expect(screen.getByTestId('ribbon-more-tabs-hint')).toBeInTheDocument()
+    // Manage's New part opens the part editor: the hint is portaled outside the hidden, inert chrome, so it must go too.
+    rerender(ui(true))
+    expect(screen.queryByTestId('ribbon-more-tabs-hint')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show every tab' })).toBeNull()
+    rerender(ui(false))
+    expect(screen.getByTestId('ribbon-more-tabs-hint')).toBeInTheDocument()
+  })
+
+  it('never shows in Full', async () => {
+    const mem = memoryPort()
+    const { onValueChange } = ribbonWith(mem)
+    await waitFor(() => expect(screen.getByTestId('layout')).toHaveTextContent('ready:full'))
+    await search('electrical-c')
+    expect(onValueChange).toHaveBeenLastCalledWith('electrical')
+    expect(screen.queryByTestId('ribbon-more-tabs-hint')).toBeNull()
+  })
+
+  it('Show every tab switches to Full and closes the hint for good', async () => {
+    const mem = memoryPort([{ surface: WORKSPACE_SURFACE, collapsed: { focused: true }, widthPx: null }])
+    ribbonWith(mem)
+    await waitFor(() => expect(screen.getByTestId('layout')).toHaveTextContent('ready:focused'))
+    await search('manage-c')
+    fireEvent.click(within(screen.getByTestId('ribbon-more-tabs-hint')).getByRole('button', { name: 'Show every tab' }))
+    expect(screen.getByTestId('layout')).toHaveTextContent('ready:full')
+    expect(screen.queryByTestId('ribbon-more-tabs-hint')).toBeNull()
+    // Every tab is back: Manage was under More tabs.
+    expect(within(screen.getByTestId('ribbon-tabs')).getByTestId('ribbon-tab-manage')).toBeInTheDocument()
+    await waitFor(() => expect(mem.saved().find((s) => s.surface === WORKSPACE_SURFACE)?.collapsed).toEqual({ focused: false, 'more-tabs-hint-seen': true }), { timeout: 3000 })
+  })
+})
+
+describe('Focused role presets (#2275 step 2)', () => {
+  const ROLE_TABS: readonly RibbonTab[] = [
+    plain('model', 'Model'),
+    plain('annotate', 'Annotate'),
+    plain('modify', 'Modify'),
+    plain('views', 'Views'),
+    plain('sheets', 'Sheets'),
+    trade('architecture', 'Architecture'),
+    trade('structural', 'Structural'),
+    trade('mechanical', 'Mechanical'),
+    trade('electrical', 'Electrical'),
+    trade('plumbing', 'Plumbing'),
+    trade('sprinkler', 'Fire Sprinkler'),
+    trade('civil', 'Civil'),
+    trade('coordinate', 'Coordinate'),
+    plain('manage', 'Manage'),
+  ]
+  const ROLE_DISCIPLINE = new Map<string, string>([
+    ['architecture', 'architecture'],
+    ['structural', 'structure'],
+    ['mechanical', 'mechanical'],
+    ['electrical', 'electrical'],
+    ['plumbing', 'plumbing'],
+    ['sprinkler', 'fire_protection'],
+    ['civil', 'civil'],
+    ['coordinate', 'coordination'],
+  ])
+  const splitRole = (over: Partial<Parameters<typeof focusedTabs>[0]> = {}) =>
+    focusedTabs({ tabs: ROLE_TABS, layout: 'focused', used: [], tabDiscipline: ROLE_DISCIPLINE, revealed: new Set(), active: 'sheets', ...over })
+
+  it('orders and filters tabs for reviewer, architect, mep, structural and civil presets', () => {
+    const reviewer = splitRole({ preset: 'reviewer', active: 'sheets' })
+    expect(ids(reviewer.shown)).toEqual(['sheets', 'views', 'annotate', 'coordinate'])
+    expect(ids(reviewer.more)).toEqual(['model', 'modify', 'architecture', 'structural', 'mechanical', 'electrical', 'plumbing', 'sprinkler', 'civil', 'manage'])
+
+    // Graceful fallback when an optional add-on (e.g. coordinate) is not loaded.
+    const reviewerNoCoord = focusedTabs({
+      tabs: ROLE_TABS.filter((t) => t.id !== 'coordinate'),
+      layout: 'focused',
+      preset: 'reviewer',
+      used: [],
+      tabDiscipline: ROLE_DISCIPLINE,
+      revealed: new Set(),
+      active: 'sheets',
+    })
+    expect(ids(reviewerNoCoord.shown)).toEqual(['sheets', 'views', 'annotate'])
+
+    const architect = splitRole({ preset: 'architect', active: 'model' })
+    expect(ids(architect.shown)).toEqual(['architecture', 'model', 'annotate', 'views', 'sheets', 'modify'])
+    expect(ids(architect.more)).toEqual(['structural', 'mechanical', 'electrical', 'plumbing', 'sprinkler', 'civil', 'coordinate', 'manage'])
+
+    const mep = splitRole({ preset: 'mep', active: 'views' })
+    expect(ids(mep.shown)).toEqual(['mechanical', 'electrical', 'plumbing', 'sprinkler', 'coordinate', 'views', 'sheets', 'modify', 'annotate'])
+    expect(ids(mep.more)).toEqual(['model', 'architecture', 'structural', 'civil', 'manage'])
+
+    const structural = splitRole({ preset: 'structural', active: 'model' })
+    expect(ids(structural.shown)).toEqual(['structural', 'model', 'views', 'sheets', 'modify', 'annotate'])
+    expect(ids(structural.more)).toEqual(['architecture', 'mechanical', 'electrical', 'plumbing', 'sprinkler', 'civil', 'coordinate', 'manage'])
+
+    const civil = splitRole({ preset: 'civil', active: 'views' })
+    expect(ids(civil.shown)).toEqual(['civil', 'views', 'sheets', 'modify', 'annotate'])
+    expect(ids(civil.more)).toEqual(['model', 'architecture', 'structural', 'mechanical', 'electrical', 'plumbing', 'sprinkler', 'coordinate', 'manage'])
+
+    // Data-driven via tabDiscipline: a third-party tab declaring discipline 'site' joins civil without hardcoding its id.
+    const customSite = trade('grading_addon', 'Grading')
+    const civilWithSite = focusedTabs({
+      tabs: [...ROLE_TABS, customSite],
+      layout: 'focused',
+      preset: 'civil',
+      used: [],
+      tabDiscipline: new Map([...ROLE_DISCIPLINE, ['grading_addon', 'site']]),
+      revealed: new Set(),
+      active: 'views',
+    })
+    expect(ids(civilWithSite.shown).slice(0, 2)).toEqual(['civil', 'grading_addon'])
+  })
+
+  it('preserves critical invariants: Full ignores preset; active, contextual and revealed tabs are never hidden', () => {
+    expect(splitRole({ layout: 'full', preset: 'reviewer' })).toEqual({ shown: ROLE_TABS, more: [] })
+    expect(splitRole({ layout: 'full', preset: 'mep' })).toEqual({ shown: ROLE_TABS, more: [] })
+
+    // Active tab stays visible in reviewer even though it is an authoring tab; Sheets still leads.
+    const activeModel = splitRole({ preset: 'reviewer', active: 'model' })
+    expect(ids(activeModel.shown)).toEqual(['sheets', 'views', 'annotate', 'coordinate', 'model'])
+    expect(ids(activeModel.more)).not.toContain('model')
+
+    // Revealed tab and contextual selection tab stay visible.
+    const contextual: RibbonTab = { ...plain('selection', 'Wall'), contextual: true }
+    const withRevealed = focusedTabs({
+      tabs: [...ROLE_TABS, contextual],
+      layout: 'focused',
+      preset: 'reviewer',
+      used: null,
+      tabDiscipline: ROLE_DISCIPLINE,
+      revealed: new Set(['manage']),
+      active: 'sheets',
+    })
+    expect(ids(withRevealed.shown)).toEqual(['sheets', 'views', 'annotate', 'coordinate', 'manage', 'selection'])
+  })
+
+  it('focusedHubItems elevates RFIs, issues, sheets and governance first in reviewer preset even when count is 0', () => {
+    const items = [
+      { id: 'storybook', count: 2 },
+      { id: 'schedule', count: 0 },
+      { id: 'pricing', count: 1 },
+      { id: 'coordination', count: 0 },
+      { id: 'governance', count: 0 },
+      { id: 'versions', count: 0 },
+    ] as const
+    const reviewer = focusedHubItems(items, 'focused', null, 'reviewer')
+    expect(reviewer.shown.map((i) => i.id)).toEqual(['coordination', 'governance', 'storybook', 'pricing'])
+    expect(reviewer.more.map((i) => i.id)).toEqual(['schedule', 'versions'])
+
+    // Full ignores preset and keeps default order.
+    expect(focusedHubItems(items, 'full', null, 'reviewer')).toEqual({ shown: items, more: [] })
+
+    // Auto keeps exact existing behavior.
+    const auto = focusedHubItems(items, 'focused', null, 'auto')
+    expect(auto.shown.map((i) => i.id)).toEqual(['storybook', 'pricing'])
+    expect(auto.more.map((i) => i.id)).toEqual(['schedule', 'coordination', 'governance', 'versions'])
+
+    // Also supports explicit questions/issues/sheets hub item ids.
+    const customItems = [
+      { id: 'versions', count: 3 },
+      { id: 'sheets', count: 0 },
+      { id: 'issues', count: 0 },
+      { id: 'questions', count: 0 },
+    ] as const
+    expect(focusedHubItems(customItems, 'focused', null, 'reviewer').shown.map((i) => i.id)).toEqual(['questions', 'issues', 'sheets', 'versions'])
+  })
+
+  it('parses, persists and falls back to auto on corrupt or unknown saved preset values', () => {
+    expect(FOCUSED_ROLE_PRESETS.map((p) => p.id)).toEqual(['auto', 'reviewer', 'architect', 'mep', 'structural', 'civil'])
+    expect(parseFocusedPreset('reviewer')).toBe('reviewer')
+    expect(parseFocusedPreset('unknown-role')).toBe('auto')
+    expect(parseFocusedPreset(null)).toBe('auto')
+    expect(parseFocusedPreset(42)).toBe('auto')
+
+    expect(readFocusedPresetFromCollapsed(undefined)).toBe('auto')
+    expect(readFocusedPresetFromCollapsed({ [`${FOCUSED_PRESET_KEY_PREFIX}bogus`]: true })).toBe('auto')
+    expect(readFocusedPresetFromCollapsed({ [`${FOCUSED_PRESET_KEY_PREFIX}reviewer`]: false })).toBe('auto')
+    expect(readFocusedPresetFromCollapsed({ [`${FOCUSED_PRESET_KEY_PREFIX}reviewer`]: 'yes' })).toBe('auto')
+    expect(readFocusedPresetFromCollapsed({ focused: true, [`${FOCUSED_PRESET_KEY_PREFIX}mep`]: true })).toBe('mep')
+
+    const withReviewer = withFocusedPresetInCollapsed({ focused: true }, 'reviewer')
+    expect(withReviewer).toEqual({ focused: true, [`${FOCUSED_PRESET_KEY_PREFIX}reviewer`]: true })
+    const switchedToMep = withFocusedPresetInCollapsed(withReviewer, 'mep')
+    expect(switchedToMep).toEqual({ focused: true, [`${FOCUSED_PRESET_KEY_PREFIX}mep`]: true })
+    expect(withFocusedPresetInCollapsed(switchedToMep, 'auto')).toEqual({ focused: true })
+  })
+
+  it('UI picker switches Focused -> Reviewer -> MEP -> Full, persists preset, updates Hub order, and Tool Search still finds hidden tabs', async () => {
+    function PresetProbe() {
+      const { layout, focusedPreset, status } = useLayoutPrefs()
+      return <output data-testid="preset-probe">{status}:{layout}:{focusedPreset}</output>
+    }
+    const store = new ModelStore()
+    store.publish({ modelId: 'f2275-presets', revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS }, null)
+    const host = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
+    const mem = memoryPort()
+    const onValueChange = jest.fn()
+    const renderWorkspace = (activeTab: string) => (
+      <EditorHostProvider host={host}>
+        <TooltipProvider>
+          <LayoutPrefsProviderFrom port={mem.port as never}>
+            <PresetProbe />
+            <Ribbon tabs={ROLE_TABS} value={activeTab} onValueChange={onValueChange} focus={{ used: [], tabDiscipline: ROLE_DISCIPLINE }} />
+            <ProjectHub store={store} projectId="f2275-presets" open={{ kind: 'view', id: 'none' } as never} onOpen={() => {}} />
+          </LayoutPrefsProviderFrom>
+        </TooltipProvider>
+      </EditorHostProvider>
+    )
+
+    const view = render(renderWorkspace('sheets'))
+    await waitFor(() => expect(screen.getByTestId('preset-probe')).toHaveTextContent('ready:full:auto'))
+
+    // Open Appearance -> switch to Focused -> Role presets appear -> choose Reviewer.
+    fireEvent.click(screen.getByTestId('appearance'))
+    expect(screen.queryByTestId('appearance-layout-presets')).toBeNull()
+    fireEvent.click(await screen.findByTestId('layout-focused'))
+    const presetGroup = await screen.findByTestId('appearance-layout-presets')
+    fireEvent.click(within(presetGroup).getByTestId('layout-preset-reviewer'))
+    expect(screen.getByTestId('preset-probe')).toHaveTextContent('ready:focused:reviewer')
+
+    // Ribbon puts Sheets first and tucks Model & authoring trade tabs under More tabs.
+    const tabIds = within(screen.getByTestId('ribbon-tabs')).getAllByRole('tab').map((t) => t.dataset.testid)
+    expect(tabIds[0]).toBe('ribbon-tab-sheets')
+    expect(tabIds).not.toContain('ribbon-tab-model')
+    expect(tabIds).not.toContain('ribbon-tab-manage')
+
+    // Project Hub elevates RFIs & Submittals first and keeps it visible even on a blank model (count 0).
+    const hubNav = screen.getByRole('navigation', { name: 'Project hub sections' })
+    const firstHubButton = within(hubNav).getAllByRole('button')[0]
+    expect(firstHubButton).toHaveAttribute('data-testid', 'rail-hub-coordination')
+    expect(screen.getByTestId('rail-hub-coordination')).toBeVisible()
+
+    // Tool Search still finds hidden Electrical tool and shows the #3886 hint naming the preset.
+    fireEvent.click(screen.getByTestId('appearance'))
+    await waitFor(() => expect(screen.queryByTestId('appearance-layout-presets')).toBeNull())
+    act(() => {
+      fireEvent.keyDown(window, { key: '/' })
+    })
+    const searchInput = await screen.findByPlaceholderText('Find a tool…')
+    fireEvent.change(searchInput, { target: { value: 'electrical-c' } })
+    fireEvent.click(await screen.findByRole('option', { name: /electrical-c/ }))
+    await waitFor(() => expect(onValueChange).toHaveBeenLastCalledWith('electrical'))
+    const hint = screen.getByTestId('ribbon-more-tabs-hint')
+    expect(hint).toHaveTextContent(/Electrical is under More tabs/)
+    expect(hint).toHaveTextContent(/Reviewer/)
+
+    // Persists preset across remount.
+    await waitFor(() => expect(mem.saved().find((s) => s.surface === WORKSPACE_SURFACE)?.collapsed).toMatchObject({ focused: true, [`${FOCUSED_PRESET_KEY_PREFIX}reviewer`]: true }), { timeout: 3000 })
+
+    // Switch to MEP preset: MEP trade tabs sit in Disciplines above More tabs, Architecture/Structural/Civil sit under More tabs.
+    fireEvent.click(screen.getByTestId('appearance'))
+    const mepButton = await screen.findByTestId('layout-preset-mep')
+    fireEvent.click(mepButton)
+    expect(screen.getByTestId('preset-probe')).toHaveTextContent('ready:focused:mep')
+    fireEvent.click(screen.getByTestId('appearance'))
+    await waitFor(() => expect(screen.queryByTestId('appearance-layout-presets')).toBeNull())
+    fireEvent.keyDown(screen.getByTestId('ribbon-disciplines'), { key: 'ArrowDown' })
+    const discMenu = await screen.findByRole('menu')
+    expect(within(discMenu).getByRole('menuitem', { name: /Mechanical/ })).toBeInTheDocument()
+    expect(within(discMenu).getByRole('menuitem', { name: /Electrical/ })).toBeInTheDocument()
+    expect(within(discMenu).getByRole('menuitem', { name: /Plumbing/ })).toBeInTheDocument()
+    expect(within(discMenu).getByTestId('ribbon-more-tab-architecture')).toBeInTheDocument()
+    expect(within(discMenu).getByTestId('ribbon-more-tab-civil')).toBeInTheDocument()
+    fireEvent.keyDown(discMenu, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    // Switch back to Full: restores every tab and hides preset selector.
+    fireEvent.click(screen.getByTestId('appearance'))
+    const layoutGroup = await screen.findByTestId('appearance-layout')
+    fireEvent.click(within(layoutGroup).getByTestId('layout-full'))
+    expect(screen.getByTestId('preset-probe')).toHaveTextContent('ready:full:mep')
+    expect(screen.queryByTestId('appearance-layout-presets')).toBeNull()
+    expect(within(screen.getByTestId('ribbon-tabs')).getByTestId('ribbon-tab-manage')).toBeInTheDocument()
+    expect(within(screen.getByTestId('ribbon-tabs')).getByTestId('ribbon-tab-model')).toBeInTheDocument()
+    view.unmount()
+
+    // Remount with saved corrupt preset key -> falls back cleanly to auto.
+    const corruptMem = memoryPort([{ surface: WORKSPACE_SURFACE, collapsed: { focused: true, [`${FOCUSED_PRESET_KEY_PREFIX}corrupt`]: true }, widthPx: null }])
+    render(
+      <LayoutPrefsProviderFrom port={corruptMem.port as never}>
+        <PresetProbe />
+      </LayoutPrefsProviderFrom>,
+    )
+    await waitFor(() => expect(screen.getByTestId('preset-probe')).toHaveTextContent('ready:focused:auto'))
+  })
 })

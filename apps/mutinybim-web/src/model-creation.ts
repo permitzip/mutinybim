@@ -3,6 +3,7 @@ import { link, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { canonicalJson, drawingSetupOf, type ModelState } from "@permitzip/bim-kernel";
+import type { Audience } from "./organizations";
 import type { CreationStart, ModelCreation, WebStore } from "./db";
 import { independentFork } from "./independent-fork";
 import { isStarterKind, starterModel, type StarterKind } from "./models";
@@ -24,6 +25,9 @@ function copyKey(parts: readonly (string | number)[]): string {
 
 const forkKey = (nonce: string, modelId: string, revision: number): string =>
   copyKey(["independent-fork/v1", nonce, modelId, revision]);
+
+const importKey = (nonce: string, digest: string): string =>
+  copyKey(["portable-import/v1", nonce, digest]);
 
 /** What a new template takes from the model it is made from. */
 export type TemplateKeeps = "setup" | "everything";
@@ -72,8 +76,8 @@ export class ModelCreator {
     this.work = path.join(volume, ".creating");
   }
 
-  async create(owner: string, key: string, name: string, starter: StarterKind, limit: number): Promise<CreateResult> {
-    return this.createPinned(owner, key, name, starter, limit, (id) => starterModel(id, starter));
+  async create(owner: string, key: string, name: string, starter: StarterKind, limit: number, audience?: Audience): Promise<CreateResult> {
+    return this.createPinned(owner, key, name, starter, limit, (id) => starterModel(id, starter), audience);
   }
 
   /** Existing quota, receipt, stage and recovery. No copy of the source model's
@@ -86,9 +90,9 @@ export class ModelCreator {
   }
 
   /** A new model holding everything its template holds. The template can change later without touching it. */
-  async fromTemplate(owner: string, nonce: string, name: string, template: ModelState, limit: number): Promise<CreateResult> {
+  async fromTemplate(owner: string, nonce: string, name: string, template: ModelState, limit: number, audience?: Audience): Promise<CreateResult> {
     // The same key as a starter from this form, so choosing another start can't make a second model.
-    return this.createPinned(owner, nonce, name, `template:${template.modelId}`, limit, (id) => independentFork(template, id));
+    return this.createPinned(owner, nonce, name, `template:${template.modelId}`, limit, (id) => independentFork(template, id), audience);
   }
 
   /**
@@ -96,13 +100,16 @@ export class ModelCreator {
    * The model is saved before it is marked, so if the process dies in between
    * it is an ordinary model of the same owner. Sending the form again marks it.
    */
-  async template(owner: string, nonce: string, name: string, source: ModelState | null, keeps: TemplateKeeps, limit: number): Promise<CreateResult> {
+  async template(owner: string, nonce: string, name: string, source: ModelState | null, keeps: TemplateKeeps, limit: number): Promise<CreateResult | "not-owned"> {
+    if (!this.db.markTemplate) throw new Error("This store cannot save templates.");
     const key = copyKey(["new-template/v1", nonce]);
     const result = source
       ? await this.createPinned(owner, key, name, `${keeps}:${source.modelId}`, limit,
         (id) => keeps === "setup" ? drawingSetupOf(source, id) : independentFork(source, id))
       : await this.create(owner, key, name, "blank", limit);
-    if (typeof result !== "string" && result.state === "ready") await this.db.markTemplate(result.model_id, owner);
+    // Publication and marking are separate owner-checked writes. A handover
+    // between them must never report the new owner's model as our template.
+    if (typeof result !== "string" && result.state === "ready" && !(await this.db.markTemplate(result.model_id, owner))) return "not-owned";
     return result;
   }
 
@@ -110,10 +117,25 @@ export class ModelCreator {
     return this.db.creationByKey(owner, forkKey(nonce, sourceModelId, revision));
   }
 
-  private async createPinned(owner: string, key: string, name: string, starter: CreationStart, limit: number, build: (id: string) => ModelState): Promise<CreateResult> {
+  /**
+   * Creates a new private editable model owned solely by `owner` from a verified
+   * portable native package (#1000). Reuses the crash-safe reservation, staging,
+   * and quota machinery without carrying over source accounts or sharing grants.
+   */
+  async importPackage(owner: string, nonce: string, name: string, source: ModelState, digest: string, limit: number): Promise<CreateResult> {
+    return this.createPinned(owner, importKey(nonce, digest), name, "blank", limit, (id) => independentFork(source, id));
+  }
+
+  importReceipt(owner: string, nonce: string, digest: string): Promise<ModelCreation | null> {
+    return this.db.creationByKey(owner, importKey(nonce, digest));
+  }
+
+  private async createPinned(owner: string, key: string, name: string, starter: CreationStart, limit: number, build: (id: string) => ModelState, audience?: Audience): Promise<CreateResult> {
     const prior = await this.db.creationByKey(owner, key);
     if (prior) {
-      if (prior.name !== name || prior.starter !== starter) return "conflict";
+      if (prior.name !== name || prior.starter !== starter ||
+          prior.audience?.organization_id !== audience?.organization_id ||
+          prior.audience?.organization_role !== audience?.organization_role) return "conflict";
       if (prior.state !== "reserved") return this.resume(prior);
       const initial = canonicalJson(build(prior.model_id));
       if (hash(initial) !== prior.starter_hash) return "conflict";
@@ -137,7 +159,7 @@ export class ModelCreator {
       let unused = false;
       try {
         const result = await this.db.reserveCreation({ owner_id: owner, creation_key: key, model_id: id,
-          name, starter, starter_hash: hash(initial), state: "reserved" }, limit);
+          name, starter, ...(audience ? { audience } : {}), starter_hash: hash(initial), state: "reserved" }, limit);
         if (result === "id_used") continue;
         // Only remove a privately created guard after definite refusal or another ID winning.
         // An ambiguous database failure must leave its guard in place for recovery.

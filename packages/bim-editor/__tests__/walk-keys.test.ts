@@ -55,8 +55,8 @@ describe('the arrow keys in the 3D view', () => {
   const key = (code: string, repeat = false) => ({ code, repeat })
   const now = { walking: false, selected: false, nudging: false }
 
-  it('nudge what is selected, and mean nothing without a walk or a selection', () => {
-    expect(nudgeKeyAction(key('ArrowLeft'), now)).toBeNull()
+  it('look around with nothing selected, and nudge what is selected', () => {
+    expect(nudgeKeyAction(key('ArrowLeft'), now)).toBe('look')
     expect(nudgeKeyAction(key('ArrowLeft'), { ...now, selected: true })).toBe('nudge')
     expect(nudgeKeyAction(key('ArrowLeft', true), { ...now, selected: true, nudging: true })).toBe('nudge')
     expect(nudgeKeyAction(key('PageUp'), now)).toBeNull()
@@ -71,6 +71,13 @@ describe('the arrow keys in the 3D view', () => {
       expect(nudgeKeyAction(key(code, true), { ...now, selected: true })).toBe('hold')
     }
     expect(nudgeKeyAction(key('PageUp'), { walking: true, selected: true, nudging: false })).toBe('hold')
+  })
+
+  it.each(['toolbar', 'spinbutton', 'treegrid'])('stay with a child of a %s', role => {
+    const control = document.createElement('div')
+    control.setAttribute('role', role)
+    expect(arrowsBelongTo(control.appendChild(document.createElement('span')))).toBe(true)
+    expect(arrowsBelongTo(document.createElement('button'))).toBe(false)
   })
 
   it('stay with a list, slider or dialog that has the focus', () => {

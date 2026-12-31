@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { BRANCH_SEPARATOR, DEFAULT_SETTINGS, metricSetDigest, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
+import { BRANCH_SEPARATOR, DEFAULT_SETTINGS, metricSetDigest, parseBranchModelId, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { RENDER_QUALITY_TIER, flythroughFrameCount, type PresentationRenderJob, type ScriptExportRequest } from "@permitzip/bim-script";
 import type { ModelAccess, ModelArgs, PinnedSheetAccess, ScriptExportedFile, ScriptToolHost } from "../host";
-import { defaultExportProjectId, exportScriptRequests } from "./export-files";
+import { defaultExportProjectId, exportFileDigest, exportScriptRequests } from "./export-files";
 
 type ExportTarget = { readonly project_id: string; readonly model_id?: string };
 type ExportBasis = Pick<ModelState, "revision" | "modelId">;
@@ -24,6 +24,8 @@ export function scriptExportManifest(
       scope: r.scope,
       file_name: r.fileName ?? null,
       options: {
+        // The approver sees which IFC schema is written: IFC4 is the bounded profile, not the default.
+        ...(r.schema === undefined ? {} : { schema: r.schema }),
         ...(r.include4d === undefined ? {} : { include4d: r.include4d }),
         ...(r.detail === undefined ? {} : { detail: r.detail }),
         ...(r.centerAtOrigin === undefined ? {} : { center_at_origin: r.centerAtOrigin }),
@@ -38,9 +40,17 @@ export function scriptExportManifest(
         // A zone file names how many zones it writes, never their outlines.
         ...(r.zones === undefined ? {} : { zones: r.zones.length }),
         // A BCF file names the questions it writes; none named is every question at the saved revision.
-        ...(r.target === "bcf" ? { questions: r.questions ?? "all" } : {}),
+        // A BCF file of findings names how many and which rules, never their element lists.
+        ...(r.target === "bcf" ? (r.findings ? { findings: { count: r.findings.length, rules: [...new Set(r.findings.map((f) => f.rule))].sort().slice(0, 12) } } : { questions: r.questions ?? "all" }) : {}),
         // A metrics package names its set and how many metrics; the values are computed from the saved revision.
         ...(r.metrics === undefined ? {} : { metrics: { set: r.metrics.id, count: r.metrics.metrics.length, set_digest: metricSetDigest(r.metrics) } }),
+        ...(r.image === undefined ? {} : {
+          ...(r.image.dpi === undefined ? {} : { dpi: r.image.dpi }),
+          ...(r.image.maxPx === undefined ? {} : { max_px: r.image.maxPx }),
+          ...(r.image.longEdgePx === undefined ? {} : { long_edge_px: r.image.longEdgePx }),
+          ...(r.image.includeMarkups === undefined ? {} : { include_markups: r.image.includeMarkups }),
+          ...(r.image.monochromeSheet === undefined ? {} : { monochrome_sheet: r.image.monochromeSheet }),
+        }),
       },
       ...(r.render ? { render: renderSettings(r.render) } : {}),
     })),
@@ -76,9 +86,13 @@ export function describeScriptExports(requests: readonly ScriptExportRequest[]):
       : r.scope.kind === "sheets" ? `sheets in order: ${r.scope.sheetIds.join(", ")}`
       : r.scope.kind === "sheet" ? `sheet ${r.scope.sheetId}`
       : `${r.scope.ids.length} named element(s)`;
-    const settings = [r.include4d && "construction schedule with planned dates and element assignments", r.zip && "ZIP with embedded pictures and PDF pages, including content outside visual crops", r.version, r.mode, r.detail, r.unit, r.upAxis && `${r.upAxis}-up`, r.centerAtOrigin !== undefined && (r.centerAtOrigin ? "centred" : "not centred"), r.points && `${r.points.length} points`, r.columns?.replace("_", ", "), r.zones && `${r.zones.length} zones`,
-      r.target === "bcf" && (r.questions ? `questions ${r.questions.slice(0, 8).join(", ")}${r.questions.length > 8 ? ` and ${r.questions.length - 8} more` : ""}` : "every question"),
-      r.metrics && `metric set ${r.metrics.id}, ${r.metrics.metrics.length} metrics`].filter(Boolean);
+    const settings = [r.schema === "IFC4" && "bounded IFC4 profile", r.include4d && "construction schedule with planned dates and element assignments", r.zip && "ZIP with embedded pictures and PDF pages, including content outside visual crops", r.version, r.mode, r.detail, r.unit, r.upAxis && `${r.upAxis}-up`, r.centerAtOrigin !== undefined && (r.centerAtOrigin ? "centred" : "not centred"), r.points && `${r.points.length} points`, r.columns?.replace("_", ", "), r.zones && `${r.zones.length} zones`,
+      r.target === "bcf" && (r.findings ? `${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}` : r.questions ? `questions ${r.questions.slice(0, 8).join(", ")}${r.questions.length > 8 ? ` and ${r.questions.length - 8} more` : ""}` : "every question"),
+      r.metrics && `metric set ${r.metrics.id}, ${r.metrics.metrics.length} metrics`,
+      r.image?.includeMarkups && "with markups",
+      r.image?.monochromeSheet && "monochrome",
+      r.image?.dpi && `${r.image.dpi} dpi`,
+      r.image?.longEdgePx && `${r.image.longEdgePx} px long edge`].filter(Boolean);
     return `Export ${JSON.stringify(r.label)} as ${r.target} (${[scope, ...settings].join(", ")})${r.fileName ? ` to ${JSON.stringify(r.fileName)}` : ""}.`;
   });
 }
@@ -86,21 +100,25 @@ export function describeScriptExports(requests: readonly ScriptExportRequest[]):
 export function exportedFileFields(files: readonly ScriptExportedFile[]): Record<string, unknown> {
   if (files.length === 0) return {};
   return {
-    exported_files: files.map((f, index) => ({
-      index: index + 1,
-      label: f.label,
-      target: f.target,
-      file_name: f.fileName,
-      mime: f.mime,
-      size_bytes: f.sizeBytes,
-      sha256: f.sha256,
-      revision: f.revision,
-      scope: f.scope,
-      ...(f.downloadUrl ? { download_url: f.downloadUrl } : {}),
-      ...(f.downloadAuth ? { download_auth: f.downloadAuth } : {}),
-      ...(f.filePath ? { file_path: f.filePath } : {}),
-      ...(f.metadata ? { metadata: f.metadata } : {}),
-    })),
+    exported_files: files.map((f, index) => {
+      const digest = exportFileDigest(f);
+      return {
+        index: index + 1,
+        label: f.label,
+        target: f.target,
+        file_name: f.fileName,
+        mime: f.mime,
+        size_bytes: f.sizeBytes,
+        ...(digest ? { digest } : {}),
+        sha256: f.sha256,
+        revision: f.revision,
+        scope: f.scope,
+        ...(f.downloadUrl ? { download_url: f.downloadUrl } : {}),
+        ...(f.downloadAuth ? { download_auth: f.downloadAuth } : {}),
+        ...(f.filePath ? { file_path: f.filePath } : {}),
+        ...(f.metadata ? { metadata: f.metadata } : {}),
+      };
+    }),
   };
 }
 
@@ -174,7 +192,7 @@ export async function writeScriptExports(
   model: ModelState,
   requests: readonly ScriptExportRequest[],
   approvedWrite: boolean,
-  { pinnedSheet, signal: callerSignal }: { readonly pinnedSheet?: PinnedSheetAccess; readonly signal?: AbortSignal } = {},
+  { pinnedSheet, linkedSources, signal: callerSignal }: { readonly pinnedSheet?: PinnedSheetAccess; readonly linkedSources?: readonly LinkedSurfaceSource[]; readonly signal?: AbortSignal } = {},
 ): Promise<readonly ScriptExportedFile[]> {
   // Approval commits the export independently of the caller's connection.
   const signal = approvedWrite ? undefined : callerSignal;
@@ -183,8 +201,8 @@ export async function writeScriptExports(
   const issue = helpers.exportDestinationIssue?.(target);
   if (issue) throw new Error(issue);
   return helpers.exportFiles
-    ? helpers.exportFiles(extra, target, model, requests, { approvedWrite, ...(pinnedSheet ? { pinnedSheet } : {}), ...(signal ? { signal } : {}) })
-    : exportScriptRequests(model, requests, signal ? { signal } : {});
+    ? helpers.exportFiles(extra, target, model, requests, { approvedWrite, ...(pinnedSheet ? { pinnedSheet } : {}), ...(linkedSources?.length ? { linkedSources } : {}), ...(signal ? { signal } : {}) })
+    : exportScriptRequests(model, requests, { ...(linkedSources?.length ? { linked3d: linkedSources } : {}), ...(signal ? { signal } : {}) });
 }
 
 /** An optional effect of the existing apply. Never export a rebase, a predicted revision, or the newer head. */

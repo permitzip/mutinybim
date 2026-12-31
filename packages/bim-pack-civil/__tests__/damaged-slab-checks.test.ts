@@ -708,11 +708,52 @@ describe("a damaged record of any kind beside a sound floor", () => {
     expect(outcome(withRecord(lot, "w", { placement: { ...LINE, startOffsetMm: "4000", endOffsetMm: "4000" } }), false).found).toBe("totals, unread");
   });
 
+  it("keeps a ground obstacle when an unused level has no elevation", () => {
+    const lot = withRecord(smallLot(FLOOR), "L2", { elevationMm: null });
+    expect(truck(lot, [5_000, -12_000], [5_000, 12_000])).toMatchObject({ status: "CONFLICT", hits: ["floor"] });
+  });
+
+  it("places a room by its exact level name even if another level has the same normalized name", () => {
+    const lot = smallLot({ ...room("rm", [0, 0], [10_000, 5_000]), levelId: "L2" } as Command);
+    const changed = withRecord(withRecord(lot, "L2", { name: "Level 01" }), "rm", { partition: { level: "Level 01" } });
+    const { L2, ...rest } = changed.elements;
+    if (!L2) throw new Error("Missing upstairs level");
+    expect(areas({ ...changed, elements: { L2, ...rest } })).toMatchObject({ floor: 50, footprint: 0, unread: [] });
+  });
+
+  it("never puts an upstairs room over a door pad by a ground-level alias", () => {
+    const lot = smallLot(FLOOR, room("living", [0, 0], [10_000, 5_000]),
+      slab("pad", [10_000, 0], [12_000, 2_000]), { ...room("rm", [10_000, 0], [12_000, 2_000]), levelId: "L2" } as Command);
+    const changed = withRecord(withRecord(lot, "L2", { name: "Level 01", elevationMm: "bad" }), "rm", { partition: { level: "Level 01" } });
+    const damaged = between(changed, { [P.maxFar]: 0.115 });
+    expect(areas(damaged).floor).toBe(50);
+    expect(outcome(damaged, false).found).not.toContain("FAR");
+  });
+
+  it("keeps a setback violation on the ground when an upper level has no name", () => {
+    const lot = smallLot(FLOOR, zone("line", SITE_LAYOUT_CLASS.setback, [-200, -200], [8_000, 5_500]));
+    expect(outcome(withRecord(lot, "L2", { name: null }), false).found).toContain("setback");
+  });
+
+  it("does not turn one surviving room corner into a setback crossing", () => {
+    const lot = smallLot(room("rm", [0, 0], [10_000, 5_000]), zone("line", SITE_LAYOUT_CLASS.setback, [-200, -200], [8_000, 5_500]));
+    expect(outcome(withRecord(lot, "rm", { outline: [{ x: 10_000, y: 0 }] }), false).found).not.toContain("setback");
+  });
+
+  it("does not judge an easement from a sloping deck with a lost corner and an unresolved top", () => {
+    const lot = smallLot(FLOOR, room("living", [0, 0], [10_000, 5_000]), slab("deck", [0, 0], [15_000, 5_000]),
+      zone("line", SITE_LAYOUT_CLASS.easement, [12_000, -1_000], [14_000, 6_000]));
+    const outline = [{ x: 0, y: 0 }, { x: 15_000, y: 0 }, { x: 15_000, y: 5_000 }, null];
+    const damaged = store(lot, "deck", (el) => ({ outline, placement: { ...el.placement, outline, slope: { directionDeg: 0, rise: 0.01 } } }));
+    expect(outcome(damaged, false).found).not.toContain("easement");
+  });
+
   it("counts a room once beside a space whose level is gone, and names a damaged room in a suite", () => {
     const suite = space("suite", "L1", box([0, 0], [10_000, 5_000]));
     const linked = (id: string, more: object) => ({ kind: "space", id, version: 1, authoredRev: {}, number: id, name: id, levelId: "L1", bounds: { kind: "rooms", roomIds: ["rm"] }, ...more });
     const lot = withRecord(between(smallLot(room("rm", [0, 0], [10_000, 5_000]), suite), { ...none, [P.maxFar]: 0.15 }), "of", linked("of", {}));
     expect(areas(lot)).toMatchObject({ floor: 50, unread: [] });
+    expect(areas(withRecord(lot, "of", { partition: { level: 3 } }))).toMatchObject({ floor: 50, pass: false, unread: ["of"] });
     const lost = withRecord(lot, "of", { levelId: "L9" });
     expect(areas(lost)).toMatchObject({ pass: false, unread: ["of"] });
     expect(outcome(lost, false).found).toBe("totals, unread");

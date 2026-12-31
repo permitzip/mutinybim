@@ -4,7 +4,7 @@
  *
  * Sheet A-1114: a storefront in an opening of a brick wall is that wall's glass, and an empty opening is not.
  */
-import { buildSheetSceneFor, commandSchema, executeCommand, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
+import { drawingCaps, buildSheetSceneFor, commandSchema, executeCommand, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { STOREFRONT_IN_WALL } from "../src/seed/showcase-storefront-in-wall";
 
@@ -17,8 +17,8 @@ it("shows what the energy tools read, worked from the walls on the sheet", () =>
     "Opening SF-WO-1 | The hole | 10.80 m²",
     "Storefront | Glass, U 1.8 W/(m²·K), SHGC 0.27 | 8.70 m²",
     "Door SF-3 | Door, U 2.2 W/(m²·K), default | 2.10 m²",
-    "Opening SF-WO-2 | Wall, named as empty | 1.44 m²",
-    "Brick around them | Wall | 20.16 m²",
+    "Opening SF-WO-2 | Wall, named as empty | 1.13 m²",
+    "Brick around them | Wall | 20.47 m²",
   ]) expect(table).toContain(row);
   expect(table).toMatch(/Sun through glass at the room's peak \| Cooling load \| [1-9]\d* W/);
 });
@@ -35,7 +35,7 @@ it("retains the measured areas without imperial length or area labels after a me
   const switched = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
   if (!switched.ok) throw new Error(switched.error.message);
   const metric = print(switched.model);
-  expect(metric).toContain("8.70 m²");
-  expect(metric).not.toContain("ft²");
+  expect(metric).toContain(drawingCaps("8.70 m²"));
+  expect(metric).not.toContain("FT²");
   expect(sheetProof(switched.model, STOREFRONT_IN_WALL.sheetId, { projectName: "MutinyBIM Showcase" }).findings).toEqual([]);
 });

@@ -1,6 +1,9 @@
+import { referenceScaleY } from "./reference-scale";
+import { type UnitSystem } from "../display-units";
 import { geometryAt } from "../math/geometry-index";
 import { pointInOutline, signedArea } from "../propose/perimeter";
 import type { BimElement, ElementId, Room, Vec2 } from "../types";
+import { checkDiagonalScale, solveAnisotropicScale, type AxisCalibrationInput, type DiagonalCheckInput } from "./reference-measurement";
 import type { DrawingUnderlay, Space, UnderlayCalibration } from "./types";
 
 /**
@@ -60,7 +63,8 @@ export function cleanOutline(outline: readonly Vec2[]): Vec2[] {
   return out;
 }
 
-function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+/** Strict crossing for segments with overlapping bounds. Endpoint contact and collinear overlap are excluded. */
+export function segmentsProperlyCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
   const o = (p: Vec2, q: Vec2, r: Vec2): number => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
   return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
 }
@@ -79,7 +83,7 @@ function selfIntersectsDirectly(outline: readonly Vec2[]): boolean {
       // Rounding can flip orientation signs for nearly collinear edges with disjoint bounds.
       if (Math.min(c.x, d.x) > maxX || Math.max(c.x, d.x) < minX) continue;
       if (Math.min(c.y, d.y) > maxY || Math.max(c.y, d.y) < minY) continue;
-      if (segmentsCross(a, b, c, d)) return true;
+      if (segmentsProperlyCross(a, b, c, d)) return true;
     }
   }
   return false;
@@ -105,7 +109,7 @@ export function selfIntersects(outline: readonly Vec2[]): boolean {
       if (second.minY > first.maxY || first.minY > second.maxY) continue;
       const separation = Math.abs(first.index - second.index);
       if (separation === 1 || separation === n - 1) continue;
-      if (segmentsCross(first.a, first.b, second.a, second.b)) return true;
+      if (segmentsProperlyCross(first.a, first.b, second.a, second.b)) return true;
     }
   }
   return false;
@@ -191,27 +195,59 @@ function rotate(v: Vec2, deg: number): Vec2 {
 
 /** A point on the underlay (source units) in model mm. */
 export function sourceToModel(cal: UnderlayCalibration, p: Vec2): Vec2 {
-  const local = rotate({ x: (p.x - cal.sourceOrigin.x) * cal.mmPerUnit, y: (p.y - cal.sourceOrigin.y) * cal.mmPerUnit }, cal.rotationDeg);
+  const sy = referenceScaleY(cal);
+  const local = rotate({ x: (p.x - cal.sourceOrigin.x) * cal.mmPerUnit, y: (p.y - cal.sourceOrigin.y) * sy }, cal.rotationDeg);
   return { x: cal.modelOrigin.x + local.x, y: cal.modelOrigin.y + local.y };
 }
 
 /** A model point (mm) on the underlay, in source units. */
 export function modelToSource(cal: UnderlayCalibration, p: Vec2): Vec2 {
+  const sy = referenceScaleY(cal);
   const local = rotate({ x: p.x - cal.modelOrigin.x, y: p.y - cal.modelOrigin.y }, -cal.rotationDeg);
-  return { x: cal.sourceOrigin.x + local.x / cal.mmPerUnit, y: cal.sourceOrigin.y + local.y / cal.mmPerUnit };
+  return { x: cal.sourceOrigin.x + local.x / cal.mmPerUnit, y: cal.sourceOrigin.y + local.y / sy };
 }
 
 /**
  * Calibration from two points picked on the underlay and the real distance
- * between them. The first point lands at `modelAt` (default: where it already
- * maps, or the model origin), rotation is kept, so a person calibrates scale
- * first and then moves the underlay.
+ * between them. Optionally accepts a secondary vertical-axis calibration
+ * (`calibrationY`) and diagonal check (`diagonal`) for stretched scans.
+ * The first point lands at `modelAt` (default: where it already maps, or the
+ * model origin), rotation is kept, so a person calibrates scale first and then
+ * moves the underlay.
  */
-export function calibrateTwoPoints(a: Vec2, b: Vec2, distanceMm: number, opts: { readonly modelAt?: Vec2; readonly rotationDeg?: number } = {}): UnderlayCalibration | string {
+export function calibrateTwoPoints(
+  a: Vec2,
+  b: Vec2,
+  distanceMm: number,
+  opts: {
+    readonly modelAt?: Vec2;
+    readonly rotationDeg?: number;
+    readonly calibrationY?: AxisCalibrationInput;
+    readonly diagonal?: DiagonalCheckInput;
+    readonly units?: UnitSystem;
+  } = {},
+): UnderlayCalibration | string {
+  if (opts.calibrationY) {
+    const solved = solveAnisotropicScale({ a, b, distanceMm }, opts.calibrationY, opts.diagonal, opts.units);
+    if (typeof solved === "string") return solved;
+    return {
+      sourceOrigin: a,
+      modelOrigin: opts.modelAt ?? { x: 0, y: 0 },
+      mmPerUnit: solved.mmPerUnit,
+      mmPerUnitY: solved.mmPerUnitY,
+      rotationDeg: opts.rotationDeg ?? 0,
+      method: "two_points",
+    };
+  }
   const span = Math.hypot(b.x - a.x, b.y - a.y);
   if (!(span > 1e-9)) return "The two points are on top of each other. Pick two points far apart, such as both ends of a dimension string";
   if (!(distanceMm > 0) || !Number.isFinite(distanceMm)) return "Type the real distance between the two points (for example 24'-0\")";
-  return { sourceOrigin: a, modelOrigin: opts.modelAt ?? { x: 0, y: 0 }, mmPerUnit: distanceMm / span, rotationDeg: opts.rotationDeg ?? 0, method: "two_points" };
+  const mmPerUnit = distanceMm / span;
+  if (opts.diagonal) {
+    const check = checkDiagonalScale(mmPerUnit, mmPerUnit, opts.diagonal, opts.units);
+    if (check) return check;
+  }
+  return { sourceOrigin: a, modelOrigin: opts.modelAt ?? { x: 0, y: 0 }, mmPerUnit, rotationDeg: opts.rotationDeg ?? 0, method: "two_points" };
 }
 
 /**
@@ -263,7 +299,9 @@ export const CAD_UNIT_MM = { mm: 1, cm: 10, m: 1000, in: MM_PER_INCH, ft: 304.8 
 export type CadUnit = keyof typeof CAD_UNIT_MM;
 
 export function isCalibrated(u: DrawingUnderlay): u is DrawingUnderlay & { readonly calibration: UnderlayCalibration } {
-  return u.calibration !== undefined && u.calibration.mmPerUnit > 0;
+  const cal = u.calibration;
+  return !!cal && Number.isFinite(cal.mmPerUnit) && cal.mmPerUnit > 0 &&
+    Number.isFinite(referenceScaleY(cal)) && referenceScaleY(cal) > 0;
 }
 
 /** Placement takes precedence over the original level. A vertical or custom

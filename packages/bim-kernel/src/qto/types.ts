@@ -1,5 +1,5 @@
 import { defineExtensionPoint } from "../packs/contract";
-import type { BimElement, ModelElementBase } from "../types";
+import type { BimElement, ImportProvenance, ModelElementBase } from "../types";
 
 /**
  * Quantities, classification, construction stages and the cost slots
@@ -56,8 +56,20 @@ export interface MeasureRuleDef {
   reads?(element: BimElement, elements: Readonly<Record<string, BimElement>>): readonly string[];
   /** Narrows `kinds` / `classes` further (a rule for one service's links). Absent: every element they name. */
   appliesTo?(element: BimElement, elements: Readonly<Record<string, BimElement>>): boolean;
+  /**
+   * The measures of `element` that rest on a value nobody stated, by measure key, each with what was assumed in words
+   * ("no thickness stated, so 18 in. is assumed"). Read from the same records as the measure. Absent, or a measure not
+   * named: nothing is assumed.
+   */
+  assumed?(element: BimElement, elements: Readonly<Record<string, BimElement>>): Readonly<Record<string, string>>;
   /** A size or material its quantities also group by (`2" copper`, `#4 CU`). Absent: no such group. */
   sizeGroup?(element: BimElement, elements: Readonly<Record<string, BimElement>>): string | null;
+}
+
+/** How many of a quantity's elements rest on one assumed value, and what was assumed. */
+export interface AssumedQuantity {
+  readonly basis: string;
+  readonly elementCount: number;
 }
 
 export const MEASURE_RULE_POINT = defineExtensionPoint<MeasureRuleDef>({
@@ -155,6 +167,7 @@ export interface ConstructionStageElement extends ModelElementBase {
   readonly kind: "construction_stage";
   readonly stage: ConstructionStageBody;
   readonly schemaVersion?: number;
+  readonly provenance?: ImportProvenance;
 }
 
 // ── Cost slots (reserved; no prices are built in round 7) ──────────────────

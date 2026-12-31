@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cfsGross, cfsMemberSchema, cfsShearWallSchema, checkCfsMember, checkCfsShearWall, parseCfsDesignation, type CfsShape } from "@permitzip/bim-pack-structural";
-import { axialCompression, distortionalStress, effectiveArea, effectiveBending, globalColumnStress, strongAxisBending, webShear } from "../src/cfs/cfs-strength";
+import { axialCompression, distortionalStress, effectiveArea, effectiveBending, globalColumnStress, shortColumnCaution, strongAxisBending, webShear } from "../src/cfs/cfs-strength";
 
 interface Buckling { minima: { halfWaveIn: number; ksi: number }[]; at: Record<string, number>; global_: Record<string, number> }
 interface Section {
@@ -18,6 +18,12 @@ interface Section {
 }
 const REF = JSON.parse(readFileSync(join(__dirname, "../../../docs/review/cfs-verification/results.json"), "utf8")) as { sections: Record<string, Section>; drift: { published: { printed: number; worked: number }[]; case: number } };
 const NAMES = Object.keys(REF.sections);
+type Whole = Record<string, Record<"ksi" | "closedKsi" | "closedTrueCwKsi" | "shapeChange", number>>;
+const STUDY = JSON.parse(readFileSync(join(__dirname, "../../../docs/review/cfs-verification/buckling-study.json"), "utf8")) as {
+  sections: Record<string, Record<"compression" | "bending", { halfWaveIn: number; wholeMember: Whole }>>;
+  cufsm: { files: Record<string, { lengths: number; least: number; most: number }> };
+};
+const SHORT = JSON.parse(readFileSync(join(__dirname, "../../../docs/review/cfs-verification/short-columns.json"), "utf8")) as { lengthsIn: number[]; stripKsi: Record<string, number[]> };
 const shape = (d: string, dimensions = {}): CfsShape => { const p = parseCfsDesignation(d, dimensions); if (!p.ok) throw new Error(p.reason); return p.shape; };
 const of = (name: string) => { const r = REF.sections[name]!; const s = shape("600S250-54", r.dimensions); return { r, s, g: cfsGross(s) }; };
 /** Not over the independent value by more than `over`, nor under it by more than `under`. */
@@ -73,6 +79,10 @@ describe("the finite strip analysis", () => {
     expect(b.minima.map((m) => +(m.ksi / 55).toFixed(2))).toEqual([0.67, expect.closeTo(0.85, 1)]);
   });
 
+  it("gives CUFSM's own stored curves for that section", () => {
+    for (const f of Object.values(STUDY.cufsm.files)) { expect(f.lengths).toBe(99); expect(Math.max(-f.least, f.most)).toBeLessThan(1e-4); }
+  });
+
   it.each(NAMES)("%s: section properties agree", (name) => {
     const { r, g } = of(name);
     for (const [got, want] of [[g.areaIn2, r.gross.area], [g.ixIn4, r.gross.ix], [g.iyIn4, r.gross.iy], [g.centroidIn, r.gross.centroid], [g.jIn4, r.gross.j], [g.mIn, -r.squareCorners.xoFromWeb], [g.cwIn6, r.squareCorners.cw]] as const) near(got, want, 1e-5, 1e-5);
@@ -87,6 +97,41 @@ describe("the finite strip analysis", () => {
       const c = globalColumnStress(g, { lxIn: L, lyIn: L, ltIn: L });
       near(c.fcreKsi, r.compression.global_[L]!, 0.07, 0.01);
       near((g.roIn * g.areaIn2 * Math.sqrt(c.eyKsi * c.twistKsi)) / g.sxIn3, r.bending.global_[L]!, 0.045, 0.01);
+    }
+  });
+
+  // What the closed form gives over the strip in compression at 4, 5, 6 and 8 ft: elastic stress, then nominal strength.
+  // These are findings, not allowances. A change in either column is a change in the equations, or in what they are worth.
+  it.each([
+    ["9CS2.5x059", [365.8, 145.2, 62.2, 16.5], [81.3, 44.0, 29.2, 13.5]], ["362S162-43", [5.1, 4.3, 3.9, 3.3], [1.8, 2.3, 3.0, 3.3]],
+    ["600S162-54", [23.0, 9.0, 4.4, 1.5], [10.1, 6.0, 3.6, 1.3]], ["600S250-68", [20.6, 6.9, 5.6, 4.6], [3.8, 2.0, 2.1, 3.9]],
+    ["800S162-54", [64.4, 24.2, 11.3, 3.6], [34.2, 18.4, 8.8, 2.8]], ["1000S200-97", [65.2, 25.2, 12.0, 3.9], [22.8, 13.1, 9.0, 3.1]],
+  ] as const)("%s: a short column's closed form is over the strip by what the README says", (name, elastic, strength) => {
+    const { r, s, g } = of(name);
+    const own = STUDY.sections[name]!.compression;
+    const d = distortionalStress(s, "compression");
+    expect(own.halfWaveIn).toBeCloseTo(d.halfWaveIn, 1);
+    const py = g.areaIn2 * r.fyKsi;
+    const x = Math.sqrt(r.fyKsi / d.fcrdKsi);
+    const distortional = x <= 0.561 ? py : (py * (1 - 0.25 / x ** 1.2)) / x ** 1.2;
+    [48, 60, 72, 96].forEach((L, i) => {
+      const lengths = { lxIn: L, lyIn: L, ltIn: L };
+      const strip = own.wholeMember[L]!;
+      const f = globalColumnStress(g, lengths).fcreKsi;
+      expect((f / strip.ksi - 1) * 100).toBeCloseTo(elastic[i]!, 0);
+      // The strip's lowest stress read as Fcre (E2), with the same local and distortional limits.
+      const l2 = r.fyKsi / strip.ksi;
+      const fn = l2 <= 2.25 ? 0.658 ** l2 * r.fyKsi : (0.877 / l2) * r.fyKsi;
+      const p = axialCompression(s, { fyKsi: r.fyKsi, fuKsi: 70 }, lengths);
+      expect(((p.ok ? p.nominal : NaN) / Math.min(effectiveArea(s, fn) * fn, distortional) - 1) * 100).toBeCloseTo(strength[i]!, 0);
+    });
+  });
+
+  it.each(NAMES)("%s: with its true Cw the closed form is the strip's in a long member", (name) => {
+    for (const action of ["compression", "bending"] as const) {
+      const at = STUDY.sections[name]![action].wholeMember["192"]!;
+      near(at.closedTrueCwKsi, at.ksi, 0.012, 0.002);
+      expect(at.shapeChange).toBeLessThan(0.001);
     }
   });
 
@@ -110,6 +155,62 @@ describe("the finite strip analysis", () => {
     const local = effectiveArea(s, r.fyKsi) * r.fyKsi;
     // A column held against all other buckling, the worst case for it.
     near(Math.min(local, curve(d.fcrdKsi)), Math.min(local, curve(strip)), 0.1, 0.01);
+  });
+});
+
+describe("the caution on a closely braced column (CFS-P1-05)", () => {
+  // The strip's lowest stress read as Fcre, with the program's own local and distortional limits: an upper estimate, as in the README.
+  const cases = Object.entries(SHORT.stripKsi).flatMap(([name, ksi]) => {
+    const read = parseCfsDesignation(name);
+    if (!read.ok) return [];
+    const s = read.shape;
+    const area = cfsGross(s).areaIn2;
+    const fcrd = distortionalStress(s, "compression").fcrdKsi;
+    return [33, 50].flatMap((fy) => SHORT.lengthsIn.flatMap((L, i) => {
+      const lengths = { lxIn: L, lyIn: L, ltIn: L };
+      const p = axialCompression(s, { fyKsi: fy, fuKsi: 65 }, lengths);
+      if (!p.ok) return [];
+      const x = Math.sqrt(fy / fcrd);
+      const distortional = x <= 0.561 ? area * fy : (area * fy * (1 - 0.25 / x ** 1.2)) / x ** 1.2;
+      const l2 = fy / ksi[i]!;
+      const fn = l2 <= 2.25 ? 0.658 ** l2 * fy : (0.877 / l2) * fy;
+      return [{ at: `${name} ${fy} ksi ${L} in`, high: p.nominal / Math.min(effectiveArea(s, fn) * fn, distortional) - 1, told: shortColumnCaution(s, lengths) !== null }];
+    }));
+  });
+
+  it("is on every single section that reads more than 10% high, and on fewer than half of them all", () => {
+    expect(cases.length).toBeGreaterThan(2000);
+    expect(cases.filter((c) => c.high > 0.1 && !c.told).map((c) => c.at)).toEqual([]);
+    const told = cases.filter((c) => c.told);
+    // These, and the most that goes untold, are in the README.
+    expect([cases.length, cases.filter((c) => c.high > 0.1).length, told.length]).toEqual([2112, 392, 884]);
+    expect(told.length).toBeLessThan(cases.length / 2);
+    expect(Math.max(...cases.filter((c) => !c.told).map((c) => c.high))).toBeCloseTo(0.078, 3);
+  });
+
+  it("changes no strength, ratio or status, and is not on a stud its sheathing braces or one held all along", () => {
+    const stud = { designation: "600S162-54", fyKsi: 50, fuKsi: 65, materialSource: "test", method: "ASD" as const, lengthFt: 9, uniformPlf: 0, axialLb: 1500, combination: "test", loadSource: "test" };
+    const at = (lyIn: number) => checkCfsMember(cfsMemberSchema.parse({ ...stud, lyIn, ltIn: lyIn, bracingSource: "test" }));
+    const [close, far] = [at(48), at(100)];
+    if ("refused" in close || "refused" in far) throw new Error(JSON.stringify([close, far]));
+    const compression = close.checks.find((c) => c.key === "compression");
+    expect(compression?.caution).toMatch(/^Braced every 48 in, 8\.0 web depths\./);
+    expect(close.checks.filter((c) => c.caution)).toHaveLength(1);
+    // No strength was calculated for a web this slender. There is no number to compare.
+    const blocked = checkCfsMember(cfsMemberSchema.parse({ ...stud, designation: "1200S137-33", lyIn: 36, ltIn: 36, bracingSource: "test" }));
+    if ("refused" in blocked) throw new Error(blocked.refused);
+    const unsupported = blocked.checks.find((c) => c.key === "compression");
+    expect(unsupported).toMatchObject({ status: "unsupported", capacity: null });
+    expect(unsupported?.caution).toBeUndefined();
+    expect(far.checks.some((c) => c.caution)).toBe(false);
+    const p = axialCompression(of("600S162-54").s, { fyKsi: 50, fuKsi: 65 }, { lxIn: 108, lyIn: 48, ltIn: 48 });
+    expect(compression?.capacity).toBeCloseTo(p.ok ? (p.nominal / 1.8) * 1000 : NaN, 6);
+    expect(compression?.status).toBe("ok");
+    expect(shortColumnCaution(of("600S162-54").s, { lyIn: 1, ltIn: 1 })).toBeNull();
+    const sheathed = checkCfsMember(cfsMemberSchema.parse({ ...stud, sheathing: { fastenerSpacingIn: 12, maxAxialLb: 5000, source: "test" }, lyIn: 108, ltIn: 108, bracingSource: "test" }));
+    if ("refused" in sheathed) throw new Error(sheathed.refused);
+    expect(sheathed.checks.some((c) => c.key === "compression")).toBe(true);
+    expect(sheathed.checks.some((c) => c.caution)).toBe(false);
   });
 });
 

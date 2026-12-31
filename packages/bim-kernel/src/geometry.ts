@@ -10,6 +10,16 @@ export const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
 export const length = (a: Vec2): number => Math.hypot(a.x, a.y);
 export const distance = (a: Vec2, b: Vec2): number => length(sub(a, b));
 
+type DirectedLine = { readonly start: Vec2; readonly end: Vec2 };
+
+/** Whether a fixed station from the start moves. Changing only the far end along the same ray leaves it in place. */
+export function stationAxisMoved(from: DirectedLine, to: DirectedLine): boolean {
+  if (from.start.x !== to.start.x || from.start.y !== to.start.y) return true;
+  const a = sub(from.end, from.start);
+  const b = sub(to.end, to.start);
+  return dot(a, b) <= 0 || Math.abs(cross(unit(a), unit(b))) > 1e-12;
+}
+
 function turn(o: Vec2, a: Vec2, b: Vec2): number {
   return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 }
@@ -32,6 +42,27 @@ export function convexHullCcw(points: readonly Vec2[]): Vec2[] {
   lower.pop();
   upper.pop();
   return [...lower, ...upper];
+}
+
+/** Whether two entries are at least the given distance apart in plan.
+ * A first-point scan usually suffices. For clustered points, rotating calipers
+ * on the convex hull bound the total work to O(n log n), independent of order. */
+export function hasPointPairAtLeast(points: readonly Vec2[], minimumDistance: number): boolean {
+  const first = points[0];
+  if (!first || points.length < 2) return false;
+  if (points.some((p) => distance(first, p) >= minimumDistance)) return true;
+  const hull = convexHullCcw(points);
+  const at = (i: number): Vec2 => hull[i % hull.length] as Vec2;
+  let j = 1;
+  for (let i = 0; i < hull.length; i++) {
+    const a = at(i), b = at(i + 1);
+    const area = (k: number) => turn(a, b, at(k));
+    // For each edge, check both ends against the opposite vertex or parallel edge.
+    while (j + 1 < i + hull.length && area(j + 1) > area(j)) j++;
+    if (distance(a, at(j)) >= minimumDistance || distance(b, at(j)) >= minimumDistance) return true;
+    if (area(j + 1) === area(j) && (distance(a, at(j + 1)) >= minimumDistance || distance(b, at(j + 1)) >= minimumDistance)) return true;
+  }
+  return false;
 }
 
 export function pointInOutline(q: Vec2, outline: readonly Vec2[]): boolean {
@@ -179,15 +210,20 @@ export function segmentSpansInOutline(outline: readonly Vec2[], a: Vec2, b: Vec2
  * intervals plus each edge's tolerance strip and round end caps.
  */
 export function segmentWithinOutline(outline: readonly Vec2[], a: Vec2, b: Vec2, toleranceMm = 0): boolean {
+  return segmentWithinOutlines([outline], a, b, toleranceMm);
+}
+
+/** Whole-segment coverage by the union of simple outlines, including tolerance along exposed edges. */
+export function segmentWithinOutlines(outlines: readonly (readonly Vec2[])[], a: Vec2, b: Vec2, toleranceMm = 0): boolean {
   const len = distance(a, b);
-  if (outline.length < 3 || !Number.isFinite(len) || !Number.isFinite(toleranceMm) || toleranceMm < 0) return false;
+  if (outlines.length === 0 || outlines.some((outline) => outline.length < 3) || !Number.isFinite(len) || !Number.isFinite(toleranceMm) || toleranceMm < 0) return false;
   const eps = 1e-6;
-  if (len < eps) return pointInOutline(a, outline) || distanceToOutline(a, outline) <= toleranceMm + eps;
-  const spans = segmentSpansInOutline(outline, a, b);
+  if (len < eps) return outlines.some((outline) => pointInOutline(a, outline) || distanceToOutline(a, outline) <= toleranceMm + eps);
+  const spans = outlines.flatMap((outline) => segmentSpansInOutline(outline, a, b));
   if (spans.some(([lo, hi]) => lo <= eps && hi >= len - eps)) return true;
 
   const along = scale(sub(b, a), 1 / len);
-  for (let i = 0; i < outline.length; i++) {
+  for (const outline of outlines) for (let i = 0; i < outline.length; i++) {
     const c = outline[i], d = outline[(i + 1) % outline.length];
     if (!c || !d) return false;
     // Each vertex contributes one disk between its adjoining strips.
@@ -326,3 +362,5 @@ export function segmentCovered3(
   }
   return false;
 }
+
+export { FINISH_UV_MM, finishFace, finishU, finishV, srgbToLinear } from "./materials/finish-mapping";

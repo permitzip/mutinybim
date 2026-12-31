@@ -181,6 +181,7 @@ const LIST: readonly UnitDefinition[] = [
   unit("lb/ft3", "Pounds per cubic foot", DENSITY, LB / FT3, "pcf", { aliases: ["pcf", "PCF", "lb/ft^3", "lb/cf"] }),
 
   unit("m/s", "Metres per second", VELOCITY, 1, "m/s", { ucum: "m/s", ifc: ["LINEARVELOCITYUNIT", "METRE PER SECOND"] }),
+  unit("mm/s", "Millimetres per second", VELOCITY, 1e-3, "mm/s", { ucum: "mm/s" }),
   unit("km/h", "Kilometres per hour", VELOCITY, 1 / 3.6, "km/h", { ucum: "km/h", aliases: ["kph"] }),
   unit("ft/s", "Feet per second", VELOCITY, FT, "fps", { ucum: "[ft_i]/s", aliases: ["fps", "FPS", "ft/sec"] }),
   unit("ft/min", "Feet per minute", VELOCITY, FT / 60, "fpm", { ucum: "[ft_i]/min", aliases: ["fpm", "FPM"] }),
@@ -191,7 +192,7 @@ const LIST: readonly UnitDefinition[] = [
   unit("L/s", "Litres per second", FLOW, 1e-3, "L/s", { ucum: "L/s", aliases: ["l/s", "lps"] }),
   unit("L/min", "Litres per minute", FLOW, 1e-3 / 60, "L/min", { ucum: "L/min", aliases: ["l/min", "lpm"] }),
   unit("cfm", "Cubic feet per minute", FLOW, FT3 / 60, "CFM", { ucum: "[cft_i]/min", ifc: ["VOLUMETRICFLOWRATEUNIT", "CUBIC FOOT PER MINUTE"], aliases: ["CFM", "ft3/min", "ft³/min"] }),
-  unit("cfs", "Cubic feet per second", FLOW, FT3, "cfs", { ucum: "[cft_i]/s", aliases: ["CFS", "ft3/s", "ft³/s"] }),
+  unit("cfs", "Cubic feet per second", FLOW, FT3, "cfs", { ucum: "[cft_i]/s", ifc: ["VOLUMETRICFLOWRATEUNIT", "CUBIC FOOT PER SECOND"], aliases: ["CFS", "ft3/s", "ft³/s"] }),
   unit("gpm", "US gallons per minute", FLOW, GAL / 60, "gpm", { ucum: "[gal_us]/min", ifc: ["VOLUMETRICFLOWRATEUNIT", "US GALLON PER MINUTE"], aliases: ["GPM", "gal/min"] }),
   unit("gph", "US gallons per hour", FLOW, GAL / 3600, "gal/h", { ucum: "[gal_us]/h", aliases: ["GPH", "gal/h", "gal/hr"] }),
   unit("gpd", "US gallons per day", FLOW, GAL / 86400, "gpd", { ucum: "[gal_us]/d", aliases: ["GPD", "gal/d", "gal/day"] }),
@@ -304,3 +305,6 @@ const LIST: readonly UnitDefinition[] = [
 ];
 
 export const UNITS: Readonly<Record<UnitCode, UnitDefinition>> = Object.freeze(Object.fromEntries(LIST.map((u) => [u.code, u])) as Record<UnitCode, UnitDefinition>);
+
+/** How cubic feet per minute is typed, actual and standard included: `cfm`, `acfm`, `scfm`. A regular expression source. */
+export const VOLUME_FLOW_SPELLINGS = "[sa]?cfm";

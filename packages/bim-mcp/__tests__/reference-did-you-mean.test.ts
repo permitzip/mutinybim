@@ -158,6 +158,7 @@ describe("reference-did-you-mean", () => {
         expect(examples.featured.map(row => row.split(": ", 1)[0])).toEqual(FEATURED_EXAMPLES);
         const rules = reply.rules as Record<string, string>;
         expect(rules.provenance).toContain("strictProvenance");
+        expect(rules.native_first).toMatch(/search.*native.*first.*gap/i);
         if (rules.topic) expect(rules.topic).toBe(guide.name);
         else expect(rules).toEqual(guide.rules);
         for (const [i, { namespace, count, names }] of kitNamespaceCatalog(1).entries()) {
@@ -373,6 +374,14 @@ describe("reference-did-you-mean", () => {
     expect(answer).toMatchObject({ found: false, command: guess });
     expect((answer.did_you_mean as string[])[0]).toBe(meant);
     expect(answer.message).toEqual(expect.stringContaining(`Did you mean ${meant}`));
+  });
+
+  it("a command that exists but a script can't send gets the reason, not near names", async () => {
+    for (const asked of [{ command: "insert_library_view" }, { command: "Insert library view" }, { topic: "insert_library_view" }]) {
+      const answer = await reference(asked);
+      expect(answer).toMatchObject({ found: false, message: expect.stringContaining("draw the detail on it with documents.placeDetailAssembly") });
+      expect(answer).not.toHaveProperty("did_you_mean");
+    }
   });
 
   it("command update_part suggests set_parameters and set_element_values", async () => {

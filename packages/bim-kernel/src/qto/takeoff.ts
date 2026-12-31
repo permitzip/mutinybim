@@ -3,11 +3,12 @@ import type { PackSet } from "../packs/set";
 import { registerRevisionCarry } from "../revision-carry";
 import { elementValues } from "../store";
 import type { BimElement } from "../types";
-import { constructionStageIdOf, qtoGroupOf, type QtoGroup } from "./group";
+import { sumAssumed, withAssumed } from "./assumed";
+import { priceScopeOf, qtoGroupOf, type QtoGroup } from "./group";
 import { carryHostedIndex } from "./hosted";
 import { measureClassOf, measureElement } from "./measure";
 import { carryReaders, elementsToRemeasure, warmReaders } from "./readers";
-import type { MeasureDef } from "./types";
+import type { AssumedQuantity, MeasureDef } from "./types";
 
 /**
  * The model's takeoff: every measured quantity totalled by classification
@@ -40,11 +41,15 @@ export interface TakeoffTotal {
   readonly value: number;
   /** Elements contributing. */
   readonly elementCount: number;
+  /** The contributing elements whose quantity rests on a value nobody stated, by what was assumed. Present only when there are some. */
+  readonly assumed?: readonly AssumedQuantity[];
 }
 
 interface Contribution {
   readonly lineKeys: readonly string[];
   readonly lines: readonly Omit<TakeoffTotal, "elementCount">[];
+  /** Names the lines and the class, made the first time `takeoffElementsAlike` asks. Kept across edits. */
+  shape?: string;
 }
 
 const MAX_DEPTH = 32;
@@ -77,26 +82,6 @@ function fold(layer: Layer): Layer {
   return { parent: null, own, depth: 0 };
 }
 
-function typeIdOf(el: BimElement): string | null {
-  if (!("typeId" in el)) return null;
-  const t: unknown = el.typeId;
-  return typeof t === "string" && t !== "" ? t : null;
-}
-
-function systemIdOf(el: BimElement): string | null {
-  if (!("systemId" in el)) return null;
-  const s: unknown = el.systemId;
-  return typeof s === "string" && s !== "" ? s : null;
-}
-
-function systemKindOf(elements: Elements, systemId: string | null): string | null {
-  if (systemId === null) return null;
-  const sys = elements[systemId];
-  if (!sys || !("systemKind" in sys)) return null;
-  const k: unknown = sys.systemKind;
-  return typeof k === "string" && k !== "" ? k : null;
-}
-
 function hasSystemKind(el: BimElement | undefined): boolean {
   return el !== undefined && "systemKind" in el;
 }
@@ -106,10 +91,7 @@ function contribute(elements: Elements, el: BimElement, set: PackSet, system: st
   if (!m) return null;
   const group = qtoGroupOf(elements, el, system);
   const classId = measureClassOf(elements, el);
-  const stageId = constructionStageIdOf(el);
-  const typeId = typeIdOf(el);
-  const systemId = systemIdOf(el);
-  const systemKind = systemKindOf(elements, systemId);
+  const { stageId, typeId, systemId, systemKind } = priceScopeOf(elements, el);
   const lineKeys: string[] = [];
   const lines: Omit<TakeoffTotal, "elementCount">[] = [];
   for (const ruleDef of m.rule.measures) {
@@ -121,7 +103,8 @@ function contribute(elements: Elements, el: BimElement, set: PackSet, system: st
         ? [group.key, m.sizeGroup ?? "", stageId ?? "", typeId ?? "", ruleDef.key, systemId].join("\u0000")
         : [group.key, m.sizeGroup ?? "", stageId ?? "", typeId ?? "", ruleDef.key].join("\u0000");
     lineKeys.push(key);
-    lines.push({ key, group, classId, sizeGroup: m.sizeGroup, stageId, typeId, systemId, systemKind, measure, value });
+    const basis = m.assumed?.[ruleDef.key];
+    lines.push({ key, group, classId, sizeGroup: m.sizeGroup, stageId, typeId, systemId, systemKind, measure, value, ...(basis !== undefined ? { assumed: [{ basis, elementCount: 1 }] } : {}) });
   }
   return lines.length === 0 ? null : { lineKeys, lines };
 }
@@ -134,7 +117,7 @@ function apply(totals: Map<string, TakeoffTotal>, c: Contribution | null, sign: 
     const elementCount = (prior?.elementCount ?? 0) + sign;
     if (elementCount <= 0) totals.delete(line.key);
     else {
-      totals.set(line.key, {
+      const total: TakeoffTotal = {
         ...(prior ?? line),
         group: sign > 0 ? line.group : (prior?.group ?? line.group),
         classId: sign > 0 ? line.classId : (prior?.classId ?? line.classId),
@@ -142,7 +125,8 @@ function apply(totals: Map<string, TakeoffTotal>, c: Contribution | null, sign: 
         measure: line.measure,
         value,
         elementCount,
-      });
+      };
+      totals.set(line.key, withAssumed(total, sumAssumed(prior?.assumed, line.assumed, sign)));
     }
   }
 }
@@ -166,8 +150,8 @@ export function affectedTakeoffIds(from: Elements, to: Elements, changedIds: rea
   for (const id of changedIds) {
     if (hasSystemKind(from[id]) || hasSystemKind(to[id])) {
       // A system record edit reaches every element assigned to that system.
-      for (const el of elementValues(to)) if (systemIdOf(el) === id) dirty.add(el.id);
-      for (const el of elementValues(from)) if (systemIdOf(el) === id) dirty.add(el.id);
+      for (const el of elementValues(to)) if ("systemId" in el && el.systemId === id) dirty.add(el.id);
+      for (const el of elementValues(from)) if ("systemId" in el && el.systemId === id) dirty.add(el.id);
     }
   }
   return dirty;
@@ -254,6 +238,28 @@ export function takeoffElementLines(elements: Elements, elementId: string, optio
   return splitContribution(contributionOf(indexFor(elements, options.system).lines, elementId), options.splitByClass)?.lines ?? [];
 }
 
+function shapeOf(c: Contribution): string {
+  return (c.shape ??= [c.lines[0]?.classId ?? "", ...c.lineKeys].join("\u0001"));
+}
+
+/** Every measured element's id, listed with the others that share its class and all of its takeoff lines. */
+export function takeoffElementsAlike(elements: Elements, system?: string): readonly (readonly string[])[] {
+  // Edits sit in small layers over the first build: gather those, then read the build once.
+  const edited = new Map<string, Contribution | null>();
+  let layer = indexFor(elements, system).lines;
+  for (; layer.parent; layer = layer.parent) for (const [id, c] of layer.own) if (!edited.has(id)) edited.set(id, c);
+  const alike = new Map<string, string[]>();
+  const add = (id: string, c: Contribution) => {
+    const shape = shapeOf(c);
+    const ids = alike.get(shape);
+    if (ids) ids.push(id);
+    else alike.set(shape, [id]);
+  };
+  for (const [id, c] of layer.own) if (c && !edited.has(id)) add(id, c);
+  for (const [id, c] of edited) if (c) add(id, c);
+  return [...alike.values()];
+}
+
 /** Look up one measured line for a named contributor without materializing
  * the reverse list for every takeoff line in the model. */
 export function takeoffContribution(elements: Elements, elementId: string, key: string, options: TakeoffOptions = {}) {
@@ -262,15 +268,16 @@ export function takeoffContribution(elements: Elements, elementId: string, key: 
 
 /** Requested evidence only: materialize the contributors without adding work to ordinary schedule reads. */
 export function takeoffWithContributors(elements: Elements): readonly (TakeoffTotal & {
-  readonly contributors: readonly { readonly elementId: string; readonly value: number }[];
+  readonly contributors: readonly { readonly elementId: string; readonly value: number; readonly assumed?: string }[];
 })[] {
   const index = indexFor(elements);
-  const byLine = new Map<string, { elementId: string; value: number }[]>();
+  const byLine = new Map<string, { elementId: string; value: number; assumed?: string }[]>();
   const contributions = index.lines.parent ? fold(index.lines).own : index.lines.own;
   for (const [elementId, contribution] of contributions) {
     for (const line of contribution?.lines ?? []) {
       const entries = byLine.get(line.key) ?? [];
-      entries.push({ elementId, value: line.value });
+      const basis = line.assumed?.[0]?.basis;
+      entries.push({ elementId, value: line.value, ...(basis !== undefined ? { assumed: basis } : {}) });
       byLine.set(line.key, entries);
     }
   }

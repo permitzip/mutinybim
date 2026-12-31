@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState } from "@permitzip/bim-kernel";
+import { stagedIsoViewCommands, type Command, type ModelState } from "@permitzip/bim-kernel";
 import {
   INSTALL_SEQUENCE_SHEET_ID,
   installSequenceSheetOptions,
@@ -15,7 +15,8 @@ import {
  * that isn't a member, a member no step names, one named twice, one deleted).
  * Beside it, one isometric per step shows the unit as it stands once that
  * step is done: earlier steps are greyed, the step's own elements are in ink
- * and later steps are hidden. Nothing here proposes the order.
+ * and hatched, so they read on a black and white print, and later steps are
+ * hidden. Nothing here proposes the order.
  */
 export const INSTALL_SHEET = "sheet-m730-install-rtu-1";
 export const INSTALL_SHEET_BLOCK = "block-m730-install-sequence";
@@ -38,15 +39,21 @@ export function showcaseInstallSheet(model: ModelState): readonly Command[] {
   if ("refused" in options) throw new Error(`showcase: M-730 ${options.refused}`);
   const plan = installStepPictures(model, INSTALL_SHEET_INPUT, "M-730");
   if (!plan) throw new Error("showcase: M-730 needs RTU-1's elements in the model");
-  const pictures = plan.steps.flatMap((step): Command[] => {
-    const viewId = `${INSTALL_SHEET_VIEW_PREFIX}${step.number}`;
-    const { center } = step;
-    return [
-      { type: "create_3d_view", viewId, name: step.name, cropBox: plan.cropBox, lookFrom: "south_west", projection: "orthographic", showCropBox: false },
-      { type: "set_view_properties", viewId, props: { discipline: "mechanical", detailLevel: "fine", scale: plan.scale, ...(step.hidden.length > 0 ? { hiddenElementIds: [...step.hidden] } : {}), ...(step.greyed.length > 0 ? { halftoneElementIds: [...step.greyed] } : {}) } },
-      { type: "place_viewport", viewportId: `vp-m730-install-step-${step.number}`, sheetId: INSTALL_SHEET, viewId, center, scale: plan.scale },
-    ];
-  });
+  const pictures = plan.steps.flatMap((step): readonly Command[] =>
+    stagedIsoViewCommands({
+      viewId: `${INSTALL_SHEET_VIEW_PREFIX}${step.number}`,
+      viewportId: `vp-m730-install-step-${step.number}`,
+      sheetId: INSTALL_SHEET,
+      name: step.name,
+      cropBox: plan.cropBox,
+      scale: plan.scale,
+      center: step.center,
+      discipline: "mechanical",
+      hiddenElementIds: step.hidden,
+      halftoneElementIds: step.greyed,
+      hatchedElementIds: step.hatched,
+    }),
+  );
   return [
     { type: "create_sheet", sheetId: INSTALL_SHEET, number: "M-730", name: "INSTALL SHEET: RTU-1 ON ITS CURB", discipline: "mechanical", group: "Mechanical", sortOrder: 445 },
     {
@@ -60,7 +67,7 @@ export function showcaseInstallSheet(model: ModelState): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "SHOWCASE: AN INSTALL SHEET PER ASSEMBLY", bold: true }] },
         { runs: [{ text: "The steps are data a person wrote: each names the elements it installs and says what to do in plain words. The parts list under each step is read from the model each time this sheet draws or prints, so resizing a duct or retyping the unit changes it." }] },
-        { runs: [{ text: "Each picture shows RTU-1 once that step is done: what earlier steps put in is greyed, the step's own elements are in ink and later steps are hidden. CHECK lists a step element that isn't part of the assembly, a member no step names, one named twice or one no longer in the model." }] },
+        { runs: [{ text: "Each picture shows RTU-1 once that step is done: what earlier steps put in is greyed, the step's own elements are in ink and hatched, so the step reads on a black and white print, and later steps are hidden. CHECK lists a step element that isn't part of the assembly, a member no step names, one named twice or one no longer in the model." }] },
         { runs: [{ text: "Script: documents.installSequence reads the steps; documents.installSheet makes a sheet like this one. See the install-sheet example." }] },
       ],
     },

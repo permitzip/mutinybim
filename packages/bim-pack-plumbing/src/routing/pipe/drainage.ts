@@ -1,5 +1,7 @@
-import type { BimElement, MepSystem, RunFitting, RunPoint, RunSegment, FlowTurn, PipeRunCheckDef } from "@permitzip/bim-kernel";
-import { resolveSegmentFlowSign, fittingFamily, resolveFitting, type FittingFamily, segmentAxis, runLabel, inPerFtLabel, minSlopeFor, serviceOf, slopeAssessment, type DirectionAllowance, type DirectionRule, type PipeDesign, TURN_PHRASE, branchOrientation, isPitchedOrLevel, isVerticalLeg, nominalInOf, slopeInPerFt, turnOrientation } from "@permitzip/bim-kernel";
+import type { BimElement, MepSystem, PortRef, RunFitting, RunPoint, RunSegment, FlowTurn, PipeRunCheckDef, PipeSlopeRead, SlopedSystem } from "@permitzip/bim-kernel";
+import { livePartType, outfallOf, paramValue, resolveConnectors, resolveSegmentFlowSign, fittingFamily, resolveFitting, type FittingFamily, segmentAxis, runLabel, inPerFtLabel, leastSlopeFor, serviceOf, slopeAssessment, type DirectionAllowance, type DirectionRule, type PipeDesign, TURN_PHRASE, branchOrientation, isPitchedOrLevel, isVerticalLeg, nominalInOf, slopeInPerFt, turnOrientation } from "@permitzip/bim-kernel";
+import { projectPlumbingSettings } from "./plumbing-catalog";
+import { resolvePlumbingCodeRulesFromEntry, type DrainMinSlopeBand } from "./plumbing-settings";
 
 /**
  * Drainage rules: slope on horizontal drains, which fittings may change the
@@ -74,6 +76,46 @@ function systemOf(elements: Elements, el: RunSegment | RunFitting): MepSystem | 
   return s?.kind === "mep_system" ? s : null;
 }
 
+const PUMP_PART_RE = /\b(pump|ejector|lift\s*station|grinder)\b|_pump\b|^pump_/i;
+const RECEPTOR_PART_RE = /\b(floor\s*(sink|drain)|hub\s*drain|funnel\s*drain|mop\s*sink|standpipe|receptor|neutralizer)\b/i;
+const RECEPTOR_CONN_CODES: ReadonlySet<string> = new Set(["FD", "FS", "TD", "CN"]);
+
+/**
+ * True when a transition's downstream port connects directly into a pump inlet,
+ * indirect receptor, or gravity outfall terminal. Reducing from a gravity drain
+ * (e.g. a 3/4" primary condensate drain) into a condensate pump's smaller inlet
+ * (e.g. 1/4") or receptor is an indirect/equipment-inlet termination, not a
+ * pipe-to-pipe drain line size reduction.
+ */
+function isIndirectOrPumpInlet(elements: Elements, link: PortRef | undefined): boolean {
+  if (!link) return false;
+  const part = elements[link.elementId];
+  if (part?.kind !== "part") return false;
+  const type = livePartType(elements, part);
+  if (!type) return false;
+  const def = type.definition;
+  const conn = resolveConnectors(def, part.values, link.port)[0];
+  if (!conn || conn.flowDirection === "out") return false;
+  if (conn.values?.["plumbing_gas.indirect_inlet"] === true) return true;
+  if (outfallOf(part, elements) !== null) return true;
+  const roleKeys = ["drainage_role", "accessory_role", "role"] as const;
+  for (const key of roleKeys) {
+    const v = paramValue(def, part.values, key);
+    if (typeof v === "string" && (PUMP_PART_RE.test(v) || RECEPTOR_PART_RE.test(v))) return true;
+  }
+  const hasPumpParam = (keys: Iterable<string>) => {
+    for (const k of keys) if (k.startsWith("pump_")) return true;
+    return false;
+  };
+  if (hasPumpParam(Object.keys(part.values)) || hasPumpParam(Object.keys(def.typeValues)) || [...def.typeParams, ...def.instanceParams].some((p) => p.name.startsWith("pump_"))) {
+    return true;
+  }
+  const connType = paramValue(def, part.values, "default_connection_type");
+  if (typeof connType === "string" && RECEPTOR_CONN_CODES.has(connType.trim().toUpperCase())) return true;
+  const name = `${def.familyName} ${def.typeName}`;
+  return PUMP_PART_RE.test(name) || RECEPTOR_PART_RE.test(name);
+}
+
 /** Drainage reasons a fitting is wrong where it is: direction change, flow direction through it, drains getting smaller. */
 export function drainageFittingIssue(elements: Elements, f: RunFitting): string | null {
   const system = systemOf(elements, f);
@@ -139,10 +181,33 @@ export function drainageFittingIssue(elements: Elements, f: RunFitting): string 
     const down = aDown === true ? pa : bDown === true ? pb : aDown === false ? pb : bDown === false ? pa : null;
     const up = down === pa ? pb : down === pb ? pa : null;
     if (down && up && down.size.shape === "pipe" && up.size.shape === "pipe" && down.size.nominalMm < up.size.nominalMm - 0.5) {
+      if (isIndirectOrPumpInlet(elements, down.link)) return null;
       return `A drain can't get smaller in the direction of flow; the ${name} goes from ${nominalInOf(up.size)}" down to ${nominalInOf(down.size)}"`;
     }
   }
   return null;
+}
+
+/** IPC 704.1 (2018, 2021 and 2024 editions): drainage pipe upstream of a grease interceptor falls at least 1/4 in. per ft, whatever its size. */
+const GREASE_MIN_SLOPE_IN_PER_FT = 0.25;
+
+/** A settings record's slope bands, smallest size first; worked out once per record, as every drain asks. */
+const BANDS = new WeakMap<object, readonly DrainMinSlopeBand[]>();
+function minSlopeBands(entry: ReturnType<typeof projectPlumbingSettings>): readonly DrainMinSlopeBand[] {
+  let bands = BANDS.get(entry);
+  if (!bands) BANDS.set(entry, (bands = [...resolvePlumbingCodeRulesFromEntry(entry).drainage.minSlopes].sort((a, b) => a.maxNominalIn - b.maxNominalIn)));
+  return bands;
+}
+
+/**
+ * Unless the system specifies its own slope bands, use the project's plumbing rules: its `codeRules.drainage.minSlopes`, else its code
+ * basis's own (`drainSlopeEditionDefaults`), and never under 1/4 in. per ft in a grease waste system, which is
+ * the pipe upstream of the interceptor. Null for a system that isn't drainage, or a size past the last band.
+ */
+export function drainMinSlope(read: PipeSlopeRead, system: SlopedSystem, nominalIn: number): number | null {
+  if (serviceOf(system.systemKind) !== "drainage") return null;
+  const byCode = minSlopeBands(projectPlumbingSettings(read)).find((b) => nominalIn <= b.maxNominalIn + 1e-6)?.inPerFt ?? null;
+  return system.systemKind === "grease_waste" ? Math.max(byCode ?? 0, GREASE_MIN_SLOPE_IN_PER_FT) : byCode;
 }
 
 /** Slope a gravity drain needs, or the reason it falls short. */
@@ -150,7 +215,7 @@ export function slopeIssue(elements: Elements, seg: RunSegment): string | null {
   const system = systemOf(elements, seg);
   if (!system || serviceOf(system.systemKind) !== "drainage" || seg.size.shape !== "pipe" || !isPitchedOrLevel(seg)) return null;
   const inches = nominalInOf(seg.size);
-  const need = minSlopeFor(inches, system.design?.pipe);
+  const need = leastSlopeFor(elements, system, inches);
   const has = slopeInPerFt(seg);
   const grade = slopeAssessment(seg, need);
   // The routing command checks an explicit input before drawing. An ambiguous
@@ -166,6 +231,7 @@ export function slopeIssue(elements: Elements, seg: RunSegment): string | null {
 /** Drainage's pipe run checks (`PIPE_RUN_CHECK_POINT`): slope on a drain, direction and flow through its fittings. */
 export const DRAINAGE_RUN_CHECK: PipeRunCheckDef = {
   id: "drainage",
+  minSlope: drainMinSlope,
   segment(elements, seg) {
     const slope = slopeIssue(elements, seg);
     return slope ? [{ code: "invalid_value", message: slope, elementIds: [seg.id] }] : [];

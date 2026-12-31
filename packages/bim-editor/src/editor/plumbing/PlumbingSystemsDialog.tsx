@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react'
 import { CircleAlert, RotateCcw } from 'lucide-react'
 import {
+  ROUTING_PIPE_HEADINGS_FEATURE,
+  arbitraryPipeHeadings,
   SYSTEM_LINE_PATTERNS,
   SYSTEM_LINE_WEIGHTS,
   SYSTEM_PATTERN_LABEL,
@@ -17,7 +19,7 @@ import {
   type SystemLinePattern,
   type SystemLineWeight,
 } from '@permitzip/bim-kernel'
-import { BUILDING_TYPE_LABEL, DEMAND_CURVE_LABEL, PLUMBING_BUILDING_TYPES, PLUMBING_DEMAND_CURVES, type PlumbingBuildingType, type PlumbingDemandCurve, type PipeInsulationRow, type PlumbingSettingsEntry, GAS_FUEL_LABEL, gasFuelOf, projectPlumbingSettings } from '@permitzip/bim-pack-plumbing'
+import { BUILDING_TYPE_LABEL, DEMAND_CURVE_LABEL, PLUMBING_BUILDING_TYPES, PLUMBING_DEMAND_CURVES, type PlumbingBuildingType, type PlumbingDemandCurve, type PlumbingSettingsEntry, type PlumbingSettingsPatch, GAS_FUEL_LABEL, gasFuelOf, patchPlumbingSettings, projectPlumbingSettings } from '@permitzip/bim-pack-plumbing'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Button } from '../../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../ui/dialog'
@@ -40,6 +42,7 @@ interface Props {
   readonly model: ModelState
   readonly editBlocked: string | null
   readonly submit: SubmitCommand
+  readonly serverFeatures?: readonly string[]
 }
 
 const PROJECT = '__project'
@@ -53,30 +56,13 @@ export function pipeSystems(model: Pick<ModelState, 'elements'>): readonly MepSy
 }
 
 /** The command that saves the project's plumbing settings with `patch` applied. */
-export function projectSettingsCommand(
-  current: PlumbingSettingsEntry,
-  patch: { readonly sizingMode?: PipeSizingMode; readonly buildingType?: PlumbingBuildingType | null; readonly demandCurve?: PlumbingDemandCurve | null; readonly pipeInsulation?: readonly PipeInsulationRow[] | null; readonly pipeInsulationSource?: string | null },
-): Command {
-  const buildingType = patch.buildingType === undefined ? current.buildingType : (patch.buildingType ?? undefined)
-  const demandCurve = patch.demandCurve === undefined ? current.demandCurve : (patch.demandCurve ?? undefined)
-  const pipeInsulation = patch.pipeInsulation === undefined ? current.pipeInsulation : (patch.pipeInsulation ?? undefined)
-  const pipeInsulationSource = patch.pipeInsulationSource === undefined ? current.pipeInsulationSource : (patch.pipeInsulationSource ?? undefined)
-  return {
-    type: 'save_catalog_entry',
-    entry: {
-      type: 'plumbing_settings',
-      name: 'Project',
-      sizingMode: patch.sizingMode ?? current.sizingMode,
-      ...(buildingType ? { buildingType } : {}),
-      ...(demandCurve ? { demandCurve } : {}),
-      ...(pipeInsulation && pipeInsulation.length > 0 ? { pipeInsulation: [...pipeInsulation] } : {}),
-      ...(pipeInsulationSource ? { pipeInsulationSource } : {}),
-    },
-  }
+export function projectSettingsCommand(current: PlumbingSettingsEntry, patch: PlumbingSettingsPatch): Command {
+  const pipeInsulation = patch.pipeInsulation?.length === 0 ? null : patch.pipeInsulation
+  return { type: 'save_catalog_entry', entry: patchPlumbingSettings(current, { ...patch, pipeInsulation }) }
 }
 
 /** Plumbing › Systems: each pipe system's look and sizing, and the project's auto-sizing and demand curve. */
-export function PlumbingSystemsDialog({ open, onOpenChange, tab, model, editBlocked, submit }: Props) {
+export function PlumbingSystemsDialog({ open, onOpenChange, tab, model, editBlocked, submit, serverFeatures }: Props) {
   const [current, setCurrent] = useState<PlumbingSystemsTab>(tab)
   const [error, setError] = useState<string | null>(null)
   const systems = useMemo(() => pipeSystems(model), [model])
@@ -131,6 +117,7 @@ export function PlumbingSystemsDialog({ open, onOpenChange, tab, model, editBloc
                     <TableHead>Lines</TableHead>
                     <TableHead>Weight</TableHead>
                     <TableHead>Auto-size</TableHead>
+                    <TableHead>Plan headings</TableHead>
                     <TableHead>
                       <span className="sr-only">Standard look</span>
                     </TableHead>
@@ -138,7 +125,7 @@ export function PlumbingSystemsDialog({ open, onOpenChange, tab, model, editBloc
                 </TableHeader>
                 <TableBody>
                   {systems.map((s) => (
-                    <SystemRow key={s.id} system={s} projectMode={settings.sizingMode} canEdit={canEdit} send={send} />
+                    <SystemRow key={s.id} system={s} projectMode={settings.sizingMode} canEdit={canEdit} headingsSupported={!serverFeatures || serverFeatures.includes(ROUTING_PIPE_HEADINGS_FEATURE)} send={send} />
                   ))}
                 </TableBody>
               </Table>
@@ -193,7 +180,7 @@ export function PlumbingSystemsDialog({ open, onOpenChange, tab, model, editBloc
               systems={systems}
               canEdit={canEdit}
               send={send}
-              saveSchedule={(rows, label, source) => send(projectSettingsCommand(settings, { pipeInsulation: rows, ...(source !== undefined ? { pipeInsulationSource: source } : {}) }), label)}
+              saveSchedule={(rows, label, source) => send(projectSettingsCommand(settings, { pipeInsulation: [...rows], ...(source !== undefined ? { pipeInsulationSource: source } : {}) }), label)}
             />
           </TabsContent>
         </Tabs>
@@ -202,12 +189,13 @@ export function PlumbingSystemsDialog({ open, onOpenChange, tab, model, editBloc
   )
 }
 
-function SystemRow({ system, projectMode, canEdit, send }: { system: MepSystem; projectMode: PipeSizingMode; canEdit: boolean; send: (command: Command, label: string) => void }) {
+function SystemRow({ system, projectMode, canEdit, headingsSupported, send }: { system: MepSystem; projectMode: PipeSizingMode; canEdit: boolean; headingsSupported: boolean; send: (command: Command, label: string) => void }) {
   const style = systemStyle(system)
   const own = system.design?.pipe?.sizingMode
   const graphics = (patch: { colour?: string | null; pattern?: SystemLinePattern | null; weight?: SystemLineWeight | null }, label: string) => send({ type: 'set_system_graphics', systemId: system.id, ...patch }, `${label} on ${system.name}`)
   const custom = style.overridden.colour || style.overridden.pattern || style.overridden.weight
   const fuel = gasFuelOf(system)
+  const serviceAllowsAny = arbitraryPipeHeadings(system.domain, system.systemKind)
   return (
     <TableRow data-testid={`plumbing-system-${system.id}`}>
       <TableCell>
@@ -285,6 +273,27 @@ function SystemRow({ system, projectMode, canEdit, send }: { system: MepSystem; 
             <SelectItem value="auto">On: apply sizes</SelectItem>
           </SelectContent>
         </Select>
+      </TableCell>
+      <TableCell>
+        {serviceAllowsAny ? <span className="text-xs text-muted-foreground">Any (service)</span> : (
+          <Select
+            value={system.design?.pipe?.planHeadings === 'any' ? 'any' : 'default'}
+            disabled={!canEdit || !headingsSupported}
+            onValueChange={(v) => {
+              if (v !== 'any' && v !== 'default') return
+              send({ type: 'set_system_design', systemId: system.id, design: { pipe: { planHeadings: v === 'any' ? 'any' : null } } }, `set plan headings on ${system.name}`)
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={`Plan headings of ${system.name}`} data-testid="plumbing-system-headings">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="default">Standard</SelectItem>
+              <SelectItem value="any">Any heading</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
+        <div className="text-xs text-muted-foreground">{!headingsSupported ? 'Requires a newer server.' : 'Standard flags existing off-angle pipes; elbow turns are unchanged.'}</div>
       </TableCell>
       <TableCell>
         <Button variant="ghost" size="icon-sm" aria-label={`Standard look for ${system.name}`} title={custom ? 'Back to the standard look for this kind of system' : 'Already the standard look'} disabled={!canEdit || !custom} onClick={() => graphics({ colour: null, pattern: null, weight: null }, 'reset the look')}>

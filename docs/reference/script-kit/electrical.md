@@ -6,14 +6,21 @@ IES LM-63 photometrics, normal illuminance, NFPA 101 / IBC emergency egress chec
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`electrical.placeConduitBox`](#electricalplaceconduitbox): Puts a pull or junction box on a straight conduit already drawn.
 - [`electrical.comparePowerVariants`](#electricalcomparepowervariants): Compare two declared port graphs on one saved revision.
 - [`electrical.powerScenario`](#electricalpowerscenario): Review declared PV, inverter, storage, generator, transfer, grid and load interfaces with saved source pins.
+- [`electrical.loadBasis`](#electricalloadbasis): An electrical load basis for an engineering handoff, one row per listed consumer: a part and its electrical connector in the model, a source that declares its facts, or both.
+- [`electrical.utilityBoundary`](#electricalutilityboundary): A utility service boundary for an engineering handoff.
+- [`electrical.transformerCandidates`](#electricaltransformercandidates): Compare transformer types with what a board needs: its demand under the rules you name, its voltage and phases, and its source's voltage when you give one. types takes library ids or ids in the model; leave it out to compare every transformer type in the model.
+- [`electrical.officeReceptacleMinimum2020`](#electricalofficereceptacleminimum2020): Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K).
 - [`electrical.schoolLightingMinimum2020`](#electricalschoollightingminimum2020): Check the NEC 2020 Table 220.12 general lighting minimum for a school or university.
+- [`electrical.racewayProduct`](#electricalracewayproduct): Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing.
 - [`electrical.luminaireSourceEvidence`](#electricalluminairesourceevidence): Review saved native fixture IDs, effective LM-63 distribution hashes, representative fallback, ratings, and aiming without emitting IES text.
 - [`electrical.reviewEquipmentSupply`](#electricalreviewequipmentsupply): Compare a named source's modeled supply to one equipment part and 1–99 distinct candidate parts by ID.
 - [`electrical.deviceLoadVa`](#electricaldeviceloadva): Read a device's effective circuit load as a power_apparent Measure, including its connection type.
 - [`electrical.loadScenarios`](#electricalloadscenarios): Totals declared simultaneous-load scenarios on one panel's circuits: what if these circuits run together?
-- [`electrical.placeLoadScenarios`](#electricalplaceloadscenarios): Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before.
+- [`electrical.placeLoadScenarios`](#electricalplaceloadscenarios): Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals (including per-phase circuit totals excluding unassigned starting VA) are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before.
+- [`electrical.recordLoadScenarioDraft`](#electricalrecordloadscenariodraft): Saves one resolved declared simultaneous-load scenario on a panel as a status: "draft" decision record (ctx.decisions.record, key "electrical.load_scenario", anchored to the panel), recording its circuits, coincidence, optional starting load, per-phase circuit totals and basis as structured inputs so the assumption travels with the model.
 - [`electrical.setLuminaireIes`](#electricalsetluminaireies): Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type.
 - [`electrical.saveDemandProfile`](#electricalsavedemandprofile): Keeps a demand profile with the project as a demand_profile catalog record named by the profile's id, and returns the id.
 - [`electrical.applyLibraryDemandProfile`](#electricalapplylibrarydemandprofile): Saves a copy of a firm library's demand profile item (type demand_profile) in this project, recording the library item id and revision it came from.
@@ -21,16 +28,83 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDemandProfile`](#electricalsetdemandprofile): Makes a panel, switchboard or transformer name its own demand profile (a rules id or a saved name), with the required reason and optionally the facts the profile reads; profile: null clears it.
 - [`electrical.runPhotometrics`](#electricalrunphotometrics): Runs point-by-point IES LM-63 normal illuminance, 4-bounce spatially-resolved diffuse patch radiosity, optional CIE daylighting, and ASHRAE 90.1 LPD across active spaces/rooms on the script's live working model.
 - [`electrical.runDaylightAnalysis`](#electricalrundaylightanalysis): Runs a CIE Sky Dome + direct solar beam daylighting and Daylight Factor (DF%) study across active spaces/rooms with 4-bounce diffuse patch radiosity, glazing visible transmittance (T_vis), and 3D wall/ceiling/roof/furniture occlusion (skyModel: "cie_overcast" | "cie_clear" | "cie_intermediate").
-- [`electrical.exportRadiance`](#electricalexportradiance): Exports the live working model into standard LBNL Radiance scene text files (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs — zero runtime Radiance dependency.
+- [`electrical.annualDaylightStudy`](#electricalannualdaylightstudy): Runs a climate-based annual daylight study (sDA 300/50%, ASE 1000,250h, and annual occupied illuminance per IES LM-83-12 / LM-83-23) from caller-supplied hourly sky/weather data: either standard EnergyPlus Weather text (`epw`) or explicit hourly `{ month, day, hour, dniWm2, dhiWm2 }` records (`hourly`), with explicit `source` / `location` attribution.
+- [`electrical.exportRadiance`](#electricalexportradiance): Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs.
+- [`electrical.exportRadianceFile`](#electricalexportradiancefile): Queues a downloadable LBNL Radiance scene `.zip` archive (`target: "radiance"` on `EXPORT_TARGET_POINT`) written by the host from the saved model and returned in `exported_files`.
 - [`electrical.runEgressLightingCheck`](#electricalrunegresslightingcheck): Check modeled egress routes against the configured lighting limits at the start and after 90 minutes.
 - [`electrical.runExteriorPhotometrics`](#electricalrunexteriorphotometrics): Exterior site lighting grid, property-line spill and luminaire schedule (`electrical.photometrics_site`).
-- [`electrical.enablePhotometricOverlay`](#electricalenablephotometricoverlay): Toggles the 2D photometric footcandle grid, marching-squares iso-contour lines, and sub-threshold fail highlights on a floor or ceiling plan view (mode: "off" | "normal" | "egress").
+- [`electrical.enablePhotometricOverlay`](#electricalenablephotometricoverlay): Show footcandle readings, contours and failures on floor or ceiling plans (normal, egress, site or off).
+- [`electrical.branchWireSettings`](#electricalbranchwiresettings): Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent.
+- [`electrical.setRacewayInstallation`](#electricalsetracewayinstallation): Declare above or below grade and PVC schedule on one conduit segment for every linked feeder.
+- [`electrical.setBranchWireSettings`](#electricalsetbranchwiresettings): Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%.
+- [`electrical.reviewBranchWires`](#electricalreviewbranchwires): Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }.
 - [`electrical.setBranchWire`](#electricalsetbranchwire): Set a single-set branch wire size for voltage drop.
+- [`electrical.compareRacewayCosts`](#electricalcompareracewaycosts): Compare installed cost of splitting conduit runs vs upsizing wire.
+- [`electrical.conduitReview`](#electricalconduitreview): Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment.
+- [`electrical.setExtraConductors`](#electricalsetextraconductors): Replace all extra wires on one electrical link, or clear with [].
+- [`electrical.wirewayFill`](#electricalwirewayfill): Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366.
 - [`electrical.boxFill`](#electricalboxfill): Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition).
 - [`electrical.supplyFromHost`](#electricalsupplyfromhost): Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`).
 - [`electrical.insertDisconnect`](#electricalinsertdisconnect): Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch.
 - [`electrical.removeDisconnect`](#electricalremovedisconnect): Removes a dedicated inline disconnect and restores the equipment connector to the existing panel circuit.
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
+- [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
+- [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+
+## electrical.placeConduitBox
+
+Puts a pull or junction box on a straight conduit already drawn. The run ends at one hub and carries on from the opposite one, so its bends count from zero again past the box (360° between pull points), and the other two hubs are free to start runs from: conduit has no tee, so a run that splits, splits here. Without `kind`: a junction box up to 1 in. conduit, a pull box from 1-1/4 to 4 in. Returns the pieces `before` and `after`, and `connector(hub)`. Refused where the box doesn't fit the piece, covers a branch, or has no hub the conduit's size. Box fill, angle pulls and support aren't checked.
+
+```ts
+placeConduitBox(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; kind?: "pull" | "junction"; type?: string; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly before: string; readonly after: string; connector(hub: string): ReturnType<PlacedPart["connector"]> }
+```
+
+Topics: pull box, junction box, conduit box, conduit tee, split conduit, 360 degrees, conduit bends, pull point
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- hangers-and-pull-box
+ * Hangs a pipe from the slab above on clevis hangers and a trapeze, then puts a pull box in a conduit run so its
+ * bends count from zero past the box. Hanger capacity, spacing and anchors, and box fill and angle pulls, aren't checked.
+ */
+import { building, defineScript, electrical, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Hang a pipe from the slab above and put a pull box in a feeder conduit." });
+    const level = building.level(ctx, { name: "Hanger study", elevation: ft(460), buildingStory: false });
+    const above = building.level(ctx, { name: "Hanger study, slab above", elevation: ft(472), buildingStory: false });
+    const p = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+    building.floor(ctx, { level: above, points: [p(-4, -4), p(44, -4), p(44, 8), p(-4, 8)], thickness: inch(8) });
+
+    const pipe = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(4), "copper"), system: { id: "study-hung-cw", kind: "domestic_cold_water", name: "Hung cold water (study)" }, height: ft(9), points: [p(0, 0), p(40, 0)] });
+    const clevises = [5, 15, 25].map((x) => routes.placeHanger(ctx, { segment: pipe.segment(1), at: ft(x), rods: "to_structure" }));
+    const trapeze = routes.placeHanger(ctx, { segment: pipe.segment(1), at: ft(35), type: "builtin:hanger-trapeze-24@1", rods: ft(1.5) });
+    // A length given by hand is a measure; "to_structure" reads the slab again.
+    routes.setRodLength(ctx, { hangers: trapeze.id, rods: "to_structure" });
+
+    const feeder = { level, domain: "conduit", size: routes.conduit(inch(2), "emt"), system: { id: "study-feeder", kind: "power", name: "Feeder (study)" }, height: ft(10) } as const;
+    const run = routes.along(ctx, { ...feeder, points: [p(0, 20), p(20, 20), p(20, 40), p(50, 40), p(50, 60), p(70, 60)] });
+    const box = electrical.placeConduitBox(ctx, { segment: run.segment(3), at: ft(15), mark: "PB-S1" });
+    // Four 90° bends are all a run may have between pull points. The box makes room for a fifth.
+    routes.along(ctx, { ...feeder, from: routes.atRunEnd(run.segment(5), "end"), turnAtStart: true, points: [p(70, 60), p(70, 80)] });
+
+    ctx.report("Hangers and box", { clevisType: clevises[0]?.typeId, rodsMm: [...clevises, trapeze].map((h) => Math.round(h.rodLengthMm)), box: box.typeId });
+    ctx.label("Hung pipe and a conduit pull box");
+  },
+});
+```
+
+</details>
 
 ## electrical.comparePowerVariants
 
@@ -116,6 +190,184 @@ export default defineScript({
 
 </details>
 
+## electrical.loadBasis
+
+An electrical load basis for an engineering handoff, one row per listed consumer: a part and its electrical connector in the model, a source that declares its facts, or both. Keeps real power (W), apparent power (VA), frequency (Hz), coincidence (a ratio) and inrush (A) as separate typed values and never derives one from another. A connector gives its apparent power and voltage; a part's nameplate value counts only when the part has one electrical connector. Declared values count only while their pin matches the digest saved on a drawing underlay (sha256, sha384 or sha512); a disagreement between the source and the model is listed, not resolved. The connected subtotals say how many rows fed them. Phase comes only from a pinned source. Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists it; the result is not a demand, a service size or a utility answer. Include the parts, their part types and the source underlays in reads.
+
+```ts
+loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport
+```
+
+Topics: load basis, electrical load list, consumer list, connected load, real power, apparent power, VA, watts, coincidence, inrush, engineering handoff, source pin, missing inputs
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * An electrical load basis for a handoff to an electrical engineer (Showcase sheet G-942, second table). Read-only:
+ * nothing is edited, so there is nothing to approve. Each row keeps apart what the part says in the model, what a
+ * pinned source declares and what is still missing. The subtotals say how many rows fed them. Not a demand or a
+ * service size.
+ */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["rec-110", "underlay-g942-consumer-schedule"] },
+  parameters: {},
+  run(ctx) {
+    // The pump's schedule page isn't linked in the Showcase, so its pin reads as missing and its values aren't counted.
+    const schedule = { underlayId: "underlay-g942-consumer-schedule", digest: "sha256:" + "7d3a".repeat(16), locator: "Consumer schedule, row P-01" };
+    const report = electrical.loadBasis(ctx, { consumers: [
+      { id: "R-04", label: "Wall receptacle, Level 1 east wall", native: { partId: "rec-110", connectorId: "power" } },
+      { id: "P-01", label: "Booster pump (schedule only)", declared: { source: schedule, facts: {
+        connectedW: units.of("power_real", 2, "kW"), connectedVa: units.of("power_apparent", 2.5, "kVA"), frequency: units.of("frequency", 60, "Hz"),
+        coincidence: units.of("ratio", 0.8, "1"), inrush: units.of("current", 18, "A"), phase: "three_phase",
+      } } },
+      { id: "FUT-1", label: "Future process line", exclusion: "Outside this handoff; a later phase" },
+    ] });
+    ctx.report("Load basis by consumer", report.rows.map((r) => ({ id: r.id, state: r.state, counted: r.counted, missing: r.missing })));
+    ctx.report("Connected subtotals", report.connectedSubtotals);
+    ctx.report("Full load basis report", report);
+  },
+});
+```
+
+</details>
+
+## electrical.utilityBoundary
+
+A utility service boundary for an engineering handoff. Names the service point as a part and its electrical connector, with its level, insertion point, base elevation, voltage and poles as modeled (not a surveyed point). Keeps what the utility side and the customer side each provide as stated text, reads the receiving equipment (it can be the service point's own connector), and checks that a named feeder runs from the service point's part to the receiving connector. A feeder never proves a utility connection. The project's estimate and the utility's charge are two separate amounts in minor units with their own currency, reference and pin: never converted, added or compared. An amount is evidenced only while its pin matches the digest saved on a drawing underlay (sha256, sha384 or sha512). Lists up to 20 outstanding inputs, each supplied only by a matching pin. Runs on a saved revision and edits nothing. Anything missing keeps the report unverified and is listed; it is not a service size, an availability answer or a cost. Include the parts, their part types, the feeder and the source underlays in reads.
+
+```ts
+utilityBoundary(ctx: ScriptContext, spec: UtilityBoundarySpec): UtilityBoundaryReport
+```
+
+Topics: utility boundary, service point, point of demarcation, service entrance, utility side, customer side, receiving equipment, utility charge, estimate, engineering handoff, source pin, outstanding inputs
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * A utility service boundary for a handoff to an electrical engineer (Showcase sheet G-942, third table). Read-only:
+ * nothing is edited, so there is nothing to approve. The service point is a part and its electrical connector in the
+ * model. What each side provides is kept as stated. The project's estimate and the utility's charge stay two separate
+ * amounts with their own pins: never converted or added. Not a service size, an availability answer or a cost.
+ */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["mdp", "underlay-g942-utility-letter", "underlay-g942-service-estimate"], levels: true },
+  parameters: {},
+  run(ctx) {
+    // Neither page is linked in the Showcase, so both pins read as missing and the estimate isn't evidenced.
+    const letter = (locator: string) => ({ underlayId: "underlay-g942-utility-letter", digest: "sha256:" + "5e81".repeat(16), locator });
+    const report = electrical.utilityBoundary(ctx, {
+      servicePoint: {
+        identifier: "Main service at switchboard MDP",
+        endpoint: { partId: "mdp", connectorId: "feeder" },
+        utilitySide: "Pad transformer and service conductors up to the MDP line terminals",
+        customerSide: "MDP from its line terminals, and everything downstream",
+        source: letter("Service letter, point of delivery"),
+      },
+      // The service lands on MDP's own line terminals, so no feeder is needed between the two.
+      receiving: { partId: "mdp", connectorId: "feeder" },
+      estimate: {
+        reference: "Service estimate EST-04",
+        amount: { minor: 1_850_000, currency: "USD" },
+        source: { underlayId: "underlay-g942-service-estimate", digest: "sha256:" + "c07a".repeat(16), locator: "Estimate EST-04, service line" },
+      },
+      requiredInputs: [
+        { id: "fault-current", description: "Available fault current at the service point, from the utility" },
+        { id: "metering", description: "Meter location and type" },
+        { id: "letter", description: "Signed service letter", source: letter("Service letter, signature block") },
+      ],
+    });
+    ctx.report("Service point", { ...report.servicePoint, receiving: report.receiving, sameEquipment: report.sameEquipment });
+    ctx.report("Estimate and utility charge, kept apart", { estimate: report.estimate, utilityCharge: report.utilityCharge });
+    ctx.report("Still missing", report.missing);
+    ctx.report("Full utility boundary report", report);
+  },
+});
+```
+
+</details>
+
+## electrical.transformerCandidates
+
+Compare transformer types with what a board needs: its demand under the rules you name, its voltage and phases, and its source's voltage when you give one. types takes library ids or ids in the model; leave it out to compare every transformer type in the model. Each type comes back with its loading as a percent of its kVA, full-load amps each side, its %Z when the type gives one, the fault current at its secondary terminals when the source's is known, a result (matches, differs or not_known) and the reasons. A result of matches covers only the checks made: with no source, checks.primary stays not_known. Read only. It picks none, adds no spare capacity and doesn't size the overcurrent protection; unresolved lists what is still open. A board with incomplete loads, or none, comes back as { refused }.
+
+```ts
+transformerCandidates(ctx: ScriptContext, spec: TransformerCandidatesSpec): TransformerCandidatesResult
+```
+
+Topics: transformer selection, transformer candidates, transformer size, transformer kVA, step-down transformer, impedance, percent Z, secondary fault current, full-load amps, transformer loading
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Transformer candidates for a board (Showcase sheet G-942, fourth table). Read-only: nothing is edited.
+ *
+ * Compares the 45, 75 and 112.5 kVA transformers in the parts library with what LP-1 needs, fed from MDP: demand,
+ * voltage, phases, full-load amps, and the fault current at the secondary where a product gives its %Z. It picks
+ * none and doesn't size the overcurrent protection; the report lists what is still open.
+ *
+ * Run it: `npm run example -- transformer-candidates --showcase`.
+ */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "level", "room", "space", "zone", "determination", "view"] },
+  parameters: {},
+  run(ctx) {
+    if (ctx.model.find("lp-1")?.kind !== "part") {
+      ctx.report("Not compared", "Open the Showcase model, which has panel LP-1 on sheet G-942.");
+      return;
+    }
+    const answer = electrical.transformerCandidates(ctx, {
+      panel: "LP-1", source: "MDP", necEdition: "2023",
+      types: ["45kva-square-d-exn45t3h", "75kva-square-d-exn75t3h", "112_5kva-square-d-exn112t3h"].map((s) => `builtin:transformer-${s}@1`),
+    });
+    if (answer.refused !== undefined) return ctx.report("Not compared", answer.refused);
+    ctx.report("What LP-1 needs", answer.basis);
+    ctx.report("Candidates", answer.candidates);
+    ctx.report("Still open", answer.unresolved);
+  },
+});
+```
+
+</details>
+
+## electrical.officeReceptacleMinimum2020
+
+Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K). Give the positive area served and the actual count of ordinary single or duplex yokes. Count each duplex once. The higher of 1 VA/ft² and 180 VA per yoke sets minimumVa. Use only where the office building rule applies and all general receptacles use this yoke rate. Verify scope and adopted rates. This check leaves connected loads, schedules and demand unchanged.
+
+```ts
+officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum
+```
+
+Topics: office receptacles, receptacle load, office building, receptacle minimum, duplex yokes, yoke count, 180 VA, NEC 220.14(K), 220.14(I), office outlets
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Office receptacles", electrical.officeReceptacleMinimum2020(units.of("area", 1000, "ft2"), 4));
+  },
+});
+```
+
+</details>
+
 ## electrical.schoolLightingMinimum2020
 
 Check the NEC 2020 Table 220.12 general lighting minimum for a school or university. Give positive area served by the supply under this row. Uses the US customary rate of 3 VA/ft² including continuous loading, converting the input to ft². Verify the adopted table before permit use. Compare against lighting used for sizing without summing the two or adding 25% again. Leaves panel schedules, demand and connected loads unchanged.
@@ -136,6 +388,54 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.report("School lighting", electrical.schoolLightingMinimum2020(units.of("area", 1000, "ft2")));
+  },
+});
+```
+
+</details>
+
+## electrical.racewayProduct
+
+Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing. Returns a part definition for save_part_types. Supply maker, catalog, source, conduitType, tradeInches, outsideDiameterMm and internalAreaMm2. Face the cover with the top hub up. Give offsets in X,Z on top and bottom, Y,Z on sides, X,Y on the back. Sweeps start along +X and turn toward +Y. Verify product listing, access and pull points separately.
+
+```ts
+racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition
+```
+
+Topics: conduit body, conduit fitting, conduit sweep, manufactured sweep, EMT fitting, raceway fitting, LB conduit body, conduit hubs, raceway product, electrical.raceway_product
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic drawing records only. Use verified dimensions and distinct type IDs for real products. */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const bodyId = "example.raceway-ll", sweepId = "example.raceway-sweep";
+    if (ctx.model.find(bodyId) || ctx.model.find(sweepId)) throw new Error("The sample types already exist. Use a fresh model.");
+    const section = {
+      maker: "Synthetic", source: "Example drawing A, page 1", conduitType: "emt",
+      tradeInches: 0.75, outsideDiameterMm: 23.42, internalAreaMm2: 343,
+    } as const;
+    const body = electrical.racewayProduct(ctx, {
+      ...section, catalog: "LL-1", kind: "LL", widthMm: 48, lengthMm: 160, depthMm: 55,
+      hubs: [
+        { face: "top", offsetMm: [0, 0], projectionMm: 20, diameterMm: 30 },
+        { face: "left", offsetMm: [0, 0], projectionMm: 20, diameterMm: 30 },
+      ],
+    });
+    const sweep = electrical.racewayProduct(ctx, {
+      ...section, catalog: "SW-1", kind: "sweep", angleDeg: 90, radiusMm: 157,
+      inletStraightMm: 30, outletStraightMm: 50,
+    });
+    ctx.report("Type dimensions in mm and mm²", { body: body.typeValues, sweep: sweep.typeValues });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: bodyId, definition: body }, { typeId: sweepId, definition: sweep }] });
+    ctx.note({ publicNote: "Add two synthetic EMT fitting types for the drawing example." });
   },
 });
 ```
@@ -246,13 +546,13 @@ export default defineScript({
 
 ## electrical.loadScenarios
 
-Totals declared simultaneous-load scenarios on one panel's circuits: what if these circuits run together? Each scenario is { name, circuits, coincidence, inrushVa?, basis }: circuits by id or by the name the schedule prints ("LP-1-3"), coincidence the declared share of their connected load that runs at once (0 to 1, both ends allowed), inrushVa a declared extra starting load (VA or a power measure), basis where the assumptions come from. Up to 6 scenarios of up to 84 circuits. Each row gives connectedVa, simultaneousVa (connected x coincidence + starting) and simultaneousA (an equivalent line current at the panel's voltage, not a phase current or a rating); largest names the biggest (null on a tie, with largestCandidates). A circuit that is missing, listed twice, ambiguous by name, lacking load evidence or serving something with no load to count leaves its scenario unresolved: null totals and the reasons, never a partial total. Same as ctx.read("electrical.loads", { panel, scenarios: [{ name, circuits, coincidence, inrush_va, basis }] }). Needs every part, part_type, service_link, service_catalog, organization and load_point record in the reads; a partial or area-only read is refused. Totals of declared assumptions, not a code demand calculation: no rating is chosen and no on-site source is subtracted. Read only.
+Totals declared simultaneous-load scenarios on one panel's circuits: what if these circuits run together? Each scenario is { name, circuits, coincidence, inrushVa?, basis }: circuits by id or by the name the schedule prints ("LP-1-3"), coincidence the declared share of their connected load that runs at once (0 to 1, both ends allowed), inrushVa a declared extra starting load (VA or a power measure), basis where the assumptions come from. Up to 6 scenarios of up to 84 circuits. Each row gives connectedVa, simultaneousVa (connected x coincidence + starting), simultaneousA (an equivalent line current at the panel's voltage, not a phase current or a rating), and perPhase (per-phase connectedVa, simultaneousVa and simultaneousA from each named circuit's panel phase assignments at coincidence, excluding any unassigned inrushVa); largest names the biggest (null on a tie, with largestCandidates). A circuit that is missing, listed twice, ambiguous by name, lacking load evidence or serving something with no load to count leaves its scenario unresolved: null totals (including perPhase: null) and the reasons, never a partial total. Same as ctx.read("electrical.loads", { panel, scenarios: [{ name, circuits, coincidence, inrush_va, basis }] }). Needs every part, part_type, service_link, service_catalog, organization and load_point record in the reads; a partial or area-only read is refused. Totals of declared assumptions, not a code demand calculation: no rating is chosen and no on-site source is subtracted. Read only.
 
 ```ts
 loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
 ```
 
-Topics: load scenario, load scenarios, simultaneous load, coincidence, coincident load, starting load, inrush, what if circuits run together, declared assumptions, equivalent line current, electrical.loads scenarios
+Topics: load scenario, load scenarios, simultaneous load, coincidence, coincident load, starting load, inrush, what if circuits run together, declared assumptions, equivalent line current, per-phase load scenario, phase totals, electrical.loads scenarios
 
 <details><summary>Example script</summary>
 
@@ -263,16 +563,20 @@ Topics: load scenario, load scenarios, simultaneous load, coincidence, coinciden
  * Each scenario names a panel's circuits, the share of their connected load
  * that runs at once (its coincidence), an optional extra starting load and
  * where those assumptions come from. electrical.loadScenarios totals each one
- * from the circuits (connected VA x coincidence + starting VA, and the
- * equivalent line current) and names the largest; a missing circuit, or one
- * with nothing to count, leaves its scenario unresolved with the reason.
+ * from the circuits (connected VA x coincidence + starting VA, the equivalent
+ * line current, and per-phase circuit totals excluding unassigned starting VA)
+ * and names the largest; a missing circuit, or one with nothing to count,
+ * leaves its scenario unresolved with the reason.
  * electrical.placeLoadScenarios puts the same scenarios on a sheet as a live
- * block that reprints when a circuit changes.
+ * block that reprints when a circuit changes. Pass `recordDraft: true` to
+ * save the largest scenario as a `status: "draft"` decision record on the
+ * panel via `electrical.recordLoadScenarioDraft` so the assumption and basis
+ * travel with the model (an edit to preview and approve).
  *
  * On the Showcase it reads panel LP-1's saved circuits (the ones sheet E-170
- * prints) and changes nothing. On any other model it builds a small sample
- * panel with two receptacle circuits and places the live block on sheet
- * E-171.
+ * prints) and changes nothing unless `recordDraft` is enabled. On any other
+ * model it builds a small sample panel with two receptacle circuits and places
+ * the live block on sheet E-171.
  *
  * Totals of declared assumptions, not a code demand calculation: no rating
  * is chosen and no on-site source is subtracted.
@@ -286,10 +590,12 @@ const BASIS = "Example assumption, not an engineer's review.";
 export default defineScript({
   kind: "layout",
   // A total needs every part, part type, circuit and catalog record: a partial read is refused.
-  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"] },
-  parameters: {},
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet", "determination"] },
+  parameters: {
+    recordDraft: { type: "boolean", default: false, label: "Save the largest scenario as a draft decision record (an edit to preview and approve)" },
+  },
   notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
-  run(ctx) {
+  run(ctx, { recordDraft }) {
     const showcase = ctx.model.find("lp-1");
     if (showcase?.kind === "part") {
       // Showcase: LP-1's saved circuits, by id and by the name its schedule prints.
@@ -298,8 +604,17 @@ export default defineScript({
         { name: "Reception receptacles only", circuits: ["LP-1-3"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
       ];
       const result = electrical.loadScenarios(ctx, "LP-1", scenarios);
-      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
       ctx.report("Largest", result.largest ?? "none named");
+      if (recordDraft) {
+        const picked = scenarios.find((s) => s.name === result.largest);
+        if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+        ctx.note({ publicNote: "Draft a declared load scenario on LP-1 for review. No equipment rating is chosen." });
+        const determinationId = electrical.recordLoadScenarioDraft(ctx, "LP-1", picked, { decidedBy: "Example engineer" });
+        ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+        ctx.label(`Record draft load scenario "${picked.name}" on LP-1 (without choosing a rating)`);
+        return;
+      }
       ctx.label("Read declared load scenarios on LP-1, without choosing a rating");
       return;
     }
@@ -317,11 +632,17 @@ export default defineScript({
       { name: "First circuit only", circuits: ["SC-1-1"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
     ];
     const result = electrical.loadScenarios(ctx, panel, scenarios);
-    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
 
     // The same scenarios as a live block: totals are worked out each time the sheet draws.
     const sheet = documents.sheet(ctx, { number: "E-171", name: "Declared load scenarios" });
     electrical.placeLoadScenarios(ctx, sheet, panel, scenarios, { x: units.mm(40), y: units.mm(30) });
+    if (recordDraft) {
+      const picked = scenarios.find((s) => s.name === result.largest);
+      if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+      const determinationId = electrical.recordLoadScenarioDraft(ctx, panel, picked, { decidedBy: "Example engineer" });
+      ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+    }
     ctx.label(`Declared load scenarios on SC-1: largest ${result.largest ?? "none named"}`);
   },
 });
@@ -331,13 +652,13 @@ export default defineScript({
 
 ## electrical.placeLoadScenarios
 
-Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before. An unresolved scenario prints UNRESOLVED with the reason. Checks the scenarios with electrical.loadScenarios first; a name, basis or circuit list over 400 characters, or a circuit with ";" in it, can't be stored on a block and is refused. Returns the block's id.
+Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals (including per-phase circuit totals excluding unassigned starting VA) are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before. An unresolved scenario prints UNRESOLVED with the reason. Checks the scenarios with electrical.loadScenarios first; a name, basis or circuit list over 400 characters, or a circuit with ";" in it, can't be stored on a block and is refused. Returns the block's id.
 
 ```ts
 placeLoadScenarios(ctx: ScriptContext, sheet: string, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[], at: { x: Measure; y: Measure }, opts?: { id?: string; title?: string; textSize?: Measure }): string
 ```
 
-Topics: load scenario on a sheet, live load scenarios, simultaneous load sheet, electrical.load_scenarios, calculation block, coincidence
+Topics: load scenario on a sheet, live load scenarios, simultaneous load sheet, electrical.load_scenarios, calculation block, coincidence, per-phase
 
 <details><summary>Example script</summary>
 
@@ -348,16 +669,20 @@ Topics: load scenario on a sheet, live load scenarios, simultaneous load sheet, 
  * Each scenario names a panel's circuits, the share of their connected load
  * that runs at once (its coincidence), an optional extra starting load and
  * where those assumptions come from. electrical.loadScenarios totals each one
- * from the circuits (connected VA x coincidence + starting VA, and the
- * equivalent line current) and names the largest; a missing circuit, or one
- * with nothing to count, leaves its scenario unresolved with the reason.
+ * from the circuits (connected VA x coincidence + starting VA, the equivalent
+ * line current, and per-phase circuit totals excluding unassigned starting VA)
+ * and names the largest; a missing circuit, or one with nothing to count,
+ * leaves its scenario unresolved with the reason.
  * electrical.placeLoadScenarios puts the same scenarios on a sheet as a live
- * block that reprints when a circuit changes.
+ * block that reprints when a circuit changes. Pass `recordDraft: true` to
+ * save the largest scenario as a `status: "draft"` decision record on the
+ * panel via `electrical.recordLoadScenarioDraft` so the assumption and basis
+ * travel with the model (an edit to preview and approve).
  *
  * On the Showcase it reads panel LP-1's saved circuits (the ones sheet E-170
- * prints) and changes nothing. On any other model it builds a small sample
- * panel with two receptacle circuits and places the live block on sheet
- * E-171.
+ * prints) and changes nothing unless `recordDraft` is enabled. On any other
+ * model it builds a small sample panel with two receptacle circuits and places
+ * the live block on sheet E-171.
  *
  * Totals of declared assumptions, not a code demand calculation: no rating
  * is chosen and no on-site source is subtracted.
@@ -371,10 +696,12 @@ const BASIS = "Example assumption, not an engineer's review.";
 export default defineScript({
   kind: "layout",
   // A total needs every part, part type, circuit and catalog record: a partial read is refused.
-  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"] },
-  parameters: {},
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet", "determination"] },
+  parameters: {
+    recordDraft: { type: "boolean", default: false, label: "Save the largest scenario as a draft decision record (an edit to preview and approve)" },
+  },
   notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
-  run(ctx) {
+  run(ctx, { recordDraft }) {
     const showcase = ctx.model.find("lp-1");
     if (showcase?.kind === "part") {
       // Showcase: LP-1's saved circuits, by id and by the name its schedule prints.
@@ -383,8 +710,17 @@ export default defineScript({
         { name: "Reception receptacles only", circuits: ["LP-1-3"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
       ];
       const result = electrical.loadScenarios(ctx, "LP-1", scenarios);
-      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
       ctx.report("Largest", result.largest ?? "none named");
+      if (recordDraft) {
+        const picked = scenarios.find((s) => s.name === result.largest);
+        if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+        ctx.note({ publicNote: "Draft a declared load scenario on LP-1 for review. No equipment rating is chosen." });
+        const determinationId = electrical.recordLoadScenarioDraft(ctx, "LP-1", picked, { decidedBy: "Example engineer" });
+        ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+        ctx.label(`Record draft load scenario "${picked.name}" on LP-1 (without choosing a rating)`);
+        return;
+      }
       ctx.label("Read declared load scenarios on LP-1, without choosing a rating");
       return;
     }
@@ -402,11 +738,123 @@ export default defineScript({
       { name: "First circuit only", circuits: ["SC-1-1"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
     ];
     const result = electrical.loadScenarios(ctx, panel, scenarios);
-    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
 
     // The same scenarios as a live block: totals are worked out each time the sheet draws.
     const sheet = documents.sheet(ctx, { number: "E-171", name: "Declared load scenarios" });
     electrical.placeLoadScenarios(ctx, sheet, panel, scenarios, { x: units.mm(40), y: units.mm(30) });
+    if (recordDraft) {
+      const picked = scenarios.find((s) => s.name === result.largest);
+      if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+      const determinationId = electrical.recordLoadScenarioDraft(ctx, panel, picked, { decidedBy: "Example engineer" });
+      ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+    }
+    ctx.label(`Declared load scenarios on SC-1: largest ${result.largest ?? "none named"}`);
+  },
+});
+```
+
+</details>
+
+## electrical.recordLoadScenarioDraft
+
+Saves one resolved declared simultaneous-load scenario on a panel as a status: "draft" decision record (ctx.decisions.record, key "electrical.load_scenario", anchored to the panel), recording its circuits, coincidence, optional starting load, per-phase circuit totals and basis as structured inputs so the assumption travels with the model. Refuses unresolved scenarios, partial reads, a blank decidedBy or a draft exceeding 50 inputs. Each circuit needs one input in addition to the scenario and phase values. Always records as draft (never promotes to recorded). Returns the determination id.
+
+```ts
+recordLoadScenarioDraft(ctx: ScriptContext, panel: string | PlacedPart, scenario: LoadScenarioSpec, opts: RecordLoadScenarioDraftOptions): string
+```
+
+Topics: draft decision, save load scenario, record load scenario, load scenario decision, simultaneous load draft, decision record, declared assumptions
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Declared panel load scenarios: "what if these circuits run together?"
+ *
+ * Each scenario names a panel's circuits, the share of their connected load
+ * that runs at once (its coincidence), an optional extra starting load and
+ * where those assumptions come from. electrical.loadScenarios totals each one
+ * from the circuits (connected VA x coincidence + starting VA, the equivalent
+ * line current, and per-phase circuit totals excluding unassigned starting VA)
+ * and names the largest; a missing circuit, or one with nothing to count,
+ * leaves its scenario unresolved with the reason.
+ * electrical.placeLoadScenarios puts the same scenarios on a sheet as a live
+ * block that reprints when a circuit changes. Pass `recordDraft: true` to
+ * save the largest scenario as a `status: "draft"` decision record on the
+ * panel via `electrical.recordLoadScenarioDraft` so the assumption and basis
+ * travel with the model (an edit to preview and approve).
+ *
+ * On the Showcase it reads panel LP-1's saved circuits (the ones sheet E-170
+ * prints) and changes nothing unless `recordDraft` is enabled. On any other
+ * model it builds a small sample panel with two receptacle circuits and places
+ * the live block on sheet E-171.
+ *
+ * Totals of declared assumptions, not a code demand calculation: no rating
+ * is chosen and no on-site source is subtracted.
+ *
+ * Run it: `npm run example -- panel-load-scenarios`.
+ */
+import { building, defineScript, documents, electrical, equipment, units, type LoadScenarioSpec } from "@permitzip/bim-script";
+
+const BASIS = "Example assumption, not an engineer's review.";
+
+export default defineScript({
+  kind: "layout",
+  // A total needs every part, part type, circuit and catalog record: a partial read is refused.
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet", "determination"] },
+  parameters: {
+    recordDraft: { type: "boolean", default: false, label: "Save the largest scenario as a draft decision record (an edit to preview and approve)" },
+  },
+  notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
+  run(ctx, { recordDraft }) {
+    const showcase = ctx.model.find("lp-1");
+    if (showcase?.kind === "part") {
+      // Showcase: LP-1's saved circuits, by id and by the name its schedule prints.
+      const scenarios: LoadScenarioSpec[] = [
+        { name: "Receptacles with EF-1 starting", circuits: ["ckt-lp-gfci", "ckt-lp-rec", "ckt-lp-ef1"], coincidence: 0.75, inrushVa: 600, basis: `${BASIS} Three in four at once, plus EF-1 starting.` },
+        { name: "Reception receptacles only", circuits: ["LP-1-3"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
+      ];
+      const result = electrical.loadScenarios(ctx, "LP-1", scenarios);
+      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
+      ctx.report("Largest", result.largest ?? "none named");
+      if (recordDraft) {
+        const picked = scenarios.find((s) => s.name === result.largest);
+        if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+        ctx.note({ publicNote: "Draft a declared load scenario on LP-1 for review. No equipment rating is chosen." });
+        const determinationId = electrical.recordLoadScenarioDraft(ctx, "LP-1", picked, { decidedBy: "Example engineer" });
+        ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+        ctx.label(`Record draft load scenario "${picked.name}" on LP-1 (without choosing a rating)`);
+        return;
+      }
+      ctx.label("Read declared load scenarios on LP-1, without choosing a rating");
+      return;
+    }
+
+    // Any other model: a sample 120/208 V panel with two receptacle circuits.
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: { x: units.ft(0), y: units.ft(0) }, mark: "SC-1" });
+    const circuits = ["sample-circuit-1", "sample-circuit-3"];
+    for (const [i, linkId] of circuits.entries()) {
+      const outlets = [0, 1].map((j) => equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: { x: units.ft(4 + i * 6 + j * 2), y: units.ft(0) }, mark: `SC-R${i * 2 + j + 1}` }));
+      ctx.edit({ type: "create_service_link", linkId, sourceId: panel.id, positions: [i * 2 + 1], electrical: { ratingA: 20 }, description: `Sample receptacles ${i + 1}`, members: outlets.map((o) => ({ elementId: o.id })) });
+    }
+    const scenarios: LoadScenarioSpec[] = [
+      { name: "Both circuits", circuits, coincidence: 0.75, inrushVa: 300, basis: `${BASIS} Overlap with a starting allowance.` },
+      { name: "First circuit only", circuits: ["SC-1-1"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
+    ];
+    const result = electrical.loadScenarios(ctx, panel, scenarios);
+    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
+
+    // The same scenarios as a live block: totals are worked out each time the sheet draws.
+    const sheet = documents.sheet(ctx, { number: "E-171", name: "Declared load scenarios" });
+    electrical.placeLoadScenarios(ctx, sheet, panel, scenarios, { x: units.mm(40), y: units.mm(30) });
+    if (recordDraft) {
+      const picked = scenarios.find((s) => s.name === result.largest);
+      if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+      const determinationId = electrical.recordLoadScenarioDraft(ctx, panel, picked, { decidedBy: "Example engineer" });
+      ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+    }
     ctx.label(`Declared load scenarios on SC-1: largest ${result.largest ?? "none named"}`);
   },
 });
@@ -416,7 +864,7 @@ export default defineScript({
 
 ## electrical.setLuminaireIes
 
-Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type. For a checked result, supply emergencyMode, emergencyLumens or emergencyBallastFactor, emergencyRuntimeMin at connected load and emergencyEndFactor (minimum fraction maintained). Inferred sources and typical output are previews only.
+Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type. Use emergencyMode: "self_powered" for portable light towers or self-contained units that bring their own power (full output, no 90-minute derate, no building service link required, and controlled only by their own switch). For a checked result, supply emergencyMode, emergencyLumens or emergencyBallastFactor, emergencyRuntimeMin at connected load and emergencyEndFactor (minimum fraction maintained). Inferred sources and typical output are previews only.
 
 ```ts
 setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void
@@ -614,9 +1062,39 @@ export default defineScript({
 
 </details>
 
+## electrical.annualDaylightStudy
+
+Runs a climate-based annual daylight study (sDA 300/50%, ASE 1000,250h, and annual occupied illuminance per IES LM-83-12 / LM-83-23) from caller-supplied hourly sky/weather data: either standard EnergyPlus Weather text (`epw`) or explicit hourly `{ month, day, hour, dniWm2, dhiWm2 }` records (`hourly`), with explicit `source` / `location` attribution. Reuses the model's room sensor grids, exterior/roof/borrowed glazing apertures, 4-bounce diffuse daylight factors, and 3D occlusion (walls, overhangs, roofs, skylights) with NOAA solar position respecting site latitude, longitude, timezone, and `trueNorthDeg`. Fails closed on missing site coordinates or empty/malformed weather data; reports unstudied rooms honestly in `unstudied` with reasons and states blinds-off assumptions explicitly. Strictly read-only. Declare `reads: { all: true }`.
+
+```ts
+annualDaylightStudy(ctx: ScriptContext, spec: AnnualDaylightStudySpec): AnnualDaylightStudyResult
+```
+
+Topics: annual daylight, sDA, ASE, sDA 300/50, ASE 1000, IES LM-83, LM-83, EPW, weather file, climate-based daylight, daylight autonomy, annual sunlight exposure, DNI, DHI, LEED daylight, glare, occupied hours
+
+Search phrases: annual daylight sDA ASE, compute sDA 300/50 and ASE 1000 250h from EPW weather file, climate-based annual daylight study IES LM-83
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const hourly = Array.from({ length: 365 }, (_, d) => Array.from({ length: 10 }, (_, i) => ({ month: Math.min(12, Math.floor(d / 30.44) + 1), day: Math.min(28, (d % 28) + 1), hour: 8 + i, dniWm2: 500, dhiWm2: 120 }))).flat();
+    const res = electrical.annualDaylightStudy(ctx, { level: "Level 1", hourly, source: "Caller hourly sky profile", site: { latitudeDeg: 37.54, longitudeDeg: -77.44, tzOffsetHours: -5 } });
+    ctx.report("Annual daylight (sDA / ASE)", { summary: res.summary, rooms: res.rooms.map((r) => ({ room: r.number, sdaPct: r.sdaPct, asePct: r.asePct, meanLux: r.meanOccupiedLux })) });
+  },
+});
+```
+
+</details>
+
 ## electrical.exportRadiance
 
-Exports the live working model into standard LBNL Radiance scene text files (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs — zero runtime Radiance dependency.
+Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs. For a downloadable `.zip` archive written by the host from the saved model without `ctx.report` size limits, use `electrical.exportRadianceFile` (or `documents.exportModel` with `format: "radiance"`).
 
 ```ts
 exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
@@ -635,8 +1113,36 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     building.room(ctx, { level: "L1", number: "101", name: "Open Office", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }] });
-    const rad = electrical.exportRadiance(ctx, { skyModel: "cie_clear", sunAzimuthDeg: 180, sunElevationDeg: 45 });
-    ctx.report("Radiance export", rad);
+    const rad = electrical.exportRadiance<{ summary: Readonly<Record<string, number>> }>(ctx, { skyModel: "cie_clear", sunAzimuthDeg: 180, sunElevationDeg: 45 });
+    ctx.report("Radiance export", rad.summary);
+  },
+});
+```
+
+</details>
+
+## electrical.exportRadianceFile
+
+Queues a downloadable LBNL Radiance scene `.zip` archive (`target: "radiance"` on `EXPORT_TARGET_POINT`) written by the host from the saved model and returned in `exported_files`. The ZIP holds `sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`, `sensors.pts`, `commands.txt`, and `ies/<profile>.ies` matching the `oconv`, `rtrace`, and `ies2rad` commands verbatim, and reports wall, opening, luminaire, IES file, and sensor counts without overflowing `ctx.report`. See export-radiance.
+
+```ts
+exportRadianceFile(ctx: ScriptContext, spec?: RadianceExportFileSpec): ScriptExportRequest
+```
+
+Topics: radiance, rad export, ies2rad, rtrace, oconv, zip, file export, daylight, photometrics, exported_files
+
+Search phrases: export radiance scene as a zip file, download radiance files, export radiance for oconv and rtrace
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    electrical.exportRadianceFile(ctx, { skyModel: "cie_clear", sunAzimuthDeg: 180, sunElevationDeg: 45, gridSpacing: units.ft(2), workplaneHeight: units.in(30), fileName: "lighting-radiance.zip" });
   },
 });
 ```
@@ -704,13 +1210,13 @@ export default defineScript({
 
 ## electrical.enablePhotometricOverlay
 
-Toggles the 2D photometric footcandle grid, marching-squares iso-contour lines, and sub-threshold fail highlights on a floor or ceiling plan view (mode: "off" | "normal" | "egress").
+Show footcandle readings, contours and failures on floor or ceiling plans (normal, egress, site or off). For normal lighting, showHeatmap fills workplane cells with a color key at contourLevels (default 10, 20, 30, 50 fc). Optional spaceIds limit the detailed calculation to those rooms or spaces on the view level.
 
 ```ts
 enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void
 ```
 
-Topics: photometric overlay, iso-contours, footcandle grid, egress plan, life safety plan
+Topics: photometric overlay, lighting heatmap, footcandle heat map, illuminance color bands, lighting color scale, photometric heatmap, iso-contours, footcandle grid, egress plan, life safety plan
 
 <details><summary>Example script</summary>
 
@@ -723,7 +1229,214 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
-    electrical.enablePhotometricOverlay(ctx, plan, { mode: "egress", showContours: true, showGridValues: true });
+    electrical.enablePhotometricOverlay(ctx, plan, { mode: "normal", showHeatmap: true, contourLevels: [5, 10, 20, 30] });
+  },
+});
+```
+
+</details>
+
+## electrical.branchWireSettings
+
+Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent. Include determination in reads.kinds. Start with these defaults by leaving conductors unset. Leave unwired spares blank. Call electrical.reviewBranchWires before committing.
+
+```ts
+branchWireSettings(ctx: ScriptContext): BranchWireSettings
+```
+
+Topics: branch wire defaults, breaker wire size, default wire size, copper AWG, spare breaker, project wire settings
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare a connected branch and an unwired spare under the project copper defaults." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const defaults = electrical.branchWireSettings(ctx);
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
+      decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
+    });
+    const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
+    const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
+    const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
+    // Omit conductors to follow the project defaults. An unwired spare stays blank.
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
+      members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 15, lengthFt: 60 } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("spare"), sourceId: panel.id, positions: [3],
+      members: [], electrical: { ratingA: 20 } });
+    ctx.report("Project wire defaults", electrical.branchWireSettings(ctx));
+    // Check oversized wires and confirm voltage drop against the actual route and load before committing.
+    ctx.report("Branch wire review", electrical.reviewBranchWires(ctx));
+    ctx.label("Set project wire defaults and review branches");
+  },
+});
+```
+
+</details>
+
+## electrical.setRacewayInstallation
+
+Declare above or below grade and PVC schedule on one conduit segment for every linked feeder. Omit a field to keep it, pass null to clear it. Split at grade changes. Does not determine burial depth, fill or route completeness.
+
+```ts
+setRacewayInstallation(ctx: ScriptContext, segmentId: string, spec: RacewayInstallation): void
+```
+
+Topics: raceway grade, conduit grade, below grade, above grade, PVC schedule, schedule 40, schedule 80, underground conduit, feeder raceway
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Run npm run example -- service-runs --showcase on a disposable Showcase.
+ * Inspect first, then preview clearing or restoring the overhead EMT span.
+ * No drops, complete route, fill or code compliance are inferred.
+ */
+import { defineScript, electrical, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    step: {
+      type: "choice", label: "Feeder assignment", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Inspect assigned segments" },
+        { value: "schedule", label: "Declare Schedule 40 on E-104 duct bank way R1C1" },
+        { value: "clear", label: "Clear the HP-1 assignment" },
+        { value: "restore", label: "Assign the HP-1 span" },
+      ],
+    },
+  },
+  run(ctx, { step }) {
+    const feeder = "fdr-hp1";
+    const segment = "hp1-raceway-s1";
+    if (!ctx.model.find(feeder) || !ctx.model.find(segment) || !ctx.model.find("fdr-t1")) {
+      if (step !== "inspect") throw new Error("Use a disposable Showcase with the HP-1 span.");
+      ctx.report("Service runs", "Open Showcase to inspect HP-1 and T-1.");
+      return;
+    }
+    if (step === "schedule") {
+      ctx.note({ publicNote: "Record below-grade Schedule 40 PVC on both segments of duct bank way R1C1 on E-104." });
+      for (const id of ["db-1-r1c1-s1", "db-1-r1c1-s2"]) {
+        electrical.setRacewayInstallation(ctx, id, { grade: "below", pvcSchedule: "40" });
+        const run = ctx.model.get(id);
+        if (run.kind === "run_segment") ctx.report(id, run.values ?? {});
+      }
+    }
+    if (step === "clear" || step === "restore") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the HP-1 span assignment for coordination review. Keep the physical raceway."
+        : "Restore the HP-1 overhead span assignment for coordination. Drops remain unmodeled." });
+      routes.assignServiceRuns(ctx, feeder, step === "clear" ? [] : [segment]);
+    }
+    ctx.report("Assigned spans only", {
+      hp1: routes.serviceRuns(ctx, feeder),
+      transformer: routes.serviceRuns(ctx, "fdr-t1"),
+    });
+  },
+});
+```
+
+</details>
+
+## electrical.setBranchWireSettings
+
+Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%. Use #14, #12, #10, #8 or #6 copper at or above each breaker minimum (14, 12, 10 respectively for 15, 20, 30 A). Include determination in reads.kinds. Record who chose them, when and why. Manual conductors stay in place. Check ampacity, terminals and installation conditions separately.
+
+```ts
+setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void
+```
+
+Topics: set default wire size, change branch wire defaults, project wire settings, voltage drop target, breaker defaults, minimum wire size
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare a connected branch and an unwired spare under the project copper defaults." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const defaults = electrical.branchWireSettings(ctx);
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
+      decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
+    });
+    const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
+    const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
+    const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
+    // Omit conductors to follow the project defaults. An unwired spare stays blank.
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
+      members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 15, lengthFt: 60 } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("spare"), sourceId: panel.id, positions: [3],
+      members: [], electrical: { ratingA: 20 } });
+    ctx.report("Project wire defaults", electrical.branchWireSettings(ctx));
+    // Check oversized wires and confirm voltage drop against the actual route and load before committing.
+    ctx.report("Branch wire review", electrical.reviewBranchWires(ctx));
+    ctx.label("Set project wire defaults and review branches");
+  },
+});
+```
+
+</details>
+
+## electrical.reviewBranchWires
+
+Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }. Before committing, check oversized conductors and verify voltage drop against actual routing and loads. Supply one-way lengthFt for the far-end connected-load estimate. A null drop means the estimate is unavailable. Keep justified overrides.
+
+```ts
+reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[]
+```
+
+Topics: review branch wires, oversized wire, oversized conductors, check voltage drop, wire size audit, panel schedule wire
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare a connected branch and an unwired spare under the project copper defaults." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const defaults = electrical.branchWireSettings(ctx);
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
+      decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
+    });
+    const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
+    const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
+    const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
+    // Omit conductors to follow the project defaults. An unwired spare stays blank.
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
+      members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 15, lengthFt: 60 } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("spare"), sourceId: panel.id, positions: [3],
+      members: [], electrical: { ratingA: 20 } });
+    ctx.report("Project wire defaults", electrical.branchWireSettings(ctx));
+    // Check oversized wires and confirm voltage drop against the actual route and load before committing.
+    ctx.report("Branch wire review", electrical.reviewBranchWires(ctx));
+    ctx.label("Set project wire defaults and review branches");
   },
 });
 ```
@@ -732,7 +1445,7 @@ export default defineScript({
 
 ## electrical.setBranchWire
 
-Set a single-set branch wire size for voltage drop. Keeps the breaker, sizes the equipment grounding conductor by NEC 250.122(B) from the breaker minimum and preserves a larger ground. For an existing circuit include its link, panel and members in reads. Give necEdition or also read determinations and views for the code basis. Check installation conditions separately. To return to breaker defaults, clear conductors with edit_service_link.
+Set a single-set branch wire size for voltage drop. Includes a matching neutral on a connected one-pole panel circuit with line-to-neutral supply. Preserves an independently sized neutral. Keeps the breaker, sizes the equipment grounding conductor by NEC 250.122(B) from the breaker minimum and preserves a larger ground. For an existing circuit include its link, panel and members in reads. Give necEdition or also read determinations and views for the code basis. Check installation conditions separately. To return to breaker defaults, clear conductors with edit_service_link.
 
 ```ts
 setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult
@@ -760,8 +1473,204 @@ export default defineScript({
     ctx.edit({ type: "create_service_link", linkId, sourceId: panel.id, positions: [1], members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 20 } });
     // A design choice for the example. Check the actual voltage drop separately.
     const result = electrical.setBranchWire(ctx, { linkId, phaseSize: "10", necEdition: "2020" });
-    ctx.report("20 A branch with #10 copper and #10 equipment ground", result);
+    ctx.report("20 A branch with #10 copper phase, neutral and equipment ground", result);
     ctx.label("Upsize branch wire and equipment ground for voltage drop");
+  },
+});
+```
+
+</details>
+
+## electrical.compareRacewayCosts
+
+Compare installed cost of splitting conduit runs vs upsizing wire. Use reads.kinds run_segment and determination. Study 2–12 alternatives for the same 1–24 ordinary, single-phase, noncontinuous branches using the recorded NEC. For each EMT group supply length template segmentIds (QTO straight lengths only), extraLengthM for bends, metric designator and each circuit id and size. Two Cu THHN current carriers plus one full-size ground per circuit. Check Chapter 9 fill, 310.15 adjustment, 110.14 terminals, conservative 240.4 protection and Table 9 voltage drop. Give material and labor per metre plus fixed fittings, supports and labor per option in one currency's minor units. Excludes failed or unpriced choices. First declared tie wins. This read neither infers installed circuits nor changes routes. Check continuity, local rules and equipment separately.
+
+```ts
+compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison
+```
+
+Topics: raceway cost, compare raceway costs, electrical routing cost, cheapest raceway, wire and conduit labor, conduit alternatives, installed cost, conduit cost, wire cost, installed raceway cost, compare conduit costs, raceway optimization, routing alternatives, split conduits, conductor upsizing, wire labor, conduit takeoff, EMT alternatives, electrical.raceway_cost
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Use the E-104 HP-1 span only as a length template for new, ordinary two-wire branches. */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "determination"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("hp1-raceway-s1")) {
+      ctx.report("Missing length template", "Run this example on Showcase or point each group at measured conduit segments in a model with recorded NEC.");
+      return;
+    }
+    const ids = ["A", "B", "C", "D"];
+    const group = (names: string[], size: string, metric: number) => ({
+      segmentIds: ["hp1-raceway-s1"], metric, circuits: names.map(id => ({ id, size })),
+    });
+    const study = electrical.compareRacewayCosts(ctx, {
+      currency: "USD", rateSource: "Synthetic example in cents, no market prices", wastePct: 10,
+      ambientC: 40, terminalC: 60, maxDropPct: 3,
+      circuits: ids.map(id => ({ id, loadA: 12, breakerA: 20, volts: 120, powerFactor: 1 })),
+      wire: [
+        { size: "12", materialMinorPerM: 100, laborMinorPerM: 50 },
+        { size: "10", materialMinorPerM: 200, laborMinorPerM: 60 },
+      ],
+      emt: [
+        { metric: 16, materialMinorPerM: 200, laborMinorPerM: 100 },
+        { metric: 27, materialMinorPerM: 400, laborMinorPerM: 150 },
+      ],
+      alternatives: [
+        { id: "bundled", hardwareMinor: 400, laborMinor: 500, groups: [group(ids, "12", 27)] },
+        { id: "upsized", hardwareMinor: 400, laborMinor: 500, groups: [group(ids, "10", 27)] },
+        { id: "split", hardwareMinor: 600, laborMinor: 900,
+          groups: [group(ids.slice(0, 2), "12", 16), group(ids.slice(2), "12", 16)] },
+      ],
+    });
+    ctx.report("Installed cost screen", { winner: study.winner, edition: study.edition, basis: study.basis });
+    ctx.report("Alternatives", study.alternatives.map(a => ({ id: a.id, issues: a.issues, total: a.total, groups: a.groups })));
+  },
+});
+```
+
+</details>
+
+## electrical.conduitReview
+
+Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment. PVC requires Schedule 40 or 80 on the segment itself. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. Pass thermal {ambientC, terminalC} for installed ampacity against explicit link trips, with shared ambient (-40 to 85 °C) and lowest terminal rating (60 or 75 °C). Inspect ampacity.links for phase and 1P return deficits and protection limits. Unknown neutral duty or short-run eligibility leaves ampacity absent. No load check, exceptions or final compliance verdict.
+
+```ts
+conduitReview(ctx: ScriptContext, segmentId: string, thermal?: ConduitThermal): ConduitReview
+```
+
+Topics: installed ampacity, breaker deficit, adjusted ampacity, conductor ampacity by circuit, ambient correction, terminal rating, conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, short EMT, nipple, ordinaryScreen, ordinary fill, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Inspect the HP-1 span on E-104. Only explicit circuit assignments count. */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "run_fitting", "part", "service_link", "service_catalog", "determination"] },
+  parameters: {
+    segmentId: { type: "text", label: "Conduit segment id", default: "hp1-raceway-s1", maxLength: 200 },
+  },
+  run(ctx, { segmentId }) {
+    // Compare a separate synthetic six-wire example with the E-104 note.
+    const sample = ctx.calc({ calc: "nec.conduit_fill", necEdition: "2023",
+      inputs: { conduit: "fmc", conductors: [{ size: "10", count: 6 }] } });
+    ctx.report("FMC fill example (NEC 2023)", sample.ok ? sample.run.values : sample.reason);
+    // Example conditions only. Replace with the ambient and lowest termination rating for this span.
+    const review = electrical.conduitReview(ctx, segmentId, { ambientC: 30, terminalC: 60 });
+    if (review.status !== "unverified" && review.ampacity) {
+      ctx.report("Installed ampacity by circuit", review.ampacity);
+    } else {
+      ctx.report("Installed ampacity", "Unverified. Resolve the assignment and neutral duty before comparing trips.");
+    }
+    ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
+    ctx.report("Current-carrying conductors", review.adjustment);
+    // Short EMT can still show the ordinary comparison. Confirm full length
+    // and nipple eligibility separately before deciding fill or adjustment.
+    if (review.status === "unverified" && review.ordinaryScreen) {
+      ctx.report("Ordinary fill and adjustment without exceptions", review.ordinaryScreen);
+    }
+  },
+});
+```
+
+</details>
+
+## electrical.setExtraConductors
+
+Replace all extra wires on one electrical link, or clear with []. Use reads.all. First assign conduit segments with routes.assignServiceRuns. Supply only additions beyond a complete single set. They follow its phase size, material and insulation. One row per segmentId and role. Give positive count and explicit currentCarrying for simultaneous use (all switched hots, at least one traveler, zero for spares). Verify the switching assumptions separately. electrical.conduitReview counts each extra for fill and only currentCarrying for adjustment. Takeoff adds each wire's straight segment length once. Update rows after reassigning spans. No switch or route inference.
+
+```ts
+setExtraConductors(ctx: ScriptContext, linkId: string, rows: readonly ExtraConductor[]): void
+```
+
+Topics: extra conductors, extra wires, additional conductors, three-way travelers, 3-way travelers, travellers, traveler wires, switched hot, spare wire, per segment conductors, conductor takeoff, electrical.extra_conductors
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview two possible spans on a fresh Showcase. No switch layout is inferred. */
+import { defineScript, electrical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const linkId = "ckt-hp-ltg2";
+    if (!ctx.model.find(linkId) || !ctx.model.find("L1")) {
+      ctx.report("Lighting", "Open a fresh Showcase to preview the lighting circuit.");
+      return;
+    }
+    const design = routes.serviceDesign(ctx, linkId, "electrical");
+    if (ctx.model.find("etype:feeder:LT20") || routes.serviceRuns(ctx, linkId).length ||
+        (design && typeof design === "object" && ("conductors" in design || "feederType" in design || "extraConductors" in design))) {
+      throw new Error("Use a fresh Showcase with no LT20 type, conductor selection or assigned spans on this circuit.");
+    }
+    ctx.note({ publicNote: "Preview an ordinary lighting circuit with an extra pair of three-way travelers on the second span." });
+    ctx.edit({ type: "save_catalog_entry", entry: {
+      type: "feeder_type", mark: "LT20", ratingA: 20, poles: 1, insulation: "THHN", description: "Lighting",
+      conductors: { sets: 1, material: "cu", phaseSize: "10", neutralSize: "10", groundSize: "10" },
+      conduit: { type: "emt", tradeSize: "1/2" }, conduitBelowGrade: null,
+    } });
+    const run = routes.along(ctx, {
+      level: "L1", domain: "conduit", size: routes.conduit(units.in(0.5), "emt"),
+      system: { id: "lt20-power", kind: "power", name: "Lighting" }, height: units.ft(9),
+      points: ([[2, 4], [2, 8], [7, 8]] as const).map(([x, y]) => ({ x: units.ft(x), y: units.ft(y) })),
+    });
+    const first = run.segment(1), second = run.segment(2);
+    ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: "LT20" }, realizedBy: [first, second] });
+    // Count both for fill and takeoff. This example assumes one energized at a time.
+    electrical.setExtraConductors(ctx, linkId, [{ segmentId: second, role: "traveler", count: 2, currentCarrying: 1 }]);
+    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id, { ambientC: 30, terminalC: 60 }));
+  },
+});
+```
+
+</details>
+
+## electrical.wirewayFill
+
+Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366. Use clear internal lengths and the insulated conductor inventory including grounds. Set additionalSpliceArea to zero for no splices or taps. Checks 20% conductor fill, 75% splice fill and an optional tighter targetPct. Reports minimum_in2 for fill only and flags over 30 current-carrying conductors for ampacity review. Repeat at each section. Verify bend and pull space, listing, access, amendments and wire areas separately. Read only.
+
+```ts
+wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult
+```
+
+Topics: metal wireway, wire trough fill, wireway fill, auxiliary gutter, splice fill, trough sizing, current carrying conductors, NEC 376.22, NEC 366.22, nec.wireway_fill
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- wireway-fill. Repeat at each section with its own inventory. */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    for (const enclosure of ["metal_wireway", "sheet_metal_auxiliary_gutter"] as const) {
+      const answer = electrical.wirewayFill(ctx, {
+        necEdition: "2020", enclosure, clearHeight: units.in(4), clearDepth: units.in(enclosure === "metal_wireway" ? 5 : 3),
+        conductors: [{ size: "1", count: 16, insulation: "THHN" }], currentCarrying: 12,
+        additionalSpliceArea: units.of("area", 5, "in2"),
+      });
+      if (!answer.ok) throw new Error(answer.reason);
+      ctx.report(enclosure, Object.fromEntries(answer.run.values.map(v => [v.key, v.value])));
+    }
   },
 });
 ```
@@ -841,22 +1750,32 @@ Search phrases: busway plug
 
 ```ts
 /** Two 50 VA track heads share one powered rail. See Showcase E-102. */
-import { building, defineScript, electrical, equipment, parts, units } from "@permitzip/bim-script";
+import { building, defineScript, electrical, equipment, parts, rendering, units } from "@permitzip/bim-script";
 
 const at = (x: number) => ({ x: units.mm(x), y: units.mm(-15000) });
 
 export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog"] },
-  parameters: {},
-  run(ctx) {
+  parameters: { still: { type: "boolean", label: "Render the track heads at dusk", default: false } },
+  run(ctx, { still }) {
     ctx.note({ publicNote: "Circuit a sample track rail with two heads supplied through their host." });
     const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const panel = equipment.place(ctx, { level, id: "sample-panel", type: "builtin:panelboard-125-208-1ph@3", at: at(-24000), mark: "LP-TRACK" });
+    // These render settings affect the lens alone. Only the power connector contributes VA.
+    const lens = rendering.defineMaterial(ctx, {
+      id: "project.track_lens", name: "Warm opal lens", color: "#fff4e6", roughness: 0.2,
+      emissive: "#ffb46b", emissiveIntensity: 2.4,
+    });
     const types = [true, false].map((rail) => {
       const fixture = parts.part("Sample track", { type: rail ? "Powered rail" : "Spot head", category: "lighting_fixture" });
-      if (rail) fixture.param("load_va", { label: "Rail load", kind: "number", unit: "va", min: 0, value: 0 });
-      fixture.box({ length: units.mm(rail ? 1800 : 100), width: units.mm(rail ? 40 : 100), height: units.mm(rail ? 40 : 120) });
+      if (rail) {
+        fixture.param("load_va", { label: "Rail load", kind: "number", unit: "va", min: 0, value: 0 });
+        fixture.box({ length: units.mm(1800), width: units.mm(40), height: units.mm(40) });
+      } else {
+        fixture.box({ length: units.mm(100), width: units.mm(100), height: units.mm(118) }, { id: "housing", base: units.mm(2) });
+        fixture.box({ length: units.mm(88), width: units.mm(88), height: units.mm(2) }, { id: "lens", material: lens });
+      }
       fixture.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: 120, poles: 1, flow: rail ? 0 : 50 });
       return { typeId: rail ? "sample.rail" : "sample.head", definition: fixture.build() };
     });
@@ -870,6 +1789,11 @@ export default defineScript({
     electrical.supplyFromHost(ctx, heads);
     const loads = ctx.read<{ links: { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: "LP-TRACK" });
     ctx.report("Track circuit", loads.links.find(link => link.linkId === "sample-track"));
+    if (still) ctx.report("Dusk still", rendering.renderStill(ctx, {
+      eye: [units.mm(-20650), units.mm(-16600), units.mm(1400)],
+      target: [units.mm(-20000), units.mm(-15000), units.mm(2440)],
+      fovDeg: 40, width: 640, height: 360, samples: 8, lighting: "dusk", fileName: "track-heads.png",
+    }));
   },
 });
 ```
@@ -959,6 +1883,59 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const ef = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(12), y: units.ft(8) }, mark: "EF-1" });
     electrical.setDisconnectRequirement(ctx, ef, false, "Factory integral disconnect");
+  },
+});
+```
+
+</details>
+
+## electrical.supplyStandard
+
+Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V). Include `"service_catalog"` in `reads.kinds`.
+
+```ts
+supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
+```
+
+Topics: supply standard, voltage standard, 400/230 V, 400Y/230, IEC, European, electrical_supply_standard, three-phase 400V
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const standard = electrical.supplyStandard(ctx);
+    ctx.report("Supply standard", { standard });
+  },
+});
+```
+
+</details>
+
+## electrical.setSupplyStandard
+
+Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record. Under `"iec_400_230"`, 400 V line-to-line and 230 V line-to-neutral (including 380/220 and 415/240 V nameplates) are the standard voltages: 230 V single-pole loads go on one phase and neutral, 400 V three-pole loads go on three phases, service layout and planned panels offer `400Y/230`, and `builtin:panelboard-250-400-mcb@1` provides a starter 400Y/230 V panelboard. See the network-400-230v example.
+
+```ts
+setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
+```
+
+Topics: supply standard, set supply standard, voltage standard, 400/230 V, 400Y/230, 230V single-pole, 400V three-phase, IEC, European, network-400-230v
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    electrical.setSupplyStandard(ctx, "iec_400_230");
   },
 });
 ```

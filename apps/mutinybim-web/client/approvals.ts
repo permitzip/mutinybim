@@ -14,12 +14,13 @@ export interface WaitingApproval extends EditorWaitingApproval {
   readonly modelName: string;
   /** Approved only on its review page, after seeing the before and after. */
   readonly hasPlan?: boolean | undefined;
+  readonly hasPicture?: boolean | undefined;
 }
 
 const waitingAnswer: z.ZodType<{ readonly waiting: readonly Omit<WaitingApproval, "here">[] }> = z.looseObject({
   waiting: z.array(z.looseObject({
     id: z.string(), assistant: z.string(), modelId: z.string(), modelName: z.string(), title: z.string(), href: z.string(),
-    hasPlan: z.boolean().optional(), outdated: z.string().optional(),
+    hasPlan: z.boolean().optional(), hasPicture: z.boolean().optional(), outdated: z.string().optional(),
   })),
 });
 
@@ -50,7 +51,7 @@ export async function fetchWaitingApprovals(signal?: AbortSignal): Promise<reado
     console.error("[mutinybim-web] the list of approval requests couldn't be read", read.error.issues.slice(0, 3));
     throw new ApprovalsError("Checking for approval requests failed (this page can't read the server's answer). Open Approvals to see what is waiting.");
   }
-  return read.data.waiting.map((item) => ({ ...item, here: !item.hasPlan && !item.outdated }));
+  return read.data.waiting.map((item) => ({ ...item, here: !item.hasPlan && !item.hasPicture && !item.outdated }));
 }
 
 /** Sends the person's answer; the words say what happened (applied, declined, or why not). */
@@ -87,8 +88,8 @@ export interface ApprovalDesk {
 export class Approvals implements EditorApprovalsPort {
   private state: ApprovalDesk = { waiting: [], problem: null, busy: null, signedOut: false };
   private readonly listeners = new Set<() => void>();
-  /** The last look started. An older one that comes back later is dropped. */
-  private look = 0;
+  // A slow response must not be invalidated by every five-second poll.
+  private reading: AbortController | null = null;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -102,9 +103,15 @@ export class Approvals implements EditorApprovalsPort {
   refresh = (): void => void this.check();
 
   async answer(id: string, answer: ApprovalAnswer): Promise<{ readonly ok: boolean; readonly words: string }> {
+    // The meeting and the approval bar have separate buttons but share this inbox.
+    if (this.state.busy !== null) return { ok: false, words: "Another answer is being saved. Try again when it finishes." };
+    this.reading?.abort();
+    this.reading = null;
     this.set({ busy: id });
     try {
-      return await answerApproval(id, answer);
+      const result = await answerApproval(id, answer);
+      if (result.ok) this.set({ waiting: this.state.waiting.filter(item => item.id !== id) });
+      return result;
     } catch (err) {
       if (err instanceof ApprovalsError && err.signedOut) this.set({ signedOut: true });
       console.error("[mutinybim-web] answering an approval request failed", err);
@@ -116,18 +123,20 @@ export class Approvals implements EditorApprovalsPort {
   }
 
   private async check(): Promise<void> {
-    if (this.state.signedOut || document.visibilityState !== "visible") return;
-    const look = ++this.look;
+    if (this.state.signedOut || this.reading || this.state.busy || document.visibilityState !== "visible") return;
+    const read = this.reading = new AbortController();
     try {
-      const waiting = await fetchWaitingApprovals();
-      if (look !== this.look) return;
+      const waiting = await fetchWaitingApprovals(read.signal);
+      if (read.signal.aborted) return;
       const same = JSON.stringify(waiting) === JSON.stringify(this.state.waiting);
       if (!same || this.state.problem) this.set({ waiting: same ? this.state.waiting : waiting, problem: null });
     } catch (err) {
+      if (read.signal.aborted) return;
       if (err instanceof ApprovalsError && err.signedOut) return this.set({ signedOut: true });
-      if (look !== this.look) return;
       console.error("[mutinybim-web] checking for approval requests failed", err);
       this.set({ problem: err instanceof ApprovalsError ? err.message : "Checking for approval requests failed. Open Approvals to see what is waiting." });
+    } finally {
+      if (this.reading === read) this.reading = null;
     }
   }
 

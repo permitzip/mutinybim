@@ -1,5 +1,5 @@
 import { carryAnalysisStatusForProjection } from "../analysis/result-record";
-import { payloadDigest } from "../authorship/canonical";
+import { sha384Digest } from "../authorship/sha384";
 import { projectModelForAudience } from "../graph/audience-projection";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet, withModelStatePacks } from "../packs/scope";
@@ -85,7 +85,7 @@ export interface ExportApproximation {
   readonly elementId: string;
   /** The file's own class name it is written as ("IfcBuildingElementProxy"). */
   readonly entity: string;
-  /** What the writer did: "proxy", "predefined_type", "placeholder_body", "no_body", "mesh" (open: a writer may add others). */
+  /** What the writer did: "proxy", "predefined_type", "placeholder_body", "no_body", "mesh", "without_recesses" (open: a writer may add others). */
   readonly kind: string;
   readonly why: string;
 }
@@ -102,6 +102,8 @@ export interface ExportClassCoverage {
  * counts and skipped kinds as `write` gives, plus what only the report carries.
  */
 export interface ExportTargetReportOutput {
+  /** Model record id to the identity actually assigned by the writer. Absent for skipped records. */
+  readonly elementIdentities?: Readonly<Record<string, string>>;
   readonly summary: string;
   readonly warnings: readonly string[];
   readonly counts?: Readonly<Record<string, number>>;
@@ -149,6 +151,7 @@ export interface ExportArtifactRow {
   readonly fileName: string;
   readonly mediaType: string;
   readonly byteLength: number;
+  /** Content digest of the exported bytes (`sha384:<hex>` for new exports). */
   readonly digest: string;
   readonly timeStamp: string;
   readonly summary: string;
@@ -293,6 +296,7 @@ export function exportReportOf(target: string, input: ExportTargetInput, unavail
       summary: out.summary,
       warnings: out.warnings,
       counts: out.counts ?? {},
+      ...(out.elementIdentities ? { elementIdentities: out.elementIdentities } : {}),
       ...(out.byEntity ? { byEntity: out.byEntity } : {}),
       ...(out.skipped ? { skipped: out.skipped } : {}),
       ...(out.schema !== undefined ? { schema: out.schema } : {}),
@@ -303,7 +307,7 @@ export function exportReportOf(target: string, input: ExportTargetInput, unavail
   });
 }
 
-/** Give a host-rendered file the same provenance and payload digest as synchronous export targets. */
+/** Give a host-rendered file the same provenance and content digest as synchronous export targets. */
 export function describeExport(
   def: Pick<ExportTargetDef, "id" | "label" | "mediaType">,
   input: ExportTargetInput,
@@ -320,7 +324,7 @@ export function describeExport(
       fileName: out.fileName,
       mediaType: def.mediaType,
       byteLength: out.bytes.byteLength,
-      digest: payloadDigest(out.bytes),
+      digest: sha384Digest(out.bytes),
       timeStamp: input.timeStamp,
       summary: out.summary,
       warnings: out.warnings,

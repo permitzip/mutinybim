@@ -1,4 +1,4 @@
-import { paramValue, resolveConnectors, resolveDim, type ConnectorRole, type PartConnector } from "../parts";
+import { livePartType, paramValue, resolveConnectors, resolveDim, type ConnectorRole, type PartConnector } from "../parts";
 import { sectionFlowConnectedConnectors } from "../part-model/sections";
 import type { BimElement, ElementId, ModelState, PartInstance } from "../types";
 import { partConnectionTypeLoad } from "../load-points/model";
@@ -54,6 +54,11 @@ const AIR_SUCTION_SYSTEMS: ReadonlySet<string> = new Set([
   "exhaust_air",
 ]);
 
+/** Services that carry water back to their source: a unit's outward port loads them, and the plant is the port they end at. */
+export function isHydronicReturnKind(systemKind: string): boolean {
+  return RETURN_HYDRONIC_SYSTEMS.has(systemKind);
+}
+
 const INPUT_PORT_RE = /^(primary|input|line|supply|normal|emergency|alternate|in|inlet)$/i;
 const FALLBACK_LOAD_PARAMS: readonly string[] = ["fixture_units", "flow", "gpm"];
 const INPUT_LOAD_PARAM_RE = /^(input_|demand_|load_)/i;
@@ -85,8 +90,8 @@ function isEquipmentInputPort(c: PartConnector): boolean {
  * `"load"` draws from a system, `"passthrough"` continues one system inline.
  */
 export function connectorRoleOf(elements: Readonly<Elements>, part: PartInstance, connectorId: string): ConnectorRole {
-  const type = elements[part.typeId];
-  if (!type || type.kind !== "part_type") return "load";
+  const type = livePartType(elements, part);
+  if (!type) return "load";
   const def = type.definition;
   const c = def.connectors.find((x) => x.id === connectorId);
   if (!c) return "load";
@@ -131,7 +136,7 @@ export function connectorRoleOf(elements: Readonly<Elements>, part: PartInstance
         return hasDeclaredLoad || looksLikeInput ? "load" : "source";
       }
     }
-    if (RETURN_HYDRONIC_SYSTEMS.has(kind)) {
+    if (isHydronicReturnKind(kind)) {
       if (dir === "out") return "load";
       if (dir === "in") return "source";
     }
@@ -172,8 +177,8 @@ export function isSourceConnector(elements: Readonly<Elements>, part: PartInstan
  * @deprecated Prefer `connectorRoleOf`, `isSourceConnector`, or `isSourceNode`.
  */
 export function isSource(elements: Readonly<Elements>, part: PartInstance): boolean {
-  const type = elements[part.typeId];
-  if (!type || type.kind !== "part_type") return false;
+  const type = livePartType(elements, part);
+  if (!type) return false;
   const conns = type.definition.connectors;
   if (conns.length > 0) return conns.some((c) => connectorRoleOf(elements, part, c.id) === "source");
   const c = type.definition.category;
@@ -190,8 +195,8 @@ export function connectorLoadOf(elements: Readonly<Elements>, part: PartInstance
 
 /** Look up the demand declared for a connector without inferring its network role. */
 export function declaredConnectorDemand(elements: Readonly<Elements>, part: PartInstance, connectorId: string): number | null {
-  const type = elements[part.typeId];
-  if (!type || type.kind !== "part_type") return null;
+  const type = livePartType(elements, part);
+  if (!type) return null;
   const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connectorId);
   if (c?.flow !== undefined) return c.flow;
   const fromType = partConnectionTypeLoad(elements, part, c?.systemKind ?? null);
@@ -249,8 +254,8 @@ export function rederiveHosted(elements: Readonly<Elements>, f: RunFitting): Run
  * transforms or consumes flow does not pass through implicitly.
  */
 function inlineThrough(elements: Readonly<Elements>, part: PartInstance, connectorId: string): string[] {
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return [];
+  const type = livePartType(elements, part);
+  if (!type) return [];
   const connectors = type.definition.connectors;
   const me = connectors.find((c) => c.id === connectorId);
   if (!me) return [];
@@ -575,21 +580,23 @@ export function isSourceNode(elements: Readonly<Elements>, node: Node): boolean 
   return part?.kind === "part" && isSourceConnector(elements, part, node.slice(hash + 1));
 }
 
-/** An inline source stays connected across both ports. Start upstream of it
- * so the service feeding its inlet carries the same loads as its outlet. */
-function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], kind: string): Node | undefined {
-  const service = serviceById(kind);
-  if (service?.regime !== "pressure" || !service.sourceRoles?.length) return;
-  const adapter = adapterForService(kind);
-  if (!adapter) return;
+/**
+ * The inlet ports of the inline sources on a component (a utility meter): parts whose connection role feeds this
+ * service and that pass it straight through. Null when a source's own ports leave the way through in doubt.
+ */
+function inlineSupplyInlets(elements: Readonly<Elements>, nodes: readonly Node[], kind: string): Map<Node, PartInstance> | null {
   const inlets = new Map<Node, PartInstance>();
+  const service = serviceById(kind);
+  if (service?.regime !== "pressure" || !service.sourceRoles?.length) return inlets;
+  const adapter = adapterForService(kind);
+  if (!adapter) return inlets;
   for (const node of nodes) {
     const hash = node.indexOf("#");
     if (hash < 0) continue;
     const part = elements[node.slice(0, hash)];
     if (part?.kind !== "part") continue;
-    const type = elements[part.typeId];
-    if (type?.kind !== "part_type") continue;
+    const type = livePartType(elements, part);
+    if (!type) continue;
     const port = type.definition.connectors.find((c) => c.id === node.slice(hash + 1));
     if (port?.systemKind !== kind || port.flowDirection !== "in") continue;
     const through = inlineThrough(elements, part, port.id);
@@ -604,11 +611,58 @@ function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], 
     for (const id of through) {
       const out = type.definition.connectors.find((c) => c.id === id);
       const back = inlineThrough(elements, part, id);
-      if (out?.flowDirection !== "out" || out.domain !== port.domain || back.length !== 1 || back[0] !== port.id) return;
-      if (connectorRoleOf(elements, part, id) !== "passthrough") return;
+      if (out?.flowDirection !== "out" || out.domain !== port.domain || back.length !== 1 || back[0] !== port.id) return null;
+      if (connectorRoleOf(elements, part, id) !== "passthrough") return null;
     }
     inlets.set(node, part);
   }
+  return inlets;
+}
+
+/**
+ * A source outlet counts once. Inline sources with a common feed count once
+ * together, represented by their first inlet in the supplied node order.
+ * This describes the feeds, not the share of demand carried by any of them.
+ */
+export function supplySourceNodes(elements: Readonly<Elements>, nodes: readonly RunGraphNode[], kind: string): RunGraphNode[] {
+  const sources = nodes.filter((n) => isSourceNode(elements, n));
+  const inlets = inlineSupplyInlets(elements, nodes, kind);
+  if (!inlets?.size) return sources;
+
+  // Stop at each meter instead of walking through it. Inlets reached from
+  // one another without crossing a meter share the same service pipe.
+  // Reaching an outlet (including an upstream meter's) means that service
+  // already has a source. Walk each such group once, even on a loop.
+  const outlets = new Set<Node>(sources);
+  for (const [node, part] of inlets) {
+    for (const id of inlineThrough(elements, part, node.slice(part.id.length + 1))) outlets.add(partNode(part.id, id));
+  }
+  const visited = new Set<Node>();
+  for (const start of inlets.keys()) {
+    if (visited.has(start)) continue;
+    const group = new Set<Node>([start]);
+    let fed = false;
+    for (const node of group) {
+      if (outlets.has(node)) {
+        fed = true;
+        continue;
+      }
+      const part = inlets.get(node);
+      if (part) visited.add(node);
+      for (const next of runNeighbours(elements, node)) {
+        if (!part || !next.startsWith(`${part.id}#`)) group.add(next);
+      }
+    }
+    if (!fed) sources.push(start);
+  }
+  return sources;
+}
+
+/** An inline source stays connected across both ports. Start upstream of it
+ * so the service feeding its inlet carries the same loads as its outlet. */
+function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], kind: string): Node | undefined {
+  const inlets = inlineSupplyInlets(elements, nodes, kind);
+  if (!inlets) return;
   const first = inlets.entries().next().value;
   if (!first || !isRunTree(elements, nodes)) return;
   const [node, part] = first;
@@ -693,9 +747,9 @@ function readableRunNode(elements: Readonly<Elements>, node: Node, requireLinks 
   if (hash >= 0) {
     const part = elements[node.slice(0, hash)];
     if (part?.kind !== "part") return false;
-    const type = elements[part.typeId];
+    const type = livePartType(elements, part);
     const port = node.slice(hash + 1);
-    return type?.kind === "part_type" && type.definition.connectors.some(c => c.id === port)
+    return type !== undefined && type.definition.connectors.some(c => c.id === port)
       && returnsTo(elements, part.id, port, part.links?.[port], requireLinks);
   }
   const el = elements[node];
@@ -787,8 +841,8 @@ export function parallelSupplyBalance(elements: Readonly<Elements>, tree: Return
     }
     const hash = n.indexOf("#");
     const part = elements[n.slice(0, hash)];
-    const type = part?.kind === "part" ? elements[part.typeId] : null;
-    if (hash < 0 || part?.kind !== "part" || type?.kind !== "part_type" || isCouplerPart(elements, part)) {
+    const type = part?.kind === "part" ? livePartType(elements, part) : undefined;
+    if (hash < 0 || part?.kind !== "part" || !type || isCouplerPart(elements, part)) {
       complete = false;
       continue;
     }

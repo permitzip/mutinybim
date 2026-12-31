@@ -1,5 +1,5 @@
 import { partDisplayName } from "../part-display-name";
-import { formatParam, paramsOfDims, resolveConnectors, type ParamDef, type PartTypeDefinition, type SystemKind } from "../parts";
+import { formatParam, livePartType, paramsOfDims, resolveConnectors, type ParamDef, type PartTypeDefinition, type SystemKind } from "../parts";
 import { DEFAULT_PARTITION, DEFAULT_SETTINGS, asRevision, type BimElement, type ModelSettings, type ModelState, type ParamValue, type RunSegment } from "../types";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { measuredRunPiece } from "../routing/fittings/geometry";
@@ -81,6 +81,7 @@ export const BASE_FIELDS: Readonly<Record<string, string>> = {
 export const SHEET_FIELDS: Readonly<Record<string, string>> = {
   number: "SHEET NUMBER",
   name: "SHEET NAME",
+  numbering_scope: "NUMBERING SCOPE",
   revision: "REV",
   revision_date: "REV DATE",
   revision_description: "REV DESCRIPTION",
@@ -114,8 +115,8 @@ export type RecordModel = Pick<ModelState, "elements"> & { readonly settings?: P
 /** One row's raw values for an element of the category. */
 export function elementRecord(model: RecordModel, el: BimElement, levels: LevelNames): Record_ | null {
   if (el.kind === "part") {
-    const type = model.elements[el.typeId];
-    if (type?.kind !== "part_type") return null;
+    const type = livePartType(model.elements, el);
+    if (!type) return null;
     const def = type.definition;
     const name = partDisplayName(def, unitSystemOf(model));
     const values: Record<string, string> = {
@@ -335,7 +336,7 @@ export function legacyScheduleRecord(
   if (el.kind === "sheet") {
     if (el.deleted) return null;
     const rev = lastRevision(el.props?.revisions);
-    return { values: { number: el.number, name: el.title, revision: rev?.number ?? "", revision_date: rev?.date ?? "", revision_description: rev?.description ?? "" }, numbers: {}, reads: [el.id] };
+    return { values: { number: el.number, name: el.title, numbering_scope: el.props?.numberingScope ?? "", revision: rev?.number ?? "", revision_date: rev?.date ?? "", revision_description: rev?.description ?? "" }, numbers: {}, reads: [el.id] };
   }
   if (isDeleted(el)) return null;
   const levelName: LevelNames = {

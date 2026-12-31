@@ -7,9 +7,10 @@
  * now sends the definition from the library's part types (the kernel's and
  * the add-ons' rows). (4) The kit offered `documents.sheetSet`, which the
  * kernel refuses ("Sheet sets aren't built yet"): the kit no longer offers
- * it, and a script that sends the command is told why before anything runs.
+ * it, and a script that sends the command is told why and saves nothing.
+ * The same goes for the planned `insert_library_view`.
  */
-import { DEFAULT_SETTINGS, GLOBAL_PARTITION, builtinPartType, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, DOCUMENTS_SHEET_SETS_FEATURE, GLOBAL_PARTITION, builtinPartType, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import * as kit from "../src";
 
 const { defineScript, equipment, runScript, sliceModel, units, checkScriptOutput } = kit;
@@ -62,12 +63,38 @@ describe("showcase: library parts and sheet sets from a script", () => {
     await expect(run(typo, model())).rejects.toThrow(/builtin:no-such-part@1 isn't in this model yet/);
   });
 
-  it("the kit offers no sheet set, and a script that sends one is told why", async () => {
-    expect("sheetSet" in kit.documents).toBe(false);
-    expect(kit.scriptCommands().map((c) => c.type)).not.toContain("create_sheet_set");
-    const direct = defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+  it("the kit offers native sheet sets, and a script creates one when peers support documents:sheet_sets", async () => {
+    expect("sheetSet" in kit.documents).toBe(true);
+    expect(kit.scriptCommands().map((c) => c.type)).toEqual(expect.arrayContaining(["create_sheet_set", "update_sheet_set", "delete_sheet_set"]));
+    const direct = defineScript({ kind: "layout", reads: { kinds: ["sheet", "sheet_set"] }, parameters: {}, run(ctx) {
       ctx.edit({ type: "create_sheet_set", setId: "set-1", name: "Permit set", sheetIds: [] });
     } });
-    await expect(run(direct, model())).rejects.toThrow(/Sheet sets aren't built yet, so a script can't make one/);
+    // Without the peer feature, the write is refused clearly.
+    await expect(run(direct, model())).rejects.toThrow(/older version/);
+    // With documents:sheet_sets advertised, the command previews and checks cleanly.
+    const out = await runScript(direct, {
+      slice: sliceModel(model(), direct.manifest.reads, [], [DOCUMENTS_SHEET_SETS_FEATURE]),
+      values: {},
+      scriptHash: `sha256:${"2".repeat(64)}`,
+    });
+    const check = checkScriptOutput(model(), JSON.parse(JSON.stringify(out)), { features: [DOCUMENTS_SHEET_SETS_FEATURE] });
+    expect(check.kind === "edits" && check.batches.map((b) => b.status)).toEqual(["checked"]);
+  });
+
+  it("the kit offers no library view command, and the way it names instead works", async () => {
+    expect(kit.scriptCommands().map((c) => c.type)).not.toContain("insert_library_view");
+    const direct = defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+      ctx.edit({ type: "insert_library_view", viewId: "v", idPrefix: "lib", item: { itemId: "roof-curb", revision: 1, contentHash: "sha256:0", body: {} } });
+    } });
+    await expect(run(direct, model())).rejects.toThrow(/isn't built yet, so a script can't make one\. Make a view with documents\.detailView and draw the detail on it with documents\.placeDetailAssembly/);
+    expect(kit.scriptRefusalOf(await run(direct, model()).catch((e: unknown) => e))).toEqual({ kernel_code: "invalid_value", element_ids: [] });
+    const instead = defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+      const view = kit.documents.detailView(ctx, { name: "Roof curb", scale: 10 });
+      kit.documents.placeDetailAssembly(ctx, view, { id: "roof-curb", name: "Roof curb", discipline: "architecture", category: "Roof", widthMm: 600, heightMm: 300, items: [{ id: "curb", kind: "rect", points: [{ x: 0, y: 0 }, { x: 600, y: 300 }] }] });
+    } });
+    const output = JSON.parse(JSON.stringify(await run(instead, model()))) as { batches: { commands: { type: string }[] }[] };
+    expect(output.batches.flatMap((b) => b.commands.map((c) => c.type))).toEqual(["create_view", "add_drawing_item"]);
+    const check = checkScriptOutput(model(), output);
+    expect(check.kind === "edits" && check.batches.map((b) => b.status)).toEqual(["checked"]);
   });
 });

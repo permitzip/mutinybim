@@ -66,6 +66,9 @@ it("checks nested Civil inputs and sheet options before reading or writing the m
   const rain = { durationMin: 60, depth: 2, depht: 1 };
   expect(() => kit.civil.placeYieldStudy(script, "sheet", at, "parcel", { display: "metric" }, block)).toThrow(/"textSzie".*"textSize"/);
   expect(() => kit.civil.yieldStudy(script, "parcel", { display: "metric", controls })).toThrow(/"maxCovergePct".*"maxCoveragePct"/);
+  expect(() => kit.civil.yieldStudy(script, "parcel", { display: "metric", unitMix: [{ name: "1BR", area: kit.units.of("area", 70, "m2"), shrae: 1 } as never] })).toThrow(/"shrae".*"share"/);
+  expect(() => kit.civil.yieldStudy(script, "parcel", { display: "metric", stepBacks: [{ fromStorey: 4, insed: kit.units.m(3) } as never] })).toThrow(/"insed".*"inset"/);
+  expect(() => kit.civil.yieldStudy(script, "parcel", { display: "metric", envelope: { edgs: ["front"] } as never })).toThrow(/"edgs".*"edges"/);
   expect(() => kit.civil.designStorm(script, { durationMin: 60, stepMin: 5, depths: [rain] })).toThrow(/"depht".*"depth"/);
 });
 
@@ -76,4 +79,46 @@ it("checks casework options before reading the whole model", () => {
     const elementIds = invalid as unknown as string[];
     expect(() => kit.cost.caseworkRuns(ctx as unknown as kit.ScriptContext, { elementIds })).toThrow(/elementIds must be a list/);
   }
+});
+
+it("names raceway pricing and inventory typos before reading the model", () => {
+  const read = jest.fn();
+  const script = { ...ctx, read } as unknown as kit.ScriptContext;
+  const group = { segmentIds: ["run"], metric: 16, circuits: [{ id: "A", size: "12" }] };
+  const alternative = { id: "east", hardwareMinor: 100, laborMinor: 200, groups: [group] };
+  const spec = {
+    currency: "USD", rateSource: "Test", wastePct: 5, ambientC: 30, terminalC: 60 as const, maxDropPct: 3,
+    circuits: [{ id: "A", loadA: 12, breakerA: 20, volts: 120, powerFactor: 1 }],
+    wire: [{ size: "12", materialMinorPerM: 20, laborMinorPerM: 5 }],
+    emt: [{ metric: 16, materialMinorPerM: 30, laborMinorPerM: 10 }],
+    alternatives: [alternative, { ...alternative, id: "west" }],
+  };
+  const compare = (change: object) => () => kit.electrical.compareRacewayCosts(script, { ...spec, ...change });
+  expect(compare({ watsePct: 10 })).toThrow(/"watsePct".*"wastePct"/);
+  expect(compare({ wire: [{ ...spec.wire[0], laborMinorPerFt: 15 }] })).toThrow(/wire\[0\].*"laborMinorPerFt".*"laborMinorPerM"/);
+  const nested = { ...group, circuits: [{ id: "A", size: "12", sze: "14" }] };
+  expect(compare({ alternatives: [alternative, { ...alternative, groups: [nested] }] })).toThrow(
+    /alternatives\[1\]\.groups\[0\]\.circuits\[0\].*"sze".*"size"/,
+  );
+  expect(read).not.toHaveBeenCalled();
+  kit.electrical.compareRacewayCosts(script, spec);
+  expect(read).toHaveBeenCalledWith("electrical.raceway_cost", spec);
+});
+
+it("refuses misspelled submittal page pin options before reading the model", () => {
+  const script = ctx as unknown as kit.ScriptContext;
+  const badPage = { page: 1, digset: "sha384:" + "1".repeat(96) } as unknown as kit.SubmittalPagePin;
+  expect(() => kit.documents.submittalLineReview(script, { submittalId: "SUB-1", lines: [{ id: "1", typeId: "T-1" }], pages: [badPage] })).toThrow(/"digset".*"digest"/);
+  expect(() => kit.documents.compareSubmittalRevisions(script, {
+    reviewDate: "2027-02-01",
+    previous: { submittalId: "SUB-1", revision: "0", lines: [{ id: "1", typeId: "T-1" }] },
+    current: { submittalId: "SUB-1", revision: "1", lines: [{ id: "1", typeId: "T-1" }], pages: [badPage] },
+  })).toThrow(/"digset".*"digest"/);
+});
+
+it("refuses misspelled fallHazards options on civil.safetyZones and civil.safetyZoneSeries before reading the model", () => {
+  const script = ctx as unknown as kit.ScriptContext;
+  const bad = { guardHieght: kit.units.in(42), minDrop: kit.units.in(30) } as unknown as kit.SafetyZoneFallHazardsSpec;
+  expect(() => kit.civil.safetyZones(script, { fallHazards: bad })).toThrow(/"guardHieght".*"guardHeight"/);
+  expect(() => kit.civil.safetyZoneSeries(script, { fallHazards: bad })).toThrow(/"guardHieght".*"guardHeight"/);
 });

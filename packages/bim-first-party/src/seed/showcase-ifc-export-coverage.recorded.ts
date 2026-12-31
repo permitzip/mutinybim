@@ -4,7 +4,7 @@ import type { IfcApproximationRow, IfcCoverageRow } from "./showcase-ifc-export-
 
 export const RECORDED_IFC_EXPORT_COVERAGE: { readonly modelId: string; readonly revision: number; readonly schema: string; readonly rows: readonly IfcCoverageRow[]; readonly approximated: readonly IfcApproximationRow[] } = {
   "modelId": "showcase-demo",
-  "revision": 9615,
+  "revision": 10943,
   "schema": "IFC4X3_ADD2",
   "rows": [
     {
@@ -30,7 +30,7 @@ export const RECORDED_IFC_EXPORT_COVERAGE: { readonly modelId: string; readonly 
     {
       "ifcClass": "IfcFooting",
       "propertySet": "every one",
-      "quantitySet": "none"
+      "quantitySet": "every one"
     },
     {
       "ifcClass": "IfcDoor",
@@ -45,12 +45,12 @@ export const RECORDED_IFC_EXPORT_COVERAGE: { readonly modelId: string; readonly 
     {
       "ifcClass": "IfcDuctSegment",
       "propertySet": "every one",
-      "quantitySet": "none"
+      "quantitySet": "every one"
     },
     {
       "ifcClass": "IfcPipeSegment",
       "propertySet": "every one",
-      "quantitySet": "some"
+      "quantitySet": "every one"
     },
     {
       "ifcClass": "IfcBuildingElementProxy",
@@ -69,7 +69,7 @@ export const RECORDED_IFC_EXPORT_COVERAGE: { readonly modelId: string; readonly 
     },
     {
       "kind": "placeholder_body",
-      "ifcClasses": "IfcAirTerminal, IfcBoiler, IfcBuildingElementProxy, IfcCovering, IfcDamper, IfcDistributionChamberElement, IfcDoor, IfcElectricDistributionBoard, IfcFilter, IfcFireSuppressionTerminal, IfcFlowMeter, IfcGeographicElement, IfcLightFixture, IfcOutlet, IfcPipeFitting, IfcPump, IfcSanitaryTerminal, IfcStackTerminal, IfcSwitchingDevice, IfcTank, IfcUnitaryEquipment, IfcValve, IfcWasteTerminal"
+      "ifcClasses": "IfcAirTerminal, IfcBoiler, IfcBuildingElementProxy, IfcCovering, IfcDamper, IfcDiscreteAccessory, IfcDistributionChamberElement, IfcDoor, IfcElectricDistributionBoard, IfcFilter, IfcFireSuppressionTerminal, IfcFlowMeter, IfcGeographicElement, IfcLightFixture, IfcOutlet, IfcPipeFitting, IfcPump, IfcSanitaryTerminal, IfcStackTerminal, IfcSwitchingDevice, IfcTank, IfcUnitaryEquipment, IfcValve, IfcWasteTerminal"
     },
     {
       "kind": "no_body",
@@ -77,6 +77,10 @@ export const RECORDED_IFC_EXPORT_COVERAGE: { readonly modelId: string; readonly 
     },
     {
       "kind": "mesh",
+      "ifcClasses": "none"
+    },
+    {
+      "kind": "without_recesses",
       "ifcClasses": "none"
     }
   ]

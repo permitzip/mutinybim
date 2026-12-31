@@ -8,12 +8,13 @@
  * restores it exactly, and a deleted unit leaves the checklist.
  */
 import {
-  buildSheetSceneFor, commissioningChecklist, planCommit, sceneToSvg, withUpgradePolicy,
+  buildSheetSceneFor, commissioningChecklist, commissioningSystemSummary, planCommit, sceneToSvg, sheetProof, withUpgradePolicy,
   type Changeset, type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
-  COMMISSIONING_FAN_BLOCK, COMMISSIONING_PUMP_BLOCK, COMMISSIONING_SHEET, SHOWCASE_FAN_CHECKLIST, SHOWCASE_PUMP_CHECKLIST,
+  COMMISSIONING_FAN_BLOCK, COMMISSIONING_PUMP_BLOCK, COMMISSIONING_SHEET, COMMISSIONING_SUMMARY_BLOCK, COMMISSIONING_SUMMARY_SHEET,
+  SHOWCASE_FAN_CHECKLIST, SHOWCASE_PUMP_CHECKLIST,
 } from "../src/seed/showcase-commissioning";
 
 let model: ModelState;
@@ -45,7 +46,7 @@ describe("Showcase M-710: equipment commissioning checklists", () => {
     }
   });
 
-  it("reads the fans and the pump, drops what a unit has nothing for and reports the missing target", () => {
+  it("reads the fans and both pumps, drops what a unit has nothing for and reports the missing target", () => {
     const fans = commissioningChecklist(model.elements, { templates: [SHOWCASE_FAN_CHECKLIST] });
     expect(fans.equipment.map((id) => (model.elements[id] as { mark: string }).mark)).toEqual(["EF-1", "SF-1", "SF-6"]);
     const ef1 = (key: string) => fans.rows.find((r) => r.mark === "EF-1" && r.step.key === key)!;
@@ -55,8 +56,13 @@ describe("Showcase M-710: equipment commissioning checklists", () => {
     expect(fans.skipped.filter((s) => s.mark === "SF-1").map((s) => s.because)).toEqual(["no electrical connector (power)", "no electrical connector (power)", "no electrical connector (electrical.controls)"]);
     expect(fans.problems).toEqual([]);
     const pumps = commissioningChecklist(model.elements, { templates: [SHOWCASE_PUMP_CHECKLIST] });
-    expect(pumps.rows.find((r) => r.step.key === "head")).toMatchObject({ mark: "RP-1", targetStatus: "no-unit", target: { value: 12 } });
-    expect(pumps.skipped.map((s) => [s.mark, s.step, s.because])).toEqual([["RP-1", "drive", "no value for drive"]]);
+    expect(pumps.rows.filter((r) => r.step.key === "head")).toMatchObject([
+      { mark: "BP-9", targetStatus: "no-unit", target: { value: 115 } },
+      { mark: "RP-1", targetStatus: "no-unit", target: { value: 12 } },
+    ]);
+    expect(pumps.skipped.map((s) => [s.mark, s.step, s.because])).toEqual([
+      ["BP-9", "drive", "no value for drive"], ["RP-1", "drive", "no value for drive"],
+    ]);
   });
 
   it("prints both checklists with their targets, MISSING and the dropped steps", () => {
@@ -85,5 +91,52 @@ describe("Showcase M-710: equipment commissioning checklists", () => {
     const { model: edited } = commit(model, { type: "delete_elements", ids: ["m406-sf-6"] } as Command);
     expect(words(edited)).not.toContain("1600 cfm");
     expect(words(model)).toContain("1600 cfm");
+  });
+});
+
+describe("Showcase M-710 recorded results & M-713 commissioning summary by system (#2287 Later Steps)", () => {
+  it("prints recorded results on M-710 with zero sheetProof mismatches", () => {
+    const joined = words(model).join(" ");
+    expect(joined).toContain("295 cfm");
+    expect(joined).toContain("3.5 gpm");
+    expect(joined).toContain("PASS (IN TOL)");
+    expect(joined).toContain("FAIL (OUT OF TOL)");
+    expect(sheetProof(model, COMMISSIONING_SHEET, { projectName: "Showcase" }).counts.value_mismatch).toBe(0);
+  });
+
+  it("seeds M-713 with one live commissioning summary block storing only its templates", () => {
+    expect(model.elements[COMMISSIONING_SUMMARY_SHEET]).toMatchObject({ kind: "sheet", number: "M-713" });
+    const block = model.elements[COMMISSIONING_SUMMARY_BLOCK];
+    expect(block).toMatchObject({
+      kind: "drawing_item",
+      ownerId: COMMISSIONING_SUMMARY_SHEET,
+      shape: "field_block",
+      block: { calc: { template: "kernel.commissioning_summary" } },
+    });
+    const summary = commissioningSystemSummary(model.elements, { templates: [SHOWCASE_FAN_CHECKLIST, SHOWCASE_PUMP_CHECKLIST] });
+    expect(summary.totals.equipmentCount).toBe(5);
+    expect(summary.totals.passed).toBe(3);
+    expect(summary.totals.failed).toBe(1);
+    expect(summary.totals.outOfTolerance).toBe(1);
+    expect(summary.systems.length).toBeGreaterThanOrEqual(2);
+    expect(sheetProof(model, COMMISSIONING_SUMMARY_SHEET, { projectName: "Showcase" }).counts.value_mismatch).toBe(0);
+  });
+
+  it("updates M-713 live when a new commissioning result is recorded and restores on undo", () => {
+    const renderM713 = (m: ModelState) => sceneToSvg(buildSheetSceneFor(m, COMMISSIONING_SUMMARY_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    const before = renderM713(model);
+    const { model: edited, changeset } = commit(model, {
+      type: "record_commissioning_result",
+      elementId: "ef-1",
+      templateId: SHOWCASE_FAN_CHECKLIST.id,
+      stepKey: "rotation",
+      status: "pass",
+      recordedBy: "Test",
+      recordedOn: "2026-12-28",
+    });
+    const after = renderM713(edited);
+    expect(after).not.toBe(before);
+    const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
+    expect(renderM713(restored)).toBe(before);
   });
 });

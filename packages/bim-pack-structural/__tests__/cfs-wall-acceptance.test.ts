@@ -157,7 +157,7 @@ describe("accepting a steel wall", () => {
   });
 
   describe("bracing, checked by hand against the anchored rows at each stud", () => {
-    // Carter's case: a 9 ft wall, two drawn rows, only bridge-2-start anchored. With one effective row a stud's
+    // Single-row case: a 9 ft wall, two drawn rows, only bridge-2-start anchored. With one effective row a stud's
     // reach is half its height, about 54 in, not the ~30 in measured to the unanchored row. Hand check, this
     // fixture: 500 lb axial, 15 psf over 16 in = 20 plf, m/d for 600S162-54 = 0.67/6.
     //   F = 0.02 * 500 + 1.5 * (0.67 / 6) * 20 * reach_ft
@@ -340,6 +340,15 @@ describe("accepting a steel wall", () => {
     expect((await top({ ...slip, design: { ...slip.design, studAxialLb: 100 } })).status).toBe("not_checked");
     const { trackFyKsi: _f, ...noFy } = slip.design;
     expect((await top({ ...slip, design: noFy as typeof slip.design })).why).toMatch(/trackFyKsi/);
+  });
+
+  it("takes the lower of a slip track's leg and the stud's web by the wall's own method", async () => {
+    // A 1/4 in gap at 12 in: the leg is 1013 lb over 2.80 or times 0.55, and the web 692 over 1.85 or times 0.80.
+    for (const [method, lb, clause] of [["ASD", 362, /B3\.2\.5\.2$/], ["LRFD", 553, /S100 G5$/]] as const) {
+      const w = await wallOf(4877, { layout: { bearing: "non_bearing", slipGapMm: 6.35, track: "600T200-54", spacingMm: 304.8 }, design: { method, studAxialLb: 0, transversePsf: 5, fyKsi: 33, trackFyKsi: 33 } });
+      const c = (await read(w.model, w.set)).design.find((d) => d.target === "Common studs")!.checks.find((x) => x.key === "top");
+      expect(c).toMatchObject({ capacity: expect.closeTo(lb, 0), clause: expect.stringMatching(clause) });
+    }
   });
 
   it("spaces bridging by height, and stops where the rule does", async () => {

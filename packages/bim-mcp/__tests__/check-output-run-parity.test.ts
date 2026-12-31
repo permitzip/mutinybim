@@ -69,6 +69,21 @@ describe("bim_check_output refuses what bim_run_script refuses, in the same word
     ["a parameter typed \"string\" with no label", script('{ name: { type: "string", default: "x" } }', '    ctx.report("n", values.name);'), "parameters", /parameters\.name\.type is "string".*Use type: "text" for words\. It also needs a label/],
     ["choices written as plain strings", script('{ mode: { type: "choice", label: "Mode", choices: ["a", "b"], default: "a" } }', '    ctx.report("n", values.mode);'), "parameters", /parameters\.mode\.choices\.0 is "a"; each choice is an object with a value and a label/],
     ["a default that isn't one of its choices", script('{ mode: { type: "choice", label: "Mode", choices: [{ value: "a", label: "A" }], default: "c" } }', '    ctx.report("n", values.mode);'), "parameters", /^Mode \(mode\) must be one of a\.$/],
+    [
+      "a text parameter default over 400 characters from a top-level const table",
+      [
+        'import { defineScript } from "@permitzip/bim-script";',
+        `const TABLE = [${Array.from({ length: 12 }, (_, i) => JSON.stringify(`0${i} 00 00,Item description ${i},qto.length,ft,145.00`)).join(", ")}].join("\\n");`,
+        "export default defineScript({",
+        '  kind: "layout",',
+        "  reads: { levels: true },",
+        '  parameters: { rates: { type: "text", label: "Rates", default: TABLE } },',
+        '  run(ctx, values) { ctx.report("n", values.rates); },',
+        "});",
+      ].join("\n"),
+      "parameters",
+      /parameters\.rates\.default.*<=400/,
+    ],
     ["an edit with no Storybook note on a strict-provenance model", script("{}", CREATE_LEVEL), "provenance", /^Strict provenance is enabled: scripts that modify the model must update the Storybook/],
   ])("%s: check has_issues with the run's words, before the run", async (_what, source, rule, words) => {
     const before = await models.head("strict");
@@ -103,6 +118,19 @@ describe("bim_check_output refuses what bim_run_script refuses, in the same word
     expect(checked.status).toBe("ok");
     expect(checked.warnings).toEqual([{ line: 7, rule: "parameters", message: "Line 7 reads ctx.params, which is undefined: the script context has no parameters. A script's parameter values arrive as run's second argument: run(ctx, values) { ... values.width ... }.", next: "run(ctx, values) { ... values.<name> ... }" }]);
     expect(await run("open", source)).toMatchObject({ status: "stopped", message: expect.stringContaining("Line 7:") });
+  }, 180_000);
+
+  it("previews the native reference plane topic unchanged on a strict model", async () => {
+    const before = await models.head("strict");
+    const topic = await call("bim_script_reference", { topic: "building.referencePlane" });
+    if (typeof topic.example !== "string") throw new Error("Missing reference plane example");
+    const checked = await check("strict", topic.example);
+    const result = await run("strict", topic.example);
+    expect(result).toMatchObject({ status: "previewed", steps: 2, changes: { creates: 2, edits: 0, deletes: 0 } });
+    expect(result.report).toContainEqual(expect.objectContaining({ label: "Finish face", value: expect.any(String) }));
+    expect(checked).toMatchObject({ status: "ok", findings: [] });
+    expect(checked).not.toHaveProperty("warnings");
+    expect(await models.head("strict")).toEqual(before);
   }, 180_000);
 
   it("the script-parameters example checks clean and previews on the strict model", async () => {

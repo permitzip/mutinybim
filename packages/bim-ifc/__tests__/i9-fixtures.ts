@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, asElementId, asRevision, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, asRevision, commandSchema, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 
 /**
  * Synthetic IFC4 linked models for the I9 tests, written by hand as STEP
@@ -136,6 +136,17 @@ export class IfcText {
     return door;
   }
 
+  /** A window filling an opening in `wallId`, centred `along` the wall from its start, `sill` mm above its base. */
+  window(storey: string, wallId: number, wallStart: readonly [number, number], along: number, width: number, height: number, sill: number, mark: string): number {
+    const openingShape = this.body([this.extrude(this.rect(width, 600), height)]);
+    const opening = this.add("IFCOPENINGELEMENT", `${this.guid()},$,'Opening',$,$,#${this.place(this.storeyPlacements.get(storey) ?? null, this.axis3([wallStart[0] + along, wallStart[1], sill]))},#${openingShape},$,.OPENING.`);
+    this.add("IFCRELVOIDSELEMENT", `${this.guid()},$,$,$,#${wallId},#${opening}`);
+    const winShape = this.body([this.extrude(this.rect(width, 80), height)]);
+    const win = this.product(storey, "IFCWINDOW", "Window", [wallStart[0] + along, wallStart[1], sill], winShape, `${f(height)},${f(width)},.WINDOW.,.SINGLE_PANEL.,$`, { tag: mark });
+    this.add("IFCRELFILLSELEMENT", `${this.guid()},$,$,$,#${opening},#${win}`);
+    return win;
+  }
+
   system(name: string, predefined: string): number {
     return this.add("IFCDISTRIBUTIONSYSTEM", `${this.guid()},$,'${name}',$,$,$,.${predefined}.`);
   }
@@ -208,4 +219,18 @@ export function mechanicalAndSprinkler(): { readonly text: string; readonly head
 export function hostModel(levels: readonly { readonly id: string; readonly name: string; readonly elevationMm: number }[] = [{ id: "L1", name: "Level 1", elevationMm: 0 }]): ModelState {
   const elements = Object.fromEntries(levels.map((l) => [l.id, { id: asElementId(l.id), kind: "level" as const, version: 1, authoredRev: {}, name: l.name, elevationMm: l.elevationMm }]));
   return { modelId: "i9-host", revision: asRevision(1), elements, connections: [], settings: DEFAULT_SETTINGS };
+}
+
+/** The kitchen's 3-inch drains meet the IPC default. Give the receiving
+ * project a stricter limit so accepting either file system needs review. */
+export function strictDrainSlopeHost(model: ModelState): ModelState {
+  const result = withUpgradePolicy(() => true, () => executeCommand(model, commandSchema.parse({
+    type: "save_catalog_entry",
+    entry: {
+      type: "plumbing_settings", name: "Project", sizingMode: "check",
+      codeRules: { drainage: { minSlopes: [{ maxNominalIn: 3, inPerFt: 0.25 }, { maxNominalIn: 1000, inPerFt: 0.125 }] } },
+    },
+  })));
+  if (!result.ok) throw new Error(result.error.message);
+  return result.model;
 }

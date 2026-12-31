@@ -1,8 +1,8 @@
-import { convexHullCcw, cross, distanceToOutline, dot, length, pointInOutline, pointSegmentDistanceMm, previewRoomFromWalls, sub, surfaceFaceRow, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
-import { boxConvex, growAabb, measurePair, type PairMeasure } from "../../geometry/convex";
+import { convexHullCcw, cross, distanceToOutline, dot, length, pointInOutline, pointSegmentDistanceMm, previewRoomFromWalls, sub, surfaceFaceRow, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { aabbOverlap, boxConvex, growAabb, measurePair, unionAabb, type Aabb, type PairMeasure } from "../../geometry/convex";
 import { linkedClearanceMiss } from "../../geometry/linked-faces";
 import type { BodyRecord, Surface } from "../../index-state";
-import type { RuleContext } from "../registry";
+import type { ReaderIndex, RuleContext } from "../registry";
 
 /**
  * Whether a part stands in the building's footprint, and when it does not,
@@ -15,10 +15,11 @@ import type { RuleContext } from "../registry";
 const MM_PER_IN = 25.4;
 
 /**
- * Linked slabs that are the site, not the building: an architect models the
- * grass, parking and sidewalk around a building as floor slabs, and those
- * reach far past its walls. The index has only the element name to tell them
- * by (IFC exports them as IfcSlab with no site predefined type).
+ * Slabs that are the site, not the building: an architect models the grass,
+ * parking and sidewalk around a building as floor slabs, and those reach far
+ * past its walls. The index has only names to tell them by (IFC exports them
+ * as IfcSlab with no site predefined type): a linked slab's name, or a slab
+ * part's mark or type name.
  */
 const SITE_SLAB_NAME = /\b(sidewalks?|parking|paving|pavement|grass|lawn|landscap\w*|hardscape|topo\w*|driveway|asphalt|gravel)\b/i;
 
@@ -27,7 +28,10 @@ export function isSiteSlabName(name: string): boolean {
 }
 
 export function isSiteSurface(s: Surface): boolean {
-  return s.linked !== null && s.kind === "slab" && isSiteSlabName(s.name);
+  if (s.kind !== "slab") return false;
+  if (s.linked !== null) return isSiteSlabName(s.name);
+  // A slab the file types ROOF is the building's roof ("Asphalt shingle roof", "Gravel ballasted roof"), never the site.
+  return s.fromBody === true && s.roof !== true && (isSiteSlabName(s.name) || isSiteSlabName(s.typeName ?? ""));
 }
 
 /** Surfaces this far below a part's base still count as "its level" (a diffuser hung 9 ft above its floor). */
@@ -47,14 +51,54 @@ function buildingSurfaceFor(ctx: RuleContext, partId: string, s: Surface): boole
   return !isSiteSurface(s) && (s.elementId === null || ctx.coexists(partId, s.elementId));
 }
 
+/** How far in plan a floor or roof still tells whether a part stands inside the building (200 ft). */
+const REACH_MM = 60_960;
+
+/**
+ * The parts whose footprint reads a slab, room, roof or deck among `changedIds`: any part over or under it, and those near its
+ * height within `REACH_MM`. Far more than the edit's own scope: a building's first slab says which parts are outside.
+ */
+export function* partsReadingFloors(index: ReaderIndex, changedIds: readonly string[], otherElements?: ModelState["elements"]): Iterable<BimElement> {
+  const floors = index.floorBoxes(changedIds, otherElements);
+  // The grid already searches through all heights. One column covers a stack of
+  // identical footprints, including both sides of an edit, without spanning gaps.
+  const columns = new Map<string, Aabb>();
+  // Floors at one height whose reaches meet are looked round once, together: moving a storey changes hundreds. Floors far
+  // apart stay apart, so nothing between two buildings is looked at.
+  const storeys = new Map<string, Aabb[]>();
+  for (const { min, max } of floors) {
+    columns.set(`${min.x}|${min.y}|${max.x}|${max.y}`, { min: { ...min, z: -Infinity }, max: { ...max, z: Infinity } });
+    const key = `${min.z}|${max.z}`;
+    let reach: Aabb = {
+      min: { x: min.x - REACH_MM, y: min.y - REACH_MM, z: min.z - BAND_ABOVE_MM },
+      max: { x: max.x + REACH_MM, y: max.y + REACH_MM, z: max.z + BAND_BELOW_MM },
+    };
+    let apart = storeys.get(key) ?? [];
+    for (let met = apart.filter((other) => aabbOverlap(other, reach)); met.length > 0; met = apart.filter((other) => aabbOverlap(other, reach))) {
+      apart = apart.filter((other) => !met.includes(other));
+      reach = met.reduce(unionAabb, reach);
+    }
+    storeys.set(key, [...apart, reach]);
+  }
+  const areas = [...columns.values()];
+  for (const reaches of storeys.values()) areas.push(...reaches);
+  const seen = new Set<string>();
+  for (const area of areas) {
+    for (const part of index.elementsMeeting(area, "part")) {
+      if (seen.has(part.id)) continue;
+      seen.add(part.id);
+      yield part;
+    }
+  }
+}
+
 /**
  * The building's surfaces near a part's level within 200 ft in plan: what
  * its footprint is compared with. None: nothing to compare with, and the
  * placement rules stay quiet rather than guess.
  */
 export function surfacesInBand(ctx: RuleContext, partId: string, cx: number, cy: number, bottom: number): Surface[] {
-  const reach = 60_960;
-  const box = { min: { x: cx - reach, y: cy - reach, z: bottom - BAND_BELOW_MM }, max: { x: cx + reach, y: cy + reach, z: bottom + BAND_ABOVE_MM } };
+  const box = { min: { x: cx - REACH_MM, y: cy - REACH_MM, z: bottom - BAND_BELOW_MM }, max: { x: cx + REACH_MM, y: cy + REACH_MM, z: bottom + BAND_ABOVE_MM } };
   return ctx.surfacesNear(box).filter((s) => inBand(s, bottom) && buildingSurfaceFor(ctx, partId, s));
 }
 

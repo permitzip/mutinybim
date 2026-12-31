@@ -5,7 +5,10 @@ import { DEFAULT_SETTINGS, asElementId, asRevision, type BranchRef } from '@perm
 import type { PullRequestAction, PullRequestResult, PullRequestView } from '@permitzip/bim-sync'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
+import { readReviewFile } from '../src/editor/pull-requests/read-review-file'
 import { PullRequestDesk, type DeskProps } from '../src/editor/pull-requests/PullRequestDesk'
+
+jest.mock('../src/editor/pull-requests/read-review-file', () => ({ readReviewFile: jest.fn() }))
 
 // Radix measures its form checkboxes. jsdom has no layout observer.
 beforeAll(() => {
@@ -38,7 +41,7 @@ const pull: PullRequestView = {
 }
 const result: PullRequestResult = { viewerId: reviewer.id, canConfigure: false, candidates: [author, reviewer], pulls: [pull] }
 
-function mount(reply: (action: PullRequestAction) => PullRequestResult, options: Partial<DeskProps> = {}, live = false, land?: () => Promise<void>) {
+function mount(reply: (action: PullRequestAction) => PullRequestResult | Promise<PullRequestResult>, options: Partial<DeskProps> = {}, live = false, land?: () => Promise<void>) {
   const local = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
   const request = jest.fn(async (action: PullRequestAction) => reply(action))
   const host = { ...local, data: { ...local.data, pullRequests: { request, live, land } } }
@@ -51,6 +54,26 @@ function mount(reply: (action: PullRequestAction) => PullRequestResult, options:
 }
 const click = (id: string) => fireEvent.click(screen.getByTestId('pr-' + id))
 const fill = (id: string, value: string) => fireEvent.change(screen.getByTestId('pr-' + id), { target: { value } })
+
+it('shows a pending approval until the server confirms it and submits the review only once', async () => {
+  const approval = Promise.withResolvers<PullRequestResult>()
+  const request = mount(action => action.action === 'pullList' ? result :
+    action.action === 'pullReview' ? approval.promise : { ...result, pull: { ...pull, commits: [] } }, {}, true)
+  fireEvent.click(await screen.findByTestId('pr-row-4'))
+  const button = await screen.findByTestId('pr-approve')
+  fireEvent.click(button)
+  expect(await screen.findByText('Saving approval…')).toBeVisible()
+  expect(button).toBeDisabled()
+  fireEvent.click(button)
+  expect(request.mock.calls.filter(([a]) => a.action === 'pullReview')).toEqual([
+    [{ action: 'pullReview', id: pull.id, decision: 'approved', version: 7 }],
+  ])
+  approval.resolve({ ...result, pull: { ...pull, version: 8, reviewers: [{ ...reviewer, state: 'approved' }] } })
+  await waitFor(() => expect(screen.getByTestId('pr-approve')).toHaveTextContent('Approved'))
+  expect(screen.getByTestId('pr-approve')).toBeDisabled()
+  expect(screen.queryByText('Saving approval…')).toBeNull()
+  expect(request.mock.calls.map(([a]) => a.action)).toEqual(['pullList', 'pullGet', 'pullReview'])
+})
 
 it('filters by state and reviewer, replies with the current version and preserves a refused review note', async () => {
   const request = mount(action => {
@@ -320,4 +343,114 @@ it('says nothing about left records when there are none', async () => {
   fireEvent.click(await screen.findByTestId('pr-row-4'))
   expect(await screen.findByTestId('pr-merge-status')).toBeVisible()
   expect(screen.queryByTestId('pr-not-deleted')).toBeNull()
+})
+
+it('pastes, captions, removes and sends picture evidence on a threaded reply', async () => {
+  const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII='
+  const read = jest.mocked(readReviewFile).mockResolvedValue(dataUrl)
+  try {
+    const request = mount(() => ({ ...result, pull }), { focusRecordId: pull.id })
+    fireEvent.click(await screen.findByTestId('pr-reply'))
+    fill('reply-body', '**Check** lintel')
+    const file = new File(['picture'], 'detail.png', { type: 'image/png' })
+    fireEvent.paste(screen.getByTestId('pr-reply-body'), { clipboardData: { files: [file] } })
+    expect(await screen.findByLabelText('Describe the picture')).toBeVisible()
+    expect(screen.getByTestId('pr-reply-submit')).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove picture' }))
+    expect(screen.queryByLabelText('Describe the picture')).toBeNull()
+    const form = screen.getByTestId('pr-reply-body').closest('form')!
+    fireEvent.change(form.querySelector('input[type=file]')!, { target: { files: [file] } })
+    fireEvent.change(await screen.findByLabelText('Describe the picture'), { target: { value: ' Door detail ' } })
+    click('reply-submit')
+    await waitFor(() => expect(request).toHaveBeenCalledWith({
+      action: 'pullComment', id: pull.id, version: pull.version, threadId: 'thread-secret',
+      body: '**Check** lintel', image: { dataUrl, alt: 'Door detail' },
+    }))
+  } finally { read.mockReset() }
+})
+
+it('selects an open sibling destination branch, previews and compares against it, pins targetId on submit, and shows destination in confirmation and history', async () => {
+  const sibling: BranchRef = {
+    branchId: 'west', modelId: 'model~west', baseModelId: 'model', parentBranchId: 'wing', baseRevision: 3,
+    name: 'West lobby', createdAt: date, createdBy: author.id, state: 'open',
+  }
+  const closedSibling: BranchRef = {
+    branchId: 'old', modelId: 'model~old', baseModelId: 'model', parentBranchId: 'wing', baseRevision: 3,
+    name: 'Closed lobby', createdAt: date, createdBy: author.id, state: 'closed',
+  }
+  const cousin: BranchRef = {
+    branchId: 'other-parent', modelId: 'model~other-parent', baseModelId: 'model', parentBranchId: 'other', baseRevision: 1,
+    name: 'North wing', createdAt: date, createdBy: author.id, state: 'open',
+  }
+  const read = jest.fn(async (msg: { type: string; revision?: number | 'head' }) => ({
+    type: 'state_at_result' as const, revision: typeof msg.revision === 'number' ? msg.revision : 12, requestId: 'read', elements: { wall: null },
+  }))
+  const previewMock = jest.fn(async (targetId?: string) => ({
+    branchId: source.branchId, branchName: source.name, branchHead: 5, baseRevision: 3,
+    mainHead: targetId === 'west' ? 12 : 9,
+    ...(targetId ? { targetId } : {}),
+    conflicts: [], alreadyOnMain: 0,
+    parts: [{ discipline: 'architecture', responsibilityIds: [], elementIds: [asElementId('wall')], deltaDigest: 'one', lastChangedRevision: 5, approvers: [] }],
+  }))
+  const siblingPull: PullRequestView = {
+    ...pull, targetId: 'west', targetName: 'West lobby', mainHead: 12,
+    canMerge: true, canManage: true, canReview: false, blockers: [],
+    events: [{ id: 'opened', author, body: 'Coordinate lobbies', createdAt: date, kind: 'opened', branchHead: 5, mainHead: 12 }],
+  }
+  const request = mount(
+    action => action.action === 'pullList' ? { ...result, viewerId: author.id, pulls: [] } : { ...result, viewerId: author.id, pull: siblingPull },
+    {
+      focusRecordId: 'branch:east',
+      branches: [source, sibling, closedSibling, cousin],
+      branchChannel: { branch: () => source, request: read, branchesAvailable: () => true },
+      requestMergePreview: previewMock,
+      onMergePullRequest: jest.fn(async () => {}),
+    },
+  )
+
+  const targetSelect = await screen.findByTestId('pr-target')
+  expect(targetSelect).toHaveTextContent('West lobby')
+  expect(targetSelect).not.toHaveTextContent('Closed lobby')
+  expect(targetSelect).not.toHaveTextContent('North wing')
+
+  fireEvent.change(targetSelect, { target: { value: 'west' } })
+  await waitFor(() => expect(previewMock).toHaveBeenCalledWith('west'))
+  expect(await screen.findByText(/Main stays untouched when this pull request merges into/)).toBeVisible()
+  expect(read).toHaveBeenCalledWith({ type: 'state_at', model: { branchId: 'west' }, revision: 12, ids: ['wall'] })
+
+  fill('title', 'Coordinate lobbies')
+  click('create')
+  await waitFor(() => expect(request).toHaveBeenCalledWith({
+    action: 'pullCreate', branchId: 'east', targetId: 'west', branchHead: 5, mainHead: 12,
+    title: 'Coordinate lobbies', body: '', draft: false, reviewerIds: [],
+  }))
+
+  // Detail history and merge confirmation both display the sibling destination and Main-untouched note.
+  expect(await screen.findByText(/Rev 5 →/)).toBeVisible()
+  fireEvent.click(await screen.findByTestId('pr-merge'))
+  expect(await screen.findByText('Merge into West lobby?')).toBeVisible()
+  expect(screen.getByText(/Apply approved changes from East lobby at Rev 5 to West lobby at Rev 12\. Main stays untouched\./)).toBeVisible()
+})
+
+it('fails closed in PullRequestForm when the server preview target does not match the selected sibling destination', async () => {
+  const sibling: BranchRef = {
+    branchId: 'west', modelId: 'model~west', baseModelId: 'model', parentBranchId: 'wing', baseRevision: 3,
+    name: 'West lobby', createdAt: date, createdBy: author.id, state: 'open',
+  }
+  mount(
+    action => action.action === 'pullList' ? { ...result, viewerId: author.id, pulls: [] } : { ...result, pull },
+    {
+      focusRecordId: 'branch:east',
+      branches: [source, sibling],
+      requestMergePreview: async () => ({
+        branchId: source.branchId, branchName: source.name, branchHead: 5, baseRevision: 3, mainHead: 9,
+        conflicts: [], alreadyOnMain: 0,
+        parts: [{ discipline: 'architecture', responsibilityIds: [], elementIds: [asElementId('wall')], deltaDigest: 'one', lastChangedRevision: 5, approvers: [] }],
+      }),
+    },
+  )
+  fireEvent.change(await screen.findByTestId('pr-target'), { target: { value: 'west' } })
+  expect(await screen.findByText(/The selected destination branch could not be previewed/)).toBeVisible()
+  fill('title', 'Should not submit')
+  expect(screen.getByTestId('pr-create')).toBeDisabled()
 })

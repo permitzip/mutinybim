@@ -29,7 +29,7 @@ async function read(model: ModelState): Promise<{ adjacency: SpaceAdjacencyRepor
 
 describe("Showcase A-1165 room program check", () => {
   const model = createShowcaseDemoModel();
-  const note = sceneToSvg(buildSheetSceneFor(model, SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+  const note = sceneToSvg(buildSheetSceneFor(model, SHEET, { projectName: "Showcase" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
   it("states what the adjacency read finds: one required link met, one blocked by a wall, a prohibited door", async () => {
     const { adjacency } = await read(model);
@@ -44,7 +44,7 @@ describe("Showcase A-1165 room program check", () => {
         { a: "sp-101", b: "sp-103", outcome: "violated", access: [{ elementId: "d-102" }] },
       ],
     });
-    for (const words of ["through door d-104", "they share wall w-l1-wet, but no door or opening crosses it", "through door d-106", "violated, through door d-102"]) expect(note).toContain(words);
+    for (const words of ["THROUGH DOOR D-104", "THEY SHARE WALL W-L1-WET, BUT NO DOOR OR OPENING CROSSES IT", "THROUGH DOOR D-106", "VIOLATED, THROUGH DOOR D-102"]) expect(note).toContain(words);
   });
 
   it("does not route 101 through restroom door d-103 when its own door is removed", async () => {
@@ -79,7 +79,7 @@ describe("Showcase A-1165 room program check", () => {
       return s?.status === "measured" ? s.planArea.value.toFixed(1) : null;
     };
     expect([m2("sp-105"), m2("sp-102"), m2("sp-101")]).toEqual(["6.3", "11.7", "35.1"]);
-    for (const words of ["3 offices of 40 m² asked, 3 found", "105 at 6.3 m²", "1 found (102, 11.7 m²): one short", "1 found (101, 35.1 m²)"]) expect(note).toContain(words);
+    for (const words of ["3 OFFICES OF 40 m² ASKED, 3 FOUND", "105 AT 6.3 m²", "1 FOUND (102, 11.7 m²): ONE SHORT", "1 FOUND (101, 35.1 m²)"]) expect(note).toContain(words);
   });
 
   it.each(["imperial", "metric"] as const)("prints in %s with nothing overlapping", (system) => {
@@ -87,5 +87,49 @@ describe("Showcase A-1165 room program check", () => {
     const scene = buildSheetSceneFor(switched, SHEET, { projectName: "MutinyBIM Showcase" });
     expect(scene.titleBlockFits?.some((fit) => fit.field === "sheet_title")).not.toBe(true);
     expect(sheetProof(switched, SHEET).findings).toEqual([]);
+  });
+
+  it("checks 1-hop adjacency and pasted CSV brief on the Showcase Level 1 rooms", async () => {
+    const csv = [
+      "use,count,target_area",
+      "office_space,3,40 m2",
+      "toilet_public,2,12 m2",
+      "storage,1,30 m2",
+    ].join("\n");
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, kinds: ["space", "wall", "opening", "space_separator", "ceiling", "slab", "roof"] },
+      parameters: {},
+      run(ctx) {
+        ctx.report("via", building.spaceAdjacency(ctx, [{ a: "sp-103", b: "sp-105", relation: "required_via_one" }]));
+        ctx.report("csv", building.roomProgramComparison(ctx, { name: BRIEF.name, table: csv, actualSpaceIds: BRIEF.spaceIds }));
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, []), values: {}, scriptHash: "a1165-ext" });
+    if (output.kind !== "edits") throw new Error(JSON.stringify(output));
+    expect(output.batches).toEqual([]);
+    const via = output.report?.find((r) => r.label === "via")?.value as SpaceAdjacencyReport;
+    const prog = output.report?.find((r) => r.label === "csv")?.value as RoomProgramComparison;
+    expect(via).toMatchObject({
+      status: "checked",
+      requiredNotMet: 0,
+      pairs: [{
+        a: "sp-103", b: "sp-105", relation: "required_via_one", connected: true, outcome: "met",
+        via: [{
+          spaceId: "sp-104",
+          firstHop: { from: "sp-103", to: "sp-104", access: [{ elementId: "d-104" }] },
+          secondHop: { from: "sp-104", to: "sp-105", access: [{ elementId: "d-106" }] },
+        }],
+      }],
+    });
+    expect(prog).toMatchObject({
+      status: "compared",
+      briefSource: { kind: "table", format: "csv" },
+      rows: [
+        { use: { useId: "office_space" }, requiredCount: 3, actualCount: 3, countDifference: 0 },
+        { use: { useId: "toilet_public" }, requiredCount: 2, actualCount: 1, countDifference: -1 },
+        { use: { useId: "storage" }, requiredCount: 1, actualCount: 1, countDifference: 0 },
+      ],
+    });
   });
 });

@@ -8,6 +8,7 @@
  * angle covers the whole path up to that limit. If something could get
  * in the way sooner, the first contact stays unknown.
  *
+ * For the stand beside DOOR-A, run check-turn-supports.
  * It reads the Showcase and changes nothing. Move RAIL-A, COLUMN-A or
  * PALLET-A1, then run it again. The Showcase also holds things a check can't
  * read yet, so a move with no confirmed contact reads "not-proven".
@@ -54,8 +55,13 @@ export default defineScript({
       clearToMm: forklift.clearBeforeMm, firstContactMm: forklift.firstContactMm, unresolvedCount: forklift.unresolved.length,
     });
 
-    // The leaf hangs on its own insertion point, so it needs no pivot.
-    const door = await checks.move(ctx, { kind: "turn", partId: doorA.id, localAxis: [0, 0, 1], from: angle(0), to: angle(90) });
+    // PLAY-1 is the native round assembly drawn on G-441. It is far from
+    // this drive. Report actual saved-pose coverage, not a contact witness.
+    const parked = parts.find((part) => part.mark === "PLAY-1");
+    const parkedCoverage = parked && forklift.coverage.find((row) => row.id === parked.id);
+
+    // The pivot shoe touches the slab. Name that support so the column still stops the swing.
+    const door = await checks.move(ctx, { kind: "turn", partId: doorA.id, localAxis: [0, 0, 1], from: angle(0), to: angle(90), restsOn: ["showcase-moves-floor"] });
     ctx.report("DOOR-A swings 90 degrees open", {
       state: door.state, meets: named(door.contacts[0]?.obstacleId),
       contactFromDeg: door.contacts[0]?.loDeg ?? null, touchingByDeg: door.contacts[0]?.hiDeg ?? null,
@@ -72,6 +78,18 @@ export default defineScript({
       state: turn.state, meets: named(hit?.obstacleId), with: hit?.piece ?? null,
       contactFromMm: hit?.clearBeforeMm ?? null, touchingByMm: hit?.touchesByMm ?? null,
       clearToMm: turn.clearBeforeMm, firstContact: turn.firstContact, unresolvedCount: turn.unresolved.length,
+    });
+    // The fire truck route on the site plan is a study line. Show its
+    // coverage separately from the physical pallet that stops TRUCK-A.
+    const route = turn.coverage.find((row) => row.id === "fl-swept-fire");
+    if (route) ctx.report("Fire apparatus route on the site plan", {
+      id: route.id, grade: route.grade, reason: route.reason,
+      unresolved: turn.unresolved.includes(route.id),
+    });
+    if (parked && parkedCoverage) ctx.report("PLAY-1, parked round assembly on G-441", {
+      part: parked.mark, grade: parkedCoverage.grade, reason: parkedCoverage.reason,
+      unresolved: forklift.unresolved.includes(parked.id),
+      contacts: forklift.contacts.filter((contact) => contact.obstacleId === parked.id).length,
     });
   },
 });

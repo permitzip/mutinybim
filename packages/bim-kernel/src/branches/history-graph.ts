@@ -11,6 +11,7 @@
  *     merges (`"merge"`), ready for SVG, PDF, CLI, or AI-agent consumption.
  */
 import type { Changeset } from "../changeset";
+import { IFC_IMPORT_RECORD_LABEL } from "../import/import-record";
 import { parseBranchModelId, type BranchRef, type SavedVersion } from "./types";
 
 export const HISTORY_MAIN_LINEAGE_ID = "main";
@@ -35,6 +36,8 @@ export interface HistoryCommitSummary {
   readonly mergedDiscipline?: string;
   /** All disciplines landed atomically when a merge commit combined a strongly-connected group. */
   readonly mergedDisciplines?: readonly string[];
+  /** Historical Main merge revision that this reversal branch commit undoes (#1488). */
+  readonly reversesRevision?: number;
 }
 
 export interface HistoryLane {
@@ -138,14 +141,18 @@ export function summarizeChangeset(cs: Changeset, lineageId: string, readableSou
   let mergedDiscipline: string | undefined;
   let mergedDisciplines: readonly string[] | undefined;
   let mergedFromRevision: number | undefined;
+  let reversesRevision: number | undefined;
   if (cmdType === "merge_branch_part") {
     if (typeof cmd.sourceRevision === "number" && Number.isInteger(cmd.sourceRevision)) mergedFromRevision = cmd.sourceRevision;
+    if (typeof cmd.reversesRevision === "number" && Number.isInteger(cmd.reversesRevision) && cmd.reversesRevision >= 1) {
+      reversesRevision = cmd.reversesRevision;
+    }
     if (typeof cmd.branchModelId === "string") {
       mergedFromBranchId = parseBranchModelId(cmd.branchModelId)?.branchId;
     }
     // A landing belongs to its readable target, but the source may be a
     // restricted copy. Its free-form label can include the private name.
-    if (readableSources && (!mergedFromBranchId || !readableSources.has(mergedFromBranchId))) {
+    if (readableSources && reversesRevision === undefined && (!mergedFromBranchId || !readableSources.has(mergedFromBranchId))) {
       mergedFromBranchId = undefined;
       mergedFromRevision = undefined;
       summary = "Merged changes";
@@ -174,6 +181,7 @@ export function summarizeChangeset(cs: Changeset, lineageId: string, readableSou
     ...(mergedFromRevision !== undefined ? { mergedFromRevision } : {}),
     ...(mergedDiscipline ? { mergedDiscipline } : {}),
     ...(mergedDisciplines ? { mergedDisciplines } : {}),
+    ...(reversesRevision !== undefined ? { reversesRevision } : {}),
   };
 }
 
@@ -213,6 +221,7 @@ function formatCommandSummary(cmdType: string, cmd: Record<string, unknown>, cs:
   if (cmdType === "lock_group" && typeof cmd.groupId === "string") {
     return `${cmd.locked ? "Locked" : "Unlocked"} group ${cmd.groupId}`;
   }
+  if (cmdType === "import_elements" && cmd.label === IFC_IMPORT_RECORD_LABEL) return IFC_IMPORT_RECORD_LABEL;
   const readable = cmdType.replaceAll("_", " ");
   const count = cs.elements.length + (cs.removedIds?.length ?? 0);
   return `${readable.charAt(0).toUpperCase()}${readable.slice(1)}${count > 0 ? ` (${count} record${count === 1 ? "" : "s"})` : ""}`;

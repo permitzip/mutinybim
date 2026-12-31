@@ -1,5 +1,5 @@
 import { spaceOf } from "@permitzip/bim-kernel/spaces";
-import { roomOf, paramValue, resolveConnectors, elementsOfKind, type BimElement, type ModelState, type PartInstance, type PartTypeElement, linkServing, linksFedFrom, occupiedPositions, serviceLinkName, type ServiceLink, type ServiceRole, typicalMultiplier, organizationOf, phaseCreatedOf } from "@permitzip/bim-kernel";
+import { isLiveElement, livePartType, roomOf, paramValue, resolveConnectors, elementsOfKind, type BimElement, type ModelState, type PartInstance, type PartTypeElement, type PartTypeDefinition, type ResolvedConnector, linkServing, linksFedFrom, occupiedPositions, serviceLinkName, type ServiceLink, type ServiceRole, typicalMultiplier, organizationOf, phaseCreatedOf } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { deviceSupplyLink } from "./host-supply";
@@ -87,8 +87,7 @@ export interface PanelSchedule {
 }
 
 function typeOf(elements: Elements, part: PartInstance): PartTypeElement | null {
-  const t = elements[part.typeId];
-  return t?.kind === "part_type" ? t : null;
+  return livePartType(elements, part) ?? null;
 }
 
 function partOf(elements: Elements, id: string): PartInstance | null {
@@ -100,12 +99,17 @@ function partOf(elements: Elements, id: string): PartInstance | null {
 export function connectorLoadVa(elements: Elements, part: PartInstance, connector: string): number | null {
   const type = typeOf(elements, part);
   if (!type) return null;
-  const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connector);
-  if (typeof c?.flow !== "number" || !Number.isFinite(c.flow) || c.flow < 0) return null;
+  const [c] = resolveConnectors(type.definition, part.values, connector);
+  return c ? recordedConnectorVa(type.definition, part, c) : null;
+}
+
+/** A missing parameter resolves geometrically to zero, but supplies no electrical rating. */
+export function recordedConnectorVa(def: PartTypeDefinition, part: PartInstance, c: ResolvedConnector): number | null {
+  if (typeof c.flow !== "number" || !Number.isFinite(c.flow) || c.flow < 0) return null;
   if (c.flow > 0) return c.flow;
   // An unfilled load parameter can also resolve to zero. Only count a zero recorded for this connector.
-  const flow = type.definition.connectors.find((x) => x.id === connector)?.flow;
-  return typeof flow === "object" && "param" in flow && (part.values[flow.param] ?? type.definition.typeValues[flow.param]) === 0 ? 0 : null;
+  const flow = def.connectors.find((x) => x.id === c.id)?.flow;
+  return typeof flow === "object" && "param" in flow && (part.values[flow.param] ?? def.typeValues[flow.param]) === 0 ? 0 : null;
 }
 
 /** Use the circuit's member load once linked, otherwise the connector's declared VA. */
@@ -191,6 +195,11 @@ export function existingCircuitRefusal(elements: Elements, link: ServiceLink, ch
   return `${serviceLinkName(elements, link)} is an existing circuit (made in ${phase}), so it keeps its panel and circuit number on this renovation. To ${moving ? "move" : "renumber"} it, set its phase to the one you are designing first.`;
 }
 
+/** Membership distinguishes a spare breaker from an active circuit with zero or unknown load. */
+export function isSpareBranch(link: ServiceLink): boolean {
+  return link.role === "branch" && link.members.length === 0;
+}
+
 /** Breaker poles: the slots it takes, else (a transformer's secondary, an empty spare) what its first member needs. */
 function circuitPoles(elements: Elements, link: ServiceLink, positions: readonly number[]): number {
   if (positions.length > 0) return positions.length;
@@ -274,7 +283,7 @@ export function distributionEquipment(elements: Elements): DistributionSummary[]
   const out: DistributionSummary[] = [];
   // distributionOf answers null for any part whose type isn't electrical equipment; skip those without a store read each.
   const equipmentTypes = new Set<string>();
-  for (const el of elementsOfKind(elements, "part_type")) if (el.definition.category === "electrical_equipment") equipmentTypes.add(el.id);
+  for (const el of elementsOfKind(elements, "part_type")) if (isLiveElement(el) && el.definition.category === "electrical_equipment") equipmentTypes.add(el.id);
   for (const el of elementsOfKind(elements, "part")) {
     if (!equipmentTypes.has(el.typeId)) continue;
     const d = distributionOf(elements, el);

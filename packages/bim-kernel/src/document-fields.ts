@@ -4,6 +4,9 @@ import type { BimElement } from "./types";
 import type { AuthoredValue } from "./command-core";
 import { noteFieldValue } from "./annotation/text-note-commands";
 
+export const isDocument = (el: BimElement | undefined): el is Extract<BimElement, { kind: "view" | "view_template" | "sheet" | "sheet_set" | "viewport" | "drawing_item" }> =>
+  el !== undefined && (el.kind === "view" || el.kind === "view_template" || el.kind === "sheet" || el.kind === "sheet_set" || el.kind === "viewport" || el.kind === "drawing_item");
+
 /** Field names for conflict detection, kept apart from the network's (`text`, `offset`, …). */
 export const DOCUMENT_FIELDS = {
   name: "doc.name",
@@ -18,6 +21,7 @@ export const DOCUMENT_FIELDS = {
   titleOffsetMm: "doc.titleOffsetMm",
   titleRuleMm: "doc.titleRuleMm",
   viewportTitle: "doc.viewportTitle",
+  scheduleSection: "doc.scheduleSection",
   points: "doc.points",
   text: "doc.text",
   dim: "doc.dim",
@@ -26,13 +30,18 @@ export const DOCUMENT_FIELDS = {
   figure: "doc.figure",
   markup: "doc.markup",
   detail: "doc.detail",
+  alignGroup: "doc.alignGroup",
+  aboutElementIds: "doc.aboutElementIds",
   deleted: "doc.deleted",
   titleBlock: "doc.titleBlock",
   titleBlockRow: "doc.titleBlockRow",
   revisions: "doc.revisions",
   sheetDiscipline: "doc.sheetDiscipline",
   sheetGroup: "doc.sheetGroup",
+  sheetNumberingScope: "doc.sheetNumberingScope",
   sheetSortOrder: "doc.sheetSortOrder",
+  sheetIds: "doc.sheetIds",
+  purpose: "doc.purpose",
   prop: (key: string) => `doc.props.${key}`,
   field: (key: string) => `doc.fields.${key}`,
 } as const;
@@ -65,8 +74,14 @@ export function documentFieldValue(el: BimElement, field: string): AuthoredValue
       if (key === "revisions") return canonicalJson(el.props?.revisions ?? []);
       if (key === "sheetDiscipline") return el.props?.discipline ?? "";
       if (key === "sheetGroup") return el.props?.group ?? "";
+      if (key === "sheetNumberingScope") return el.props?.numberingScope ?? "";
       if (key === "sheetSortOrder") return el.props?.sortOrder !== undefined ? String(el.props.sortOrder) : "";
       if (key.startsWith("fields.")) return el.props?.fields?.[key.slice(7)] ?? "";
+      return undefined;
+    case "sheet_set":
+      if (key === "name") return el.name;
+      if (key === "sheetIds") return canonicalJson(el.sheetIds);
+      if (key === "purpose") return el.purpose ?? "";
       return undefined;
     case "viewport":
       if (key === "center") return el.center;
@@ -77,6 +92,7 @@ export function documentFieldValue(el: BimElement, field: string): AuthoredValue
       if (key === "titleOffsetMm") return canonicalJson(el.titleOffsetMm ?? null);
       if (key === "titleRuleMm") return canonicalJson(el.titleRuleMm ?? null);
       if (key === "viewportTitle") return el.title ?? "default";
+      if (key === "scheduleSection") return canonicalJson(el.scheduleSection ?? null);
       return undefined;
     case "drawing_item":
       if (key === "points") return canonicalJson(el.points);
@@ -87,6 +103,8 @@ export function documentFieldValue(el: BimElement, field: string): AuthoredValue
       if (key === "figure") return canonicalJson(el.figure ?? null);
       if (key === "block") return canonicalJson(el.block ?? null);
       if (key === "markup") return canonicalJson(el.markup ?? null);
+      if (key === "alignGroup") return el.alignGroup ?? "";
+      if (key === "aboutElementIds") return canonicalJson(el.aboutElementIds ?? []);
       if (key === "detail") return canonicalJson({ lineStyle: el.lineStyle ?? null, closed: el.closed ?? null, ccw: el.ccw ?? null, fill: el.fill ?? null, component: el.component ?? null, batt: el.batt ?? null, category: el.category ?? null, detailGroup: el.detailGroup ?? null, ...(el.pinned ? { pinned: true } : {}), ...(el.styleRef ? { styleRef: el.styleRef } : {}) });
       return noteFieldValue(el, field);
     default:

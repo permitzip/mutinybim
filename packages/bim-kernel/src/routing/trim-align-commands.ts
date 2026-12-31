@@ -21,6 +21,7 @@ import {
   segmentAxis,
   sub3,
 } from "./geometry";
+import { isLevelRun, wouldTilt } from "./own-line";
 import { isGravity } from "./pipe/design";
 import { shortestStraightMm } from "./pipe/geometry";
 import { isPitchedOrLevel, isPumpedSegment, turnOrientation } from "./pipe/gravity";
@@ -29,7 +30,7 @@ import { anyAngleTurnLimit, elbowTurnFor } from "./route-angles";
 import { fittingLabel, sameSize, systemRules, transitionReason } from "./rules";
 import { ELBOW_FITTING, type MepSystem, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "./types";
 import { PIPE_TURN_TOLERANCE_DEG, runLabel } from "./validate";
-import { moveTrimEnd } from "./trim-end";
+import { exactDrag, moveTrimEnd } from "./trim-end";
 import { executeAxisTrimExtend } from "./trim-axis";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 import { levelElevationOf } from "./levels-across";
@@ -75,6 +76,8 @@ export const trimAlignCommandSchemas = [
     byMm: z.number().finite().optional(),
     /** `axis`: trim back to this takeoff hosted on the run; it becomes an elbow, or the run is capped just past it. */
     toFittingId: idSchema.optional(),
+    /** With an explicit end and byMm, move the inline part and its capped end together. */
+    carryToCapId: idSchema.optional(),
     /** `axis` with `toFittingId`: `elbow` (a smaller branch gets a reducer past it), `cap` (plug the run past the takeoff), or `auto` (an elbow where one fits; for a smaller branch only where the service drains back by gravity). */
     closeWith: z.enum(["auto", ELBOW_FITTING, "cap"]).optional(),
     /** `axis` with `toHeightMm` or `byMm`: cap the moved end if it is open (a cap already there moves with it). `byMm: 0` caps the end where it is. */
@@ -200,6 +203,21 @@ function pickMoveEnd(
   return s >= planLen - s ? "end" : "start";
 }
 
+/** Why an air run can't be drawn to `corner`: it would tilt. */
+function tiltIssue(elements: ModelState["elements"], seg: RunSegment, fixed: RunPoint, corner: RunPoint): string | null {
+  if (!wouldTilt(seg, fixed, corner)) return null;
+  const name = runLabel(elements, seg);
+  return isLevelRun(seg)
+    ? `Meeting there would tilt the ${name}, which is level: the two ends aren't at one height. Set both to one height first`
+    : `Meeting there would tilt the ${name}: the corner is off the line it slopes along. Continue it along its slope first, or end the other one on that line`;
+}
+
+/** Why two runs can't meet at `corner` without one of them tilting, or null when they can. */
+export function cornerTiltIssue(elements: ModelState["elements"], segA: RunSegment, moveEndA: "start" | "end", segB: RunSegment, moveEndB: "start" | "end", corner: RunPoint): string | null {
+  const held = (seg: RunSegment, moves: "start" | "end") => (moves === "start" ? seg.end : seg.start);
+  return tiltIssue(elements, segA, held(segA, moveEndA), corner) ?? tiltIssue(elements, segB, held(segB, moveEndB), corner);
+}
+
 /**
  * Directly trim or extend two non-parallel open segment ends to meet at `corner`
  * with a single elbow (plus transition when sizes differ). Shared by
@@ -242,6 +260,9 @@ export function joinSegmentsAtCorner(
   if (lenB < shortestStraightMm(model.settings, segB.size) - 1e-3) {
     refuse("min_straight_length", `Trimming ${runLabel(model.elements, segB)} to the corner leaves less than the minimum straight length`, [segB.id]);
   }
+
+  const tilt = cornerTiltIssue(model.elements, segA, moveEndA, segB, moveEndB, c);
+  if (tilt) refuse("unsupported_geometry", tilt, [segA.id, segB.id]);
 
   const dirIntoA = dir3(sub3(fixedA, c));
   const dirIntoB = dir3(sub3(fixedB, c));
@@ -326,14 +347,14 @@ export function joinSegmentsAtCorner(
       const pCur = primaryEnd === "start" ? primary.start : primary.end;
       const pDelta = round3(sub3(c, pCur));
       if (len3(pDelta) >= tol) {
-        const moved = chain.attempt({ type: "drag_run", elementId: primary.id, grip: primaryEnd, delta: pDelta });
+        const moved = chain.attempt({ type: "drag_run", ...exactDrag(), elementId: primary.id, grip: primaryEnd, delta: pDelta });
         if (!moved.ok) return null;
       }
       const sTarget = round3(add3(c, scale3(intoSecondary, step)));
       const sCur = secondaryEnd === "start" ? secondary.start : secondary.end;
       const sDelta = round3(sub3(sTarget, sCur));
       if (len3(sDelta) >= tol) {
-        const backed = chain.attempt({ type: "drag_run", elementId: secondary.id, grip: secondaryEnd, delta: sDelta });
+        const backed = chain.attempt({ type: "drag_run", ...exactDrag(), elementId: secondary.id, grip: secondaryEnd, delta: sDelta });
         if (!backed.ok) continue;
       }
       const routed = chain.attempt({
@@ -460,7 +481,7 @@ function joinTargetIntoBoundaryRun(
       : curPt;
   const delta = round3(sub3(targetStartPos, curPt));
   if (len3(delta) >= tol) {
-    const pulled = chain.attempt({ type: "drag_run", elementId: target.id, grip: moveEnd, delta });
+    const pulled = chain.attempt({ type: "drag_run", ...exactDrag(), elementId: target.id, grip: moveEnd, delta });
     if (!pulled.ok) return null;
   }
   const r = chain.attempt({
@@ -492,7 +513,7 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
     if (cmd.keepSide !== undefined) refuse("invalid_value", "Axis trim/extend takes end, not keepSide");
     return executeAxisTrimExtend(model, { ...cmd, idPrefix: prefix }, exec);
   }
-  for (const key of ["end", "toHeightMm", "byMm", "toFittingId", "closeWith", "cap"] as const) {
+  for (const key of ["end", "toHeightMm", "byMm", "toFittingId", "carryToCapId", "closeWith", "cap"] as const) {
     if (cmd[key] !== undefined) refuse("invalid_value", `${key} applies only to mode "axis"`);
   }
   const targetIds = cmd.targetIds ?? [];
@@ -567,7 +588,7 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
     const destZ = zAtPlanStation(target, hit.sA, hit.lenA);
     const delta = round3(sub3(p3(hit.point.x, hit.point.y, destZ), curPt));
     if (len3(delta) >= tol) {
-      chain.run({ type: "drag_run", elementId: target.id, grip: moveEnd, delta }, `Trimming/extending ${runLabel(chain.current.elements, target)}`);
+      chain.run({ type: "drag_run", ...exactDrag(), elementId: target.id, grip: moveEnd, delta }, `Trimming/extending ${runLabel(chain.current.elements, target)}`);
     }
     count += 1;
   }

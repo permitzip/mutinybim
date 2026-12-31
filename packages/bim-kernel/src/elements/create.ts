@@ -1,3 +1,4 @@
+import { organizationOf, phasesCoexist } from "../organization/model";
 import { useSettingsProblem } from "../use/settings";
 import { geometryAt } from "../math/geometry-index";
 import { glazingMaterialProblem } from "../materials";
@@ -7,11 +8,13 @@ import { gridAxisFamily } from "../datums/rows";
 import { gridArcPlacement, gridArcProblem } from "../datums/grid-curve";
 import { nextGridLabel } from "../datums/grid-labels";
 import type { ReferencePlane } from "../datums/reference-plane";
-import { lengthText, unitSystemOf } from "../display-units";
+import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { roundVec } from "../geometry";
 import { ELEMENT_ID_MAX_LENGTH, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
 import type { TrackedReader } from "../model";
-import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingWallFit } from "../hosting/rows";
+import { openingNameOf } from "../joins/hosted-openings";
+import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingArrangementProblem, openingHolesOverlap, openingHoleSpan, openingRunsPastTop, openingsCombine, openingWallFit, profileCovers, OPENING_VOID_ROW } from "../hosting/rows";
+import { voidAboveWallTop } from "../hosting/voids";
 import { hostedIds } from "../qto/hosted";
 import { SURFACE_BIND_TARGETS, type GeometricPlacement, type LinePlacement, type PointPlacement, type SurfaceBinding } from "../placement/geometric";
 import { bindingFaceRow } from "../surfaces/faces";
@@ -33,7 +36,8 @@ import { ELEMENT_TYPES_FEATURE, isCoreElement, peerReads, type CoreElement } fro
 import { completionTypeRecord, elementCompletionRows } from "./completion";
 import { elementTypeSize, starterElementType, starterTypeRecord } from "./starter-types";
 import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm } from "./component-box";
-import { WALLS_TOP_CONSTRAINT_FEATURE } from "../contract-features";
+import { BEAMS_END_CUTS_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "../contract-features";
+import { BEAM_END_CUT_MAX_DEG, beamEndCutProblem, roundBeamEndCutDeg } from "./beam-prism";
 import { upgradeToElementCore } from "./upgrade";
 import { incompatibleSection } from "./member-catalogue";
 import { counterClockwise, SECTION_BOX_MATCH_MM, SECTION_OUTLINE_MAX_POINTS, sectionHoleProblem, sectionOutlineBox, sectionOutlineProblem } from "./member-section";
@@ -66,13 +70,15 @@ const MAX_POINTS = 500;
 /** Most points a `polyline` placement carries. The kind may take fewer (a sweep: `SWEEP_PATH_MAX_POINTS`). */
 export const POLYLINE_MAX_POINTS = 2000;
 
+const PLAN_SIZE_MAX_MM = 100_000;
+
 /** Sizes a drawn element takes, in mm. Which apply depends on the kind (a wall's thickness and height, a column's width and depth). */
 const sizeSchema = z
   .object({
     thicknessMm: z.number().positive().max(10_000).optional(),
     heightMm: z.number().positive().max(100_000).optional(),
-    widthMm: z.number().positive().max(100_000).optional(),
-    depthMm: z.number().positive().max(100_000).optional(),
+    widthMm: z.number().positive().max(PLAN_SIZE_MAX_MM).optional(),
+    depthMm: z.number().positive().max(PLAN_SIZE_MAX_MM).optional(),
   })
   .strict();
 
@@ -167,7 +173,15 @@ const common = {
   sectionHole: z.array(vec2Schema).min(3).max(SECTION_OUTLINE_MAX_POINTS).optional(),
   /** Beams: which way the depth is measured when the beam slopes, `square` to the member (as its size is sold) or `vertical`. Absent: vertical. */
   depthMeasured: z.enum(BEAM_DEPTH_MEASURES).optional(),
+  /** Beams: plan mitre angle at the start end, degrees from square ([-60, 60]; 0 or absent: square). */
+  startCutDeg: z.number().finite().min(-BEAM_END_CUT_MAX_DEG).max(BEAM_END_CUT_MAX_DEG).optional(),
+  /** Beams: plan mitre angle at the end, degrees from square ([-60, 60]; 0 or absent: square). */
+  endCutDeg: z.number().finite().min(-BEAM_END_CUT_MAX_DEG).max(BEAM_END_CUT_MAX_DEG).optional(),
 };
+
+// Only single point components can opt into a longer span. Chain and hosted sizes keep their own schema.
+const span = z.number().positive().max(1_000_000).optional();
+const singleSize = sizeSchema.extend({ widthMm: span, depthMm: span });
 
 export const createCommandSchemas = [
   z.object({
@@ -177,6 +191,16 @@ export const createCommandSchemas = [
     levelId: idSchema,
     placement: drawPlacementSchema,
     ...common,
+    size: singleSize.optional(),
+  }).superRefine(({ kind, placement, category, classId, size }, ctx) => {
+    const width = size?.widthMm ?? 0;
+    // A width without a depth makes a square component.
+    const depth = size?.depthMm ?? width;
+    if (Math.max(width, depth) <= PLAN_SIZE_MAX_MM) return;
+    if (kind === "component" && placement.kind === "point" && category && classId &&
+        Math.min(width, depth) <= PLAN_SIZE_MAX_MM && activeClassRegistry().getClass(classId)?.longAxisCategory === category) return;
+    const axis = width > PLAN_SIZE_MAX_MM ? "widthMm" : "depthMm";
+    ctx.addIssue({ code: "custom", path: ["size", axis], message: "Use a plan dimension of 100 m or less here. Only a class with a long axis can exceed it in one direction." });
   }),
   z.object({
     type: z.literal("create_elements"),
@@ -215,7 +239,7 @@ export type CreateCommand = CreateElement | CreateElements | CreateHosted;
 export const CREATE_COMMAND_TYPES: readonly string[] = createCommandSchemas.map(schema => schema.shape.type.value);
 
 type DrawPlacement = CreateElement["placement"];
-type Common = Pick<CreateElement, "kind" | "classId" | "typeId" | "values" | "size" | "label" | "category" | "material" | "topLevelId" | "topOffsetMm" | "topSurface" | "baseSurface" | "baseOffsetMm" | "endOffsetMm" | "sectionOutline" | "sectionHole" | "depthMeasured">;
+type Common = Pick<CreateElement, "kind" | "classId" | "typeId" | "values" | "size" | "label" | "category" | "material" | "topLevelId" | "topOffsetMm" | "topSurface" | "baseSurface" | "baseOffsetMm" | "endOffsetMm" | "sectionOutline" | "sectionHole" | "depthMeasured" | "startCutDeg" | "endCutDeg">;
 
 /** How each kernel kind is drawn: on a line, an area or a point. Kinds missing here are made by their own commands. */
 const DRAWN: Readonly<Record<string, "line" | "area" | "point">> = {
@@ -509,6 +533,12 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
   if (input.sectionOutline !== undefined && input.kind !== "beam" && input.kind !== "column") refuse("invalid_value", `Only a beam or a column takes a section outline; leave sectionOutline out of ${article(words(input.kind)).toLowerCase()}`, [eid]);
   if (input.depthMeasured !== undefined && input.kind !== "beam") refuse("invalid_value", `Only a beam's depth can be measured square to it or vertically; leave depthMeasured out of ${article(words(input.kind)).toLowerCase()}`, [eid]);
   if (input.depthMeasured === "square" && !peerReads(BEAMS_DEPTH_SQUARE_FEATURE)) refuse("invalid_value", SQUARE_DEPTH_OLDER_PEER, [eid]);
+  if ((input.startCutDeg !== undefined || input.endCutDeg !== undefined) && input.kind !== "beam") refuse("invalid_value", `Only a beam takes plan end cuts; leave startCutDeg and endCutDeg out of ${article(words(input.kind)).toLowerCase()}`, [eid]);
+  const startCutDeg = roundBeamEndCutDeg(input.startCutDeg);
+  const endCutDeg = roundBeamEndCutDeg(input.endCutDeg);
+  if ((startCutDeg !== undefined || endCutDeg !== undefined) && !peerReads(BEAMS_END_CUTS_FEATURE)) {
+    refuse("invalid_value", "Beam plan end cuts require every connected peer to support beams:end_cuts. Nothing changed.", [eid]);
+  }
   const type = typeFor(d, input.typeId, input.kind);
   if (input.classId !== undefined) checkClassId(input.classId, input.kind);
   const base = { id: eid, version: 0, authoredRev: {} };
@@ -581,8 +611,14 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
           ...(!outline && size.widthMm !== undefined ? { widthMm: size.widthMm } : {}),
           ...(!outline && size.depthMm !== undefined ? { depthMm: size.depthMm } : {}),
           ...(input.depthMeasured === "square" ? { depthMeasured: "square" } : {}),
+          ...(startCutDeg !== undefined ? { startCutDeg } : {}),
+          ...(endCutDeg !== undefined ? { endCutDeg } : {}),
           placement: p,
         };
+        if (startCutDeg !== undefined || endCutDeg !== undefined) {
+          const cutProblem = beamEndCutProblem(beam, d.working, startCutDeg, endCutDeg);
+          if (cutProblem) refuse("invalid_value", cutProblem, [eid]);
+        }
         el = finished(beam, level);
         break;
       }
@@ -820,6 +856,29 @@ function createChain(d: Draft, c: CreateElements): string {
   return `Drew ${plural(n, words(c.kind))} on ${level.name}${c.closed ? ", closed" : ""}`;
 }
 
+/** Openings that may overlap still each have to cut some wall of their own. */
+function refuseNeedless(what: string, profile: readonly Vec2[], other: Opening, its: readonly Vec2[]): void {
+  const name = other.mark ? `opening ${other.mark}` : "the opening already there";
+  if (profileCovers(its, profile)) refuse("invalid_value", `The ${what} would lie wholly inside ${name}, so it would cut no wall of its own. Leave it out, or make it reach past ${name}`, [other.id]);
+  if (profileCovers(profile, its)) refuse("invalid_value", `The ${what} would take in the whole of ${name}, which would then cut no wall of its own. Remove ${name} first, or make this one smaller`, [other.id]);
+}
+
+type HoleSpan = Pick<ReturnType<typeof openingHoleSpan>, "a" | "b" | "lo" | "hi">;
+
+/**
+ * Why a hole right through a wall can't go where a door or window is, and only the places it does fit: over the
+ * door's head, or to one side of it. A hole as long as the wall fits on neither side, so moving it along is no answer.
+ */
+function openingOverDoorWords(hole: HoleSpan, door: HoleSpan, doorName: string, len: number, hostHeightMm: number | null, units: UnitSystem): string {
+  const [wide, high] = [hole.b - hole.a, hole.hi - hole.lo];
+  const ways = [
+    ...(hostHeightMm === null || door.hi + high <= hostHeightMm + 0.5 ? [`start it at the head, ${lengthText(door.hi, units, { round: "up" })} above the wall's foot, or higher`] : []),
+    ...(Math.max(door.a, len - door.b) >= wide ? ["move it along the wall"] : []),
+    "cut a recess part way into one face, around the whole of it",
+  ];
+  return `The opening would cut away the wall that holds ${doorName}. To keep both, ${ways.join(", or ")}`;
+}
+
 function createHosted(d: Draft, c: CreateHosted): string {
   if (c.kind !== "opening") {
     const row = kindRowOf(c.kind);
@@ -831,7 +890,10 @@ function createHosted(d: Draft, c: CreateHosted): string {
   const what = openingType.replace(/_/g, " ");
   gate(c.kind);
   checkGlazing(d, c.values);
-  const host = d.working[asElementId(c.hostId)] ?? d.reader.find(asElementId(c.hostId));
+  // Track an existing host even when the draft already contains it.
+  const hostId = asElementId(c.hostId);
+  const previous = d.reader.find(hostId);
+  const host = d.working[hostId] ?? previous;
   const line = host ? hostLineOf(host, d.working) : null;
   if (!host || !line) refuse(host ? "wrong_kind" : "element_not_found", `${article(what)} needs a wall to sit in; click a wall`, host ? [host.id] : []);
   const type = typeFor(d, c.typeId, "opening", openingType);
@@ -846,6 +908,8 @@ function createHosted(d: Draft, c: CreateHosted): string {
   const height = c.size?.heightMm ?? typeSize?.heightMm ?? (openingType === "window" ? 1219 : 2134);
   // If it inherits a sill, include that type in the command's read set.
   if (type && values[OPENING_SILL_KEY] === undefined) d.reader.find(type.id);
+  const arrangeWhy = openingArrangementProblem(what, openingType, values);
+  if (arrangeWhy) refuse("invalid_value", arrangeWhy, [host.id]);
   const source = { kind: "opening", openingType, ...(type ? { typeId: type.id } : {}), values };
   const { sillMm: newLo, problem } = openingWallFit(
     source,
@@ -860,14 +924,6 @@ function createHosted(d: Draft, c: CreateHosted): string {
   const hole = { a: c.s - width / 2 - cut.start, b: c.s + width / 2 + cut.end, lo: newLo - cut.below, hi: newLo + height + cut.above };
   const holeWhy = openingHoleProblem(what, hole, len, units);
   if (holeWhy) refuse("invalid_value", holeWhy, [host.id]);
-  for (const id of hostedIds(d.reader.model.elements, host.id)) {
-    const other = d.reader.model.elements[id];
-    if (other?.kind !== "opening") continue;
-    const o = openingHoleSpan(other, d.reader.model.elements);
-    const horizOverlap = hole.a < o.b && o.a < hole.b;
-    const vertOverlap = hole.lo < o.hi && o.lo < hole.hi;
-    if (horizOverlap && vertOverlap) refuse("invalid_value", `The ${what} would overlap ${other.mark ? `${other.openingType.replace(/_/g, " ")} ${other.mark}` : `the ${other.openingType.replace(/_/g, " ")} already there`} in this wall; move it along the wall`, [other.id]);
-  }
   const eid = fresh(d, c.elementId);
   const opening: Opening = {
     id: eid,
@@ -885,6 +941,39 @@ function createHosted(d: Draft, c: CreateHosted): string {
     ...(type ? { typeId: type.id } : {}),
     ...(Object.keys(values).length > 0 ? { values } : {}),
   };
+  const combined: Opening[] = [];
+  for (const id of hostedIds(d.reader.model.elements, host.id)) {
+    const other = d.reader.model.elements[id];
+    if (other?.kind !== "opening") continue;
+    const o = openingHoleSpan(other, d.reader.model.elements);
+    if (!openingHolesOverlap(hole, o)) continue;
+    // New openings are stamped with the active phase after creation.
+    const org = organizationOf(d.reader.model);
+    if (!phasesCoexist(org, { ...opening, phaseCreated: org.activePhaseId }, other)) continue;
+    if (openingType === "opening" && (other.openingType === "door" || other.openingType === "window"))
+      refuse("invalid_value", openingOverDoorWords(hole, o, openingNameOf(other), len, host.kind === "wall" ? host.height : null, units), [other.id]);
+    if (openingsCombine(source, other)) {
+      combined.push(other);
+      continue;
+    }
+    refuse("invalid_value", `The ${what} would overlap ${other.mark ? `${other.openingType.replace(/_/g, " ")} ${other.mark}` : `the ${other.openingType.replace(/_/g, " ")} already there`} in this wall; move it along the wall`, [other.id]);
+  }
+  const profile = OPENING_VOID_ROW.voidOf(opening, host, d.working)?.profile;
+  for (const other of combined) {
+    const its = OPENING_VOID_ROW.voidOf(other, host, d.working)?.profile;
+    if (profile && its) refuseNeedless(what, profile, other, its);
+  }
+  // Its head past the wall's own top there, which may be sloped along its length or across its thickness.
+  if (host.kind === "wall") {
+    const cutVoid = OPENING_VOID_ROW.voidOf(opening, host, d.working);
+    if (cutVoid && voidAboveWallTop(host, cutVoid)) {
+      if (openingRunsPastTop(opening)) {
+        d.notes.push(`It runs past the top of ${words(host.kind).toLowerCase()} ${host.id}, so only the wall below is cut. The wall's top edge is cut through there: check what sits on it, and its fire rating if it has one`);
+      } else {
+        refuse("invalid_value", `The ${what} would reach above the top of ${words(host.kind).toLowerCase()} ${host.id}; lower the sill or make the ${what} shorter`, [host.id]);
+      }
+    }
+  }
   const upgraded = upgradeToElementCore(opening);
   d.working[eid] = { ...(upgraded.kind === "opening" ? upgraded : opening), schemaVersion: currentSchemaVersion("opening") };
   d.touched.push(eid);

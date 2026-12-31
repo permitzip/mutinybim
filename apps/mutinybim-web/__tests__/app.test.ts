@@ -359,6 +359,18 @@ test("someone who can only view is refused every change to a branch, and their p
       made.push(answer.branch);
     }
     const [roof, garden] = made as [typeof made[0], typeof made[0]];
+    // A link to Main omits branch. A damaged link must not pick Main or the first copy.
+    const headers = { cookie: cookies[1] };
+    const info = `${base}/api/projects/${modelId}/building-model`;
+    expect(await (await fetch(info, { headers })).json()).toMatchObject({ authority: { modelId } });
+    expect(await (await fetch(`${info}?branch=${roof.branchId}`, { headers })).json()).toMatchObject({ authority: { modelId: roof.modelId } });
+    for (const query of ["branch=", "branch=%20", `branch=&branch=${roof.branchId}`, `branch=${roof.branchId}&branch=${garden.branchId}`]) {
+      const page = await fetch(`${base}/m/${modelId}?view=plan&${query}`, { headers });
+      const authority = await fetch(`${info}?${query}`, { headers });
+      expect([page.status, authority.status]).toEqual([400, 400]);
+      expect(await page.text()).not.toContain('id="mutinybim-page"');
+      expect(await authority.json()).not.toHaveProperty("authority");
+    }
     const before = JSON.stringify(await owner.request({ type: "branch_list" }));
     const heads = () => Promise.all([modelId, roof.modelId, garden.modelId].map(async (id) => (await connect(0, id)).revision()));
     const revisions = await heads();
@@ -434,6 +446,26 @@ test("hosted private options are editable by the creator without granting upward
     const info = `${base}/api/projects/${baseId}/building-model?branch=${branchId}`;
     expect((await fetch(info, { headers: { cookie: designOwner } })).status).toBe(404);
     expect((await fetch(info, { headers: { cookie: copyAuthor } })).status).toBe(200);
+    // Even the owner of Main may not know the private copy or its drawing number.
+    const setting = process.env.MUTINYBIM_WEB_OPENING_SHEET;
+    try {
+      process.env.MUTINYBIM_WEB_OPENING_SHEET = `${baseId}:${branchId}:PRIVATE-01`;
+      for (const cookie of [designOwner, copyAuthor]) {
+        const page = await (await fetch(`${base}/models`, { headers: { cookie } })).text();
+        expect(page.includes(branchId) || page.includes("PRIVATE-01")).toBe(false);
+        const href = `/m/${baseId}?opening=1`;
+        expect(page.match(new RegExp(`href="/m/${baseId}\\?opening=1"`, "g"))).toHaveLength(2);
+        expect(page).toContain(`href="/m/${baseId}?view=plan">Open Main`);
+        const opened = await fetch(base + href, { headers: { cookie }, redirect: "manual" });
+        expect(opened.status).toBe(303);
+        expect(opened.headers.get("location")).toBe(cookie === copyAuthor
+          ? `/m/${baseId}?branch=${branchId}&view=sheet&sheet=PRIVATE-01`
+          : `/m/${baseId}?view=plan`);
+      }
+    } finally {
+      if (setting === undefined) delete process.env.MUTINYBIM_WEB_OPENING_SHEET;
+      else process.env.MUTINYBIM_WEB_OPENING_SHEET = setting;
+    }
     expect((await fetch(`${base}/api/thermal/epjson?model=${modelId}`, { headers: { cookie: designOwner } })).status).toBe(404);
     expect(await app!.models.filesCanPublishFrom(modelId)).toBe(false);
     if (ordinary.type === "branch_saved") expect(await app!.models.filesCanPublishFrom(ordinary.branch.modelId)).toBe(true);
@@ -916,6 +948,122 @@ test("Main review markers survive restart as private account preferences and can
   expect((await write(owner, first.versionId, first.revision)).status).toBe(409);
 });
 
+test("Branch and named-copy review markers stay isolated per line and user and enforce copy admission and cross-line version checks", async () => {
+  await start();
+  const owner = await signUp("branch-rev-owner@example.com");
+  const viewer = await signUp("branch-rev-viewer@example.com");
+  const outsider = await signUp("branch-rev-outsider@example.com");
+  if (!app) throw new Error("Missing test app");
+  const ownerRow = (await app.db.userByEmail("branch-rev-owner@example.com"))!;
+  const viewerRow = (await app.db.userByEmail("branch-rev-viewer@example.com"))!;
+  const outsiderRow = (await app.db.userByEmail("branch-rev-outsider@example.com"))!;
+  const modelId = "m-branch-review-marker";
+  await app.db.createModel({ id: modelId, ownerId: ownerRow.id, name: "Branch review model" });
+  await app.models.create(modelId, "blank");
+  expect(await app.db.share({ modelId, userId: viewerRow.id, role: "view", invitedBy: ownerRow.id })).toBe(true);
+
+  const host = await app.models.host(modelId);
+  const mainHead = await host.main.sequencer.head();
+  const mainV1 = await host.registry.saveVersion({ modelId, revision: mainHead.revision, name: "Main v1", savedBy: ownerRow.id });
+
+  // Open proposal branch (readable by model viewers).
+  const branchA = await host.registry.create({ baseModelId: modelId, name: "Option A", baseRevision: mainHead.revision, createdBy: ownerRow.id });
+  const branchAServed = await host.open(branchA.modelId);
+  if (!branchAServed) throw new Error("branchA not served");
+  const branchAV1 = await host.registry.saveVersion({ modelId: branchA.modelId, revision: mainHead.revision, name: "Branch A v1", savedBy: ownerRow.id });
+  const editA = await branchAServed.sequencer.submit({
+    idempotencyKey: "branch-a-level", baseRevision: mainHead.revision,
+    actor: { id: ownerRow.id, name: "Owner", kind: "human" },
+    command: { type: "create_level", levelId: "level-branch-a", name: "Branch A Level", elevationMm: 3000 },
+  });
+  if (editA.status !== "committed") throw new Error("branchA edit failed");
+  const branchAV2 = await host.registry.saveVersion({ modelId: branchA.modelId, revision: editA.revision, name: "Branch A v2", savedBy: ownerRow.id });
+
+  // Private working copy (named_only — viewer has NO access until explicitly granted).
+  const privateCopy = await host.registry.createCopy({
+    baseModelId: modelId,
+    lineage: {
+      name: "Private study",
+      parent: { lineageId: "main", revision: mainHead.revision },
+      role: "private_option",
+      returnPolicy: "merge",
+      state: "open",
+      createdBy: { provider: "unsigned", kind: "person", subject: ownerRow.id },
+      createdAt: new Date().toISOString(),
+    },
+    editScope: "named",
+  });
+  const copyId = privateCopy.lineage.id;
+  const copyModelId = `${modelId}~${copyId}`;
+  const copyV1 = await host.registry.saveVersion({ modelId: copyModelId, revision: mainHead.revision, name: "Copy v1", savedBy: ownerRow.id });
+  await app.models.flush();
+
+  const account = (cookie: string) => cookie === owner ? ownerRow.id : cookie === viewer ? viewerRow.id : outsiderRow.id;
+  const urlFor = (branch?: string) => `${base}/api/hosted/models/${modelId}/review-marker${branch ? `?branch=${encodeURIComponent(branch)}` : ""}`;
+  const read = (cookie: string, branch?: string) => fetch(urlFor(branch), { headers: { cookie, "x-expected-user-id": account(cookie) } });
+  const write = (cookie: string, versionId: string, revision: number, branch?: string) =>
+    fetch(urlFor(branch), {
+      method: "POST",
+      headers: { cookie, "x-expected-user-id": account(cookie), origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ versionId, revision }),
+    });
+
+  // Main, branch A, and private copy reject unauthorized, malformed, and cross-line requests.
+  expect((await fetch(`${base}/api/hosted/models/${modelId}/main-review-marker?branch=${branchA.branchId}`, { headers: { cookie: owner, "x-expected-user-id": ownerRow.id } })).status).toBe(400);
+  expect((await fetch(`${urlFor(branchA.branchId)}&extra=1`, { headers: { cookie: owner, "x-expected-user-id": ownerRow.id } })).status).toBe(400);
+  expect((await read(owner, "does-not-exist")).status).toBe(404);
+  expect((await write(owner, branchAV1.versionId, branchAV1.revision, "does-not-exist")).status).toBe(404);
+  expect((await read(outsider, branchA.branchId)).status).toBe(404);
+  expect((await write(outsider, branchAV1.versionId, branchAV1.revision, branchA.branchId)).status).toBe(404);
+
+  // Viewer cannot read or mark owner's unshared private named copy.
+  expect((await read(viewer, copyId)).status).toBe(404);
+  expect((await write(viewer, copyV1.versionId, copyV1.revision, copyId)).status).toBe(404);
+
+  // Cross-line version IDs are rejected (Main's version on branch A, branch A's version on Main or copy).
+  expect((await write(owner, mainV1.versionId, mainV1.revision, branchA.branchId)).status).toBe(409);
+  expect((await write(owner, branchAV1.versionId, branchAV1.revision)).status).toBe(409);
+  expect((await write(owner, branchAV1.versionId, branchAV1.revision, copyId)).status).toBe(409);
+  expect((await write(owner, copyV1.versionId, copyV1.revision, branchA.branchId)).status).toBe(409);
+
+  // Independent markers on Main, branch A, and private copy — plus moving backward to an older version.
+  expect(await (await write(owner, mainV1.versionId, mainV1.revision)).json()).toEqual({ marker: { versionId: mainV1.versionId, revision: mainV1.revision } });
+  expect(await (await write(owner, branchAV2.versionId, branchAV2.revision, branchA.branchId)).json()).toEqual({ marker: { versionId: branchAV2.versionId, revision: branchAV2.revision } });
+  // Move backward to older saved version on branch A.
+  expect(await (await write(owner, branchAV1.versionId, branchAV1.revision, branchA.branchId)).json()).toEqual({ marker: { versionId: branchAV1.versionId, revision: branchAV1.revision } });
+  expect(await (await write(owner, copyV1.versionId, copyV1.revision, copyId)).json()).toEqual({ marker: { versionId: copyV1.versionId, revision: copyV1.revision } });
+  // Viewer has their own separate marker on branch A and never sees owner's.
+  expect(await (await read(viewer, branchA.branchId)).json()).toEqual({ marker: null });
+  expect(await (await write(viewer, branchAV2.versionId, branchAV2.revision, branchA.branchId)).json()).toEqual({ marker: { versionId: branchAV2.versionId, revision: branchAV2.revision } });
+  expect(await (await read(owner, branchA.branchId)).json()).toEqual({ marker: { versionId: branchAV1.versionId, revision: branchAV1.revision } });
+
+  // Granting viewer read access to the private named copy allows their own isolated marker; revoking blocks it again.
+  expect(await app.models.changeCopyShare(modelId, { copyId, creatorId: ownerRow.id, userId: viewerRow.id, capability: "read" })).toBe(true);
+  expect(await (await read(viewer, copyId)).json()).toEqual({ marker: null });
+  expect(await (await write(viewer, copyV1.versionId, copyV1.revision, copyId)).json()).toEqual({ marker: { versionId: copyV1.versionId, revision: copyV1.revision } });
+  expect(await app.models.changeCopyShare(modelId, { copyId, creatorId: ownerRow.id, userId: viewerRow.id, capability: null })).toBe(true);
+  expect((await read(viewer, copyId)).status).toBe(404);
+  expect((await write(viewer, copyV1.versionId, copyV1.revision, copyId)).status).toBe(404);
+
+  // Restart preserves Main, branch A, and private copy markers independently.
+  await app.close();
+  app = null;
+  await start();
+  const restarted = app as App | null;
+  if (!restarted) throw new Error("No restarted app");
+  expect(await (await read(owner)).json()).toEqual({ marker: { versionId: mainV1.versionId, revision: mainV1.revision } });
+  expect(await (await read(owner, branchA.branchId)).json()).toEqual({ marker: { versionId: branchAV1.versionId, revision: branchAV1.revision } });
+  expect(await (await read(viewer, branchA.branchId)).json()).toEqual({ marker: { versionId: branchAV2.versionId, revision: branchAV2.revision } });
+  expect(await (await read(owner, copyId)).json()).toEqual({ marker: { versionId: copyV1.versionId, revision: copyV1.revision } });
+  expect((await read(viewer, copyId)).status).toBe(404);
+
+  // Deleting a marked branch version reports missing without touching Main's marker.
+  await (await restarted.models.host(modelId)).registry.deleteVersion(branchA.modelId, branchAV1.versionId);
+  expect(await (await read(owner, branchA.branchId)).json()).toEqual({ marker: null, missing: true });
+  expect((await write(owner, branchAV1.versionId, branchAV1.revision, branchA.branchId)).status).toBe(409);
+  expect(await (await read(owner)).json()).toEqual({ marker: { versionId: mainV1.versionId, revision: mainV1.revision } });
+});
+
 test("the model limit is enforced with a reason", async () => {
   await start();
   const cookie = await signUp("sam@example.com");
@@ -1165,7 +1313,7 @@ async function agentEdit(key: string, modelId: string, levelId: string): Promise
   }
 }
 
-test("sharing: view only can look but not edit, edit can edit, only the owner shares, and removing takes it away", async () => {
+test("sharing: view only can look but not edit, edit can edit, only the owner manages existing shares, and removing takes it away", async () => {
   await start();
   const owner = await signUp("owner@example.com", "Olive Owner");
   const id = await makeModel(owner, "Shared warehouse");
@@ -1177,7 +1325,7 @@ test("sharing: view only can look but not edit, edit can edit, only the owner sh
   expect(list).toContain("Shared warehouse");
   expect(list).toContain("Olive Owner, <time");
   expect(list).toContain(", view only");
-  expect(list).not.toContain(`/models/${id}/share`);
+  expect(list).toContain(`/models/${id}/share`);
   expect((await fetch(`${base}/api/hosted/models/${id}/summary`, { headers: { cookie: guest } })).status).toBe(200);
   expect(await agentEdit(guestKey, id, "level-view")).not.toMatchObject({ status: "saved" });
   expect((await post(`/models/${id}/rename`, { name: "Mine now" }, guest)).status).toBe(403);
@@ -1216,7 +1364,7 @@ test("East plant team edit survives personal unsharing, while the original hando
   expect(list.match(/data-testid="shared-model"/g)).toHaveLength(1);
   expect(list).toContain("Alex via Mechanical, <time");
   expect(list).not.toContain("view only");
-  expect((await fetch(base + share, { headers: { cookie: bea } })).status).toBe(403);
+  expect(await (await fetch(base + share, { headers: { cookie: bea } })).text()).toContain("Invite someone");
   expect(await app.db.sharesOf(id)).toEqual([]);
   const directPage = await (await fetch(base + share, { headers: { cookie: alex } })).text();
   expect(directPage).toContain("No personal shares yet.");
@@ -1247,7 +1395,7 @@ test("East plant team edit survives personal unsharing, while the original hando
   expect(await app.db.accessTo(alexId, id)).toMatchObject({ access: "edit" });
   expect(await app.db.sharesOf(id)).toEqual([]);
   expect(await app.db.sharedWith(beaId)).toEqual([]);
-  expect((await fetch(base + share, { headers: { cookie: alex } })).status).toBe(403);
+  expect(await (await fetch(base + share, { headers: { cookie: alex } })).text()).toContain("Invite someone");
   expect((await fetch(base + share, { headers: { cookie: bea } })).status).toBe(200);
 }, 30_000);
 
@@ -2478,3 +2626,17 @@ test("private merge review follows current source grants, requires the browser a
     sessions.forEach(session => session.close());
   }
 }, 60_000);
+
+test("only the named model owner can create beyond the default slot limit", async () => {
+  const owners = new Set<string>();
+  await start({ modelLimit: 1, unlimitedModelOwners: owners });
+  const owner = await signUp("owner-quota@example.test");
+  const other = await signUp("other-quota@example.test");
+  owners.add((await app!.db.userByEmail("owner-quota@example.test"))!.id);
+  await makeModel(owner, "First");
+  await makeModel(owner, "Second");
+  await makeModel(other, "First");
+  const page = await fetch(base + "/models", { headers: { cookie: owner } });
+  expect(await page.text()).toContain("models · unlimited");
+  expect((await post("/models", { name: "Second", start: "blank" }, other)).status).toBe(409);
+});

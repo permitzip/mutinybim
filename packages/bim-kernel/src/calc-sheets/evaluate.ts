@@ -190,6 +190,11 @@ export function evaluateSheet(model: Pick<ModelState, "elements">, spec: CalcShe
   for (const step of spec.steps) {
     units.set(step.key, step.unit);
     labels.set(step.key, step.label);
+    if (step.withheld) {
+      missing.push(`${step.label}: ${step.withheld}`);
+      values.set(step.key, null);
+      continue;
+    }
     const reads = formulaDependencies(step.formula);
     if (!reads.ok) {
       missing.push(`${step.label}: ${reads.errors.map((e) => e.message).join("; ")}`);
@@ -215,7 +220,8 @@ export function evaluateSheet(model: Pick<ModelState, "elements">, spec: CalcShe
     const out = evaluateRow(c.formula, { field: (p) => fromCanonical("dimensionless", values.get(p) as number), related: () => [] });
     const n = out.type === "quantity" ? (out.value as number) : out.type === "boolean" ? (out.value ? 1 : 0) : null;
     if (out.type === "text") missing.push(`${step.label}: it gives words, not a number`);
-    values.set(step.key, n !== null && Number.isFinite(n) ? Number(n.toPrecision(12)) : null);
+    const value = n !== null && Number.isFinite(n) ? n : null;
+    values.set(step.key, value === null || spec.retainStepPrecision ? value : Number(value.toPrecision(12)));
   }
 
   const checks: CalcCheckResult[] = spec.checks.map((c) => {

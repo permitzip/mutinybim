@@ -45,3 +45,34 @@ it("charges both copies of a shared record and copies values before later mutati
     expect(() => copyPlainData(out, invalid, { ...limits, ...less })).toThrow("invalid data");
   }
 });
+
+it("omits only the selected own undefined root field when explicitly requested", () => {
+  const input = Object.freeze({ name: "cart", optional: undefined });
+  expect(() => copyPlainData(input, invalid)).toThrow("invalid data");
+  const copy = copyPlainData(input, invalid, undefined, "optional");
+  expect(copy).toEqual({ name: "cart" });
+  expect(Object.hasOwn(copy, "optional")).toBe(false);
+  expect(Object.hasOwn(input, "optional")).toBe(true);
+  const read = jest.fn(() => undefined);
+  for (const item of [
+    { optional: undefined, another: undefined },
+    { optional: { optional: undefined } },
+    { optional: [undefined] },
+    Object.defineProperty({ optional: undefined }, "optional", { enumerable: false }),
+    { get optional() { return read(); } },
+  ]) expect(() => copyPlainData(item, invalid, undefined, "optional")).toThrow("invalid data");
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("omits declared fields only at the selected path and on the copied variant", () => {
+  const policy = { optional: ["rows"], fields: { rows: { items: { optional: ["width"], when: ["kind", "line"] } } } } as const;
+  const row = { width: undefined, kind: "line" };
+  expect(copyPlainData({ rows: [row] }, invalid, undefined, policy)).toEqual({ rows: [{ kind: "line" }] });
+  expect(copyPlainData({ rows: undefined }, invalid, undefined, policy)).toEqual({});
+  const getter = jest.fn(() => "line");
+  for (const rows of [[undefined], [{ ...row, kind: "point" }], [{ inner: row }], [{ ...row, get kind() { return getter(); } }]]) {
+    expect(() => copyPlainData({ rows }, invalid, undefined, policy)).toThrow("invalid data");
+  }
+  expect(getter).not.toHaveBeenCalled();
+  expect(isPlainData({ rows: [row] })).toBe(false);
+});

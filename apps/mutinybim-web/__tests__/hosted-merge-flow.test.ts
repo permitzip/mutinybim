@@ -1,10 +1,12 @@
 /** @jest-environment node */
 import { mkdtemp, rm } from "node:fs/promises";
+import { crc32 } from "node:zlib";
 import os from "node:os";
 import path from "node:path";
 import { decideMergePartFrom, fetchMergesFrom, proposeMergeFrom, recordLandedFrom } from "@permitzip/bim-editor/contracts/bim/responsibilities/client";
 import { proposalReview } from "@permitzip/bim-editor/contracts/bim/merge/model";
-import { AgentSession } from "@permitzip/bim-sync";
+import { branchClosedMessage, type BranchRef } from "@permitzip/bim-kernel";
+import { AgentSession, SyncClient, type CommitOutcome } from "@permitzip/bim-sync";
 import WebSocket from "ws";
 import { confirmAddress } from "../__fixtures__/invitation";
 import { hostedPullRequests, hostedResponsibilities } from "../client/merges";
@@ -262,3 +264,145 @@ test("a delegated landing keeps the legacy proposal author and records the actua
   expect(merged).toMatchObject({ id, author: { id: author.id }, status: "merged" });
   expect(merged.events.at(-1)).toMatchObject({ kind: "merged", author: { id: owner.id } });
 });
+
+test("a picture larger than the form budget survives the hosted review route and reload", async () => {
+  // No engineering checks are needed to discuss an empty draft.
+  const owner = await signUp("Robin");
+  const made = await post("/models", { name: "Sample Hall", start: "blank" }, owner.cookie);
+  const projectId = made.headers.get("location")?.match(/\/m\/([a-z0-9-]+)/)?.[1];
+  if (!projectId) throw new Error("Missing model redirect");
+  const main = await owner.connect(projectId);
+  const created = await main.request({ type: "branch_create", name: "Upper floor" });
+  if (created.type !== "branch_saved") throw new Error("Missing branch");
+  const pulls = hostedPullRequests(projectId, owner.id, (url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("origin", origin);
+    headers.set("cookie", owner.cookie);
+    return fetch(new URL(String(url), origin), { ...init, headers });
+  });
+  const { id, version } = (await pulls.request({
+    action: "pullCreate", branchId: created.branch.branchId, title: "Review elevation", body: "",
+    draft: true, branchHead: 0, mainHead: 0, reviewerIds: [],
+  })).pull!;
+  // A real PNG with a large ancillary text chunk before IEND.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII=", "base64");
+  const chunk = Buffer.from("tEXtDescription\0" + "x".repeat(118_000));
+  const length = Buffer.alloc(4), check = Buffer.alloc(4);
+  length.writeUInt32BE(chunk.length - 4);
+  check.writeUInt32BE(crc32(chunk));
+  const dataUrl = "data:image/png;base64," + Buffer.concat([png.subarray(0, -12), length, chunk, check, png.subarray(-12)]).toString("base64");
+  const image = { alt: "Elevation", dataUrl };
+  const comment = { action: "pullComment" as const, id, version, body: "Check the elevation" };
+  await expect(pulls.request({ ...comment, body: " ".repeat(70_000) + comment.body })).rejects.toMatchObject({ status: 413 });
+  await pulls.request({ ...comment, image });
+  await stop();
+  await start();
+  const reloaded = (await pulls.request({ action: "pullGet", id })).pull!;
+  expect(reloaded.threads[0]?.comments[0]?.image).toEqual(image);
+});
+
+test("#1492 reviewer staying on a branch sees the merged state and lists branches without reconnecting, while losing write rights and keeping access revocations intact", async () => {
+  const { owner, author, projectId, modelId, branch, review, proposalId, input, apply } = await fixture(true);
+  // Owner approves the proposal while keeping a separate live connection open on the reviewed branch.
+  await decideMergePartFrom(review, projectId, proposalId, input);
+
+  const branchStates: BranchRef[] = [];
+  const writeAccess: Array<{ readonly canWrite: boolean | undefined; readonly canManage?: boolean }> = [];
+  const statuses: string[] = [];
+  const outcomes: CommitOutcome[] = [];
+  const closedCodes: number[] = [];
+
+  const wsUrl = origin.replace(/^http/, "ws") + "/sync";
+  const observerSocket = new WebSocket(wsUrl, { headers: { cookie: owner.cookie, origin } });
+  let resolveLive!: () => void;
+  const liveReady = new Promise<void>((resolve) => { resolveLive = resolve; });
+  let resolveMerged!: () => void;
+  const mergedSeen = new Promise<void>((resolve) => { resolveMerged = resolve; });
+
+  const observer = new SyncClient(
+    {
+      send: (data) => observerSocket.send(data),
+      close: () => observerSocket.close(),
+    },
+    { id: owner.id, kind: "human", name: "Robin" },
+    {
+      onStatus: (status) => {
+        statuses.push(status);
+        if (status === "live") resolveLive();
+      },
+      onBranchState: (b) => {
+        branchStates.push(b);
+        if (b.state === "merged") resolveMerged();
+      },
+      onWriteAccess: (canWrite, canManage) => writeAccess.push({ canWrite, canManage }),
+      onOutcome: (_req, outcome) => outcomes.push(outcome),
+    },
+    10_000,
+    { clientSessionId: "observer-1492", meter: null, modelId },
+  );
+  observerSocket.on("open", () => observer.opened());
+  observerSocket.on("message", (data) => observer.receive(data.toString()));
+  observerSocket.on("close", (code) => {
+    closedCodes.push(code);
+    observer.closed();
+  });
+
+  try {
+    await liveReady;
+    expect(observer.branch()?.state).toBe("open");
+    // Initial list succeeds before the merge.
+    const beforeList = await observer.request({ type: "branch_list" });
+    expect(beforeList.type).toBe("branches");
+
+    // The proposing editor completes Merge approved parts on their own connection.
+    const mergeReply = await branch.mergeRequest(apply);
+    expect(mergeReply).toMatchObject({ type: "merge_apply_result", allLanded: true });
+
+    // Owner's observer tab hears `branch_state: merged` and read-only `model_access` in place.
+    await mergedSeen;
+    expect(branchStates.map((b) => b.state)).toEqual(["merged"]);
+    expect(observer.branch()?.state).toBe("merged");
+    expect(writeAccess).toContainEqual({ canWrite: false, canManage: true });
+    expect(closedCodes).toEqual([]);
+    expect(statuses).not.toContain("offline");
+
+    // Immediately requesting `branch_list` (as BranchHeader does on `branch_state`) succeeds
+    // without closing with 4403 or failing with "Lost the connection to the model server".
+    const afterList = await observer.request({ type: "branch_list" });
+    expect(afterList.type).toBe("branches");
+    if (afterList.type === "branches") {
+      expect(afterList.branches).toEqual(expect.arrayContaining([expect.objectContaining({ modelId, state: "merged" })]));
+    }
+    expect(closedCodes).toEqual([]);
+    expect(statuses).not.toContain("offline");
+
+    // The downgraded observer connection must never retain stale write rights on the merged branch.
+    observer.submit({ type: "create_level", levelId: "late-level", name: "Late", elevationMm: 7200 });
+    await new Promise<void>((resolve) => {
+      const check = () => { if (outcomes.length > 0) resolve(); else setTimeout(check, 10); };
+      check();
+    });
+    expect(outcomes[0]).toMatchObject({
+      status: "rejected",
+      error: { code: "forbidden", message: branchClosedMessage("merged") },
+    });
+    expect(closedCodes).toEqual([]);
+
+    // Returning to Main on a fresh connection reads the merged revision cleanly.
+    const mainAfter = await owner.connect(projectId);
+    expect(mainAfter.revision()).toBe(1);
+    expect(mainAfter.model().elements["upper"]).toBeDefined();
+
+    // Negative security control: removing author's project access while they remain on the
+    // merged branch disconnects their socket with 4403 so revoked members cannot keep reading.
+    expect((await post(`/models/${projectId}/share/${author.id}/delete`, {}, owner.cookie)).status).toBe(200);
+    await expect(branch.request({ type: "branch_list" })).rejects.toThrow();
+
+    // Negative security control: signing out the observer's session still disconnects with 4401.
+    const closePromise = new Promise<number>((resolve) => observerSocket.once("close", (code) => resolve(code)));
+    expect((await post("/logout", {}, owner.cookie)).status).toBe(303);
+    await expect(closePromise).resolves.toBe(4401);
+  } finally {
+    observerSocket.close();
+  }
+}, 40_000);

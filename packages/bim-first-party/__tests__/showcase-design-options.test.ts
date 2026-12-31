@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { applyChangeset, buildSheetSceneFor, canonicalJson, commandSchema, planCommit, renderFieldBlock, withUpgradePolicy, sceneToSvg, sheetDependsOn, type Changeset, type ModelState } from "@permitzip/bim-kernel";
+import { drawingCaps, applyChangeset, buildSheetSceneFor, canonicalJson, commandSchema, planCommit, renderFieldBlock, withUpgradePolicy, sceneToSvg, sheetDependsOn, type Changeset, type ModelState } from "@permitzip/bim-kernel";
 import { compareScenarios } from "@permitzip/bim-pack-thermal";
 import { createShowcaseDemoModel } from "../src/seed";
 import { DESIGN_OPTIONS, DESIGN_OPTIONS_BLOCK, DESIGN_OPTIONS_SHEET } from "../src/seed/showcase-design-options";
@@ -41,7 +41,7 @@ describe("G-975 design options side by side", () => {
     expect(model.elements[DESIGN_OPTIONS_SHEET]).toMatchObject({ kind: "sheet", number: "G-975", title: "DESIGN OPTIONS SIDE BY SIDE" });
     expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-975")).toHaveLength(1);
     const svg = print(model);
-    for (const words of ["Triple glazing", "Heat pump B (RTU-1)", "not compared", "Embodied carbon", "no blended score"]) expect(svg).toContain(words);
+    for (const words of ["Triple glazing", "Heat pump B (RTU-1)", "not compared", "Embodied carbon", "no blended score"]) expect(svg).toContain(drawingCaps(words));
   });
 
   it("prints the energy figures compareScenarios gives for the same options, and says why the rest isn't compared", () => {
@@ -56,8 +56,8 @@ describe("G-975 design options side by side", () => {
     expect(rowOf(text, "Quantity changes").slice(1)).toEqual(["—", "none (values only)", "none (values only)"]);
     expect(rowOf(text, "First cost").slice(1)).toEqual(["not compared", "not compared", "not compared"]);
     expect(text).toContain("First cost | every column | Prices are private to the company that owns them");
-    expect(text).toContain("Embodied carbon | every column | No embodied carbon source is read yet");
-    expect(text).toContain("Maintenance | every column | No maintenance data is read yet");
+    expect(text).toContain("Embodied carbon | every column | Carbon factors are supplied by the caller and not stored in the model");
+    expect(text).toContain("Maintenance | every column | Maintenance rates are private and not stored in the model");
     // Ranked by EUI, lowest first: each option beats the model as it stands.
     const ranked = text.split("\n").find((l) => l.startsWith("Site energy use intensity | "));
     expect(ranked).toBe(`Site energy use intensity | ${report.rankedByEui.map((id) => ({ baseline: "Baseline", "triple-glazing": "Triple glazing", "heat-pump-b": "Heat pump B (RTU-1)" })[id]).join(", ")}`);

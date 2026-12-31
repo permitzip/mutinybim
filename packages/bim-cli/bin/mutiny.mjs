@@ -5,7 +5,7 @@
 // sealed runner for other people's scripts.
 import { randomUUID } from "node:crypto";
 import { constants, openAsBlob } from "node:fs";
-import { access, link, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, link, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,7 +13,8 @@ const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const argv = process.argv.slice(2);
 const { runMutiny } = await loadCli();
 // The add-on tool families are on the `mutiny mcp` server but off unless --packs names them, as in mutinybim-mcp.
-const packs = process.argv[2] === "mcp" ? await import(new URL("../../bim-mcp-packs/src/local.ts", import.meta.url).href).catch(() => null) : null;
+const mcpHelp = argv[0] === "mcp" && (argv[1] === "help" || argv[1] === "--help" || argv[1] === "-h");
+const packs = argv[0] === "mcp" && !mcpHelp ? await import(new URL("../../bim-mcp-packs/src/local.ts", import.meta.url).href).catch(() => null) : null;
 const packsFor = packs?.localToolPacks ? (host, dir) => [packs.localToolPacks(host, dir)] : undefined;
 
 const controller = new AbortController();
@@ -86,12 +87,36 @@ const io = {
       await rm(temp, { force: true });
     }
   },
+  openRecordFile: async (file) => {
+    const dest = path.resolve(file);
+    await mkdir(path.dirname(dest), { recursive: true });
+    // An agent record contains the person's prompt, model reads and cleaned replies.
+    // Keep writing to the file we created even if the path is later replaced.
+    const handle = await open(dest, "wx", 0o600).catch(err => {
+      if (err?.code === "EEXIST") return null;
+      throw err;
+    });
+    if (!handle) return null;
+    return {
+      async append(bytes) {
+        await handle.writeFile(bytes);
+        await handle.sync();
+      },
+      close: () => handle.close(),
+    };
+  },
   stdout: (text) => process.stdout.write(`${text}\n`),
   stderr: (text) => process.stderr.write(`${text}\n`),
   untilStopped: () =>
     new Promise((resolve) => {
       process.once("SIGINT", resolve);
       process.once("SIGTERM", resolve);
+      // In stdio MCP mode (`docker run -i ... mutiny mcp` or an agent child process),
+      // closing stdin ends the session so the server flushes and exits cleanly.
+      if (argv[0] === "mcp" && !argv.includes("--http")) {
+        process.stdin.once("end", resolve);
+        process.stdin.once("close", resolve);
+      }
     }),
   // `mutiny agent` reads its endpoint file path and keys from here, never from argv.
   env: process.env,

@@ -39,6 +39,7 @@ import {
   AnnotationsFields,
   DraftingCategoriesFields,
   HeightRangeFields,
+  GraphicsProfileField,
   LinesFields,
   VISUAL_STYLE_LABEL,
   viewDisciplineChoices,
@@ -57,11 +58,11 @@ export const TEMPLATE_LOCK_LABELS: Readonly<Record<ViewTemplateLockKey, string>>
 }
 
 export const TEMPLATE_LOCK_HINTS: Readonly<Record<ViewTemplateLockKey, string>> = {
-  view_range: 'Top plane, cut height, bottom, view depth, and RCP underlay.',
+  view_range: 'Top plane, cut height, bottom, view depth, equipment below the bottom, and RCP underlay.',
   category_overrides: 'Category visibility, halftones, pens, and drafting categories.',
-  detail_level: 'Detail level, scale, symbol size, line codes, stacked-run offsets, and cut pattern.',
+  detail_level: 'Detail level, scale, graphics profile, symbol size, line codes, stacked-run offsets, and cut pattern.',
   visual_style: 'Visual style, surface colors and hidden-line display.',
-  discipline: 'Discipline, browser group, and reference disciplines.',
+  discipline: 'Discipline, browser group, reference disciplines and their labels.',
   annotations: 'Clearance outlines, labels and repetitive device marks.',
   pack_props: 'Add-on graphics, overlays, and custom view properties.',
 }
@@ -69,12 +70,14 @@ export const TEMPLATE_LOCK_HINTS: Readonly<Record<ViewTemplateLockKey, string>> 
 const DETACH_PRESERVE_HINT = "Detaches the template while keeping this view's current settings."
 
 const NULLABLE_TEMPLATE_KEYS = [
+  'graphicsProfile',
   'discipline',
   'viewBottomMm',
   'viewTopMm',
   'viewTopRef',
   'browserGroup',
   'sortOrder',
+  'referenceLabels',
   'atmosphere',
 ] as const
 
@@ -241,6 +244,7 @@ function summarizeGroupProps(props: ViewProps, group: ViewTemplateLockKey, units
       const parts: string[] = []
       if (props.detailLevel) parts.push(props.detailLevel.charAt(0).toUpperCase() + props.detailLevel.slice(1))
       if (props.scale !== undefined) parts.push(scaleLabel(props.scale, units))
+      if (props.graphicsProfile) parts.push(props.graphicsProfile)
       if (props.embeddedBeyond) parts.push('Embedded parts past the cut')
       return parts.length > 0 ? parts.join(' · ') : 'Default'
     }
@@ -274,6 +278,9 @@ function summarizeGroupProps(props: ViewProps, group: ViewTemplateLockKey, units
     case 'annotations': {
       const parts: string[] = []
       if (props.hideDeviceMarks) parts.push('Hide device marks')
+      if (props.partMarkFilter) parts.push('Some parts marked')
+      if (props.typeMarkFallback === false) parts.push('Blank marks stay blank')
+      if (props.hideUnplacedMarks) parts.push('Hide unplaced marks')
       if (props.showClearanceOutlines === false) parts.push('No clearance outlines')
       else if (props.showClearanceLabels === false) parts.push('No clearance labels')
       return parts.length > 0 ? parts.join(' · ') : 'Default'
@@ -375,6 +382,7 @@ export interface ManageTemplateRequest {
 }
 
 interface ViewTemplateSectionProps {
+  readonly model?: ModelState | null
   readonly units: UnitSystem
   readonly view: ViewElement
   readonly resolvedProps: ViewProps
@@ -396,6 +404,7 @@ interface ViewTemplateSectionProps {
  * - Manage existing templates (rename, edit locked groups and properties directly, sync settings from view, delete)
  */
 export function ViewTemplateSection({
+  model,
   units,
   view,
   resolvedProps,
@@ -592,6 +601,7 @@ export function ViewTemplateSection({
 
       {manageOpen && (
         <ManageViewTemplatesDialog
+          model={model}
           units={units}
           view={view}
           resolvedProps={resolvedProps}
@@ -814,6 +824,7 @@ function CreateViewTemplateDialog({ view, resolvedProps, existingTemplates, subm
 }
 
 interface ManageDialogProps {
+  readonly model?: ModelState | null
   readonly units: UnitSystem
   readonly view: ViewElement
   readonly resolvedProps: ViewProps
@@ -831,6 +842,7 @@ interface ManageDialogProps {
 }
 
 function ManageViewTemplatesDialog({
+  model,
   units,
   view,
   resolvedProps,
@@ -1038,6 +1050,15 @@ function ManageViewTemplatesDialog({
                 onChange={(scale) => patchDraft({ scale })}
               />
             </Field>
+            {(!selected?.viewTypes?.length || selected.viewTypes.includes('detail')) && (
+              <GraphicsProfileField
+                id="vt-prop-graphics-profile"
+                model={model}
+                value={draftProps.graphicsProfile}
+                disabled={!canEdit}
+                onChange={(graphicsProfile) => patchDraft({ graphicsProfile })}
+              />
+            )}
             <LinesFields
               view={templateView}
               canEditDetail={canEdit}

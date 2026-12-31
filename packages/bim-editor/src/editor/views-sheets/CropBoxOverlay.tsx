@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { seenCut, type Rect, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
 import { CROP_HANDLES, HANDLE_CURSOR, HANDLE_LABEL, annotationCropRect, dragRect, feet, handlePoint, type CropHandle } from './crop-geometry'
@@ -45,16 +45,21 @@ export function CropBoxOverlay({ viewer, view, crop, elevationMm, canEdit, block
 
   useEffect(() => viewer.onCameraChange(redraw), [viewer])
 
+  // The camera holds still while a grip is dragged, and moves again however the drag ends, even when this unmounts.
+  const dragging = drag !== null
+  useLayoutEffect(() => {
+    if (!dragging) return
+    viewer.setNavigationEnabled(false)
+    return () => viewer.setNavigationEnabled(true)
+  }, [dragging, viewer])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && drag) {
-        setDrag(null)
-        viewer.setNavigationEnabled(true)
-      }
+      if (e.key === 'Escape') setDrag(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [drag, viewer])
+  }, [])
 
   const stored = view.viewType === 'section' || view.viewType === 'elevation' ? view.props?.section : undefined
   const cut = stored ? seenCut(stored) : null
@@ -96,7 +101,6 @@ export function CropBoxOverlay({ viewer, view, crop, elevationMm, canEdit, block
       return
     }
     svgRef.current?.setPointerCapture(e.pointerId)
-    viewer.setNavigationEnabled(false)
     setError(null)
     setDrag({ handle, startClient: { x: e.clientX, y: e.clientY }, startPlan: cut ? null : viewer.planPointAt(e.clientX, e.clientY, elevationMm), startCrop: crop, rect: crop })
   }
@@ -111,7 +115,6 @@ export function CropBoxOverlay({ viewer, view, crop, elevationMm, canEdit, block
     const d = drag
     if (!d) return
     setDrag(null)
-    viewer.setNavigationEnabled(true)
     const moved = Math.abs(d.rect.min.x - d.startCrop.min.x) + Math.abs(d.rect.max.x - d.startCrop.max.x) + Math.abs(d.rect.min.y - d.startCrop.min.y) + Math.abs(d.rect.max.y - d.startCrop.max.y)
     if (moved < 1) return
     const rounded: Rect = { min: { x: Math.round(d.rect.min.x), y: Math.round(d.rect.min.y) }, max: { x: Math.round(d.rect.max.x), y: Math.round(d.rect.max.y) } }
@@ -134,9 +137,10 @@ export function CropBoxOverlay({ viewer, view, crop, elevationMm, canEdit, block
       className={`absolute inset-0 h-full w-full ${drag ? 'pointer-events-auto' : 'pointer-events-none'}`}
       onPointerMove={onMove}
       onPointerUp={onUp}
-      onPointerCancel={() => {
-        setDrag(null)
-        viewer.setNavigationEnabled(true)
+      onPointerCancel={() => setDrag(null)}
+      // With text selected, the browser would drag that text and cancel the grip.
+      onDragStart={(e) => {
+        if (drag) e.preventDefault()
       }}
       aria-label={`Crop box of ${view.name}`}
       data-testid="crop-overlay"
@@ -146,7 +150,7 @@ export function CropBoxOverlay({ viewer, view, crop, elevationMm, canEdit, block
         <g data-testid="annotation-crop-region">
           <polygon points={notesPolygon.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="var(--mutiny-selection)" strokeOpacity={0.7} strokeWidth={1} strokeDasharray="2 3" />
           {notesPolygon[2] && (
-            <text x={notesPolygon[2].x - 4} y={notesPolygon[2].y - 6} fontSize={11} textAnchor="end" fill="var(--mutiny-selection)">
+            <text x={notesPolygon[2].x - 4} y={notesPolygon[2].y - 6} fontSize={11} textAnchor="end" fill="var(--mutiny-selection)" className="select-none">
               Annotation crop: notes, tags and dimensions may reach this far
             </text>
           )}
@@ -156,7 +160,7 @@ export function CropBoxOverlay({ viewer, view, crop, elevationMm, canEdit, block
         <>
           <polygon points={polygon.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="var(--mutiny-selection)" strokeWidth={1.5} strokeDasharray="8 4" />
           {polygon[3] && (
-            <text x={polygon[3].x + 4} y={polygon[3].y - 6} fontSize={11} fill="var(--mutiny-selection)">
+            <text x={polygon[3].x + 4} y={polygon[3].y - 6} fontSize={11} fill="var(--mutiny-selection)" className="select-none">
               {drag ? `Crop box ${feet(size.w)} × ${feet(size.h)} ft. Release to save, Esc to cancel.` : 'Crop box'}
             </text>
           )}

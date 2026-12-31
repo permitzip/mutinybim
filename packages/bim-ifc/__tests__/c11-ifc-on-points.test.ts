@@ -11,7 +11,8 @@
  * Fails on round 10's code: neither point, nor `exportTo` / `planImportFrom`,
  * nor the IFC rows existed (IFC was the only reader and writer, written in).
  */
-import { asElementId, payloadDigest } from "@permitzip/bim-kernel";
+import { createHash } from "node:crypto";
+import { asElementId } from "@permitzip/bim-kernel";
 import { EXPORT_TARGET_POINT, IMPORT_SOURCE_POINT, ImportSourceError, ExportTargetError, detectImportSource, exportTargetDeterminismProblem, exportTo, planImportFrom } from "@permitzip/bim-kernel/formats";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { IFC_EXPORT_TARGET, IFC_IMPORT_SOURCE, danglingReferences, exportIfc, importIfc, readStep, rootedEntities } from "../src";
@@ -34,7 +35,7 @@ describe("c11 IFC on the format points", () => {
     const direct = exportIfc({ model, project, timeStamp: TIME_STAMP });
     const via = exportTo("ifc", { model, project, timeStamp: TIME_STAMP, scope: { kind: "model" } });
     expect(Buffer.from(via.bytes).equals(Buffer.from(direct.bytes))).toBe(true);
-    expect(via.row).toMatchObject({ target: "ifc", targetLabel: "IFC", modelId: model.modelId, revision: model.revision, mediaType: "application/x-step", byteLength: direct.bytes.byteLength, digest: payloadDigest(direct.bytes), timeStamp: TIME_STAMP, fileName: "0001.ifc" });
+    expect(via.row).toMatchObject({ target: "ifc", targetLabel: "IFC", modelId: model.modelId, revision: model.revision, mediaType: "application/x-step", byteLength: direct.bytes.byteLength, digest: `sha384:${createHash("sha384").update(direct.bytes).digest("hex")}`, timeStamp: TIME_STAMP, fileName: "0001.ifc" });
     expect(via.row.counts["elements"]).toBe(direct.report.counts.elements);
     expect(exportTargetDeterminismProblem("ifc", { model, project, timeStamp: TIME_STAMP, scope: { kind: "model" } })).toBeNull();
   });
@@ -42,11 +43,11 @@ describe("c11 IFC on the format points", () => {
   it("a scope IFC doesn't write, and a writer nobody registered, are refused in words", () => {
     const model = syntheticModel();
     expect(() => exportTo("ifc", { model, project, timeStamp: TIME_STAMP, scope: { kind: "elements", ids: [] } })).toThrow(ExportTargetError);
-    expect(() => exportTo("ifc", { model, project, timeStamp: TIME_STAMP, scope: { kind: "elements", ids: [] } })).toThrow(/Select one or more slab or run segment ids/);
+    expect(() => exportTo("ifc", { model, project, timeStamp: TIME_STAMP, scope: { kind: "elements", ids: [] } })).toThrow(/Select one or more slab, wall, opening, room, ceiling, part, run segment or fitting ids/);
     expect(() => exportTo("c11nope.points", { model, project, timeStamp: TIME_STAMP, scope: { kind: "model" } })).toThrow(/No writer for "c11nope.points"/);
   });
 
-  it("keeps a selected duct without its connected equipment and refuses partial selections", () => {
+  it("keeps a selected duct without its connected equipment, writes the equipment when chosen, and refuses partial selections", () => {
     const model = syntheticModel();
     const base = { model, project, timeStamp: TIME_STAMP };
     const selected = (...ids: string[]) => ({ ...base, scope: { kind: "elements" as const, ids: ids.map(asElementId) } });
@@ -60,9 +61,12 @@ describe("c11 IFC on the format points", () => {
     const roots = rootedEntities(file).map(e => e.globalId);
     expect(roots).toContain(ids["duct-1"]);
     expect(roots).not.toContain(ids["ahu-1"]);
-    for (const bad of ["unknown", "ahu-1", "lvl-1"]) {
+    for (const bad of ["unknown", "lvl-1"]) {
       expect(() => exportTo("ifc", selected("duct-1", bad))).toThrow(/Nothing was written/);
     }
+    // The equipment is a part: chosen too, it is written beside the duct.
+    const both = rootedEntities(readStep(new TextDecoder().decode(exportTo("ifc", selected("duct-1", "ahu-1")).bytes))).map(e => e.globalId);
+    expect(both).toEqual(expect.arrayContaining([ids["duct-1"], ids["ahu-1"]]));
   });
 
   it("import through the point: the same plan as importIfc, landing in a proposal copy by default", () => {

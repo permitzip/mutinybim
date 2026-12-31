@@ -13,6 +13,8 @@ import type { TypeEditDraft, ScheduleCellEdit, CellEditPlan } from "./edit";
 import type { RowSet, ScheduleProblem } from "./types";
 
 export type * from "./types";
+export { storedScheduleQuantityField } from "./fields";
+export { scheduleRowsOf } from "../rows";
 export { cellAt as scheduleCellAt } from "./column-values";
 export { gridColumnDisplay } from "./cell-text";
 export { SCHEDULE_VARIES_TEXT } from "./types";
@@ -95,6 +97,22 @@ export {
   type ScheduleCsvReceipt,
   type ScheduleCsvRow,
 } from "./csv-fill";
+export {
+  csvField,
+  csvNumber,
+  csvRunsAsFormula,
+  scheduleCsvDefinitionOf,
+  scheduleCsvFillMap,
+  scheduleCsvHash,
+  scheduleCsvViewOf,
+  ScheduleCsvExportError,
+  SCHEDULE_CSV_EXPORT_MAX_ROWS,
+  writeScheduleCsv,
+  type ScheduleCsvExport,
+  type ScheduleCsvExportColumn,
+  type ScheduleCsvProtectedCell,
+  type ScheduleCsvSkippedColumn,
+} from "./csv-export";
 export { partsAffectedByTypeEdit, planFieldEdit, type CellEditPlan, type ScheduleCellEdit } from "./edit";
 export { applyRowPatch, scheduleChangeFromChangeset } from "./patch";
 export { formScheduleToV2, scheduleV1ToV2, V1_SCHEDULE_PROFILE_ID } from "./v1";
@@ -103,3 +121,17 @@ export { mapConstructionActivities, type ActivityModelCoverage, type ActivityQua
 export { nativeStageDateRebaseInput, reviewNativeStageDateRebase, type NativeStageDateRebaseReview } from "../../construction/date-rebase";
 export { pinApprovedSchedule, previewScheduleRebase, type ScheduleBaselinePin, type ScheduleCalendarWindow, type ScheduleRebaseBand, type ScheduleRebaseChange, type ScheduleRebaseLane, type ScheduleRebasePreview } from "../baseline-rebase";
 export { ganttCellAddress, ganttCellPosition, ganttRangeBounds, readStyledGanttCells, readStyledGanttLayout, reviewStyledGantt, styledGanttSelection, type GanttBand, type GanttCellFill, type GanttCellReview, type GanttCellValue, type StyledGanttEvidence, type StyledGanttLayout, type StyledGanttReview } from "../styled-gantt";
+export {
+  pdfGanttSourceOf,
+  reviewPdfGantt,
+  suggestPdfGanttBands,
+  type PdfGanttBandSuggestion,
+  type PdfGanttEndpoint,
+  type PdfGanttPageRegion,
+  type PdfGanttReview,
+  type PdfGanttRowReview,
+  type PdfGanttRowStatus,
+  type PdfGanttSource,
+  type PdfGanttSuggestedBand,
+  type SuggestPdfGanttBandsOptions,
+} from "../pdf-gantt";

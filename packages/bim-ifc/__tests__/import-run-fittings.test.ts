@@ -22,7 +22,7 @@ import waterRecirc from "../../bim-script/examples/domestic-water-recirc-pressur
 import dwvFittingRules from "../../bim-script/examples/dwv-fitting-rules";
 import plumbingRiser from "../../bim-script/examples/plumbing-riser";
 import rooftopUnit from "../../bim-script/examples/rooftop-unit";
-import { IfcText, hostModel } from "./i9-fixtures";
+import { IfcText, hostModel, strictDrainSlopeHost } from "./i9-fixtures";
 
 const FEATURES = [...new Set([...Object.values(PROTOCOL_FEATURES), ...gatedRecordFeatures()])];
 const PROJECT = { id: "2c9a7e14-5b3d-4f86-a1e0-7d4c3b2a1f09", name: "Synthetic examples" };
@@ -198,7 +198,9 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
     // Two drains the destination's slope rule refuses, and the reducer pitched along one of them, which now lands as a
     // fitting (#2332) and so goes with its only run.
     const slopeRefused = (dropped: readonly { readonly reason: string }[]) => dropped.filter((d) => /slopes .* drains need at least/.test(d.reason));
-    const unreviewedDropped = landImport(empty(), unreviewed.records).dropped;
+    expect(landImport(empty(), unreviewed.records).dropped).toEqual([]);
+    const destination = strictDrainSlopeHost(empty());
+    const unreviewedDropped = landImport(destination, unreviewed.records).dropped;
     expect(slopeRefused(unreviewedDropped)).toHaveLength(2);
     expect(unreviewedDropped.filter((d) => !slopeRefused([d]).length).map((d) => d.reason)).toEqual(["Orphaned Reducer is only linked to other fittings with no live run segment"]);
     expect(unreviewed.report.notes).toContain("Reviewed slope criteria not supplied for 2 file system(s). Destination slope rules still apply.");
@@ -207,23 +209,23 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
         { maxNominalIn: 2.5, inPerFt: 0.25 }, { maxNominalIn: 12, inPerFt: 0.125 },
       ] }),
     )) });
-    const one = importIfc(ifc, { model: empty(), ...PLAN, ...READ, reviewedPipeSlopeGroups: reviewedPipeSlopeGroups.slice(0, 1) });
-    expect(slopeRefused(landImport(empty(), one.records).dropped)).toHaveLength(1);
+    const one = importIfc(ifc, { model: destination, ...PLAN, ...READ, reviewedPipeSlopeGroups: reviewedPipeSlopeGroups.slice(0, 1) });
+    expect(slopeRefused(landImport(destination, one.records).dropped)).toHaveLength(1);
     expect(Object.fromEntries(one.report.pipeSlopeReview?.groups.map((row) => [row.sourceGroupId, row.status]) ?? [])).toEqual({
       [reviewedPipeSlopeGroups[0]!]: "planned",
       [reviewedPipeSlopeGroups[1]!]: "not_reviewed",
     });
     const invalid = ifc.replace('"inPerFt":0.125', '"inPerFt":-0.125');
     expect(invalid).not.toBe(ifc);
-    const malformed = importIfc(invalid, { model: empty(), ...PLAN, ...READ, reviewedPipeSlopeGroups });
-    expect(slopeRefused(landImport(empty(), malformed.records).dropped)).toHaveLength(1);
+    const malformed = importIfc(invalid, { model: destination, ...PLAN, ...READ, reviewedPipeSlopeGroups });
+    expect(slopeRefused(landImport(destination, malformed.records).dropped)).toHaveLength(1);
     expect(malformed.report.pipeSlopeReview?.total).toBe(1);
     const source = readIfcSource(ifc, READ);
-    const noRuns = planIfcImport({ ...source, products: [] }, { model: empty(), ...PLAN, reviewedPipeSlopeGroups });
+    const noRuns = planIfcImport({ ...source, products: [] }, { model: destination, ...PLAN, reviewedPipeSlopeGroups });
     expect(noRuns.report.pipeSlopeReview?.groups.map((row) => row.status)).toEqual(["not_planned", "not_planned"]);
-    const plan = importIfc(ifc, { model: empty(), ...PLAN, ...READ, reviewedPipeSlopeGroups });
+    const plan = importIfc(ifc, { model: destination, ...PLAN, ...READ, reviewedPipeSlopeGroups });
     const { twin } = twins(model, globalIds, plan);
-    const landed = landImport(empty(), plan.records);
+    const landed = landImport(destination, plan.records);
     const missingRuns = segments.flatMap((original) => {
       const imported = twin(original.id);
       return imported && landed.model.elements[imported.id]?.kind === "run_segment" ? [] : [original.id];
@@ -593,7 +595,27 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
   it("keeps the 45° lateral and the square branch distinct on the same resized, pitched drain", async () => {
     const model = (await build(dwvFittingRules, { slide_hosted: true })).head;
     const { plan, fittings, twin, twinRef } = roundTrip(model);
-    const branches = fittings.filter((f) => f.host);
+    const branches = fittings.filter((f) => f.host && f.fittingType !== "accessory");
+    // The three horizontal turns each have a cleanout. An inline cleanout is
+    // hosted like a branch, but has no opening of its own (#258, item 9).
+    const cleanouts = fittings.filter((f) => f.fittingType === "accessory");
+    expect(cleanouts.map((f) => f.host?.s).sort()).toEqual([500, 760, 760]);
+    expect(new Set(cleanouts.map((f) => f.host?.segmentId)).size).toBe(3);
+    for (const f of cleanouts) {
+      const got = twin(f.id);
+      const host = f.host && twin(f.host.segmentId);
+      if (!f.host || host?.kind !== "run_segment" || got?.kind !== "run_fitting" || !got.host) {
+        throw new Error(`${f.label} did not come back on its pipe`);
+      }
+      expect(f.family).toBe("dwv.cleanout_wye");
+      expect(got).toMatchObject({ fittingType: "accessory", family: f.family, ports: [] });
+      expect(got.params).toEqual(f.params);
+      expect(got.host.segmentId).toBe(host.id);
+      expect(got.host.side).toBe(f.host.side);
+      expect(host.branches).toContain(got.id);
+      expect(Math.abs(got.host.s - f.host.s)).toBeLessThan(0.01);
+      expect(near(got.position, f.position)).toBeLessThan(0.1);
+    }
     expect(model.elements["demo-dwv-riser-s1"]).toMatchObject({ links: { end: { elementId: "demo-dwv-vtr-s1", port: "start" } } });
     expect(model.elements["demo-dwv-vtr-s1"]).toMatchObject({ links: { start: { elementId: "demo-dwv-riser-s1", port: "end" } } });
     const stack = twin("demo-dwv-riser-s1");

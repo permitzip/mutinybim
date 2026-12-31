@@ -119,6 +119,7 @@ export interface WebConfig {
   readonly origin: string;
   readonly dataDir: string;
   readonly modelLimit: number;
+  readonly unlimitedModelOwners?: ReadonlySet<string>;
   readonly signupOpen: boolean;
   readonly providers: readonly OAuthProviderConfig[];
   readonly quote: QuoteConfig | null;
@@ -405,6 +406,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     host: scripts.mode === "local" ? localScriptHost(host, origin) : host,
     origin,
     dataDir: path.resolve(env.MUTINYBIM_WEB_DATA ?? "mutinybim-web-data"),
+    unlimitedModelOwners: new Set((env.MUTINYBIM_WEB_UNLIMITED_MODEL_OWNERS ?? "").split(",").map(id => id.trim()).filter(Boolean)),
     modelLimit: Number.isInteger(modelLimit) && modelLimit > 0 ? modelLimit : 25,
     signupOpen: (env.MUTINYBIM_WEB_SIGNUP ?? "open") !== "closed",
     providers: parseProviders(env.MUTINYBIM_WEB_PROVIDERS),
@@ -421,14 +423,28 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
   };
 }
 
-/** A mistake here costs meetings their relay, not the app: the start-up log names the setting, and people on open networks still connect. */
+/** Only an intentionally unconfigured host advertises direct guest voice. */
 function parseMeetingIce(env: NodeJS.ProcessEnv, origin: string): IceProvider | undefined {
+  const turn = Object.entries(env).some(([key, value]) => /^MUTINYBIM_WEB_(?:CF_)?TURN_/.test(key) && value?.trim());
+  if (!turn && /^\[\s*\]$/.test(env.MUTINYBIM_WEB_ICE_SERVERS?.trim() || "[]")) return undefined;
   try {
     return iceProvider(env, { prefix: "MUTINYBIM_WEB", ...(origin.startsWith("https://") ? { publicOrigin: origin } : {}) });
   } catch (err) {
     console.error("[mutinybim-web] meetings have no relay:", err instanceof Error ? err.message : "the settings can't be read");
-    return undefined;
+    // Keep the relay policy in force. An empty configured result is a temporary failure.
+    return async () => [];
   }
+}
+
+/** An empty success lets browsers expose their addresses to guests. Never send it on a provider outage. */
+export async function meetingRelayAnswer(provider: IceProvider | undefined, expiresAt: number) {
+  if (!provider) return { iceServers: [], expiresAt };
+  const iceServers = await provider(expiresAt);
+  // Browsers reject the entire connection when a TURN entry lacks credentials.
+  if (iceServers.some(({ urls, username, credential }) =>
+    [urls].flat().some((url) => /^turns?:/i.test(url)) && (!username || !credential),
+  )) return null;
+  return iceServers.length ? { iceServers, expiresAt } : null;
 }
 
 /** A machine of the app's own on the private network (render machine, script machine), as configured. */
@@ -476,4 +492,9 @@ export function parseRender(env: NodeJS.ProcessEnv): RenderMachineConfig | null 
  */
 export function parseScriptMachine(env: NodeJS.ProcessEnv): ScriptMachineConfig | null {
   return parseMachine(env, { url: "MUTINYBIM_WEB_SCRIPT_URL", secret: "MUTINYBIM_WEB_SCRIPT_SECRET", fallback: "MUTINYBIM_WEB_SCRIPT_FALLBACK" }, "script machine", "The script didn't run.");
+}
+
+/** The reservation RPC accepts signed PostgreSQL integers. */
+export function accountModelLimit(config: WebConfig, userId: string): number {
+  return config.unlimitedModelOwners?.has(userId) ? 2147483647 : config.modelLimit;
 }

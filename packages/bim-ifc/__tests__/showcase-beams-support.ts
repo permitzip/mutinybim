@@ -16,7 +16,10 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(clearance.map(b => [b.id, b.classId])).toEqual([["g464-beam-b1", "struct.beam"]]);
   const secondaryBay = level.filter((b) => b.groupId === "group-s605-secondary-girder");
   expect(secondaryBay.map((b) => b.id).sort()).toEqual(["s605-beam-b1", "s605-beam-b2", "s605-beam-b3", "s605-beam-g1"]);
-  const annotationBay = level.filter((b) => b.groupId === "group-s509-annotation");
+  // S-509's envelope must keep its own identity and stay outside the rolled-steel count.
+  const envelopes = level.filter(b => b.classId === "struct.steel_joist");
+  expect(envelopes.map(b => [b.id, b.groupId])).toEqual([["s509-j1", "group-s509-annotation"]]);
+  const annotationBay = level.filter((b) => b.groupId === "group-s509-annotation" && !envelopes.includes(b));
   expect(annotationBay.map((b) => b.id).sort()).toEqual(["s509-g1", "s509-g2", "s509-g3", "s509-g4"]);
   const statedBay = level.filter((b) => b.groupId === "group-s533-own-sections");
   expect(statedBay.map((b) => b.id)).toEqual(["s533-beam-1"]);
@@ -24,7 +27,9 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(tubes.map(b => b.id).sort()).toEqual(["s510-bar", "s510-tube-beam"]);
   const purlins = level.filter((b) => b.groupId === "group-m318-panels");
   expect(purlins.map((b) => b.id).sort()).toEqual(["m318-purlin-1a", "m318-purlin-1b", "m318-purlin-2a", "m318-purlin-2b"]);
-  const studyBeams = [...secondaryBay, ...annotationBay, ...statedBay, ...tubes, ...purlins];
+  const deck = level.filter(b => b.groupId === "group-s658-metal-deck");
+  expect(deck.map(b => b.id).sort()).toEqual(["s658-b1", "s658-b2", "s658-b3", "s658-b4", "s658-b5", "s658-g1", "s658-g2"]);
+  const studyBeams = [...deck, ...secondaryBay, ...annotationBay, ...statedBay, ...tubes, ...purlins];
   for (const beam of studyBeams) expect(beam.classId).toBe("struct.beam_steel");
   // S-602 uses material-tagged rectangular beams without catalogue sections.
   // They must keep their geometry without inflating the classified steel count.
@@ -51,6 +56,8 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(bay.map((beam) => beam.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
   const timber = level.filter((beam) => beam.id.startsWith("s508-"));
   expect(timber.map((beam) => beam.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
-  expect(level.length - clearance.length - studyBeams.length - moved.length - stretched.length - connectivity.length - shell.length - plates.length - joistBeam.length - feedback.length).toBe(84);
-  return { level, edge, plates, rafters, steelCount: 74 + studyBeams.length + joistBeam.length, stretched, moved, connectivity, shell, feedback, bay, timber, statedBay };
+  const eave = level.filter((beam) => beam.groupId === "group-s610-roof-framing");
+  expect(eave.map((beam) => beam.id)).toEqual(["s610-eave-beam"]);
+  expect(level.length - eave.length - envelopes.length - clearance.length - studyBeams.length - moved.length - stretched.length - connectivity.length - shell.length - plates.length - joistBeam.length - feedback.length).toBe(84);
+  return { level, edge, eave, envelopes, plates, rafters, steelCount: 74 + studyBeams.length + joistBeam.length, stretched, moved, connectivity, shell, feedback, bay, timber, statedBay };
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { buildDeliverableMatrix, buildReviewAssignments, payloadDigest, utf8Bytes, type Command, type DeliverableTemplate, type ModelState,
-  type ReviewAssignment, type ReviewAssignmentRow } from "@permitzip/bim-kernel";
+import { buildDeliverableMatrix, buildReviewAssignments, createHostReviewDelegationLookup, payloadDigest, utf8Bytes, type Command, type DeliverableTemplate, type HostReviewDelegationRecord, type ModelState,
+  type ReviewArrival, type ReviewAssignment, type ReviewAssignmentRow, type ReviewResponse } from "@permitzip/bim-kernel";
 
 /** Sheet G-902: Campus BEP Deliverable Matrix rendered as a crisp bordered CAD table. */
 export function showcaseDeliverableMatrix(model: ModelState): readonly Command[] {
@@ -97,25 +97,60 @@ export function showcaseDeliverableMatrix(model: ModelState): readonly Command[]
   const structReview: ReviewAssignment = { id: "RA-02", scope: { phase: phase2, discipline: "structure", deliverable: "dh-struct" },
     reviewerOrganizationId: "Campus owner's design team", reviewerRole: "Structural reviewer",
     reviewer: { kind: "person", provider: "showcase", subject: "reviewer-structure", displayName: "Structural reviewer" }, assignedOn: "2026-03-05" };
-  const review = buildReviewAssignments(matrix, [planReview, structReview], {
-    arrivals: [
-      { id: "T-01", assignmentId: planReview.id, artifact: planArtifact, arrivedOn: "2026-03-02" },
-      { id: "T-02", assignmentId: planReview.id, artifact: planR2, arrivedOn: "2026-03-10" },
-    ],
-    responses: [{ id: "A-01", assignmentId: planReview.id, arrivalId: "T-01", responder: planReview.reviewer, decidedOn: "2026-03-03", choice: "accepted" }],
-  });
+  // A deputy answered for the data hall plan reviewer under delegation DLG-01.
+  const dhPlanReview: ReviewAssignment = { id: "RA-03", scope: { phase: phase2, discipline: "architecture", deliverable: "dh-plan" },
+    reviewerOrganizationId: "Campus owner's design team", reviewerRole: "Data hall plan reviewer",
+    reviewer: { kind: "person", provider: "showcase", subject: "reviewer-data-hall", displayName: "Data hall plan reviewer" }, assignedOn: "2026-03-05" };
+  const deputy = { kind: "person", provider: "showcase", subject: "deputy-data-hall", displayName: "Deputy plan reviewer" } as const;
+  const planArrivals: readonly ReviewArrival[] = [
+    { id: "T-01", assignmentId: planReview.id, artifact: planArtifact, arrivedOn: "2026-03-02" },
+    { id: "T-02", assignmentId: planReview.id, artifact: planR2, arrivedOn: "2026-03-10" },
+  ];
+  const planResponses: readonly ReviewResponse[] = [
+    { id: "A-01", assignmentId: planReview.id, arrivalId: "T-01", responder: planReview.reviewer, decidedOn: "2026-03-03", choice: "accepted" },
+  ];
+  const dhPlanArrivals: readonly ReviewArrival[] = [
+    { id: "T-03", assignmentId: dhPlanReview.id, artifact: dhPlanArtifact, arrivedOn: "2026-03-06" },
+  ];
+  const dhPlanResponses: readonly ReviewResponse[] = [
+    { id: "A-02", assignmentId: dhPlanReview.id, arrivalId: "T-03", responder: deputy, decidedOn: "2026-03-08", choice: "accepted", delegationRef: "DLG-01" },
+  ];
+  // The Showcase stands in for a host that holds approval records. Only a host can confirm a delegate; a script or model record cannot.
+  const hostDelegation: HostReviewDelegationRecord = {
+    approvalRef: "AP-01",
+    delegationRef: "DLG-01",
+    modelId: matrix.modelId,
+    principal: dhPlanReview.reviewer,
+    delegate: deputy,
+    scope: dhPlanReview.scope,
+    state: "active",
+    validFrom: "2026-03-01",
+    validUntil: "2026-03-31",
+  };
+  const { lookup: verifyHostDelegation } = createHostReviewDelegationLookup([hostDelegation], { modelId: matrix.modelId });
+  const review = buildReviewAssignments(matrix, [planReview, structReview, dhPlanReview], {
+    arrivals: [...planArrivals, ...dhPlanArrivals],
+    responses: [...planResponses, ...dhPlanResponses],
+  }, verifyHostDelegation);
   const reviewRow = (row: ReviewAssignmentRow) => {
     const label = matrix.rows.find((m) => m.phase === row.assignment.scope.phase && m.discipline === row.assignment.scope.discipline &&
       m.deliverable === row.assignment.scope.deliverable)?.label ?? row.assignment.scope.deliverable;
     const now = row.artifact?.revision ?? "—";
     const arrived = row.arrival ? `${row.arrival.arrivedOn} (${row.arrival.id})` : "not yet";
-    const answer = row.response ? `${row.response.choice} ${row.response.decidedOn}` : "—";
+    const delegated = row.delegated.find((d) => d.responseId === row.response?.id);
+    const by = delegated ? ` by delegate (${delegated.delegationRef}, host record ${delegated.approvalRef})` : "";
+    const answer = row.response ? `${row.response.choice} ${row.response.decidedOn}${by}` : "—";
     const older = row.history.filter((h) => h.kind === "response").map((h) => h.kind === "response"
       ? `${h.artifact.revision} ${h.response.choice} ${h.response.decidedOn} (${h.reason})` : "").join("; ") || "—";
     return `${label} | ${row.assignment.reviewerRole} | ${now} | ${arrived} | ${row.state.toUpperCase()} | ${answer} | ${older}`;
   };
 
   return [
+    // Model-stored review assignments: visible in the Editor Governance Hub and readable via documents.storedReviewAssignments / documents.reviewAssignments.
+    // Host delegation approvals (AP-01) stay outside the model and are never stored on these records.
+    { type: "set_review_assignment", assignment: planReview, arrivals: [...planArrivals], responses: [...planResponses] },
+    { type: "set_review_assignment", assignment: structReview },
+    { type: "set_review_assignment", assignment: dhPlanReview, arrivals: [...dhPlanArrivals], responses: [...dhPlanResponses] },
     { type: "create_sheet", sheetId, number: "G-902", name: "CAMPUS BEP DELIVERABLE MATRIX", discipline: "general", group: "General", sortOrder: 902 },
     {
       type: "add_field_block",
@@ -153,7 +188,7 @@ export function showcaseDeliverableMatrix(model: ModelState): readonly Command[]
         template: [
           "Deliverable | Reviewer | Current revision | Reached reviewer | State | Current answer | Earlier answers",
           ...review.rows.map(reviewRow),
-          "A new revision keeps the reviewer and moves the old answer to history. A recorded answer is not a signature or approval to issue. Run bim_run_script(review-assignments) to try it.",
+          "A new revision keeps the reviewer and moves the old answer to history. A delegate's answer counts only when the host's own approval record confirms it; a script cannot. A recorded answer is not a signature or approval to issue. Run bim_run_script(review-assignments) to try it.",
         ].join("\n"),
       },
     },

@@ -75,15 +75,22 @@ export interface SiteZoneStage {
   readonly name: string;
 }
 
-/** One zone: its outlines in model millimetres (counter-clockwise, not closed) and its floor range, project elevations in mm. */
+/** One zone: closed outlines (`polygons`, counter-clockwise, not closed) or open polylines (`lines`) in model millimetres, and its vertical range as project elevations in mm. */
 export interface SiteZoneFeature {
-  /** Unique in the read: the element id, `<zone>@<level>` for a zone of spaces on more than one level, `level-boundary:<level>` for a boundary. */
+  /**
+   * Unique in the read: the element id, `<zone>@<level>` for a zone of spaces
+   * on more than one level, `level-boundary:<level>` for a boundary. A made-up
+   * id that a marked element already uses gets `~2`, `~3` and so on, so a
+   * zone named like a boundary never shares its id.
+   */
   readonly id: string;
   readonly name: string;
   readonly kind: SiteZoneKind;
   readonly levelId: string;
   readonly levelName: string;
   readonly polygons: readonly (readonly Vec2[])[];
+  /** Optional open polylines (at least 2 finite vertices each) for linear zone features; omit for polygonal zones. */
+  readonly lines?: readonly (readonly Vec2[])[];
   readonly bottomMm: number;
   /** Null when nothing above closes the range (the top storey with no level over it). */
   readonly topMm: number | null;
@@ -97,6 +104,7 @@ const zonePoint = z.looseObject({ x: z.number(), y: z.number() });
 export const siteZoneFeatureSchema: z.ZodType<SiteZoneFeature> = z.looseObject({
   id: z.string(), name: z.string(), kind: z.enum(SITE_ZONE_KINDS), levelId: z.string().min(1), levelName: z.string(),
   polygons: z.array(z.array(zonePoint).max(MAX_SITE_ZONE_VERTICES + 1)),
+  lines: z.array(z.array(zonePoint).max(MAX_SITE_ZONE_VERTICES)).optional(),
   bottomMm: z.number(), topMm: z.number().nullable(), sourceIds: z.array(z.string()),
   window: z.looseObject({ from: z.string().optional(), to: z.string().optional() }).optional(),
   stage: z.looseObject({ id: z.string().min(1), name: z.string() }).optional(),
@@ -151,6 +159,49 @@ export function siteZoneRing(outline: readonly Vec2[]): Vec2[] | null {
   return a < 0 ? ring.reverse() : ring;
 }
 
+/** An open polyline cleaned for a file: consecutive duplicates collapsed, positive length, 2 to MAX_SITE_ZONE_VERTICES finite vertices. Null when degenerate or oversized. */
+export function siteZoneLine(path: readonly Vec2[]): Vec2[] | null {
+  if (!isReadonlyArray(path) || path.length < 2 || path.length > MAX_SITE_ZONE_VERTICES) return null;
+  const cleaned: Vec2[] = [];
+  let totalLength = 0;
+  for (const p of path) {
+    if (!p || typeof p.x !== "number" || typeof p.y !== "number" || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+    const prev = cleaned[cleaned.length - 1];
+    if (prev && prev.x === p.x && prev.y === p.y) continue;
+    if (prev) totalLength += Math.hypot(p.x - prev.x, p.y - prev.y);
+    cleaned.push({ x: p.x, y: p.y });
+  }
+  if (cleaned.length < 2 || !Number.isFinite(totalLength) || totalLength <= 0.5) return null;
+  return cleaned;
+}
+
+function polylineLength(path: readonly Vec2[]): number {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    if (a && b) total += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  return total;
+}
+
+function polylineMidpoint(path: readonly Vec2[]): Vec2 {
+  const half = polylineLength(path) / 2;
+  let walked = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    if (!a || !b) continue;
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (walked + seg >= half && seg > 0) {
+      const t = (half - walked) / seg;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    walked += seg;
+  }
+  const first = path[0];
+  if (!first) throw new Error("The zone has no verifiable representative point.");
+  return first;
+}
+
 /** A representative point in the zone. A concave outline's area centroid can lie outside it. */
 export function siteZoneCentroid(ring: readonly Vec2[]): Vec2 {
   const centre = pointInside(ring);
@@ -158,15 +209,27 @@ export function siteZoneCentroid(ring: readonly Vec2[]): Vec2 {
   return centre;
 }
 
-/** The same representative outline for schedules and scripts when a zone has several. */
-export function siteZoneCentre(feature: Pick<SiteZoneFeature, "polygons">): Vec2 {
-  let best: readonly Vec2[] = [];
-  let area = -1;
-  for (const ring of feature.polygons) {
-    const size = Math.abs(signedArea(ring));
-    if (size > area) { area = size; best = ring; }
+/** The same representative point for schedules and scripts: the largest outline's interior point, or the longest polyline's midpoint. */
+export function siteZoneCentre(feature: Pick<SiteZoneFeature, "polygons" | "lines">): Vec2 {
+  if (feature.polygons.length > 0) {
+    let best: readonly Vec2[] = [];
+    let area = -1;
+    for (const ring of feature.polygons) {
+      const size = Math.abs(signedArea(ring));
+      if (size > area) { area = size; best = ring; }
+    }
+    return siteZoneCentroid(best);
   }
-  return siteZoneCentroid(best);
+  let bestLine: Vec2[] | null = null;
+  let bestLen = -1;
+  for (const raw of feature.lines ?? []) {
+    const line = siteZoneLine(raw);
+    if (!line) continue;
+    const len = polylineLength(line);
+    if (len > bestLen) { bestLen = len; bestLine = line; }
+  }
+  if (!bestLine) throw new Error("The zone has no verifiable representative point.");
+  return polylineMidpoint(bestLine);
 }
 
 /** A construction stage's planned dates as a zone window, or why they can't be one. */
@@ -242,6 +305,15 @@ export function readSiteZones(model: Pick<ModelState, "elements">, sel: SiteZone
   const candidates: BimElement[] = [];
   for (const kind of SITE_ZONE_ELEMENT_KINDS) for (const el of elementsOfKind(elements, kind)) if (siteZoneMarkOf(el) !== undefined) candidates.push(el);
   candidates.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // Element ids are unique, so only a made-up id can repeat one: an element
+  // could be called `level-boundary:L1`, or `z@L1` beside a zone z on two levels.
+  const usedIds = new Set<string>(candidates.map((el) => el.id));
+  const madeUpId = (base: string) => {
+    let id = base;
+    for (let n = 2; usedIds.has(id); n++) id = `${base}~${n}`;
+    usedIds.add(id);
+    return id;
+  };
 
   for (const el of candidates) {
     const mark = siteZoneMarkOf(el);
@@ -344,7 +416,7 @@ export function readSiteZones(model: Pick<ModelState, "elements">, sel: SiteZone
     for (const p of kept) {
       const levelTop = topOf(p.level);
       features.push({
-        id: split ? `${el.id}@${p.level.id}` : el.id,
+        id: split ? madeUpId(`${el.id}@${p.level.id}`) : el.id,
         name: split ? `${nameOf(el)} (${p.level.name})` : nameOf(el),
         kind: mark,
         levelId: p.level.id,
@@ -364,7 +436,7 @@ export function readSiteZones(model: Pick<ModelState, "elements">, sel: SiteZone
     const sameWindow = b.windows.length === b.sourceIds.length && b.windows.every((w) => w.from === b.windows[0]?.from && w.to === b.windows[0]?.to);
     if (b.windows.length > 0 && !sameWindow) skipped.push(`${b.level.name} boundary: its elements carry different time windows, so the boundary was exported with none.`);
     features.push({
-      id: `level-boundary:${b.level.id}`,
+      id: madeUpId(`level-boundary:${b.level.id}`),
       name: `${b.level.name} boundary`,
       kind: "level_boundary",
       levelId: b.level.id,
@@ -400,7 +472,22 @@ export function siteZoneProblems(features: readonly SiteZoneFeature[]): string[]
     else seen.add(f.id);
     if (!f || typeof f.name !== "string" || !f.name.trim() || f.name.length > 120) out.push(`${at} needs a name of 1 to 120 characters.`);
     if (!f || !isSiteZoneKind(f.kind)) out.push(`${at} needs a kind: ${SITE_ZONE_KINDS.join(", ")}.`);
-    if (!f || !isReadonlyArray(f.polygons) || f.polygons.length === 0 || f.polygons.some((r: readonly Vec2[]) => siteZoneRing(r) === null)) out.push(`${at} needs at least one outline of 3 to ${MAX_SITE_ZONE_VERTICES} finite points with an area.`);
+    const hasPolygons = isReadonlyArray(f?.polygons) && f.polygons.length > 0;
+    const hasLines = f?.lines !== undefined && isReadonlyArray(f.lines) && f.lines.length > 0;
+    if (!f || !isReadonlyArray(f.polygons) || (f.lines !== undefined && !isReadonlyArray(f.lines))) {
+      out.push(`${at} needs at least one outline of 3 to ${MAX_SITE_ZONE_VERTICES} finite points with an area, or at least one polyline of 2 to ${MAX_SITE_ZONE_VERTICES} finite points.`);
+    } else if (!hasPolygons && !hasLines) {
+      out.push(`${at} needs at least one outline of 3 to ${MAX_SITE_ZONE_VERTICES} finite points with an area, or at least one polyline of 2 to ${MAX_SITE_ZONE_VERTICES} finite points.`);
+    } else if (hasPolygons && hasLines) {
+      out.push(`${at} carries both outlines and polylines; keep one geometry kind per zone.`);
+    } else if (hasPolygons && f.polygons.some((r: readonly Vec2[]) => siteZoneRing(r) === null)) {
+      out.push(`${at} needs at least one outline of 3 to ${MAX_SITE_ZONE_VERTICES} finite points with an area.`);
+    } else if (hasLines) {
+      if (f.kind === "muster") out.push(`${at} is a muster zone and needs an outline, not polylines.`);
+      if ((f.lines ?? []).some((l: readonly Vec2[]) => siteZoneLine(l) === null)) {
+        out.push(`${at} needs polylines of 2 to ${MAX_SITE_ZONE_VERTICES} finite points with positive length.`);
+      }
+    }
     if (!f || typeof f.bottomMm !== "number" || !Number.isFinite(f.bottomMm)) out.push(`${at} needs a finite bottom elevation.`);
     if (f && f.topMm !== null && (typeof f.topMm !== "number" || !Number.isFinite(f.topMm) || f.topMm <= f.bottomMm)) out.push(`${at} needs a top above its bottom, or none.`);
     if (f?.window !== undefined) {

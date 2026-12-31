@@ -8,8 +8,10 @@ import {
   LAYER_JOINT_MAX_SCALE,
   SURFACE_COLORS,
   VISUAL_STYLES,
+  activeCategoryRegistry,
   disciplineLabel,
   fillsFaces,
+  graphicsProfiles,
   isBuildingStoryLevel,
   isRoofDatumLevel,
   listDisciplines,
@@ -18,18 +20,60 @@ import {
   type DetailLevel,
   type DraftingCategory,
   type Level,
+  type ModelState,
   type SurfaceColors,
   type ViewElement,
   type ViewProps,
   type ViewPropsPatch,
   type VisualStyle,
 } from '@permitzip/bim-kernel'
+import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import { Button } from '../../ui/button'
 import { Checkbox } from '../../ui/checkbox'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
+
+export function GraphicsProfileField({ id, model, value, disabled, onChange }: {
+  id: string
+  model?: ModelState | null
+  value: string | undefined
+  disabled: boolean
+  onChange: (profile: string | null) => void
+}) {
+  const profiles = model ? withModelStatePacks(model, graphicsProfiles) : graphicsProfiles()
+  if (!profiles.length && !value) return null
+  const missing = value && !profiles.some((profile) => profile.id === value)
+  return (
+    <Field>
+      <FieldLabel className="text-xs" htmlFor={id}>Graphics profile</FieldLabel>
+      <Select
+        value={value ? `profile:${value}` : 'none'}
+        disabled={disabled}
+        onValueChange={(choice) => {
+          if (choice === 'none') onChange(null)
+          else {
+            const picked = profiles.find((profile) => `profile:${profile.id}` === choice)
+            if (picked) onChange(picked.id)
+          }
+        }}
+      >
+        <SelectTrigger id={id} size="sm" className="w-full min-w-0"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            <SelectItem value="none">No profile</SelectItem>
+            {missing && <SelectItem value={`profile:${value}`} disabled>Unavailable ({value})</SelectItem>}
+            {profiles.map((profile) => <SelectItem key={profile.id} value={`profile:${profile.id}`}>{profile.label}</SelectItem>)}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      <FieldDescription className="text-xs">
+        {missing ? 'Printing is blocked. Enable the add-on or change the profile.' : 'Sets paper line widths for detail drawings.'}
+      </FieldDescription>
+    </Field>
+  )
+}
 
 export const FT = 304.8
 
@@ -76,9 +120,13 @@ export type QuickProps = Partial<
     ViewPropsPatch,
     | 'hiddenCategories'
     | 'hiddenElementIds'
+    | 'halftoneElementIds'
     | 'showClearanceOutlines'
     | 'showClearanceLabels'
     | 'hideDeviceMarks'
+    | 'partMarkFilter'
+    | 'typeMarkFallback'
+    | 'hideUnplacedMarks'
     | 'embeddedBeyond'
     | 'hiddenDraftingCategories'
     | 'showHiddenLines'
@@ -664,10 +712,25 @@ export function HeightRangeFields({
           label="Depth below bottom (ft)"
           value={(props.viewDepthMm ?? 0) / FT}
           disabled={!canEdit}
-          description={props.viewBottomMm === undefined ? 'Sets the bottom at the level too.' : 'Seen past the bottom.'}
+          description={props.viewBottomMm === undefined ? 'Sets the bottom at the level too.' : `Seen past the bottom: down to ${lowestFt(props.viewBottomMm - (props.viewDepthMm ?? 0))} from the level.`}
           onCommit={(ft) => set({ viewDepthMm: ft * FT, ...(props.viewBottomMm === undefined ? { viewBottomMm: 0 } : {}) }, 'change how far below the bottom the view sees')}
         />
       </div>
+      {view.viewType === 'floor_plan' && (props.viewBottomMm !== undefined || props.equipmentBelowBottom === true) && (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-equipment-below`}
+            data-testid={`${idPrefix}-equipment-below`}
+            checked={props.equipmentBelowBottom === true}
+            disabled={!canEdit}
+            onCheckedChange={(v) => set({ equipmentBelowBottom: v === true }, v === true ? 'show equipment below the bottom of the view' : 'stop equipment at the bottom of the view')}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-equipment-below`}>Show this level's equipment below the bottom</FieldLabel>
+            <FieldDescription className="text-xs">A sump under the slab, say. Nothing from the floors below comes with it.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
       {showUnderlay && (
         <Field orientation="horizontal">
           <Checkbox
@@ -685,6 +748,16 @@ export function HeightRangeFields({
       )}
     </FieldSet>
   )
+}
+
+const lowestFt = (mm: number) => `${Math.round((mm / FT) * 100) / 100} ft`
+
+/** The parts a view's mark filter names, in words: "Plumbing parts", or the view's own discipline before one is set. */
+function partMarkFilterText(props: ViewProps): string {
+  const { disciplines = props.partMarkFilter == null && props.discipline ? [props.discipline] : [], categories = [] } = props.partMarkFilter ?? {}
+  const trades = disciplines.map((d) => disciplineLabel(d)).join(' and ')
+  const kinds = categories.map((id) => activeCategoryRegistry().get(id)?.label ?? id).join(', ')
+  return [trades && `${trades} parts`, kinds && (trades ? `in ${kinds}` : kinds)].filter(Boolean).join(' ')
 }
 
 /** Shared annotation toggles (clearance labels and repetitive device marks) used by ViewPropertiesPanel and ViewTemplateSection. */
@@ -748,6 +821,57 @@ export function AnnotationsFields({
               Hide repetitive device marks
             </FieldLabel>
             <FieldDescription className="text-xs">Suppresses auto marks on repetitive wall/ceiling devices while keeping major equipment tags.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
+      {showDeviceMarks && (props.partMarkFilter != null || props.discipline !== undefined) && (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-part-mark-filter`}
+            checked={props.partMarkFilter != null}
+            disabled={!canEdit}
+            data-testid={`${idPrefix}-part-mark-filter`}
+            onCheckedChange={(v) => setQuick({ partMarkFilter: v === true && props.discipline !== undefined ? { disciplines: [props.discipline] } : null }, v === true ? 'mark only this discipline' : 'mark every part')}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-part-mark-filter`} className="font-normal">
+              Mark only {partMarkFilterText(props)}
+            </FieldLabel>
+            <FieldDescription className="text-xs">Other parts still draw, without their automatic marks. Placed tags stay.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
+      {showDeviceMarks && (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-blank-marks`}
+            checked={props.typeMarkFallback === false}
+            disabled={!canEdit}
+            data-testid={`${idPrefix}-blank-marks`}
+            onCheckedChange={(v) => setQuick({ typeMarkFallback: v !== true }, v === true ? 'leave blank marks blank' : 'print type marks for blank marks')}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-blank-marks`} className="font-normal">
+              Leave blank marks blank
+            </FieldLabel>
+            <FieldDescription className="text-xs">A part with no mark of its own prints none, instead of its type mark.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
+      {showDeviceMarks && (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-hide-unplaced-marks`}
+            checked={props.hideUnplacedMarks === true}
+            disabled={!canEdit}
+            data-testid={`${idPrefix}-hide-unplaced-marks`}
+            onCheckedChange={(v) => setQuick({ hideUnplacedMarks: v === true }, v === true ? 'hide unplaced section and elevation marks' : 'show unplaced section and elevation marks')}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-hide-unplaced-marks`} className="font-normal">
+              Hide unplaced section &amp; elevation marks
+            </FieldLabel>
+            <FieldDescription className="text-xs">Hides section and elevation marks on this plan for views that are not placed on a sheet.</FieldDescription>
           </FieldContent>
         </Field>
       )}

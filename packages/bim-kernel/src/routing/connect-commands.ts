@@ -1,3 +1,4 @@
+import { exactDrag } from "./trim-end";
 import { z } from "zod";
 import { finish, refuse, type ExecuteResult } from "../command-core";
 import { lengthText, unitSystemOf } from "../display-units";
@@ -8,23 +9,25 @@ import type { SystemKind } from "../parts";
 import { asElementId, type BimElement, type ModelState, type Vec2 } from "../types";
 import { workAxes, workingAngleOf } from "../work-frame";
 import type { Command } from "../commands";
-import { dir3, hostHalfHeight, isVertical, portInfo } from "./geometry";
+import { dir3, hostHalfHeight, isPlumbLeg, isVertical, portInfo } from "./geometry";
 import { riserWidthAxis, segmentCutback, straightPiece } from "./fittings/geometry";
 import { ROUTING_TAP_FACES_FEATURE } from "../connections/connector-faces";
 import { peerReads } from "../elements/feature";
-import { MAX_PITCH_IN_PER_FT, minSlopeFor, serviceOf } from "./pipe/design";
+import { isGravity, MAX_PITCH_IN_PER_FT, serviceOf } from "./pipe/design";
+import { leastSlopeFor } from "./pipe/run-checks";
 import { branchOrientation, isPitchedOrLevel, isPumpedSegment, nominalInOf, slopeInPerFt } from "./pipe/gravity";
 import { chooseFitting } from "./follow-core";
 import { resolveFitting } from "./fittings/library";
 import { odOf, shortestStraightMm, teeProportions } from "./pipe/geometry";
 import { pipeTurnAngles } from "./pipe/turn-angles";
 import { sizeLabel, systemRules } from "./rules";
-import type { RunPoint, RunSegment, RunSize } from "./types";
+import { AIR_RUN_DOMAIN, type RunPoint, type RunSegment, type RunSize } from "./types";
 import { branchClearance, runLabel } from "./validate";
 import { systemKindLabelOf } from "./system-label";
-import { heightFrameOf, portInfoIn } from "./levels-across";
+import { uprightPaths } from "./facing-verticals";
+import { heightFrameOf, portInfoIn, runOnLevel } from "./levels-across";
 import { routingCommandSchemas } from "./commands";
-import { joinSegmentsAtCorner } from "./trim-align-commands";
+import { cornerTiltIssue, joinSegmentsAtCorner } from "./trim-align-commands";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
 /**
@@ -229,7 +232,7 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
   const trunkNow = segment(chain.current, trunk.id, "The trunk");
   const endAt = trunkEnd === "start" ? trunkNow.start : trunkNow.end;
   const target = { x: corner.x + onward.x * stub, y: corner.y + onward.y * stub, z: corner.z + onward.z * stub };
-  chain.run({ type: "drag_run", elementId: trunk.id, grip: trunkEnd, delta: { x: r3(target.x - endAt.x), y: r3(target.y - endAt.y), z: r3(target.z - endAt.z) } }, `Running the ${runLabel(model.elements, trunk)} through the corner`);
+  chain.run({ type: "drag_run", ...exactDrag(), elementId: trunk.id, grip: trunkEnd, delta: { x: r3(target.x - endAt.x), y: r3(target.y - endAt.y), z: r3(target.z - endAt.z) } }, `Running the ${runLabel(model.elements, trunk)} through the corner`);
   // The other leg joins it as a branch, pulled back from the corner as far as the takeoff needs.
   const system = systemOf(model, trunk);
   // A drain is drawn the way it flows (routing falls from where it starts): from the branch leg down into the trunk.
@@ -242,7 +245,7 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
   // drawn pitch on both routes, bounded by the same limits as route_run.
   const sys = model.elements[trunk.systemId];
   const pitch = cmd.runOn === "shortest" && gravity && !cmd.face && isVertical(through.direction) && branch && isPitchedOrLevel(branch) && !isPumpedSegment(branch) && sys?.kind === "mep_system"
-    ? { slopeInPerFt: Math.max(minSlopeFor(nominalInOf(branchSize), sys.design?.pipe), Math.min(MAX_PITCH_IN_PER_FT, slopeInPerFt(branch))) }
+    ? { slopeInPerFt: Math.max(leastSlopeFor(model.elements, sys, nominalInOf(branchSize)), Math.min(MAX_PITCH_IN_PER_FT, slopeInPerFt(branch))) }
     : {};
   const route = (prefix: string): Command => ({
     ...pitch,
@@ -280,7 +283,7 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
     : [0];
   for (const back of backs) {
     if (back > 0 && pull) {
-      const pulled = chain.attempt({ type: "drag_run", ...pull, delta: { x: r3(away.x * back), y: r3(away.y * back), z: r3(away.z * back) } });
+      const pulled = chain.attempt({ type: "drag_run", ...exactDrag(), ...pull, delta: { x: r3(away.x * back), y: r3(away.y * back), z: r3(away.z * back) } });
       if (!pulled.ok) {
         pullRefused = pulled.error.message;
         break;
@@ -290,7 +293,7 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
     if (last.ok) break;
     if (back > 0 && pull) {
       // Put the branch leg back before pulling it further.
-      chain.attempt({ type: "drag_run", ...pull, delta: { x: r3(-away.x * back), y: r3(-away.y * back), z: r3(-away.z * back) } });
+      chain.attempt({ type: "drag_run", ...exactDrag(), ...pull, delta: { x: r3(-away.x * back), y: r3(-away.y * back), z: r3(-away.z * back) } });
     }
   }
   // Short straight branch leg (or same-size run needing a transition): replace the short segment with one continuous branch from the takeoff to its far end.
@@ -510,7 +513,8 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
   const segB = segment(model, cmd.b.elementId, "The second end");
   const upDownA = isVertical(ia.direction);
   const upDownB = isVertical(ib.direction);
-  if (upDownA && upDownB) refuse("unsupported_geometry", "Both ends face up or down; route on from one of them to a level run, then connect");
+  const upright = upDownA && upDownB ? uprightPaths(ia, ib, [{ x: ib.position.x, y: ia.position.y }, { x: ia.position.x, y: ib.position.y }]) : [];
+  if (upDownA && upDownB && upright.length === 0) refuse("unsupported_geometry", "Both ends face up or down; route on from one of them to a level run, then connect");
   const size = ia.size ?? segA.size;
   const clear = Math.max(model.settings.minStraightMm, across(size) * 1.5);
   // An end facing down (a part's outlet) or up leaves straight out of it to the other end's height, then runs level: the route takes that height.
@@ -529,10 +533,19 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
     to: { kind: "run_end" as const, elementId: cmd.b.elementId, port: cmd.b.port },
     ...(segA.domain === "duct" || segA.domain === "pipe" ? { insulation: segA.insulation ?? null } : {}),
   };
+  // One faces up and the other down above it: out of each, with a level leg between them.
+  let uprightWhy: string | null = null;
+  for (const { elevationMm, points } of upright) {
+    const r = exec(model, { ...base, elevationMm, points: [...points] });
+    if (r.ok) return { ...r, summary: [`Connected the two ends: ${sizeLabel(size)} ${systemKindLabelOf(model.elements, base.system.id, base.system.kind).toLowerCase()}`] };
+    uprightWhy ??= r.error.message;
+  }
+  if (uprightWhy) refuse("unsupported_geometry", `Those ends face each other up and down, but no route between them fits: ${uprightWhy}`);
   // Face to face already: the plain route joins them.
   const direct = exec(model, { ...base, points: [] });
   if (direct.ok) return { ...direct, summary: [`Connected the two ends: ${sizeLabel(size)} ${systemKindLabelOf(model.elements, base.system.id, base.system.kind).toLowerCase()}`] };
 
+  let first: string | null = null;
   // Direct single-corner join when two co-planar converging open ends intersect ahead (even when the gap is < clearMm).
   if (
     !upDownA &&
@@ -563,7 +576,9 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
             y: r3(ia.position.y + ua.y * Math.max(0, tA)),
             z: r3((ia.position.z + ib.position.z) / 2),
           };
-          try {
+          // Said first when no other route joins them either: it is the reason a person can act on.
+          first = cornerTiltIssue(model.elements, segA, cmd.a.port, segB, cmd.b.port, corner);
+          if (first === null) try {
             const joined = joinSegmentsAtCorner(model, segA, cmd.a.port, segB, cmd.b.port, corner, cmd.idPrefix, exec);
             if (joined.ok) return joined;
           } catch {
@@ -574,7 +589,6 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
     }
   }
 
-  let first: string | null = null;
   // Direct corner (with vertical riser), 45°-45° offset, or clean 2-elbow Z-jog before clearMm S-bends.
   const allow45 =
     segA.domain === "pipe"
@@ -604,7 +618,8 @@ function stretchToSide(model: ModelState, cmd: Extract<ConnectCommand, { type: "
   if (!info) refuse("element_not_found", "That end isn't on a duct or pipe");
   if (info.link) refuse("already_exists", "That end is already connected");
   const piece = segment(model, cmd.from.elementId, "The dragged end");
-  const trunk = segment(model, cmd.onto, "What it was dragged onto");
+  // The trunk may be on another level: its heights here are measured from the dragged end's.
+  const trunk = runOnLevel(model.elements, segment(model, cmd.onto, "What it was dragged onto"), piece.levelId);
   if (trunk.id === piece.id) refuse("invalid_value", "A run can't tap into itself");
   // A sloped pipe (a drain at its fall) takes a branch on its side at its height where the branch meets it.
   const sloped = Math.abs(trunk.start.z - trunk.end.z) > 1;
@@ -651,7 +666,7 @@ function stretchToSide(model: ModelState, cmd: Extract<ConnectCommand, { type: "
     const backoff = Math.max(short, model.settings.connectorToleranceMm);
     if (pieceLength - backoff >= model.settings.minStraightMm - 1e-3) {
       const chain = new Chain(model, exec);
-      const back = chain.attempt({ type: "drag_run", elementId: piece.id, grip: cmd.from.port === "start" ? "start" : "end", delta: { x: r3(-out.x * backoff), y: r3(-out.y * backoff), z: 0 } });
+      const back = chain.attempt({ type: "drag_run", ...exactDrag(), elementId: piece.id, grip: cmd.from.port === "start" ? "start" : "end", delta: { x: r3(-out.x * backoff), y: r3(-out.y * backoff), z: 0 } });
       if (back.ok) {
         const on = chain.attempt({ ...base, points: [hit] });
         if (on.ok) return chain.result(`Continued into the ${runLabel(model.elements, trunk)} with a tap (the end was ${lengthText(t, unitSystemOf(model))} short of it)`);
@@ -659,11 +674,17 @@ function stretchToSide(model: ModelState, cmd: Extract<ConnectCommand, { type: "
     }
   }
   let first: string | null = null;
-  for (const points of attempts) {
-    const r = exec(model, { ...base, points });
-    if (r.ok) return { ...r, summary: [`Continued into the ${runLabel(model.elements, trunk)} with a tap`] };
-    first ??= r.error.message;
-  }
+  const tryWith = (more: { readonly riseStyle?: "45" }): ExecuteResult | null => {
+    for (const points of attempts) {
+      const r = exec(model, { ...base, ...more, points });
+      if (r.ok) return { ...r, summary: [`Continued into the ${runLabel(model.elements, trunk)} with a tap`] };
+      first ??= r.error.message;
+    }
+    return null;
+  };
+  // A small height change with no room for two square elbows may still fit on a 45° slope. A drain keeps to its own fall.
+  const joined = tryWith({}) ?? (piece.domain === "pipe" && !sloped && attempts === rises && !isGravity(system.kind) ? tryWith({ riseStyle: "45" }) : null);
+  if (joined) return joined;
   refuse("unsupported_geometry", `It can't tap into the ${runLabel(model.elements, trunk)} from there: ${first ?? "no room"}`, [piece.id, trunk.id]);
 }
 
@@ -714,7 +735,8 @@ export function splitDragRun(model: ModelState, cmd: { readonly elementId: strin
   const v = { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: el.end.z - el.start.z };
   const len = Math.hypot(v.x, v.y, v.z);
   if (len < 1) return null;
-  const axis = { x: v.x / len, y: v.y / len, z: v.z / len };
+  // An upright air run a hair out of plumb splits as upright: along its own line, a long push would carry its end aside.
+  const axis = el.domain === AIR_RUN_DOMAIN && !el.flex && isPlumbLeg(v) ? { x: 0, y: 0, z: Math.sign(v.z) } : { x: v.x / len, y: v.y / len, z: v.z / len };
   const k = cmd.delta.x * axis.x + cmd.delta.y * axis.y + cmd.delta.z * axis.z;
   const along = { x: r3(axis.x * k), y: r3(axis.y * k), z: r3(axis.z * k) };
   const square = { x: r3(cmd.delta.x - along.x), y: r3(cmd.delta.y - along.y), z: r3(cmd.delta.z - along.z) };
@@ -726,8 +748,8 @@ export function splitDragRun(model: ModelState, cmd: { readonly elementId: strin
   if (!((flat(along) && plumb(square)) || (plumb(along) && flat(square)))) return null;
   const rest = { ...(cmd.grip ? { grip: cmd.grip } : {}), ...(cmd.reroute ? { reroute: true } : {}) };
   return [
-    { type: "drag_run", elementId: cmd.elementId, delta: along, ...rest },
-    { type: "drag_run", elementId: cmd.elementId, delta: square, ...rest },
+    { type: "drag_run", ...exactDrag(), elementId: cmd.elementId, delta: along, ...rest },
+    { type: "drag_run", ...exactDrag(), elementId: cmd.elementId, delta: square, ...rest },
   ];
 }
 

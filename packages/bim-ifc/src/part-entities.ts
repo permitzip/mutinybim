@@ -12,6 +12,7 @@ import { builtinPartType, type ParamValue } from "@permitzip/bim-kernel";
  * - `drainage_role`: a building-sewer part the drainage checks read;
  * - `default_connection_type`: its starter connection type's designator
  * - `reference_type`: the original library type behind a product variant
+ * - `accessory_role`: run supports, roof overflow fittings, condensate pumps and sprinkler heads;
  * - the explicit valve family for valves with no calculated service load.
  *
  * A row applies only under the entity its category's class is homed on, so
@@ -42,6 +43,8 @@ const WATER_HEATER = row("IfcBoiler", "WATER");
 const FIXTURES: ReadonlyMap<string, PartEntity> = new Map(
   Object.entries({
     "WC-FT": row("IfcSanitaryTerminal", "TOILETPAN"),
+    "WC-FT-PRIV": row("IfcSanitaryTerminal", "TOILETPAN"),
+    "WC-3999-PRIV": row("IfcSanitaryTerminal", "TOILETPAN"),
     "WC-FV": row("IfcSanitaryTerminal", "TOILETPAN"),
     "WC-4350": row("IfcSanitaryTerminal", "TOILETPAN"),
     "LAV-38": row("IfcSanitaryTerminal", "WASHHANDBASIN"),
@@ -106,6 +109,7 @@ const DRAINAGE: ReadonlyMap<string, PartEntity> = new Map(
   Object.entries({
     sewage_pump: row("IfcPump", "SUBMERSIBLEPUMP"),
     backwater_valve: row("IfcValve", "CHECK"),
+    drain_outfall: row("IfcWasteTerminal", "USERDEFINED"),
   }),
 );
 
@@ -115,6 +119,15 @@ interface HomeSpec {
   readonly byDrainageRole: ReadonlyMap<string, PartEntity>;
   readonly heater: PartEntity | null;
 }
+
+// Stable type parameters travel with a translated or renamed family, including on IFC import.
+const ACCESSORY_ROLES: ReadonlyMap<string, PartEntity> = new Map([
+  ["pipe_hanger", row("IfcDiscreteAccessory")],
+  ["condensate_pump", row("IfcPump", "SUMPPUMP")],
+  ["roof_scupper", row("IfcWasteTerminal", "ROOFDRAIN")],
+  ["downspout_nozzle", row("IfcWasteTerminal")],
+  ["sprinkler_head", row("IfcFireSuppressionTerminal", "SPRINKLER")],
+]);
 
 // Some valves have no connection load designator. These exact family names
 // also identify their previously saved variants without changing pinned types.
@@ -141,6 +154,8 @@ export function partEntity(home: string, typeValues: Readonly<Record<string, Par
   const at = HOMES.get(home.toUpperCase());
   if (!at) return null;
   if (at.heater && text(typeValues.heater_kind)) return at.heater;
+  const accessory = at.entity === "IfcValve" && ACCESSORY_ROLES.get(text(typeValues.accessory_role) ?? "");
+  if (accessory) return accessory;
   const role = text(typeValues.drainage_role);
   const byRole = role ? at.byDrainageRole.get(role) : undefined;
   if (byRole) return byRole;
@@ -178,7 +193,11 @@ for (const at of HOMES.values()) {
  * first: the one whose rows write this PredefinedType, then any other that
  * writes the entity. Empty for an entity written from none.
  */
-export function partHomes(entity: string, predefinedType: string | null): readonly string[] {
+export function partHomes(entity: string, predefinedType: string | null, accessoryRole?: string | null): readonly string[] {
+  // A role must agree with the written entity and subtype. Leave an unrelated
+  // discrete accessory (such as a structural bracket) to its own mapping.
+  const accessory = accessoryRole ? ACCESSORY_ROLES.get(accessoryRole) : undefined;
+  if (accessory?.entity.toUpperCase() === entity.toUpperCase() && accessory.predefinedType === predefinedType?.toUpperCase()) return ["IfcValve"];
   const list = homesOf.get(entity.toUpperCase()) ?? [];
   const pt = predefinedType?.toUpperCase() ?? null;
   const exact = list.filter((x) => x.predefinedType === pt).map((x) => x.home);

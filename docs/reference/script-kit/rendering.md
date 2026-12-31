@@ -19,23 +19,30 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.setFaceMaterials`](#renderingsetfacematerials): Assigns per-face PBR materials (exterior/interior wall faces, top/bottom slab faces, primary finish, glass, and exteriorSide) on one or more elements. `glazing` is the glass of a window, a glazed door or a storefront, or of a window, door or wall type: a material of category `glazing` from the add-ons or `rendering.defineMaterial`, drawn in 3D and stills.
 - [`rendering.attachVisualAsset`](#renderingattachvisualasset): Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact.
 - [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"`, exact eye/target camera coordinates, and optional persisted lighting/atmosphere (lightingPreset, localTimeHours, dayOfYear, exposureOffset, or full ViewAtmosphere).
+- [`rendering.meetingLink`](#renderingmeetinglink): Generate or revoke a Mutiny Meet project booking link on hosted Main.
+- [`rendering.showcaseRelease`](#renderingshowcaserelease): On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it.
+- [`rendering.showcaseSnapshot`](#renderingshowcasesnapshot): Prepare the read-only walk for a showcase release from the whole working model.
+- [`rendering.walkStart`](#renderingwalkstart): Preview where Walk starts and which way it faces in the whole building.
+- [`rendering.walkMap`](#renderingwalkmap): Read the floor plan on the Walk minimap at a foot elevation above project zero.
 - [`rendering.walkthroughPreset`](#renderingwalkthroughpreset): Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
 - [`rendering.exportGlbSummary`](#renderingexportglbsummary): Builds a kernel glTF 2.0 binary (.glb) mesh scene for the model, level, or element subset and returns byte/node/material/triangle counts and optional capped base64.
 - [`rendering.visualAssets`](#renderingvisualassets): Lists registered 3D visual assets from every trade with compact details.
 - [`rendering.visualAsset`](#renderingvisualasset): Resolves one registered `kernel.visual_asset` entry by id or case-insensitive name, including its full `.glb`/`.gltf` URI and dimensions.
 - [`rendering.attachLibraryAsset`](#renderingattachlibraryasset): Attaches a registered visual asset to an existing `part_type` by asset id.
+- [`rendering.reviewAssetIntake`](#renderingreviewassetintake): Looks over products and their pictures before anything goes into the model, and changes nothing.
 - [`rendering.solarPosition`](#renderingsolarposition): Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.
 - [`rendering.setSiteContext`](#renderingsetsitecontext): Authors georeferenced site visual context on the model's SiteElement: terrain-draped imagery, surrounding context massing blocks, and GPU-instanced site scatter groups (trees, bollards, vegetation).
 - [`rendering.setViewAtmosphere`](#renderingsetviewatmosphere): Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view.
 - [`rendering.stillSpec`](#renderingstillspec): Validates and builds a deterministic high-resolution still render specification (1080p/1440p/4K UHD, PNG/JPEG/WebP or 16-bit HDR EXR, realtime or progressive studio/path-traced samples).
 - [`rendering.cameraPath`](#renderingcamerapath): Validates and builds a smooth multi-keyframe Catmull-Rom `CameraPath` with typed eye/target coordinates, FOV, easing, and optional solar/atmosphere transitions for flythrough previews and video export.
-- [`rendering.renderStill`](#renderingrenderstill): Renders a final still on the server from the saved revision: path traced on the CPU (sun, sky, soft shadows, indirect light; glowing emissive materials draw bright and light the scene, so a dusk or night still shows its lights), saved as a PNG export row with `download_url` like a GLB.
+- [`rendering.renderStill`](#renderingrenderstill): For a local screenshot in Walk, press 4 to save the current view with its cutaway and measurement.
 - [`rendering.renderFlythrough`](#renderingrenderflythrough): Renders a camera path on the server as a ZIP of path-traced PNG frames (with `flythrough.json` and an ffmpeg line), saved as an export row with `download_url`.
-- [`rendering.saveFlythrough`](#renderingsaveflythrough): Saves a presentation flythrough video in the model: shots (saved 3D views or eye/target), travel and hold seconds, a caption per shot, full-frame title cards and a soundtrack address.
-- [`rendering.flythroughs`](#renderingflythroughs): Lists the model's saved presentation flythroughs with their video length, shots (label, caption, time, hold, camera), title cards and soundtrack.
+- [`rendering.saveFlythrough`](#renderingsaveflythrough): Saves a presentation flythrough video in the model: shots (saved 3D views or eye/target, plus optional `visualStyle`, `cropBox3d`, `finishReveal` 0–1, and before/after `stateBadge` metadata), travel and hold seconds, a caption per shot, full-frame title cards, an optional `presentationTheme` (preset `editorial_light` | `editorial_dark` | `blueprint_minimal`, typography, palette, title/caption placement, safe margins, reduced-motion mode) and a soundtrack address.
+- [`rendering.presentationTemplate`](#renderingpresentationtemplate): Generates a reusable, editable presentation storyboard from the native model's actual bounding box, entrance, saved 3D views and rooms (`"arrival"`, `"plan_to_room"`, `"drawing_to_building"` with plan/section cut + 3D + finish reveal, or `"design_alternatives"` with matched viewpoints and explicit before/after state badges) with an optional `presentationTheme` (`editorial_light`, `editorial_dark`, `blueprint_minimal`, typography, palette, placement, safe margins, reduced-motion mode).
+- [`rendering.flythroughs`](#renderingflythroughs): Lists the model's saved presentation flythroughs with their video length, optional `presentationTheme`, shots (label, caption, time, hold, camera, optional visualStyle/cropBox3d/finishReveal/stateBadge), title cards and soundtrack.
 - [`rendering.setMaterialUv`](#renderingsetmaterialuv): Sets or clears per-element texture UV scale, offset, and rotation overrides (`material.uv_*`) to align brick courses, tile joints, or wood grain in 3D rendering.
-- [`rendering.importSiteBuildingsGeoJson`](#renderingimportsitebuildingsgeojson): Ingests a WGS84 GeoJSON FeatureCollection of surrounding building footprints into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags and anchoring to `site.location` + `trueNorthDeg`.
-- [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Import a WGS84 DEM as a Civil grading surface.
+- [`rendering.importSiteBuildingsGeoJson`](#renderingimportsitebuildingsgeojson): Ingests a WGS84 GeoJSON FeatureCollection of up to 2,000 surrounding building footprints (`maxFootprints`, default 250) into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags, anchoring to `site.location` + `trueNorthDeg`, and automatically simplifying distant footprints (`lod`, default on above 256 buildings) while distant massing batches into GPU InstancedMesh in 3D.
+- [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface.
 - [`rendering.setSiteImageryGeoBounds`](#renderingsetsiteimagerygeobounds): Anchors a georeferenced aerial/ortho photo to the site (`site.visualContext.imageryDrape`): it drapes on the grading surface/terrain in 3D, draws under a floor plan's linework where `documents.setView(ctx, plan, { siteImagery: { opacityPct, halftone } })` switches it on, and prints on that plan's sheets with its credit line.
 - [`rendering.addSurfaceDecal`](#renderingaddsurfacedecal): Places or updates a projected 3D surface decal (signage, artwork, striping, or pavement marking) on `site.visualContext.decals`.
 - [`rendering.removeSurfaceDecal`](#renderingremovesurfacedecal): Removes a projected 3D surface decal by id from `site.visualContext.decals`.
@@ -183,13 +190,13 @@ export default defineScript({
 
 ## rendering.defineMaterial
 
-Saves (or changes) a material of the model's own, `project.<word>`: colour, roughness, metalness, a procedural pattern at a real tile size, a painting of your own (`paint`, `fit` and `faces`, as PartBuilder.material takes them), and thermal data (conductivity or R per inch, density, specific heat, solar reflectance, emittance) plus credit and licence. A model record: it syncs, branches, merges and undoes, and every reader resolves it (renderer, plan poché, `building.assemblyThermal`, the EnergyPlus compile). `displayColorOnly: true` says the colour is only how it looks (as an IFC import marks the materials it makes from its file's colours): room light estimates then keep their standard values and glass goes by opacity; saving without it clears it. Words in its id pick how a pattern is drawn: `stone` with `marble` has veins, `insulation` with `foam`, `board` or `jacket` is smooth and any other is wool. Plain `wood` is cut board by board in a Realistic view: each separate piece of a body has its grain along its length. With `floor`, `plank`, `deck` or `siding` in its id it is boards already laid, and keeps their direction. A Realistic view shows a dark color as a coat over the metal, whatever its `metalness`, because no bare metal is dark. Returns its id.
+Saves (or changes) a material of the model's own, `project.<word>`: colour, roughness, metalness, a procedural pattern at a real tile size, a painting of your own (`paint`, `fit` and `faces`, as PartBuilder.material takes them), and thermal data (conductivity or R per inch, density, specific heat, solar reflectance, emittance) plus credit and licence. For a glowing fixture lens, give `emissive` as #rrggbb and a nonnegative `emissiveIntensity` multiplier (default 1, zero turns it off). This changes the render only. See track-supply. A model record: it syncs, branches, merges and undoes, and every reader resolves it (renderer, plan poché, `building.assemblyThermal`, the EnergyPlus compile). `displayColorOnly: true` says the colour is only how it looks (as an IFC import marks the materials it makes from its file's colours): room light estimates then keep their standard values and glass goes by opacity; saving without it clears it. Words in its id pick how a pattern is drawn: `stone` with `marble` has veins, `insulation` with `foam`, `board` or `jacket` is smooth and any other is wool. Plain `wood` is cut board by board in a Realistic view: each separate piece of a body has its grain along its length. With `floor`, `plank`, `deck` or `siding` in its id it is boards already laid, and keeps their direction. A Realistic view shows a dark color as a coat over the metal, whatever its `metalness`, because no bare metal is dark. Returns its id.
 
 ```ts
 defineMaterial(ctx: ScriptContext, spec: RenderingProjectMaterialSpec): string
 ```
 
-Topics: project material, custom material, define material, new material, finish, stucco, stone, tile, wood, pbr, r per inch, conductivity, cool roof, solar reflectance, emittance, license, credit, display colour, display color only, ifc colour, paint, texture, painted finish
+Topics: project material, custom material, define material, emissive, emissiveIntensity, glowing lens, new material, finish, stucco, stone, tile, wood, pbr, r per inch, conductivity, cool roof, solar reflectance, emittance, license, credit, display colour, display color only, ifc colour, paint, texture, painted finish
 
 <details><summary>Example script</summary>
 
@@ -664,6 +671,161 @@ export default defineScript({
 
 </details>
 
+## rendering.meetingLink
+
+Generate or revoke a Mutiny Meet project booking link on hosted Main. Connect Google Calendar in Meet settings first. Supply a fresh requestId UUID, title, optional organization UUID and duration in minutes. Optionally pass presentation {model: none, wireframe or tour, album: staged project album UUID}. Use preview false for pictures alone (none). Set preview true for either 3D mode. Both share the entire current guest projection and future changes. The gallery can precede either mode. The owner approves each action. Save the returned address immediately. Revoke by id. See meeting-link.
+
+```ts
+meetingLink(ctx: ScriptContext, request: Extract<ShowcaseRequest, { action: "meetingLink" | "revokeMeetingLink" }>): void
+```
+
+Topics: meeting link, scheduling, booking, Mutiny Meet, Google Calendar, RFP, meeting preview, appointment, availability, revoke meeting link
+
+Search phrases: generate meeting link, schedule project meeting, book a meeting, booking link, meeting links, calendar invitation, live 3D preview, revoke meeting link, wireframe meeting link, RFP image carousel
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    rendering.meetingLink(ctx, {action:"meetingLink", requestId:"7ef38c44-d75e-48a1-b845-e41e931ef970", title:"Project review", preview:true});
+  },
+});
+```
+
+</details>
+
+## rendering.showcaseRelease
+
+On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it. Use one request per layout script. Save with a fresh requestId UUID (reuse for retries), title and optional description, organization UUID, project slug and same-revision PDF file id. Set a cover with action cover, id, link (null for private) and coverVersion from status. Use source render with a same-revision PNG file id from covers, or auto without a file. For a custom PNG, search bim_script_reference for cover-upload. Stage the image with host.cover-upload, review renderPreview, then use source upload with the returned file UUID. Public covers require consent set to true. With company cover permission, delegated status shows only active company listings. Use the public UUID for both id and link and source auto or upload. Only the owner can choose a stored render or change publication. Publish with the release id and explicit consent. Set listed for the Mutiny homepage and portfolio for the credited company feed independently. Both false still makes a public embed. Withdraw with the release id and current public link UUID. Preview saves nothing. Apply only after checking the release, drawings and destinations. See the showcase-release example for each step.
+
+```ts
+showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void
+```
+
+Topics: publish showcase, unpublish showcase, withdraw release, embed code, company portfolio, save private snapshot, make public, release status, walkthrough, homepage, iframe, drawings, public link
+
+Search phrases: list on homepage, show on homepage, feature on homepage, showcase cover, cover image, showcase thumbnail, showcase poster, upload cover, cover-upload, custom showcase image
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    rendering.showcaseRelease(ctx, { action: "status" });
+  },
+});
+```
+
+</details>
+
+## rendering.showcaseSnapshot
+
+Prepare the read-only walk for a showcase release from the whole working model. The scene JSON is private. Report only counts and omissions. This never publishes. After saving Main, the owner can add a same-revision PDF and publish or withdraw under Share, Manage releases.
+
+```ts
+showcaseSnapshot(ctx: ScriptContext): { revision: number, startViewId: string | null, records: number, shapes: number, omitted: { kinds: Readonly<Record<string, number>>, fileParts: number, pictures: number, sounds: number, lamps: number }, sceneJson: string }
+```
+
+Topics: showcase, snapshot, public walkthrough, embed, portfolio, release, guest-start, publish, drawings
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { revision, records, shapes, startViewId, omitted } = rendering.showcaseSnapshot(ctx);
+    ctx.report("Private walk preview", { revision, records, shapes, startViewId, omitted });
+  },
+});
+```
+
+</details>
+
+## rendering.walkStart
+
+Preview where Walk starts and which way it faces in the whole building. Place 0 is the central spot. Try 0 through 15 for the usual entry positions. Returns the room or floor id, elevation and plan points at and toward in millimetres, or null without a room or slab. Checks the standard body width against the outline. Furniture, view crops and saved cameras are outside this preview. Needs reads: { all: true }.
+
+```ts
+walkStart(ctx: ScriptContext, place?: number): RenderingWalkStart | null
+```
+
+Topics: walk start, starting position, walk direction, walk heading, walk entry, walk together, walkthrough
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Inspect the floor plan shown in the corner during Walk. Run with npm run example -- walk-map --showcase. */
+import { defineScript, rendering, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    height: { type: "number", default: 0, label: "Elevation at your feet above project zero (m)" },
+  },
+  run(ctx, { height }) {
+    ctx.report("Whole-building Walk starts (mm)", [0, 1].map(place => rendering.walkStart(ctx, place)));
+    const plan = rendering.walkMap(ctx, units.m(height));
+    ctx.report("Walk map", plan ? {
+      floor: plan.name, elevationMm: plan.elevationMm, boundsMm: plan.bounds,
+      slabs: plan.floors.length, rooms: plan.rooms.length, wallRuns: plan.walls.length,
+    } : "No floor plan in this model.");
+  },
+});
+```
+
+</details>
+
+## rendering.walkMap
+
+Read the floor plan on the Walk minimap at a foot elevation above project zero. Returns slab and room outlines, wall segments with door gaps and bounds in project millimetres (x east, y north), or null without plan geometry. Needs reads: { all: true }. Only the live viewer adds your heading and other walkers’ initials during a meeting.
+
+```ts
+walkMap(ctx: ScriptContext, elevation: Measure): RenderingWalkMap | null
+```
+
+Topics: minimap, mini map, walk map, walk mode, floor plan, building map, walk together, meeting map, walkthrough, location, wayfinding
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Inspect the floor plan shown in the corner during Walk. Run with npm run example -- walk-map --showcase. */
+import { defineScript, rendering, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    height: { type: "number", default: 0, label: "Elevation at your feet above project zero (m)" },
+  },
+  run(ctx, { height }) {
+    ctx.report("Whole-building Walk starts (mm)", [0, 1].map(place => rendering.walkStart(ctx, place)));
+    const plan = rendering.walkMap(ctx, units.m(height));
+    ctx.report("Walk map", plan ? {
+      floor: plan.name, elevationMm: plan.elevationMm, boundsMm: plan.bounds,
+      slabs: plan.floors.length, rooms: plan.rooms.length, wallRuns: plan.walls.length,
+    } : "No floor plan in this model.");
+  },
+});
+```
+
+</details>
+
 ## rendering.walkthroughPreset
 
 Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Set id to "guest-start" to choose the camera for new hosted guest links. Saving the view grants no access. For Walk together, give each person a separate saved view using opposite startOffset distances [east, north]. Check for obstacles. Each person opts into live avatars in Walk on the same branch. For a checkpoint game, course takes 2 to 32 labeled offsets from the room interior point, a radius (0.2–5 m, default 0.8) and an optional NPC guide (0.1–8 m/s, default 1.4). Check that straight segments are clear. Each player starts fresh on entering Walk. guide.avatar is a part type it wears (PartBuilder.avatar, or a built-in one). Optional walkProfile is the walker's body: probe bands above the floor (samples can miss thin obstacles), maxStep, ledge, radius, walk, sprint, crouch and ladder speeds, jumpSpeed and gravity as distances per second, and abilities (fly, sprint, jump, climb, changeSpeed), each on unless set to false. What it leaves out is a standing adult's. walkProfile.startBehind: true starts the walk seen from behind the walker, false from their eyes. Left out, it starts the way that person last chose. Either way they can switch with 2. walkProfile.wear sets the crew: who people look like when they chose no avatar, such as ["people.construction-woman", "people.construction-man", "people.vest-man"], which the host offers, or your own avatar part types. Each person keeps one of them, guests too, and a choice they made wins. Left out, it is the host's own, people in work clothes; [] is the plain person. On their own these two leave eye height to what each person wears; anything else in walkProfile fixes it. A `discipline` draws the other disciplines see-through, but whoever walks sees all of them solid. To keep some see-through in the walk too, ask for it: `documents.setView(ctx, view, { categoryOverrides: { duct: { halftone: true } } })`.
@@ -810,6 +972,73 @@ export default defineScript({
     b.box({ length: units.mm(1800), width: units.mm(960), height: units.mm(2280) });
     ctx.edit({ type: "save_part_types", types: [{ typeId: "studio:switchgear@1", definition: b.build() }] });
     rendering.attachLibraryAsset(ctx, "studio:switchgear@1", "electrical.switchgear_cabinet");
+  },
+});
+```
+
+</details>
+
+## rendering.reviewAssetIntake
+
+Looks over products and their pictures before anything goes into the model, and changes nothing. Each record names the maker, SKU, revision and source, and can add the rights to its picture, the part type that stands for it, the fingerprint of the picture that was looked at, its size, its ratings and the part type it would replace. `hold`: no rights shown, two records for one product (case, spaces, dashes, underscores, dots and slashes in SKUs don't count), a part type that isn't here, or a picture that isn't the one looked at. `review`: a size or rating without a source, a picture nobody fingerprinted, placed parts that would change, or ports the replacement removes or changes. `clear`: nothing here stands against it. `placed` lists the parts of that type for quantities. `replacement` lists the placed parts, the connected ones, and each port lost or added. Both types must be present to compare their resolved ports. A picture never gives a size, a port or a rating. The records are the script's: nothing is stored. Needs `reads: { all: true }`.
+
+```ts
+reviewAssetIntake(ctx: ScriptContext, spec: AssetIntakeSpec): AssetIntakeReview
+```
+
+Topics: rendering, visual asset, asset intake, product catalog, sku, duplicate sku, license, rights, permission, manufacturer, revision, fingerprint, verified dimensions, ratings, replace a product, substitution, connectors
+
+Search phrases: check a product before adding it to the model, do we have the rights to this 3D model, what changes if we swap this product
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Look over products before they go into the model.
+ *
+ * Saves two sample basin types and places two of the first. Then it reviews records for products someone sent in: one
+ * with its rights, size and rating sourced, one entered twice under two spellings of its SKU, one nobody has the
+ * rights to, and one that would take the place of the two basins and lose their hot water port.
+ *
+ * The maker, SKUs, sizes and ratings are made up. In your own script, read the records from the list you keep, and
+ * act only on the ones a person has settled. The review itself changes nothing.
+ */
+import { defineScript, rendering, units, type AssetIntakeRecord } from "@permitzip/bim-script";
+
+const port = (id: string, systemKind: "domestic_cold_water" | "domestic_hot_water" | "sanitary", x: number, diameter: number) => ({
+  id, label: id, domain: "pipe" as const, systemKind, position: [x, 0, 500] as [number, number, number], direction: [0, 0, -1] as [number, number, number], shape: "round" as const, diameter, flowDirection: "in" as const,
+});
+const basin = (typeName: string, connectors: ReturnType<typeof port>[]) => ({
+  category: "plumbing_fixture" as const, familyName: "Sample basin", typeName, typeParams: [], typeValues: {}, instanceParams: [], tagFields: ["mark"], connectors,
+  geometry: [{ kind: "box" as const, center: [0, 0, 800] as [number, number, number], size: [500, 400, 150] as [number, number, number] }], symbol: [{ kind: "rect" as const, center: [0, 0] as [number, number], size: [500, 400] as [number, number] }], source: { kind: "script" as const, key: "asset-intake" },
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    if (!level) return;
+    const cold = port("cold", "domestic_cold_water", -100, 12.7), hot = port("hot", "domestic_hot_water", 100, 12.7), waste = port("waste", "sanitary", 0, 31.75);
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "intake:basin-a@1", definition: basin("A", [cold, hot, waste]) }, { typeId: "intake:basin-b@1", definition: basin("B", [cold, waste]) }] });
+    for (const n of [1, 2]) ctx.edit({ type: "place_part", partId: `intake-basin-${n}`, typeId: "intake:basin-a@1", levelId: level.id, mark: `BA-${n}`, position: { x: -120_000 + n * 1000, y: -120_000 }, offsetMm: 0 });
+
+    const rights = { license: "Used with written permission", holder: "Sample Maker", evidence: "Letter of 2026-12-01" };
+    const size = { width: units.mm(500), depth: units.mm(400), height: units.mm(150), basis: "verified" as const, source: "Data sheet A, page 2" };
+    const common = { maker: "Sample Maker", revision: "3", source: "Supplier list, December" };
+    const records: AssetIntakeRecord[] = [
+      { ...common, sku: "SB-100", rights, size, partType: "intake:basin-a@1", ratings: [{ name: "Flow", value: "4.5 L/min", basis: "verified", source: "Data sheet A, page 3" }] },
+      { ...common, sku: "SB-200", rights, size },
+      { ...common, sku: "sb 200", revision: "2", rights, size },
+      { ...common, sku: "SB-300", size },
+      { ...common, sku: "SB-400", rights, size: { ...size, basis: "illustrative" }, partType: "intake:basin-b@1", replaces: "intake:basin-a@1" },
+    ];
+    const review = rendering.reviewAssetIntake(ctx, { records });
+    ctx.report("Records", review.records.map((r) => ({ sku: r.sku, status: r.status, placed: r.placed.length, why: r.notes.map((n) => n.detail) })));
+    ctx.report("Not checked", review.notChecked);
+    ctx.note({ publicNote: "Placed two sample basins and reviewed five product records. Replaced nothing." });
   },
 });
 ```
@@ -997,15 +1226,15 @@ export default defineScript({
 
 ## rendering.renderStill
 
-Renders a final still on the server from the saved revision: path traced on the CPU (sun, sky, soft shadows, indirect light; glowing emissive materials draw bright and light the scene, so a dusk or night still shows its lights), saved as a PNG export row with `download_url` like a GLB. Name a saved 3D view, give eye and target, or pass `stillSpec`'s result; set time of day, preset and exposure. `timeOfDay` reads on `dayOfYear` (default the view's, else 172, June 21, when 18:00 is still daylight at most sites): for a winter dusk give both, such as `timeOfDay: 16.5, dayOfYear: 355`. Over a size, samples or time limit it is refused in words. A render still running after about 40 s answers `status: "pending"`: send the same call again to read the file. The trace runs at the server's lowest processor priority, so other runs on the server stay quick; when the server gives it less than half the processor time its threads ask (a busy or throttled machine), the file's warnings, and a render stopped at the time limit, say so. A host that renders on a render machine of its own refuses in words when that machine is busy or out of reach: nothing is saved; send the call again in a minute. Modeled parts are traced from their solids, as the 3D viewer draws them; if the server can't load its solid geometry engine, the file's warnings say so.
+For a local screenshot in Walk, press 4 to save the current view with its cutaway and measurement. Scripts can render a saved view or camera position without accessing anyone’s live screen. Renders a final still on the server from the saved revision: path traced on the CPU (sun, sky, soft shadows, indirect light; glowing emissive materials draw bright and light the scene, so a dusk or night still shows its lights), saved as a PNG export row with `download_url` like a GLB. On a read-only run, the app and local MCP server also attach the first still up to 768 KiB and 1280 pixels per side. `still_preview` gives the one-based image and file indices. Try 640 by 360 for a visual check. Name a saved 3D view, give eye and target, or pass `stillSpec`'s result; set time of day, preset and exposure. `timeOfDay` reads on `dayOfYear` (default the view's, else 172, June 21, when 18:00 is still daylight at most sites): for a winter dusk give both, such as `timeOfDay: 16.5, dayOfYear: 355`. Over a size, samples or time limit it is refused in words. A saved view renders only what is in its 3D crop box. A model over the triangle limit counts only the triangles that box reaches, so when a render is refused for too many, tighten the box with `documents.setCrop3d`, then aim the camera with `documents.setCamera3d`. A render still running after about 40 s answers `status: "pending"`: send the same call again to read the file. The trace runs at the server's lowest processor priority, so other runs on the server stay quick; when the server gives it less than half the processor time its threads ask (a busy or throttled machine), the file's warnings, and a render stopped at the time limit, say so. A host that renders on a render machine of its own refuses in words when that machine is busy or out of reach: nothing is saved; send the call again in a minute. Shows physical finishes on services and repeats built-in scans such as brick and wood at their real scale. Only the bundled opaque color maps are sampled. No remote or project images are loaded. Modeled parts are traced from their solids, as the 3D viewer draws them; if the server can't load its solid geometry engine, the file's warnings say so.
 
 ```ts
 renderStill(ctx: ScriptContext, spec?: RenderStillSpec): RenderJobInfo
 ```
 
-Topics: rendering, render, still, final render, presentation render, path tracing, pathtracer, path traced, photorealistic, image, png, picture, hero shot, time of day, sun, exposure, download, export image, dusk, night, emissive, glow, lights, pending
+Topics: rendering, render, still, final render, presentation render, path tracing, pathtracer, path traced, photorealistic, image, png, picture, screenshot, walk photo, hero shot, time of day, sun, exposure, download, export image, dusk, night, emissive, glow, lights, pending
 
-Search phrases: render a still, final quality render, path traced still, presentation render, dusk render with lights, long render pending
+Search phrases: render a still, final quality render, path traced still, presentation render, dusk render with lights, long render pending, glass refraction, sun through windows, render brick texture, physical duct finish, render wood grain, render only part of the model, render times out, too many triangles to render
 
 <details><summary>Example script</summary>
 
@@ -1063,13 +1292,15 @@ export default defineScript({
 
 ## rendering.saveFlythrough
 
-Saves a presentation flythrough video in the model: shots (saved 3D views or eye/target), travel and hold seconds, a caption per shot, full-frame title cards and a soundtrack address. It is stored on a 3D view that Render Export lists, previews and exports as WebM with captions burned in and the soundtrack mixed in. Returns the view id; the same id replaces it.
+Saves a presentation flythrough video in the model: shots (saved 3D views or eye/target, plus optional `visualStyle`, `cropBox3d`, `finishReveal` 0–1, and before/after `stateBadge` metadata), travel and hold seconds, a caption per shot, full-frame title cards, an optional `presentationTheme` (preset `editorial_light` | `editorial_dark` | `blueprint_minimal`, typography, palette, title/caption placement, safe margins, reduced-motion mode) and a soundtrack address. Stored on a 3D view that Render Export previews and exports with identical framing and overlays. Omit `presentationTheme` to preserve classic styling. Returns the view id; the same id replaces it.
 
 ```ts
 saveFlythrough(ctx: ScriptContext, spec: FlythroughSpecInput): string
 ```
 
-Topics: rendering, flythrough, fly-through, fly through, presentation, video, movie, animation, walkthrough, tour, storyboard, shots, caption, captions, subtitle, title card, soundtrack, music, audio, webm, render video, export video, county, planning
+Topics: rendering, flythrough, fly-through, fly through, presentation, presentation theme, presentationTheme, editorial_light, editorial_dark, blueprint_minimal, safe margin, reduced motion, finishReveal, cropBox3d, stateBadge, before after, video, movie, animation, walkthrough, tour, storyboard, shots, caption, captions, subtitle, title card, soundtrack, music, audio, webm, render video, export video, county, planning
+
+Search phrases: save flythrough, storyboard presentation theme, flythrough theme, editorial_dark storyboard, reduced motion flythrough
 
 <details><summary>Example script</summary>
 
@@ -1084,6 +1315,7 @@ export default defineScript({
     const gym = rendering.realisticView(ctx, { name: "Fitness", eye: [units.ft(86), units.ft(30), units.ft(5.5)], target: [units.ft(150), units.ft(30), units.ft(2)], fovDeg: 60 });
     rendering.saveFlythrough(ctx, {
       name: "Riverside Commons — Presentation",
+      presentationTheme: { preset: "editorial_dark", titlePlacement: "bottom_left", captionPlacement: "bottom_left" },
       shots: [
         { view: aerial, caption: "Riverside Commons: 196 homes over shops" },
         { view: gym, travelSec: 6, holdSec: 2, caption: "Fitness overlooks the pool deck" },
@@ -1097,15 +1329,51 @@ export default defineScript({
 
 </details>
 
+## rendering.presentationTemplate
+
+Generates a reusable, editable presentation storyboard from the native model's actual bounding box, entrance, saved 3D views and rooms (`"arrival"`, `"plan_to_room"`, `"drawing_to_building"` with plan/section cut + 3D + finish reveal, or `"design_alternatives"` with matched viewpoints and explicit before/after state badges) with an optional `presentationTheme` (`editorial_light`, `editorial_dark`, `blueprint_minimal`, typography, palette, placement, safe margins, reduced-motion mode). Saves onto a 3D view by default without modifying any native building elements, or pass `save: false` to inspect and edit shots/captions before saving with `rendering.saveFlythrough`. Requires `reads: { all: true }`.
+
+```ts
+presentationTemplate(ctx: ScriptContext, spec: PresentationTemplateSpecInput): PresentationTemplateInfo
+```
+
+Topics: rendering, presentation, presentation template, architectural presentation, storytelling, arrival, plan to room, plan_to_room, drawing to building, drawing_to_building, section cut reveal, material reveal, finish reveal, design alternatives, design_alternatives, before after, before and after, compare revisions, matched viewpoints, storyboard, flythrough, presentationTheme, editorial_light, editorial_dark, blueprint_minimal, title card, caption, safe margin, portrait, landscape, reduced motion
+
+Search phrases: presentation template, arrival template, plan to room template, drawing to building template, design alternatives template, before and after comparison storyboard, material finish reveal storyboard, model storytelling, generate storyboard from model, themed presentation storyboard
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    building.room(ctx, { level: "L1", number: "101", name: "Reception", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }] });
+    const reveal = rendering.presentationTemplate(ctx, {
+      template: "drawing_to_building",
+      cutMode: "plan",
+      title: "Showcase Campus",
+      presentationTheme: { preset: "blueprint_minimal", safeMarginRatio: 0.06 },
+    });
+    ctx.report("Drawing to building", { id: reveal.id, durationSec: reveal.durationSec, shots: reveal.shots.length });
+  },
+});
+```
+
+</details>
+
 ## rendering.flythroughs
 
-Lists the model's saved presentation flythroughs with their video length, shots (label, caption, time, hold, camera), title cards and soundtrack.
+Lists the model's saved presentation flythroughs with their video length, optional `presentationTheme`, shots (label, caption, time, hold, camera, optional visualStyle/cropBox3d/finishReveal/stateBadge), title cards and soundtrack.
 
 ```ts
 flythroughs(ctx: ScriptContext): readonly SavedFlythroughInfo[]
 ```
 
-Topics: rendering, flythrough, presentation, video, storyboard, captions, list, read back
+Topics: rendering, flythrough, presentation, presentation theme, video, storyboard, captions, list, read back
 
 <details><summary>Example script</summary>
 
@@ -1116,7 +1384,7 @@ export default defineScript({
   reads: { kinds: ["view"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Flythroughs", rendering.flythroughs(ctx).map((f) => ({ name: f.name, seconds: f.durationSec, captions: f.shots.map((s) => s.caption) })));
+    ctx.report("Flythroughs", rendering.flythroughs(ctx).map((f) => ({ name: f.name, theme: f.presentationTheme?.preset ?? "classic", seconds: f.durationSec, captions: f.shots.map((s) => s.caption) })));
   },
 });
 ```
@@ -1153,13 +1421,13 @@ export default defineScript({
 
 ## rendering.importSiteBuildingsGeoJson
 
-Ingests a WGS84 GeoJSON FeatureCollection of surrounding building footprints into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags and anchoring to `site.location` + `trueNorthDeg`.
+Ingests a WGS84 GeoJSON FeatureCollection of up to 2,000 surrounding building footprints (`maxFootprints`, default 250) into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags, anchoring to `site.location` + `trueNorthDeg`, and automatically simplifying distant footprints (`lod`, default on above 256 buildings) while distant massing batches into GPU InstancedMesh in 3D.
 
 ```ts
 importSiteBuildingsGeoJson(ctx: ScriptContext, geojson: unknown, opts?: ImportSiteBuildingsGeoJsonOptions): { readonly count: number; readonly ids: readonly string[] }
 ```
 
-Topics: rendering, site, context, geojson, osm, buildings, massing, georeference
+Topics: rendering, site, context, geojson, osm, buildings, massing, campus, downtown, lod, maxFootprints, georeference
 
 <details><summary>Example script</summary>
 
@@ -1171,7 +1439,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const geojson = { type: "FeatureCollection", features: [{ type: "Feature", id: "b1", properties: { name: "West Office", height: "12" }, geometry: { type: "Polygon", coordinates: [[[-77.4366, 37.5409], [-77.4363, 37.5409], [-77.4363, 37.5411], [-77.4366, 37.5411], [-77.4366, 37.5409]]] } }] };
-    const res = rendering.importSiteBuildingsGeoJson(ctx, geojson, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, defaultHeight: units.m(10), excludeRadius: units.m(10) });
+    const res = rendering.importSiteBuildingsGeoJson(ctx, geojson, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, defaultHeight: units.m(10), excludeRadius: units.m(10), maxFootprints: 500 });
     ctx.report("Imported context buildings", res.count);
   },
 });
@@ -1181,15 +1449,15 @@ export default defineScript({
 
 ## rendering.importSiteDemGrid
 
-Import a WGS84 DEM as a Civil grading surface. A complete demSource grid keeps every point, source resolution and sample spacing. Open-Elevation stays at 7 by 7. The opt-in Copernicus GLO-30 DSM targets 30 m with 7 to 61 samples per axis. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.
+Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface. A complete demSource grid keeps every point, source resolution, sample spacing and full credit; mosaics deduplicate shared seam posts (finer spacing wins on overlap) up to 4,096 points. Tagged tiles must cover their rectangular extent without gaps. Keep live, synthetic and untagged grids separate. Open-Elevation stays at 7 by 7 (49 coords). Copernicus GLO-30 (BIM_DEM_SOURCE=copernicus-glo30) scales adaptively from 7 to 61 samples per axis targeting 30 m spacing across site extent. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.
 
 ```ts
-importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
+importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid | readonly DemElevationGrid[], opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
 ```
 
-Topics: rendering, site, context, dem, terrain, elevation, tin, grading
+Topics: rendering, site, context, dem, terrain, elevation, tin, grading, tiles, copernicus
 
-Search phrases: site elevation grid, live DEM, terrain grid spacing, import terrain, open elevation, sample existing ground, DEM resolution, ridge profile, SRTM terrain
+Search phrases: site elevation grid, live DEM, terrain grid spacing, import terrain, open elevation, sample existing ground, DEM resolution, ridge profile, SRTM terrain, tiled DEM, adaptive elevation grid, multi-tile terrain, copernicus DEM, existing ground TIN
 
 <details><summary>Example script</summary>
 

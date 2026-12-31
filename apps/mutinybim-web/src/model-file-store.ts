@@ -18,7 +18,7 @@
  * Everything is kept in one ObjectStore (@permitzip/bim-object-store): a disk
  * folder by default (`<data>/assistant-files`).
  */
-import { z } from "zod";
+import { issueManifestSchema, matchesIssuedFile, SHEETS_SHOWN } from "./issue-manifest";
 import { createHash } from "node:crypto";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
 import type { ObjectStore, StoredObject } from "@permitzip/bim-object-store";
@@ -93,6 +93,7 @@ export interface SaveModelExportInput {
   readonly personId: string;
   readonly modelId: string;
   readonly target: string;
+  readonly scopeKind?: string;
   readonly label?: string;
   readonly fileName: string;
   readonly mime: string;
@@ -154,6 +155,24 @@ function sourceOfFolder(segment: string): string {
   return segment.replace("_", "~");
 }
 
+/** Main exports live at the model's exact storage key, never in a copy directory. */
+export function isMainExport(file: ModelFile): boolean {
+  return STORED_EXPORT.exec(file.storage_key)?.[2] === file.model_id;
+}
+
+/** Model file rows also list sets from working copies. A matching revision alone
+ * cannot establish that a print was made on Main. Issued sets carry their source
+ * in the checked manifest that describe reads. */
+export async function mainDrawing(store: Pick<ModelFileStore, "describe">, file: ModelFile): Promise<boolean> {
+  if (file.kind === "export_pdf") return isMainExport(file);
+  const stored = STORED_SET.exec(file.storage_key);
+  if (!stored?.[1]) return false;
+  if (file.kind === "issued_set") return Boolean((await store.describe([file])).get(file.id)?.issueSheetNumbers);
+  const key = file.storage_key.slice(`${stored[1]}/sets/`.length);
+  const folder = SET_MODEL_FOLDER.exec(key)?.[1];
+  return file.kind === "printed_set" && PRINT_PDF.test(key) && !!folder && sourceOfFolder(folder) === file.model_id;
+}
+
 interface SetRecord {
   readonly kind: ModelFileKind;
   readonly name: string;
@@ -178,9 +197,6 @@ function readSetRecord(relative: string, bytes: Uint8Array): SetRecord | null {
   return { kind: "issued_set", name: name.trim().slice(0, 200), revision: modelRevision, createdAt: new Date(at).toISOString(), pdfFile };
 }
 
-/** The most sheets of one set the Files page names. */
-const SHEETS_SHOWN = 500;
-
 /** A short line of text from a record, or null. */
 function words(value: unknown, limit: number): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim().slice(0, limit) : null;
@@ -199,15 +215,6 @@ function detailOf(parsed: unknown): ModelFileDetail | null {
   return { sheets, madeWith: words(parsed.printedByName, 120) ?? words(parsed.issuedByName, 120) };
 }
 
-/** Only the exact stored main-model manifest may support a reissue claim. */
-const issueManifestSchema = z.object({
-  kind: z.literal("drawing_set"), issueId: z.string().min(1), modelId: z.string().min(1),
-  modelRevision: z.number().int().nonnegative(), pdfFile: z.string().min(1), pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  capturedAt: z.string().refine(value => Number.isFinite(Date.parse(value))),
-  sheets: z.array(z.object({ number: z.string().trim().min(1).max(60) })).min(1).max(SHEETS_SHOWN)
-    .refine(rows => new Set(rows.map(row => row.number)).size === rows.length),
-});
-
 function issueNumbersOf(bytes: Uint8Array, key: string, file: ModelFile, issueId: string): string[] | undefined {
   let raw: unknown;
   try { raw = JSON.parse(new TextDecoder().decode(bytes)); } catch { raw = null; }
@@ -217,9 +224,7 @@ function issueNumbersOf(bytes: Uint8Array, key: string, file: ModelFile, issueId
     return undefined;
   }
   const manifest = parsed.data;
-  if (manifest.issueId !== issueId || manifest.modelId !== file.model_id || manifest.modelRevision !== file.revision
-      || manifest.pdfFile !== file.storage_key.slice(file.storage_key.lastIndexOf("/") + 1) || manifest.pdfSha256 !== file.sha256
-      || Date.parse(manifest.capturedAt) !== Date.parse(file.created_at)) return undefined;
+  if (!matchesIssuedFile(manifest, file, issueId)) return undefined;
   return manifest.sheets.map(sheet => sheet.number);
 }
 
@@ -297,7 +302,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       const storageKey = `${safePerson}/exports/${safeModel}/${stamp}-${input.sha256.slice(0, 8)}-${safeFile}`;
       if (!isObjectKey(storageKey)) throw new Error("The export's file name can't be stored.");
       valueOrThrow(await store.put(storageKey, input.bytes, { contentType: input.mime }));
-      const kind: ModelFileKind = modelExportKind(input.target);
+      const kind: ModelFileKind = modelExportKind(input.target, input.scopeKind);
       const fileId = modelFileId(storageKey);
       const recorded = await options.files.record({
         modelId: baseModelId,
@@ -335,6 +340,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       });
       const hosted: DrawingSetFiles = {
         ...files,
+        keepIssuedSheets: true,
         async put(relative, bytes, contentType) {
           const folder = SET_MODEL_FOLDER.exec(relative)?.[1];
           if (folder && !await publishable(sourceOfFolder(folder))) throw new Error(NOT_PUBLISHABLE);
@@ -452,21 +458,35 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
         }
         const stored = STORED_SET.exec(file.storage_key);
         if (!stored?.[1] || !stored[2]) continue;
-        bases.add(`${stored[1]}/sets/${stored[2]}`);
-        if (stored[3]) doomed.add(`${stored[1]}/sets/${stored[2]}/issues/${stored[3]}`);
+        const base = `${stored[1]}/sets/${stored[2]}`;
+        bases.add(base);
+        // Main's folder is named after the model, and a print's row names its own, so a failed listing can't hide these.
+        doomed.add(`${base}/sets/${modelId}`);
+        const printFolder = SET_MODEL_FOLDER.exec(file.storage_key.slice(`${stored[1]}/sets/`.length))?.[1];
+        if (printFolder && modelOfFolder(printFolder) === modelId) doomed.add(`${base}/sets/${printFolder}`);
+        if (stored[3]) doomed.add(`${base}/issues/${stored[3]}`);
       }
-      try {
-        // The model's own sets folders (Main's, and one per branch), with its print records and issue summaries.
-        for (const base of bases) {
-          for (const folder of await folders(`${base}/sets`)) {
-            if (modelOfFolder(folder) === modelId) doomed.add(`${base}/sets/${folder}`);
-          }
+      // One folder that fails must not keep the others: the rows that say where they are have already gone.
+      // The model's other sets folders (one per branch), with its print records and issue summaries.
+      for (const base of bases) {
+        try {
+          // Page by page, so a page that fails doesn't lose the folders already found.
+          let cursor: string | undefined;
+          do {
+            const page = valueOrThrow(await store.list(`${base}/sets`, cursor === undefined ? {} : { cursor }));
+            for (const folder of page.folders) if (modelOfFolder(folder) === modelId) doomed.add(`${base}/sets/${folder}`);
+            cursor = page.nextCursor;
+          } while (cursor !== undefined);
+        } catch (err) {
+          console.error("[mutinybim-web] a deleted model's branch set folders couldn't be looked up here, so some may be left; other models' sets are here too", { modelId, folder: `${base}/sets`, err });
         }
-        for (const folder of doomed) {
+      }
+      for (const folder of doomed) {
+        try {
           if (isObjectKey(folder)) valueOrThrow(await store.deletePrefix(folder));
+        } catch (err) {
+          console.error("[mutinybim-web] a deleted model's stored files couldn't all be removed from this folder", { modelId, folder, err });
         }
-      } catch (err) {
-        console.error("[mutinybim-web] a deleted model's stored files couldn't all be removed", { modelId, err });
       }
     },
   };

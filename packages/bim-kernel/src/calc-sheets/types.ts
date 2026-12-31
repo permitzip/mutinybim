@@ -27,6 +27,8 @@ export interface CalcSheetInput {
   /** A `bim-units` unit code ("ft", "psi"). */
   readonly unit: string;
   readonly bind: CalcInputBinding;
+  /** Decimal places in the printed Value column (0–20, default 3). Evaluation uses the full value. */
+  readonly maximumFractionDigits?: number;
   /** Optional explicit engineering basis/evidence shown in the "How" column instead of generic source text. */
   readonly basis?: string;
 }
@@ -63,6 +65,13 @@ export interface CalcSheetStep {
    */
   readonly formula: string;
   readonly unit: string;
+  /** Maximum decimal places on this row and its result (0–20, default 3). Does not affect evaluation. */
+  readonly maximumFractionDigits?: number;
+  /**
+   * Why the template can't stand behind this line (an input it relies on is known to be incomplete), in words that say
+   * what to do. The line is left empty and the sheet lists the reason with what it needs.
+   */
+  readonly withheld?: string;
 }
 
 export interface CalcSheetCheck {
@@ -91,6 +100,9 @@ export interface CalcSheetTableSection {
 }
 
 export interface CalcSheetSpec {
+  /** Retain each formula's full numeric result for subsequent steps and checks.
+   * Omit to round each step to 12 significant digits as before. Display precision is independent. */
+  readonly retainStepPrecision?: boolean;
   /** The template that built it (`CALC_SHEET_POINT` id). */
   readonly template: string;
   readonly title: string;

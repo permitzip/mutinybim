@@ -1,9 +1,10 @@
-import { withDrawingCapitals } from "../../annotation/drawing-caps";
+import { drawingCaps, withDrawingCapitals } from "../../annotation/drawing-caps";
 import { paperTextWidth } from "../../annotation/text-layout";
 import { formatScheduleCell, isCutSheetColumn } from "../cell-links";
 import { fieldProviderRegistry } from "../../fields/providers";
 import { fieldText, type FieldOptions } from "../../fields/resolver";
 import { fillTemplate, parseFieldTemplate } from "../../fields/template";
+import { livePartType } from "../../parts";
 import type { BimElement, ModelState, PartInstance, PartTypeElement } from "../../types";
 import type { FormColumn, FormScheduleDefinition } from "./types";
 
@@ -55,8 +56,7 @@ export function partOf(elements: Elements, id: string): PartInstance | null {
 }
 
 export function typeOf(elements: Elements, part: PartInstance): PartTypeElement | null {
-  const t = elements[part.typeId];
-  return t?.kind === "part_type" ? t : null;
+  return livePartType(elements, part) ?? null;
 }
 
 export function options(def: FormScheduleDefinition): FieldOptions {
@@ -95,7 +95,7 @@ export function headerOf(model: Pick<ModelState, "elements">, def: FormScheduleD
 
 export function titleOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinition, subjectId: string | null, opts: FieldOptions): string {
   const t = subjectId ? cell(def.template.title, (p) => subjectText(model.elements, subjectId, p, opts)) : cell(def.template.title, () => "");
-  return (t || def.template.name).toUpperCase();
+  return drawingCaps(t || def.template.name);
 }
 
 const EMPTY_GRID: FormGrid = { headings: [], aligns: [], widths: [], rows: [], rowIds: [], splitAt: null };

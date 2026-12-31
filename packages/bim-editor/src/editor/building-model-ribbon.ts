@@ -1,5 +1,6 @@
 import BookOpenCheck from 'lucide-react/icons/book-open-check'
 import Calculator from 'lucide-react/icons/calculator'
+import PaintBucket from 'lucide-react/icons/paint-bucket'
 import Plug from 'lucide-react/icons/plug'
 import LogOut from 'lucide-react/icons/log-out'
 import ShieldAlert from 'lucide-react/icons/shield-exclamation-point'
@@ -200,6 +201,7 @@ export interface BuildingModelRibbonContext {
   readonly ifcExportUnavailableReason?: string | null
   /** Why Print set and Issue set can't run where the editor runs (the host prints no sets), in words; null or absent when they can. */
   readonly drawingSetsUnavailableReason?: string | null
+  readonly browserPrintSets?: boolean
   /** Round 10 T10: Manage › Connect an agent (the core and each pack's connection). */
   readonly openConnectAgent?: () => void
   readonly addLevel: () => void
@@ -237,9 +239,11 @@ export interface BuildingModelRibbonContext {
   /** Model › Build › Ceiling: the ceiling plan's Ceiling tool (`ceilings/`); absent until wired. */
   readonly ceiling?: RibbonCommand
   /** Manage › Groups & phases. */
-  readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openTextStyles?: () => void; readonly openConstructionStages?: () => void; readonly openConstructionPlayback?: () => void; readonly openPricing?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
+  readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openTextStyles?: () => void; readonly openConstructionStages?: () => void; readonly openConstructionPlayback?: () => void; readonly openInstallStatusFilter?: () => void; readonly openPricing?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
   /** Jump to a section of the open view's properties; null when no saved view is open. `range`: plans only; `linked`: with linked models. */
   readonly viewGraphics: { readonly lines: () => void; readonly range: (() => void) | null; readonly linked: (() => void) | null } | null
+  /** Opt-in interactive plan overlay of design risk buckets (#2282). Off by default; floor plans only; never printed. */
+  readonly riskOverlay?: { readonly open: boolean; readonly available: boolean; readonly toggle: () => void }
   readonly coordinates: CoordinatesRibbon
   /** Create similar (C S): start the tool that makes another of the selection, set to match it (create-similar.ts). */
   readonly createSimilar?: () => void
@@ -592,6 +596,21 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             { id: 'view-lines', label: 'Lines and colours', icon: PenLine, description: 'Line weight for duct, pipe, walls and each linked model, hidden lines and visual style for the open view', keywords: ['line weight', 'pen', 'pen weight', 'halftone', 'linework'], disabledReason: ctx.viewGraphics ? null : 'Open a saved plan, section or 3D view to set how it draws.', run: ctx.viewGraphics?.lines, testId: 'ribbon-view-lines' },
             { id: 'view-range', label: 'What this view shows', icon: ArrowUpDown, description: 'The top, cut height, bottom and depth of the open plan, for our model and the linked models', keywords: ['cut plane', 'cut height', 'view depth', 'bottom', 'top'], disabledReason: ctx.viewGraphics?.range ? null : 'Open a saved floor or ceiling plan to set its top, cut and bottom.', run: ctx.viewGraphics?.range ?? undefined, testId: 'ribbon-view-range' },
             { id: 'view-linked', label: 'Linked model look', icon: Link2, description: 'Halftone, hide what is underneath, leave out small things, and pens for the linked models in the open view', keywords: ['halftone', 'underlay', 'linked models', 'architect', 'simplify', 'furniture'], disabledReason: ctx.viewGraphics?.linked ? null : ctx.viewGraphics ? 'This project has no linked models in view.' : 'Open a saved view to set how its linked models draw.', run: ctx.viewGraphics?.linked ?? undefined, testId: 'ribbon-view-linked' },
+            ...(ctx.riskOverlay
+              ? [
+                  {
+                    id: 'risk-buckets-overlay',
+                    label: 'Risk buckets',
+                    icon: ShieldAlert,
+                    description: 'Shade rooms on the active floor plan by finding density (counts & density side by side, no score; on-screen only, printed sheets stay black on white)',
+                    keywords: ['risk', 'risk buckets', 'risk report', 'design risk', 'clashes', 'density', 'overlay', 'findings', 'questions'],
+                    pressed: ctx.riskOverlay.open,
+                    disabledReason: ctx.riskOverlay.available ? null : 'Open a floor plan view to show the risk buckets overlay.',
+                    run: ctx.riskOverlay.toggle,
+                    testId: 'ribbon-risk-buckets-overlay',
+                  },
+                ]
+              : []),
             snapGridCommand(ctx, 'views'),
             angleSnapCommand(ctx, 'views'),
           ],
@@ -681,7 +700,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
               run: ctx.sheet?.print,
               testId: 'print-pdf',
             },
-            { id: 'print-set', label: 'Print set', icon: Printer, description: 'Print the drawing set to one PDF, a page per sheet, at scale', keywords: ['set', 'pdf', 'plot'], disabledReason: ctx.drawingSetsUnavailableReason ?? (ctx.hasSheets ? null : 'Make a sheet first: Views and sheets › +.'), run: () => ctx.request({ kind: 'print_set' }), testId: 'ribbon-print-set' },
+            { id: 'print-set', label: 'Print set', icon: Printer, description: 'Print the drawing set to one PDF, a page per sheet, at scale', keywords: ['set', 'pdf', 'plot'], disabledReason: (ctx.browserPrintSets ? null : ctx.drawingSetsUnavailableReason) ?? (ctx.hasSheets ? null : 'Make a sheet first: Views and sheets › +.'), run: () => ctx.request({ kind: 'print_set' }), testId: 'ribbon-print-set' },
             { id: 'issue-set', label: 'Issue set', icon: Stamp, description: 'Check the set against its last print, add the revision row and issue it', keywords: ['issue', 'revision', 'permit', 'transmittal'], disabledReason: ctx.drawingSetsUnavailableReason ?? (ctx.hasSheets ? ctx.editBlocked : 'Make a sheet first: Views and sheets › +.'), run: () => ctx.request({ kind: 'issue_set' }), testId: 'ribbon-issue-set' },
             {
               id: 'print-black-only',
@@ -749,6 +768,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             { id: 'phase-filters', label: 'Phase filters', icon: Filter, description: 'How new, existing, demolished and temporary work draws in views', keywords: ['phase filter', 'show all', 'show new', 'existing', 'demo', 'halftone', 'dashed'], run: ctx.organization.openFilters, testId: 'ribbon-phase-filters' },
             ...(ctx.organization.openConstructionStages ? [{ id: 'construction-stages', label: '4D Schedule & Stages', icon: History, description: 'Full-page 4D Gantt timeline, phase-linked construction stages, and staged takeoffs in Project Hub', keywords: ['stage', 'sequence', 'gantt', '4d', 'takeoff', 'work area', 'schedule of values', 'quantities'], run: ctx.organization.openConstructionStages, testId: 'ribbon-construction-stages' }] : []),
             ...(ctx.organization.openConstructionPlayback ? [{ id: 'construction-playback', label: 'Play 4D schedule', icon: CalendarClock, description: 'Step the live model through planned construction stage dates: work not yet started hides, work under way shows halftone', keywords: ['4d', 'playback', 'play', 'timeline', 'sequence', 'stage', 'as of', 'date', 'simulation', 'coordination'], run: ctx.organization.openConstructionPlayback, testId: 'ribbon-construction-playback' }] : []),
+            ...(ctx.organization.openInstallStatusFilter ? [{ id: 'install-status-filter', label: 'Colour by installed status', icon: PaintBucket, description: 'Colour the live model by what site recorded on a day: inspected, installed, late against the 4D plan, or not installed yet', keywords: ['installed', 'install status', 'progress', 'site', 'inspected', 'late', 'behind', 'colour by', 'color by', 'view filter', '4d'], run: ctx.organization.openInstallStatusFilter, testId: 'ribbon-install-status-filter' }] : []),
             ...(ctx.organization.openPricing ? [{ id: 'project-pricing', label: '5D Pricing & Bids', icon: Calculator, description: 'Full-page 5D estimating, CSI/UniFormat price books, bid leveling, and pricing integrity audit in Project Hub', keywords: ['5d', 'cost', 'pricing', 'estimate', 'bid', 'leveling', 'qto', 'takeoff', 'budget', 'uniformat', 'csi'], run: ctx.organization.openPricing, testId: 'ribbon-project-pricing' }] : []),
           ],
         },

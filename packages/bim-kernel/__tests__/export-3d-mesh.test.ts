@@ -8,6 +8,7 @@
  * - Walls with openings, slabs with holes, runs, and PBR materials export cleanly.
  * - Emissive materials keep their light in GLB (`emissiveFactor`, `KHR_materials_emissive_strength`).
  * - A part drawn in several materials exports one glTF primitive per distinct material.
+ * - A detailed 3D model attached to a part is not in the file, and one warning says so by type name.
  * - Every target is byte-deterministic for identical inputs.
  */
 import { MeshCache, readGltf, readObj } from "@permitzip/bim-geometry";
@@ -18,6 +19,8 @@ import {
   exampleFoldingLeaves,
   exampleRooftopUnit,
   executeCommand,
+  PART_VISUAL_PARAM,
+  PART_VISUAL_POINT,
   partMaterialMeshes,
   partMesh,
   setPartMeshProvider,
@@ -27,6 +30,7 @@ import {
   type PartInstance,
   type PartTypeDefinition,
   type PartTypeElement,
+  type PartVisualSource,
   type Slab,
 } from "../src";
 import {
@@ -173,11 +177,122 @@ function parseGlbJson(bytes: Uint8Array): { json: Record<string, unknown>; bin: 
 describe("3D mesh export targets (glb, obj, stl)", () => {
   afterEach(() => setPartMeshProvider(null));
 
+  it("warns once when painted lettering drops out of a mesh, only for the selected finishes", () => {
+    const base = buildModel();
+    const type = base.elements["type-rtu"], part = base.elements["rtu-1"];
+    if (type?.kind !== "part_type" || part?.kind !== "part") throw new Error("expected part and type");
+    const { model: _model, ...definition } = type.definition;
+    const replacement: PartTypeElement = { ...type, definition: {
+      ...definition,
+      materials: [{ id: "part.sign", name: "Sign", color: "#eeeeee", textures: { fit: "once", paint: {
+        color: { width: 128, height: 48, marks: [{ kind: "text", x: 64, y: 24, height: 20, text: "Entry", fill: "#aa1111" }] },
+      } } }],
+      geometry: [{ kind: "box", center: [0, 0, 80], size: [400, 40, 160], material: "part.sign" }],
+    } };
+    const second = { ...part, id: asElementId("second"), position: { x: 12000, y: 6000 } };
+    const model: ModelState = { ...base, elements: { ...base.elements, [type.id]: replacement, [second.id]: second } };
+    const selected = { kind: "elements" as const, ids: [part.id, second.id] };
+    const scene = extractExportScene(model, selected, { separatePartMaterials: true });
+    expect(scene.materials[0]?.hexColor).toBe("#eeeeee");
+    expect(scene.warnings.filter(w => w.includes("painted lettering"))).toHaveLength(1);
+    const other = extractExportScene(model, { kind: "elements", ids: [asElementId("w-1")] });
+    expect(other.triangleCount).toBeGreaterThan(0);
+    expect(other.warnings.join(" ")).not.toContain("painted lettering");
+  });
+
+  describe("a part shown in 3D with a detailed model", () => {
+    // A 90 × 50 × 30 mm box, with the smallest file a GLB can be attached to it.
+    const GLB = { format: "glb", uri: "data:model/gltf-binary;base64,Z2xURgIAAAAMAAAA" } as const;
+    const boxes = (...types: { readonly name: string; readonly more?: Partial<PartTypeDefinition>; readonly part?: Partial<PartInstance> }[]): ModelState => {
+      const base = buildModel();
+      const type = base.elements["type-rtu"], part = base.elements["rtu-1"];
+      if (type?.kind !== "part_type" || part?.kind !== "part") throw new Error("expected part and type");
+      const { model: _model, ...definition } = type.definition;
+      const added = types.flatMap(({ name, more, part: placed }, i): (PartTypeElement | PartInstance)[] => {
+        const typeId = asElementId(`box-type-${i}`);
+        const one = { ...part, typeId, ...placed };
+        return [
+          { ...type, id: typeId, definition: { ...definition, typeName: name, geometry: [{ kind: "box", center: [0, 0, 15], size: [90, 50, 30] }], ...more } },
+          { ...one, id: asElementId(`box-${i}-a`) },
+          { ...one, id: asElementId(`box-${i}-b`), position: { x: 12000, y: 6000 } },
+        ];
+      });
+      return { ...base, elements: { ...base.elements, ...Object.fromEntries(added.map((el) => [el.id, el])) } };
+    };
+    const left = (warnings: readonly string[]) => warnings.filter((w) => w.includes("detailed 3D model"));
+    const only = (...ids: string[]) => ({ kind: "elements" as const, ids: ids.map((id) => asElementId(id)) });
+
+    it.each([["GLB", exportGlb], ["OBJ", exportObj], ["STL", exportStl]] as const)("%s says once that the attached model is left out, and names the type", (_name, write) => {
+      const model = boxes({ name: "Detailed box", more: { visualAsset: GLB } }, { name: "Plain box" });
+      const { scene } = write(model, only("box-0-a", "box-0-b", "box-1-a"));
+      expect(scene.triangleCount).toBe(36);
+      expect(left(scene.warnings)).toEqual([
+        "This mesh leaves out the detailed 3D model attached to Detailed box. Each part has its own simpler shape instead. Check the 3D view for the full detail.",
+      ]);
+      expect(write(model, { kind: "model" }).scene.warnings.join(" ")).toContain("attached to Detailed box.");
+      expect(write(model, only("box-type-0")).scene.warnings.join(" ")).toContain("attached to Detailed box.");
+      // The same box with nothing attached, and a part that isn't in the file.
+      const plain = write(model, only("box-1-a", "w-1")).scene;
+      expect(plain.triangleCount).toBeGreaterThan(12);
+      expect(plain.warnings).toEqual([]);
+    });
+
+    it("puts every type in one warning, and shortens a long list", () => {
+      const more = { visualAsset: GLB };
+      const model = boxes(...["G", "C", "A", "F", "B", "E", "D"].map((name) => ({ name, more })));
+      expect(left(extractExportScene(model, { kind: "model" }).warnings)).toEqual([expect.stringContaining("attached to A, B, C, D, E and 2 more.")]);
+      expect(left(extractExportScene(model, only("box-2-a", "box-4-b")).warnings)).toEqual([expect.stringContaining("attached to A and B.")]);
+    });
+
+    it("tells types that share a name apart, and counts each", () => {
+      const said = (model: ModelState) => left(extractExportScene(model, { kind: "model" }).warnings);
+      const typed = (familyName: string, name = "100 mm") => ({ name, more: { familyName, visualAsset: GLB } });
+      expect(said(boxes(typed("Pump"), typed("Valve"), typed("Pipe", "Elbow")))).toEqual([expect.stringContaining("attached to Elbow, Pump 100 mm and Valve 100 mm.")]);
+      expect(said(boxes(typed("Pump"), typed("Pump")))).toEqual([expect.stringContaining("attached to Pump 100 mm (box-type-0) and Pump 100 mm (box-type-1).")]);
+      expect(said(boxes(...Array.from({ length: 7 }, (_, i) => typed(`Family ${i}`, "Same"))))).toEqual([expect.stringContaining("Family 4 Same and 2 more.")]);
+      // A name someone typed can match one made here.
+      expect(said(boxes(typed("Pump"), typed("Pump"), typed("Other", "Pump 100 mm (box-type-0)"), ...["A", "B", "C", "D"].map((name) => typed("Other", name))))).toEqual([expect.stringContaining("and 2 more.")]);
+    });
+
+    it("says nothing of a planned part, which isn't in the file", () => {
+      const model = boxes({ name: "Later box", more: { visualAsset: GLB }, part: { planned: { reason: "test" } as unknown as NonNullable<PartInstance["planned"]> } });
+      const scene = extractExportScene(model, only("box-0-a", "w-1"));
+      expect(scene.skipped.planned).toBe(1);
+      expect(left(scene.warnings)).toEqual([]);
+    });
+
+    it("covers a model an add-on draws at the part's size, only where the 3D view shows one", () => {
+      const draw = jest.fn(({ value }: PartVisualSource) => (value("detailed_model") === "test.box" ? GLB : null));
+      const pack = definePack({ id: "test", name: "Test", version: "1.0.0", kernel: "^1.44.0" }, [
+        contribute(PART_VISUAL_POINT, [
+          { id: "test.box", label: "Box", reads: [], draw },
+          { id: "test.never", label: "Never", reads: [], draw: () => null },
+        ]),
+      ]);
+      const base = buildModel().elements["type-rtu"];
+      if (base?.kind !== "part_type") throw new Error("expected a type");
+      const asks = (id: string): Partial<PartTypeDefinition> => ({
+        typeParams: [...base.definition.typeParams, PART_VISUAL_PARAM], typeValues: { ...base.definition.typeValues, [PART_VISUAL_PARAM.name]: id },
+      });
+      const model = boxes(
+        { name: "Drawn box", more: asks("test.box") },
+        { name: "Box out of range", more: asks("test.never") },
+        { name: "Box of an add-on that is off", more: asks("gone.box") },
+        { name: "Box on its side", more: asks("test.box"), part: { mount: "on_side" } },
+      );
+      const on = withPackSet(PackSet.create([pack]), () => extractExportScene(model, { kind: "model" }));
+      expect(left(on.warnings)).toEqual([expect.stringContaining("attached to Drawn box.")]);
+      // Asked once for a type, however many parts it has.
+      expect(draw).toHaveBeenCalledTimes(1);
+      expect(left(extractExportScene(model, { kind: "model" }).warnings)).toEqual([]);
+    });
+  });
+
   it("keeps the lens distinct from the shell within one named part, unless the instance is painted", () => {
     const finishes = definePack({ id: "finish", name: "Finishes", version: "1.0.0", kernel: "^1.11.0" }, [
       contribute(MATERIAL_POINT, [
         { id: "finish.lens", name: "Lens", color: "#eeeeee", emissive: "#ff0000", emissiveIntensity: 2 },
-        { id: "finish.shell", name: "Shell", color: "#aa9977" },
+        { id: "finish.shell", name: "Shell", color: "#aa9977", textures: { scan: true, albedo: "/mutinybim/finishes/brick-color.15751ecef9.webp", tileWidthMm: 1400, tileHeightMm: 1400 } },
       ]),
     ]);
     const base = buildModel();
@@ -202,6 +317,10 @@ describe("3D mesh export targets (glb, obj, stl)", () => {
         expect(json.meshes).toMatchObject([{ primitives: [{ material: 0 }, { material: 1 }] }]);
         expect(scene.materials.map(m => m.name)).toEqual(["Shell", "Lens"]);
         expect(scene.materials[0]).not.toHaveProperty("emissiveFactor");
+        expect(scene.materials[0]).not.toHaveProperty("scan");
+        const still = extractExportScene(model, scope, { separatePartMaterials: true, physicalFinishes: true });
+        expect(still.materials[0]?.scan).toMatchObject({ widthMm: 1400, heightMm: 1400, rotationDeg: null });
+        expect(still.materials[1]?.scan).toBeUndefined();
         expect(scene.materials[1]).toMatchObject({ emissiveFactor: [1, 0, 0], emissiveStrength: 2 });
         expect(scene.nodes[0]?.materialGroups?.map(g => g.indexCount)).toEqual([72, 36]);
         const read = readGltf(bytes, { mmPerUnit: 1000, upAxis: "y" });
@@ -490,6 +609,18 @@ describe("3D mesh export targets (glb, obj, stl)", () => {
       const plain = glbOf(withPart(rtu));
       expect(plain.json.meshes[0]!.primitives.map((p) => plain.json.materials[p.material]!.name)).toEqual(["Equipment default", "Galvanized Steel"]);
     });
+  });
+
+  it("uses bare duct metal for presentation renders while keeping the default export's system tint", () => {
+    const model = buildModel();
+    const scope = { kind: "elements", ids: [asElementId("r1-s1")] } as const;
+    const colored = extractExportScene(model, scope).materials[0];
+    const physical = extractExportScene(model, scope, { physicalFinishes: true }).materials[0];
+    expect(colored?.id).toMatch(/^system:/);
+    expect(physical?.id).toBe("mat:mechanical.spiral_duct");
+    expect(physical?.name).not.toEqual(colored?.name);
+    expect(physical?.hexColor).not.toEqual(colored?.hexColor);
+    expect(extractExportScene(model, scope).materials[0]).toEqual(colored);
   });
 
   it("keeps isolated closed ducts watertight and outward under a rigid move", () => {

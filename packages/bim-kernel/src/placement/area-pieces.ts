@@ -48,8 +48,12 @@ export function signedPolygonArea(points: readonly PlanPoint[]): number {
 }
 
 /** Keep the nonnegative side of a line in a convex ring. A vertex on the
- * line is emitted once. Callers choose the plane and their own cleanup tolerance. */
-export function clipConvexHalfPlane(ring: readonly PlanPoint[], side: (p: PlanPoint) => number): PlanPoint[] {
+ * line is emitted once. Callers can supply a crossing to keep a known coordinate exact. */
+export function clipConvexHalfPlane(
+  ring: readonly PlanPoint[],
+  side: (p: PlanPoint) => number,
+  crossing?: (p: PlanPoint, q: PlanPoint, t: number) => PlanPoint,
+): PlanPoint[] {
   if (ring.length < 3) return [];
   const out: PlanPoint[] = [];
   const first = ring[0];
@@ -64,7 +68,7 @@ export function clipConvexHalfPlane(ring: readonly PlanPoint[], side: (p: PlanPo
     if (sp >= 0) out.push(p);
     if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) {
       const t = sp / (sp - sq);
-      out.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+      out.push(crossing ? crossing(p, q, t) : { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
     }
     p = q;
     sp = sq;
@@ -333,4 +337,36 @@ export function subtractPlanPrisms(host: PlanPrism, cutters: readonly PlanPrism[
     for (const outline of areaConvexPieces(host.outline, holes)) out.push({ outline, fromMm, toMm });
   }
   return out;
+}
+
+/**
+ * Signed distances from start where a centered strip fits inside a convex
+ * footprint, in either winding. Pass null for an unbounded line or a length
+ * for [0, length]. A collapsed footprint or point contact gives no interval.
+ */
+export function convexStripSpan(poly: readonly PlanPoint[], start: PlanPoint, direction: PlanPoint, length: number | null, width = 0): readonly [number, number] | null {
+  if (length !== null && (!Number.isFinite(length) || length <= 0)) return null;
+  if (!Number.isFinite(width) || width < 0 || !Number.isFinite(start.x) || !Number.isFinite(start.y)) return null;
+  const magnitude = Math.hypot(direction.x, direction.y);
+  if (!(magnitude > 0) || !Number.isFinite(magnitude)) return null;
+  const dx = direction.x / magnitude, dy = direction.y / magnitude;
+  const sign = Math.sign(signedPolygonArea(poly));
+  if (!sign) return null;
+  let lo = length === null ? -Infinity : 0;
+  let hi = length ?? Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = cornerAt(poly, i);
+    const b = cornerAt(poly, (i + 1) % poly.length);
+    const nx = sign * (a.y - b.y), ny = sign * (b.x - a.x);
+    // Shrink each half-plane by the projection of the half-width onto its inward normal.
+    const margin = Math.abs(ny * dx - nx * dy) * width / 2;
+    const offset = nx * (start.x - a.x) + ny * (start.y - a.y) - margin;
+    const rate = nx * dx + ny * dy;
+    if (Math.abs(rate) < 1e-9) {
+      if (offset < -1e-7 * Math.hypot(nx, ny)) return null;
+    } else if (rate > 0) lo = Math.max(lo, -offset / rate);
+    else hi = Math.min(hi, -offset / rate);
+    if (hi - lo <= 1e-6) return null;
+  }
+  return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : null;
 }

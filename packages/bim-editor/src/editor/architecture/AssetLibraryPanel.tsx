@@ -34,7 +34,6 @@ import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../ui/card'
 import { cn } from '../../ui/cn'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../ui/dialog'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../../ui/empty'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
@@ -159,6 +158,8 @@ function layerSetLabel(set: MaterialLayerSet): string {
 
 function formatFeet(mm: number): string {
   const ft = mm / MM_PER_FOOT
+  // A thin strap or sheet isn't 0.0 ft thick.
+  if (ft < 0.01) return String(Number(ft.toPrecision(1)))
   return ft >= 10 ? ft.toFixed(1) : ft.toFixed(2).replace(/0$/, '')
 }
 
@@ -1476,32 +1477,5 @@ export function AssetLibraryPanel({
         </TabsContent>
       </Tabs>
     </div>
-  )
-}
-
-export interface AssetLibraryDialogProps extends AssetLibraryPanelProps {
-  readonly open: boolean
-  readonly onOpenChange: (open: boolean) => void
-}
-
-/** Modal dialog host around `AssetLibraryPanel` so the editor surface can lazy-load the entire library on demand. */
-export function AssetLibraryDialog({ open, onOpenChange, ...panelProps }: AssetLibraryDialogProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="flex h-[min(85vh,760px)] w-[min(960px,92vw)] max-w-none flex-col overflow-hidden p-4"
-        data-testid="asset-library-dialog"
-      >
-        <DialogHeader className="shrink-0">
-          <DialogTitle>Asset &amp; Material Library</DialogTitle>
-          <DialogDescription>
-            Browse curated cross-trade 3D visual assets, PBR surface finishes, and thermal layer assemblies.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <AssetLibraryPanel {...panelProps} className="min-h-0 flex-1" />
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }

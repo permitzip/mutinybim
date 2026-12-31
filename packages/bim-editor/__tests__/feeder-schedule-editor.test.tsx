@@ -2,7 +2,9 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { buildSheetSceneFor, builtinFormTemplate, type Command } from '@permitzip/bim-kernel'
-import { feederTypeOf, type FeederTypeEntry } from '@permitzip/bim-pack-electrical'
+import { necEdition } from '@permitzip/bim-calc'
+import { EditCircuitDialog } from '../src/editor/electrical/EditCircuitDialog'
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, feederTypeOf, type FeederTypeEntry } from '@permitzip/bim-pack-electrical'
 import { Building, referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
@@ -26,7 +28,7 @@ function Schedule({ b, editBlocked }: { b: Building; editBlocked: string | null 
     return null
   }
   const workflow = useElectricalWorkflow({
-    projectId: model.modelId, model, selectedIds: [], submit, editBlocked, modelToolsBlocked: null,
+    projectId: model.modelId, actorName: 'Sample', model, selectedIds: [], submit, editBlocked, modelToolsBlocked: null,
     activeTab: '', place: jest.fn(), notify: jest.fn(), select: jest.fn(), pickPartAt: jest.fn(),
   })
   if (view.kind !== 'view' || !view.props?.formSchedule) throw new Error('Missing feeder schedule')
@@ -77,6 +79,29 @@ test('one save edits a shared mark while preserving individual overrides, below 
   expect(feederTypeOf(b.head.elements, 'F225')).toEqual(type)
   expect(row('F225').queryByText(/350/)).toBeNull()
   expect(printed()).not.toContainEqual(expect.stringContaining('350'))
+})
+
+test('clearing a neutral size leaves it unknown until the user chooses No neutral', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: type })
+  const refresh = await open(b)
+  const edit = () => fireEvent.click(row('F225').getByText('Edit feeder type'))
+  const save = () => { fireEvent.click(screen.getByTestId('ft-save')); refresh() }
+  const wires = () => feederTypeOf(b.head.elements, 'F225')?.conductors
+  edit()
+  expect(screen.getByLabelText('No neutral')).toBeDisabled()
+  change('Neutral size', '')
+  save()
+  expect(wires()).not.toHaveProperty('neutralCount')
+  edit()
+  fireEvent.click(screen.getByLabelText('No neutral'))
+  save()
+  expect(wires()?.neutralCount).toBe(0)
+  edit()
+  expect(screen.getByLabelText('No neutral')).toBeChecked()
+  change('Neutral size', '4/0')
+  save()
+  expect(wires()).toEqual(type.conductors)
 })
 
 test('an uncatalogued two-pole feeder prints the same three conductors before and after saving its type', async () => {
@@ -247,4 +272,38 @@ test('an uncataloged active mark seeds the dialog and counts the same feeders as
   expect(screen.getByText(/2 feeders use F100T/)).toBeVisible()
   expect(screen.getByLabelText('Breaker (A)')).toHaveValue('100')
   expect(screen.getByLabelText('Phase size')).toHaveValue('250')
+})
+
+test('an unrelated catalog edit keeps a bonding jumper separate from the neutral in the printed schedule', async () => {
+  const b = referenceDistribution()
+  const conductors = { ...type.conductors, sets: 2, neutralSize: '1', groundSize: '2', groundRole: 'ssbj' as const }
+  b.ok({ type: 'save_catalog_entry', entry: { ...type, conductors } })
+  const refresh = await open(b)
+  b.ok({ type: 'create_sheet', sheetId: 'sheet', number: 'E-1', name: 'Distribution' })
+  b.ok({ type: 'place_viewport', viewportId: 'viewport', sheetId: 'sheet', viewId: 'view', center: { x: 300, y: 250 } })
+  fireEvent.click(row('F225').getByText('Edit feeder type'))
+  expect(screen.getByLabelText('Ground role')).toHaveTextContent('SSBJ')
+  change('Ground size', '')
+  change('Ground size', '3')
+  fireEvent.click(screen.getByTestId('ft-save'))
+  refresh()
+  expect(feederTypeOf(b.head.elements, 'F225')?.conductors).toEqual({ ...conductors, groundSize: '3' })
+  const text = buildSheetSceneFor(b.head, 'sheet', { projectName: 'Sample' }).primitives.flatMap(p => p.kind === 'text' ? [p.text] : []).join(' ')
+  expect(text).toContain('#3 SSBJ')
+  expect(text).toContain('#1 N')
+})
+
+test.each(['a catalog', 'an override'])('circuit sizing respects %s supply-side bonding jumper', source => {
+  const b = referenceDistribution()
+  const jumper = { ...type.conductors, groundRole: 'ssbj' as const }
+  b.ok({ type: 'save_catalog_entry', entry: { ...type, conductors: source === 'a catalog' ? jumper : type.conductors } })
+  if (source === 'an override') b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { conductors: jumper } })
+  const sizing = { edition: necEdition('2023'), engine: new ElectricalLoadEngine(CONNECTED_LOAD_ONLY) }
+  const panel = () => <EditCircuitDialog model={b.head} linkId="f-h1" sizing={sizing} submit={() => null} onClose={() => undefined} />
+  const { rerender } = render(panel())
+  expect(screen.getByTestId('edit-circuit-size-it')).toBeDisabled()
+  expect(screen.getByTestId('edit-circuit-sizing')).toHaveTextContent(/supply-side bonding jumper/i)
+  b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { conductors: { ...jumper, groundRole: 'egc' } } })
+  rerender(panel())
+  expect(screen.getByTestId('edit-circuit-size-it')).toBeEnabled()
 })

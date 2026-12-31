@@ -15,9 +15,11 @@ import {
   executeCommand,
   reviewUnderlayOpeningImpacts,
   resolveUnderlayFrame,
+  underlayVectorsOf,
   underlayWorldGeometry,
   withUpgradePolicy,
   type Command,
+  type DrawingUnderlay,
   type ModelState,
 } from "@permitzip/bim-kernel";
 import { exportTargetDeterminismProblem, exportTo } from "@permitzip/bim-kernel/formats";
@@ -101,7 +103,9 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       calibration: { method: "cad_units", unit: "mm" },
       vectors: parsed.vectors,
     }]);
-    expect(JSON.parse(JSON.stringify(linked)).elements.coverage.vectors.externalDrawingCount).toBe(2);
+    const reopened = JSON.parse(JSON.stringify(linked)) as ModelState;
+    const coverage = reopened.elements.coverage as DrawingUnderlay;
+    expect(underlayVectorsOf(reopened.elements, coverage)?.externalDrawingCount).toBe(2);
   });
 
   function drawing(lines: readonly (readonly [number, number, number, number, number?])[]) {
@@ -131,10 +135,13 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     const after = runAll(before, [command]);
     const original = before.elements.grid;
     if (original?.kind !== "drawing_underlay") throw new Error("Expected a linked drawing");
-    expect(after.elements.grid).toMatchObject({
+    const updated = after.elements.grid;
+    if (updated?.kind !== "drawing_underlay") throw new Error("Expected reloaded drawing");
+    expect(updated).toMatchObject({
       source: { ref: "second", sourceFileDigest: replacement.sourceFileDigest },
-      locked: true, calibration: original.calibration, vectors,
+      locked: true, calibration: original.calibration,
     });
+    expect(underlayVectorsOf(after.elements, updated)).toEqual(vectors);
     expect(() => runAll(after, [command])).toThrow(/current original/);
     expect(() => runAll(before, [{ ...command, vectors: undefined }])).toThrow(/replacement vectors/);
     expect(() => runAll(before, [{ ...command, vectors: { ...vectors, cadUnit: "ft" } }])).toThrow(/units/);
@@ -142,7 +149,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(() => runAll(before, [{ ...command, vectors: { ...vectors, segments: [[0, 0, 100, 0, vectors.layers.length]] } }])).toThrow(/missing layer/);
     const vertical = runAll(before, [{ ...command, vectors: { ...vectors, segments: [], segments3d: [[0, 0, 0, 0, 0, 500, 0]] } }]);
     expect(vertical.elements.grid).toHaveProperty("source.ref", "second");
-    expect(before.elements.grid).toMatchObject({ source, vectors: original.vectors });
+    expect(before.elements.grid).toMatchObject({ source });
+    expect(underlayVectorsOf(before.elements, original)).toEqual(underlayVectorsOf(before.elements, before.elements.grid as DrawingUnderlay));
   });
 
   it("compares two parsed DXF issues in the model plane, preserves duplicates and does not apply an edit", () => {
@@ -233,10 +241,11 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       vectors: parsed.vectors,
     }]);
     const reopened = JSON.parse(JSON.stringify(linked)) as ModelState;
-    expect(reopened.elements["source-check"]).toMatchObject({
+    const sourceCheck = reopened.elements["source-check"] as DrawingUnderlay;
+    expect(sourceCheck).toMatchObject({
       source: { sourceFileDigest },
-      vectors: { sourceVersion: parsed.sourceVersion },
     });
+    expect(underlayVectorsOf(reopened.elements, sourceCheck)).toMatchObject({ sourceVersion: parsed.sourceVersion });
     expect(reopened.elements["source-check"]).not.toHaveProperty("source.sourceDigest");
     const edited = runAll(reopened, [{ type: "edit_underlay", underlayId: "source-check", opacityPct: 51 }]);
     expect(edited.elements["source-check"]).toHaveProperty("source.sourceFileDigest", sourceFileDigest);
@@ -474,7 +483,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     const labels = { ...vectors, segments: [], texts: [{ text: "LEVEL 1", height: 12, x: 1, y: 1, layerIndex: 0 }] };
     for (const scan of [{ ...vectors, segments: [] }, labels]) {
       expect(() => runAll(before, [{ ...reload, vectors: scan }])).toThrow(/linework/);
-      expect(before.elements.paper).toMatchObject({ source, vectors, locked: true });
+      expect(before.elements.paper).toMatchObject({ source, locked: true });
+      expect(underlayVectorsOf(before.elements, before.elements.paper as DrawingUnderlay)).toEqual(vectors);
     }
     expect(runAll(before, [{ ...reload, vectors }]).elements.paper).toHaveProperty("source.ref", "revision");
     const annotations = runAll(sampleBuilding(), [{ ...place, vectors: labels }]);
@@ -517,7 +527,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       "showcase-sill-wall",
       "pc-existing-wall", // EW-1 in the separate S-601 bay, about 400 m north and east of the campus.
       "pc-bp-cmu-1", "pc-bp-bw-3", "pc-bp-bw-4", // S-601's beam pocket walls, just south of that bay.
-      "m211-ext-wall", // The M-211 opening study sits outside the campus DWG at (460 m, 250 m).
+      "m211-ext-wall", "m211-head-wall", // M-211 wall studies are 460 m east, 30 ft apart outside the campus DWG.
       "a1080-wall-p1-w", "a1080-wall-p1-e", "a1080-wall-p1-s", "a1080-wall-p1-n", "a1080-wall-p2-n", "p109-entry-wall", "p109-interior-wall",
       "a501-wall-s", "a501-wall-e", "a501-wall-n", "a501-wall-w", // The A-501 material sample pavilion, south of the A-1080 garage.
       // The A-1097 printed 3D pavilion sits outside the campus DWG at (470 m, 560 m): its Level 1 walls and partitions.
@@ -532,7 +542,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     // A-109’s standalone garage wall hosts OH-1 outside the A-101 campus plan.
     // M-204’s rated barrier and low wall are both on the remote riser study.
     // A-207's isolated wall hosts its barrier and two flashed openings.
-    const eastWalls = ["a207-wall", "m204-barrier", "m204-low-wall", "showcase-ohdoor-wall", "s603-bw-1", "s603-bw-2", "a202-p1", "a202-p2", "a202-p3", "a202-p4", "a202-p5", "a202-p6", "a202-bw1", "a202-bw2"];
+    // A-1162 shows sill heights on a low wall outside the campus survey.
+    const eastWalls = ["showcase-low-wall", "a207-wall", "m204-barrier", "m204-low-wall", "showcase-ohdoor-wall", "s603-bw-1", "s603-bw-2", "a202-p1", "a202-p2", "a202-p3", "a202-p4", "a202-p5", "a202-p6", "a202-bw1", "a202-bw2"];
     const campus = showcase.elements["cad-arch-plan-l1"];
     if (campus?.kind !== "drawing_underlay") throw new Error("Missing campus plan link");
     const extents = underlayWorldGeometry(showcase.elements, campus)?.bounds3d;
@@ -547,14 +558,19 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && el.groupId === "group-a1111-storefront")
       .map((wall) => wall.id).sort()).toEqual([...storefrontWalls].sort());
-    for (const id of [...eastWalls, ...storefrontWalls]) {
+    // A-1183's two open showers have their own pairs of walls east of the survey.
+    const showerWalls = ["a1183-1-north", "a1183-1-west", "a1183-2-north", "a1183-2-west"];
+    expect(Object.values(showcase.elements)
+      .filter((el) => el.kind === "wall" && el.groupId === "group-a1183")
+      .map((wall) => wall.id).sort()).toEqual(showerWalls);
+    for (const id of [...eastWalls, ...storefrontWalls, ...showerWalls]) {
       const wall = showcase.elements[id];
       if (wall?.kind !== "wall") throw new Error(`Missing off-campus wall ${id}`);
       expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     }
-    offCampus.push(...eastWalls, ...storefrontWalls);
+    offCampus.push(...eastWalls, ...storefrontWalls, ...showerWalls);
     // These isolated studies sit east of the campus DWG, including the G-058 device host. Check each wall’s actual location before counting it.
-    for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 3], ["group-a1108-wall-type-thickness", 6], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1]] as const) {
+    for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 5], ["group-a1108-wall-type-thickness", 6], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1], ["group-a208-recesses", 3]] as const) {
       const exampleWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
       expect(exampleWalls).toHaveLength(count);
       for (const wall of exampleWalls) {
@@ -567,7 +583,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     for (const [groupId, count] of [
       ["group-s607-wall-framing", 4],
       ["group-s608-wood-design", 1],
-      ["group-s609-floor-framing", 2],
+      ["group-s609-floor-framing", 3],
       ["group-s610-roof-framing", 2],
       ["group-s611-gravity-transfer", 4],
       ["group-s612-lateral", 4],
@@ -607,6 +623,26 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(Math.min(copySource.start.x, copySource.end.x) - copySource.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     expect(Math.min(copySource.start.y, copySource.end.y) - copySource.thickness / 2).toBeGreaterThan(extents.max.y + searchRadiusMm);
     offCampus.push(copySource.id);
+    // A-1171's walls stand next to A-1170's, in the same group; again only the Level 1 walls are in range.
+    const joinedCopy = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.id.startsWith("a1171-") && levelOf(showcase.elements, el)?.id === "L1");
+    expect(joinedCopy.map((el) => el.id).sort()).toEqual(["a1171-w-1j-east", "a1171-w-1j-north", "a1171-w-1j-south", "a1171-w-1j-tee"]);
+    for (const wall of joinedCopy) {
+      if (wall.kind !== "wall" || wall.groupId !== "group-a1170-wall-copy") throw new Error(`A-1171 wall ${wall.id} isn't in the wall copy group`);
+      expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+      offCampus.push(wall.id);
+    }
+    // A-1173's wall stands north of A-1171's, in the same group; only its Level 1 wall is in range.
+    const mountedCopy = showcase.elements["a1173-w-1k-north"];
+    if (mountedCopy?.kind !== "wall" || mountedCopy.groupId !== "group-a1170-wall-copy") throw new Error("Missing A-1173 source wall");
+    expect(levelOf(showcase.elements, mountedCopy)?.id).toBe("L1");
+    expect(Math.min(mountedCopy.start.x, mountedCopy.end.x) - mountedCopy.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(mountedCopy.id);
+    // A-1175's shortened wall is also a separate Level 1 study beyond the survey.
+    const reviewWall = showcase.elements["a1175-wall"];
+    if (reviewWall?.kind !== "wall" || reviewWall.groupId !== "group-a1170-wall-copy") throw new Error("Missing A-1175 review wall");
+    expect(levelOf(showcase.elements, reviewWall)?.id).toBe("L1");
+    expect(Math.min(reviewWall.start.x, reviewWall.end.x) - reviewWall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(reviewWall.id);
     // The G-035 door-tag study stands 1,020 m north of the origin.
     // G-443's walk game and G-448's chase are each played in a shell north of the plan, and G-447's powered room and G-460’s door frame and G-461’s three walk study walls stand further north.
     // A-1260's walls read from a vector PDF stand at (-240 m, 600 m), north and west of the plan.
@@ -631,6 +667,14 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       expect(wall.height / 2 <= 4000).toBe(officeIds.includes(wall.id));
     }
     offCampus.push(...officeIds);
+    // G-057's asset-basis envelope walls stand west and north of the plan (-210 m, +340 m).
+    const g057Walls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === "group-g057-hall");
+    expect(g057Walls).toHaveLength(3);
+    for (const wall of g057Walls) {
+      if (wall.kind !== "wall") throw new Error("Missing G-057 envelope wall");
+      expect(Math.max(wall.start.x, wall.end.x) + wall.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
+      offCampus.push(wall.id);
+    }
     // G-912's imported IFC partition is west of the plan. Verify the full
     // wall clears the search area before expecting this exact ID to miss.
     const partition = showcase.elements["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe"];
@@ -649,6 +693,13 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       if (leaf?.kind !== "wall") throw new Error(`Missing G-914 imported leaf ${id}`);
       expect(Math.max(leaf.start.x, leaf.end.x) + leaf.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
       offCampus.push(leaf.id);
+    }
+    // G-952 imports two coded partitions west of the DWG. Both must stay unmatched.
+    for (const id of ["imp.showcase-ifc-codes.0cOdEsWaLlOnE0dQX3x8v1", "imp.showcase-ifc-codes.0cOdEsWaLlTwO0dQX3x8v2"]) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall") throw new Error(`Missing G-952 imported wall ${id}`);
+      expect(Math.max(wall.start.x, wall.end.x) + wall.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
+      offCampus.push(wall.id);
     }
     // The two G-934 imported walls are west of the survey, including both faces.
     for (const id of ["imp.showcase-ifc-checks.0cHeCkWaLlOnE0dQX3x8v1", "imp.showcase-ifc-checks.0cHeCkWaLlTwIcE0dQX3x2"]) {
@@ -683,6 +734,23 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     if (girtWall?.kind !== "wall") throw new Error("Missing S-602 wall W-1");
     expect(Math.min(girtWall.start.x, girtWall.end.x) - girtWall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     offCampus.push(girtWall.id);
+    // P-157 shows a detached room in two views. All four walls lie beyond the survey.
+    for (const id of ["p157-wall-1", "p157-wall-2", "p157-wall-3", "p157-wall-4"]) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall" || wall.groupId !== "group-p157-hide-categories") throw new Error(`Missing P-157 wall ${id}`);
+      expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+      offCampus.push(wall.id);
+    }
+    // The roof overflow example on P-147 stands on a separate parapet east of the survey.
+    const parapet = showcase.elements["p147-parapet-1"];
+    if (parapet?.kind !== "wall" || parapet.groupId !== "group-p147") throw new Error("Missing P-147 parapet");
+    expect(Math.min(parapet.start.x, parapet.end.x) - parapet.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(parapet.id);
+    // The wall in the M-155 busway comparison also lies east of the survey.
+    const obstacle = showcase.elements["m155-wall"];
+    if (obstacle?.kind !== "wall" || obstacle.groupId !== "group-m155-route-compare") throw new Error("Missing M-155 obstacle");
+    expect(Math.min(obstacle.start.x, obstacle.end.x) - obstacle.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(obstacle.id);
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
@@ -710,7 +778,10 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     const rated = showcase.elements["rating-swap-wall"];
     if (rated?.kind !== "wall" || rated.groupId !== "group-a1140-rating-swap") throw new Error("Missing A-1140 rating sample");
     expect(align.items.find(item => item.elementId === rated.id)?.status).toBe("unmatched");
-    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id];
+    // A-1177 is a separate synthetic office. Its four walls have no counterpart in the base file.
+    const office = ["s", "e", "n", "w"].map(side => `a1177-wall-${side}`);
+    for (const id of office) expect(showcase.elements[id]).toMatchObject({ kind: "wall", groupId: "group-a1177" });
+    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id, ...office];
     expect(align.alignedCount).toBeGreaterThan(5);
     expect(align.alignedCount).toBe(align.checkedCount - expectedUnmatched.length);
     expect(align.shiftedCount).toBe(0);

@@ -71,8 +71,7 @@
       "mechanical": 3
     },
     "packages/bim-kernel/src/annotation/figures.ts": {
-      "plumbing": 1,
-      "panel": 1
+      "plumbing": 1
     },
     "packages/bim-kernel/src/annotation/tag-types.ts": {
       "circuit": 1,
@@ -303,7 +302,7 @@
       "duct": 1
     },
     "packages/bim-kernel/src/drawing/runs.ts": {
-      "duct": 19,
+      "duct": 16,
       "conduit": 1,
       "vent": 1,
       "gas": 1

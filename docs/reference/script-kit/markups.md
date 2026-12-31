@@ -7,6 +7,10 @@ Sheet review markups: list marked sheets, render full sheets or tight markup cro
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`markups.orphaned`](#markupsorphaned): Preflight orphaned review markups before printing a check set or after branch rebase.
+- [`markups.addPdf`](#markupsaddpdf): Pin an internal, non-blocking review question to live elements and an exact PDF page region on this branch.
+- [`markups.listPdf`](#markupslistpdf): List branch PDF review marks.
+- [`markups.updatePdf`](#markupsupdatepdf): Revise the note, style, linked elements or complete evidence anchor of a PDF review mark.
+- [`markups.removePdf`](#markupsremovepdf): Delete a PDF markup and its native review question.
 - [`markups.sheetsWithMarkups`](#markupssheetswithmarkups): Lists every sheet in the drawing set that carries review markups matching status (default "open"), with counts, paper bounds, and overlapped viewports.
 - [`markups.list`](#markupslist): Lists review markups on one sheet (by id or sheet number), including paper bounds and up to 16 sampled model points (ft, rounded to 0.01 ft) per viewport the ink touches.
 - [`markups.renderSheet`](#markupsrendersheet): Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or a status.
@@ -24,6 +28,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`markups.setNote`](#markupssetnote): Writes the note on one or more sheet review markups (null removes it).
 - [`markups.reopen`](#markupsreopen): Reopens addressed or resolved sheet review markups back to open redline status.
 - [`markups.clear`](#markupsclear): Deletes review marks from one sheet.
+- [`markups.viewsWithMarkups`](#markupsviewswithmarkups): Lists every 2D model view (floor plan, ceiling plan, section, elevation, or detail) that has review markups matching status (default "open"), with markup counts and model-space bounds in feet.
+- [`markups.listView`](#markupslistview): Lists review markups on one 2D model view (by view id or name), including status, note, and model-space coordinates (ft).
+- [`markups.addOnView`](#markupsaddonview): Adds a felt-tip marker or highlighter review stroke directly on a 2D model view (floor plan, ceiling plan, section, elevation, or detail) in model-space coordinates (plain mm or units.* Measures).
+- [`markups.renderView`](#markupsrenderview): Queues a 2D model-view PNG image with its review markups overlaid in vivid colour (optionally cropped to focused markups) so bim_run_script returns the picture directly.
+- [`markups.clearView`](#markupsclearview): Deletes review marks from one 2D model view.
 
 ## markups.orphaned
 
@@ -46,6 +55,210 @@ export default defineScript({
   run(ctx) {
     const missing = markups.orphaned(ctx);
     ctx.report("Review markup owners", { count: missing.length, first: missing.slice(0, 10) });
+  },
+});
+```
+
+</details>
+
+## markups.addPdf
+
+Pin an internal, non-blocking review question to live elements and an exact PDF page region on this branch. Supply the project file id as assetRef (no URLs), content digest, one-based page and normalized left, top, right, bottom fractions from the top left. Choose highlight, rect or arrow (top left to bottom right). Returns the question id. Does not upload, open or verify bytes. Read question and the target elements.
+
+```ts
+addPdf(ctx: ScriptContext, spec: PdfMarkupSpec): string
+```
+
+Topics: PDF markup, mark up a PDF, mark a cut sheet, PDF redline, cutsheet markup
+
+Search phrases: PDF markup, mark up a PDF, mark a cut sheet, PDF redline, cutsheet markup
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
+// Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
+// from the top left. The box below leaves a small margin. No file is opened or shared.
+import { building, defineScript, markups, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "question", "question_reply", "question_answer"] },
+  parameters: {},
+  notes: { publicNote: "Compare a modeled opening with the clearance on a synthetic PDF." },
+  run(ctx) {
+    const assetRef = "g19-synthetic-drawing.pdf";
+    const digest = "sha384:0f46f38a5173ecd7f46285d90ba16a3b2affc864af18eceeadf0f9a670e6c49d72a585ee077f83d0cc727d550851cb6f";
+    const filter = { assetRef, digest, page: 2 };
+    const prior = markups.listPdf(ctx, filter);
+    if (!prior.length) {
+      const level = building.level(ctx, { name: "PDF review", elevation: units.mm(0) });
+      const xy = (x: number) => ({ x: units.mm(x), y: units.mm(0) });
+      const wall = building.wall(ctx, { level, from: xy(0), to: xy(5000), thickness: units.mm(200), height: units.mm(3000) });
+      const door = building.door(ctx, { wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
+      const id = markups.addPdf(ctx, {
+        elementIds: [door], style: "highlight", note: "Compare the clearance with the door opening.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
+          region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
+      });
+      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+    }
+    ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
+    // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).
+  },
+});
+```
+
+</details>
+
+## markups.listPdf
+
+List branch PDF review marks. Include question in reads.kinds. Filter by elementId or by assetRef, digest and page together to avoid mixing different versions. The host must authorize and verify the exact bytes before displaying overlays.
+
+```ts
+listPdf(ctx: ScriptContext, filter?: PdfMarkupFilter): readonly PdfMarkup[]
+```
+
+Topics: list PDF markups, find cutsheet annotations, PDF markups by element
+
+Search phrases: list PDF markups, find cutsheet annotations, PDF markups by element
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
+// Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
+// from the top left. The box below leaves a small margin. No file is opened or shared.
+import { building, defineScript, markups, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "question", "question_reply", "question_answer"] },
+  parameters: {},
+  notes: { publicNote: "Compare a modeled opening with the clearance on a synthetic PDF." },
+  run(ctx) {
+    const assetRef = "g19-synthetic-drawing.pdf";
+    const digest = "sha384:0f46f38a5173ecd7f46285d90ba16a3b2affc864af18eceeadf0f9a670e6c49d72a585ee077f83d0cc727d550851cb6f";
+    const filter = { assetRef, digest, page: 2 };
+    const prior = markups.listPdf(ctx, filter);
+    if (!prior.length) {
+      const level = building.level(ctx, { name: "PDF review", elevation: units.mm(0) });
+      const xy = (x: number) => ({ x: units.mm(x), y: units.mm(0) });
+      const wall = building.wall(ctx, { level, from: xy(0), to: xy(5000), thickness: units.mm(200), height: units.mm(3000) });
+      const door = building.door(ctx, { wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
+      const id = markups.addPdf(ctx, {
+        elementIds: [door], style: "highlight", note: "Compare the clearance with the door opening.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
+          region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
+      });
+      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+    }
+    ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
+    // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).
+  },
+});
+```
+
+</details>
+
+## markups.updatePdf
+
+Revise the note, style, linked elements or complete evidence anchor of a PDF review mark. Use listPdf to pass its latest version for stale edit protection. Replacing the region requires the whole evidence anchor. Keeps the question id and discussion.
+
+```ts
+updatePdf(ctx: ScriptContext, id: string, changes: Partial<PdfMarkupSpec>, expectedVersion?: number): void
+```
+
+Topics: move PDF markup, update PDF markup, revise cutsheet note
+
+Search phrases: move PDF markup, update PDF markup, revise cutsheet note
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
+// Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
+// from the top left. The box below leaves a small margin. No file is opened or shared.
+import { building, defineScript, markups, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "question", "question_reply", "question_answer"] },
+  parameters: {},
+  notes: { publicNote: "Compare a modeled opening with the clearance on a synthetic PDF." },
+  run(ctx) {
+    const assetRef = "g19-synthetic-drawing.pdf";
+    const digest = "sha384:0f46f38a5173ecd7f46285d90ba16a3b2affc864af18eceeadf0f9a670e6c49d72a585ee077f83d0cc727d550851cb6f";
+    const filter = { assetRef, digest, page: 2 };
+    const prior = markups.listPdf(ctx, filter);
+    if (!prior.length) {
+      const level = building.level(ctx, { name: "PDF review", elevation: units.mm(0) });
+      const xy = (x: number) => ({ x: units.mm(x), y: units.mm(0) });
+      const wall = building.wall(ctx, { level, from: xy(0), to: xy(5000), thickness: units.mm(200), height: units.mm(3000) });
+      const door = building.door(ctx, { wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
+      const id = markups.addPdf(ctx, {
+        elementIds: [door], style: "highlight", note: "Compare the clearance with the door opening.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
+          region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
+      });
+      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+    }
+    ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
+    // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).
+  },
+});
+```
+
+</details>
+
+## markups.removePdf
+
+Delete a PDF markup and its native review question. Read the question and check the discussion first. Pass the version from listPdf to refuse stale removal. Ordinary questions and ambiguous pins are refused.
+
+```ts
+removePdf(ctx: ScriptContext, id: string, expectedVersion?: number): void
+```
+
+Topics: remove PDF markup, delete PDF redline
+
+Search phrases: remove PDF markup, delete PDF redline
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
+// Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
+// from the top left. The box below leaves a small margin. No file is opened or shared.
+import { building, defineScript, markups, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "question", "question_reply", "question_answer"] },
+  parameters: {},
+  notes: { publicNote: "Compare a modeled opening with the clearance on a synthetic PDF." },
+  run(ctx) {
+    const assetRef = "g19-synthetic-drawing.pdf";
+    const digest = "sha384:0f46f38a5173ecd7f46285d90ba16a3b2affc864af18eceeadf0f9a670e6c49d72a585ee077f83d0cc727d550851cb6f";
+    const filter = { assetRef, digest, page: 2 };
+    const prior = markups.listPdf(ctx, filter);
+    if (!prior.length) {
+      const level = building.level(ctx, { name: "PDF review", elevation: units.mm(0) });
+      const xy = (x: number) => ({ x: units.mm(x), y: units.mm(0) });
+      const wall = building.wall(ctx, { level, from: xy(0), to: xy(5000), thickness: units.mm(200), height: units.mm(3000) });
+      const door = building.door(ctx, { wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
+      const id = markups.addPdf(ctx, {
+        elementIds: [door], style: "highlight", note: "Compare the clearance with the door opening.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
+          region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
+      });
+      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+    }
+    ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
+    // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).
   },
 });
 ```
@@ -115,13 +328,15 @@ export default defineScript({
 
 ## markups.renderSheet
 
-Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or a status. Focusing on resolved or all markups includes resolved notes in the crop and image unless includeResolvedMarkups is false.
+Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or a status. Focusing on resolved or all markups includes resolved notes in the crop and image unless includeResolvedMarkups is false. Previews are transient by default; pass `save: true` (with optional `fileName`) to also save the marked-up PNG to the model or copy's Files page.
 
 ```ts
 renderSheet(ctx: ScriptContext, sheetRef: string, opts?: RenderSheetMarkupOptions): ScriptRenderRequest
 ```
 
-Topics: markups, redlines, render sheet, sheet image, png, vision, inspect markups
+Topics: markups, redlines, render sheet, sheet image, png, save png, save marked-up sheet, save to files, vision, inspect markups
+
+Search phrases: save marked-up sheet PNG to Files, keep sheet redline image in Files
 
 <details><summary>Example script</summary>
 
@@ -134,7 +349,7 @@ export default defineScript({
   run(ctx) {
     const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
     markups.add(ctx, sh, { points: [{ x: 150, y: 140 }, { x: 300, y: 140 }] });
-    markups.renderSheet(ctx, "M-101", { focusStatus: "open" });
+    markups.renderSheet(ctx, "M-101", { focusStatus: "open", save: true });
   },
 });
 ```
@@ -529,6 +744,165 @@ export default defineScript({
     const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
     markups.add(ctx, sh, { points: [{ x: 140, y: 140 }, { x: 260, y: 140 }] });
     markups.clear(ctx, sh, { status: "open" });
+  },
+});
+```
+
+</details>
+
+## markups.viewsWithMarkups
+
+Lists every 2D model view (floor plan, ceiling plan, section, elevation, or detail) that has review markups matching status (default "open"), with markup counts and model-space bounds in feet.
+
+```ts
+viewsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }): readonly MarkedViewSummary[]
+```
+
+Topics: markups, view markups, model view markups, floor plan markups, enlarged plan markups, viewsWithMarkups, review, redline
+
+Search phrases: which views have markups, find markups on model views, list marked floor plans, model view redlines
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["level", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const plan = ctx.id("plan");
+    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });
+    markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }], note: "Check clearance" });
+    ctx.report("Marked views", markups.viewsWithMarkups(ctx));
+  },
+});
+```
+
+</details>
+
+## markups.listView
+
+Lists review markups on one 2D model view (by view id or name), including status, note, and model-space coordinates (ft).
+
+```ts
+listView(ctx: ScriptContext, viewRef: string, opts?: { status?: MarkupStatus | "all"; includeModelPoints?: boolean }): readonly ViewMarkupSummary[]
+```
+
+Topics: markups, view markups, list view markups, floor plan markups, model view markups, review, redline
+
+Search phrases: list markups on a view, read markups on floor plan, inspect model view redlines
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["level", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const plan = ctx.id("plan");
+    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });
+    markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }], note: "Verify duct route" });
+    ctx.report("Plan markups", markups.listView(ctx, plan));
+  },
+});
+```
+
+</details>
+
+## markups.addOnView
+
+Adds a felt-tip marker or highlighter review stroke directly on a 2D model view (floor plan, ceiling plan, section, elevation, or detail) in model-space coordinates (plain mm or units.* Measures). Non-printing by default.
+
+```ts
+addOnView(ctx: ScriptContext, viewRef: string, spec: AddViewMarkupSpec): string
+```
+
+Topics: markups, view markups, add view markup, markup floor plan, redline model view, enlarged plan markup, review
+
+Search phrases: add markup to floor plan, mark up a model view, redline a plan view without a sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const plan = ctx.id("plan");
+    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });
+    markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }], color: "#dc2626", note: "Shift branch north" });
+  },
+});
+```
+
+</details>
+
+## markups.renderView
+
+Queues a 2D model-view PNG image with its review markups overlaid in vivid colour (optionally cropped to focused markups) so bim_run_script returns the picture directly. Previews are transient by default; pass `save: true` (with optional `fileName`) to also save the marked-up view PNG to the model or copy's Files page.
+
+```ts
+renderView(ctx: ScriptContext, viewRef: string, opts?: RenderViewMarkupOptions): ScriptRenderRequest
+```
+
+Topics: markups, view markups, render view markups, save png, save view png, save to files, screenshot view markups, visual review, redline
+
+Search phrases: render floor plan with markups, show model view markups, image of marked view, save marked-up view PNG to Files
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const plan = ctx.id("plan");
+    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });
+    const id = markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }], note: "Check valve access" });
+    markups.renderView(ctx, plan, { focusMarkupIds: [id], save: true });
+  },
+});
+```
+
+</details>
+
+## markups.clearView
+
+Deletes review marks from one 2D model view. Use status to clear only open, addressed, or resolved marks. Omitting the filter clears all markups on the view. Unknown options and invalid status values are refused.
+
+```ts
+clearView(ctx: ScriptContext, viewRef: string, opts?: { status?: MarkupStatus }): void
+```
+
+Topics: markups, view markups, clear view markups, delete view markups
+
+Search phrases: clear markups on a view, delete floor plan redlines, remove view markups
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const plan = ctx.id("plan");
+    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });
+    markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }] });
+    markups.clearView(ctx, plan, { status: "open" });
   },
 });
 ```

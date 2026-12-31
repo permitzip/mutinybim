@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
+import { ASSET_INTAKE } from "./showcase-asset-intake";
+import { RUN_PARTS_GROUP } from "./showcase-run-parts";
+import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
+import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
+import { METAL_DECK_GROUP } from "./showcase-metal-deck";
 import { scheduleExclusions, takeoffScheduleDefinition } from "@permitzip/bim-kernel";
+import { ROUTE_PROPOSALS } from "./showcase-route-proposals";
+import { ROUTE_COMPARE_GROUP } from "./showcase-route-compare";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
+import { DRAINAGE_ANGLES_GROUP } from "./showcase-drainage-angles";
+import { UNEQUAL_DRAINS_GROUP } from "./showcase-unequal-drains";
+import { PIPE_PLAN_HEADINGS_GROUP } from "./showcase-pipe-plan-headings";
 import { CSV_FILL_GROUP } from "./showcase-csv-fill";
 import { DEFAULT_CROP_GROUP } from "./showcase-default-crops";
 import { WOOD_TRUSS_GROUP } from "./showcase-wood-trusses";
+import { WET_AREAS } from "./showcase-wet-areas";
 import { WALL_COPY_GROUP } from "./showcase-wall-copy";
 import { WALL_FRAMING_GROUP } from "./showcase-wall-framing";
 import { WOOD_DESIGN_GROUP } from "./showcase-wood-design";
@@ -35,6 +46,7 @@ import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
 import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
+import { WALL_RECESS_GROUP } from "./showcase-wall-recesses";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { BARRIER_GROUP } from "./showcase-barrier-laps";
 import { GIVEN_STAIR_GROUP } from "./showcase-stair-given-sizes";
@@ -67,6 +79,7 @@ import { EQUIPMENT_AIR_GROUP } from "./showcase-equipment-air";
 import { HUNG_PANELS_GROUP } from "./showcase-hung-panels";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
+import { OPEN_SHELF_CABINET_GROUP } from "./showcase-open-shelf-cabinet";
 import { FURNITURE_PLANS_GROUP } from "./showcase-furniture-plans";
 import { STEM_WALLS_GROUP } from "./showcase-stem-walls";
 import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
@@ -112,6 +125,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     WOOD_DESIGN_GROUP,
     FLOOR_FRAMING_GROUP,
     ROOF_FRAMING_GROUP,
+    METAL_DECK_GROUP,
     GRAVITY_TRANSFER_GROUP,
     LATERAL_SHOWCASE_GROUP,
     CONNECTOR_CATALOG_GROUP,
@@ -145,24 +159,35 @@ export const EXCLUDE_FRAMING_STUDIES = {
     SHOWCASE_STEEL_GROUP,
     EXCLUDE_SECONDARY_GIRDER.value,
     CONDUIT_ROUTES_GROUP,
+    ROUTE_PROPOSALS.groupId,
   ],
 } as const;
 
 /** The same isolated examples stay out of CAD, wall inventory and both quantity schedules.
  * Keep the membership list separate from bounded schedule filters. */
 export const SHOWCASE_STUDY_GROUPS = [
+  ASSET_INTAKE.groupId,
   WALL_DEVICE_TRIAL_GROUP,
+  ROUTE_COMPARE_GROUP,
   PONDING_GROUP,
+  PIPE_PLAN_HEADINGS_GROUP,
+  DRAINAGE_ANGLES_GROUP,
+  UNEQUAL_DRAINS_GROUP,
   CSV_FILL_GROUP,
   DEFAULT_CROP_GROUP,
   FURNITURE_PLANS_GROUP,
+  OPEN_SHELF_CABINET_GROUP,
   CEILING_PLAN_HEADERS_GROUP,
   CEILING_CLEARANCE_GROUP,
   CEILING_CROSSINGS_GROUP,
+  WALL_RECESS_GROUP,
+  WET_AREAS.groupId,
   EQUIPMENT_AIR_GROUP,
+  EMERGENCY_SOURCE_PORTS.groupId,
   HUNG_PANELS_GROUP,
   POWERED_ROOM_GROUP,
   SEAM_REVIEW_GROUP,
+  STRUCTURAL_PART_CLASH_GROUP,
   PLUG_CHECK_GROUP,
   ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
   STEM_WALLS_GROUP,
@@ -204,6 +229,8 @@ export const SHOWCASE_STUDY_GROUPS = [
   HOLLOW_METAL_GROUP,
   HOLLOW_METAL_HOLE_GROUP,
   GATE_COMPARE_GROUP,
+  RUN_PARTS_GROUP,
+  "group-g057-hall",
 ] as const;
 export const EXCLUDE_SHOWCASE_STUDIES = scheduleExclusions("group_id", SHOWCASE_STUDY_GROUPS);
 const studyGroups = new Set<string>(SHOWCASE_STUDY_GROUPS);

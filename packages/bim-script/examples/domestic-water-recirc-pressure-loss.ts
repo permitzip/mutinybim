@@ -24,7 +24,7 @@ export default defineScript({
   kind: "layout",
   parameters: {},
   // plumbing.sizeSystem and plumbing.waterReport run calcs that read the model: naming them here brings all they need.
-  reads: { levels: true, kinds: ["sheet", "view", "part_type"], calc: ["plumbing.size_system", "plumbing.pipe_system"] },
+  reads: { levels: true, kinds: ["sheet", "view", "part_type", "service_catalog"], calc: ["plumbing.size_system", "plumbing.pipe_system"] },
   notes: { publicNote: "Laid out domestic cold/hot water & DHWR recirculation loop with RPZ, IPC sizing, pressure loss calc, and riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
@@ -173,7 +173,6 @@ export default defineScript({
     // Configure DCW hydrant flow-test curve + ASHRAE demand curve, DHW, and DHWR loop metadata.
     plumbing.setSystemDesign(ctx, "dcw-1", {
       demandCurve: "ashrae_d",
-      staticPressurePsi: 65,
       fixedLossesPsi: 15,
       minFixturePressurePsi: 25,
       maxVelocityFps: 8,
@@ -197,14 +196,11 @@ export default defineScript({
     plumbing.setSystemDesign(ctx, "dhwr-1", {
       maxVelocityFps: 4,
       waterTempF: 130,
+      // Let the loop calculation determine flow from heat loss and the temperature drop.
       dhwr: {
         deltaTF: 10,
-        heatLossBtuPerHrFt: 12,
+        heatLossBtuhPerFt: 12,
         maxVelocityFps: 4,
-        supplyTempF: 140,
-        returnTempF: 130,
-        pumpGpm: 6,
-        pumpHeadFt: 12,
       },
     });
 
@@ -236,8 +232,7 @@ export default defineScript({
     const waterReport = plumbing.waterReport(ctx, "dcw-1", {
       plumbingEdition: "2021",
       pressure: {
-        supplyKind: "flow_test",
-        supplyPsi: 65,
+        // The sizer supplies the pressure at design flow from the measured curve.
         meterLossPsi: 4,
         backflowLossPsi: 12,
         backflowDevice: "RPZ",

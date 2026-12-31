@@ -53,6 +53,20 @@ describe("which NEC edition", () => {
 });
 
 describe("inputs", () => {
+  it("sizes ordinary FMC by fill only in the supported edition", () => {
+    const inputs = { conduit: "fmc", conductors: [{ size: "10", count: 6 }] };
+    const result = registry.run({ calc: "nec.conduit_fill", necEdition: "2023", inputs });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.run.values).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "area_in2", value: 0.1266 }),
+      expect.objectContaining({ key: "conduit", value: "1/2 in FMC" }),
+    ]));
+    expect(registry.run({ calc: "nec.conduit_fill", necEdition: "2020", inputs })).toMatchObject({
+      ok: true, run: { issues: [expect.objectContaining({ severity: "error", message: expect.stringContaining("2020") })] },
+    });
+    expect(registry.run({ calc: "nec.size_circuit", necEdition: "2023", inputs: { ...FEEDER, conduit: "fmc" } }).ok).toBe(false);
+  });
+
   it("names the bad field in words", () => {
     const r = registry.run({ calc: "nec.voltage_drop", inputs: { size: "13", system: "1ph_2w", voltage_v: 277, load_a: 16, length_ft: 300 }, necEdition: "2023" });
     expect(!r.ok && r.reason).toMatch(/^The inputs for Voltage drop \(NEC Chapter 9 Table 9\) aren't valid: size: "13" isn't a conductor size/);
@@ -60,7 +74,7 @@ describe("inputs", () => {
 
   it("an unknown calc lists what exists", () => {
     const r = registry.run({ calc: "nec.arc_flash", inputs: {} });
-    expect(!r.ok && r.reason).toMatch(/^No calc "nec\.arc_flash"\. Available: civil\.design_storm, civil\.detention_routing, civil\.earthwork_balance, civil\.esc_quantities, civil\.fire_flow, civil\.hec22_hgl, civil\.inlet_capacity, civil\.landscape_compliance, civil\.manning_full_capacity, civil\.pressure_hydraulics, civil\.rational_runoff, civil\.sanitary_hydraulics, civil\.site_statistics, civil\.surface_cut_fill, civil\.swept_path, civil\.time_of_concentration, civil\.utility_demand, electrical\.photometrics_egress/);
+    expect(!r.ok && r.reason).toMatch(/^No calc "nec\.arc_flash"\. Available: civil\.bioretention_basin, civil\.design_storm, civil\.detention_routing, civil\.earthwork_balance, civil\.esc_quantities, civil\.fire_flow, civil\.hec22_hgl, civil\.inlet_capacity, civil\.landscape_compliance, civil\.manning_full_capacity, civil\.pressure_hydraulics, civil\.rational_runoff, civil\.sanitary_hydraulics, civil\.sheet_pile_wall, civil\.site_statistics, civil\.surface_cut_fill, civil\.swept_path, civil\.time_of_concentration, civil\.utility_demand, electrical\.photometrics_egress/);
   });
 
   it("model calcs refuse without a model", () => {
@@ -101,6 +115,7 @@ describe("the catalogue", () => {
 
   it("lists all first-party calcs with a version, a JSON schema and an example", () => {
     expect(list.map((c) => c.id)).toEqual([
+      "civil.bioretention_basin",
       "civil.design_storm",
       "civil.detention_routing",
       "civil.earthwork_balance",
@@ -113,6 +128,7 @@ describe("the catalogue", () => {
       "civil.pressure_hydraulics",
       "civil.rational_runoff",
       "civil.sanitary_hydraulics",
+      "civil.sheet_pile_wall",
       "civil.site_statistics",
       "civil.surface_cut_fill",
       "civil.swept_path",
@@ -122,6 +138,8 @@ describe("the catalogue", () => {
       "electrical.photometrics_normal",
       "electrical.photometrics_site",
       "mech.building_envelope_summary",
+      "mech.condensation_risk",
+      "mech.data_center_cooling",
       "mech.dryer_exhaust_length",
       "mech.duct_acoustics",
       "mech.duct_friction",
@@ -134,6 +152,7 @@ describe("the catalogue", () => {
       "mech.indoor_air_quality",
       "mech.load_calculation_report",
       "mech.makeup_air_heat",
+      "mech.plate_heat_exchanger",
       "mech.pressurization",
       "mech.psychrometric_coil",
       "mech.psychrometric_erv",
@@ -154,7 +173,10 @@ describe("the catalogue", () => {
       "nec.service_size",
       "nec.size_circuit",
       "nec.voltage_drop",
+      "nec.wireway_fill",
+      "plumbing.acid_neutralization",
       "plumbing.building_sewer",
+      "plumbing.fire_hydraulics",
       "plumbing.gas_system",
       "plumbing.grease_interceptor",
       "plumbing.hunter_demand",
@@ -172,17 +194,30 @@ describe("the catalogue", () => {
       "plumbing.water_meter",
       // Round 14: Structural is first-party.
       "struct.arm_stress",
+      // ASCE 7-22 equivalent lateral force base shear, story drift/P-Delta, vertical distribution & wind MWFRS (#76, #2318).
+      "struct.asce7_seismic_base_shear",
+      "struct.asce7_seismic_drift",
+      "struct.asce7_seismic_vertical_distribution",
+      "struct.asce7_wind_mwfrs_directional",
+      "struct.cfs_bearing",
+      "struct.cfs_bracing",
       "struct.cfs_built_up_column",
       "struct.cfs_connector",
       "struct.cfs_header",
       "struct.cfs_member",
       "struct.cfs_prescriptive",
+      "struct.cfs_section",
       "struct.cfs_select",
       "struct.cfs_shear_wall",
       "struct.cfs_spans",
       "struct.cfs_strap_wall",
       "struct.cfs_track",
       "struct.cfs_uplift",
+      "struct.diaphragm_shear",
+      // Geotechnical bearing capacity and settlement (#2318).
+      "struct.geo_bearing_capacity_general",
+      "struct.geo_consolidation_settlement",
+      "struct.geo_immediate_settlement",
       "struct.gravity_load_path",
       "struct.masonry_anchor",
       "struct.masonry_footing_dowels",
@@ -194,10 +229,16 @@ describe("the catalogue", () => {
       "struct.masonry_shear_wall_allowable",
       "struct.masonry_wall",
       "struct.masonry_wall_allowable",
+      "struct.nds_timber_column",
       "struct.pad_footing_assembly",
       "struct.prestressed_member",
       "struct.rafter_ties",
+      "struct.rc_beam",
+      "struct.rc_beam_torsion",
       "struct.rc_column",
+      // Modeled shear wall check fed from modeled walls (#2318).
+      "struct.shear_wall_from_model",
+      "struct.shear_wall_unit_shear",
       "struct.simple_beam",
       "struct.spread_footing",
       "struct.w_beam_design",

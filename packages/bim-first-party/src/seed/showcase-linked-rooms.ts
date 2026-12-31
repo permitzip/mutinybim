@@ -29,8 +29,8 @@ export const LINKED_ROOMS_SHOWCASE_PLACEMENT = { x: -60, y: 60, z: 0, rotationDe
 const ELEMENTS: readonly LinkedSurfaceElement[] = [
   { globalId: "200000000000000000000S", name: "Single Flush:900 x 2100:7000", ifcClass: "IFCDOOR", kind: "door", typeName: "Single Flush 900 x 2100", storey: "Level 1", box: [-56000, 62980, 0, -55100, 63020, 2100], isExternal: false, hostGlobalId: "200000000000000000000H" },
   { globalId: "200000000000000000000t", name: "Single Flush:900 x 2100:7001", ifcClass: "IFCDOOR", kind: "door", typeName: "Single Flush 900 x 2100", storey: "Level 1", box: [-48000, 62980, 0, -47100, 63020, 2100], isExternal: false, hostGlobalId: "200000000000000000000i" },
-  { globalId: "200000000000000000000W", name: "Floor:Concrete 200:9000", ifcClass: "IFCSLAB", kind: "slab", storey: "Level 1", box: [-60000, 59700, -200, -54000, 66000, 0] },
-  { globalId: "200000000000000000000x", name: "Floor:Concrete 200:9001", ifcClass: "IFCSLAB", kind: "slab", storey: "Level 1", box: [-52000, 59700, -200, -46000, 66000, 0] },
+  { globalId: "200000000000000000000W", name: "Floor:Concrete 200:9000", ifcClass: "IFCSLAB", kind: "slab", predefinedType: "FLOOR", storey: "Level 1", box: [-60000, 59700, -200, -54000, 66000, 0] },
+  { globalId: "200000000000000000000x", name: "Floor:Concrete 200:9001", ifcClass: "IFCSLAB", kind: "slab", predefinedType: "FLOOR", storey: "Level 1", box: [-52000, 59700, -200, -46000, 66000, 0] },
   { globalId: "200000000000000000000E", name: "Basic Wall:Exterior - Brick on Block:1000", ifcClass: "IFCWALL", kind: "wall", typeName: "Exterior - Brick on Block", storey: "Level 1", box: [-60000, 59700, 0, -54000, 60000, 3000], isExternal: true, uValueWPerM2K: 0.35 },
   { globalId: "200000000000000000000H", name: "Basic Wall:Interior - Partition:3000", ifcClass: "IFCWALL", kind: "wall", typeName: "Interior - Partition", storey: "Level 1", box: [-57000, 62950, 0, -54000, 63050, 3000], isExternal: false },
   { globalId: "200000000000000000000f", name: "Basic Wall:Exterior - Brick on Block:1001", ifcClass: "IFCWALL", kind: "wall", typeName: "Exterior - Brick on Block", storey: "Level 1", box: [-52000, 59700, 0, -46000, 60000, 3000], isExternal: true, uValueWPerM2K: 0.35 },
@@ -154,7 +154,7 @@ export function showcaseLinkedRoomDataSheet(): Command[] {
         { runs: [{ text: "Rooms keep their number and name and are measured on their own outline: 101 and 103 are L-shaped, so their boxes count the small room in the notch a second time. Walls, windows and doors keep their name, type and what the file states about the envelope. A script reads the same with ctx.model.linkedSpaces, linkedWalls and linkedOpenings." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g913-linked-rooms", sheetId: SHEET, viewId: ROOMS, center: { x: 140, y: 75 }, title: "none" },
-    { type: "place_viewport", viewportId: "vp-g913-linked-envelope", sheetId: SHEET, viewId: ENVELOPE, center: { x: 155, y: 150 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g913-linked-rooms", sheetId: SHEET, viewId: ROOMS, center: { x: 142, y: 75 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g913-linked-envelope", sheetId: SHEET, viewId: ENVELOPE, center: { x: 181, y: 150 }, title: "none" },
   ];
 }

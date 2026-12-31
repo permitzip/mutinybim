@@ -1,13 +1,16 @@
+import { exactDrag } from "./trim-end";
+import { isPitchedOrLevel } from "./pipe/gravity";
 import { lengthText, parseLengthText, unitSystemOf } from "../display-units";
 import type { Command, EditBatchCommand } from "../commands";
 import type { PackRefusal } from "../packs/points";
-import { resolveConnectors, type PartTypeDefinition, type ResolvedConnector } from "../parts";
-import type { ElementId, ModelState } from "../types";
+import { isLiveElement } from "../store";
+import { livePartType, resolveConnectors, type PartTypeDefinition, type ResolvedConnector } from "../parts";
+import { asElementId, type ElementId, type ModelState } from "../types";
 import { straightPiece } from "./fittings/geometry";
 import { resolveFitting } from "./fittings/library";
 import { add3, connectorAccepts, dot3, len3, p3, round3, scale3, segmentAxis, sub3 } from "./geometry";
 import { hostedHalfLength } from "./pipe/geometry";
-import { domainWord, sizeLabel } from "./rules";
+import { connectorDomainOf, domainWord, sizeLabel } from "./rules";
 import { runLabel } from "./run-label";
 import { branchClearance } from "./validate";
 import type { RunPoint, RunSegment } from "./types";
@@ -82,11 +85,17 @@ export function insertPartOnRun(model: Pick<ModelState, "elements" | "settings">
   const atLeast = (mm: number): string => lengthText(mm, unitSystemOf(model), { round: "up" });
   const seg = model.elements[request.runId];
   if (seg?.kind !== "run_segment") return { refused: seg ? `That isn't a straight run; pick the straight piece the part goes on` : `There is no run ${request.runId} in the model` };
+  const exact = (delta: RunPoint) => seg.domain === "pipe" && delta.z === 0 && seg.start.z !== seg.end.z && isPitchedOrLevel(seg)
+    ? exactDrag() : {};
   const name = runLabel(model.elements, seg);
-  const inModel = model.elements[request.partDefinitionId];
-  const definition = inModel?.kind === "part_type" ? inModel.definition : request.partType;
+  const stored = model.elements[request.partDefinitionId];
+  if (stored?.kind === "part_type" && !isLiveElement(stored)) {
+    return { refused: `Part type ${request.partDefinitionId} was deleted. Restore it or use a new type id.` };
+  }
+  const inModel = livePartType(model.elements, { typeId: asElementId(request.partDefinitionId) });
+  const definition = inModel?.definition ?? request.partType;
   if (!definition) return { refused: `There is no part type ${request.partDefinitionId} in the model or the request` };
-  const pairs = inlinePairs(resolveConnectors(definition), seg.domain);
+  const pairs = inlinePairs(resolveConnectors(definition), connectorDomainOf(seg.domain));
   const partName = `${definition.familyName} ${definition.typeName}`.trim();
   if (pairs.length === 0) return { refused: `The ${partName} has no pair of connectors a run passes straight through, so it can't go on the ${name}` };
   const fitting = pairs.find(([a, b]) => connectorAccepts(a, seg.size) && connectorAccepts(b, seg.size));
@@ -147,7 +156,7 @@ export function insertPartOnRun(model: Pick<ModelState, "elements" | "settings">
     type: "place_part",
     partId,
     typeId,
-    ...(inModel?.kind === "part_type" ? {} : { partType: definition }),
+    ...(inModel ? {} : { partType: definition }),
     levelId: seg.levelId,
     position: part.position,
     offsetMm: part.offsetMm,
@@ -222,7 +231,7 @@ export function insertPartOnRun(model: Pick<ModelState, "elements" | "settings">
             { type: "split_run", idPrefix: `${prefix}-sp`, segmentId: seg.id, atMm: Math.round(spoolStartS * 1000) / 1000 },
             { type: "split_run", idPrefix: `${prefix}-cut`, segmentId: spoolId, atMm: Math.round((to - spoolStartS) * 1000) / 1000 },
             { type: "disconnect_run", elementId: spoolId, port: "end" },
-            { type: "drag_run", elementId: spoolId, delta: pullBackAlongAxis, grip: "end" },
+            { type: "drag_run", ...exact(pullBackAlongAxis), elementId: spoolId, delta: pullBackAlongAxis, grip: "end" },
             { type: "set_slope", segmentId: spoolId, inPerFt: targetSlopeInPerFt, flow: "toward_end", keep: "upstream" },
             placeCmd(part),
             { type: "connect_runs", a: { elementId: spoolId, port: "end" }, b: { elementId: partId, port: placed.near.id } },
@@ -254,7 +263,7 @@ export function insertPartOnRun(model: Pick<ModelState, "elements" | "settings">
             { type: "split_run", idPrefix: `${prefix}-sp`, segmentId: seg.id, atMm: Math.round(spoolEndS * 1000) / 1000 },
             { type: "split_run", idPrefix: `${prefix}-cut`, segmentId: seg.id, atMm: Math.round(from * 1000) / 1000 },
             { type: "disconnect_run", elementId: seg.id, port: "end" },
-            { type: "drag_run", elementId: tailId, delta: pullForwardAlongAxis, grip: "start" },
+            { type: "drag_run", ...exact(pullForwardAlongAxis), elementId: tailId, delta: pullForwardAlongAxis, grip: "start" },
             { type: "set_slope", segmentId: tailId, inPerFt: targetSlopeInPerFt, flow: "toward_start", keep: "upstream" },
             placeCmd(part),
             { type: "connect_runs", a: { elementId: seg.id, port: "end" }, b: { elementId: partId, port: placed.near.id } },
@@ -269,12 +278,14 @@ export function insertPartOnRun(model: Pick<ModelState, "elements" | "settings">
   const farPoint = round3(add3(seg.start, scale3(u, to)));
   const part = placed.at(farPoint);
   const nearWorld = part.connector(placed.near);
+  // The part fixes both connector positions. A level fitting on pitched pipe
+  // needs its near end at this exact elevation, even when pullBack.z is zero.
   const pullBack = round3(sub3(nearWorld, add3(seg.start, scale3(u, to))));
   const steps: EditBatchCommand["commands"] = [
     { type: "split_run", idPrefix: `${prefix}-cut`, segmentId: seg.id, atMm: Math.round(to * 1000) / 1000 },
     { type: "disconnect_run", elementId: seg.id, port: "end" },
     placeCmd(part),
-    { type: "drag_run", elementId: seg.id, delta: pullBack, grip: "end" },
+    { type: "drag_run", ...exact(pullBack), elementId: seg.id, delta: pullBack, grip: "end" },
     { type: "connect_runs", a: { elementId: seg.id, port: "end" }, b: { elementId: partId, port: placed.near.id } },
     { type: "connect_runs", a: { elementId: partId, port: placed.far.id }, b: { elementId: tailId, port: "start" } },
   ];

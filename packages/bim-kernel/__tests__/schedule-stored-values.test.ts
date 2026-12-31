@@ -107,6 +107,25 @@ describe("schedule columns for values elements store that nothing declares", () 
     expect(session.planEdit({ rowKey: "b1", columnId: "demo.crew_size", value: "11" })).toMatchObject({ ok: false, reason: expect.stringContaining("different kinds of value") });
   });
 
+  it("keeps CAD opening provenance readable by path without offering it as an editable field", () => {
+    const m = three();
+    const values = {
+      "opening.cad_underlay": "linked-drawing",
+      "opening.cad_layer": "A-OPENING",
+      "opening.cad_line": "2400,0 3500,0",
+    };
+    m.ok({ type: "set_element_values", elementIds: ["b1"], values });
+    const offered = storedScheduleFields(m.head)(["struct.beam"]).map(f => f.path);
+    expect(offered).toContain("demo.source");
+    for (const [path, value] of Object.entries(values)) {
+      expect(offered).not.toContain(path);
+      const session = open(m.head, schedule([path]));
+      expect(session.rows().values.get(path)?.values[0]).toBe(value);
+      expect(session.rows().columns[0]?.writer).toBeNull();
+      expect(session.planEdit({ rowKey: "b1", columnId: path, value: null })).toMatchObject({ ok: false });
+    }
+  });
+
   it("shows what the product keeps under its own names when asked, but neither offers nor edits it", () => {
     const m = three();
     m.ok({ type: "set_element_values", elementIds: ["b1"], values: { "struct.shop_note": "x", "opening.cut_above_mm": 12, plain: "y" } });
@@ -117,6 +136,22 @@ describe("schedule columns for values elements store that nothing declares", () 
       expect(session.planEdit({ rowKey: "b1", columnId: path, value: null })).toMatchObject({ ok: false });
     }
     expect(storedScheduleFields(m.head)(["struct.beam"]).map((f) => f.path)).toEqual(["demo.checked", "demo.crew_size", "demo.source"]);
+  });
+
+  it("reads a wall's boundary condition by name without offering it as an editable script value", () => {
+    const m = twoLevels("wall-boundary");
+    m.ok({
+      type: "create_element", elementId: "w1", kind: "wall", levelId: "L1",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } },
+      values: { "boundary.condition": "exterior", "demo.side": "South" },
+    });
+    const classes = ["arch.wall"];
+    const path = "boundary.condition";
+    const session = open(m.head, schedule([path], { source: { kind: "classes", classes, includeSubclasses: true } }));
+    expect(session.rows().values.get(path)?.values).toEqual(["exterior"]);
+    expect(session.rows().columns[0]).toMatchObject({ writer: null, lockedReason: expect.stringContaining("kept by MutinyBIM or an add-on") });
+    expect(session.planEdit({ rowKey: "w1", columnId: path, value: "adiabatic" })).toMatchObject({ ok: false });
+    expect(storedScheduleFields(m.head)(classes).map((f) => [f.path, f.editable])).toEqual([["demo.side", true]]);
   });
 
   it("follows edits like a rebuild, and asks to be opened again when a column's type no longer fits", () => {

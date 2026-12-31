@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Button } from '../../ui/button'
 import { Checkbox } from '../../ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '../../ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Progress } from '../../ui/progress'
 import { ScrollArea } from '../../ui/scroll-area'
@@ -20,7 +20,8 @@ import { PROPOSE_WORDS, type ImportReportView, type ProposeProgress, type Propos
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { fetchProposalProgressFrom, fetchProposeStateFrom, startProposalFrom, stopProposalFrom } from './propose-api'
 import { ImportPreview } from './ImportPreview'
-import { ImportObjectEvidence } from './ImportObjectEvidence'
+import { rememberImportUndo } from '../model-session'
+import { ImportObjectEvidence, type ImportPlacementRepairPort } from './ImportObjectEvidence'
 import { PipeMaterialChoices } from './PipeMaterialChoices'
 import type { ProposalObjectFocus } from './proposal-object-focus'
 
@@ -69,7 +70,7 @@ export function ProposeChangesDialog({
 }
 
 function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { readonly projectId: string; readonly reference: { readonly id: string; readonly label: string }; readonly set?: PackSet; readonly onClose: () => void; readonly onInspectObject?: (target: ProposalObjectFocus) => void }) {
-  const ifcImport = useEditorHost().data.ifcImport
+  const { data: { ifcImport }, identity: { userId } } = useEditorHost()
   const { router, pathname, searchParams } = useEditorNavigation()
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
   const [accepted, setAccepted] = useState(false)
@@ -78,6 +79,7 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
   const [pollError, setPollError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const [previewing, setPreviewing] = useState(false)
+  const [floorPlans, setFloorPlans] = useState(true)
 
   const load = useCallback(() => {
     const controller = new AbortController()
@@ -112,6 +114,7 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
         .then((progress) => {
           if (cancelled) return
           setPollError(null)
+          if (progress.status === 'done' && progress.report?.firstSave) rememberImportUndo(progress.report.firstSave, userId, progress.report.source.label)
           setPhase((p) => {
             if (p.kind !== 'running' || p.runId !== runId) return p
             if (p.offers && progress.report && p.offers.source.id !== progress.report.source.id) {
@@ -133,7 +136,7 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
       cancelled = true
       clearTimeout(timer)
     }
-  }, [ifcImport, live, tick, projectId, reference.id, runId, jobId])
+  }, [ifcImport, live, tick, projectId, reference.id, runId, jobId, userId])
 
   async function start(state: ProposeState, retry?: ReviewSelection) {
     const report = running?.progress?.report
@@ -148,6 +151,7 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
       const started = await startProposalFrom(ifcImport, projectId, reference.id, {
         agreementVersion: state.agreement.version,
         name: retry?.name ?? name.trim(),
+        ...(floorPlans ? { floorPlans } : {}),
         ...(retry && offers && retry.groupIds.length ? { reviewPipeSizesFromRun: { runId: offers.runId, groupIds: retry.groupIds } } : {}),
         ...(retry && offers && retry.materialGroupIds.length ? { choosePipeMaterialsFromRun: { runId: offers.runId, groupIds: retry.materialGroupIds } } : {}),
       })
@@ -264,6 +268,13 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
             <FieldLabel htmlFor="propose-name">Branch name</FieldLabel>
             <Input id="propose-name" value={name} maxLength={70} onChange={(e) => setName(e.target.value)} />
             <FieldDescription>Only you edit it. Merging any of it into Main needs the approvals the project names for those disciplines.</FieldDescription>
+          </Field>
+          <Field orientation="horizontal">
+            <Checkbox id="propose-floor-plans" checked={floorPlans} onCheckedChange={(v) => setFloorPlans(v === true)} aria-describedby="propose-floor-plans-hint" />
+            <FieldContent>
+              <FieldLabel htmlFor="propose-floor-plans">{PROPOSE_WORDS.floorPlans}</FieldLabel>
+              <FieldDescription id="propose-floor-plans-hint">{PROPOSE_WORDS.floorPlansHint}</FieldDescription>
+            </FieldContent>
           </Field>
           {ifcImport?.preview && (
             <ImportPreview port={ifcImport} projectId={projectId} referenceId={reference.id} agreementVersion={state.agreement.version}
@@ -397,14 +408,15 @@ function noteSentences(notes: readonly string[]) {
 }
 
 /** What converted and what stays as the linked model, by kind, with the reasons. */
-export function ImportReport({ report, focus, retrySizes }: { readonly report: ImportReportView; readonly retrySizes?: PipeSizeRetry; readonly focus?: {
+export function ImportReport({ report, focus, retrySizes, repair }: { readonly report: ImportReportView; readonly retrySizes?: PipeSizeRetry; readonly focus?: {
   readonly branchId: string; readonly inspect: (target: ProposalObjectFocus) => void
-} }) {
+}; readonly repair?: ImportPlacementRepairPort }) {
   const left = report.classes.filter((c) => c.linked.length > 0)
   return (
     <div className="flex flex-col gap-2 text-sm" data-testid="propose-report">
       <p>{report.summary}</p>
       {report.levelsAdded.length > 0 && <p className="text-muted-foreground">New levels: {report.levelsAdded.join(', ')}.</p>}
+      {!!report.floorPlans?.length && <p className="text-muted-foreground wrap-anywhere">New floor plans: {report.floorPlans.join(', ')}.</p>}
       {left.length > 0 && (
         <ScrollArea className={reportScrollClass}>
           <ul className="flex flex-col gap-1">
@@ -453,7 +465,7 @@ export function ImportReport({ report, focus, retrySizes }: { readonly report: I
           )}
         </section>
       )}
-      {report.objectEvidence && <ImportObjectEvidence evidence={report.objectEvidence} focus={focus ? { ...focus, sourceVersion: report.source.id } : undefined} />}
+      {report.objectEvidence && <ImportObjectEvidence evidence={report.objectEvidence} focus={focus ? { ...focus, sourceVersion: report.source.id } : undefined} repair={repair} />}
     </div>
   )
 }

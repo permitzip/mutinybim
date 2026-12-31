@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type Revision, type Vec2 } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, DEFAULT_SETTINGS, executeCommand, sceneToSvg, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type Revision, type Vec2 } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
-import { ARCHITECTURE_PACK, fallHazards, type FallHazardSpec } from "../src";
+import { constructabilityReview, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { ARCHITECTURE_PACK, FALL_HAZARD_RULE, fallHazardPlanSheetCommands, fallHazards, type FallHazardSpec } from "../src";
 
 const IN = 25.4;
 const FT = 304.8;
@@ -255,4 +256,324 @@ it("credits an inset rail's continuous return at a corner but not separated ends
     values: { "architecture.railing_height_mm": 42 * IN, "architecture.railing_style": "glass", "architecture.railing_path": "127,3658;127,61;6096,61" },
   } as Command;
   expect(run(bend)).toEqual([]);
+});
+
+describe("fall hazards: permanent or only during construction", () => {
+  const stage = (stageId: string, order: number): Command => ({ type: "add_construction_stage", stageId, name: `Stage ${stageId}`, order });
+  const inStage = (stageId: string, ...elementIds: string[]): Command => ({ type: "set_construction_stage", elementIds, stageId });
+  const staged = (...more: Command[]) => floor([stage("frame", 1), stage("finish", 2), ...more]);
+
+  it("flags an edge whose only guard goes up in a later stage as open during construction", () => {
+    const r = read(staged(inStage("frame", "upper", "parapet-e", "wall-w"), inStage("finish", "rail-s")), { ids: ["upper"] });
+    expect(r.basis.stages).toBe(true);
+    expect(r.unstaged).toEqual([]);
+    const during = r.edges.filter((e) => e.timing === "construction_only");
+    expect(during).toEqual([expect.objectContaining({
+      surfaceId: "upper", edge: 1, guard: "none", guardIds: [], lengthMm: Math.round(20 * FT), dropMm: Math.round(12 * FT),
+      openWhile: { from: { id: "frame", name: "Stage frame" }, until: { id: "finish", name: "Stage finish" }, laterIds: ["rail-s"] },
+    })]);
+    // The open north edge and the low parapet are open in the finished model too.
+    expect(r.edges.filter((e) => e.timing === "permanent").map((e) => e.guard).sort()).toEqual(["low", "none"]);
+    expect(r.summary).toMatchObject({ runs: 3, constructionOnlyRuns: 1, constructionOnlyMm: Math.round(20 * FT) });
+    // The finished model's totals don't change.
+    expect(r.summary.unguardedMm).toBe(read(floor(), { ids: ["upper"] }).summary.unguardedMm);
+    expect(r.surfaces[0]).toMatchObject({ constructionOnlyMm: Math.round(20 * FT), guardIds: expect.arrayContaining(["rail-s"]) });
+    expect(r.edges.map((e) => e.tag)).toEqual(["FH-1", "FH-2", "FH-3"]);
+  });
+
+  it("keeps a guard built with the slab, or before it, out of the list", () => {
+    for (const railStage of ["frame", "early"]) {
+      const r = read(staged(stage("early", 0), inStage("frame", "upper"), inStage(railStage, "rail-s")), { ids: ["upper"] });
+      expect(r.summary.constructionOnlyRuns).toBe(0);
+      expect(r.edges.every((e) => e.timing === "permanent")).toBe(true);
+    }
+  });
+
+  it("names a surface in no stage, and reads no stages when asked not to", () => {
+    const loose = read(staged(inStage("finish", "rail-s")), { ids: ["upper"] });
+    expect(loose.unstaged).toEqual(["upper"]);
+    expect(loose.summary.constructionOnlyRuns).toBe(0);
+    const off = read(staged(inStage("frame", "upper"), inStage("finish", "rail-s")), { ids: ["upper"], stages: false });
+    expect(off.basis.stages).toBe(false);
+    expect(off.unstaged).toEqual([]);
+    expect(off.summary.constructionOnlyRuns).toBe(0);
+    // No stages in the model: every run is permanent and nothing is unstaged.
+    const none = read(floor(), { ids: ["upper"] });
+    expect(none.basis.stages).toBe(false);
+    expect(none.edges.every((e) => e.timing === "permanent")).toBe(true);
+  });
+
+  it("flags an opening guarded all round only by a later stage's railings", () => {
+    const rails = [
+      railing("rail-h1", "L2", [14, 4], [17, 4], 42), railing("rail-h2", "L2", [17, 4], [17, 7], 42),
+      railing("rail-h3", "L2", [17, 7], [14, 7], 42), railing("rail-h4", "L2", [14, 7], [14, 4], 42),
+    ];
+    const r = read(staged(...rails, inStage("frame", "upper"), inStage("finish", "rail-h1", "rail-h2", "rail-h3", "rail-h4")), { ids: ["upper"] });
+    expect(r.openings[0]).toMatchObject({
+      guarded: "all", hazard: false, timing: "construction_only",
+      openWhile: { from: { id: "frame" }, until: { id: "finish" }, laterIds: ["rail-h1", "rail-h2", "rail-h3", "rail-h4"] },
+    });
+    expect(r.summary).toMatchObject({ openingHazards: 0, constructionOnlyOpenings: 1 });
+    // Built with the slab, the railings guard it from the start.
+    const same = read(staged(...rails, inStage("frame", "upper", "rail-h1", "rail-h2", "rail-h3", "rail-h4")), { ids: ["upper"] });
+    expect(same.openings[0]).toMatchObject({ hazard: false });
+    expect(same.openings[0]?.timing).toBeUndefined();
+    // An open opening is a hazard in the finished model.
+    expect(read(staged(inStage("frame", "upper")), { ids: ["upper"] }).openings[0]).toMatchObject({ hazard: true, timing: "permanent" });
+  });
+
+  it("flags an opening covered only by a later stage's plate", () => {
+    const plate = slab("plate", "L2", rect(14, 4, 17, 7), 3);
+    const r = read(staged(plate, inStage("frame", "upper"), inStage("finish", "plate")), { ids: ["upper"] });
+    expect(r.openings[0]).toMatchObject({ covered: true, hazard: false, timing: "construction_only", openWhile: { laterIds: ["plate"] } });
+  });
+
+  it("flags an edge that a later stage's floor carries on from", () => {
+    // An infill bay north of the floor, level with it, poured in the later stage.
+    const infill = slab("infill", "L2", rect(0, 12, 20, 20), 8);
+    const r = read(staged(infill, inStage("frame", "upper"), inStage("finish", "infill")), { ids: ["upper"] });
+    expect(r.edges.filter((e) => e.timing === "construction_only")).toEqual([expect.objectContaining({
+      edge: 3, guard: "none", lengthMm: Math.round(20 * FT), openWhile: expect.objectContaining({ laterIds: ["infill"] }),
+    })]);
+    // Poured with the floor, the bay is no edge at all.
+    expect(read(staged(infill, inStage("frame", "upper", "infill")), { ids: ["upper"] }).summary.constructionOnlyRuns).toBe(0);
+  });
+  it("records a later lower landing that reduces the fall below the limit", () => {
+    const model = staged(level("landing-level", 12 - 500 / FT),
+      slab("landing", "landing-level", rect(0, 12, 20, 20), 6),
+      inStage("frame", "upper"), inStage("finish", "landing"));
+    const report = read(model, { ids: ["upper"] });
+    expect(report.edges.find(e => e.edge === 3)).toMatchObject({
+      timing: "construction_only", dropMm: Math.round(12 * FT),
+      openWhile: { until: { id: "finish" }, laterIds: ["landing"] },
+    });
+    expect(read(model, { ids: ["upper"], stages: false }).edges.some(e => e.edge === 3)).toBe(false);
+  });
+
+  it("walks an earlier deck before a matching roof and counts finished drops only once", () => {
+    const model = build([
+      level("L1", 0), level("R", 12), slab("ground", "L1", rect(-10, -10, 40, 30), 6),
+      slab("deck", "R", rect(0, 0, 10, 10), 4),
+      { type: "create_element", elementId: "roof", levelId: "R", kind: "architecture.roof",
+        placement: { kind: "area", outline: rect(0, 0, 10, 10) }, size: { thicknessMm: 200 }, values: { "architecture.roof_form": "flat" } } as Command,
+      wall("guard", "R", [0, 0], [10, 0], 60),
+      stage("frame", 1), stage("guarded", 2), stage("finish", 3),
+      inStage("frame", "deck"), inStage("guarded", "guard"), inStage("finish", "roof"),
+    ]);
+    const r = read(model, { levelIds: ["R"] });
+    expect(r.edges.filter(e => e.timing === "construction_only")).toEqual([expect.objectContaining({
+      surfaceId: "deck", edge: 1, openWhile: expect.objectContaining({ until: { id: "guarded", name: "Stage guarded" }, laterIds: ["guard"] }),
+    })]);
+    const final = read(model, { levelIds: ["R"], stages: false });
+    expect(final.checked).toEqual(["roof"]);
+    expect(r.summary.unguardedMm).toBe(final.summary.unguardedMm);
+  });
+
+  it("ends exposure with the first adequate guard, including a rail later hidden behind a taller wall", () => {
+    const model = staged(stage("cladding", 3), wall("curtain", "L2", [0, 0], [20, 0], 120),
+      inStage("frame", "upper"), inStage("finish", "rail-s"), inStage("cladding", "curtain"));
+    expect(read(model, { ids: ["upper"] }).edges.find(e => e.edge === 1)?.openWhile).toMatchObject({
+      until: { id: "finish" }, laterIds: ["rail-s"],
+    });
+    expect(read(model, { ids: ["upper"], guardHeightMm: 48 * IN }).edges.find(e => e.edge === 1)?.openWhile).toMatchObject({
+      until: { id: "cladding" }, laterIds: ["curtain"],
+    });
+  });
+
+
+  it("stops an opening's exposure at the first complete cover", () => {
+    const model = staged(stage("last", 3), slab("plate", "L2", rect(14, 4, 17, 7), 3),
+      slab("extra", "L2", rect(14, 4, 16, 7), 2),
+      inStage("frame", "upper"), inStage("finish", "plate"), inStage("last", "extra"));
+    expect(read(model, { ids: ["upper"] }).openings[0]?.openWhile).toMatchObject({
+      until: { id: "finish" }, laterIds: ["plate"],
+    });
+  });
+
+  it("splits adjacent guards when they close different lengths in different stages", () => {
+    const model = staged(stage("last", 3),
+      railing("rail-first", "L2", [0, 12], [10, 12], 42), railing("rail-last", "L2", [10, 12], [20, 12], 42),
+      inStage("frame", "upper"), inStage("finish", "rail-first"), inStage("last", "rail-last"));
+    const north = read(model, { ids: ["upper"] }).edges.filter(e => e.edge === 3);
+    expect(north.map(e => [e.lengthMm, e.openWhile?.until.id])).toEqual([[10 * FT, "last"], [10 * FT, "finish"]]);
+  });
+
+  it("evaluates edges and openings open at each 4D stage in turn (byStage and atStage)", () => {
+    const model = staged(
+      unit("rtu-late", "L2", 10, 10),
+      inStage("frame", "upper", "parapet-e", "wall-w"),
+      inStage("finish", "rail-s", "rtu-late"),
+    );
+    const r = read(model, { ids: ["upper"], nearMm: 5 * FT, byStage: true });
+    expect(r.stages).toHaveLength(2);
+    const [s1, s2] = r.stages!;
+    // Stage 1 ("frame"): south edge has no rail yet, north edge open, east parapet low -> 52 ft open; RTU is not installed yet.
+    expect(s1!.stage).toMatchObject({ id: "frame", name: "Stage frame", order: 1 });
+    expect(s1!.checked).toEqual(["upper"]);
+    expect(s1!.summary).toMatchObject({
+      runs: 3,
+      unguardedMm: Math.round(52 * FT),
+      noGuardMm: Math.round(40 * FT),
+      lowGuardMm: Math.round(12 * FT),
+      constructionOnlyRuns: 1,
+      constructionOnlyMm: Math.round(20 * FT),
+      openingHazards: 1,
+    });
+    expect(s1!.edges.find((e) => e.edge === 1)).toMatchObject({
+      guard: "none",
+      timing: "construction_only",
+      openWhile: { from: { id: "frame" }, until: { id: "finish" }, laterIds: ["rail-s"] },
+    });
+    expect(s1!.edges.find((e) => e.edge === 3)?.nearby.filter((n) => n.kind === "part")).toEqual([]);
+
+    // Stage 2 ("finish"): south railing is now up -> only north (20 ft) and east parapet (12 ft) remain open, and RTU is now nearby.
+    expect(s2!.stage).toMatchObject({ id: "finish", name: "Stage finish", order: 2 });
+    expect(s2!.summary).toMatchObject({
+      runs: 2,
+      unguardedMm: Math.round(32 * FT),
+      noGuardMm: Math.round(20 * FT),
+      lowGuardMm: Math.round(12 * FT),
+      constructionOnlyRuns: 0,
+      constructionOnlyMm: 0,
+      openingHazards: 1,
+    });
+    expect(s2!.edges.some((e) => e.edge === 1)).toBe(false);
+    expect(s2!.edges.find((e) => e.edge === 3)?.nearby.map((n) => n.id)).toContain("rtu-late");
+
+    // atStage returns the exact snapshot for a single stage.
+    const atFrame = read(model, { ids: ["upper"], nearMm: 5 * FT, atStage: "frame" });
+    expect(atFrame.basis.atStage).toMatchObject({ id: "frame", name: "Stage frame", order: 1 });
+    expect(atFrame.summary).toEqual(s1!.summary);
+    expect(atFrame.edges).toEqual(s1!.edges);
+
+    const atFinish = read(model, { ids: ["upper"], nearMm: 5 * FT, atStage: "finish" });
+    expect(atFinish.basis.atStage).toMatchObject({ id: "finish", name: "Stage finish", order: 2 });
+    expect(atFinish.summary).toEqual(s2!.summary);
+    expect(atFinish.edges).toEqual(s2!.edges);
+
+    // Refusals: unknown stage, conflicting options.
+    expect(() => read(model, { atStage: "missing-stage" })).toThrow(/No construction stage/);
+    expect(() => read(model, { byStage: true, atStage: "frame" })).toThrow(/not both/);
+    expect(() => read(model, { stages: false, byStage: true })).toThrow(/stages: false/);
+  });
+
+  it("omits a slab in stages before it is poured and keeps a deck until its later roof is laid", () => {
+    const model = build([
+      level("L1", 0), level("R", 12), slab("ground", "L1", rect(-10, -10, 40, 30), 6),
+      slab("deck", "R", rect(0, 0, 10, 10), 4),
+      { type: "create_element", elementId: "roof", levelId: "R", kind: "architecture.roof",
+        placement: { kind: "area", outline: rect(0, 0, 10, 10) }, size: { thicknessMm: 200 }, values: { "architecture.roof_form": "flat" } } as Command,
+      stage("site", 1), stage("deck-pour", 2), stage("roofing", 3),
+      inStage("site", "ground"), inStage("deck-pour", "deck"), inStage("roofing", "roof"),
+    ]);
+    const r = read(model, { levelIds: ["R"], byStage: true });
+    expect(r.stages!.map((s) => [s.stage.id, s.checked, s.summary.runs])).toEqual([
+      ["site", [], 0],
+      ["deck-pour", ["deck"], 4],
+      ["roofing", ["roof"], 4],
+    ]);
+  });
+});
+
+describe("architecture.fall_hazard lint rule and constructability integration", () => {
+  const configured = {
+    ...DEFAULT_LINT_CONFIG,
+    rule_overrides: {
+      [FALL_HAZARD_RULE]: { params: { guard_height_in: 42, min_drop_in: 30, near_equipment_ft: 10, min_opening_in: 12 } },
+    },
+  };
+
+  it("stays unavailable without supplied heights (no height assumed) and fires once configured", () => {
+    const model = floor([unit("rtu-1", "L2", 10, 10)]);
+    withPackSet(packs, () => {
+      // Unconfigured: rule reports unavailable, emits nothing (no height assumed).
+      const engine = new LintEngine();
+      engine.build(model);
+      const unconfiguredAvail = engine.availability(DEFAULT_LINT_CONFIG).find((a) => a.rule === FALL_HAZARD_RULE);
+      expect(unconfiguredAvail).toMatchObject({ available: false, reason: expect.stringContaining("guard_height_in") });
+      expect(engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: [FALL_HAZARD_RULE] })).toEqual([]);
+
+      // Configured: emits open north edge (with nearby unit), low east parapet, and open floor opening.
+      const avail = engine.availability(configured).find((a) => a.rule === FALL_HAZARD_RULE);
+      expect(avail).toMatchObject({ available: true, reason: null });
+      const findings = engine.check({ config: configured, onlyRules: [FALL_HAZARD_RULE] });
+      expect(findings).toHaveLength(3);
+      expect(findings.every((f) => f.rule === FALL_HAZARD_RULE && f.severity === "warning")).toBe(true);
+      expect(findings.some((f) => f.subject === "opening 1" && f.elementIds.includes("upper"))).toBe(true);
+      expect(findings.some((f) => f.elementIds.includes("parapet-e") && f.message.includes("guard"))).toBe(true);
+      expect(findings.some((f) => f.message.includes("no guard") && f.message.includes("rtu-1"))).toBe(true);
+    });
+  });
+
+  it("passes cleanly when every edge is guarded and openings are covered", () => {
+    const safe = build([
+      level("L1", 0), level("L2", 12),
+      slab("ground", "L1", rect(-10, -10, 40, 30), 6),
+      slab("upper", "L2", rect(0, 0, 20, 12), 8, [rect(14, 4, 17, 7)]),
+      railing("rail-s", "L2", [0, 0.25], [20, 0.25], 42),
+      railing("rail-n", "L2", [0, 11.75], [20, 11.75], 42),
+      wall("wall-e", "L2", [20, 0], [20, 12], 48),
+      wall("wall-w", "L2", [0, 0], [0, 12], 120),
+      slab("cover", "L2", rect(14, 4, 17, 7), 3),
+    ]);
+    withPackSet(packs, () => {
+      const engine = new LintEngine();
+      engine.build(safe);
+      expect(engine.check({ config: configured, onlyRules: [FALL_HAZARD_RULE] })).toEqual([]);
+    });
+  });
+
+  it("joins constructabilityReview under 'fall hazard' when project lint_settings supply heights", () => {
+    const model = floor([
+      {
+        type: "save_catalog_entry",
+        entry: {
+          type: "lint_settings",
+          name: "Project",
+          rules: { [FALL_HAZARD_RULE]: { params: { guard_height_in: 42, min_drop_in: 30 } } },
+        },
+      } as Command,
+    ]);
+    withPackSet(packs, () => {
+      const review = constructabilityReview(model, { categories: ["fall hazard"] });
+      expect(review.byCategory["fall hazard"]).toBe(3);
+      expect(review.rules.find((r) => r.rule === FALL_HAZARD_RULE)).toMatchObject({ state: "ran", category: "fall hazard", findings: 3 });
+      expect(review.findings.every((f) => f.rule === FALL_HAZARD_RULE && f.category === "fall hazard")).toBe(true);
+    });
+  });
+
+  it("builds a tagged per-level fall-hazard plan sheet with 4D stage exposure that renders to SVG", () => {
+    const model = floor([
+      { type: "add_construction_stage", stageId: "frame", name: "Frame", order: 1 },
+      { type: "add_construction_stage", stageId: "guards", name: "Guards", order: 2 },
+      { type: "set_construction_stage", elementIds: ["upper", "parapet-e", "wall-w"], stageId: "frame" },
+      { type: "set_construction_stage", elementIds: ["rail-s"], stageId: "guards" },
+    ]);
+    withPackSet(packs, () => {
+      const built = fallHazardPlanSheetCommands(model, {
+        sheetId: "sheet-fh-l2",
+        viewId: "view-fh-l2",
+        viewportId: "vp-fh-l2",
+        noteId: "note-fh-l2",
+        markPrefix: "fh-l2",
+        number: "FH-2",
+        name: "FALL HAZARD PLAN — L2",
+        levelId: "L2",
+        levelName: "L2",
+        spec: { guardHeightMm: 42 * IN, minDropMm: 30 * IN, nearMm: 10 * FT, minOpeningMm: 12 * IN },
+        byStage: true,
+      });
+      const withSheet = built.commands.reduce((m, cmd) => {
+        const res = withUpgradePolicy(() => true, () => executeCommand(m, cmd));
+        if (!res.ok) throw new Error(res.error.message);
+        return res.model;
+      }, model);
+      const svg = sceneToSvg(buildSheetSceneFor(withSheet, "sheet-fh-l2", { projectName: "Test" })).replace(/\u00a0/g, " ");
+      expect(svg).toContain("FH-1");
+      expect(svg).toContain("FO-1");
+      expect(svg).toContain("4D STAGE EXPOSURE");
+      expect(svg).toContain("FRAME");
+      expect(svg).toContain("GUARDS");
+    });
+  });
 });

@@ -1,10 +1,12 @@
 import { GLOBAL_LEVEL, partitionMembers } from "../partition";
+import type { ViewInstallStatusFilter } from "../construction/install-status-filter";
 import { readingKinds } from "../elements/reads";
 import { elementReader, slotReaderOf } from "../store";
 import type { BimElement, ElementId, ModelElementBase, ModelState, Partition, Vec2, ViewElement } from "../types";
 import type { DisciplineDef } from "../disciplines/types";
 import type { PackDigest, PackTier } from "../packs/pin";
 import type { OperatingSchedule, PerformanceCurve } from "../performance";
+import type { SurfaceCoverageTarget } from "../placement/surface-coverage-types";
 import type { RoutingZoneRule } from "../policy/routing-zones";
 
 /**
@@ -113,7 +115,7 @@ export interface OrganizationSettingsEntry {
   readonly typicalCap?: number;
   /** Sheets print black only (a black-only plotter): colours print black, halftone and fills stay grey. Absent: colour. */
   readonly printBlackOnly?: boolean;
-  /** Print drawing text in capitals. Absent keeps the project's lettering as authored. */
+  /** Print drawing text in capitals. Absent means on; false keeps the project's lettering as authored. */
   readonly printCapitals?: boolean;
   /** Individual model element ids locked against edits (move, parameter change, delete). */
   readonly lockedElementIds?: readonly string[];
@@ -123,6 +125,8 @@ export interface OrganizationSettingsEntry {
 
 /** Peers that can save and lay out capital lettering. */
 export const DOCUMENTS_PRINT_CAPITALS_FEATURE = "documents:print_capitals";
+/** Older peers know the capitals command but omit false whenever they rewrite settings. */
+export const DOCUMENTS_PRINT_CAPITALS_OPT_OUT_FEATURE = "documents:print_capitals_opt_out";
 /** Peers that store the project's black-only printing choice (`set_print_black_only`). */
 export const DOCUMENTS_PRINT_BLACK_ONLY_FEATURE = "documents:print_black_only";
 /** Peers that store per-element and per-category locks (`set_element_locks`, `lock_category`). */
@@ -282,6 +286,8 @@ export interface GraphicStyleEntry {
   readonly cutPen?: string;
   readonly projectionPen?: string;
   readonly linePattern?: string;
+  /** A line role of a graphics profile (`GraphicsProfile.roleMm`): on a view that selects the profile, its width. */
+  readonly lineRole?: string;
   readonly order?: number;
 }
 
@@ -363,6 +369,8 @@ export interface ProjectParameterEntry {
 
 /** Peers that store project-embedded operating schedules and shared performance curves (`organization:performance_data_1`). */
 export const MODEL_PERFORMANCE_DATA_FEATURE = "organization:performance_data_1";
+/** Peers that store opted-in surface coverage guard targets (`organization:surface_coverage_targets`). */
+export const SURFACE_COVERAGE_TARGETS_FEATURE = "organization:surface_coverage_targets";
 
 /** Project-embedded operating schedule stored in the organization partition (O(1) lookup by key). */
 export interface OperatingScheduleEntry {
@@ -384,6 +392,12 @@ export interface RoutingZoneRulesEntry {
   readonly rules: readonly RoutingZoneRule[];
 }
 
+/** Opted-in plan surface coverage guard target stored in the organization partition. */
+export interface SurfaceCoverageTargetEntry {
+  readonly type: "surface_coverage_target";
+  readonly target: SurfaceCoverageTarget;
+}
+
 export type OrganizationEntry =
   | GroupEntry
   | PhaseEntry
@@ -398,7 +412,8 @@ export type OrganizationEntry =
   | ProjectParameterEntry
   | OperatingScheduleEntry
   | PerformanceCurveEntry
-  | RoutingZoneRulesEntry;
+  | RoutingZoneRulesEntry
+  | SurfaceCoverageTargetEntry;
 
 /** Model-wide: every area loads these, like levels and part types. */
 export const ORGANIZATION_ZONE = "organization";
@@ -540,6 +555,11 @@ export interface Organization {
   readonly performanceCurveByKey: ReadonlyMap<string, Resolved<PerformanceCurveEntry>>;
   /** Project-level spatial containment and routing-zone policy rules (`policy/routing-zones.ts`). */
   readonly routingZoneRules: readonly RoutingZoneRule[];
+  /** Opted-in plan surface coverage targets (`placement/surface-coverage.ts`), indexed O(1) by `target.id`. */
+  readonly surfaceCoverageTargets: readonly Resolved<SurfaceCoverageTargetEntry>[];
+  readonly surfaceCoverageTargetById: ReadonlyMap<string, Resolved<SurfaceCoverageTargetEntry>>;
+  /** Element IDs referenced by any active surface coverage target (rooms, finishes, zone levels). */
+  readonly surfaceCoverageWatchedIds: ReadonlySet<string>;
   /** Every stored organization element, by id, deleted ones included (commands edit these). */
   readonly stored: ReadonlyMap<string, OrganizationElementRecord>;
 }
@@ -575,7 +595,19 @@ export function setPackTagStyleDefaults(read: () => PackTagStyleDefaults): void 
   packTagStyles = read;
 }
 
-const cache = new WeakMap<object, { readonly key: object; readonly org: Organization }>();
+/** Graphic styles the add-ons in force build in. Nothing is stored for them; `key` changes with the set in force. */
+export interface PackGraphicStyleDefaults {
+  readonly key: object;
+  readonly styles: ReadonlyArray<{ readonly id: string; readonly entry: GraphicStyleEntry }>;
+}
+const NO_PACK_GRAPHIC_STYLES: PackGraphicStyleDefaults = { key: {}, styles: [] };
+let packGraphicStyles: () => PackGraphicStyleDefaults = () => NO_PACK_GRAPHIC_STYLES;
+/** Set once by the graphics profile module, which reads the presets; kept here so this file never imports it. */
+export function setPackGraphicStyleDefaults(read: () => PackGraphicStyleDefaults): void {
+  packGraphicStyles = read;
+}
+
+const cache = new WeakMap<object, { readonly key: object; readonly graphicKey: object; readonly org: Organization }>();
 
 function merge<E extends OrganizationEntry>(defaults: ReadonlyArray<{ id: string; entry: E }>, stored: ReadonlyMap<string, OrganizationElementRecord>, type: E["type"]): Resolved<E>[] {
   const out: Resolved<E>[] = [];
@@ -604,12 +636,14 @@ function order(entry: OrganizationEntry): number {
  */
 export function organizationOf(model: Pick<ModelState, "elements" | "connections">): Organization {
   const packStyles = packTagStyles();
+  const builtInGraphics = packGraphicStyles();
+  const current = (c: { key: object; graphicKey: object } | undefined): boolean => c !== undefined && c.key === packStyles.key && c.graphicKey === builtInGraphics.key;
   const known = cache.get(model.elements);
-  if (known && known.key === packStyles.key) return known.org;
+  if (known && current(known)) return known.org;
   // Asked of a view that notes what is read: it notes the kind, and the model's own answer serves.
   const elements = readingKinds(model.elements, ["organization"]);
   const cached = cache.get(elements);
-  if (cached && cached.key === packStyles.key) return cached.org;
+  if (cached && current(cached)) return cached.org;
   const stored = new Map<string, OrganizationElementRecord>();
   for (const el of partitionMembers({ elements, connections: model.connections }, (p) => p.zone === ORGANIZATION_ZONE)) {
     if (el.kind === "organization") stored.set(el.id, el);
@@ -634,13 +668,13 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
     tagStyleById: new Map(tagStyles.map((s) => [s.id, s])),
     textStyles,
     textStyleById: new Map(textStyles.map((s) => [s.id, s])),
-    graphicStyleById: new Map(merge<GraphicStyleEntry>([], stored, "graphic_style").map((s) => [s.id, s])),
+    graphicStyleById: new Map(merge<GraphicStyleEntry>(builtInGraphics.styles, stored, "graphic_style").map((s) => [s.id, s])),
     graphicStyleSetById: new Map(merge<GraphicStyleSetEntry>([], stored, "graphic_style_set").map((s) => [s.id, s])),
     activeGroupId: groupById.has(settings.activeGroupId) ? settings.activeGroupId : DEFAULT_GROUP_ID,
     activePhaseId: phaseIndex.has(settings.activePhaseId) ? settings.activePhaseId : (phases[phases.length - 1]?.id ?? DEFAULT_PHASE_ID),
     typicalCap: settings.typicalCap ?? DEFAULT_TYPICAL_CAP,
     printBlackOnly: settings.printBlackOnly === true,
-    printCapitals: settings.printCapitals === true,
+    printCapitals: settings.printCapitals !== false,
     lockedElementIds: new Set(settings.lockedElementIds ?? []),
     lockedCategories: new Set(settings.lockedCategories ?? []),
     addons: merge<AddonSetupEntry>([], stored, "addon"),
@@ -660,9 +694,24 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
       const rec = stored.get(ORGANIZATION_ROUTING_ZONES_ID);
       return rec && !rec.deleted && rec.entry.type === "routing_zone_rules" ? rec.entry.rules : [];
     })(),
+    ...(() => {
+      const surfaceCoverageTargets = merge<SurfaceCoverageTargetEntry>([], stored, "surface_coverage_target");
+      const watched = new Set<string>();
+      for (const row of surfaceCoverageTargets) {
+        const t = row.entry.target;
+        if ("roomId" in t.target) watched.add(t.target.roomId);
+        else watched.add(t.target.zone.levelId);
+        for (const id of t.finishIds) watched.add(id);
+      }
+      return {
+        surfaceCoverageTargets,
+        surfaceCoverageTargetById: new Map(surfaceCoverageTargets.map((row) => [row.entry.target.id, row])),
+        surfaceCoverageWatchedIds: watched,
+      };
+    })(),
     stored,
   };
-  cache.set(model.elements, { key: packStyles.key, org });
+  cache.set(model.elements, { key: packStyles.key, graphicKey: builtInGraphics.key, org });
   return org;
 }
 
@@ -729,10 +778,13 @@ export function rebuiltElementBase(id: ElementId, previous: ModelElementBase | u
 }
 
 /** Kinds that are not model content: they belong to no group and no phase. */
-const UNORGANIZED_KINDS: ReadonlySet<BimElement["kind"]> = new Set([
+const UNORGANIZED_KINDS: ReadonlySet<string> = new Set([
+  // The record of an IFC import (`import/import-record.ts`).
+  "ifc_import",
   "view",
   "view_template",
   "sheet",
+  "sheet_set",
   "viewport",
   "drawing_item",
   "tag",
@@ -877,6 +929,8 @@ export interface DisplayContext {
   readonly plannedDate?: string;
   /** Opt in to following linked phases during live playback. Otherwise keep the view phase. */
   readonly followPlannedPhase?: boolean;
+  /** Saved installed-status view filter (#2291): filters elements by recorded status on `on`. */
+  readonly installStatusFilter?: ViewInstallStatusFilter;
 }
 
 export function displayContextOf(view: Pick<ViewElement, "props"> | null | undefined): DisplayContext {
@@ -885,6 +939,7 @@ export function displayContextOf(view: Pick<ViewElement, "props"> | null | undef
     ...(props?.phaseId ? { phaseId: props.phaseId } : {}),
     ...(props?.phaseFilterId ? { phaseFilterId: props.phaseFilterId } : {}),
     ...(props?.groupDisplay ? { groupDisplay: props.groupDisplay } : {}),
+    ...(props?.installStatusFilter ? { installStatusFilter: props.installStatusFilter } : {}),
   };
 }
 

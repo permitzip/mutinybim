@@ -5,6 +5,7 @@ import {
   declaredConnectorDemand,
   elementsOfKind,
   linkDesign,
+  livePartType,
   loadPointLoad,
   paramValue,
   partNode,
@@ -137,8 +138,7 @@ export function pairedHydronicSystemKind(kind: string): string | null {
 }
 
 function partDefOf(elements: Elements, part: PartInstance): PartTypeDefinition | null {
-  const type = elements[part.typeId];
-  return type?.kind === "part_type" ? type.definition : null;
+  return livePartType(elements, part)?.definition ?? null;
 }
 
 function connectorDefOf(def: PartTypeDefinition, connectorId: string): PartConnector | null {
@@ -536,6 +536,9 @@ function carryHydronicPlantLoads({ elements, tree, systemKind, neighbours, own, 
     if (!def) continue;
     const conn = connectorDefOf(def, connId);
     if (!conn || conn.domain !== "pipe" || conn.flowDirection === "out") continue;
+
+    // A second plant on the return is another end of the circuit, not a load on it. The coils already put its water there.
+    if (isHydronicReturnKind(conn.systemKind) && connectorRoleOf(elements, part, connId) === "source") continue;
 
     // Parallel inlets on one return tree share the same supply circuit. Its total
     // says nothing about each leg's share. Leave those loads to their own ports.

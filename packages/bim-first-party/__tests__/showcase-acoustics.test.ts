@@ -51,7 +51,7 @@ it("prints the treatment marks on A-107 without crowding other plans", () => {
 it("changes one mounted face and the printed schedule, preserving the shell, stock, neighbour and prior packet", () => {
   const before = stock(model);
   const page = sheet(model);
-  expect(page.match(/Assumed/g)).toHaveLength(4);
+  expect(page.match(/Assumed/gi)).toHaveLength(4);
   expect(before.faceArea).toEqual(measure("area", 5.04, "m2"));
   expect(body(model, first)).toMatchObject({ center: [0, 50, 600], size: [600, 50, 1200] });
   const moved = edit({ type: "set_parameters", id: first, scope: "instance", values: { ac_gap: 75 } });
@@ -60,7 +60,7 @@ it("changes one mounted face and the printed schedule, preserving the shell, sto
   expect(stock(moved).cuts).toEqual(before.cuts);
   expect(stock(moved).rows[0]).toMatchObject({ basis: "Not proven / no match", bands: null, mountId: "w-l2-wet" });
   expect(stock(moved).rows.slice(1)).toEqual(before.rows.slice(1));
-  expect(sheet(moved).match(/Assumed/g)).toHaveLength(3);
+  expect(sheet(moved).match(/Assumed/gi)).toHaveLength(3);
   expect(sheet(model)).toBe(page);
   expect(stock(JSON.parse(JSON.stringify(moved)))).toEqual(stock(moved));
   expect(stock(edit({ type: "set_parameters", id: first, scope: "instance", values: { ac_gap: 25 } }, moved))).toEqual(before);
@@ -457,7 +457,7 @@ it("checks vertical support across the entire cut before matching or reflecting"
 it("withholds a wall panel proof and reading when a native hosted cut breaks its backing", () => {
   const before = withSources([lab]);
   const panel = before.elements["ac-201-W03"];
-  if (panel?.kind !== "part" || panel.host?.kind !== "wall_face") throw new Error("Missing wall panel");
+  if (panel?.kind !== "part" || panel.host?.kind !== "wall_face" || typeof panel.host.side !== "number") throw new Error("Missing wall panel");
   expect(stock(before).rows[2]).toMatchObject({ basis: "Source match", bands: lab.bands });
   const simulation = listening(before);
   const samples = new Float32Array(1200);
@@ -496,7 +496,7 @@ it("withholds a wall panel proof and reading when a native hosted cut breaks its
 it("uses the round cut outline rather than its bounding box when checking panel backing", () => {
   const before = withSources([lab]);
   const panel = before.elements["ac-201-W03"];
-  if (panel?.kind !== "part" || panel.host?.kind !== "wall_face") throw new Error("Missing wall panel");
+  if (panel?.kind !== "part" || panel.host?.kind !== "wall_face" || typeof panel.host.side !== "number") throw new Error("Missing wall panel");
   const command = { type: "create_hosted", elementId: "test-w03-corner", kind: "opening", openingType: "opening",
     hostId: panel.host.elementId, s: panel.host.stationMm + 332, side: panel.host.side,
     size: { widthMm: 80, heightMm: 80 } } as const;

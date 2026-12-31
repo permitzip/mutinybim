@@ -28,6 +28,10 @@ export const AIR_RUN_DOMAIN = "duct";
 export const RUN_DOMAINS = [AIR_RUN_DOMAIN, "pipe", "conduit", "profile"] as const;
 export type RunDomain = (typeof RUN_DOMAINS)[number];
 export const ROUTING_PROFILE_FEATURE = "routing:profile_paths";
+/** Peers can store a pipe system’s explicit plan-heading policy. */
+export const ROUTING_PIPE_HEADINGS_FEATURE = "routing:pipe_plan_headings";
+/** Peers take an air run at any slope, not only the listed ones: an older app lists such a run as an open issue and refuses edits that move it. */
+export const ROUTING_ANY_SLOPE_FEATURE = "routing:any_slope";
 
 export const PIPE_MATERIALS = ["copper", "pex", "cpvc", "cast_iron", "pvc", "abs", "steel", "black_steel", "galvanized", "pp_r", "csst", "pe"] as const;
 export type PipeMaterial = (typeof PIPE_MATERIALS)[number];
@@ -259,6 +263,12 @@ export interface RunFitting extends RunElementBase {
   readonly params?: Readonly<Record<string, number | string>>;
   /** Measured distance from the trunk face to the straight branch for a tap without a named family. */
   readonly tapDepthMm?: number;
+  /**
+   * Set when a delete took this takeoff's branch off and kept the takeoff
+   * (`takeoffs: "keep"`), so its empty port is an open end to route from and
+   * not a leftover. Dropped as soon as something joins it.
+   */
+  readonly branchKept?: true;
   /** Authored: an engineer's own loss coefficient, which wins over every source. */
   readonly coefficientOverride?: CoefficientOverride;
   /** Authored, duct and pipe: set with the segments it joins (routing and insulation edits write both). */

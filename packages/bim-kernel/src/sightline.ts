@@ -1,3 +1,4 @@
+import { drawingCaps } from "./annotation/drawing-caps";
 import { lengthLabelText, type LengthLabel } from "./length-label";
 import { layoutResolved, resolveNote } from "./annotation/text-note";
 import type { Command } from "./commands";
@@ -5,8 +6,9 @@ import { lengthText, type UnitSystem } from "./display-units";
 import { kindRowOf } from "./kinds/rows";
 import { resolveElementMaterial } from "./materials";
 import { displayResolver, organizationOf } from "./organization/model";
+import { phaseStandingOf } from "./organization/standing";
 import { materialVisibleTransmittance, spatialOcclusionOf } from "./spatial-occlusion";
-import { bodyPlanBoxes, firstMeeting, lineBodyOf, NO_BODY_KINDS, planeZ, type LineBody } from "./through/body-line";
+import { bodyPlanBoxes, firstMeeting, lineBodyOf, NO_BODY_KINDS, planeZ, surfaceTopAt, type LineBody } from "./through/body-line";
 import { asElementId, type BimElement, type ModelState, type Vec2 } from "./types";
 import { boxFromAabb, elementsAabb, type Aabb3, type Point3 } from "./view3d";
 import { derivedId } from "./derived-id";
@@ -317,7 +319,7 @@ function topAt(occ: Occluder | undefined, p: Point3): number | null {
     const z = planeZ(pr.top, p.x, p.y);
     if (Math.abs(z - p.z) <= near && (best === null || Math.abs(z - p.z) < Math.abs(best - p.z))) best = z;
   }
-  return best;
+  return best ?? surfaceTopAt(occ, p, near);
 }
 
 /** An element in words: its mark, else its name, else its kind ("Wall", "Slab", "Part"). */
@@ -354,13 +356,14 @@ export function sightlineVisibility(model: ModelState, query: SightlineQuery): S
   const eye = query.eye;
   const phaseId = organizationOf(model).activePhaseId;
   const display = displayResolver(model, { phaseId, phaseFilterId: COMPLETE });
+  const standing = phaseStandingOf(model, { phaseId, phaseFilterId: COMPLETE });
   const groundMm = query.groundMm ?? eye.z - SIGHTLINE_EYE_HEIGHT_MM;
   const n = Math.max(1, Math.min(SIGHTLINE_SAMPLES_MAX, Math.round(query.samplesPerSide ?? SIGHTLINE_SAMPLES_DEFAULT)));
   const boxes: Array<{ id: string; box: Aabb3 }> = [];
   const unmeasured: string[] = [];
   for (const id of query.targets) {
     const el = model.elements[id];
-    const box = el && display(el).visible ? elementsAabb(model, [id], { solidOnly: true }) : null;
+    const box = el && display(el).visible ? elementsAabb(model, [id], { solidOnly: true, standing }) : null;
     if (box) boxes.push({ id, box });
     else unmeasured.push(id);
   }
@@ -590,7 +593,7 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
     const slope = (c.lineAtTargetMm - eye.z) / reach;
     const carried = reach + Math.min(beyond - FT_MM, 3 * FT_MM);
     line("grazing", { x: eyeU, y: eye.z }, { x: u(carried), y: round1(eye.z + slope * carried) }, "thin", "center");
-    const screen = (c.occluderLabel ?? "screen").toUpperCase();
+    const screen = drawingCaps(c.occluderLabel ?? "screen");
     // Ends just short of the screen, on the eye's side, and 45 mm of paper short of the target, clear of the dimension's words.
     const short = u(c.grazingDistanceMm) - run * scale;
     const clear = targetU - run * 45 * scale;
@@ -610,7 +613,7 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
   const who = spec.targetLabel ?? target.id;
   const outcome = `${who}: ${verdict}, ${target.visibleSamples} OF ${target.samples} SAMPLES SEEN\n`;
   const caption: string | LengthLabel = c.clearanceMm === null
-    ? outcome + sightlineClearanceText(c, units).toUpperCase()
+    ? outcome + drawingCaps(sightlineClearanceText(c, units))
     : { kind: "length", mm: Math.abs(c.clearanceMm), prefix: outcome + "TOP ", suffix: c.clearanceMm >= 0 ? " BELOW THE SIGHTLINE" : " ABOVE THE SIGHTLINE", units };
   text("verdict", { x: crop.min.x, y: crop.max.y }, caption, "left");
   return [

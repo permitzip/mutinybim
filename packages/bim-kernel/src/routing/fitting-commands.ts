@@ -1,3 +1,5 @@
+import { arbitraryPipeHeadings } from "./route-angles";
+import { peerReads } from "../elements/feature";
 import { z } from "zod";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { finish, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
@@ -9,16 +11,18 @@ import { chooseFitting, roomForFittings } from "./commands";
 import { coefficientTableSchema, entryIssue } from "./fittings/coefficients";
 import { ogeeLength, straightPiece, transitionSeat } from "./fittings/geometry";
 import { familyMismatch, fittingFamily, missingFittingFamilyWords, paramIssue, resolveFitting, resolveParams } from "./fittings/library";
-import { add3, dir3, dot3, len3, p3, round3, scale3, segmentAxis, sub3, unit3, withLink } from "./geometry";
+import { add3, dir3, dot3, isPlumbLeg, len3, p3, round3, scale3, segmentAxis, sub3, unit3, withLink } from "./geometry";
 import { lastResortFittingWords } from "./last-resort";
 import { RunPropagator, settleTransitionShifts, settledShiftWords } from "./propagate";
-import { branchClearance, runLabel } from "./validate";
+import { branchClearance, RUN_LEVEL_MM, runLabel } from "./validate";
 import { executePipeCommand, pipeCommandSchemas } from "./pipe/commands";
 import { pipeDesignSchema, serviceOf } from "./pipe/design";
 import { jointIssue, pipeFittingLabel, pipeParams } from "./pipe/families";
-import { shortestStraightMm } from "./pipe/geometry";
+import { shortestStraightMm, trappedTurnIssue } from "./pipe/geometry";
+import { isListedSlope } from "./pipe/turn-angles";
 import { runInsulationSchema, runSizingCriteriaSchema } from "./run-insulation";
-import { DUCT_MATERIALS, FITTING_SLOTS, type CoefficientTable, type FittingChoice, type FittingSlot, type MepSystem, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize, type SystemDesign } from "./types";
+import { requireRunHeights, runHeightSchema } from "./run-height";
+import { DUCT_MATERIALS, FITTING_SLOTS, AIR_RUN_DOMAIN, ROUTING_ANY_SLOPE_FEATURE, ROUTING_PIPE_HEADINGS_FEATURE, type CoefficientTable, type FittingChoice, type FittingSlot, type MepSystem, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize, type SystemDesign } from "./types";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
 /**
@@ -100,7 +104,7 @@ export const fittingCommandSchemas = [
     fromMm: z.number().finite().positive(),
     toMm: z.number().finite().positive().optional(),
     /** New centreline height above the level floor (mm). */
-    elevationMm: z.number().finite().min(-30_000).max(30_000),
+    elevationMm: runHeightSchema,
     style: z.enum(["45", "90"]),
   }),
   ...pipeCommandSchemas,
@@ -153,7 +157,7 @@ function swapFitting(model: ModelState, cmd: Extract<FittingCommand, { type: "sw
   const system = systemOf(working, f);
   const sizes = f.fittingType === "accessory" && main ? [main] : f.ports.map((p) => p.size);
   const baseFit = { fittingType: f.fittingType, domain: f.domain, sizes, systemKind: system.systemKind, ...(f.angleDeg !== undefined ? { angleDeg: f.angleDeg } : {}), ...(main ? { main } : {}) };
-  const why = familyMismatch(family, baseFit);
+  const why = familyMismatch(family, baseFit) ?? trappedTurnIssue(f, family);
   if (why) refuse("profile_incompatible", `The ${name} can't be a ${family.name}: ${why}`, [f.id]);
   const bad = paramIssue(family, cmd.params);
   if (bad) refuse("invalid_value", `${family.name}: ${bad}`, [f.id]);
@@ -320,6 +324,7 @@ function setSystemDesign(model: ModelState, cmd: Extract<FittingCommand, { type:
     }
     table = cmd.coefficientTable;
   }
+  if (cmd.design?.pipe?.planHeadings !== undefined && !peerReads(ROUTING_PIPE_HEADINGS_FEATURE)) refuse("unsupported_geometry", "This model server does not store pipe plan headings yet", [system.id]);
   const { insulation: newInsulation, sizing: newSizing, ...rest } = cmd.design ?? {};
   if (newSizing && system.domain !== "duct") refuse("invalid_value", `${system.name} is ${system.domain}; duct sizing defaults go on duct systems`, [system.id]);
   if (newInsulation && system.domain !== "duct" && system.domain !== "pipe") refuse("invalid_value", `${system.name} is ${system.domain}; insulation defaults go on duct and pipe systems`, [system.id]);
@@ -410,9 +415,11 @@ function jog(ctx: JogContext, seg: RunSegment, s: number, d: RunPoint, style: Of
   if (Math.abs(dot3(dh, u)) > 1e-6) refuse("unsupported_geometry", `An offset moves ${name} sideways, up or down, square to it; this one runs along it`, [seg.id]);
   const level = Math.abs(u.z) < 1e-6;
   const workDeg = workingAngleOf(model);
-  const pure = level ? Math.abs(dh.z) < 1e-6 || Math.hypot(dh.x, dh.y) < 1e-6 : Math.abs(dh.z) < 1e-6 && planOk(dh, workDeg);
-  if (!pure) refuse("unsupported_geometry", level ? `Offset ${name} either sideways or up / down, one at a time` : `A riser offsets level, east-west, north-south or at 45°`, [seg.id]);
   const system = systemOf(working, seg);
+  if (system.design?.pipe?.planHeadings === "any" && !peerReads(ROUTING_PIPE_HEADINGS_FEATURE)) refuse("unsupported_geometry", "This model server does not store pipe plan headings yet", [system.id]);
+  const freeHeading = arbitraryPipeHeadings(seg.domain, system.systemKind, system.design?.pipe?.planHeadings);
+  const pure = level ? Math.abs(dh.z) < 1e-6 || Math.hypot(dh.x, dh.y) < 1e-6 : Math.abs(dh.z) < 1e-6 && (freeHeading || planOk(dh, workDeg));
+  if (!pure) refuse("unsupported_geometry", level ? `Offset ${name} either sideways or up / down, one at a time` : `${name} isn't level, so it offsets level, east-west, north-south or at 45°`, [seg.id]);
   const offsetChoice = style === "ogee" ? chooseFitting(system, "offset", seg.domain, [seg.size, seg.size], undefined, undefined) : null;
   const bend = typeof offsetChoice?.fields.params?.bend_angle_deg === "number" ? offsetChoice.fields.params.bend_angle_deg : 45;
   const along = style === "90" ? 0 : style === "45" ? dl : Math.round(ogeeLength(dl, bend) * 1000) / 1000;
@@ -449,6 +456,11 @@ function jog(ctx: JogContext, seg: RunSegment, s: number, d: RunPoint, style: Of
   } else {
     const legVec = style === "90" ? d : add3(scale3(u, dl), d);
     const leg = unit3(legVec);
+    // Beside a sloping run the leg between the two bends takes a slope of its own, which an older app would refuse.
+    if (seg.domain === AIR_RUN_DOMAIN && Math.abs(legVec.z) >= RUN_LEVEL_MM && !isPlumbLeg(legVec) && !isListedSlope(legVec) && !peerReads(ROUTING_ANY_SLOPE_FEATURE)) {
+      const slope = (Math.asin(Math.abs(leg.z)) * 180) / Math.PI;
+      refuse("unsupported_geometry", `The piece between the two bends would slope at ${Math.round(slope * 10) / 10}°, and the model server or a connected app can't take a run at that slope yet. Update it, or offset ${name} with 90° bends`, [seg.id]);
+    }
     const angle = style === "90" ? 90 : 45;
     const e1 = newId(ctx, "f");
     const midId = newId(ctx, "s");
@@ -545,6 +557,7 @@ function offsetRun(model: ModelState, cmd: Extract<FittingCommand, { type: "offs
 
 function changeElevation(model: ModelState, cmd: Extract<FittingCommand, { type: "change_elevation" }>): ExecuteResult {
   const seg = requireKind(new TrackedReader(model).get(asElementId(cmd.segmentId)), "run_segment");
+  requireRunHeights(model, seg.levelId, [cmd.elevationMm]);
   if (Math.abs(seg.start.z - seg.end.z) > 0.5) refuse("unsupported_geometry", `${runLabel(model.elements, seg)} isn't level; change the height of a level run`, [seg.id]);
   const dz = cmd.elevationMm - seg.start.z;
   if (Math.abs(dz) <= model.settings.connectorToleranceMm) refuse("invalid_value", `${runLabel(model.elements, seg)} is already at ${lengthText(cmd.elevationMm, unitSystemOf(model))}`, [seg.id]);

@@ -18,6 +18,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { runScript, sliceModel, type ScriptDefinition } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { derivedIfcGuid, exportIfc, ifcEntityName, importIfc, isUuid, ownAttributes, predefinedTypes, primaryClass, projectNamespace, readStep, uuidToIfcGuid, type ReadEntity, type StepFile } from "../src";
+import { partEntity, partHomes } from "../src/part-entities";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import kitchen from "../../bim-script/examples/commercial-kitchen-dwv-grease";
 import recirc from "../../bim-script/examples/domestic-water-recirc-pressure-loss";
@@ -30,6 +31,7 @@ const PROJECT = { id: PROJECT_ID, name: "Synthetic part classes" };
 /** What each first-party plumbing part is written as: entity and PredefinedType. */
 const EXPECTED: Readonly<Record<string, readonly [string, string]>> = {
   "builtin:plumbing-wc-flush-tank@1": ["IfcSanitaryTerminal", "TOILETPAN"],
+  "builtin:plumbing-wc-flush-tank-private@1": ["IfcSanitaryTerminal", "TOILETPAN"],
   "builtin:plumbing-wc-flushometer@1": ["IfcSanitaryTerminal", "TOILETPAN"],
   "builtin:plumbing-urinal@1": ["IfcSanitaryTerminal", "URINAL"],
   "builtin:plumbing-lavatory@1": ["IfcSanitaryTerminal", "WASHHANDBASIN"],
@@ -63,7 +65,11 @@ const EXPECTED: Readonly<Record<string, readonly [string, string]>> = {
   "builtin:plumbing-booster-pump@1": ["IfcPump", "USERDEFINED"],
   "builtin:plumbing-sump-pump@1": ["IfcPump", "SUMPPUMP"],
   "builtin:plumbing-sewage-ejector@1": ["IfcPump", "SUBMERSIBLEPUMP"],
+  "builtin:plumbing-condensate-pump@1": ["IfcPump", "SUMPPUMP"],
   "builtin:plumbing-grease-interceptor@1": ["IfcInterceptor", "GREASE"],
+  "builtin:fp-sprinkler-pendent@1": ["IfcFireSuppressionTerminal", "SPRINKLER"],
+  "builtin:fp-sprinkler-upright@1": ["IfcFireSuppressionTerminal", "SPRINKLER"],
+  "builtin:fp-sprinkler-sidewall@1": ["IfcFireSuppressionTerminal", "SPRINKLER"],
   "builtin:plumbing-roof-drain@1": ["IfcWasteTerminal", "ROOFDRAIN"],
   "builtin:plumbing-overflow-roof-drain@1": ["IfcWasteTerminal", "ROOFDRAIN"],
   "builtin:plumbing-vtr@1": ["IfcStackTerminal", "USERDEFINED"],
@@ -83,7 +89,20 @@ const EXPECTED: Readonly<Record<string, readonly [string, string]>> = {
   "builtin:plumbing-cleanout@1": ["IfcValve", "USERDEFINED"],
   "builtin:plumbing-sediment-trap@1": ["IfcValve", "USERDEFINED"],
   "builtin:plumbing-sanitary-manhole-existing@1": ["IfcValve", "USERDEFINED"],
+  "builtin:plumbing-drain-outfall@1": ["IfcWasteTerminal", "USERDEFINED"],
+  "builtin:hanger-clevis-1@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:hanger-clevis-2@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:hanger-clevis-3@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:hanger-clevis-4@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:hanger-clevis-6@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:hanger-strut-single@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:hanger-trapeze-18@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:hanger-trapeze-24@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:hanger-trapeze-36@1": ["IfcDiscreteAccessory", "USERDEFINED"],
+  "builtin:roof-scupper-overflow@1": ["IfcWasteTerminal", "ROOFDRAIN"],
+  "builtin:overflow-downspout-nozzle@1": ["IfcWasteTerminal", "USERDEFINED"],
   // Product options and their additional service templates.
+  "builtin:plumbing-rpz-zurn-wilkins-375-4-in-nrs-flanged@1": ["IfcValve", "DOUBLECHECK"],
   "builtin:aav-pvc-15-oatey-sure-vent-39228@1": ["IfcValve", "ANTIVACUUM"],
   "builtin:aav-pvc-15@1": ["IfcValve", "ANTIVACUUM"],
   "builtin:aav-pvc-20-oatey-sure-vent-39016@1": ["IfcValve", "ANTIVACUUM"],
@@ -148,6 +167,8 @@ const EXPECTED: Readonly<Record<string, readonly [string, string]>> = {
   "builtin:plumbing-water-meter-b-meters-wde-k50-dn50@1": ["IfcFlowMeter", "WATERMETER"],
   "builtin:plumbing-water-softener-watts-m4418w@1": ["IfcFilter", "WATERFILTER"],
   "builtin:plumbing-wc-flush-tank-kohler-k-3999@1": ["IfcSanitaryTerminal", "TOILETPAN"],
+  "builtin:plumbing-wc-flush-tank-kohler-k-3999@2": ["IfcSanitaryTerminal", "TOILETPAN"],
+  "builtin:plumbing-wc-flush-tank-private-kohler-k-3999@1": ["IfcSanitaryTerminal", "TOILETPAN"],
   "builtin:plumbing-wc-flushometer-kohler-k-4325@1": ["IfcSanitaryTerminal", "TOILETPAN"],
   "builtin:water-closet-floor-kohler-k-4350@1": ["IfcSanitaryTerminal", "TOILETPAN"],
 };
@@ -189,6 +210,18 @@ describe("a part is written as what it is (#258 item 6)", () => {
     expect(got).toEqual(EXPECTED);
   });
 
+  it("reads accessory roles independently of display names and leaves unrelated accessories alone", () => {
+    expect(partHomes("IfcDiscreteAccessory", "USERDEFINED", "pipe_hanger")).toEqual(["IfcValve"]);
+    expect(partHomes("IfcDiscreteAccessory", "USERDEFINED", "Firm brace")).toEqual([]);
+    expect(partHomes("IfcDiscreteAccessory", "BRACKET", "pipe_hanger")).toEqual([]);
+    // Another program's sprinkler carries no role, so it keeps its own mapping (#419).
+    expect(partHomes("IfcFireSuppressionTerminal", "SPRINKLER", "sprinkler_head")).toEqual(["IfcValve"]);
+    expect(partHomes("IfcFireSuppressionTerminal", "SPRINKLER")).toEqual([]);
+    expect(partEntity("IfcValve", {}, "Pipe hanger, clevis")?.entity).toBe("IfcValve");
+    expect(partEntity("IfcValve", {}, "Condensate pump")?.entity).toBe("IfcValve");
+    expect(partEntity("IfcValve", { accessory_role: "condensate_pump" }, "Bomba de condensado")).toEqual({ entity: "IfcPump", predefinedType: "SUMPPUMP" });
+  });
+
   it("names a user-defined kind by the part's family, and its type object agrees", () => {
     library.forEach((row, i) => {
       const w = written(file, guidOf(`part-${i}`));
@@ -196,7 +229,7 @@ describe("a part is written as what it is (#258 item 6)", () => {
       if (w.predefinedType === "USERDEFINED") expect(w.objectType).toBe(row.entry.definition.familyName);
     });
     // Each type object is the entity's own type entity, with the same PredefinedType.
-    const types = [...file.entities.values()].filter((e) => /^IFC(VALVE|SANITARYTERMINAL|WASTETERMINAL|BOILER|BURNER|ELECTRICAPPLIANCE|TANK|FLOWMETER|PUMP|INTERCEPTOR|STACKTERMINAL|FILTER)TYPE$/.test(e.type));
+    const types = [...file.entities.values()].filter((e) => /^IFC(DISCRETEACCESSORY|VALVE|SANITARYTERMINAL|WASTETERMINAL|BOILER|BURNER|ELECTRICAPPLIANCE|TANK|FLOWMETER|PUMP|INTERCEPTOR|STACKTERMINAL|FILTER|FIRESUPPRESSIONTERMINAL)TYPE$/.test(e.type));
     expect(new Set(types.map((t) => t.type))).toEqual(new Set(Object.values(EXPECTED).map(([entity]) => `${entity.toUpperCase()}TYPE`)));
     expect(out.report.warnings.filter((w) => /is not a .* type/.test(w))).toEqual([]);
   });
@@ -289,6 +322,27 @@ describe("our own export brings every part back as the class it had", () => {
     for (const el of plan.records) if (el.kind === "part" && el.provenance?.ifcGlobalId && el.provenance.ifcGlobalId in before) after[el.provenance.ifcGlobalId] = is(el);
     return { before, after, entities };
   }
+
+  it("round trips renamed hangers, roof parts and condensate pumps by role, even with translated labels", () => {
+    const roles = new Set(["pipe_hanger", "roof_scupper", "downspout_nozzle", "condensate_pump"]);
+    const renamed = activePackSet().items(PART_TYPE_POINT).flatMap(({ entry }, i) => {
+      const role = entry.definition.typeValues.accessory_role;
+      if (typeof role !== "string" || !roles.delete(role)) return [];
+      const definition = { ...entry.definition, familyName: "Familia " + i, typeName: "Tipo " + i,
+        typeParams: entry.definition.typeParams.map(p => p.name === "accessory_role" ? { ...p, label: "Función" } : p) };
+      const typeId = asElementId("renamed-type-" + i);
+      return [
+        { version: 1, authoredRev: {}, id: typeId, kind: "part_type", definition },
+        { version: 1, authoredRev: {}, id: asElementId("renamed-part-" + i), kind: "part", typeId, levelId: asElementId("lvl-1"),
+          position: { x: i * 1000, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "P-" + i, values: {} },
+      ] as BimElement[];
+    });
+    expect(roles.size).toBe(0);
+    const { before, after, entities } = roundTrip(syntheticModel(renamed));
+    expect(Object.keys(before)).toHaveLength(4);
+    expect(entities).toEqual(new Set(["IfcDiscreteAccessory", "IfcWasteTerminal", "IfcPump"]));
+    expect(after).toEqual(before);
+  });
 
   it("the showcase", () => {
     const { before, after, entities } = roundTrip(createShowcaseDemoModel("showcase-part-classes"));

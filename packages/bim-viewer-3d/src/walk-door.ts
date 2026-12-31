@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { gripOnFace, type GripBox, type OpenMotion, type PartGrip, type RideOf, type Vec2 } from "@permitzip/bim-kernel";
 import { MM, kernelToScene } from "./coords";
 import type { Solid } from "./native-geometry";
+import { ensureBoxUVs } from "./procedural-textures";
 import { isMesh } from "./scene-objects";
 import { leafBox, outerPart } from "./walk-door-grips";
 import { leafMotion } from "./walk-doors";
@@ -13,6 +14,7 @@ import type { WalkRider } from "./walk-mover-point";
 export interface WalkDoorSpec {
   readonly operation: string;
   readonly sectional?: boolean;
+  readonly straightLiftMm?: number;
   readonly along: Vec2;
   readonly sweeps: readonly { readonly hinge: Vec2; readonly toward: Vec2; readonly out: Vec2; readonly r: number }[];
 }
@@ -40,21 +42,27 @@ interface Piece {
 
 /** classBodySolids merges prisms by finish. Recover each closed prism without
  * writing into the viewer's cached buffers. Bounds are in the door's axes. */
-function pieces(solid: Solid, finish: THREE.Material, axes: THREE.Matrix4): Piece[] {
+function pieces(solid: Solid, finish: THREE.Material, axes: THREE.Matrix4, laid?: THREE.BufferGeometry): Piece[] {
   const body = solid.mesh;
   if (!body?.prismEnds) return [];
+  // The viewer lays a finish before the prisms separate. Boards can share vertices,
+  // but a painting can give each corner of the same vertex a different place on it.
+  const maps = ["uv", "uv1"].flatMap(name => {
+    const source = laid?.getAttribute(name);
+    if (source && (laid?.index?.count ?? source.count) === body.indices.length) return [{ name, source, index: laid?.index }];
+    if (name === "uv" && body.uvs) return [{ name, source: new THREE.BufferAttribute(body.uvs, 2), index: new THREE.BufferAttribute(body.indices, 1) }];
+    return [];
+  });
   let start = 0;
   let range = 0;
   const point = new THREE.Vector3();
   return body.prismEnds.map(end => {
     const positions = new Float32Array((end - start) * 3);
-    const uv = body.uvs ? new Float32Array((end - start) * 2) : null;
     const bounds = new THREE.Box3();
     for (let i = start; i < end; i++) {
       const v = body.indices[i];
       if (v === undefined) continue;
       point.fromArray(body.positions, 3 * v).toArray(positions, (i - start) * 3);
-      if (uv && body.uvs) uv.set(body.uvs.subarray(2 * v, 2 * v + 2), (i - start) * 2);
       point.x += solid.center[0];
       point.y += solid.center[1];
       point.z += solid.center[2];
@@ -65,11 +73,19 @@ function pieces(solid: Solid, finish: THREE.Material, axes: THREE.Matrix4): Piec
     let travel = body.travel?.[range];
     while (travel && travel.to <= first) travel = body.travel?.[++range];
     const motion = travel && travel.from <= first ? travel.motion : undefined;
-    start = end;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    if (uv) geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    for (const { name, source, index } of maps) {
+      const uv = new THREE.BufferAttribute(new Float32Array((end - start) * 2), 2);
+      for (let i = start; i < end; i++) {
+        const v = index?.getX(i) ?? i;
+        uv.setXY(i - start, source.getX(v), source.getY(v));
+      }
+      geometry.setAttribute(name, uv);
+    }
+    start = end;
     geometry.computeVertexNormals();
+    ensureBoxUVs(geometry);
     const mesh = new THREE.Mesh(geometry, finish);
     mesh.position.fromArray(solid.center);
     return { mesh, bounds, motion, closes: solid.group === "closure" };
@@ -184,12 +200,13 @@ export class WalkDoor {
   constructor(
     scene: THREE.Scene, spec: WalkDoorSpec, solids: readonly Solid[], material: (solid: Solid) => THREE.Material,
     fittings: readonly WalkRider[] = [], collision?: { root: THREE.Group; id: string },
+    drawn: readonly THREE.Mesh[] = [],
   ) {
     const along = direction(spec.along);
     const normal = up.clone().cross(along);
     const axes = new THREE.Matrix4().makeBasis(along, up, normal);
     const project = axes.clone().invert();
-    const all = solids.flatMap(s => pieces(s, material(s), project));
+    const all = solids.flatMap((s, i) => pieces(s, material(s), project, drawn[i]?.geometry));
     // Both jambs and the header reach the very top. Even the tallest stile
     // stops underneath the header. This works with widened and offset frames.
     const opening = extent(all);
@@ -202,11 +219,10 @@ export class WalkDoor {
     const panel = panels[0]?.bounds;
     const track = all.findLast(p => !p.closes)?.bounds;
     if (spec.sectional && panel && track) {
-      // SECTIONAL_DOOR_BODY emits its lining, if any, then the vertical and
-      // horizontal track on each side. They stay where they are: the sections
-      // follow the last one's elevation, on its side of the wall.
+      // On returning tracks the last fixed part gives the turn elevation.
+      // Straight tracks instead carry every section up by the same distance.
       const side = Math.sign(track.min.z + track.max.z - panel.min.z - panel.max.z);
-      this.roll(panels, axes, along, normal, side, (track.min.y + track.max.y) / 2);
+      this.roll(panels, axes, along, normal, side, (track.min.y + track.max.y) / 2, spec.straightLiftMm);
     } else if (moving.length && spec.operation === "ROLLINGUP") {
       this.roll(moving, axes, along, normal);
     } else {
@@ -292,7 +308,7 @@ export class WalkDoor {
 
   /** Group overlapping stiles, rails and glass into rigid sections. As each
    * top hinge reaches the header it follows the horizontal track. */
-  private roll(parts: Piece[], axes: THREE.Matrix4, along: THREE.Vector3, normal: THREE.Vector3, side = 1, trackY?: number): void {
+  private roll(parts: Piece[], axes: THREE.Matrix4, along: THREE.Vector3, normal: THREE.Vector3, side = 1, trackY?: number, straightLiftMm?: number): void {
     const box = extent(parts);
     const sections: Piece[][] = [];
     let top = -Infinity;
@@ -330,6 +346,12 @@ export class WalkDoor {
     if (!panels.some((p) => this.grips(p.pivot, axes, p.box, 0, p.on, 0))) {
       const held = panels.find((p) => p.box.max.y > box.min.y + LIFT_FROM_M) ?? panels.at(-1);
       if (held) this.plainHandles(held.pivot, axes, held.box, 0);
+    }
+    if (straightLiftMm !== undefined) {
+      this.motions.push(t => {
+        for (const { pivot, origin } of panels) pivot.position.y = origin.y + t * straightLiftMm * MM;
+      });
+      return;
     }
     const turn = trackY ?? top;
     this.motions.push(t => {

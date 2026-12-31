@@ -37,14 +37,14 @@ export function ApprovalNotices({ approvals, modelId, modelName, onSignedOut }: 
 
   if (waiting.length === 0 && !problem && !result) return null
   return (
-    <div role="region" aria-label="Waiting for your approval" data-testid="approval-notices" className="flex flex-none flex-col gap-1.5 border-b border-(--mutiny-border) bg-(--mutiny-accent-subtle) px-3 py-2 text-sm text-(--mutiny-text)">
+    <div role="region" aria-label="Waiting for your approval" data-testid="approval-notices" data-mutiny-approval="approval-notices" className="flex flex-none flex-col gap-1.5 border-b border-(--mutiny-border) bg-(--mutiny-accent-subtle) px-3 py-2 text-sm text-(--mutiny-text)">
       {waiting.slice(0, APPROVALS_SHOWN).map((item) => (
         <div key={item.id} role="status" className="flex flex-wrap items-center gap-2" data-testid="approval-notice">
           <span className="min-w-0 flex-1 basis-64 break-words">
             <strong>{item.assistant}</strong> {item.outdated ? 'asked' : 'is waiting'} for your approval{item.modelId === modelId ? ' to change this model' : ''}: {item.title}
-            {item.outdated || item.hasPlan ? (
+            {item.outdated || item.hasPlan || item.hasPicture ? (
               <span className={`block ${item.outdated ? 'text-(--mutiny-danger)' : 'text-(--mutiny-muted)'}`} data-testid="approval-why">
-                {item.outdated ?? 'Approve or decline it on the review page, after you see the before and after.'}
+                {item.outdated ?? (item.hasPicture ? 'Review the attached picture before approving.' : 'Approve or decline it on the review page, after you see the before and after.')}
               </span>
             ) : null}
           </span>
@@ -59,7 +59,7 @@ export function ApprovalNotices({ approvals, modelId, modelName, onSignedOut }: 
           </Button>
           <Button asChild variant="ghost" size="sm">
             <a href={item.href} target="_blank" rel="noopener noreferrer">
-              {item.outdated ? 'See what changed' : item.hasPlan ? 'Review before and after' : 'See exactly what changes'}
+              {item.outdated ? 'See what changed' : item.hasPicture ? 'Review picture' : item.hasPlan ? 'Review before and after' : 'See exactly what changes'}
             </a>
           </Button>
         </div>

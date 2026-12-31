@@ -72,6 +72,15 @@ export function linkedBodyBounds({ box, straight }: Pick<LinkedSurfaceElement, "
   ];
 }
 
+/** A system of a linked file, as the file states it. */
+export interface LinkedSystem {
+  readonly name?: string;
+  /** Its `IfcDistributionSystem` predefined type. NOTDEFINED and USERDEFINED say nothing and are left out. */
+  readonly predefinedType?: string;
+  /** The author's or exporter's own word for its kind. */
+  readonly objectType?: string;
+}
+
 /** A linked model's element as the host indexes it (bim-lint `LinkedElement` fits as is). */
 export interface LinkedSurfaceElement {
   readonly globalId: string;
@@ -97,6 +106,14 @@ export interface LinkedSurfaceElement {
   readonly number?: string;
   /** The occurrence's type as the file names it (an IfcWallType's Name). */
   readonly typeName?: string;
+  /** Its type's class (`IFCPUMPTYPE`), where that isn't only its own class again. */
+  readonly typeClass?: string;
+  /** Its predefined type, its own or else its type's. NOTDEFINED and USERDEFINED say nothing and are left out. */
+  readonly predefinedType?: string;
+  /** The systems the file puts it in, as the file calls them. */
+  readonly systems?: readonly LinkedSystem[];
+  /** The systems Revit's own properties put it in, for when `systems` don't tell. */
+  readonly revitSystems?: readonly LinkedSystem[];
   /** IsExternal from the element's common property set (its own, else its type's). */
   readonly isExternal?: boolean;
   /** ThermalTransmittance as the file states it, W/(m²·K), the unit IFC gives the measure. */
@@ -122,14 +139,16 @@ export interface LinkedSurfaceSource {
   readonly linkId?: string;
   /** The version of the linked file read here: what an import of it records as its `source`. Absent: `modelId`, where a host uses that for the version. */
   readonly versionId?: string;
+  /** Every version of the link, the one read here among them: an element converted from an older one still belongs to this link. Absent: only the version read here is known. */
+  readonly versionIds?: readonly string[];
   readonly modelId: string;
   readonly label: string;
   readonly elements: readonly LinkedSurfaceElement[];
   /**
    * What identifies this content of the linked model (the file's content id
    * or the reference's revision). Given, the surface grid is kept per
-   * (model, revision), so a source re-read for every ask (a fresh object with
-   * the same content) is gridded once; absent, per source object.
+   * (model, placement, revision), so a source re-read for every ask (a fresh object with
+   * the same content) is gridded once. Partial reads and unversioned sources use object identity.
    */
   readonly revision?: string;
   /** Optional linked-model discipline carried from the host's linked index. */
@@ -213,9 +232,11 @@ const MAX_REVISIONS = 16;
 function linkedFaceGrid(source: LinkedSurfaceSource): OutlineGrid<LinkedFace> {
   const hit = facesBySource.get(source);
   if (hit) return hit;
-  // The label is in every answer's source, so a renamed reference is a different grid.
-  // Partial reads of the same revision can contain different equal-size subsets.
-  const revisionKey = source.revision === undefined || source.partlyRead ? null : `${source.modelId}\u0000${source.revision}\u0000${source.label}\u0000${source.elements.length}`;
+  // Placements can have different host coordinates and the label is part of each answer.
+  // Equal-sized partial reads can contain different faces. Reuse those by object only.
+  const revisionKey = source.revision === undefined || source.partlyRead
+    ? null
+    : JSON.stringify([source.modelId, source.linkId, source.revision, source.label, source.elements.length]);
   if (revisionKey !== null) {
     const known = facesByRevision.get(revisionKey);
     if (known) {
@@ -501,6 +522,7 @@ export interface StructureAbove {
  * Filter candidate faces before choosing the lowest, so an excluded surface
  * cannot hide another one over the same point. A caller measuring an interval
  * can also observe the planes skipped at openings, to check either side.
+ * Exact joins use the face itself without the allowance for a seated part.
  */
 export function structureAboveAt(
   model: Pick<ModelState, "elements">,
@@ -508,11 +530,12 @@ export function structureAboveAt(
   probeMm: number,
   include?: (element: BimElement) => boolean,
   onOpening?: (element: BimElement, undersideMm: number) => void,
+  contact: "standing" | "exact" = "standing",
 ): StructureAbove | null {
   let best: StructureAbove | null = null;
   for (const { f, face, opening } of nativeFacesAt(model, point, !!onOpening)) {
     if (include && !include(f.el)) continue;
-    if (faceHoldsUp(f.row.role, face, probeMm, STAND_TOLERANCE_MM)) continue;
+    if (faceHoldsUp(f.row.role, face, probeMm, contact === "exact" ? 0 : STAND_TOLERANCE_MM)) continue;
     if (opening) {
       onOpening?.(f.el, face.underside);
       continue;

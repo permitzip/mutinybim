@@ -1,15 +1,17 @@
 import { layoutBrief } from "../layout-review";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { buildClassIndex, builtinRegistry, storybookIndex, summarizeLinkedModels, type Discipline, type LinkedSurfaceSource, type ModelState, type Registry } from "@permitzip/bim-kernel";
+import { branchModelId, buildClassIndex, builtinRegistry, storybookIndex, summarizeLinkedModels, type BranchRef, type Discipline, type LinkedSurfaceSource, type ModelState, type Registry } from "@permitzip/bim-kernel";
 import { draftQuestionsEmail } from "@permitzip/bim-editor/contracts/bim/questions/draft-email";
 import { elementKindRefusal, inspectNetwork, queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
+import { evaluateModelSavedOperations, modelHasSavedOperations, savedOperationMessage } from "@permitzip/bim-lint";
 import { explain, failure, text } from "../answers";
 import { READ_ONLY_TOOL } from "../annotations";
 import { validateBranchModelArgs, withBranchRouting } from "../branches";
 import type { ReadToolHost, RequirementsBinding } from "../host";
 import { BRANCH_ARG, PROJECT_SCHEMAS, area, type CoreSchemas } from "../schemas";
 import { readBranchQuestions, SUMMARY_BRANCH_QUESTION_LIMITS } from "../branch-questions";
+import { readCoordinationForSession, summaryCoordinationBlock } from "../branch-coordination";
 import { notPlacedYet, otherBranchQuestions, questionsList, servedFromLinks, withDesignFacts } from "./design-reads";
 import { agentImpactOfRemoving, agentWhy } from "./graph";
 import { waitForRequests } from "./asked";
@@ -76,6 +78,23 @@ function summarizeLinkedModelsForSummary(
   }));
 }
 
+/** A base revision is local to the parent. A welcome alone cannot identify that parent. */
+export function summaryBranches(current: BranchRef | null, listed?: readonly BranchRef[]) {
+  const visible = new Set(listed?.map(b => b.modelId));
+  const row = (b: BranchRef, known?: BranchRef) => {
+    const parent = known?.parentBranchId;
+    return {
+      id: b.branchId, name: b.name, state: b.state, base_revision: b.baseRevision,
+      ...(known && (!parent || visible.has(branchModelId(b.baseModelId, parent))) ? { parent_id: parent ?? null } : {}),
+    };
+  };
+  const own = current ? listed?.find(b => b.modelId === current.modelId && b.baseRevision === current.baseRevision) : undefined;
+  return {
+    current_branch: current ? row(current, own) : null,
+    ...(listed ? { branches: listed.map(b => row(b, b)) } : {}),
+  };
+}
+
 /** The summary and the element query: the reads every job starts with. */
 export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadToolHost, options: { readonly schemas?: CoreSchemas } = {}): void {
   const host = withBranchRouting(rawHost);
@@ -108,20 +127,13 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
           let branchBlock: Record<string, unknown> = {};
           if (typeof s.branchesAvailable === "function" && s.branchesAvailable()) {
             const cur = s.branch();
-            const current_branch = cur
-              ? { id: cur.branchId, name: cur.name, state: cur.state, base_revision: cur.baseRevision }
-              : null;
             let elsewhere: ReturnType<typeof otherBranchQuestions> | undefined;
-            let branches: Array<{ id: string; name: string; state: string; base_revision: number }> | undefined;
+            let branches: readonly BranchRef[] | undefined;
+            let coordinationSummary: Record<string, unknown> | undefined;
             try {
               const ans = await s.request({ type: "branch_list" });
               if (ans.type === "branches") {
-                branches = ans.branches.map((b) => ({
-                  id: b.branchId,
-                  name: b.name,
-                  state: b.state,
-                  base_revision: b.baseRevision,
-                }));
+                branches = ans.branches;
                 if (host.withModel) {
                   const asked = await readBranchQuestions({ withModel: host.withModel }, extra, args, s, ans.branches, true, SUMMARY_BRANCH_QUESTION_LIMITS, ask ?? undefined);
                   if (asked?.ok && (asked.read.total > 0 || asked.read.notRead)) elsewhere = otherBranchQuestions(asked.read);
@@ -130,10 +142,16 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
             } catch {
               // Listing branches is advisory on summary; never fail summary if offline/unsupported.
             }
+            try {
+              const coordState = await readCoordinationForSession(s);
+              if (coordState) coordinationSummary = summaryCoordinationBlock(coordState);
+            } catch {
+              // Coordination summary is advisory; never fail summary if offline/unsupported.
+            }
             branchBlock = {
-              current_branch,
-              ...(branches ? { branches } : {}),
+              ...summaryBranches(cur, branches),
               ...(elsewhere ? { questions_on_other_branches: elsewhere } : {}),
+              ...(coordinationSummary ? { coordination: coordinationSummary } : {}),
             };
           }
           const includePrivateNotes = (await host.reads?.includePrivateNotes?.(extra, args.project_id, model.modelId)) === true;
@@ -286,7 +304,35 @@ export function registerBimNetworkReadTools(server: McpServer, rawHost: ReadTool
     async (args, extra) => {
       try {
         const targetArgs = validateBranchModelArgs(args);
-        return await host.withArea(extra, targetArgs, async (s, level) => text(validationIssues(s.model(), args.limit, level === undefined ? "whole-model" : "visible-slice")));
+        return await host.withArea(extra, targetArgs, async (s, level) => {
+          const model = s.model();
+          const coverage = level === undefined ? "whole-model" : "visible-slice";
+          const limit = Math.max(1, Math.min(args.limit ?? 50, 500));
+          const base = validationIssues(model, limit, coverage);
+          if (!modelHasSavedOperations(model)) return text(base);
+          const opResults = evaluateModelSavedOperations(model, { partial: coverage !== "whole-model" });
+          const opIssues = opResults
+            .filter((r) => r.status !== "clear")
+            .map((r) => {
+              const ids = new Set<string>([r.partId]);
+              const stepBlockers = r.blockedStepIndex !== null
+                ? (r.steps[r.blockedStepIndex]?.blockers ?? r.blockers)
+                : r.blockers;
+              for (const b of stepBlockers) if (b.elementId) ids.add(b.elementId);
+              return {
+                code: r.status === "blocked" ? "saved_operation_blocked" : "saved_operation_unchecked",
+                message: savedOperationMessage(r),
+                elementIds: [...ids],
+              };
+            });
+          if (opIssues.length === 0) return text(base);
+          const combined = [...base.issues, ...opIssues];
+          return text({
+            ...base,
+            total: base.total + opIssues.length,
+            issues: combined.slice(0, limit),
+          });
+        });
       } catch (err) {
         return explain(err, "bim_validation_issues");
       }

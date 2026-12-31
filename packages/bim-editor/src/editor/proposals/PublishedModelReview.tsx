@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { branchModelId, compareModelSnapshots, type BimElement, type ModelState, type PartInstance } from '@permitzip/bim-kernel'
 import { AgentProposalQueueDrawer, type AgentProposalQueueDrawerProps, type QueuedAgentProposal } from './AgentProposalQueue'
-import { Button } from '../../ui/button'
+import { Button } from '@permitzip/bim-ui'
 import type { PublishedModelReview } from './published-comparison'
 
 /** All context and referenced catalogs come from this connected authorized model.
@@ -68,14 +68,15 @@ export function PublishedModelReviewPanel({ review, connected, branchId, onClose
     if (!proposal || !viewer) return
     let current = true
     const frameChanges = async () => {
-      if (!review.publicationPreview) {
+      if (!review.publicationPreview && !viewer.frameRedlineComparison) {
         if (proposal.diff.changedIds.length) await viewer.frameElements(proposal.diff.changedIds, true).catch(() => {})
         return
       }
-      // Never count a missing canvas, a partial overlay, or a stale camera move as review.
-      const ids = review.comparison.changes.map(change => change.id)
+      // Recipients see the diff, which omits unchanged records. Publication must still
+      // confirm every selected ID, even if some were absent from that overlay.
+      const ids = review.publicationPreview ? review.comparison.changes.map(change => change.id) : proposal.diff.changedIds
       const ok = await viewer.frameRedlineComparison?.(ids).catch(() => false)
-      if (current) setFramed({ viewer, proposal, ok: ok === true })
+      if (current && review.publicationPreview) setFramed({ viewer, proposal, ok: ok === true })
     }
     const frame = requestAnimationFrame(() => void frameChanges())
     return () => { current = false; cancelAnimationFrame(frame) }

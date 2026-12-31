@@ -64,6 +64,7 @@ describe("civil pack contract", () => {
       "civil.daylight_outside_parcel",
       "civil.water_trapped",
       "civil.road_not_drawn",
+      "civil.pool_part_left_over",
       "civil.road_surface_out_of_date",
       "civil.road_junction_broken",
       "civil.terrain_wall_contact",
@@ -102,6 +103,8 @@ describe("civil pack contract", () => {
       "civil.esc_quantities",
       "civil.landscape_compliance",
       "civil.swept_path",
+      "civil.sheet_pile_wall",
+      "civil.bioretention_basin",
     ]);
     expect(inside.fieldProviders).toEqual(["civil.site"]);
     expect(inside.schedules).toEqual([
@@ -125,14 +128,23 @@ describe("civil pack contract", () => {
       "civil.site_diagnostics",
       "civil.utility_ground_profile",
       "civil.cad_utility_revision",
+      "civil.cad_survey_regrade",
+      "civil.cad_survey_new_pipe",
+      "civil.cad_survey_join",
       "civil.site_constraints",
       "civil.site_evidence_pins",
       "civil.plant_list",
       "civil.slope_tie_in",
       "civil.site_yield_study",
+      "civil.site_yield_massing_plan",
       "civil.massing_fit",
+      "civil.massing_compare",
+      "civil.zoning_envelope",
+      "civil.check_zoning",
       "civil.feature_line_exchange",
       "civil.road_report",
+      "civil.road_points",
+      "civil.pool_report",
       "civil.street_references",
       "civil.road_ground",
       "civil.junction_report",
@@ -144,7 +156,10 @@ describe("civil pack contract", () => {
       "civil.site_compliance",
       "civil.esc_summary",
       "civil.clear_vision",
+      "civil.path_review",
+      "civil.plant_shade",
       "civil.plant_spread",
+      "civil.area_ground",
     ]);
     expect(inside.charts).toEqual(["civil.inlet_capacity_curve"]);
 
@@ -173,7 +188,7 @@ describe("civil pack contract", () => {
       { packId: "mechanical", packName: "Mechanical", version: "1.0.0", count: classesIn("mechanical").length },
       { packId: "architecture", packName: "Architecture", version: "1.0.0", count: classesIn("arch").length },
       { packId: "struct", packName: "Structural", version: "0.1.0", count: classesIn("struct").length },
-      { packId: "civil", packName: "Civil", version: "0.1.0", count: 51 },
+      { packId: "civil", packName: "Civil", version: "0.1.0", count: 56 },
     ]);
   });
 

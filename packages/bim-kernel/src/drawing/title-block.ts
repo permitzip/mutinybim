@@ -1,3 +1,5 @@
+import { graphicForSheet, siteFieldValue } from "./title-block-bindings";
+import { drawingCaps } from "../annotation/drawing-caps";
 import { scaleLabel, type Viewport } from "../documents";
 import { unitSystemOf } from "../display-units";
 import { documentIndex } from "../commands/views";
@@ -68,7 +70,7 @@ export interface TitleBlockValues {
   readonly footer: string;
 }
 
-const upper = (v: string | undefined) => (v ?? "").trim().toUpperCase();
+const upper = (v: string | undefined) => drawingCaps((v ?? "").trim());
 const plain = (v: string | undefined) => (v ?? "").trim();
 
 /** The sheet's own field, else the model's project parameter (`project-parameters.ts`), else the host's value. */
@@ -158,6 +160,9 @@ export function titleBlockFieldMap(
     for (const [k, raw] of Object.entries(inputs.consultants)) {
       if (!out[k]) out[k] = plain(raw);
     }
+  }
+  for (const field of def.projectFields ?? []) {
+    if (field.source && !out[field.key]) out[field.key] = siteFieldValue(siteOf(model), field.source) ?? "";
   }
   const latestRev = v.revisions[0];
   const state = upper(fieldOr(fields, "project_state", inputs.projectState));
@@ -396,7 +401,7 @@ function resolveGraphicText(spec: TitleBlockGraphicText, fieldMap: Readonly<Reco
     value = interpolateFields(spec.text, fieldMap);
   }
   value = value.trim();
-  if (spec.uppercase) value = value.toUpperCase();
+  if (spec.uppercase) value = drawingCaps(value);
   if (!value || spec.maxWidthMm === undefined) return { text: value, size: spec.capMm, whole: value };
   // A text with a width limit fits it on one line (`title-block-fit.ts`): shrink to the legible minimum, else cut short and report.
   const fit = fitTitleBlockText(value, { widthMm: spec.maxWidthMm, capMm: spec.capMm, ...faceSpec(font) });
@@ -663,7 +668,7 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
         }
         v.firmLines.forEach((line, k) => {
           cy += k === 0 ? 2.5 : 3.6;
-          if (k === 0) fitted("firm_name", line.toUpperCase(), { x: x0, y: cy }, 2.5, "display", ink, { widthMm: w });
+          if (k === 0) fitted("firm_name", drawingCaps(line), { x: x0, y: cy }, 2.5, "display", ink, { widthMm: w });
           else fitted("firm_address", line, { x: x0, y: cy }, 2.0, "body", ink, { widthMm: w });
         });
         if (v.registration) fitted("registration", v.registration, { x: x0, y: cy + 4 }, 2.0, "body", ink, { widthMm: w });
@@ -717,7 +722,7 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
         fitted("engineer_license", v.engineerLicense, { x: x0 + w * 0.34, y: cy }, 2.2, "body", ink, { widthMm: w * 0.66 });
         cy += 6;
         if (v.sealStatement) {
-          for (const line of wrap(v.sealStatement.toUpperCase(), 1.8, w, 2)) {
+          for (const line of wrap(drawingCaps(v.sealStatement), 1.8, w, 2)) {
             text({ x: x0, y: cy }, line, 1.8, "body", ink);
             cy += 3;
           }
@@ -793,14 +798,14 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
       }
       case "footer": {
         let cy = top + 3;
-        for (const line of wrap(v.footer.toUpperCase(), 1.8, w, 4)) {
+        for (const line of wrap(drawingCaps(v.footer), 1.8, w, 4)) {
           text({ x: x0, y: cy }, line, 1.8, "body", labelInk);
           cy += 2.8;
         }
         break;
       }
       case "graphic": {
-        drawGraphicSlot(prims, slot, { x: left, y: top }, def, fonts, fieldMap, fits);
+        drawGraphicSlot(prims, graphicForSheet(slot, sheet), { x: left, y: top }, def, fonts, fieldMap, fits);
         graphicSlotImages(images, slot, i, { left, right, top, bottom });
         break;
       }
@@ -861,6 +866,7 @@ function drawLogo(prims: Primitive[], logo: TitleBlockLogo, at: Vec2, fonts: Rec
 }
 
 export interface TitleBlockPreviewSample extends Partial<TitleBlockInputs> {
+  readonly discipline?: string;
   readonly sheetNumber?: string;
   readonly sheetTitle?: string;
   readonly fields?: Readonly<Record<string, string>>;
@@ -893,6 +899,7 @@ export function buildTitleBlockPreviewScene(def: TitleBlockDefinition, sample: T
     title: sample.sheetTitle ?? "GENERAL PLAN",
     viewIds: [],
     props: {
+      ...(sample.discipline ? { discipline: sample.discipline } : {}),
       titleBlockRow: { id: "preview:title_block", revision: 1, name: def.paperName, definition: def },
       fields,
       revisions: [...revisions],

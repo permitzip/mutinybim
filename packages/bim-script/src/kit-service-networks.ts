@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  collectHeightChange, isPumpedSegment, collectRiserElements, elementsOfKind, fineLengthText, isPlumbRiserSegment, levelOf, linksOf, minSlopeFor, serviceOf, unitSystemOf,
+  collectHeightChange, isPumpedSegment, collectRiserElements, elementsOfKind, fineLengthText, isPlumbRiserSegment, levelOf, linksOf, leastSlopeFor, serviceOf, unitSystemOf,
   type BimElement, type Command, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, elementShape, measurePair, type Aabb, type Convex } from "@permitzip/bim-lint";
@@ -11,6 +11,7 @@ import { contactInfo, holeRuleRows, type HoleRuleSpec, type ServiceContactInfo }
 import { slopeInPerFt, type Slope } from "./kit-routes";
 import { applyRouteEdits, aroundOf, build, commandsFor, digest, len, lengthMm, readBuilt, searchRun, whole, type Around, type BuiltConflict } from "./kit-service-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { routeLinkLimits } from "./route-link-coverage";
 import { onCompleteWorking, withWorkingEdits } from "./working";
 
 /**
@@ -200,7 +201,7 @@ function fallProblems(elements: Elements, ids: readonly string[], least: number 
     if (kind === "drainage") for (const s of runs) {
       if (isPumpedSegment(s) || s.flex || isPlumbRiserSegment(s) || planLength(s) < 25) continue;
       const system = elements[s.systemId], old = was[s.id];
-      const need = least ?? (s.size.shape === "pipe" && system?.kind === "mep_system" ? minSlopeFor(s.size.nominalMm / 25.4, system.design?.pipe) : 0);
+      const need = least ?? (s.size.shape === "pipe" && system?.kind === "mep_system" ? leastSlopeFor(elements, system, s.size.nominalMm / 25.4) : 0);
       // Heights are kept to the thousandth of an inch, so a short piece's slope is only that good.
       if (pitch(s) < need - 0.002 - 0.3 / planLength(s) * 12 && !(least === null && old?.kind === "run_segment" && pitch(s) >= pitch(old) - 0.002)) out.push({ ids: [s.id], key: `slope|${s.id}`, text: `a drain would fall ${pitch(s).toFixed(3)} in per ft: ${need.toFixed(3)} is the least` });
     }
@@ -567,7 +568,7 @@ export const serviceNetworks = {
       const allowed = [...new Map(now.contacts.filter((c) => c.class !== "intended").map((c) => { const k = allowsOf(c); return [`${k}|${c.role}`, { member: `${c.role.replace(/_/g, " ")} ${c.size}`.trim(), allows: ALLOWS[k] ?? "" }] as const; })).values()];
       const limits = (tried: number, more: readonly string[] = []) => [
         `${tried} of at most ${maxTries} layouts were built and measured, in steps of one move, keeping the best ${BEAM} each time and at most ${DEPTH} steps deep. Another layout may be shorter, or clear where these aren't.`,
-        `Another line round was searched for at most ${LINE_SEARCHES} pieces.`, `Nothing moved more than ${fineLengthText(w.reach, units)} in one step.`, ...CANT, ...more, ...(w.around.unreadLinks.length ? [`Linked models weren't read: ${w.around.unreadLinks.join(", ")}.`] : []),
+        `Another line round was searched for at most ${LINE_SEARCHES} pieces.`, `Nothing moved more than ${fineLengthText(w.reach, units)} in one step.`, ...CANT, ...more, ...routeLinkLimits(ctx, w.around.unreadLinks),
       ];
       const common = { networks: w.infos, conflicts: wrong.map((c) => ({ elements: c.ids, text: c.text })), allowed, spec };
       if (wrong.length === 0) return { ...common, basis: w.basis(), status: "not_needed", message: "These services are clear where they are.", suggestions: [], rejected: [], limits: limits(0) };

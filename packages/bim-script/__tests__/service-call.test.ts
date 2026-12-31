@@ -3,7 +3,7 @@
 import { bindWalkGame, DEFAULT_SETTINGS, ELEMENT_KIND_POINT, executeCommand, simulateWalkGame, WalkGamePlay, withUpgradePolicy, type BimElement, type ElementKindItem, type ModelState, type WalkGame } from "@permitzip/bim-kernel";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { building, defineScript, equipment, games, parts, runScript, searchReference, sliceModel, units, type ScriptContext, type ScriptOutput, type ServiceCall, type ServiceCallSpec } from "../src";
+import { building, checks, defineScript, equipment, games, parts, runScript, searchReference, sliceModel, units, type ScriptContext, type ScriptOutput, type ServiceCall, type ServiceCallSpec } from "../src";
 import example from "../examples/service-call";
 
 const empty: ModelState = { modelId: "yard", revision: 1 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -78,14 +78,21 @@ it("isn't finished on the roof without the tool bag there", async () => {
   expect(own[1]?.after).toEqual([own[0]?.id]);
 });
 
-it("comes up to date when the screen moves, with nothing left behind", async () => {
+it("requires explicit cleanup of prior generated props before a saved service game is updated", async () => {
   const { model } = await built();
   const moved = applied(model, { ...(await runScript(defineScript({ kind: "layout", parameters: {}, reads: { all: true }, run(ctx) { ctx.edit({ type: "move_elements", ids: [partOf(model, "RTU-2")], delta: { x: 0, y: 700 } }); } }), { slice: slice(model), values: {}, scriptHash: "sha256:move" })) });
   const spec = { name: "Service RTU-2", ways: [{ label: "On the roof", steps: [{ label: "Open RTU-2", open: partOf(model, "RTU-2") }] }] } satisfies Partial<ServiceCallSpec>;
-  const { answer, model: after } = await call(moved, spec);
+  const unchanged = JSON.stringify(moved);
+  await expect(call(moved, spec)).rejects.toThrow(/ownership is not proven: game-service-rtu-2-thing-1/);
+  expect(JSON.stringify(moved)).toBe(unchanged);
+  // These three were actually generated in this test's original call. The
+  // cleanup is a separate, explicit model edit, never inferred by serviceCall.
+  const oldProps = ["game-service-rtu-2-thing-1", "game-service-rtu-2-thing-2", "game-service-rtu-2-thing-3"];
+  oldProps.forEach(id => expect(moved.elements[id]).toBeDefined());
+  const cleaned = await edited(moved, ctx => { ctx.edit({ type: "delete_elements", ids: oldProps, policy: "disconnect" }); });
+  const { answer, model: after } = await call(cleaned, spec);
   expect(answer).toMatchObject({ view: "game-service-rtu-2", stops: [], ways: [{ possible: true }] });
   expect(gameOf(after, "game-service-rtu-2").stops).toEqual([]);
-  // It asks for no things now, so the ones it had are gone, and the other game's are not.
   const things = (id: string) => Object.keys(after.elements).filter((key) => key.startsWith(`${id}-thing-`)).length;
   expect([things("game-service-rtu-2"), things("game-service-rtu-1")]).toEqual([0, 3]);
 });
@@ -94,26 +101,47 @@ const bag = { name: "Bag" }, roof = { label: "Roof", steps: [{ label: "Go", go: 
 const edited = async (model: ModelState, change: (ctx: ScriptContext) => void) => applied(model, await runScript(defineScript({ kind: "layout", parameters: {}, reads: { all: true }, run: change }), { slice: slice(model), values: {}, scriptHash: "sha256:edit" }));
 const put = (model: ModelState, id: string, more: { readonly name?: string } = {}) => edited(model, (ctx) => { equipment.place(ctx, { id, type: "games.tool-bag", level: "Service yard", at: { x: units.ft(-30), y: units.m(97) }, mark: more.name ?? "Mine" }); });
 
-it("takes away only what it put there itself", async () => {
+it("allows no-prop reruns and never infers ownership of saved parts", async () => {
   const others = ["job-thing-existing", "job-board-of-fame", "job-thing-7"];
   let model = (await built()).model;
   for (const id of others) model = await put(model, id);
   const first = await call(model, { id: "job", ways: [roof] });
   for (const id of others) expect(first.model.elements[id]).toEqual(model.elements[id]);
-  // Its own come and go. One it was told to use isn't its own, whatever it is called.
+  // A saved view without generated props can be rerun and can create new props.
+  // The explicitly referenced author's part is never claimed as generated.
   const mine = await call(first.model, { id: "job", ways: [roof], things: [bag, { name: "Theirs", part: "job-thing-existing" }] });
   expect(mine.model.elements["job-thing-1"]).toBeDefined();
-  const last = await call(mine.model, { id: "job", ways: [roof] });
+  const stored = JSON.stringify(mine.model);
+  await expect(call(mine.model, { id: "job", ways: [roof] })).rejects.toThrow(/ownership is not proven: job-thing-1/);
+  expect(JSON.stringify(mine.model)).toBe(stored);
+  const cleaned = await edited(mine.model, ctx => { ctx.edit({ type: "delete_elements", ids: ["job-thing-1"], policy: "disconnect" }); });
+  const last = await call(cleaned, { id: "job", ways: [roof] });
   expect(last.model.elements["job-thing-1"]).toBeUndefined();
   for (const id of others) expect(last.model.elements[id]).toEqual(model.elements[id]);
 });
 
 it("won't put its own where someone else's part has that id", async () => {
   const model = await put((await built()).model, "job-thing-1");
-  await expect(call(model, { id: "job", ways: [roof], things: [bag] })).rejects.toThrow(/"job-thing-1" is already in the model, and this game didn't put it there/);
+  await expect(call(model, { id: "job", ways: [roof], things: [bag] })).rejects.toThrow(/"job-thing-1" is already in the model. This game will not overwrite an existing record/);
 });
 
-it("keeps what someone wrote about one of its things", async () => {
+it.each(["job-thing-2", "job-board-way-1-1"])("leaves no partial preview if the script catches a collision with %s", async (id) => {
+  const model = await put((await built()).model, id);
+  const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+    const from = { x: units.ft(-10), y: units.m(97), level: "Service yard" };
+    const step = { label: "Choose", at: from, decide: [{ says: "Repair", right: true }, { says: "Replace" }] };
+    try {
+      await games.serviceCall(ctx, { id: "job", name: "Job", from, ways: [{ label: "Yard", steps: [step] }], things: [bag, { name: "Tape" }] });
+    } catch (error) {
+      ctx.report("Refusal", error instanceof Error ? error.message : String(error));
+    }
+  } });
+  const out = await runScript(script, { slice: slice(model), values: {}, scriptHash: "sha256:collision" });
+  expect(out.report?.[0]?.value).toContain(`"${id}" is already in the model`);
+  expect(out).toMatchObject({ kind: "edits", steps: 0, batches: [] });
+});
+
+it("refuses ambiguous board reuse and keeps the authored records and notes intact", async () => {
   const about = (el: object) => { const id: unknown = Reflect.get(el, "about"); return typeof id === "string" ? id : ""; };
   const remark: ElementKindItem = { kind: "note.remark", label: "Remark", nature: "record", describes: (el) => [about(el)] };
   const packs = PackSet.create([definePack({ id: "note", name: "Remarks (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(ELEMENT_KIND_POINT, [remark])])]);
@@ -121,12 +149,15 @@ it("keeps what someone wrote about one of its things", async () => {
   const { model } = await call((await built()).model, { id: "job", ways: decide("Fix it", "Service yard"), things: [bag] });
   const board = "job-board-way-1-1", notes = [board, "job-thing-1"].map((id, i): object => ({ id: `note-${i}`, version: 0, authoredRev: {}, kind: "note.remark", about: id }));
   const noted: ModelState = { ...model, elements: { ...model.elements, ...Object.fromEntries(notes.map((note, i) => [`note-${i}`, note as BimElement])) } };
-    // Other words on the board, on another floor, and no bag.
-    const { model: after } = await call(noted, { id: "job", ways: decide("Replace it", "Service roof") }, packs);
-    expect(after.elements["job-thing-1"]).toBeUndefined();
-    const kept = after.elements[board], was = noted.elements[board];
-    expect(kept?.kind === "part" && was?.kind === "part" && kept.typeId !== was.typeId && kept.levelId !== was.levelId).toBe(true);
-    expect([after.elements["note-0"], after.elements["note-1"]]).toEqual(notes);
+    // Other words on the board, on another floor, and no bag. Neither
+    // retyping/moving the existing board nor deleting the bag is authorized
+    // by the saved binding; the caller receives an explicit refusal.
+    const stored = JSON.stringify(noted);
+    await expect(call(noted, { id: "job", ways: decide("Replace it", "Service roof") }, packs)).rejects.toThrow(/ownership is not proven: job-board-way-1-1, job-thing-1/);
+    expect(JSON.stringify(noted)).toBe(stored);
+    expect(noted.elements["job-thing-1"]).toBeDefined();
+    expect(noted.elements[board]).toBeDefined();
+    expect([noted.elements["note-0"], noted.elements["note-1"]]).toEqual(notes);
 });
 
 it.each([["the blocked way first", false], ["the clear way first", true]])("knows one way of standing there from another, %s", async (_, turned) => {
@@ -143,20 +174,111 @@ it.each([["the blocked way first", false], ["the clear way first", true]])("know
   expect(played.ways?.find(({ label }) => label === "In the open")?.state).toBe("done");
 });
 
-it("measures the design, not what a game left standing in it", async () => {
+it("does not remove an authored obstruction because an unrelated game binds its view-prefixed id", async () => {
+  const { model } = await built();
+  const screen = partOf(model, "the screen"), unit = partOf(model, "RTU-2");
+  const split = screen.lastIndexOf("-");
+  expect(split).toBeGreaterThan(0);
+  const viewId = screen.slice(0, split), alias = "made-" + screen.slice(split + 1);
+  expect(model.elements[viewId]).toBeUndefined();
+  const original = gameOf(model, "game-service-rtu-1");
+  const unrelated: WalkGame = { ...original, title: "Unrelated game", bindings: {
+    ...original.bindings, parts: { ...original.bindings.parts, "reference-screen": screen },
+  } };
+  const neutral = await edited(model, ctx => { ctx.edit({ type: "create_view", viewId, name: "Unrelated game", viewType: "three_d", props: { walkGame: unrelated } }); });
+  const rebound = await edited(neutral, ctx => { ctx.edit({ type: "set_view_properties", viewId, props: { walkGame: {
+    ...unrelated, bindings: { ...unrelated.bindings, parts: { ...unrelated.bindings.parts, [alias]: screen } },
+  } } }); });
+  expect(neutral.elements[screen]).toEqual(rebound.elements[screen]);
+  const spec = { id: "native-binding-control", ways: [{ label: "Roof", steps: [{ label: "Open RTU-2", open: unit, use: "panel" }] }] };
+  for (const candidate of [neutral, rebound]) {
+    let direct: Awaited<ReturnType<typeof checks.uses>> | undefined;
+    const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) { direct = await checks.uses(ctx, [{ part: unit, use: "panel" }]); ctx.report("Direct native use", direct); } });
+    await runScript(script, { slice: slice(candidate), values: {}, scriptHash: "sha256:direct-screen" });
+    expect(direct?.[0]?.state).toBe("blocked");
+    expect(direct?.[0]?.inTheWay).toEqual(expect.arrayContaining([expect.objectContaining({ obstacleId: screen, sure: true })]));
+    const result = await call(candidate, spec);
+    expect(result.answer?.ways[0]?.possible).toBe(false);
+    expect(result.answer?.stops).toEqual(expect.arrayContaining([expect.objectContaining({ elementIds: expect.arrayContaining([screen]) })]));
+    expect(result.model.elements[screen]).toEqual(candidate.elements[screen]);
+  }
+  // Reusing the ambiguous view itself would previously nominate the actual
+  // authored screen for deletion. Refusal arrives before a preview can exist.
+  const stored = JSON.stringify(rebound);
+  await expect(call(rebound, { id: viewId, ways: [roof] })).rejects.toThrow(/ownership is not proven/);
+  expect(JSON.stringify(rebound)).toBe(stored);
+  expect(rebound.elements[screen]).toEqual(neutral.elements[screen]);
+});
+
+it.each([false, true])("binds the measured panel even when the target changes between reads (blocked first: %s)", async (blockedFirst) => {
+  const { model } = await built();
+  const target = partOf(model, blockedFirst ? "RTU-2" : "RTU-1"), other = partOf(model, blockedFirst ? "RTU-1" : "RTU-2");
+  let reads = 0, uses = 0;
+  const step = { label: "Open panel", get open() { return ++reads === 1 ? target : other; }, get use() { uses++; return "panel"; } };
+  const result = await call(model, { id: "snapshot", ways: [{ label: "On the roof", steps: [step] }] });
+  expect(result.answer?.ways[0]?.possible).toBe(!blockedFirst);
+  if (blockedFirst) {
+    expect(result.answer?.stops).toMatchObject([{ part: target, elementIds: [partOf(model, "the screen")] }]);
+    expect(result.answer?.stops[0]?.needsMm).toBeCloseTo(30 * 25.4, 0);
+    expect(result.answer?.stops[0]?.hasMm).toBeCloseTo(14 * 25.4, 3);
+  } else expect(result.answer?.stops).toEqual([]);
+  const game = gameOf(result.model, "snapshot"), action = game.objectives?.[0];
+  if (action?.kind !== "use") throw new Error("Missing service action");
+  expect(bindWalkGame(game, result.model.elements).parts.get(action.part)).toBe(target);
+  expect([reads, uses]).toEqual([1, 1]);
+});
+
+it("refuses a nested handle instead of double-resolving its id", async () => {
+  const { model } = await built();
+  const malformed = { id: { id: partOf(model, "RTU-1") } } as unknown as string;
+  await expect(call(model, { ways: [{ label: "Roof", steps: [{ label: "Open", open: malformed }] }] })).rejects.toThrow(/placed part/);
+});
+
+it("keeps panel ids distinct when one matches another panel's binding name", async () => {
+  const model = await edited((await built()).model, (ctx) => {
+    equipment.place(ctx, { id: "rtu-2", mark: "Spare", type: "example.call-unit", level: "Service yard", at: { x: units.m(45), y: units.m(95) } });
+  });
+  const targets = [partOf(model, "RTU-2"), "rtu-2"];
+  const ways = targets.map((open, i) => ({ label: `Way ${i}`, steps: [{ label: "Open", open, use: "panel" }] }));
+  const result = await call(model, { id: "names", ways });
+  expect(result.answer?.ways.map(w => w.possible)).toEqual([false, true]);
+  const game = gameOf(result.model, "names"), bound = bindWalkGame(game, result.model.elements);
+  expect(game.objectives?.map(o => o.kind === "use" && bound.parts.get(o.part))).toEqual(targets);
+});
+
+it("keeps saved game props in actual engineering evidence, and refreshes after their cleanup", async () => {
   const { model } = await built();
   const spot = { x: units.in(80), y: units.mm(100_000 + 60 * 25.4) }, there = { ...spot, level: "Service roof" };
   const open = [{ label: "In the open", steps: [{ label: "Open RTU-1", open: partOf(model, "RTU-1"), stand: spot }] }];
   // A ladder of its own and one of another game's lie where someone will stand.
   const things = [{ name: "Ladder", ladder: units.ft(6), at: there }];
   const first = await call(model, { id: "job", ways: [roof], things }), second = await call(first.model, { id: "other", name: "Other", ways: [roof], things });
-  const once = await call(second.model, { id: "job", ways: open }), twice = await call(once.model, { id: "job", ways: open });
-  expect(once.answer?.stops).toEqual([]);
-  expect(twice.answer).toEqual(once.answer);
-  expect(gameOf(twice.model, "job")).toEqual(gameOf(once.model, "job"));
-  // Someone else's part there is in the way, both times.
+  // Rerunning the original saved game refuses instead of guessing ownership.
+  await expect(call(second.model, { id: "job", ways: open })).rejects.toThrow(/ownership is not proven: job-thing-1/);
+  const once = await call(second.model, { id: "probe", name: "Probe", ways: open });
+  const blockedBy = (answer: ServiceCall | undefined) => answer?.stops.flatMap(s => s.elementIds) ?? [];
+  expect(once.answer?.ways[0]?.possible).toBe(false);
+  expect(blockedBy(once.answer)).toEqual(expect.arrayContaining(["job-thing-1", "other-thing-1"]));
+  expect(once.model.elements["job-thing-1"]).toBeDefined();
+  expect(once.model.elements["other-thing-1"]).toBeDefined();
+  // The test genuinely authored those ladders. Explicitly clean up one
+  // through a separate native edit; the no-prop probe remains rerunnable.
+  const cleaned = await edited(once.model, ctx => { ctx.edit({ type: "delete_elements", ids: ["job-thing-1"], policy: "disconnect" }); });
+  const twice = await call(cleaned, { id: "probe", name: "Probe", ways: open });
+  expect(twice.answer?.ways[0]?.possible).toBe(false);
+  expect(blockedBy(twice.answer)).toContain("other-thing-1");
+  expect(blockedBy(twice.answer)).not.toContain("job-thing-1");
+  expect(twice.model.elements["other-thing-1"]).toEqual(once.model.elements["other-thing-1"]);
+  const cleared = await edited(twice.model, ctx => { ctx.edit({ type: "delete_elements", ids: ["other-thing-1"], policy: "disconnect" }); });
+  expect((await call(cleared, { id: "probe", name: "Probe", ways: open })).answer?.ways[0]?.possible).toBe(true);
+  // Someone else's authored part is still in the way, and never removed.
   const crate = await edited(second.model, (ctx) => { equipment.place(ctx, { id: "job-thing-crate", type: "games.ladder-1829", mount: "on_side", height: units.mm(225), at: spot, level: "Service roof", mark: "the crate" }); });
-  for (const from of [crate, (await call(crate, { id: "job", ways: open })).model]) expect((await call(from, { id: "job", ways: open })).answer?.stops).toMatchObject([{ elementIds: ["job-thing-crate"] }]);
+  const firstCrate = await call(crate, { id: "crate-probe", name: "Crate probe", ways: open });
+  const secondCrate = await call(firstCrate.model, { id: "crate-probe", name: "Crate probe", ways: open });
+  for (const result of [firstCrate, secondCrate]) {
+    expect(blockedBy(result.answer)).toContain("job-thing-crate");
+    expect(result.model.elements["job-thing-crate"]).toEqual(crate.elements["job-thing-crate"]);
+  }
 });
 
 it("says what is too heavy, too short, or has nobody's room to stand", async () => {
@@ -223,6 +345,15 @@ describe("a cover with something between shut and open", () => {
     expect([after(ajar.model, "Open"), after(ajar.model, "Ajar")]).toEqual(["playing", "complete"]);
   });
 
+  it("holds the player to the same state the check requested", async () => {
+    let reads = 0;
+    const step = { label: "Open it", open: COVER, get state() { return ++reads <= 2 ? "Ajar" : "Open"; } };
+    const result = await call(await withCover(), { ...job(), ways: [{ label: "By hand", steps: [step] }] });
+    expect(result.answer?.ways[0]?.possible).toBe(true);
+    expect([after(result.model, "Open"), after(result.model, "Ajar")]).toEqual(["playing", "complete"]);
+    expect(reads).toBe(1);
+  });
+
   it("is saved as not checked when only an add-on can move it, named or not", async () => {
     const model = await withCover({ mover: "acme.leaf" });
     const saves = await Promise.all([job(), job({ use: "cover" })].map((spec) => call(model, spec)));
@@ -268,6 +399,125 @@ it("paints each answer on the side of the board people decide from", async () =>
   for (const { textures } of painted) expect(textures?.faces).toEqual(["right"]);
 });
 
+describe("synthetic 600 mm sliding panel contact boundary and unknown service action semantics", () => {
+  const PANEL = "sliding-panel-unit", there = { x: units.m(40), y: units.m(97) };
+  const buildPanelScene = async (gapMm: number) => edited(empty, (ctx) => {
+    building.level(ctx, { name: "Service yard", elevation: units.ft(0) });
+    const unit = parts.part("Sliding unit", { type: "600 mm pull", category: "generic" });
+    unit.instanceParam("pull", { label: "Panel pull", kind: "length", min: 0, max: 900, default: 0 });
+    unit.box({ length: units.mm(1000), width: units.mm(580), height: units.mm(1500) }, { y: units.mm(10), id: "case" });
+    unit.box({ length: units.mm(800), width: units.mm(530), height: units.mm(100) }, { y: units.mm(-15), base: units.mm(600), id: "tray" });
+    unit.mechanism({
+      bodies: [{ id: "tray", name: "Sliding panel", features: ["tray"] }],
+      joints: [{ kind: "prismatic", id: "track", name: "Track", parent: "ground", child: "tray", axis: { at: { x: 0, y: 0, z: 0 }, along: "y" }, value: { formula: "-pull" } }],
+      closures: [],
+    });
+    unit.interaction({
+      id: "tray", name: "The sliding panel", trigger: "use", body: "tray",
+      states: [{ name: "Shut", action: "Shut", values: { pull: 0 } }, { name: "Open", action: "Open", values: { pull: 600 } }],
+    });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "sliding-unit-type", definition: unit.build() }] });
+    equipment.place(ctx, { id: PANEL, type: "sliding-unit-type", level: "Service yard", at: there, mark: "SP-1" });
+
+    // Tray front face sits at y = -280 mm relative to the unit; place screen so its +Y face sits exactly gapMm in front of it.
+    const screen = parts.part("Screen", { type: "Thin", category: "generic" });
+    screen.box({ length: units.mm(3000), width: units.mm(50), height: units.mm(2000) }, { id: "screen" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "panel-screen-type", definition: screen.build() }] });
+    equipment.place(ctx, {
+      id: "panel-screen",
+      type: "panel-screen-type",
+      level: "Service yard",
+      at: { x: there.x, y: units.mm(97_000 - 280 - gapMm - 25) },
+      mark: "the screen",
+    });
+  });
+
+  const runCheckAndCall = async (model: ModelState, completeInventory: boolean) => {
+    let useAnswer: Awaited<ReturnType<typeof checks.uses>>[number] | undefined;
+    let callAnswer: ServiceCall | undefined;
+    const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx: ScriptContext) {
+      [useAnswer] = await checks.uses(ctx, [{ part: PANEL, use: "tray" }]);
+      callAnswer = await games.serviceCall(ctx, {
+        id: "panel-600-game",
+        name: "Panel 600 Check",
+        from: { x: units.m(40), y: units.m(95), level: "Service yard" },
+        ways: [{ label: "Open panel", steps: [{ label: "Slide panel out", open: PANEL, use: "tray" }] }],
+      });
+    } });
+    const slice = sliceModel(model, { all: true }, [], Object.values(PROTOCOL_FEATURES), {}, completeInventory ? { moveLinkInventoryComplete: true } : {});
+    const out = await runScript(script, { slice, values: {}, scriptHash: `sha256:panel-600-${completeInventory}` });
+    return { useAnswer, callAnswer, model: applied(model, out) };
+  };
+
+  it.each([599, 600, 601])("gap %i mm: exact needsMm/hasMm, flush non-blocking, and unknown checked:false exploratory play", async (gapMm) => {
+    const model = await buildPanelScene(gapMm);
+
+    // 1. Complete inventory: 599 mm blocked, 600 mm flush (clear), 601 mm clear.
+    const complete = await runCheckAndCall(model, true);
+    expect(complete.useAnswer?.needsMm).toBe(600);
+    if (gapMm === 599) {
+      expect(complete.useAnswer?.state).toBe("blocked");
+      expect(complete.useAnswer?.hasMm).toBeCloseTo(599, 6);
+      expect(complete.callAnswer?.ways).toEqual([{ label: "Open panel", possible: false, trips: [] }]);
+      expect(complete.callAnswer?.notChecked).toEqual([]);
+      expect(complete.callAnswer?.stops).toHaveLength(1);
+      expect(complete.callAnswer?.stops[0]?.needsMm).toBe(600);
+      expect(complete.callAnswer?.stops[0]?.hasMm).toBeCloseTo(599, 6);
+      const game = gameOf(complete.model, "panel-600-game");
+      expect(game.stops).toMatchObject([{ interaction: "tray", needsMm: 600 }]);
+      expect(game.stops?.[0]?.checked).not.toBe(false);
+      expect(game.stops?.[0]?.hasMm).toBeCloseTo(599, 6);
+      // Checked stop blocks exploratory play.
+      const play = new WalkGamePlay(game, bindWalkGame(game, complete.model.elements), { people: ["mechanic"] });
+      expect(play.stopOf(PANEL, "tray", "mechanic")).not.toBeNull();
+      expect(play.tried(PANEL, "tray", "mechanic")).toBe(true);
+      expect(play.status().phase).toBe("lost");
+    } else {
+      expect(complete.useAnswer?.state).toBe("clear");
+      expect(complete.useAnswer?.hasMm).toBeNull();
+      expect(complete.callAnswer?.ways).toEqual([{ label: "Open panel", possible: true, trips: [] }]);
+      expect(complete.callAnswer?.stops).toEqual([]);
+      expect(complete.callAnswer?.notChecked).toEqual([]);
+      expect(gameOf(complete.model, "panel-600-game").stops).toEqual([]);
+    }
+
+    // 2. Missing inventory: 599 mm stays blocked; 600 mm and 601 mm stay pending (possible === null, checked: false).
+    const incomplete = await runCheckAndCall(model, false);
+    expect(incomplete.useAnswer?.needsMm).toBe(600);
+    const incompleteGame = gameOf(incomplete.model, "panel-600-game");
+    if (gapMm === 599) {
+      expect(incomplete.useAnswer?.state).toBe("blocked");
+      expect(incomplete.useAnswer?.hasMm).toBeCloseTo(599, 6);
+      expect(incomplete.callAnswer?.ways).toEqual([{ label: "Open panel", possible: false, trips: [] }]);
+      expect(incomplete.callAnswer?.stops).toHaveLength(1);
+      expect(incomplete.callAnswer?.stops[0]?.needsMm).toBe(600);
+      expect(incomplete.callAnswer?.stops[0]?.hasMm).toBeCloseTo(599, 6);
+      expect(incompleteGame.stops?.[0]?.checked).not.toBe(false);
+      expect(simulateWalkGame(incompleteGame, incomplete.model.elements).phase).toBe("lost");
+    } else {
+      expect(incomplete.useAnswer?.state).toBe("not-proven");
+      expect(incomplete.useAnswer?.hasMm).toBeNull();
+      expect(incomplete.callAnswer?.ways).toEqual([{ label: "Open panel", possible: null, trips: [] }]);
+      expect(incomplete.callAnswer?.stops).toEqual([]);
+      expect(incomplete.callAnswer?.notChecked).toHaveLength(1);
+      expect(incomplete.callAnswer?.notChecked[0]?.needsMm).toBe(600);
+      expect(incomplete.callAnswer?.notChecked[0]?.hasMm).toBeUndefined();
+      expect(incomplete.callAnswer?.notChecked[0]?.says).toMatch(/^Not checked:/);
+      // Saved stop explicitly marks checked: false and preserves exact needsMm + unknown reason.
+      expect(incompleteGame.stops).toMatchObject([{ interaction: "tray", checked: false, needsMm: 600, say: expect.stringMatching(/^Not checked:/) }]);
+      // Exploratory game play intentionally does not block a checked: false entry.
+      const play = new WalkGamePlay(incompleteGame, bindWalkGame(incompleteGame, incomplete.model.elements), { people: ["mechanic"] });
+      play.step(0.1, new Map([["mechanic", { x: 40_000, y: 95_000, z: 0 }]]));
+      expect(play.stopOf(PANEL, "tray", "mechanic")).toBeNull();
+      expect(play.tried(PANEL, "tray", "mechanic")).toBe(false);
+      play.heard({ element: PANEL, use: "tray", value: 1, state: "Open", cause: "used" }, "mechanic");
+      expect(play.status().phase).toBe("complete");
+    }
+  });
+});
+
 it("is found by what someone would ask", () => {
-  for (const ask of ["service call", "can this equipment be serviced"]) expect(searchReference(ask).map((e) => e.name)).toContain("games.serviceCall");
+  for (const ask of ["service call", "can this equipment be serviced", "games.serviceCall possible null checked false", "needsMm hasMm"]) {
+    expect(searchReference(ask).map((e) => e.name)).toContain("games.serviceCall");
+  }
 });

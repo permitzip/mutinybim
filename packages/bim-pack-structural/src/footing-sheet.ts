@@ -1,16 +1,17 @@
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
+import { activePackSet } from "@permitzip/bim-pack/runtime";
 import { printableCalcText } from "./calc-words";
 import { asElementId } from "@permitzip/bim-kernel";
 import { PAD_CALC_RECORD } from "./pad-calc-record";
 import type { CalcSheetCitation, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
-import { elementValueSource, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, elementValueSource, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { barSizeSchema, fmt, passes, round, type BarSize } from "./aci-concrete";
 import { footingThicknessMm } from "./bodies";
 import { readFootingOutline } from "./footing-outline";
 import { frameOf } from "./frame";
 import { allAnchorFindings, readAnchorAssembly, ANCHOR_ASSEMBLY_CLASS } from "./anchorage";
-import { LOAD_PATH_DEAD_LOAD_COMPLETE, LOAD_PATH_DEAD_LOAD_GAP, structuralLoadPath, type LoadPathResult } from "./load-path";
+import { LOAD_PATH_DEAD_LOAD_COMPLETE, LOAD_PATH_DEAD_LOAD_GAP, LOAD_PATH_READ_KINDS, structuralLoadPath, type LoadPathResult } from "./load-path";
 import { SPREAD_FOOTING_CALC_ID, spreadFooting, spreadFootingInputSchema } from "./spread-footing";
 
 /**
@@ -34,8 +35,8 @@ import { SPREAD_FOOTING_CALC_ID, spreadFooting, spreadFootingInputSchema } from 
  *   the column). The numbers still print for inspection; every check the
  *   missing value moves reads INCOMPLETE.
  * - `PRELIMINARY`: every input is established but a load is known to be
- *   incomplete (the gravity load path's dead load leaves out the deck and
- *   superimposed dead). Passing checks read PRELIM, never OK.
+ *   incomplete (the gravity load path omits unstated dead loads
+ *   and foundation weights). Passing checks read PRELIM, never OK.
  * - `CHECKED`: established inputs and complete loads. Checks read OK or NG.
  *
  * The status changes only the words on the sheet, never a number the calc
@@ -46,12 +47,24 @@ export const SPREAD_FOOTING_SHEET_ID = SPREAD_FOOTING_CALC_ID;
 
 type Elements = Readonly<Record<string, BimElement>>;
 const N_PER_KIP = 4448.2216152605;
-const loadPaths = new WeakMap<Elements, LoadPathResult>();
+const loadPaths = new WeakMap<Elements, WeakMap<object, Map<number, LoadPathResult>>>();
 function loadPathOf(model: ModelState): LoadPathResult {
-  const hit = loadPaths.get(model.elements);
+  const packSet = activePackSet();
+  const tol = model.settings?.connectorToleranceMm ?? DEFAULT_SETTINGS.connectorToleranceMm;
+  let bySet = loadPaths.get(model.elements);
+  if (!bySet) {
+    bySet = new WeakMap();
+    loadPaths.set(model.elements, bySet);
+  }
+  let byTol = bySet.get(packSet);
+  if (!byTol) {
+    byTol = new Map();
+    bySet.set(packSet, byTol);
+  }
+  const hit = byTol.get(tol);
   if (hit) return hit;
   const r = structuralLoadPath(model);
-  loadPaths.set(model.elements, r);
+  byTol.set(tol, r);
   return r;
 }
 
@@ -170,7 +183,7 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
     typed("width_y", "Footing size, y", "ft", i.width_y_ft, `${found.label} plan size (model)`),
     typed("thickness", "Footing thickness", "in", i.thickness_in, found.thicknessBasis),
     typed("column", "Column size", "in", Math.max(i.column_x_in, i.column_y_in), `${found.column.label} (model)${plate && plateX !== undefined && plateY !== undefined ? `, steel on a ${fmt(plateX, 0)} x ${fmt(plateY, 0)} in. base plate (${plate.kind === "missing" ? "NOT ESTABLISHED: column + 4 in. stand-in" : plate.basis})` : ""}`),
-    typed("dead", "Service dead load", "kip", i.dead_kip, "gravity load path: member self-weight + fixed equipment (no deck or superimposed dead)"),
+    typed("dead", "Service dead load", "kip", i.dead_kip, "gravity load path: members, fixed equipment, stated deck weight and superimposed dead load"),
     typed("live", "Service live load", "kip", i.live_kip, "gravity load path: live, unreduced"),
     typed("pu", "Factored load Pu", "kip", round(r.pu / 1000, 2), `max(1.4D, 1.2D + 1.6L): ${r.puBasis}`),
     typed("allowable", "Allowable soil pressure", "psf", i.allowable_bearing_psf, "sheet option (geotechnical report)"),
@@ -272,7 +285,7 @@ export const SPREAD_FOOTING_SHEET: CalcSheetTemplateRow = {
   build: (model, request) => spreadFootingSheetSpec(model, request),
 };
 
-const FRAME_KINDS = new Set(["level", "column", "beam", "slab", "component", "part", "part_type", "element_type"]);
+const FRAME_KINDS: ReadonlySet<string> = new Set(LOAD_PATH_READ_KINDS);
 
 /**
  * A block about a footing (a calculation sheet, a field block reading its

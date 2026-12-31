@@ -52,16 +52,25 @@ Open **Appearance** (the palette at the right of the ribbon) and choose a
 **Layout**. **Full**, the default, shows every tab and panel. **Focused**
 shows only what this model uses:
 
-- **Model**, **Annotate**, **Modify**, **Views** and **Sheets** always.
+- **Model**, **Annotate**, **Modify**, **Views** and **Sheets** always in the
+  default **Model-driven** preset.
 - A trade's tab once the model has an element of that trade. Draw a wall and
   **Architecture** appears. A blank model shows only the five main tabs.
+- Choose a **Role preset** in **Appearance** while **Focused** is active:
+  **Model-driven** (default), **Reviewer** (puts **Sheets**, **Views**,
+  **Annotate** and **RFIs & Submittals** first), **Architect**, **MEP**,
+  **Structural** or **Civil & Site**.
 - Everything else sits under **More tabs** at the end of the **Disciplines**
   (or **Trades**) menu. Pick one and it stays on the ribbon until you close
-  the editor.
-- In the Project hub, sections with nothing in them fold under **More**.
+  the editor or change role preset.
+- In the Project hub, sections with nothing in them fold under **More**
+  (**Reviewer** keeps **RFIs & Submittals** and **Codes & Sign-off** first).
 - **Show** and **Linked models** start folded. Open one and it stays open.
 
-**Find a tool** (`/`) still searches every tool on every tab. `F9` still
+**Find a tool** (`/`) still searches every tool on every tab. The first time
+it opens a tool from a tab under **More tabs**, a short note under the ribbon
+says where that tab lives. **Show every tab** switches to Full; **Got it**
+closes the note, and it doesn't come back. `F9` still
 hides the panels and tools in either layout. Your choice is saved with the
 rest of your layout. Showcase sheet **G-946** shows which disciplines the model
 uses and how to reveal a hidden tab. A script can read the current counts with
@@ -135,6 +144,47 @@ box** to see the full members again. The crop only changes the view.
   <img alt="Three solid timber members cut by a 3D crop box" src="images/crop-box-timber-light.png" width="420">
 </picture>
 
+### Check a soffit under a pitched roof
+
+In **Views and sheets**, open Showcase sheet **A-203**. Zoom in on the
+second bay in the top section. The bottom of the soffit stays level.
+The two ends rise different distances to meet the underside of the roof.
+Open **Shell Crossings, 3D** to check the joint from another angle.
+
+[Section in light mode](images/soffit-section-light.png) · [Dark mode](images/soffit-section-dark.png) · [3D view](images/soffit-roof-3d.png)
+
+## Finding your way in Walk
+
+The round map in the lower right follows you. Project north stays at the
+top. The arrow points the way you face, and the map highlights the room
+you’re in when the floor has room outlines.
+
+- Use **Zoom in** and **Zoom out** to see a doorway or more of the floor.
+- Choose **Fit building** for an overview. On a large site, the map uses
+  the floor slab beneath you. Keep zooming out to see the whole site.
+  **Follow my position** returns to the nearby view.
+- Look for the initials of people sharing the walk. A pointer at the rim
+  shows the direction of someone outside the map. An up or down arrow
+  beside their initials means they’re on another floor.
+
+Press **H** to hide or restore the Walk controls. The map stays visible and keeps your zoom level.
+
+<img alt="Walk with the control panel hidden and the zoomed map still visible at lower right" src="images/walk-map-hidden-controls.png" width="720">
+
+[See the map below the meeting panel in a narrow window](images/walk-map-narrow.png)
+
+## Looking inside a wall, floor or ceiling
+
+In **Walk**, aim at the surface and hold **3**. A round opening 1.2 m
+across follows your aim. Release **3** to close it. Other people on the
+walk can see the opening. It leaves the saved model unchanged.
+
+To try it, open **See inside** in Showcase and face the framed
+partition shown on G-461. Only modeled objects appear. Check conditions
+on site before cutting.
+
+<img alt="Framing, pipe and conduit visible through the round opening in the Showcase partition" src="images/walk-cutaway.png" width="720">
+
 ## Opening doors in Walk
 
 In first-person **Walk**, face a door within 2.4 m and press **E** when
@@ -150,6 +200,40 @@ doors, doors without a defined motion and linked IFC doors stay still.
   <source media="(prefers-color-scheme: dark)" srcset="images/walk-doors-dark.png">
   <img alt="A pair of open doors in Walk with the E shortcut at the bottom of the view" src="images/walk-doors-light.png" width="720">
 </picture>
+
+## Measuring and taking photos in Walk
+
+1. Aim the center dot at a model surface and press **5** or choose **Measure**.
+2. Move or turn to aim at the other surface. Press **5** again or choose **Set end**.
+3. Read **Length** for the straight line between the points, **Horizontal**
+   for the distance in plan, or **Height** for the difference in elevation.
+   For a floor and ceiling, use **Height** even when the points are offset.
+4. Press **4** or choose **Photo** to download a PNG. Press **5** to clear
+   the measurement.
+
+You can photograph any visible surface. If a cutaway is open or a measurement
+is complete, the photo includes it. Verify critical dimensions on site.
+
+<img alt="A downloaded Walk photo with two marked points and three distances in project units" src="images/walk-photo.png" width="720">
+
+### Sharing a photo and returning to its viewpoint
+
+Press **6** or choose **Save to project** to share the photo with people
+who can open the model. You need edit access to save. **Photo** (**4**)
+only downloads a copy to your device.
+
+- Open **Photos** and choose a picture to return to the photographer's
+  position and viewing direction in Walk.
+- Nearby camera icons mark where people took photos. Hover for a preview,
+  or click or tap a camera to open the picture without moving. A number
+  means there are several photos at that spot. Use the arrows to browse.
+- Choose **Go to viewpoint** to compare the picture with the current model.
+  The original measurement and cutaway stay in the picture. Press **H** to
+  hide or show the cameras along with the Walk controls.
+
+<img alt="A camera marker with three photos and a preview of the cutaway" src="images/walk-camera-marker.png" width="720">
+
+<img alt="The project photo gallery with the same wall photographed with and without a cutaway" src="images/walk-project-photos.png" width="720">
 
 ## Levels
 
@@ -276,6 +360,15 @@ architect's PDF or picture to trace over; set its scale first),
 **Make from rooms** and a **Rooms from walls** menu. Spaces are drawn on the
 level of the open floor plan.
 
+## Ceiling finishes in plan
+
+Open **A-104** in Showcase and compare the restroom at the upper left
+with the studio on the right. The gypsum board is plain. The acoustic
+tiles show a grid. If you set a grid on the ceiling itself, the plan uses
+that spacing and direction even on a plain finish.
+
+[Ceiling plan in light mode](images/ceiling-plan-light.png) · [Dark mode](images/ceiling-plan-dark.png)
+
 ## Glazed swing doors
 
 Select a single swing door and turn on **Glazed leaf** beside the hinge
@@ -317,6 +410,15 @@ drag its grips to re-wrap), **Tag**, **Keynote**, **Callout**, **Tag all**,
   sheets** to restyle the title under every view on every sheet. The scale line under it follows, and
   **Arrange views** leaves room for a larger title.
 
+### Reading crowded grids in section
+
+In a section or elevation, follow each slanted leader from its bubble
+to the vertical grid line. That line marks the grid's true location.
+The four close grids on [Showcase sheet S-530](images/section-grid-heads.png)
+show how the bubbles spread apart while grids 41 and 42 stay straight.
+If the bubbles cannot all fit in one row, widen the crop or choose a
+larger drawing scale.
+
 ## Sheets
 
 Make a sheet with **Sheets › New sheet** or **+ › New sheet**, then drag
@@ -342,6 +444,24 @@ The **Sheets** tab has:
 
 **Print set…** and **Issue set…** are also under **Sheets** in the sidebar.
 
+### Share title block values across sheets
+
+Open **Sheets › Sheet › Project info** after adding a title block that asks
+for project fields. Enter a value such as **Drawing package** once. Each
+sheet using that field shows the same value unless it has its own override.
+Clear the override to use the shared value again.
+
+[Project information in light mode](images/project-fields-light.png) · [Dark mode](images/project-fields-dark.png)
+
+A title block can show different content in the same panel on different
+sheets. The assigned discipline controls the panel. If the discipline is
+empty, the template can use a sheet number prefix such as **A** in **A-101**.
+An assigned discipline with no matching panel keeps the base artwork.
+
+A sheet keeps its saved copy of the layout. To adopt a newer copy of the
+same library item, open the sheet properties, choose **Use library revision**
+with the new number, check the revision table and save.
+
 ## Download a linked IFC
 
 When your host offers the original IFC, open **Linked models**, choose
@@ -358,6 +478,18 @@ coordinates, so record any placement adjustments separately.
 
 Main is the model everyone shares. A branch is a copy you can try changes in
 without touching Main. A version is a saved point you can come back to.
+
+**Keep an open review current.** On Main, a model manager can open
+**Branch approvals** and enter names or patterns under **Automatic review
+submissions and updates**. For example, `work/*` matches `Work/Lighting`.
+Leave the field blank to require confirmation.
+
+When the review author or model owner saves a matching shared branch in the
+hosted editor, its open review updates in the background. The discussion stays in place, checks run again,
+and reviewers must approve the new revision. A save never opens a new review
+or merges the branch. Drafts, closed reviews and private copies stay unchanged.
+If checks fail to run or access changes, compare the submitted revision with
+the branch head before refreshing manually.
 
 **Find your branch.** Open the **Branch: Main** menu above the model.
 **My branches** lists open branches you or your assistant started, followed
@@ -404,18 +536,20 @@ live wall. View-only reviewers can use playback where the server supports
 revision history.
 
 **Your version catch-up.** Mark where you stopped reading. Open
-Manage › Versions on the Showcase and press **Mark revision N reviewed up to
-here** for the newest saved version. Save two more versions, then open
-Versions again: it says "2 newer versions since you last reviewed", and
-**Jump to earliest newer version** takes you to the first one you haven't
-seen. The marker is yours alone. It is not a model record, it is never
-shared, exported or shown to anyone else, and it does not change the model.
-Two named saves at one revision count separately, in save order. The local
-editor keeps the marker in this browser. The signed-in web app keeps it in
-your account for the main model, and checks you can open the model and that
-the version is one of its saved versions before it keeps it; on a branch or
-named copy it stays in the tab for now. If the marked version is gone,
-Versions asks you to mark a new one instead of guessing how much changed.
+Manage › Versions on the Showcase and press **Mark reviewed up to here** on
+any saved version row (or **Mark revision N reviewed up to here** for the
+newest saved version). Save more versions, or mark an earlier row, and
+Versions shows "N newer versions since you last reviewed", with **Jump to
+earliest newer version** to take you to the first one after your marker. The
+marker is yours alone. It is not a model record, it is never shared, exported
+or shown to anyone else, and it does not change the model. Two named saves at
+one revision count separately, in save order. Main, each branch, and each
+named copy keeps its own independent private marker. The local editor keeps
+each line's marker in this browser. The signed-in web app keeps each line's
+marker in your account, and checks that you can open that exact model, branch
+or copy and that the version belongs to its saved versions before keeping it.
+If the marked version is gone, Versions asks you to mark a new one instead of
+guessing how much changed.
 
 ## Keys
 
@@ -430,7 +564,10 @@ These are the keys the tooltips name.
 | `B` | Box select |
 | `S` | Split a run |
 | `F` | Fit everything in view |
-| `5` | Orthographic on or off (3D) |
+| `5` | Orthographic on or off in 3D outside Walk |
+| `4` | Download a Walk photo |
+| `6` | Save a photo and viewpoint to the project in Walk |
+| `5` | Mark a measurement point or clear the result in Walk |
 | `E` | Open or close a nearby door in first-person Walk |
 | `]` / `[` | Rise / drop 1 ft while routing |
 | `O` | Offset around, while routing |

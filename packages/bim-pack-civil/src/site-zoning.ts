@@ -7,6 +7,7 @@ import {
   isLiveElement,
   outlineAreaMm2,
   segmentWithinOutline,
+  SITE_LEVEL_MM,
   siteLevelOf,
   polygonBounds,
   type BimElement,
@@ -352,7 +353,7 @@ function unmeasuredFootprint(footprint: Omit<BuildingFootprintSummary, "areaSqFt
   const stored: unknown[] = Array.isArray(footprint.outline) ? Array.from<unknown>(footprint.outline) : [];
   return { ...footprint, outline: stored.filter(hasCoordinates), sides: stored.flatMap((from, i) => {
     const to = stored[(i + 1) % stored.length];
-    return hasCoordinates(from) && hasCoordinates(to) ? [[from, to] as const] : [];
+    return hasCoordinates(from) && hasCoordinates(to) && (from.x !== to.x || from.y !== to.y) ? [[from, to] as const] : [];
   }), areaSqFt: 0 };
 }
 
@@ -378,7 +379,7 @@ export interface BuildingFootprintSummary {
 
 /** The level the site stands on: the first one near project zero, else the lowest. */
 export function groundLevelOf(elements: ModelState["elements"]) {
-  return siteLevelOf([...elementsOfKind(elements, "level")]);
+  return siteLevelOf(elementsOfKind(elements, "level").filter(level => Number.isFinite(level.elevationMm)));
 }
 
 export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, parcel?: readonly Vec2[] | null): {
@@ -401,8 +402,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const { elements, floors, pads, inDoubt, mayNotBeFloors, damaged } = buildingSlabs(model);
   const groundLevel = groundLevelOf(elements);
   const groundLevelId = groundLevel?.id;
-  // A level that can't be read may be the one on the ground, so nothing is known to stand there.
-  const groundUnknown = damaged.some((el) => el.kind === "level");
+  // Preserve a known ground datum and its obstacles. If a missing level
+  // could be the ground, do not promote the lowest upper floor in its place.
+  const groundUnknown = (!groundLevel || Math.abs(groundLevel.elevationMm) >= SITE_LEVEL_MM) && damaged.some((el) => el.kind === "level");
   const isOnGround = (el: Slab | Room): boolean => {
     if (groundUnknown) return false;
     if (!groundLevel || !Number.isFinite(levelMm(elements, el))) return true;
@@ -503,6 +505,15 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   };
   for (const sp of spaces) {
     if (!isWholeRecord(elements, sp)) {
+      // A damaged partition invalidates the space, not the room's own
+      // level and geometry. Keep its link for the containment check.
+      if (sp.bounds?.kind === "rooms" && Array.isArray(sp.bounds.roomIds)) {
+        for (const id of sp.bounds.roomIds) {
+          if (typeof id !== "string") continue;
+          const room = elements[id];
+          if (room?.kind === "room" && isWholeRecord(elements, room)) levelOfLinkedRoom.set(id, elementLevel(elements, room)?.id);
+        }
+      }
       leaveOut(sp, !groundUnknown && (!groundLevelId || typeof sp.levelId !== "string" || sp.levelId === groundLevelId), sp.levelId ?? "");
       continue;
     }

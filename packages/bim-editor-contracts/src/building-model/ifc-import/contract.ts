@@ -40,6 +40,8 @@ export const proposeStartBodySchema = z.object({
   reviewPipeSizesFromRun: groupsFromRun(MAX_PIPE_SIZE_GROUPS),
   /** One product for each pipe material the file names by a word this model doesn't know (`pipeMaterialReview`). */
   choosePipeMaterialsFromRun: groupsFromRun(MAX_PIPE_MATERIALS, materialGroupId),
+  /** Make a floor plan for each floor that gets something. Absent (an older page): none. */
+  floorPlans: z.boolean().optional(),
 })
 export type ProposeStartBody = z.infer<typeof proposeStartBodySchema>
 
@@ -78,6 +80,7 @@ const objectCheckValueSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("length"), value: z.number(), unit: z.literal("mm") }),
   z.object({ kind: z.literal("global-id"), value: z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/) }),
   z.object({ kind: z.literal("ifc-entity"), value: z.string().regex(/^Ifc[A-Za-z0-9]{1,92}$/) }),
+  z.object({ kind: z.literal("storey-name"), value: z.string().min(1).max(120) }),
 ])
 /** Class, storey, system and slab checks (#2339), kept apart so a reader of the older groups never meets the new value kind. */
 const objectCheckSchema = fieldCheckSchema.extend({
@@ -101,6 +104,9 @@ export const importReportSchema = z.object({
   converted: z.number(),
   stayLinked: z.number(),
   levelsAdded: z.array(z.string()),
+  floorPlans: z.array(z.string()).optional(),
+  /** The branch and the revision the import starts at there, for one Undo of all of it. */
+  firstSave: z.object({ modelId: z.string().min(1), revision: z.number().int().positive() }).optional(),
   classes: z.array(classLineSchema),
   notes: z.array(z.string()),
   summary: z.string(),
@@ -151,9 +157,62 @@ export const importReportSchema = z.object({
       status: z.enum(["not_reviewed", "planned", "not_planned"]),
     })).max(32),
   }).optional(),
+  // Classification codes from the file (#2145): what was stored, and what stays in the linked file and why.
+  classification: z.looseObject({
+    stored: z.number().int().nonnegative(),
+    elements: z.number().int().nonnegative(),
+    lists: z.array(z.looseObject({ name: z.string(), system: z.string(), codes: z.number().int().nonnegative() })),
+    leftOut: z.number().int().nonnegative(),
+    leftOutCodes: z.array(z.looseObject({ sourceId: z.string(), list: z.string().nullable(), code: z.string(), reason: z.string() })).max(20),
+  }).optional(),
 })
 export type ImportReportView = z.infer<typeof importReportSchema>
 export type ImportObjectEvidenceView = NonNullable<ImportReportView["objectEvidence"]>
+
+export const placementRepairFieldSchema = z.enum(["wall_base", "slab_top"])
+export type PlacementRepairField = z.infer<typeof placementRepairFieldSchema>
+
+export const placementRepairBasisSchema = z.object({
+  modelId: z.string().min(1),
+  baseRevision: z.number().int().nonnegative(),
+  elementId: z.string().min(1),
+  field: placementRepairFieldSchema,
+  levelId: z.string().min(1),
+  levelElevationMm: z.number().finite(),
+  elementFingerprint: z.string().min(1),
+})
+
+export const placementRepairPreviewSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("proposed"),
+    field: placementRepairFieldSchema,
+    elementId: z.string().min(1),
+    ifcGlobalId: z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/),
+    levelId: z.string().min(1),
+    levelName: z.string().min(1),
+    currentOffsetMm: z.number().finite(),
+    targetOffsetMm: z.number().finite(),
+    currentElevationMm: z.number().finite(),
+    targetElevationMm: z.number().finite(),
+    deltaMm: z.number().finite(),
+    maxDeltaMm: z.number().positive(),
+    basis: placementRepairBasisSchema,
+    summary: z.string().min(1),
+  }),
+  z.object({
+    status: z.literal("not_offered"),
+    field: placementRepairFieldSchema,
+    elementId: z.string().min(1),
+    ifcGlobalId: z.string().nullable(),
+    reason: z.string().min(1),
+    currentOffsetMm: z.number().finite().optional(),
+    targetOffsetMm: z.number().finite().optional(),
+    currentElevationMm: z.number().finite().optional(),
+    targetElevationMm: z.number().finite().optional(),
+    deltaMm: z.number().finite().optional(),
+  }),
+])
+export type PlacementRepairPreviewView = z.infer<typeof placementRepairPreviewSchema>
 
 export const proposeProgressSchema = z.object({
   status: z.enum(["converting", "landing", "done", "failed", "cancelled"]),
@@ -170,6 +229,8 @@ export const PROPOSE_WORDS = {
   title: (label: string) => `Propose changes to ${label}`,
   intro: "This opens a copy of this linked model as your own branch. Walls, doors, rooms, slabs, columns, beams, and the runs and parts an add-on can bring in become editable there; everything else keeps showing from the linked model. Main doesn't change.",
   agree: "I accept these terms",
+  floorPlans: "Make a floor plan for each floor",
+  floorPlansHint: "One for every floor that gets something and has no floor plan yet, showing every trade.",
   start: "Open as my branch",
   preview: "Preview what converts",
   previewAgain: "Preview again",

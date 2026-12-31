@@ -92,3 +92,16 @@ test("a placed part whose type is missing is named once as having no body; a pla
   expect(report.approximated.some((a) => a.elementId === "fryer-1" && a.kind !== "proxy")).toBe(false);
   expect(report.warnings.filter((w) => w.startsWith("fryer-1:") && w.includes("part type"))).toEqual(["fryer-1: its part type pt-gone is not in the model"]);
 });
+
+test("writes a wall's recesses as IfcOpeningElement (RECESS) without a without_recesses approximation", () => {
+  installFirstPartyAddOns();
+  const typed = withLostWallClass();
+  const wall = typed.elements["wall-1"];
+  if (wall?.kind !== "wall") throw new Error("Expected a fixture wall");
+  const cuts = [{ id: "r", kind: "recess" as const, face: "left" as const, fromMm: 1000, toMm: 2000, bottomMm: 500, topMm: 1500, depthMm: 50 }];
+  const input = { ...options, model: { ...typed, elements: { ...typed.elements, [wall.id]: { ...wall, cuts } } } };
+  const report = exportIfc(input).report;
+  expect(report.approximated.filter((a) => a.kind === "without_recesses")).toEqual([]);
+  expect(report.warnings.filter((w) => w.includes("recess"))).toEqual([]);
+  expect(reportIfc(input).report.approximated).toEqual(report.approximated);
+});

@@ -1,6 +1,15 @@
-import { SPOOL_VALUE_KEY, spoolOfSegment } from "../../qto/spools";
+import { PARAM_UNIT_BINDINGS } from "@permitzip/bim-units";
+import { PRODUCT_SELECTION_STATES, productValues } from "../../qto/product-values";
+import { activePackSet } from "../../packs/scope";
+import { packSetReadsRecorded, type PackSet } from "../../packs/set";
+import { livePartType } from "../../parts";
+import { measureElement } from "../../qto/measure";
+import { runSegmentProduct, systemRunLength } from "../../qto/run-bill-of-materials";
+import { SPOOL_VALUE_KEY, isSpoolDomain, spoolOfSegment } from "../../qto/spools";
 import { partDisplayName } from "../../part-display-name";
 import { locatingSheets as shownOnSheets } from "../../drawing/sheet-lookup";
+import { gridLocationOf } from "../../datums/grid-location";
+import { constructionStageIdOf } from "../../qto/group";
 import { ALLOCATION_POLICY_LABELS, allocationPolicyOf } from "../../requirements/policy";
 import { groupIdOf, isOrganized, organizationOf } from "../../organization/model";
 import { BUILTIN_CLASSES } from "../../registry/builtin";
@@ -141,8 +150,8 @@ export const markOf = (el: BimElement): string | null => {
 
 export function typeNameOf(elements: Elements, el: BimElement, units?: "imperial" | "metric"): string | null {
   if (el.kind === "part") {
-    const t = elements[el.typeId];
-    return t?.kind === "part_type" ? textOrNull(partDisplayName(t.definition, units)) : null;
+    const t = livePartType(elements, el);
+    return t ? textOrNull(partDisplayName(t.definition, units)) : null;
   }
   if (el.kind === "wall") return textOrNull(el.wallType);
   if (el.kind === "beam") return textOrNull(el.sectionName);
@@ -159,14 +168,14 @@ export function typeNameOf(elements: Elements, el: BimElement, units?: "imperial
 
 function typeMarkOf(elements: Elements, el: BimElement): string | null {
   if (el.kind !== "part") return null;
-  const t = elements[el.typeId];
-  return t?.kind === "part_type" ? textOrNull(t.definition.typeMark) : null;
+  const t = livePartType(elements, el);
+  return t ? textOrNull(t.definition.typeMark) : null;
 }
 
 export function familyOf(elements: Elements, el: BimElement): string | null {
   if (el.kind === "part") {
-    const t = elements[el.typeId];
-    return t?.kind === "part_type" ? textOrNull(t.definition.familyName) : null;
+    const t = livePartType(elements, el);
+    return t ? textOrNull(t.definition.familyName) : null;
   }
   if (el.kind === "run_segment") return el.domain === "pipe" ? "Pipe" : textOrNull(el.domain.charAt(0).toUpperCase() + el.domain.slice(1));
   if (el.kind === "riser_segment") return "Riser";
@@ -186,6 +195,15 @@ function markWriter(registry: Registry, root: ClassId): FieldWriter {
 const MOVE_LEVEL = "Move it to another level to change this.";
 const ROOMS = "Worked out from the room it stands in.";
 const SHEETS = "Show it on a plan, or link a detail to it, to change this.";
+const STAGES = "Assign it to a construction stage to change this.";
+const GRIDS = "Worked out from where it stands and the grid lines.";
+
+/** The construction stage an element is assigned to, when that stage still exists. */
+export function liveStageIdOf(elements: Elements, el: BimElement): ElementId | null {
+  const id = constructionStageIdOf(el);
+  const stage = id === null ? undefined : elements[id];
+  return stage?.kind === "construction_stage" && !("deleted" in stage && stage.deleted === true) ? stage.id : null;
+}
 
 function baseFields(registry: Registry, roots: readonly ClassId[]): ProviderField[] {
   const out: ProviderField[] = [];
@@ -207,9 +225,9 @@ function baseFields(registry: Registry, roots: readonly ClassId[]): ProviderFiel
         description: "The model group’s stable ID. Renaming the group keeps schedule filters intact.",
         read: read((elements, el) => isOrganized(el) ? groupIdOf(organizationOf({ elements, connections: [] }), el) : null),
       },
-      { path: "type_mark", label: "Type Mark", classes, valueType: "text", writer: locked("Edit the part type to change its Type Mark."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: read(typeMarkOf) },
-      { path: "type_name", label: "Type", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: (el, ctx) => typeNameOf(ctx.elements, el, ctx.unitSystem) },
-      { path: "family", label: "Family", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: read(familyOf) },
+      { path: "type_mark", label: "Type Mark", classes, valueType: "text", writer: locked("Edit the part type to change its Type Mark."), deps: { trackedKinds: ["part_type"] }, group: "Identity", read: read(typeMarkOf) },
+      { path: "type_name", label: "Type", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { trackedKinds: ["part_type"] }, group: "Identity", read: (el, ctx) => typeNameOf(ctx.elements, el, ctx.unitSystem) },
+      { path: "family", label: "Family", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { trackedKinds: ["part_type"] }, group: "Identity", read: read(familyOf) },
       {
         path: "level_id",
         label: "Level ID",
@@ -241,10 +259,33 @@ function baseFields(registry: Registry, roots: readonly ClassId[]): ProviderFiel
         classes,
         valueType: "text",
         writer: locked(SHEETS),
-        deps: { elementKinds: ["sheet", "view", "viewport", "level", "organization"] },
+        deps: { elementKinds: ["sheet", "view", "viewport", "level", "organization", "part_type"] },
         group: "Location",
         description: "The first sheet that locates it: a plan that shows it, a detail linked to it. Its own discipline's sheets first. Sections and 3D views show everything, so they don't count.",
         read: read((els, el) => shownOnSheets(els, el, disciplineOfRoot)[0]?.number ?? null),
+      },
+      {
+        path: "construction_stage_id",
+        label: "Construction stage ID",
+        classes,
+        valueType: "element",
+        writer: locked(STAGES),
+        deps: { elementKinds: ["construction_stage"] },
+        group: "Construction",
+        description: "The construction stage's stable ID. A schedule filtered by this field follows a stage rename.",
+        read: read(liveStageIdOf),
+      },
+      {
+        path: "grid_location",
+        label: "Grid location",
+        classes,
+        valueType: "text",
+        writer: locked(GRIDS),
+        // A load stands at its run end or device: reread it when only that moves.
+        deps: { elementKinds: ["grid"], trackedKinds: ["run_segment", "run_fitting", "part"] },
+        group: "Location",
+        description: "The grid crossing nearest where it stands, named by its two grid lines (1/A). Lines cross where they are drawn. Empty with no crossing grid lines.",
+        read: (el, ctx) => gridLocationOf(ctx.elements, el, ctx.trackRead)?.name ?? null,
       },
       { path: "count", label: "Count", classes, valueType: "quantity", kind: "count", unit: "ea", aggregation: "sum", writer: locked("Each row counts once."), group: "Quantities", read: () => 1 },
     );
@@ -416,6 +457,166 @@ const PIPE_CLASS: readonly ClassId[] = ["mep.pipe"];
 const RUN_CLASSES: readonly ClassId[] = BUILTIN_CLASSES.filter((c) => c.recognize?.elementKinds?.includes("run_segment")).map((c) => c.id);
 const SYSTEM_CLASS: readonly ClassId[] = ["mep.system"];
 
+// A run's product is stored on its system (#2285): the bill of materials by length reads it through these fields.
+const systemProductField = {
+  classes: SYSTEM_CLASS,
+  group: "Identity",
+  writer: locked("Set the product on the system (routes.setSystemProduct)."),
+} as const;
+
+const systemProduct = (el: BimElement) => (el.kind === "mep_system" ? productValues(el.values ?? {}) : null);
+
+// The system's runs, measured: re-read when any run changes.
+// The filter, quantity and size columns share the same measurement. Keep
+// only scalar values here so a schedule does not retain a second list of ids.
+type RunFields = { length: number; sizes: string } | null;
+const runFieldsByModel = new WeakMap<Elements, { set: PackSet; values: Map<string, RunFields> }>();
+function runFields(elements: Elements, id: string): RunFields {
+  let index;
+  if (isFrozenElements(elements) && !packSetReadsRecorded()) {
+    const set = activePackSet();
+    index = runFieldsByModel.get(elements);
+    if (!index || index.set !== set) {
+      index = { set, values: new Map<string, RunFields>() };
+      runFieldsByModel.set(elements, index);
+    }
+    const cached = index.values.get(id);
+    if (cached !== undefined) return cached;
+  }
+  const runs = systemRunLength(elements, id);
+  const result = runs ? { length: runs.quantity, sizes: runs.sizes.map((s) => s.size).join(", ") } : null;
+  index?.values.set(id, result);
+  return result;
+}
+
+const systemRunsField = {
+  classes: SYSTEM_CLASS,
+  group: "Quantities",
+  deps: { elementKinds: ["run_segment"] },
+  writer: locked("Measured from the system's runs."),
+} as const;
+
+const SYSTEM_PRODUCT_FIELDS: ProviderField[] = [
+  { ...systemProductField, path: "system_product_manufacturer", label: "Product manufacturer", valueType: "text", read: (el) => systemProduct(el)?.manufacturer ?? null },
+  {
+    ...systemProductField, path: "system_product_selection_state", label: "Product selection", valueType: "choice", choices: PRODUCT_SELECTION_STATES,
+    read: (el) => systemProduct(el)?.selectionState ?? null,
+  },
+  {
+    ...systemProductField, path: "system_product_display", label: "Product", valueType: "text",
+    read: (el) => systemProduct(el)?.productSummary ?? null,
+  },
+  {
+    ...systemProductField, path: "system_product_model", label: "Selected product model", valueType: "text",
+    read: (el) => {
+      const product = systemProduct(el);
+      return product?.manufacturer ? product.model : null;
+    },
+  },
+  {
+    ...systemProductField, path: "system_cut_sheet", label: "Cut sheet", valueType: "text",
+    read: (el) => {
+      const v = el.kind === "mep_system" ? el.values?.cut_sheet : undefined;
+      return typeof v === "string" ? textOrNull(v.trim()) : null;
+    },
+  },
+  { ...systemProductField, path: "system_lead_weeks", label: "Sourced lead time (weeks)", valueType: "quantity", ...PARAM_UNIT_BINDINGS.none, read: (el) => systemProduct(el)?.weeks ?? null },
+  {
+    ...systemProductField, path: "system_lead_source", label: "Lead time source", valueType: "text",
+    read: (el) => {
+      const product = systemProduct(el);
+      return product && product.weeks !== null ? product.source : null;
+    },
+  },
+  {
+    ...systemRunsField, path: "system_run_length", label: "Run length", valueType: "quantity", kind: "length", unit: "m", aggregation: "sum",
+    description: "Centreline length of the system's runs, slope included.",
+    read: (el, ctx) => (el.kind === "mep_system" ? runFields(ctx.elements, el.id)?.length ?? null : null),
+  },
+  {
+    ...systemRunsField, path: "system_run_sizes", label: "Run sizes", valueType: "text",
+    description: "The sizes of the system's runs, longest first.",
+    read: (el, ctx) => (el.kind === "mep_system" ? textOrNull(runFields(ctx.elements, el.id)?.sizes ?? null) : null),
+  },
+];
+
+// Per-size run product fields on run_segment (#2285): used by per-size run BOM schedules.
+const runProductField = {
+  classes: RUN_CLASSES,
+  group: "Identity",
+  deps: { trackedKinds: ["mep_system"] },
+  writer: locked("Set the product on the system (routes.setSystemProduct)."),
+} as const;
+
+const RUN_PRODUCT_FIELDS: ProviderField[] = [
+  {
+    ...runProductField, path: "run_system_id", label: "System ID", valueType: "text",
+    read: (el, ctx) => (el.kind === "run_segment" && runSegmentProduct(ctx.elements, el, ctx.trackRead) ? el.systemId : null),
+  },
+  {
+    ...runProductField, path: "run_system_kind", label: "System kind", valueType: "text",
+    read: (el, ctx) => {
+      if (el.kind !== "run_segment") return null;
+      const p = runSegmentProduct(ctx.elements, el, ctx.trackRead);
+      return p ? textOrNull(String(p.system.systemKind)) : null;
+    },
+  },
+  {
+    ...runProductField, path: "run_product_manufacturer", label: "Product manufacturer", valueType: "text",
+    read: (el, ctx) => (el.kind === "run_segment" ? runSegmentProduct(ctx.elements, el, ctx.trackRead)?.manufacturer ?? null : null),
+  },
+  {
+    ...runProductField, path: "run_product_selection_state", label: "Product selection", valueType: "choice", choices: PRODUCT_SELECTION_STATES,
+    read: (el, ctx) => (el.kind === "run_segment" ? runSegmentProduct(ctx.elements, el, ctx.trackRead)?.selectionState ?? null : null),
+  },
+  {
+    ...runProductField, path: "run_product_display", label: "Product", valueType: "text",
+    read: (el, ctx) => (el.kind === "run_segment" ? runSegmentProduct(ctx.elements, el, ctx.trackRead)?.productSummary ?? null : null),
+  },
+  {
+    ...runProductField, path: "run_product_model", label: "Selected product model", valueType: "text",
+    read: (el, ctx) => {
+      if (el.kind !== "run_segment") return null;
+      const p = runSegmentProduct(ctx.elements, el, ctx.trackRead);
+      return p?.manufacturer ? p.model : null;
+    },
+  },
+  {
+    ...runProductField, path: "run_cut_sheet", label: "Cut sheet", valueType: "text",
+    read: (el, ctx) => (el.kind === "run_segment" ? runSegmentProduct(ctx.elements, el, ctx.trackRead)?.cutSheet ?? null : null),
+  },
+  {
+    ...runProductField, path: "run_lead_weeks", label: "Sourced lead time (weeks)", valueType: "quantity", ...PARAM_UNIT_BINDINGS.none,
+    read: (el, ctx) => (el.kind === "run_segment" ? runSegmentProduct(ctx.elements, el, ctx.trackRead)?.weeks ?? null : null),
+  },
+  {
+    ...runProductField, path: "run_lead_source", label: "Lead time source", valueType: "text",
+    read: (el, ctx) => {
+      if (el.kind !== "run_segment") return null;
+      const p = runSegmentProduct(ctx.elements, el, ctx.trackRead);
+      return p && p.weeks !== null ? p.source : null;
+    },
+  },
+  {
+    path: "run_length",
+    label: "Run length",
+    classes: RUN_CLASSES,
+    valueType: "quantity",
+    kind: "length",
+    unit: "m",
+    aggregation: "sum",
+    writer: locked("Measured from the run geometry."),
+    group: "Quantities",
+    read: (el, ctx) => {
+      if (el.kind !== "run_segment") return null;
+      const m = measureElement(ctx.elements, el);
+      const primary = m?.rule.measures.find((d) => d.primary) ?? m?.rule.measures[0];
+      const v = primary ? m?.values[primary.key] : undefined;
+      return typeof v === "number" && Number.isFinite(v) ? v : segmentAxisLengthMm(el) / 1000;
+    },
+  },
+];
+
 const runBaseFields: ProviderField[] = [
   {
     path: "system",
@@ -438,16 +639,16 @@ const runBaseFields: ProviderField[] = [
     valueType: "text",
     writer: command("resize_run", "profile"),
     group: "Dimensions",
-    read: (el) => (el.kind === "run_segment" ? textOrNull(sizeLabel(el.size)) : null),
+    read: (el, ctx) => (el.kind === "run_segment" ? textOrNull(sizeLabel(el.size, ctx.unitSystem)) : null),
   },
   {
     path: SPOOL_VALUE_KEY,
     label: "Spool number",
-    classes: PIPE_CLASS,
+    classes: RUN_CLASSES,
     valueType: "text",
     writer: locked("Assign segments together with routes.makeSpools."),
     group: "Identity",
-    read: (el) => (el.kind === "run_segment" && el.domain === "pipe" ? spoolOfSegment(el) : null),
+    read: (el) => (el.kind === "run_segment" && isSpoolDomain(el.domain) ? spoolOfSegment(el) : null),
   },
   {
     path: "material",
@@ -509,6 +710,7 @@ const runBaseFields: ProviderField[] = [
 ];
 
 const systemBaseFields: ProviderField[] = [
+  ...SYSTEM_PRODUCT_FIELDS,
   {
     path: "name",
     label: "System name",
@@ -540,7 +742,7 @@ const systemBaseFields: ProviderField[] = [
 
 export const SPATIAL_FIELD_PROVIDER: FieldProvider = {
   id: "base.spatial",
-  fields: [...buildingFields, ...spaceFields, ...runBaseFields, ...systemBaseFields, ...RISER_FIELDS],
+  fields: [...buildingFields, ...spaceFields, ...runBaseFields, ...RUN_PRODUCT_FIELDS, ...systemBaseFields, ...RISER_FIELDS],
   resolvers: {
     on_level: onLevel,
     in_space: inSpace,

@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
 import type { AuthoredWrite } from "../commands";
-import { DEFAULT_DETAIL_SCALE, DEFAULT_PLAN_SCALE, VIEW_3D_ANNOTATIONS_FEATURE, sheetPaperSize, type DrawingItem } from "../documents";
+import { DEFAULT_DETAIL_SCALE, DEFAULT_PLAN_SCALE, MAX_NOTE_ABOUT_ELEMENTS, VIEW_3D_ANNOTATIONS_FEATURE, sheetPaperSize, type DrawingItem } from "../documents";
 import { round, roundVec } from "../geometry";
 import { KernelError, type TrackedReader } from "../model";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
 import { peerReads } from "../elements/feature";
 import { DRAFTING_CAD_STANDARDS_FEATURE } from "./detailing";
-import { LEADER_ROUTING_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, NOTE_ALIGN_GROUP_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { BOX_EDGE_ANCHORS } from "./annotations";
 import { leadersOf, resolveReference } from "./anchor-resolution";
@@ -45,6 +45,12 @@ import { DETAIL_GROUP_MAX_LENGTH, ELEMENT_ID_MAX_LENGTH } from "../ids";
  */
 
 const id = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
+export const aboutElementIdsSchema = z.array(id).max(MAX_NOTE_ABOUT_ELEMENTS);
+export const NOTE_ABOUT_UNREAD =
+  "Notes that name the elements they are about can't be saved yet: the model server or another open page is an older version. Clear the element list or try again once it is updated.";
+export const alignGroupSchema = z.string().trim().min(1).max(DETAIL_GROUP_MAX_LENGTH);
+export const NOTE_ALIGN_GROUP_UNREAD =
+  "Note alignment groups can't be saved yet: the model server or another open page is an older version. Clear the alignment group or try again once it is updated.";
 const vec2 = z.object({ x: z.number().finite(), y: z.number().finite() });
 const width = z.number().finite().min(NOTE_LIMITS.minWidthMm).max(NOTE_LIMITS.maxWidthMm);
 const height = z.number().finite().min(NOTE_LIMITS.minHeightMm).max(NOTE_LIMITS.maxHeightMm).nullable();
@@ -82,6 +88,10 @@ export const textNoteCommandSchemas = [
     leaders: z.array(noteLeaderSchema).max(9).optional(),
     /** The detail group the note belongs to, so it is picked, moved, turned, copied and deleted with the rest of the detail. */
     detailGroup: z.string().min(1).max(DETAIL_GROUP_MAX_LENGTH).optional(),
+    /** Explicit named alignment group scoped to this view or sheet so separately editable notes align to the widest marker. */
+    alignGroup: alignGroupSchema.optional(),
+    /** Elements this note speaks for (up to 50). Draws nothing; lint warns if any is deleted. */
+    aboutElementIds: aboutElementIdsSchema.optional(),
   }),
   z.object({
     type: z.literal("edit_text_note"),
@@ -105,6 +115,10 @@ export const textNoteCommandSchemas = [
     textSize: size.optional(),
     lineSpacing: lineSpacingSchema.optional(),
     mask: z.boolean().optional(),
+    /** Assign this note to a named alignment group in its view/sheet, or null to remove it from any group. */
+    alignGroup: alignGroupSchema.nullable().optional(),
+    /** Replace the elements this note speaks for (up to 50), or null / [] to clear the list. */
+    aboutElementIds: aboutElementIdsSchema.nullable().optional(),
   }),
   z.object({
     type: z.literal("resize_text_note"),
@@ -127,6 +141,15 @@ export const textNoteCommandSchemas = [
     /** Replace every leader (an empty list removes them all). */
     leaders: z.array(noteLeaderSchema).max(9).optional(),
   }),
+  z.object({
+    type: z.literal("set_note_align_group"),
+    /** Text notes in ONE view or sheet to assign to (or remove from, with null) a named alignment group. */
+    itemIds: z.array(id).min(1).max(500),
+    /** Named alignment group scoped to the items' view or sheet, or null to clear membership. */
+    alignGroup: alignGroupSchema.nullable(),
+    /** Optional expected view/sheet owner id; refuses if any note belongs to a different owner. */
+    ownerId: id.optional(),
+  }),
   z.object({ type: z.literal("delete_text_note"), itemId: id }),
 ] as const;
 
@@ -139,7 +162,7 @@ export function isTextNoteCommand(command: { readonly type: string }): command i
 }
 
 /** Conflict-check field names; see `noteFieldValue`. */
-export const NOTE_FIELDS = { content: "doc.note", box: "doc.noteBox", points: "doc.points", deleted: "doc.deleted" } as const;
+export const NOTE_FIELDS = { content: "doc.note", box: "doc.noteBox", points: "doc.points", alignGroup: "doc.alignGroup", aboutElementIds: "doc.aboutElementIds", deleted: "doc.deleted" } as const;
 
 /** 32-bit FNV-1a, twice with different offsets: a short, stable fingerprint (not a security hash). */
 function fingerprint(text: string): string {
@@ -270,6 +293,43 @@ export function checkLeaderRouting(owner: BimElement, leaders: readonly NoteLead
   return leaders;
 }
 
+/**
+ * Validates and trims a note's alignment group name (`DrawingItem.alignGroup`).
+ * Refuses saving a non-empty alignment group while an older peer is connected; clearing (`null`) is always allowed.
+ */
+export function normalizeAlignGroup(raw: string | null | undefined, itemId: string): string | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) fail("An alignment group name can't be blank. Give a name, or pass null to remove the note from its group.", [itemId]);
+  if (trimmed.length > DETAIL_GROUP_MAX_LENGTH) fail(`An alignment group name can be at most ${DETAIL_GROUP_MAX_LENGTH} characters.`, [itemId]);
+  if (!peerReads(NOTE_ALIGN_GROUP_FEATURE)) fail(NOTE_ALIGN_GROUP_UNREAD, [itemId]);
+  return trimmed;
+}
+
+/**
+ * Validates and deduplicates a text note's `aboutElementIds` list (order-preserving, up to `MAX_NOTE_ABOUT_ELEMENTS`).
+ * Refuses missing or deleted targets when explicitly assigned, and refuses saving a non-empty list while an older peer is connected.
+ */
+export function normalizeAboutElementIds(reader: TrackedReader, ids: readonly string[] | null | undefined, itemId: string): readonly ElementId[] {
+  if (!ids || ids.length === 0) return [];
+  if (!peerReads(NOTE_ABOUT_ELEMENTS_FEATURE)) fail(NOTE_ABOUT_UNREAD, [itemId]);
+  const seen = new Set<string>();
+  const out: ElementId[] = [];
+  for (const raw of ids) {
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    if (out.length >= MAX_NOTE_ABOUT_ELEMENTS) {
+      fail(`A text note can name at most ${MAX_NOTE_ABOUT_ELEMENTS} elements.`, [itemId]);
+    }
+    const target = reader.find(asElementId(raw));
+    if (!target || ("deleted" in target && target.deleted)) {
+      fail(`The element ${raw} named by this note doesn't exist.`, [itemId, raw], "element_not_found");
+    }
+    out.push(target.id);
+  }
+  return out;
+}
+
 function liveNote(reader: TrackedReader, itemId: string): DrawingItem {
   const el = reader.find(asElementId(itemId));
   if (!el || ("deleted" in el && el.deleted)) fail("That note no longer exists. Someone may have deleted it.", [itemId], "element_not_found");
@@ -337,6 +397,8 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
       const at = roundVec(command.at);
       checkOnSheet(paper, at, command.itemId);
       const paragraphs = checkContent(command.paragraphs, command.itemId);
+      const aboutElementIds = normalizeAboutElementIds(reader, command.aboutElementIds, command.itemId);
+      const alignGroup = normalizeAlignGroup(command.alignGroup, command.itemId);
       const note: RichTextNote = {
         space,
         box: { width: round(command.width), height: command.height ?? null, rotation: normRotation(command.rotation ?? 0) },
@@ -355,7 +417,9 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
         points: [at],
         textSize: command.textSize ?? DEFAULT_NOTE_SIZE_MM,
         note,
+        ...(aboutElementIds.length > 0 ? { aboutElementIds } : {}),
         ...(command.detailGroup ? { detailGroup: command.detailGroup } : {}),
+        ...(alignGroup ? { alignGroup } : {}),
         ...(owner.partition ? { partition: owner.partition } : {}),
       });
       return null;
@@ -388,9 +452,11 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
         !hasPatch &&
         command.textSize === undefined &&
         command.lineSpacing === undefined &&
-        command.mask === undefined
+        command.mask === undefined &&
+        command.alignGroup === undefined &&
+        command.aboutElementIds === undefined
       ) {
-        fail("Nothing to change: pass paragraphs, a text patch (replace/appendParagraphs/insertParagraphs/removeParagraphs), or style changes.", [item.id]);
+        fail("Nothing to change: pass paragraphs, a text patch (replace/appendParagraphs/insertParagraphs/removeParagraphs), style changes, alignGroup, or aboutElementIds.", [item.id]);
       }
       const nextRawParagraphs = command.paragraphs !== undefined
         ? command.paragraphs
@@ -408,7 +474,9 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
             )
           : note.paragraphs;
       const paragraphs = checkContent(nextRawParagraphs, item.id);
-      const { text: _plain, ...rest } = item;
+      const nextAbout = command.aboutElementIds !== undefined ? normalizeAboutElementIds(reader, command.aboutElementIds, item.id) : item.aboutElementIds;
+      const nextAlignGroup = command.alignGroup !== undefined ? normalizeAlignGroup(command.alignGroup, item.id) : item.alignGroup;
+      const { text: _plain, aboutElementIds: _oldAbout, alignGroup: _oldAlign, ...rest } = item;
       const { mask: _oldMask, ...noteWithoutMask } = note;
       const nextMask = command.mask !== undefined ? command.mask : note.mask;
       const next: DrawingItem = {
@@ -416,9 +484,13 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
         points: [at],
         textSize: command.textSize ?? item.textSize ?? DEFAULT_NOTE_SIZE_MM,
         note: { ...noteWithoutMask, paragraphs, lineSpacing: command.lineSpacing ?? note.lineSpacing, ...(nextMask ? { mask: true } : {}) },
+        ...(nextAlignGroup ? { alignGroup: nextAlignGroup } : {}),
+        ...(nextAbout && nextAbout.length > 0 ? { aboutElementIds: nextAbout } : {}),
       };
       write(next);
       authored.push({ elementId: item.id, field: NOTE_FIELDS.content, value: contentValue(next) });
+      if (command.alignGroup !== undefined) authored.push({ elementId: item.id, field: NOTE_FIELDS.alignGroup, value: next.alignGroup ?? "" });
+      if (command.aboutElementIds !== undefined) authored.push({ elementId: item.id, field: NOTE_FIELDS.aboutElementIds, value: canonicalJson(next.aboutElementIds ?? []) });
       if (at !== item.points[0]) authored.push({ elementId: item.id, field: NOTE_FIELDS.points, value: canonicalJson(next.points) });
       return null;
     }
@@ -472,6 +544,26 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
       if (command.at) authored.push({ elementId: item.id, field: NOTE_FIELDS.points, value: canonicalJson(next.points) });
       if (command.rotation !== undefined || command.mask !== undefined || command.leader !== undefined || command.leaders !== undefined) authored.push({ elementId: item.id, field: NOTE_FIELDS.box, value: boxValue(next) });
       if (!item.note) authored.push({ elementId: item.id, field: NOTE_FIELDS.content, value: contentValue(next) });
+      return null;
+    }
+    case "set_note_align_group": {
+      const uniqueIds = [...new Set(command.itemIds)];
+      const notes = uniqueIds.map((itemId) => liveNote(reader, itemId));
+      const expectedOwner = command.ownerId ? asElementId(command.ownerId) : notes[0]?.ownerId;
+      if (command.ownerId) {
+        const ownerEl = reader.find(asElementId(command.ownerId));
+        if (!ownerEl || ("deleted" in ownerEl && ownerEl.deleted)) fail("The sheet or view for this alignment group no longer exists.", [command.ownerId], "element_not_found");
+      }
+      if (notes.some((n) => n.ownerId !== expectedOwner)) {
+        fail("Notes in an alignment group must belong to the same view or sheet. Select notes from one view at a time.", uniqueIds);
+      }
+      const nextGroup = normalizeAlignGroup(command.alignGroup, uniqueIds[0] ?? "");
+      for (const item of notes) {
+        const { alignGroup: _prev, ...rest } = item;
+        const next: DrawingItem = nextGroup ? { ...rest, alignGroup: nextGroup } : rest;
+        write(next);
+        authored.push({ elementId: item.id, field: NOTE_FIELDS.alignGroup, value: next.alignGroup ?? "" });
+      }
       return null;
     }
     case "delete_text_note": {

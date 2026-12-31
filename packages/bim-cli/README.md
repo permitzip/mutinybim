@@ -16,7 +16,9 @@ Only run scripts you trust. Local scripts run with your user permissions.
 ## Remote models
 
 Use `npx mutiny` for the installed command or the checkout command above. Login opens
-your browser and saves a read-only grant in your OS keychain. Limit it with
+your browser and saves a read-only grant in your OS keychain (falling back to a
+restricted `0600` credential file in your user config directory when no OS keychain
+is available, never inside model files or repositories). Limit it with
 `--model` or select another host with `--server` or `MUTINYBIM_SERVER`.
 Use a model ID or a link from the same host. The CLI saves one hosted login
 per server. Run `mutiny auth status` to check its scope and `mutiny auth logout`
@@ -348,6 +350,8 @@ mutiny pack build
 mutiny pack key --out ~/keys/acme-jane.mldsa87.key
 mutiny pack sign dist/acme-retention-0.1.0.tgz --key ~/keys/acme-jane.mldsa87.key
 mutiny pack publish dist/acme-retention-0.1.0.tgz --registry ../registry
+mutiny pack verify dist/acme-retention-0.1.0.tgz --identity-registry ./host-identities.json
+mutiny pack search retention --registry ../registry --identity-registry ./host-identities.json
 ```
 
 Signing uses ML-DSA-87 and needs Node 24.7 or later. See
@@ -359,10 +363,15 @@ Signing uses ML-DSA-87 and needs Node 24.7 or later. See
 node packages/bim-cli/bin/mutiny.mjs conformance --profile pack --target ./my-pack
 node packages/bim-cli/bin/mutiny.mjs conformance --profile kit --only small-office,resize-door
 node packages/bim-cli/bin/mutiny.mjs conformance --profile interchange --json
+node packages/bim-cli/bin/mutiny.mjs conformance --profile protocol --target ws://127.0.0.1:3095/sync
+node packages/bim-cli/bin/mutiny.mjs conformance --profile station-9 --badge ./station-9.svg
 ```
 
 Each profile is a list of checks the repository already runs: pack
 conformance and an open-values check for a pack, every kit example through the
-core tools, and the IFC export of the Showcase read back. It prints one result
+core tools, the IFC export of the Showcase read back, sync wire protocol
+negotiation and tolerant reads, and the Station 9 benchmark checker and
+versioned release archive verifier. Pass `--badge <file.svg>` to write a
+self-contained SVG badge tied to the exact suite version. It prints one result
 per check and a summary with the suite version, and exits with 1 on any
 failure. See [the conformance suite](../../docs/CONFORMANCE.md).

@@ -4,7 +4,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { copyOfShowcase } from "@permitzip/bim-first-party/seed";
-import { DEFAULT_SETTINGS, elementValues, isReadonlyArray, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
+import { CONTENT_DIGEST_RE, DEFAULT_SETTINGS, elementValues, isReadonlyArray, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import { scriptReadsSchema } from "@permitzip/bim-library";
 import type { ScriptReport } from "@permitzip/bim-script";
 import { APPROVAL_ANSWER_MS, hostDecidedApproval } from "./approvals";
@@ -12,7 +12,7 @@ import { starterModel } from "./cli";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, type LocalHostOptions } from "./local";
 import type { ScriptToolHost } from "./host";
 import { bringsHere, localFigures } from "./local/figures";
-import { LOCAL_PROJECT_ID, LOCAL_SCHEMAS } from "./schemas";
+import { LOCAL_PROJECT_ID, LOCAL_SCHEMAS, resumeRender } from "./schemas";
 import { createBimToolServer } from "./server";
 
 /**
@@ -45,6 +45,8 @@ export interface ExampleExportedFile {
   readonly fileName: string;
   readonly mime: string;
   readonly sizeBytes: number;
+  readonly digest?: string;
+  readonly sha256?: string;
   readonly filePath?: string;
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
@@ -55,10 +57,14 @@ const exportedFiles = z.array(z.object({
   file_name: z.string(),
   mime: z.string(),
   size_bytes: z.number(),
+  digest: z.string().regex(CONTENT_DIGEST_RE).optional(),
+  sha256: z.string().optional(),
   file_path: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 })).transform((files) => files.map((f): ExampleExportedFile => ({
   label: f.label, target: f.target, fileName: f.file_name, mime: f.mime, sizeBytes: f.size_bytes,
+  ...(f.digest ? { digest: f.digest } : {}),
+  ...(f.sha256 ? { sha256: f.sha256 } : {}),
   ...(f.file_path ? { filePath: f.file_path } : {}),
   ...(f.metadata ? { metadata: f.metadata } : {}),
 })));
@@ -99,6 +105,34 @@ export async function callCore(client: Client, name: string, args: Body, timeout
     return unreadable();
   }
   return body.safeParse(parsed).data ?? unreadable();
+}
+
+/** A print may outlive its first reply. Keep this connection open for the original
+ * render only, using the same arguments and one deadline for the entire run. */
+async function runAndWait(client: Client, args: Body): Promise<Body> {
+  const deadline = performance.now() + CORE_TIMEOUT_MS;
+  const first = await callCore(client, "bim_run_script", args);
+  if (first.status !== "pending" || first.waiting_for !== "rendering" || first.model_id !== args.model_id ||
+      typeof first.run_id !== "string" || !first.run_id.trim()) return first;
+  const receipt = resumeRender.optional().safeParse(first.resume_render);
+  if (!receipt.success || (receipt.data && receipt.data.run_id !== first.run_id)) return first;
+  const poll = receipt.data ? { ...args, resume_render: receipt.data } : args;
+  for (;;) {
+    await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(0, deadline - performance.now()))));
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) return first;
+    let next: Body;
+    try {
+      next = await callCore(client, "bim_run_script", poll, remaining);
+    } catch (error) {
+      if (error instanceof McpError && (error.code === ErrorCode.RequestTimeout || error.code === ErrorCode.ConnectionClosed)) return first;
+      throw error;
+    }
+    if (next.status === "refused") return next;
+    if (next.run_id !== first.run_id || (next.model_id !== undefined && next.model_id !== first.model_id)) return first;
+    if (next.status !== "pending") return next;
+    if (next.waiting_for !== "rendering" || next.model_id !== first.model_id) return first;
+  }
 }
 
 /**
@@ -248,7 +282,7 @@ export async function runConnectedScript(client: Client, model: { model_id: stri
   if ((checked.status !== undefined && checked.status !== "ok") || !Array.isArray(checked.findings) || checked.findings.length > 0) {
     return { ok: false, stage: "bim_check_output", checked, preview: null, applied: null };
   }
-  const preview = await callCore(client, "bim_run_script", { ...input, values: options.values, ...(options.clashes !== undefined ? { clashes: options.clashes } : {}) });
+  const preview = await runAndWait(client, { ...input, values: options.values, ...(options.clashes !== undefined ? { clashes: options.clashes } : {}) });
   const ok = preview.status === "previewed" || (options.acceptReports === true && preview.status === "reported");
   if (!options.apply || preview.status !== "previewed") return { ok, stage: "bim_run_script", checked, preview, applied: null };
   const args = z.object({ args: body }).safeParse(preview.apply_with).data?.args;
@@ -260,7 +294,7 @@ export async function runConnectedScript(client: Client, model: { model_id: stri
   }
   // A rehearsal may only save the exact model change on its copy. Files and external jobs outlive the copy.
   if (options.rehearsalOutputHash !== undefined &&
-      (args.output_hash !== options.rehearsalOutputHash || preview.export_manifest || preview.analysis_manifest)) {
+      (args.output_hash !== options.rehearsalOutputHash || preview.kind === "showcase" || preview.export_manifest || preview.analysis_manifest)) {
     return { ok: false, stage: "bim_run_script", checked, preview, applied: null };
   }
   if (preview.kind === "part_types") {

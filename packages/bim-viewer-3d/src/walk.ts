@@ -35,9 +35,19 @@ export const WALK_SPEED_WHEEL_LOG_STEP = 0.1;
  * never comes up, and nothing may keep walking. Returns the unsubscribe.
  */
 export function releaseWalkOnBlur(walk: WalkMotion, target: Window): () => void {
-  const release = () => walk.releaseAll();
+  return onWalkFocusLost(target, () => walk.releaseAll());
+}
+
+/** A hidden tab can miss key and pointer releases even without a window blur. */
+export function onWalkFocusLost(target: Window, release: () => void): () => void {
+  const page = target.document;
+  const changed = () => { if (page.hidden) release(); };
   target.addEventListener("blur", release);
-  return () => target.removeEventListener("blur", release);
+  page?.addEventListener("visibilitychange", changed);
+  return () => {
+    target.removeEventListener("blur", release);
+    page?.removeEventListener("visibilitychange", changed);
+  };
 }
 
 /** How fast a held arrow key turns and tilts the view, radians a second. */
@@ -51,7 +61,7 @@ export const KEY_TILT_RADPS = 1.3;
  */
 export class WalkMotion {
   private readonly held = new Set<WalkKey>();
-  /** The arrow keys held to look around. */
+  /** The arrow keys held to look around, walking or not. */
   readonly look = new Set<LookKey>();
   private readonly velocity = new THREE.Vector3();
   /** The person's pace as a multiple of the distance-led speed (`walkSpeedFor`), 1 by default. The right-button wheel and the host's slider set it. */

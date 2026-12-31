@@ -6,13 +6,16 @@ import {
   documentIndex,
   viewPlacement,
   evaluateSchedule,
+  frameForViewport,
   linkedDetailStaleness,
   normalizeLevelName,
+  noteLabel,
+  partGeometryEpoch,
   planHasModelLinework,
   scheduleEmptyRow,
   sheetPaper,
   sheetProof,
-  tagsWithoutLeaderEnd,
+  notesOutsideCrop, tagsWithoutLeaderEnd,
   view3dShows,
   viewLevelNames,
   withSheetFieldValues,
@@ -20,7 +23,6 @@ import {
   type ModelState,
   type Sheet,
   type ViewElement,
-  type Viewport,
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { p3 } from "../../geometry/convex";
@@ -38,6 +40,27 @@ import { firstOf, type RuleDef } from "../registry";
 const SAME_FLOOR_MM = 5;
 const VIEW_HEIGHT_MM = 4000;
 const MM_PER_FT = 304.8;
+
+const labelProofs = new WeakMap<ModelState, {
+  epoch: string;
+  sheets: Map<string, ReturnType<typeof sheetProof>>;
+}>();
+
+/** Share the proof across the two rules only while the renderer has the same bodies. */
+function labelProof(model: ModelState, sheetId: string, projectName: string): ReturnType<typeof sheetProof> {
+  const epoch = partGeometryEpoch();
+  let cache = labelProofs.get(model);
+  if (cache?.epoch !== epoch) {
+    cache = { epoch, sheets: new Map() };
+    labelProofs.set(model, cache);
+  }
+  const key = JSON.stringify([sheetId, projectName]);
+  const had = cache.sheets.get(key);
+  if (had) return had;
+  const proof = sheetProof(model, sheetId, { projectName, labelsOnly: true, labelHosts: true });
+  cache.sheets.set(key, proof);
+  return proof;
+}
 
 const noAt = (level = "") => ({ level, x_ft: 0, y_ft: 0, z_ft: 0 });
 
@@ -198,7 +221,7 @@ export const documentRules: readonly RuleDef[] = [
   },
   {
     id: "viewport-off-sheet",
-    version: 1,
+    version: 2,
     pack: "documents",
     severity: "warning",
     title: "A viewport outside the paper, or two viewports overlapping",
@@ -208,25 +231,35 @@ export const documentRules: readonly RuleDef[] = [
       if (el.kind !== "sheet" || el.deleted) return;
       const paper = sheetPaper(el);
       const vps = (documentIndex(ctx.model).viewportsBySheet.get(el.id) ?? []).filter((v) => !v.deleted);
-      const rect = (v: Viewport) => ({ x0: v.center.x - v.size.x / 2, y0: v.center.y - v.size.y / 2, x1: v.center.x + v.size.x / 2, y1: v.center.y + v.size.y / 2 });
-      const viewName = (v: Viewport) => {
-        const view = ctx.model.elements[v.viewId];
-        return view?.kind === "view" ? view.name : v.viewId;
-      };
+      // A live list grows from its top left. Its stored centre and size still
+      // describe the day it was placed. Measure each schedule once per sheet.
+      const boxes = [];
       for (const v of vps) {
-        const r = rect(v);
-        if (r.x0 < -1 || r.y0 < -1 || r.x1 > paper.x + 1 || r.y1 > paper.y + 1) {
-          ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, v.id], at: noAt(), message: clip(`${viewName(v)} hangs off sheet ${el.number}'s paper`), fix: { tool: "bim_edit_viewport", hint: "move or crop it onto the sheet" } });
+        const view = ctx.model.elements[v.viewId];
+        const name = view?.kind === "view" ? view.name : v.viewId;
+        try {
+          const { center, size } = view?.kind === "view" && !view.deleted && view.viewType === "schedule"
+            ? frameForViewport(ctx.model, v, view) : v;
+          const r = { id: v.id, name, x0: center.x - size.x / 2, y0: center.y - size.y / 2, x1: center.x + size.x / 2, y1: center.y + size.y / 2 };
+          boxes.push(r);
+          // A completely off-paper schedule is pulled back for printing. Still flag
+          // its stored placement for repair, but use the printed box for overlaps.
+          const rescued = Math.abs(r.x0 - (v.center.x - v.size.x / 2)) > 1 || Math.abs(r.y0 - (v.center.y - v.size.y / 2)) > 1;
+          if (rescued || r.x0 < -1 || r.y0 < -1 || r.x1 > paper.x + 1 || r.y1 > paper.y + 1) {
+            ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, v.id], at: noAt(), message: clip(`${name} hangs off sheet ${el.number}'s paper`), fix: { tool: "bim_edit_viewport", hint: "move or crop it onto the sheet" } });
+          }
+        } catch (err) {
+          emitNotChecked(ctx, "viewport-off-sheet", v.id, `Viewport ${name} on sheet ${el.number} not checked`, err);
         }
       }
-      for (let i = 0; i < vps.length; i++) {
-        for (let j = i + 1; j < vps.length; j++) {
-          const a = rect(vps[i] as Viewport);
-          const b = rect(vps[j] as Viewport);
+      for (const [i, a] of boxes.entries()) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const b = boxes[j];
+          if (!b) continue;
           const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
           const oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
           if (ox > 1 && oy > 1) {
-            ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, (vps[i] as Viewport).id, (vps[j] as Viewport).id], at: noAt(), message: clip(`${viewName(vps[i] as Viewport)} and ${viewName(vps[j] as Viewport)} overlap on sheet ${el.number}`), fix: { tool: "bim_auto_layout_sheet", hint: "lay the sheet out again" } });
+            ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, a.id, b.id], at: noAt(), message: clip(`${a.name} and ${b.name} overlap on sheet ${el.number}`), fix: { tool: "bim_auto_layout_sheet", hint: "lay the sheet out again" } });
           }
         }
       }
@@ -244,7 +277,7 @@ export const documentRules: readonly RuleDef[] = [
       if (el.kind !== "sheet" || el.deleted) return;
       let proof: ReturnType<typeof sheetProof>;
       try {
-        proof = sheetProof(ctx.model, el.id, { projectName: ctx.projectName ?? "", labelsOnly: true });
+        proof = labelProof(ctx.model, el.id, ctx.projectName ?? "");
       } catch (err) {
         console.error("[bim-lint] a sheet could not be proofed for label collisions", { sheetId: el.id, err });
         emitNotChecked(ctx, "labels-collide-on-sheet", el.id, `Sheet ${clip(el.number || el.id, 60)} not checked for label collisions`, err);
@@ -264,6 +297,37 @@ export const documentRules: readonly RuleDef[] = [
         at: noAt(),
         message: clip(`Sheet ${el.number}: ${proof.crowdedLabels} labels in ${hits.length} collisions (estimated text boxes)${dense.length > 0 ? `, ${dense.length} dense view${dense.length === 1 ? "" : "s"} (${dense.join(", ")})` : ""}; ${first.join("; ")}`),
         fix: { tool: "bim_run_script", hint: "move the tags apart, or place the view at a larger scale" },
+      });
+    },
+  },
+  {
+    id: "label-outside-room",
+    version: 1,
+    pack: "documents",
+    severity: "warning",
+    title: "A room label prints outside its own room, or the sheet couldn't be checked",
+    scope: "document",
+    kinds: ["sheet"],
+    run: (ctx, el) => {
+      if (el.kind !== "sheet" || el.deleted) return;
+      let proof: ReturnType<typeof sheetProof>;
+      try {
+        proof = labelProof(ctx.model, el.id, ctx.projectName ?? "");
+      } catch (err) {
+        console.error("[bim-lint] a sheet could not be proofed for labels outside their room", { sheetId: el.id, err });
+        emitNotChecked(ctx, "label-outside-room", el.id, `Sheet ${clip(el.number || el.id, 60)} not checked for labels outside their room`, err);
+        return;
+      }
+      const off = proof.findings.filter((f) => f.kind === "label_off_host");
+      if (off.length === 0) return;
+      const first = off.slice(0, 2).map((f) => `${f.message.replace(/^label of /, "").replace(/ prints outside its outline$/, "")} at ${Math.round(f.at.x)}, ${Math.round(f.at.y)} mm`);
+      ctx.emit({
+        rule: "label-outside-room",
+        severity: "warning",
+        ...firstOf([...new Set(off.flatMap((f) => f.ids))].filter((id) => id !== el.id), 11, [el.id]),
+        at: noAt(),
+        message: clip(`Sheet ${el.number}: ${off.length === 1 ? "1 label prints outside its room" : `${off.length} labels print outside their rooms`}; ${first.join("; ")}`),
+        fix: { tool: "bim_run_script", hint: `move the label into its room, or give it a leader back to the room${off.some((f) => f.message.endsWith("on a plan of another level")) ? ". Put a room on another level's label on that level's plan" : ""}` },
       });
     },
   },
@@ -309,7 +373,7 @@ export const documentRules: readonly RuleDef[] = [
     version: 1,
     pack: "documents",
     severity: "warning",
-    title: "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, or a note, tag or dimension on a 3D view whose element was deleted or is not drawn there",
+    title: "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, a note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a note standing outside its view's crop",
     scope: "document",
     kinds: ["view"],
     run: (ctx, el: BimElement) => {
@@ -336,6 +400,16 @@ export const documentRules: readonly RuleDef[] = [
               fix: { tool: "bim_run_script", hint: "check what the dimension should measure, then delete it and add it again on points the elements have" },
             });
           }
+        }
+        for (const item of notesOutsideCrop(ctx.model, el)) {
+          ctx.emit({
+            rule: "annotation-lost-anchor",
+            severity: "warning",
+            elementIds: [item.id, el.id],
+            at: noAt(),
+            message: clip(`A note on ${el.name} does not print: it stands outside the view's crop`),
+            fix: { tool: "bim_run_script", hint: "move the note inside the crop, widen the crop, or let notes reach past it with annotationCrop" },
+          });
         }
         for (const item of tagsWithoutLeaderEnd(ctx.model, el)) {
           const target = item.tag && ctx.model.elements[item.tag.elementId];
@@ -399,6 +473,51 @@ export const documentRules: readonly RuleDef[] = [
           at: noAt(),
           message: clip(`${problem.message} The sheet that shows ${el.name} can't be printed or issued until this is repaired.`),
           fix: { tool: "bim_run_script", hint: "point the leader at something that exists, detach it on purpose with drafting.detachReferences, or delete the note" },
+        });
+      }
+    },
+  },
+  {
+    id: "note-about-missing-element",
+    version: 1,
+    pack: "documents",
+    severity: "warning",
+    title: "A text note that names an element that was deleted",
+    scope: "document",
+    kinds: ["view", "sheet"],
+    run: (ctx, el: BimElement) => {
+      if ((el.kind !== "view" && el.kind !== "sheet") || el.deleted) return;
+      const items = (documentIndex(ctx.model).itemsByOwner.get(el.id) ?? []).filter((it) => !it.deleted);
+      if (items.length === 0) return;
+      const ownerLabel = el.kind === "sheet" ? `sheet ${el.number}` : el.name;
+      for (const item of items) {
+        if (item.shape !== "text" || !item.aboutElementIds || item.aboutElementIds.length === 0) continue;
+        const missing: string[] = [];
+        for (const targetId of item.aboutElementIds) {
+          const target = ctx.model.elements[targetId];
+          if (!target && ctx.mayBeUnread?.(targetId)) continue;
+          if (!target || ("deleted" in target && target.deleted === true)) {
+            missing.push(targetId);
+          }
+        }
+        if (missing.length === 0) continue;
+        const label = item.note ? noteLabel(item.note.paragraphs, 50) : (item.text ?? "").slice(0, 50);
+        const noteDesc = label ? `Text note "${label}" (${item.id})` : `Text note ${item.id}`;
+        const names = missing
+          .map((id) => {
+            const target = ctx.model.elements[id];
+            const named = target ? elementName(ctx.model.elements, target) : "";
+            return named && named !== id ? `${named} (${id})` : id;
+          })
+          .join(", ");
+        ctx.emit({
+          rule: "note-about-missing-element",
+          severity: "warning",
+          elementIds: [item.id, el.id],
+          dependencyIds: missing,
+          at: noAt(),
+          message: clip(`${noteDesc} on ${ownerLabel} is about ${missing.length === 1 ? "an element that was deleted" : `${missing.length} elements that were deleted`}: ${names}. Check whether the note's text still matches the drawing.`),
+          fix: { tool: "bim_run_script", hint: "update the note's text and about list with drafting.editNote, or delete the note" },
         });
       }
     },

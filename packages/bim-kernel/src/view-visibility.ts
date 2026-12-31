@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import { viewInstallStatusFilterSchema } from "./construction/install-status-filter";
 import { MAX_VIEW_HIDDEN_ELEMENTS } from "./documents";
 import { ELEMENT_ID_MAX_LENGTH } from "./ids";
 import { referenceDisplaySchema } from "./reference-display";
@@ -10,6 +11,8 @@ const id = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 export const viewVisibilityFields = {
   hiddenElementIds: z.array(id).max(MAX_VIEW_HIDDEN_ELEMENTS),
   halftoneElementIds: z.array(id).max(MAX_VIEW_HIDDEN_ELEMENTS),
+  hatchedElementIds: z.array(id).max(MAX_VIEW_HIDDEN_ELEMENTS),
+  installStatusFilter: viewInstallStatusFilterSchema,
   references: z.record(id, referenceDisplaySchema),
 };
 export const viewVisibilitySchema = z.object(viewVisibilityFields).partial();

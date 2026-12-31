@@ -1,8 +1,9 @@
+import { livePartType } from "../../parts";
 import { asElementId, type BimElement } from "../../types";
-import { add3, dir3, dot3, flatOvalSection, hostedPoints, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
+import { add3, dir3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isRiserDirection, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
 import { riserBranchFitTarget } from "../rules";
 import { isBranchTakeoff } from "../topology";
-import { AIR_RUN_DOMAIN, TAP_FITTING, type HostedOn, type PortRef, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "../types";
+import { AIR_RUN_DOMAIN, ELBOW_FITTING, TAP_FITTING, type HostedOn, type PortRef, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "../types";
 import { activePackSet } from "../../packs/scope";
 import { firstPartyBaseRevision, packSetReadsRecorded, type PackSet } from "../../packs/set";
 import { drawnWidth, pipeFittingBody } from "../pipe/geometry";
@@ -59,6 +60,9 @@ export interface FittingBody {
   readonly faces: Readonly<Record<string, ConnectorFace>>;
   /** How far the body reaches into the element linked at each port (that element's straight piece is cut back by this). */
   readonly takeoffs: Readonly<Record<string, number>>;
+  /** Explicit trapped turn. Distance along the outlet from the virtual intersection
+   * to the crest, and elevation of the crest centreline relative to that intersection. */
+  readonly outletCrest?: { readonly alongMm: number; readonly riseMm: number; readonly invertRiseMm: number };
   /** Elbows and offsets: centreline radius (mm). */
   readonly radiusMm?: number;
   /** Transitions: body length; offsets: length along the run. */
@@ -90,11 +94,9 @@ const rad = (deg: number) => (deg * Math.PI) / 180;
 /** Width axis of a duct travelling along `t`: horizontal and square to it; for vertical travel, `fallback`. */
 export function widthAxisFor(t: RunPoint, fallback: RunPoint): RunPoint {
   const u = unit3(t);
-  if (Math.abs(u.z) < 0.999) return unit3(cross3(Z, u));
+  if (!isRiserDirection(t)) return unit3(cross3(Z, u));
   return unit3(fallback);
 }
-
-const isPlumb = (t: RunPoint): boolean => Math.abs(unit3(t).z) >= 0.999;
 
 /** The width axis a riser takes when nothing it joins says otherwise. */
 export const RISER_DEFAULT_WIDTH_AXIS: RunPoint = p3(0, 1, 0);
@@ -111,7 +113,7 @@ export const RISER_DEFAULT_WIDTH_AXIS: RunPoint = p3(0, 1, 0);
  */
 export function riserWidthAxis(elements: Elements, seg: RunSegment, seen: Set<string> = new Set()): RunPoint | null {
   const u = unit3(sub3(seg.end, seg.start));
-  if (!isPlumb(u)) return unit3(cross3(Z, u));
+  if (!isRiserDirection(u)) return unit3(cross3(Z, u));
   if (seg.widthAxis) {
     const h = Math.hypot(seg.widthAxis.x, seg.widthAxis.y);
     if (h > 1e-6) return dir3({ x: seg.widthAxis.x / h, y: seg.widthAxis.y / h, z: 0 });
@@ -150,11 +152,24 @@ export function hostedBranchFitTarget(elements: Elements, host: RunSegment, on: 
 
 /** `segmentWidthAxis` before its default: null when neither a run, a fitting nor a part opening decides. */
 function joinedWidthAxis(elements: Elements, seg: RunSegment): RunPoint | null {
-  return riserWidthAxis(elements, seg) ?? openingWidthAxis(elements, seg, new Set());
+  const axis = riserWidthAxis(elements, seg);
+  if (axis) return axis;
+  // Track upright legs on the existing opening search. An explicit opening
+  // still wins, even when it lies beyond the first upright leg.
+  const search: OpeningSearch = { seen: new Set(), upright: false };
+  const given = openingWidthAxis(elements, seg, search);
+  if (given || seg.domain !== AIR_RUN_DOMAIN || (seg.size.shape !== "rect" && seg.size.shape !== "oval")) return given;
+  // A nearly upright segment can still lean across the default width. Where nothing it joins sets its width
+  // and it does not join a genuinely upright segment (which keeps the default), keep its faces square to travel.
+  const delta = sub3(seg.end, seg.start);
+  return search.upright || len3(delta) < 0.01 ? null : unit3(cross3(Z, delta));
 }
 
 /** Fittings that carry a run's width straight through, from one port to the other. */
 const carriesWidth = (f: RunFitting): boolean => f.fittingType === "transition" || f.fittingType === "offset" || f.fittingType === "accessory";
+
+/** A bend whose ports are both near-upright passes a section's width through unchanged in plan. */
+const isPlumbBend = (f: RunFitting): boolean => f.fittingType === ELBOW_FITTING && f.ports.length > 0 && f.ports.every((p) => isRiserDirection(p.direction));
 
 /** Two sizes that read as the same dimension (the tolerance `connectorAccepts` uses). */
 const sameDim = (a: number | undefined, b: number): boolean => a !== undefined && Math.abs(a - b) < 0.5;
@@ -169,8 +184,8 @@ const sameDim = (a: number | undefined, b: number): boolean => a !== undefined &
  */
 function connectorWidthAxis(elements: Elements, ref: PortRef, size: RunSize): RunPoint | null {
   const part = elements[ref.elementId];
-  const type = part?.kind === "part" ? elements[part.typeId] : undefined;
-  if (part?.kind !== "part" || type?.kind !== "part_type") return null;
+  const type = part?.kind === "part" ? livePartType(elements, part) : undefined;
+  if (part?.kind !== "part" || !type) return null;
   const declared = type.definition.connectors.find((c) => c.id === ref.port)?.widthAxis;
   const world = declared ? partConnector(part, type, ref.port) : null;
   if (!declared || !world || world.connector.shape !== "rect") return null;
@@ -183,34 +198,37 @@ function connectorWidthAxis(elements: Elements, ref: PortRef, size: RunSize): Ru
   return dir3(otherWayRound ? cross3(Z, w) : w);
 }
 
+type OpeningSearch = { seen: Set<string>; upright: boolean };
+
 /**
  * The width a part opening leaves a riser no run or fitting has turned: the
  * opening at its start (straight on it, or through the transitions and plumb
  * pieces between), else the one at its end. Null off plumb, or when it reaches
  * no rectangular opening that declares its width.
  */
-function openingWidthAxis(elements: Elements, seg: RunSegment, seen: Set<string>): RunPoint | null {
-  if (seen.has(seg.id) || !isPlumb(sub3(seg.end, seg.start))) return null;
-  seen.add(seg.id);
+function openingWidthAxis(elements: Elements, seg: RunSegment, search: OpeningSearch): RunPoint | null {
+  if (search.seen.has(seg.id) || !isRiserDirection(sub3(seg.end, seg.start))) return null;
+  search.seen.add(seg.id);
+  if (isPlumbLeg(sub3(seg.end, seg.start))) search.upright = true;
   for (const port of ["start", "end"] as const) {
     const link = seg.links[port];
-    const w = link ? openingWidthVia(elements, link, seg.size, seen) : null;
+    const w = link ? openingWidthVia(elements, link, seg.size, search) : null;
     if (w) return w;
   }
   return null;
 }
 
 /** `openingWidthAxis` across one joint: `link` is what a port of `size` meets. */
-function openingWidthVia(elements: Elements, link: PortRef, size: RunSize, seen: Set<string>): RunPoint | null {
-  if (seen.has(link.elementId)) return null;
+function openingWidthVia(elements: Elements, link: PortRef, size: RunSize, search: OpeningSearch): RunPoint | null {
+  if (search.seen.has(link.elementId)) return null;
   const other = elements[link.elementId];
   if (other?.kind === "part") return connectorWidthAxis(elements, link, size);
-  if (other?.kind === "run_segment") return openingWidthAxis(elements, other, seen);
+  if (other?.kind === "run_segment") return openingWidthAxis(elements, other, search);
   if (other?.kind !== "run_fitting") return null;
-  seen.add(other.id);
-  if (!carriesWidth(other)) return null;
+  search.seen.add(other.id);
+  if (!carriesWidth(other) && !isPlumbBend(other)) return null;
   for (const p of other.ports) {
-    const w = p.id !== link.port && p.link ? openingWidthVia(elements, p.link, p.size, seen) : null;
+    const w = p.id !== link.port && p.link ? openingWidthVia(elements, p.link, p.size, search) : null;
     if (w) return w;
   }
   return null;
@@ -224,11 +242,11 @@ function openingWidthVia(elements: Elements, link: PortRef, size: RunSize, seen:
 function unturnedWidthAxisOf(elements: Elements, f: Pick<RunFitting, "id" | "ports">): RunPoint | null {
   for (const p of f.ports) {
     const el = p.link ? elements[p.link.elementId] : undefined;
-    const w = el?.kind === "run_segment" && isPlumb(sub3(el.end, el.start)) ? joinedWidthAxis(elements, el) : null;
+    const w = el?.kind === "run_segment" && isRiserDirection(sub3(el.end, el.start)) ? joinedWidthAxis(elements, el) : null;
     if (w) return w;
   }
   for (const p of f.ports) {
-    const w = p.link ? openingWidthVia(elements, p.link, p.size, new Set([f.id])) : null;
+    const w = p.link ? openingWidthVia(elements, p.link, p.size, { seen: new Set([f.id]), upright: false }) : null;
     if (w) return w;
   }
   return null;
@@ -240,7 +258,15 @@ function fittingWidthAt(elements: Elements, f: RunFitting, portId: string, seen:
   const others = f.ports.filter((p) => p.id !== portId);
   if (f.fittingType === "elbow") {
     const other = others[0];
-    return other && !isPlumb(other.direction) ? unit3(cross3(Z, unit3(other.direction))) : null;
+    if (!other) return null;
+    if (!isRiserDirection(other.direction)) return unit3(cross3(Z, unit3(other.direction)));
+    if (!isPlumbBend(f) || !other.link || seen.has(other.link.elementId)) return null;
+    const el = elements[other.link.elementId];
+    return el?.kind === "run_segment"
+      ? riserWidthAxis(elements, el, seen)
+      : el?.kind === "run_fitting"
+        ? fittingWidthAt(elements, el, other.link.port, seen)
+        : null;
   }
   if (!carriesWidth(f)) return null;
   for (const p of others) {
@@ -277,7 +303,7 @@ export function routeJoinFace(elements: Elements, join: RouteJoin): { ring: Ring
     const info = portInfo(elements, { elementId: asElementId(join.elementId), port: join.port });
     if (!info?.size) return null;
     const el = elements[join.elementId];
-    const unturned = el?.kind === "run_segment" ? openingWidthAxis(elements, el, new Set()) : el?.kind === "run_fitting" && carriesWidth(el) ? unturnedWidthAxisOf(elements, el) : null;
+    const unturned = el?.kind === "run_segment" ? joinedWidthAxis(elements, el) : el?.kind === "run_fitting" && carriesWidth(el) ? unturnedWidthAxisOf(elements, el) : null;
     const w = widthAxisFor(info.direction, portWidthAxis(elements, join) ?? unturned ?? RISER_DEFAULT_WIDTH_AXIS);
     return { ring: ring(info.position, info.direction, w, info.size), normal: unit3(info.direction) };
   }
@@ -360,8 +386,8 @@ export function elbowFrame(f: Pick<RunFitting, "id" | "ports">, elements: Elemen
   const n = cross3(tin, tout);
   if (len3(n) < 1e-9) return null;
   const normal = unit3(n);
-  const riser = isPlumb(tin) ? linkedWidthAxisOf(elements, f, pa) : null;
-  const widthAxisIn = riser ?? widthAxisFor(tin, widthAxisFor(tout, p3(0, 1, 0)));
+  const riser = isRiserDirection(tin) ? linkedWidthAxisOf(elements, f, pa) ?? (isRiserDirection(tout) ? unturnedWidthAxisOf(elements, f) : null) : null;
+  const widthAxisIn = riser ?? widthAxisFor(tin, widthAxisFor(tout, RISER_DEFAULT_WIDTH_AXIS));
   // Stored r_over_w is a ratio to the trade size. Only the ring grows with the outside diameter.
   const d = "tradeSizeMm" in pa.size ? { w: pa.size.tradeSizeMm, h: pa.size.tradeSizeMm } : dims(pa.size);
   // Width square to the plane of the turn: the height is what bends.
@@ -798,14 +824,25 @@ function bullheadVanes(
  * skirt to the cylinder. A straight collar needs only the curved edge.
  * Never clamp a rim which overhangs the host into an apparently valid fit. */
 function seatedRim(host: RunSegment, rim: Ring, normal: RunPoint, flared: boolean): Ring[] {
-  if (host.size.shape !== "round" || rim.shape !== "round") return [rim];
   const axis = segmentAxis(host);
   if (Math.abs(dot3(axis, normal)) > 1e-7) return [rim];
   const across = unit3(cross3(axis, normal));
-  const radius = host.size.diameter / 2;
   const offset = dot3(sub3(rim.center, host.start), across);
-  if (Math.abs(offset) + len3(rim.a) > radius + 1e-7) return [rim];
-  const seat = { ...rim, saddle: { radius, normal, across, origin: host.start } };
+  let origin = host.start;
+  let radius: number;
+  if (host.size.shape === "round" && rim.shape === "round") {
+    radius = host.size.diameter / 2;
+  } else if (host.size.shape === "oval" && rim.shape === "oval" && !flared) {
+    // A horizontal flat oval has a half cylinder on each flank. Project
+    // onto the cylinder on the connected side, not the host centreline.
+    const section = flatOvalSection(host.size.width / 2, host.size.height / 2);
+    if (!section.wide || axis.z !== 0 || normal.z !== 0 || Math.abs(offset) > 1e-7 ||
+      len3(rim.a) < len3(rim.b) || Math.abs(dot3(unit3(rim.a), axis)) < 1 - 1e-7) return [rim];
+    origin = add3(origin, scale3(normal, section.halfStraight));
+    radius = section.radius;
+  } else return [rim];
+  if (Math.abs(offset) + ringReach(rim, across) > radius + 1e-7) return [rim];
+  const seat = { ...rim, saddle: { radius, normal, across, origin } };
   return flared ? [seat, rim] : [seat];
 }
 
@@ -919,6 +956,17 @@ function tapBody(elements: Elements, f: RunFitting, rf: ResolvedFitting): Fittin
     default:
       return { ...base, tubes: [{ rings: [ring(face, n, w, port.size), ring(out, n, w, port.size)], faceted: true }] };
   }
+}
+
+/** The throat continues through this connected straight. A closure here
+ * would put a second plate just behind an otherwise open saddle. */
+export function joinsOvalSaddle(elements: Elements, seg: RunSegment, end: "start" | "end"): boolean {
+  const link = seg.links[end];
+  if (!link || seg.size.shape !== "oval" || seg.flex) return false;
+  const tap = elements[link.elementId];
+  if (tap?.kind !== "run_fitting" || tap.fittingType !== TAP_FITTING || tap.ports[0]?.link?.elementId !== seg.id) return false;
+  const rim = fittingBody(elements, tap).tubes[0]?.rings[0];
+  return rim?.shape === "oval" && rim.saddle !== undefined;
 }
 
 function grownRound(size: RunSize, by: number): RunSize {
@@ -1220,6 +1268,28 @@ export function ringPoint(r: Ring, phi: number): RunPoint {
   const lateral = dot3(delta, across);
   const height = Math.sqrt(Math.max(0, radius * radius - lateral * lateral));
   return add3(point, scale3(normal, height - dot3(delta, normal)));
+}
+
+/** Matched rows for drawing and exporting a loft. The curved rim keeps the
+ * exact samples of the adjoining straight. Only a mixed transition subdivides
+ * a rectangle. Retain all four corners even at 12 and 20 samples, where the
+ * 45 degree directions fall between two samples. */
+export function loftRim(r: Ring, other: Ring, samples: number): RunPoint[] {
+  if (r.shape === "rect" && other.shape === "rect") {
+    return [0, 1, 2, 3].map(k => ringPoint(r, Math.PI / 4 + (k * Math.PI) / 2));
+  }
+  const out: RunPoint[] = [];
+  const quarter = samples / 4;
+  for (let i = 0; i < samples; i++) {
+    let slot = i;
+    if (r.shape === "rect") {
+      const quadrant = Math.floor(i / quarter);
+      const corner = (quadrant + 0.5) * quarter;
+      if (i === (quadrant % 2 === 0 ? Math.ceil(corner) : Math.floor(corner))) slot = corner;
+    }
+    out.push(ringPoint(r, (2 * Math.PI * slot) / samples));
+  }
+  return out;
 }
 
 const meshMemo = new WeakMap<FittingBody, FittingMesh>();

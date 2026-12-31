@@ -3,12 +3,16 @@ import { canonicalJson } from "../canonical";
 import type { Command, EditBatchCommand } from "../commands";
 import { lockedRefusal } from "../elements/lock";
 import { round, roundVec } from "../geometry";
+import { MATERIAL_ID_KEY } from "../materials/contract";
 import { lockRefusal } from "../organization/rules";
 import { partDefinition } from "../parts";
 import { elementsOfKind } from "../store";
 import { elementLevel } from "../surfaces/faces";
 import type { ModelState } from "../types";
+import { assetEnvelopeWallElementId, assetPlaneElementId, planeCover } from "./asset-envelope";
 import { compareGeneratedAssetBases, type GeneratedAssetBasis } from "./asset-basis";
+
+export { assetEnvelopeWallElementId, assetPlaneElementId };
 
 type EditStep = EditBatchCommand["commands"][number];
 type CreateElement = Extract<Command, { type: "create_element" }>;
@@ -96,34 +100,84 @@ export function planAssetMembers(model: ModelState, proof: GeneratedAssetBasis, 
 type Envelope = NonNullable<GeneratedAssetBasis["envelopes"]>[number];
 type CoverSpec = (cover: Extract<Envelope["body"], { kind: "cover" }>, levelElevationMm: number) => Pick<CreateElement, "kind" | "values">;
 
-function envelopeCommand(envelope: Envelope, levelId: string, levelElevationMm: number, coverSpec: CoverSpec): CreateElement | null {
+function envelopeCommands(envelope: Envelope, levelId: string, levelElevationMm: number, coverSpec: CoverSpec): CreateElement[] {
   const { body } = envelope;
-  if (!body) return null;
-  const outline = envelope.outlineMm.map(({ x, y }) => ({ x, y }));
+  if (!body) return [];
+  const area = (ring: readonly { x: number; y: number }[]) => ({ kind: "area" as const, outline: ring.map(({ x, y }) => ({ x, y })) });
   const size = { thicknessMm: round(body.thicknessMm) };
   if (body.kind === "floor") {
-    return { type: "create_element", elementId: envelope.id, levelId, kind: "slab", label: envelope.label,
-      placement: { kind: "area", outline }, baseOffsetMm: round(body.topMm - levelElevationMm), size };
+    return [{ type: "create_element", elementId: envelope.id, levelId, kind: "slab", label: envelope.label,
+      placement: area(envelope.outlineMm), baseOffsetMm: round(body.topMm - levelElevationMm), size }];
+  }
+  if (body.kind === "planes") {
+    // One native flat or shed roof per declared plane. Their shared edges meet at a ridge, hip or valley.
+    return body.planes.map((plane): CreateElement => {
+      const { kind, values } = coverSpec(planeCover(body, plane), levelElevationMm);
+      return { type: "create_element", elementId: assetPlaneElementId(envelope.id, plane.id), levelId, kind,
+        label: `${envelope.label} ${plane.id}`, placement: area(plane.outlineMm), size, values };
+    });
   }
   const { kind, values } = coverSpec(body, levelElevationMm);
-  return { type: "create_element", elementId: envelope.id, levelId, kind, label: envelope.label,
-    placement: { kind: "area", outline }, size, values };
+  return [{ type: "create_element", elementId: envelope.id, levelId, kind, label: envelope.label, placement: area(envelope.outlineMm), size, values }];
 }
 
 /**
- * Fresh native slabs and flat or shed roofs for the envelopes a basis can place. Provisional envelopes
- * and concave covers stay reference only, with the reason. Callers preflight these with the datum lines.
+ * Fresh native slabs and flat or shed roofs for the envelopes a basis can place, one roof per plane of a
+ * multi-plane cover. Provisional envelopes, concave covers and stepped or notched planes stay reference only, with the reason. Callers preflight these with the datum lines.
  */
 export function planAssetEnvelopes(model: ModelState, proof: GeneratedAssetBasis, levelId: string, coverSpec: CoverSpec) {
   const level = model.elements[levelId];
   if (level?.kind !== "level") throw new Error("Choose one existing level for the envelope candidates.");
   const rows = proof.envelopes ?? [];
-  const occupied = rows.find(({ id, body }) => body !== null && model.elements[id] !== undefined);
-  if (occupied) throw new Error(`Envelope ${occupied.id} is already in the model. This only creates fresh candidates.`);
-  const commands = rows.flatMap((row) => {
-    const command = envelopeCommand(row, levelId, level.elevationMm, coverSpec);
-    return command ? [command] : [];
+  const commands = rows.flatMap((row) => envelopeCommands(row, levelId, level.elevationMm, coverSpec));
+  const occupied = commands.find(({ elementId }) => model.elements[elementId] !== undefined);
+  if (occupied) throw new Error(`Envelope ${occupied.elementId} is already in the model. This only creates fresh candidates.`);
+  const referenceOnly = rows.flatMap(({ id, referenceOnly: why }) => why ? [{ id, reason: why.reason, detail: why.detail }] : []);
+  return { commands, referenceOnly };
+}
+
+/**
+ * Fresh native walls along the declared edges of envelope outlines. A wall whose top follows a cover
+ * binds its top surface to that roof (or to the roof under it when spanning multiple planes of a gable),
+ * so sloped and gabled tops stay tied to the cover. Provisional walls and walls referencing a
+ * reference-only floor or cover stay reference only, with the reason.
+ */
+export function planAssetEnvelopeWalls(model: ModelState, proof: GeneratedAssetBasis, levelId: string) {
+  const level = model.elements[levelId];
+  if (level?.kind !== "level") throw new Error("Choose one existing level for the envelope wall candidates.");
+  const rows = proof.envelopeWalls ?? [];
+  const commands = rows.flatMap((wall): CreateElement[] => {
+    const { body } = wall;
+    if (!body) return [];
+    const values = body.material ? { [MATERIAL_ID_KEY]: body.material } : undefined;
+    return body.segments.map((seg): CreateElement => {
+      const label = body.segments.length === 1 ? wall.label : `${wall.label} ${seg.edgeIndex + 1}`;
+      const baseOffsetMm = round(seg.baseMm - level.elevationMm);
+      return {
+        type: "create_element",
+        elementId: seg.elementId,
+        levelId,
+        kind: "wall",
+        label,
+        placement: { kind: "line", start: roundVec(seg.startMm), end: roundVec(seg.endMm) },
+        ...(baseOffsetMm !== 0 ? { baseOffsetMm } : {}),
+        ...(body.typeId ? { typeId: body.typeId } : {}),
+        ...(values ? { values } : {}),
+        ...(seg.coverBinding
+          ? {
+            size: { thicknessMm: round(body.thicknessMm) },
+            topSurface: {
+              to: "roof" as const,
+              ...(seg.coverBinding.roofElementId ? { elementId: seg.coverBinding.roofElementId } : {}),
+              ...(seg.coverBinding.offsetMm !== 0 ? { offsetMm: round(seg.coverBinding.offsetMm) } : {}),
+            },
+          }
+          : { size: { thicknessMm: round(body.thicknessMm), heightMm: round(seg.maxHeightMm) } }),
+      };
+    });
   });
+  const occupied = commands.find(({ elementId }) => model.elements[elementId] !== undefined);
+  if (occupied) throw new Error(`Envelope wall ${occupied.elementId} is already in the model. This only creates fresh candidates.`);
   const referenceOnly = rows.flatMap(({ id, referenceOnly: why }) => why ? [{ id, reason: why.reason, detail: why.detail }] : []);
   return { commands, referenceOnly };
 }
@@ -151,6 +205,9 @@ export function planAssetRegeneration(
   const envelopes = new Set((after.envelopes ?? []).map(({ id }) => id));
   const reshaped = diff.changed.filter((id) => envelopes.has(id));
   if (reshaped.length) throw new Error(`Regenerating in place does not update floors or covers. ${reshaped.join(", ")} changed; place the revision fresh instead.`);
+  const envelopeWalls = new Set((after.envelopeWalls ?? []).map(({ id }) => id));
+  const reshapedWalls = diff.changed.filter((id) => envelopeWalls.has(id));
+  if (reshapedWalls.length) throw new Error(`Regenerating in place does not update envelope walls. ${reshapedWalls.join(", ")} changed; place the revision fresh instead.`);
   const old = new Map(before.members.map((member) => [member.id, member]));
   const must = <T>(value: T | undefined, id: string): T => {
     if (value === undefined) throw new Error(`Member ${id} is not in the previous basis. Place the whole revision as a fresh candidate instead.`);

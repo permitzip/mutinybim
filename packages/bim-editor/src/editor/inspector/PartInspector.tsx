@@ -88,7 +88,7 @@ function ParameterInput({ p, id, text, onText, disabled, why }: { p: InspectorPa
   if (p.valueType === 'boolean') {
     return (
       <Field orientation="horizontal" data-testid={`inspector-param-${p.name}`}>
-        <Checkbox id={id} checked={text === 'true'} onCheckedChange={(v) => onText(v === true ? 'true' : 'false')} disabled={disabled} />
+        <Checkbox id={id} aria-label={p.label} checked={text === 'true'} onCheckedChange={(v) => onText(v === true ? 'true' : 'false')} disabled={disabled} />
         <FieldLabel htmlFor={id} className="font-normal">
           {p.label}
         </FieldLabel>
@@ -101,7 +101,7 @@ function ParameterInput({ p, id, text, onText, disabled, why }: { p: InspectorPa
       <Field data-testid={`inspector-param-${p.name}`}>
         <FieldLabel htmlFor={id}>{p.label}</FieldLabel>
         <Select value={text || undefined} onValueChange={onText} disabled={disabled}>
-          <SelectTrigger id={id} size="sm">
+          <SelectTrigger id={id} aria-label={p.label} size="sm">
             <SelectValue placeholder="Choose" />
           </SelectTrigger>
           <SelectContent>
@@ -248,7 +248,9 @@ function PartInspectorFields(props: PartInspectorProps) {
     }
     const markText = texts[MARK] ?? ''
     const mark = markText !== part.mark ? markText : undefined
-    const heightMm = units === 'metric' ? parseLengthMm(texts[HEIGHT] ?? '', units) : Number(texts[HEIGHT]) * MM_PER_FT
+    const height = texts[HEIGHT] ?? ''
+    // Number('') is 0, which would drop the part to the level.
+    const heightMm = units === 'metric' ? parseLengthMm(height, units) : height.trim() === '' ? null : Number(height) * MM_PER_FT
     if (heightMm === null || !Number.isFinite(heightMm)) {
       setError(units === 'metric' ? 'Height above the level must be a length in millimetres.' : 'Height above the level must be a number of feet.')
       return
@@ -297,7 +299,7 @@ function PartInspectorFields(props: PartInspectorProps) {
     }
     const offType = !p.def && p.source !== 'pack'
     const why = p.locked ?? (offType ? (props.onCommand ? 'Added to this part’s type when you save a value.' : NOT_ON_TYPE) : undefined)
-    return <ParameterInput key={p.name} p={p} id={`bm-part-${p.name}`} text={texts[p.name] ?? ''} onText={(t) => setTexts({ ...texts, [p.name]: t })} disabled={!canEdit || p.locked !== undefined || (offType && !props.onCommand)} {...(why ? { why } : {})} />
+    return <ParameterInput key={p.name} p={p} id={`bm-part-param-${p.name}`} text={texts[p.name] ?? ''} onText={(t) => setTexts({ ...texts, [p.name]: t })} disabled={!canEdit || p.locked !== undefined || (offType && !props.onCommand)} {...(why ? { why } : {})} />
   }
 
   const statusText = status === 'not_saved' ? 'Not saved yet: press Save changes.' : status === 'saving' ? 'Saving…' : (saveMessage ?? 'Saved')
@@ -327,7 +329,7 @@ function PartInspectorFields(props: PartInspectorProps) {
             </Field>
             <Field>
               <FieldLabel className="text-xs" htmlFor="bm-part-height">Height above level ({units === 'metric' ? 'mm' : 'ft'})</FieldLabel>
-              <Input id="bm-part-height" inputMode="decimal" value={texts[HEIGHT] ?? ''} onChange={(e) => setTexts({ ...texts, [HEIGHT]: e.target.value })} disabled={!canEdit} />
+              <Input id="bm-part-height" inputMode="decimal" value={texts[HEIGHT] ?? ''} onChange={(e) => { setTexts({ ...texts, [HEIGHT]: e.target.value }); setError(null) }} disabled={!canEdit} />
             </Field>
           </FieldGroup>
           {props.typeChoices && props.typeChoices.length > 0 && props.onChangeType && (
@@ -341,7 +343,7 @@ function PartInspectorFields(props: PartInspectorProps) {
                 }}
                 disabled={!canEdit}
               >
-                <SelectTrigger id="bm-part-type" size="sm" data-testid="part-type-select">
+                <SelectTrigger id="bm-part-type" aria-label="Type" size="sm" data-testid="part-type-select">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

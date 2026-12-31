@@ -3,7 +3,7 @@ import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { RUNNER_CONTRACT, type ScriptRunner } from "@permitzip/bim-script";
 import type { OfferedFigures } from "@permitzip/bim-script/offered-figures";
 import { autoApproval, elicitationApproval, type ApprovalGate } from "../approvals";
-import { createActiveBranchStore, sessionBranchActions, type BranchActions } from "../branches";
+import { createActiveBranchStore, sessionBranchActions, type BranchActions, type BranchMergeExecutor } from "../branches";
 import type { BimToolHost, ScriptAnalysisRunner, ScriptRunnerAvailability, ScriptRunnerHost } from "../host";
 import { demoPointCloudLinks, localPointClouds, type LocalPointCloudLink } from "./point-clouds";
 import { MemoryScriptLibrary } from "./library";
@@ -55,12 +55,18 @@ export interface LocalHostOptions {
   readonly renderer?: PresentationRenderer;
   /** Optional hosted branch actions override (default: `sessionBranchActions` backed by an in-memory per-session branch bookmark map). */
   readonly branches?: BranchActions;
+  /** Optional host-side approval-gated branch merge executor wired into the default `sessionBranchActions` (#850). */
+  readonly branchMerges?: BranchMergeExecutor;
   /** Optional custom `ctx.analyze` runner override (defaults to `createDefaultThermalAnalysisRunner` reading `MUTINYBIM_THERMAL_WORKER_URL` / `MUTINYBIM_THERMAL_WORKER_API_KEY`). */
   readonly runAnalyses?: ScriptAnalysisRunner;
   /** Optional thermal worker configuration override for the default `"energyplus_native"` analysis handler. */
   readonly thermalWorker?: EnergyPlusAnalysisHandlerConfig;
   /** Optional linked IFC/architectural surface provider for `bim_model_summary` and `ctx.model.linked*`. */
   readonly linkedSurfaces?: BimToolHost["linkedSurfaces"];
+  /** Optional firm/project policy context provider for scripts (`ModelSlice.policy`). */
+  readonly policyContext?: BimToolHost["policyContext"];
+  /** Optional bridge to an editor proposal review queue for `bim_run_script({ queue_in_editor: true })` (#2267). */
+  readonly queueEditorProposal?: BimToolHost["queueEditorProposal"];
   /** Figures scripts may place by name. The model server must bring their files (`InMemoryModelServerOptions.bringFiles`, or its own). */
   readonly figures?: OfferedFigures;
   /**
@@ -148,9 +154,15 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
         resolveWorker: () => resolveThermalWorkerEnv(),
         ...(options.thermalWorker ?? {}),
       }),
-    branches: options.branches ?? sessionBranchActions(activeBranches),
+    branches: options.branches ?? sessionBranchActions(activeBranches, undefined, options.branchMerges),
     ...(options.readOnly ? { branchWriteRefusal: READ_ONLY_REFUSAL } : {}),
     ...(options.linkedSurfaces ? { linkedSurfaces: options.linkedSurfaces } : {}),
+    ...(options.policyContext ? { policyContext: options.policyContext } : {}),
+    ...(options.readOnly
+      ? { queueEditorProposal: async () => ({ status: "refused" as const, reason: READ_ONLY_REFUSAL }) }
+      : options.queueEditorProposal
+        ? { queueEditorProposal: options.queueEditorProposal }
+        : {}),
     pointClouds: localPointClouds(options.pointClouds ?? demoPointCloudLinks(options.repoRoot)),
     dispose,
     ...(allowPrivateNotes

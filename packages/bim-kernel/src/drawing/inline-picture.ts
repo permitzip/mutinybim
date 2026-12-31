@@ -1,3 +1,4 @@
+import { z } from "zod";
 /**
  * Pictures a sheet carries inside the model: a logo on a cover sheet, a
  * picture in a title block graphic slot. They are `data:` URIs (base64 PNG or JPEG),
@@ -86,3 +87,47 @@ export function readInlinePicture(uri: string, maxChars: number = SHEET_IMAGE_MA
   }
   return { problem: `The picture's bytes are not a ${declared === "image/png" ? "PNG" : "JPEG"} file a sheet can print; encode the file again.` };
 }
+
+// Small, self-contained review evidence. Never fetch or embed a caller's URL.
+// The byte budget is separate from the comment text and its 4000 character cap.
+export const REVIEW_PICTURE_LIMIT = 160_000;
+export const reviewPictureSchema = z.object({
+  alt: z.string().trim().min(1).max(240),
+  dataUrl: z.string().max(REVIEW_PICTURE_LIMIT).refine(uri => {
+    if (!/^data:image\/(?:png|jpeg);base64,/.test(uri)) return false;
+    const size = readInlinePicture(uri, REVIEW_PICTURE_LIMIT);
+    return !("problem" in size) && size.widthPx > 0 && size.heightPx > 0 &&
+      size.widthPx <= 4096 && size.heightPx <= 4096 && size.widthPx * size.heightPx <= 4_000_000;
+  }, "Choose a smaller PNG or JPEG crop, up to 4 megapixels and 120 KB."),
+}).strict();
+export type ReviewPicture = z.infer<typeof reviewPictureSchema>;
+
+/** Picture formats a sheet prints (embedded as they are in the PDF). */
+export const SHEET_IMAGE_MIMES = ["image/png", "image/jpeg"] as const;
+
+/** A project file or a small picture carried by the model. */
+export const projectPictureSchema = z
+  .object({
+    /** Where the host keeps the picture: the host's workspace file id, a file path in standalone. Absent: the picture is `uri`. */
+    fileId: z.string().trim().min(1).max(400).optional(),
+    /**
+     * The picture kept in the model (`inline-picture.ts`): a `data:image/png;base64,…` or
+     * `data:image/jpeg;base64,…` URI of at most `SHEET_IMAGE_MAX_URI_CHARS`. A script places one
+     * this way; it prints with no workspace file. Give `fileId` or `uri`, not both.
+     */
+    uri: z.string().min(1).max(SHEET_IMAGE_MAX_URI_CHARS).optional(),
+    /** The name to display when a picture cannot be loaded. */
+    name: z.string().trim().min(1).max(200),
+    mime: z.enum(SHEET_IMAGE_MIMES),
+  })
+  .strict()
+  .superRefine((image, ctx) => {
+    if ((image.fileId === undefined) === (image.uri === undefined)) {
+      ctx.addIssue({ code: "custom", message: "A picture needs its workspace file (fileId) or the picture itself (uri), not both." });
+      return;
+    }
+    if (image.uri === undefined) return;
+    const read = readInlinePicture(image.uri);
+    if ("problem" in read) ctx.addIssue({ code: "custom", path: ["uri"], message: read.problem });
+    else if (read.mime !== image.mime) ctx.addIssue({ code: "custom", path: ["mime"], message: `The picture is a ${read.mime === "image/png" ? "PNG" : "JPEG"}; set mime to ${read.mime}.` });
+  });

@@ -15,7 +15,7 @@ const UNSET = '__unset__'
 
 /** A local calendar day as YYYY-MM-DD (the picker's day, not the UTC one). */
 export function isoDay(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 function dayOf(iso: string): Date | undefined {
@@ -34,6 +34,9 @@ export function ParameterInput({ def, id, value, onChange, fallback, disabled }:
   const [open, setOpen] = useState(false)
   if (def.valueType === 'date') {
     const selected = dayOf(value)
+    // Left alone, the year list stops at this year. Go as far ahead as back, and always reach the saved date.
+    const thisYear = new Date().getFullYear()
+    const savedYear = selected?.getFullYear() ?? thisYear
     return (
       <ButtonGroup className="w-full">
         <Popover open={open} onOpenChange={setOpen}>
@@ -43,12 +46,14 @@ export function ParameterInput({ def, id, value, onChange, fallback, disabled }:
               {value ? formatParameterValue(def, value) : <span className="text-muted-foreground">{fallback ? `From project: ${fallback}` : 'Pick a date'}</span>}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
+          <PopoverContent className="max-h-(--radix-popover-content-available-height) w-auto max-w-(--radix-popover-content-available-width) overflow-auto p-0" align="start">
             <Calendar
               mode="single"
               captionLayout="dropdown"
               selected={selected}
               defaultMonth={selected ?? new Date()}
+              startMonth={new Date(Math.min(thisYear - 100, savedYear), 0)}
+              endMonth={new Date(Math.max(thisYear + 100, savedYear), 11)}
               onSelect={(day) => {
                 if (!day) return
                 onChange(isoDay(day))

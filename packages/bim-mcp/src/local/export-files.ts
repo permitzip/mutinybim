@@ -2,11 +2,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ModelState } from "@permitzip/bim-kernel";
+import { parseContentDigest, type ModelState } from "@permitzip/bim-kernel";
 import type { LocalMeshFiles } from "./mesh-files";
 import type { ScriptFileExporter } from "../host";
 import type { PresentationRenderer } from "../render/job";
-import { printPdfsApart } from "../render/views";
+import { printPdfsApart, renderViewsApart } from "../render/views";
 import { exportScriptRequests } from "../scripts/export-files";
 
 /** The folder-safe model name the local exporter files under. */
@@ -39,14 +39,18 @@ export function localScriptFileExporter(outDir: string = path.join(/*turbopackIg
     const dir = path.join(/*turbopackIgnore: true*/ root, safeModel);
     await mkdir(/*turbopackIgnore: true*/ dir, { recursive: true });
     return exportScriptRequests(model, requests, {
+      previewStill: context?.approvedWrite === false,
       project: { id: localExportProjectId(args, model) },
       pdfPrinter: printPdfsApart,
+      imageRenderer: renderViewsApart,
+      ...(context?.linkedSources?.length ? { linked3d: context.linkedSources } : {}),
       ...(context?.signal ? { signal: context.signal } : {}),
       ...(renderer ? { renderer } : {}),
       async persist(artifact) {
         const stamp = now().toISOString().replace(/[:.]/g, "-");
         // A batch saves back to back within one millisecond: the content hash keeps two files apart.
-        const filePath = path.join(/*turbopackIgnore: true*/ dir, `${stamp}-${artifact.sha256.slice(0, 8)}-${artifact.fileName}`);
+        const digestPrefix = parseContentDigest(artifact.digest)?.hex.slice(0, 8) ?? artifact.sha256.slice(0, 8);
+        const filePath = path.join(/*turbopackIgnore: true*/ dir, `${stamp}-${digestPrefix}-${artifact.fileName}`);
         await writeFile(/*turbopackIgnore: true*/ filePath, artifact.bytes);
         return { filePath };
       },

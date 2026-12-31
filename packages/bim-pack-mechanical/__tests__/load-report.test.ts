@@ -9,7 +9,7 @@ import {
   type BlockTableModel, type Command, type ModelState, type PartConnector, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
-import { buildCoolingCapacityTables, coolingStageAirflowParam, COOLING_TABLE_SOURCE_PARAM } from "@permitzip/bim-pack-thermal";
+import { buildCoolingCapacityTables, compileModelToEpJson, coolingStageAirflowParam, COOLING_TABLE_SOURCE_PARAM } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { renderLoadAssumptionsTable } from "../src/blocks/envelope-assumptions-tables";
 import { renderLoadReportTable } from "../src/blocks/load-report-table";
@@ -95,6 +95,36 @@ const save = (model: ModelState, id: string, coolingBtuh: number, heatingBtuh: n
     }],
   }]);
 const topics = (r: LoadCalculationReport, topic: string) => r.toConfirm.filter((i) => i.topic === topic);
+
+it("flags a window fully beyond its room face in quick loads and on the assumptions sheet", () => {
+  const levelId = asElementId("L1");
+  const outline = [{ x: 0, y: 0 }, { x: 8000, y: 0 }, { x: 8000, y: 8000 }, { x: 0, y: 8000 }];
+  const withWindow = (sill: number) => apply(building(), [
+    { type: "create_elements", idPrefix: "wall", levelId, kind: "wall", points: outline, closed: true, size: { thicknessMm: 150, heightMm: 6000 } },
+    { type: "create_hosted", elementId: asElementId("high"), kind: "opening", openingType: "window", hostId: asElementId("wall-1"),
+      s: 2000, side: 1, size: { widthMm: 1000, heightMm: 500 }, values: { "opening.sill_mm": sill } },
+  ]);
+  const model = withWindow(3200);
+  // The physical wall is 6 m high but room 101 stops at 3 m. The quick estimate still counts this 0.5 m² window.
+  expect(compileModelToEpJson(model).openingFits).toContainEqual(expect.objectContaining({ elementId: "high", exportedAreaM2: 0 }));
+  const calc = runDesignDayLoads(model, {});
+  expect(calc.detail?.spaces.find((r) => r.number === "101")?.heatingComponents.glazingBtuh).toBeGreaterThan(0);
+  const warnings = (m: ModelState, ids?: string[]) => runDesignDayLoads(m, { space_ids: ids }).issues.filter((i) => i.message.includes("outside the room face"));
+  expect(warnings(model)).toEqual([expect.objectContaining({ severity: "warning", message: expect.stringMatching(/101.*high/) })]);
+  const item = topics(report(model), "geometry").find((i) => i.message.includes("outside the room face"));
+  expect(item?.where).toEqual(["101 Room 1 (high)"]);
+  expect(renderLoadReportTable(model, { section: "assumptions" }).text).toContain("101 Room 1 (high)");
+  expect(warnings(model, ["sp-2"])).toEqual([]);
+  expect(topics(report(model, { spaceIds: ["sp-2"] }), "geometry")).toEqual([]);
+  for (const sill of [1200, 2800]) expect(warnings(withWindow(sill))).toEqual([]);
+  const upper = asElementId("L2");
+  const stacked = apply(model, [
+    { type: "create_level", levelId: upper, name: "Level 2", elevationMm: 3000 },
+    { type: "create_space", spaces: [{ spaceId: asElementId("above"), levelId: upper, number: "201", name: "Upper", ceilingHeightMm: 3000, outline }] },
+  ]);
+  expect(compileModelToEpJson(stacked).openingFits).toEqual([]);
+  expect(warnings(stacked, ["sp-1", "above"])).toEqual([]);
+});
 
 it("adds the rooms up, and splits the same total into its parts", () => {
   const model = building();
@@ -222,8 +252,17 @@ it("lists every default it used, and drops the line once the model gives the val
   // The third room is in no zone, so it is left out and named.
   expect(topics(r, "rooms").map((i) => i.where)).toEqual([["103 Room 3"]]);
 
+  // The location named is the one the energy model of the same building gets.
+  const siteLocation = compileModelToEpJson(model).epJson["Site:Location"] as Record<string, { latitude: number; longitude: number; elevation: number }>;
+  const { latitude, longitude, elevation } = siteLocation["Default Site"]!;
+  expect(elevation).toBe(0);
+  expect(topics(r, "site")[0]?.message).toContain(`${latitude.toFixed(2)}, ${longitude.toFixed(2)} at sea level is assumed`);
+  const loadBasis = (m: ModelState) => renderLoadAssumptionsTable(m as unknown as BlockTableModel, { kind: "model" }).text;
+  expect(loadBasis(model)).toContain(`(assumed location ${latitude.toFixed(2)}N, ${longitude.toFixed(2)}E,`);
+
   const given = report(building({ tons: 10 }));
   expect(topics(given, "site")).toEqual([]);
+  expect(loadBasis(building())).not.toContain("assumed location");
   expect(topics(given, "weather")).toEqual([]);
   expect(topics(given, "fan").map((i) => i.where)).toEqual([["RTU-1"]]);
   // A nameplate is not the capacity at these conditions, so that line stays.
@@ -266,9 +305,30 @@ it("compares the saved loads with this calculation", () => {
   expect(status(save(save(model, "sp-1", 5000, 5000, native), "sp-2", 5000, 5000, native))).toBe("another_engine");
 });
 
+it("identifies a partial building on the report and both tables that show totals", () => {
+  const model = building();
+  const r = report(model);
+  expect(r.scopeLabel).toBe("2 of 3 rooms");
+  expect(r.building.roomCount).toBe(2);
+  expect(renderLoadReportTable(model, { section: "summary" }).text).toContain("2 of 3 rooms | Value | Unit | Basis");
+  const list = renderLoadReportTable(model, { section: "rooms" }).text;
+  expect(list).toContain("2 of 3 rooms");
+  expect(list).not.toContain("All 2 rooms");
+  expect(report(model, { spaceIds: ["sp-1", "sp-3"] }).scopeLabel).toBe("Selected rooms (1 of 2 rooms)");
+  expect(report(building({ inZone: 3 })).scopeLabel).toBe("Whole building");
+});
+
+it("keeps a scoped name in one table column even when it contains a separator", () => {
+  const scope = { kind: "zone", zoneId: asElementId("z") } as const;
+  const model = building();
+  expect(report(model, { scope }).scopeLabel).toBe("Zone North | wing");
+  expect(renderLoadReportTable(model, { section: "summary", scope }).text).toContain("Zone North / wing | Value | Unit | Basis");
+});
+
 it("works a unit from every room it serves when the report covers only one", () => {
   const model = building({ tons: 10 });
   const one = report(model, { spaceIds: ["sp-1"] });
+  expect(one.scopeLabel).toBe("Selected rooms");
   expect(one.rooms).toHaveLength(1);
   expect(one.units).toEqual(report(model).units);
 });
@@ -280,7 +340,7 @@ it("says when a unit is scheduled with less outdoor air than its rooms need", ()
 });
 
 it("pages a long room list without losing a room, with the total on the last page", () => {
-  const model = building({ rooms: 85, inZone: 85 });
+  const model = building({ rooms: 86, inZone: 85 });
   const r = report(model);
   expect(r.pages.rooms).toBe(3);
   const pages = [1, 2, 3].map((page) => renderLoadReportTable(model, { section: "rooms", page }).text);
@@ -289,6 +349,7 @@ it("pages a long room list without losing a room, with the total on the last pag
   expect(new Set(listed).size).toBe(85);
   expect(pages.map((text) => text.includes("ROOM PEAKS ADDED UP"))).toEqual([false, false, true]);
   expect(pages[0]).toContain("Rooms 1 to 40 of 85, page 1 of 3.");
+  for (const page of pages) expect(page).toContain("85 of 86 rooms.");
 });
 
 it("explains itself when there is nothing to report", () => {
@@ -338,6 +399,7 @@ it("a room with only one saved season cannot agree with both design loads", () =
 it("keeps an unzoned return plenum out of the room and missing-room lists", () => {
   const model = apply(building(), [{ type: "set_element_values", elementIds: [asElementId("sp-3")], values: { [SPACE_ROLE_KEY]: "plenum" } }]);
   const r = report(model);
+  expect(r.scopeLabel).toBe("Whole building");
   expect(r.rooms.map((space) => space.spaceId)).toEqual(["sp-1", "sp-2"]);
   expect(topics(r, "rooms")).toEqual([]);
   expect(topics(r, "supply_air").some((i) => i.message.includes("return plenum"))).toBe(true);

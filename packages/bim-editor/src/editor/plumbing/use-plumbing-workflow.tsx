@@ -137,7 +137,7 @@ export function usePlumbingWorkflow({ model, editBlocked, modelToolsBlocked, sub
   }
   const overlay = model ? (
     <>
-      {dialog?.kind === 'systems' && <PlumbingSystemsDialog open onOpenChange={close} tab={dialog.tab} model={model} editBlocked={editBlocked} submit={submit} />}
+      {dialog?.kind === 'systems' && <PlumbingSystemsDialog open onOpenChange={close} tab={dialog.tab} model={model} editBlocked={editBlocked} submit={submit} serverFeatures={serverFeatures} />}
       {dialog?.kind === 'pipe_types' && <PipeTypesDialog open onOpenChange={close} model={model} editBlocked={editBlocked} submit={submit} />}
       {dialog?.kind === 'hunter_curve' && <HunterCurveDialog open onOpenChange={close} model={model} />}
       {dialog?.kind === 'stacks' && <StacksDialog open onOpenChange={close} model={model} editBlocked={editBlocked} submit={submit} />}
@@ -146,6 +146,7 @@ export function usePlumbingWorkflow({ model, editBlocked, modelToolsBlocked, sub
         <ProposeCleanoutsPanel
           model={model}
           drainIds={dialog.drainIds}
+          serverFeatures={serverFeatures}
           editBlocked={editBlocked}
           insertBlocked={serverFeatures && !serverFeatures.includes(ROUTING_INSERT_PART_FEATURE) ? CLEANOUT_PROPOSAL_WORDS.peerMissing : null}
           submit={submit}

@@ -19,6 +19,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { rolePolicy } from "./organization-permissions";
 import type { Fetch } from "./oauth";
 
 export interface MigrateOptions {
@@ -278,6 +279,20 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
         })),
     );
 
+    counts.model_share_events = await upsertBatch(
+      "model_share_events",
+      "id",
+      readTable(sqlite, "model_share_events")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)))
+        .sort((a, b) => Number(a.seq ?? 0) - Number(b.seq ?? 0))
+        .map(({ seq: _seq, ...r }) => ({
+          ...r,
+          target_user_id: r.target_user_id === null || r.target_user_id === undefined ? null : remapOrNullIfSkipped(r.target_user_id),
+          actor_user_id: r.actor_user_id === null || r.actor_user_id === undefined ? null : remapOrNullIfSkipped(r.actor_user_id),
+          recorded_at: asIsoOrNull(r.recorded_at) ?? nowIso,
+        })),
+    );
+
     counts.model_transfers = await upsertBatch(
       "model_transfers",
       "id",
@@ -310,6 +325,29 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
         })),
     );
 
+    // Recipient-specific issued sheet grants keep their token digests and linked source revisions.
+    counts.issued_sheet_shares = await upsertBatch(
+      "issued_sheet_shares",
+      "id",
+      readTable(sqlite, "issued_sheet_shares")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)) && !isSkippedUser(r.granted_by))
+        .map((r) => {
+          let linked: unknown = [];
+          if (typeof r.linked_source_revisions === "string") {
+            try { linked = JSON.parse(r.linked_source_revisions) as unknown; }
+            catch { linked = []; }
+          } else if (Array.isArray(r.linked_source_revisions)) {
+            linked = r.linked_source_revisions;
+          }
+          return {
+            ...r,
+            linked_source_revisions: linked,
+            granted_by: remap(userIdMap, r.granted_by),
+            revoked_by: r.revoked_by === null || r.revoked_by === undefined ? null : remapOrNullIfSkipped(r.revoked_by),
+          };
+        }),
+    );
+
     const teamsToInsert: Row[] = [];
     for (const r of readTable(sqlite, "teams")) {
       if (isSkippedUser(r.owner_id) || isSkippedUser(r.created_by)) {
@@ -321,23 +359,46 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
       });
     }
     counts.teams = await upsertBatch("teams", "id", teamsToInsert);
+    const members = readTable(sqlite, "team_members")
+      .filter((r) => !skippedTeamIds.has(String(r.team_id)) && !isSkippedUser(r.user_id) && !isSkippedUser(r.added_by));
+    const memberKey = (r: Row) => JSON.stringify([r.team_id, r.user_id]);
+    const includedMembers = new Set(members.map(memberKey));
     counts.team_members = await upsertBatch(
-      "team_members",
-      "team_id,user_id",
-      readTable(sqlite, "team_members")
-        .filter((r) => !skippedTeamIds.has(String(r.team_id)) && !isSkippedUser(r.user_id) && !isSkippedUser(r.added_by))
-        .map((r) => ({
-          ...r, user_id: remap(userIdMap, r.user_id), added_by: remap(userIdMap, r.added_by),
-        })),
+      "team_members", "team_id,user_id",
+      members.map((r) => ({
+        ...r, user_id: remap(userIdMap, r.user_id), added_by: remap(userIdMap, r.added_by),
+      })),
     );
+    counts.organization_role_settings = await upsertBatch(
+      "organization_role_settings", "team_id",
+      readTable(sqlite, "organization_role_settings")
+        .filter((r) => !skippedTeamIds.has(String(r.team_id)))
+        .map((r) => ({ ...r, policy: rolePolicy.parse(JSON.parse(String(r.policy))) })),
+    );
+    counts.organization_permissions = await upsertBatch(
+      "organization_permissions", "team_id,user_id,permission",
+      readTable(sqlite, "organization_permissions")
+        .filter((r) => includedMembers.has(memberKey(r)))
+        .map((r) => ({ ...r, user_id: remap(userIdMap, r.user_id) })),
+    );
+    counts.organization_invitations = await upsertBatch(
+      "organization_invitations", "team_id,email",
+      readTable(sqlite, "organization_invitations")
+        .filter((r) => !skippedTeamIds.has(String(r.team_id)) && !isSkippedUser(r.invited_by))
+        .map((r) => ({ ...r, invited_by: remap(userIdMap, r.invited_by) })),
+    );
+    const shares = readTable(sqlite, "team_shares")
+      .filter((r) => !skippedModelIds.has(String(r.model_id)) && !skippedTeamIds.has(String(r.team_id)) && !isSkippedUser(r.shared_by));
+    const shareKey = (r: Row) => JSON.stringify([r.model_id, r.team_id]);
+    const includedShares = new Set(shares.map(shareKey));
     counts.team_shares = await upsertBatch(
-      "team_shares",
-      "model_id,team_id",
-      readTable(sqlite, "team_shares")
-        .filter((r) => !skippedModelIds.has(String(r.model_id)) && !skippedTeamIds.has(String(r.team_id)) && !isSkippedUser(r.shared_by))
-        .map((r) => ({
-          ...r, shared_by: remap(userIdMap, r.shared_by),
-        })),
+      "team_shares", "model_id,team_id",
+      shares.map((r) => ({ ...r, shared_by: remap(userIdMap, r.shared_by) })),
+    );
+    counts.organization_delegations = await upsertBatch(
+      "organization_delegations", "model_id,team_id",
+      readTable(sqlite, "organization_delegations")
+        .filter((r) => includedShares.has(shareKey(r))),
     );
 
     // 6. Dynamically registered OAuth clients

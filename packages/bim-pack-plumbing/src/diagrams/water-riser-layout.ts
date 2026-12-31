@@ -1,3 +1,4 @@
+import { fixtureLines } from "./fixture-lines";
 import { oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, ElementId, OneLineItem, OneLineTextLine, Pen, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
 import { edgeLengthText } from "./edge-text";
@@ -12,7 +13,7 @@ import {
   tightTextWidth,
   type RectBox,
 } from "./crossing-breaks";
-import { riserBandOf, RISER_EQUIPMENT_TOLERANCE_MM } from "./riser-bands";
+import { riserBandOf, RISER_EQUIPMENT_TOLERANCE_MM, trimRiserLevelsBelow } from "./riser-bands";
 import { classifyPlumbingDevice, classifyPlumbingFixture, type PlumbingDeviceKind } from "./plumbing-topology";
 import type { PipeRef, PipingLayout, PipingLayoutOptions } from "./piping-layout";
 
@@ -1098,7 +1099,7 @@ function waterTrees(roots: readonly DiagramNode[]): WaterTree[] {
 }
 
 export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly RiserLevel[], opts: PipingLayoutOptions = {}): PipingLayout {
-  const effectiveLevels = filterRiserLevels(levels, roots);
+  const effectiveLevels = trimRiserLevelsBelow(filterRiserLevels(levels, roots), roots);
   const items: OneLineItem[] = [];
   const pipes: Record<string, PipeRef> = {};
   const ranges: Record<string, readonly [number, number]> = {};
@@ -1953,7 +1954,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
             align: "center",
           });
         }
-        const fixLines = primary.lines.slice(0, opts.showFixtureLoads === false ? 1 : 2);
+        const fixLines = fixtureLines(primary, opts.showFixtureLoads);
         const fixW = tightTextWidth(
           fixLines.map((l) => l.text),
           12,

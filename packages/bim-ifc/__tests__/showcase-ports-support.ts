@@ -13,6 +13,8 @@ import { ofType, ref, refs } from "./a13a-ifc-support";
  * P-111 (#1288) keeps its original p109-a/b/c ids; p109-stack-co is P-109 door clearance (#1242).
  */
 export const SHOWCASE_INLINE_ITEMS: readonly (readonly [string, string])[] = [
+  ["dhwr-balance", "pipe.valve.balancing"],
+  ["p147-cbv", "pipe.valve.balancing"],
   ["co-head", "dwv.cleanout_wye"],
   ["co-ext", "dwv.cleanout_wye"],
   ["co-stack-base", "dwv.cleanout_wye"],
@@ -22,8 +24,10 @@ export const SHOWCASE_INLINE_ITEMS: readonly (readonly [string, string])[] = [
   ["co-lav2", "dwv.cleanout_tee"],
   ["drip-rtu1", "pipe.gas.drip_leg"],
   ["drip-wh2", "pipe.gas.drip_leg"],
+  ["fp607-valve", "pipe.valve.study_gate"],
   ["p001-dwv-co-trunk", "dwv.cleanout_wye"],
   ["p001-dwv-co-branch", "dwv.cleanout_wye"],
+  ["p001-dwv-co-join", "dwv.cleanout_wye"],
   ["p001-aav-co", "dwv.cleanout_wye"],
   ["p001-valve-ordinary-valve", "pipe.valve.ball"],
   ["p001-valve-open-valve", "pipe.valve.study_ball"],
@@ -33,6 +37,7 @@ export const SHOWCASE_INLINE_ITEMS: readonly (readonly [string, string])[] = [
   ["p104-stack-c-co", "dwv.cleanout_wye"],
   ["p105-lav-stack-co", "dwv.cleanout_tee"],
   ["p105-wc-stack-co", "dwv.cleanout_tee"],
+  ["p105-pumped-stack-co", "dwv.cleanout_tee"],
   ["p107-wc-1a-waste-co", "dwv.cleanout_wye"],
   ["p107-wc-1b-waste-co", "dwv.cleanout_wye"],
   ["p109-a-co", "dwv.cleanout_wye"],

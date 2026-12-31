@@ -96,7 +96,7 @@ function makeWall(
 function makeOpening(
   id: string,
   host: Wall,
-  openingType: "window" | "door",
+  openingType: "window" | "door" | "opening",
   offset: number,
   width: number,
   height: number,
@@ -198,6 +198,102 @@ function makeOutlineSpace(
     ...(opts.slabToSlabMm !== undefined ? { slabToSlabMm: opts.slabToSlabMm } : {}),
   };
 }
+
+describe("high windows on a wall spanning two stories", () => {
+  const lower = makeLevel("one", "Ground", 600, true);
+  const upper = makeLevel("two", "Upper", 3600, true);
+  const outline = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }, { x: 0, y: 4000 }];
+  const wall = makeWall("wall", lower.id, lower.name, outline[1]!, outline[0]!, { height: 6000, values: { u_value: 0.42 } });
+  const below = makeOutlineSpace("below", "1", "Below", lower.id, outline, { ceilingHeightMm: 2700 });
+  const above = makeOutlineSpace("above", "2", "Above", upper.id, outline, { ceilingHeightMm: 3000 });
+  const low = makeOpening("low", wall, "window", 1500, 1200, 1200, { sillMm: 900 });
+  const high = makeOpening("high", wall, "window", 1500, 1200, 1000, { sillMm: 3900 });
+
+  it("puts the window only on the aligned upper face at the authored absolute elevation, including cold room reads", () => {
+    const model = makeModel([lower, upper, wall, low, high, below, above]);
+    const coldUpper = extractSpaceAnalyticalBoundaries(model, above.id);
+    const coldLower = extractSpaceAnalyticalBoundaries({ ...model, elements: { ...model.elements } }, below.id);
+    const result = extractModelAnalyticalBoundaries(model);
+    expect(coldUpper?.windowAreaM2).toBeCloseTo(1.2);
+    expect(coldLower?.windowAreaM2).toBeCloseTo(1.44);
+    expect(coldUpper).toEqual(result.bySpaceId.get(above.id));
+    expect(coldLower).toEqual(result.bySpaceId.get(below.id));
+    expect(result.totals.windowAreaM2).toBeCloseTo(2.64);
+    expect(result.totals.exteriorWallGrossAreaM2 - result.totals.exteriorWallNetAreaM2).toBeCloseTo(2.64);
+    const face = coldUpper?.surfaces.find(s => s.sourceElementId === wall.id);
+    expect(face?.uValue?.parsedNumericSi).toBeCloseTo(0.42);
+    expect(face?.subSurfaces).toEqual([expect.objectContaining({
+      elementId: high.id, hostSurfaceId: face?.id, withinHostBounds: true, sillMm: 3900,
+      verticesMm: [[2900, 0, 4500], [4100, 0, 4500], [4100, 0, 5500], [2900, 0, 5500]],
+    })]);
+    expect(coldLower?.surfaces.flatMap(s => s.subSurfaces.map(o => o.elementId))).toEqual([low.id]);
+    expect(extractModelAnalyticalBoundaries(makeModel([above, below, high, low, wall, upper, lower])).bySpaceId.get(above.id)).toEqual(coldUpper);
+  });
+
+  const explicitlyBounded = (windows: readonly Opening[]) => {
+    const [a, b, c, d] = outline;
+    const east = makeWall("east", upper.id, upper.name, b!, c!);
+    const north = makeWall("north", upper.id, upper.name, c!, d!);
+    const west = makeWall("west", upper.id, upper.name, d!, a!);
+    const bounded = makeBoundedRectSpace("bounded", "2", "Above", upper.id,
+      [wall, east, north, west], [a!, b!, c!, d!], { ceilingHeightMm: 3000 });
+    return { model: makeModel([lower, upper, wall, east, north, west, ...windows, below, bounded]), bounded };
+  };
+
+  it("replaces upper copies on an explicitly bounded room without repeating the low windows", () => {
+    const { model, bounded } = explicitlyBounded([low, high]);
+    const result = extractModelAnalyticalBoundaries(model);
+    expect(result.bySpaceId.get(bounded.id)?.surfaces.flatMap(s => s.subSurfaces.map(o => o.elementId))).toEqual([high.id]);
+    expect(result.totals.windowAreaM2).toBeCloseTo(2.64);
+  });
+
+  it("keeps a round cut on the lower room when assigning the high window upstairs", () => {
+    const bore = makeOpening("bore", wall, "opening", 3500, 1200, 1200, { sillMm: 500, values: { "opening.shape": "round" } });
+    const { model, bounded } = explicitlyBounded([bore, high]);
+    const result = extractModelAnalyticalBoundaries(model);
+    const lowerFace = result.bySpaceId.get(below.id)?.surfaces.find(s => s.sourceElementId === wall.id);
+    const upperFace = result.bySpaceId.get(bounded.id)?.surfaces.find(s => s.sourceElementId === wall.id);
+    const circle = Math.PI * 0.6 ** 2;
+    expect(lowerFace?.subSurfaces).toMatchObject([{ elementId: bore.id, grossAreaM2: expect.closeTo(circle, 8) }]);
+    expect(upperFace?.subSurfaces).toMatchObject([{ elementId: high.id, grossAreaM2: expect.closeTo(1.2, 8) }]);
+    expect(result.totals.windowAreaM2).toBeCloseTo(1.2);
+    expect(result.totals.exteriorWallGrossAreaM2 - result.totals.exteriorWallNetAreaM2).toBeCloseTo(circle + 1.2, 8);
+
+    // Removing the last window must not move or duplicate the lower cut.
+    const remaining = explicitlyBounded([bore]);
+    const cold = extractSpaceAnalyticalBoundaries(remaining.model, remaining.bounded.id);
+    expect(cold?.surfaces.flatMap(s => s.subSurfaces)).toEqual([]);
+    const { totals } = extractModelAnalyticalBoundaries(remaining.model);
+    expect(totals.exteriorWallGrossAreaM2 - totals.exteriorWallNetAreaM2).toBeCloseTo(circle, 8);
+  });
+
+  it("does not duplicate a low window upstairs after the last high window is removed", () => {
+    const { model, bounded } = explicitlyBounded([low]);
+    expect(extractSpaceAnalyticalBoundaries(model, bounded.id)?.windowAreaM2).toBeCloseTo(0);
+    const result = extractModelAnalyticalBoundaries(model);
+    expect(result.bySpaceId.get(below.id)?.windowAreaM2).toBeCloseTo(1.44);
+    expect(result.totals.windowAreaM2).toBeCloseTo(1.44);
+  });
+
+  it("matches a cold upper read when a reference level below the first story hosts the wall", () => {
+    const model = makeModel([{ ...lower, buildingStory: false }, upper, wall, high, below, above]);
+    const cold = extractSpaceAnalyticalBoundaries(model, above.id);
+    const result = extractModelAnalyticalBoundaries(model);
+    expect(result.bySpaceId.get(above.id)?.windowAreaM2).toBeCloseTo(1.2);
+    expect(cold?.windowAreaM2).toBeCloseTo(1.2);
+  });
+
+  it("leaves an unmatched, obstructed, ambiguous or out-of-wall opening visible for review", () => {
+    const duplicate = { ...above, id: asElementId("duplicate") };
+    const otherWall = makeWall("other", upper.id, upper.name, outline[0]!, outline[1]!);
+    for (const rooms of [[wall], [wall, above, duplicate], [wall, above, otherWall],
+      [wall, { ...above, ceilingHeightMm: 1300 }], [{ ...wall, height: 4000 }, above]]) {
+      const result = extractModelAnalyticalBoundaries(makeModel([lower, upper, high, below, ...rooms]));
+      const subs = result.spaces.flatMap(s => s.surfaces.flatMap(f => f.subSurfaces));
+      expect(subs).toEqual([expect.objectContaining({ elementId: high.id, withinHostBounds: false })]);
+    }
+  });
+});
 
 describe("opposing face projections", () => {
   // Rotated wall a long way from the world origin. The second face is 200 mm
@@ -401,6 +497,15 @@ describe("analytical-boundaries (permitzip/mutinybim#304)", () => {
       expect(after.closureFluxM2).toBe(before.closureFluxM2);
       expect(south(after)[0]?.subSurfaces).toEqual(south(before)[0]?.subSurfaces);
       expect(hosted(after).map(([hostId, id]) => [hostId, id])).toEqual([[host.id, a.id], [add.id, `door-${add.id}`]]);
+    });
+
+    it("partitions a reversed-host round opening by circular area at a retained adjacency boundary", () => {
+      const left = wall("left", 8000, 0);
+      const right = wall("right", 8000, 12000);
+      const bore = makeOpening("vent", left, "opening", 1500, 2400, 2000, { sillMm: 500, values: { "opening.shape": "round" } });
+      const result = extract(room(), left, right, bore, neighbour(1, 0, 6000), neighbour(2, 6000, 12000));
+      const cap = Math.PI / 3 - Math.sqrt(3) / 4;
+      expect(hosted(result)).toEqual([[left.id, bore.id, true, expect.closeTo(cap, 8)], [left.id, bore.id, true, expect.closeTo(Math.PI - cap, 8)]]);
     });
 
     it("partitions a reversed-host opening at a retained interior adjacency boundary", () => {
@@ -644,6 +749,35 @@ describe("analytical-boundaries (permitzip/mutinybim#304)", () => {
   });
 
   describe("2. Multi-story stacked rooms & vertical bounds priority chain", () => {
+    it("honors an exposed slab at the lowest story but preserves a real room below", () => {
+      const l1 = makeLevel("L1", "Level 1", 0);
+      const l2 = makeLevel("L2", "Level 2", 3000);
+      const outline = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }];
+      const room = makeOutlineSpace("lower", "1", "Studio", l1.id, outline, { ceilingHeightMm: 3000 });
+      const upper = makeOutlineSpace("upper", "2", "Library", l2.id, outline, { ceilingHeightMm: 3000 });
+      const slab: Slab = {
+        id: asElementId("deck"), kind: "slab", version: 1, authoredRev: {}, outline, thickness: 180,
+        partition: { level: l1.name, zone: "Z1", discipline: "architecture" },
+        values: { "boundary.condition": "exterior" },
+      };
+      const floor = (deck: Slab, target = room) => {
+        const model = makeModel([l1, l2, room, upper, deck]);
+        const one = extractSpaceAnalyticalBoundaries(model, target.id);
+        const all = extractModelAnalyticalBoundaries(model).bySpaceId.get(target.id);
+        expect(one?.watertight).toBe(true);
+        expect(one?.floorAreaM2).toBe(12);
+        expect(one?.volumeM3).toBeCloseTo(36);
+        const face = one?.surfaces.find(s => s.id === target.id + ":floor");
+        expect(face).toEqual(all?.surfaces.find(s => s.id === target.id + ":floor"));
+        expect(face?.sourceElementId).toBe(slab.id);
+        return face;
+      };
+      expect(floor({ ...slab, values: {} })).toMatchObject({ category: "floor_ground", adjacency: { kind: "ground" } });
+      expect(floor(slab)).toMatchObject({ category: "floor_exterior", adjacency: { kind: "outside" }, boundaryOverride: "exterior" });
+      expect(floor({ ...slab, partition: { level: l2.name, zone: "Z1", discipline: "architecture" } }, upper))
+        .toMatchObject({ category: "floor_interior", adjacency: { kind: "surface", adjacentSpaceId: room.id } });
+    });
+
     it("resolves ground, interior floor, ceiling, roof, and exterior cantilevered floor adjacencies", () => {
       const l1 = makeLevel("L1", "Level 1", 0);
       const l2 = makeLevel("L2", "Level 2", 3600);
@@ -845,6 +979,48 @@ describe("analytical-boundaries (permitzip/mutinybim#304)", () => {
       expect(roof.azimuthDeg).toBeCloseTo(180, 2);
       expect(roof.grossAreaM2).toBeCloseTo(6 * Math.hypot(4, 1.2), 4);
       expect(roof.normal[2]).toBeGreaterThan(0);
+    });
+
+    describe("a flat office ceiling under a gable", () => {
+      const level = makeLevel("L1", "Ground", 0);
+      const at = (x: number, y: number): Vec2 => ({ x, y });
+      const box = (y: number, width = 6000) => [at(0, y), at(width, y), at(width, y + 4000), at(0, y + 4000)];
+      const height = 2438.4; // 8 ft
+      const office = makeOutlineSpace("office", "1", "Office", level.id, box(0), { ceilingHeightMm: height });
+      const bay = makeOutlineSpace("bay", "2", "Bay", level.id, box(4000));
+      const gable = (y: number) => makeWall("wall-" + y, level.id, level.name, at(0, y), at(6000, y), {
+        height: 8315.2,
+        bodyProfile: [
+          { atMm: 0, baseMm: 0, topMm: 7315.2 }, // 24 ft
+          { atMm: 3000, baseMm: 0, topMm: 8315.2 },
+          { atMm: 6000, baseMm: 0, topMm: 7315.2 },
+        ],
+      });
+      const ceiling: Ceiling = {
+        id: asElementId("ceiling"), kind: "ceiling", version: 1, authoredRev: {},
+        levelId: level.id, outline: box(0), form: "flat", heightMm: height,
+      };
+      const front = gable(0);
+      const window = makeOpening("high", front, "window", 3000, 1000, 1200, { sillMm: 2000 });
+      const room = (space: Space, ...ceilings: Ceiling[]) => extractSpaceAnalyticalBoundaries(
+        makeModel([level, front, gable(4000), gable(8000), window, office, bay, ...ceilings]), space.id)!;
+
+      it("keeps the office under the ceiling and the next bay open to the ridge", () => {
+        const result = room(office, ceiling);
+        expect(result.watertight).toBe(true);
+        expect(result.volumeM3).toBeCloseTo(6 * 4 * height / 1000, 5);
+        expect(Math.max(...result.surfaces.flatMap(s => s.verticesMm.map(p => p[2])))).toBeCloseTo(height);
+        expect(result.surfaces.flatMap(s => s.subSurfaces).find(s => s.elementId === window.id)?.withinHostBounds).toBe(false);
+        expect(room(bay, ceiling).volumeM3).toBeCloseTo(6 * 4 * (7.3152 + 1 / 2), 5);
+      });
+
+      it("does not infer a closed ceiling from a partial panel, opening or exposed area", () => {
+        const open = room(office).volumeM3;
+        expect(open).toBeCloseTo(6 * 4 * (7.3152 + 1 / 2), 5);
+        expect(room(office, { ...ceiling, outline: box(0, 5400) }).volumeM3).toBe(open);
+        expect(room(office, { ...ceiling, holes: [[at(100, 100), at(400, 100), at(400, 400), at(100, 400)]] }).volumeM3).toBe(open);
+        expect(room(office, { ...ceiling, form: "open_to_structure" }).volumeM3).toBe(open);
+      });
     });
 
     it("builds watertight gable walls and faceted pitched roof from Wall.bodyProfile without a ceiling record", () => {

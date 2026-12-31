@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { Checkbox } from '../../ui/checkbox'
+import { FieldError } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
@@ -12,11 +13,14 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  ClipboardCheck,
+  FileSpreadsheet,
   Focus,
   Link2,
   Plug,
   Plus,
   ShieldCheck,
+  Trash2,
   UserCheck,
 } from 'lucide-react'
 import {
@@ -26,12 +30,12 @@ import {
   linksOfRecord,
   publicNoteOf,
   recordValidityOf,
-  type Command,
+  storedReviewAssignmentsOf,
   type ModelState,
   type RuleRecord,
 } from '@permitzip/bim-kernel'
 import type { ResponsibilityItem } from '../../contracts/bim/responsibilities/api'
-import type { ProjectHubSection } from '../views-sheets/types'
+import type { ProjectHubSection, SubmitCommand } from '../views-sheets/types'
 import { HubLoadError, type HubLoadState } from './HubRead'
 
 export interface GovernanceCodeRow {
@@ -70,6 +74,8 @@ export function CodesGovernanceHubSection({
   onOpenDialog,
   onShowInModel,
   onFocusRecord,
+  g902,
+  onOpenSheet,
 }: {
   model: ModelState | null
   codes: readonly GovernanceCodeRow[]
@@ -80,13 +86,17 @@ export function CodesGovernanceHubSection({
   selectedElementIds: readonly string[]
   canEdit: boolean
   blockedReason?: string
-  onSubmitCommand: (cmd: Command, label: string) => void
+  onSubmitCommand: SubmitCommand
   onOpenDialog: (dialog: 'codes' | 'responsibilities') => void
   onShowInModel: (elementIds: readonly string[], label: string) => void
   onFocusRecord: (section: ProjectHubSection, recordId: string) => void
+  g902?: string | null
+  onOpenSheet?: (sheetId: string) => void
 }) {
   const [disciplineFilter, setDisciplineFilter] = useState<string>('all')
   const [addingRef, setAddingRef] = useState(false)
+  /** Why the last save was refused. */
+  const [refused, setRefused] = useState<string | null>(null)
   const [instrument, setInstrument] = useState('IBC')
   const [edition, setEdition] = useState('2024')
   const [sectionNum, setSectionNum] = useState('')
@@ -94,6 +104,19 @@ export function CodesGovernanceHubSection({
   const [title, setTitle] = useState('')
   const [summary, setSummary] = useState('')
   const [anchorToSelection, setAnchorToSelection] = useState(true)
+
+  // Deliverable review assignment form state
+  const [addingAssignment, setAddingAssignment] = useState(false)
+  const [assignmentRefused, setAssignmentRefused] = useState<string | null>(null)
+  const [raId, setRaId] = useState('')
+  const [raPhase, setRaPhase] = useState('Phase 1 (Bldg A)')
+  const [raDiscipline, setRaDiscipline] = useState('architecture')
+  const [raDeliverable, setRaDeliverable] = useState('')
+  const [raOrg, setRaOrg] = useState('')
+  const [raRole, setRaRole] = useState('')
+  const [raSubject, setRaSubject] = useState('')
+  const [raDisplayName, setRaDisplayName] = useState('')
+  const [raAssignedOn, setRaAssignedOn] = useState(() => new Date().toISOString().slice(0, 10))
 
   const boundSnaps = useMemo(() => (model ? boundSnapshots(model.modelId) : []), [model])
 
@@ -137,6 +160,11 @@ export function CodesGovernanceHubSection({
     }))
   }, [model])
 
+  const reviewAssignments = useMemo(
+    () => (model ? storedReviewAssignmentsOf(model.elements) : []),
+    [model],
+  )
+
   const filteredRefs = useMemo(
     () => codeRefs.filter((r) => disciplineFilter === 'all' || r.rule.discipline === disciplineFilter),
     [codeRefs, disciplineFilter],
@@ -164,13 +192,18 @@ export function CodesGovernanceHubSection({
     [codes, responsibilities, disciplines],
   )
 
+  function closeCodeRefForm() {
+    setRefused(null)
+    setAddingRef(false)
+  }
+
   function handleSaveCodeRef() {
     if (!title.trim() || !sectionNum.trim() || !summary.trim()) return
     const slug = `${discipline}.${instrument.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${sectionNum.replace(/[^a-z0-9]+/gi, '_')}_${Date.now().toString(36)}`
     const anchors = anchorToSelection && selectedElementIds.length > 0
       ? selectedElementIds.map((id) => ({ kind: 'element' as const, id }))
       : []
-    onSubmitCommand(
+    const refusal = onSubmitCommand(
       {
         type: 'add_local_rule',
         rule: {
@@ -188,10 +221,62 @@ export function CodesGovernanceHubSection({
       },
       `add code reference ${instrument} ${edition} §${sectionNum}`,
     )
+    if (refusal) {
+      setRefused(refusal)
+      return
+    }
     setSectionNum('')
     setTitle('')
     setSummary('')
-    setAddingRef(false)
+    closeCodeRefForm()
+  }
+
+  function closeAssignmentForm() {
+    setAssignmentRefused(null)
+    setAddingAssignment(false)
+  }
+
+  function handleSaveAssignment() {
+    if (!raId.trim() || !raPhase.trim() || !raDiscipline.trim() || !raDeliverable.trim() || !raOrg.trim() || !raRole.trim() || !raSubject.trim() || !raAssignedOn.trim()) {
+      return
+    }
+    const refusal = onSubmitCommand(
+      {
+        type: 'set_review_assignment',
+        assignment: {
+          id: raId.trim(),
+          scope: { phase: raPhase.trim(), discipline: raDiscipline.trim(), deliverable: raDeliverable.trim() },
+          reviewerOrganizationId: raOrg.trim(),
+          reviewerRole: raRole.trim(),
+          reviewer: {
+            kind: 'person',
+            provider: 'editor',
+            subject: raSubject.trim(),
+            ...(raDisplayName.trim() ? { displayName: raDisplayName.trim() } : {}),
+          },
+          assignedOn: raAssignedOn.trim(),
+        },
+      },
+      `assign reviewer ${raRole.trim()} (${raId.trim()})`,
+    )
+    if (refusal) {
+      setAssignmentRefused(refusal)
+      return
+    }
+    setRaId('')
+    setRaDeliverable('')
+    setRaRole('')
+    setRaSubject('')
+    setRaDisplayName('')
+    closeAssignmentForm()
+  }
+
+  function handleRemoveAssignment(assignmentId: string) {
+    const refusal = onSubmitCommand(
+      { type: 'remove_review_assignment', assignmentId },
+      `remove review assignment ${assignmentId}`,
+    )
+    if (refusal) setAssignmentRefused(refusal)
   }
 
   return (
@@ -216,7 +301,7 @@ export function CodesGovernanceHubSection({
             size="sm"
             disabled={!canEdit}
             title={canEdit ? 'Record a new model-linked code reference in your own words' : blockedReason}
-            onClick={() => setAddingRef((v) => !v)}
+            onClick={() => (addingRef ? closeCodeRefForm() : setAddingRef(true))}
             data-testid="gov-add-code-ref-btn"
           >
             <Plus className="size-3.5" data-icon="inline-start" />
@@ -274,6 +359,7 @@ export function CodesGovernanceHubSection({
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
           />
+          {refused && <FieldError>{refused}</FieldError>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <Checkbox
@@ -286,7 +372,7 @@ export function CodesGovernanceHubSection({
                 : 'Select elements in 3D first to anchor this code reference to specific model parts'}
             </label>
             <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setAddingRef(false)}>
+              <Button size="sm" variant="ghost" onClick={closeCodeRefForm}>
                 Cancel
               </Button>
               <Button size="sm" disabled={!title.trim() || !sectionNum.trim() || !summary.trim()} onClick={handleSaveCodeRef}>
@@ -476,7 +562,181 @@ export function CodesGovernanceHubSection({
         )}
       </div>
 
-      {/* Row 3: PE-Sealed Issued Deliverables (Record Drawings, Formal Calcs, Reports) */}
+      {/* Row 3: Model-Stored Deliverable Review Assignments */}
+      <div className="flex flex-col gap-3 rounded-lg border p-4" data-testid="gov-review-assignments">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+              <ClipboardCheck className="size-4 text-primary" aria-hidden />
+              Deliverable Review Assignments
+            </h2>
+            <p className="text-[11px] text-muted-foreground">
+              Named deliverable reviewers stored in the model (<code className="font-mono">review_assignment</code>) with full undo/redo.
+              Host delegation approvals stay outside the model and are confirmed only by the trusted host. A recorded answer is not a signature or approval to issue.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary" data-testid="gov-review-assignments-count">
+              {reviewAssignments.length}
+            </Badge>
+            {g902 && onOpenSheet && (
+              <Button size="sm" variant="outline" onClick={() => onOpenSheet(g902)} data-testid="gov-open-g902-btn">
+                <FileSpreadsheet className="size-3.5" data-icon="inline-start" />
+                Open Sheet G-902 (BEP)
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canEdit}
+              title={canEdit ? 'Store a named deliverable reviewer in the model' : blockedReason}
+              onClick={() => (addingAssignment ? closeAssignmentForm() : setAddingAssignment(true))}
+              data-testid="gov-add-review-assignment-btn"
+            >
+              <Plus className="size-3.5" data-icon="inline-start" />
+              Assign Reviewer
+            </Button>
+          </div>
+        </div>
+
+        {addingAssignment && (
+          <div className="flex flex-col gap-3 rounded-lg border bg-card p-4" data-testid="gov-add-review-assignment-form">
+            <div className="text-sm font-semibold">Store Deliverable Review Assignment</div>
+            <div className="grid gap-2.5 md:grid-cols-4">
+              <Input placeholder="Assignment ID (e.g., RA-04)" value={raId} onChange={(e) => setRaId(e.target.value)} data-testid="gov-ra-id" />
+              <Input placeholder="Phase (e.g., Phase 1 (Bldg A))" value={raPhase} onChange={(e) => setRaPhase(e.target.value)} data-testid="gov-ra-phase" />
+              <Input placeholder="Discipline (e.g., mechanical)" value={raDiscipline} onChange={(e) => setRaDiscipline(e.target.value)} data-testid="gov-ra-discipline" />
+              <Input placeholder="Deliverable ID (e.g., loads)" value={raDeliverable} onChange={(e) => setRaDeliverable(e.target.value)} data-testid="gov-ra-deliverable" />
+            </div>
+            <div className="grid gap-2.5 md:grid-cols-5">
+              <Input placeholder="Reviewer role" value={raRole} onChange={(e) => setRaRole(e.target.value)} data-testid="gov-ra-role" />
+              <Input placeholder="Reviewing organization" value={raOrg} onChange={(e) => setRaOrg(e.target.value)} data-testid="gov-ra-org" />
+              <Input placeholder="Account ID (subject)" value={raSubject} onChange={(e) => setRaSubject(e.target.value)} data-testid="gov-ra-subject" />
+              <Input placeholder="Display name (optional)" value={raDisplayName} onChange={(e) => setRaDisplayName(e.target.value)} data-testid="gov-ra-display-name" />
+              <Input placeholder="YYYY-MM-DD" value={raAssignedOn} onChange={(e) => setRaAssignedOn(e.target.value)} data-testid="gov-ra-assigned-on" />
+            </div>
+            {assignmentRefused && <FieldError>{assignmentRefused}</FieldError>}
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={closeAssignmentForm}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                disabled={!raId.trim() || !raPhase.trim() || !raDiscipline.trim() || !raDeliverable.trim() || !raOrg.trim() || !raRole.trim() || !raSubject.trim() || !raAssignedOn.trim()}
+                onClick={handleSaveAssignment}
+                data-testid="gov-ra-save-btn"
+              >
+                Save Assignment
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {assignmentRefused && !addingAssignment && <FieldError>{assignmentRefused}</FieldError>}
+
+        {reviewAssignments.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No deliverable review assignments stored in the model yet. Click <strong>Assign Reviewer</strong> above or run{' '}
+            <code className="font-mono">documents.setReviewAssignment()</code>.
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Assignment &amp; Deliverable Scope</TableHead>
+                <TableHead>Reviewer</TableHead>
+                <TableHead>Latest Arrival</TableHead>
+                <TableHead>Recorded Response</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {reviewAssignments.map((rec) => {
+                const { assignment, arrivals, responses } = rec
+                const latestArrival = [...arrivals].sort((a, b) => (a.arrivedOn < b.arrivedOn ? 1 : a.arrivedOn > b.arrivedOn ? -1 : a.id < b.id ? -1 : 1))[0]
+                const latestResponse = [...responses].sort((a, b) => (a.decidedOn < b.decidedOn ? 1 : a.decidedOn > b.decidedOn ? -1 : a.id < b.id ? -1 : 1))[0]
+                const responseMatchesLatest = latestArrival && latestResponse && latestResponse.arrivalId === latestArrival.id
+                return (
+                  <TableRow key={rec.recordId} data-testid={`gov-review-assignment-${assignment.id}`}>
+                    <TableCell className="align-top text-xs">
+                      <div className="font-mono font-semibold">{assignment.id}</div>
+                      <div className="mt-0.5 text-muted-foreground">
+                        {assignment.scope.phase} · <span className="capitalize">{assignment.scope.discipline}</span> ·{' '}
+                        <span className="font-mono text-foreground">{assignment.scope.deliverable}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="align-top text-xs">
+                      <div className="font-medium text-foreground">{assignment.reviewerRole}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {assignment.reviewer.displayName ?? assignment.reviewer.subject} · {assignment.reviewerOrganizationId}
+                      </div>
+                      <div className="font-mono text-[10px] text-muted-foreground">
+                        {assignment.reviewer.provider}:{assignment.reviewer.subject} · assigned {assignment.assignedOn}
+                      </div>
+                    </TableCell>
+                    <TableCell className="align-top text-xs">
+                      {latestArrival ? (
+                        <div>
+                          <Badge variant="secondary" className="font-mono text-[10px]">
+                            {latestArrival.artifact.revision}
+                          </Badge>{' '}
+                          <span className="text-muted-foreground">{latestArrival.arrivedOn}</span>
+                          <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                            {latestArrival.artifact.sourceId} ({arrivals.length} {arrivals.length === 1 ? 'delivery' : 'deliveries'})
+                          </div>
+                        </div>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px]">
+                          Awaiting file
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="align-top text-xs">
+                      {latestResponse ? (
+                        <div className="flex flex-col items-start gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={responseMatchesLatest ? 'default' : 'outline'} className="text-[10px]">
+                              {latestResponse.choice}
+                            </Badge>
+                            <span className="text-[11px] text-muted-foreground">{latestResponse.decidedOn}</span>
+                            {!responseMatchesLatest && (
+                              <Badge variant="outline" className="text-[10px]">
+                                earlier revision
+                              </Badge>
+                            )}
+                          </div>
+                          {latestResponse.delegationRef && (
+                            <Badge variant="outline" className="text-[10px]">
+                              Delegate ({latestResponse.delegationRef}) · host verification required
+                            </Badge>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">No response recorded</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right align-top">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!canEdit}
+                        title={canEdit ? `Remove review assignment ${assignment.id}` : blockedReason}
+                        onClick={() => handleRemoveAssignment(assignment.id)}
+                        data-testid={`gov-remove-review-assignment-${assignment.id}`}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden />
+                        <span className="sr-only">Remove {assignment.id}</span>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      {/* Row 4: PE-Sealed Issued Deliverables (Record Drawings, Formal Calcs, Reports) */}
       <div className="flex flex-col gap-3 rounded-lg border p-4" data-testid="gov-issued-artifacts">
         <div className="flex items-center justify-between">
           <div>

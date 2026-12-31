@@ -11,7 +11,8 @@
  * 9.8 (fixed) − 25 (critical fixture) − static = the pressure for friction;
  * the sanitary main runs 20 → 26 → 59 → 88 DFU to the outfall.
  */
-import { DEFAULT_SETTINGS, executeCommand, planCommit, type BimElement, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { PackSet, activePackSet, contribute, definePack, withPackSet } from "@permitzip/bim-kernel/packs";
+import { DEFAULT_SETTINGS, PIPE_RUN_CHECK_POINT, executeCommand, planCommit, type BimElement, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { PLUMBING_SETTINGS_NAME, flowTestSupplyPsi, hunterStyleGpm, waterReportOf } from "../src";
 import { sampleMarketLoadPointCommand, sampleMarket } from "../../bim-kernel/__tests__/fixtures/sample-market";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
@@ -139,10 +140,31 @@ const withCodeSlopes = (m: ModelState) => commit(m, { type: "set_system_design",
 describe("sanitary sizing (plumbing.size_system)", () => {
   const san = size(withCodeSlopes(sampleMarketModel()), "sys-san");
 
-  it("with the model's built-in slopes (3\" at 1/4\") the 1/8\" main stays 4\", and says the system's rule is stricter than the code", () => {
+  it("with no slopes set, sizes by Table 704.1 as adopted: 3\" may fall 1/8\" (#279)", () => {
     const built = size(sampleMarketModel(), "sys-san");
-    expect(["san-s1", "san-s2", "san-s3", "san-s4"].map((id) => proposed(built, id))).toEqual(["4", "4", "4", "4"]);
-    expect(built.findings.find((f) => f.code === "system_slope_rule")?.message).toMatch(/Table 704\.1/);
+    expect(["san-s1", "san-s2", "san-s3", "san-s4"].map((id) => proposed(built, id))).toEqual(["3", "3", "4", "4"]);
+    expect(built.findings.find((f) => f.code === "system_slope_rule")).toBeUndefined();
+  });
+
+  it("uses an additional pack's minimum in the same size check as the routing command", () => {
+    const model = sampleMarketModel();
+    const district = definePack(
+      { id: "district", name: "District drain standard", version: "1.0.0", kernel: "^1.0.0" },
+      [contribute(PIPE_RUN_CHECK_POINT, [{
+        id: "district.sanitary",
+        minSlope: (_read, system, inches) => system.systemKind === "sanitary" && inches <= 3 ? 0.25 : null,
+      }])],
+    );
+    const report = withPackSet(PackSet.create([...activePackSet().packs, district]), () => size(model, "sys-san"));
+    expect(proposed(report, "san-s1")).toBe("4");
+    expect(report.findings.some(f => f.code === "system_slope_rule")).toBe(true);
+    expect(proposed(size(model, "sys-san"), "san-s1")).toBe("3");
+  });
+
+  it("where the system asks 1/4\" of 3\" the 1/8\" main stays 4\", and says the rule is stricter than the code", () => {
+    const strict = size(commit(sampleMarketModel(), { type: "set_system_design", systemId: "sys-san", design: { pipe: { slopes: [{ maxNominalIn: 3, inPerFt: 0.25 }, { maxNominalIn: 1000, inPerFt: 0.125 }] } } }), "sys-san");
+    expect(["san-s1", "san-s2", "san-s3", "san-s4"].map((id) => proposed(strict, id))).toEqual(["4", "4", "4", "4"]);
+    expect(strict.findings.find((f) => f.code === "system_slope_rule")?.message).toMatch(/Table 704\.1/);
   });
 
   it("sizes the building drain at its 1/8\" fall by Table 710.1(1): 20 and 26 DFU 3\", 59 and 88 DFU 4\"", () => {
@@ -299,7 +321,48 @@ describe("fixture flow ceiling edge cases (typical groups and root flow cap)", (
     expect(rep!.peakGpm).toBeLessThan(3);
     expect(rep!.flowTest).toBeDefined();
     const expectedSupply = flowTestSupplyPsi(flowTest, cappedGpm, 2).availableAtDesignPsi;
-    expect(rep!.supplyPsi).toBeCloseTo(expectedSupply, 2);
+    expect(rep!.supplyPsi).toBeCloseTo(expectedSupply, 9);
+    expect(size(m, "sys-cw").flowTest?.availableAtDesignPsi).toBeCloseTo(expectedSupply, 9);
+
+    // At 1.47 gpm the 1/2 in Type L candidate needs 1.880336... psi/100 ft.
+    // The two pressure budgets round to the same 0.49 psi, but only one is enough.
+    const friction = 4.52 * (cappedGpm / 140) ** 1.852 / 0.545 ** 4.8704 * 100;
+    const limit = expectedSupply - friction * 20 * 1.3 / 100;
+    for (const delta of [-0.00002, 0.00002]) {
+      const model = commit(m, { type: "set_system_design", systemId: "sys-cw", design: { pipe: { demandCurve: "ashrae_a", minFixturePressurePsi: limit + delta } } });
+      const result = size(model, "sys-cw");
+      expect(proposed(result, "cw-s1")).toBe(delta > 0 ? "3/4" : "1/2");
+    }
+  });
+
+  it("keeps the hydrant lift, riser and developed distance on their own connected paths", () => {
+    const flowTest = { staticPsi: 55, residualPsi: 35, testGpm: 500, elevationFt: 0 };
+    const system = { id: "sys-cw", kind: "domestic_cold_water", name: "Cold Water" } as const;
+    let m: ModelState = { modelId: "risers", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    m = commit(m, { type: "save_catalog_entry", entry: {
+      type: "plumbing_settings", name: PLUMBING_SETTINGS_NAME, sizingMode: "check", flowTests: { "sys-cw": flowTest },
+    } });
+    for (const [idPrefix, y, length, from, to] of [
+      ["riser", 0, 0, 0, 10],
+      ["upper", 1000, 20, 10, 10],
+      ["lower", 2000, 30, 0, 0],
+    ] as const) {
+      m = commit(m, { type: "route_run", idPrefix, levelId: "lvl-1", domain: "pipe", size: copper(0.75), system, elevationMm: from * FT,
+        points: [{ x: 0, y, elevationMm: from * FT }, { x: length * FT, y, elevationMm: to * FT }] });
+      m = commit(m, { type: "create_load_point", points: [{ hostId: idPrefix + "-s1", port: "end", values: { wsfu_cold: 1 }, mark: idPrefix }] });
+    }
+    // Both elevated fixtures finish 10 ft above the hydrant. Each loses 4.33 psi once.
+    m = commit(m, { type: "set_system_design", systemId: "sys-cw", design: { pipe: { demandCurve: "ashrae_a", minFixturePressurePsi: 50.3 } } });
+    const result = size(m, "sys-cw");
+    const upperSupply = 55 - 20 * (1.47 / 500) ** 1.85 - 4.33;
+    expect(result.findings.some(f => f.code === "no_pressure_left")).toBe(false);
+    expect(result.flowTest?.availableAtDesignPsi).toBeCloseTo(upperSupply, 9);
+    expect(result.developedLengthFt).toBe(20);
+    expect(result.availablePsi).toBe(0.37);
+    expect(result.allowablePsiPer100Ft).toBeCloseTo((upperSupply - 50.3) * 100 / 26, 3);
+    // The 10 ft riser needs only half the friction budget of the upper run.
+    expect(["riser", "upper", "lower"].map(id => proposed(result, id + "-s1"))).toEqual(["1/2", "3/4", "1/2"]);
   });
 
   /** A 2" main outside a 24-instance typical unit whose 3/4" branch serves one lavatory. `teeInUnit` puts the branch's tee on the main inside the unit too. */

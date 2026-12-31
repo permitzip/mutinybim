@@ -1,4 +1,7 @@
 {
+  "packages/bim-script/__tests__/linked-ifc-fixture-converter-834.test.ts": [
+    "linked-copy-delta"
+  ],
   "packages/bim-pack-plumbing/__tests__/water-straight-drop.test.ts": [
     "water-straight-drop"
   ],
@@ -98,6 +101,9 @@
     "open-run-end",
     "outside-building"
   ],
+  "packages/bim-lint/__tests__/cast-in-274.test.ts": [
+    "cast-in-host"
+  ],
   "packages/bim-lint/__tests__/ceiling-crossings.test.ts": [
     "ceiling-no-opening",
     "ceiling-riser-opening"
@@ -108,8 +114,16 @@
   "packages/bim-lint/__tests__/client-layout.test.ts": [
     "client-layout-drift"
   ],
+  "packages/bim-lint/__tests__/constructability-ruleset.test.ts": [
+    "ceiling-no-structure-above",
+    "floor-opening-no-edge-framing",
+    "unsupported-run"
+  ],
   "packages/bim-lint/__tests__/duplicate-footprint.test.ts": [
     "duplicate-footprint"
+  ],
+  "packages/bim-lint/__tests__/submittal-missing-2303.test.ts": [
+    "submittal-missing"
   ],
   "packages/bim-lint/__tests__/envelope-lint.test.ts": [
     "envelope-missing-space-height",
@@ -132,6 +146,12 @@
   "packages/bim-lint/__tests__/electrical-plan-symbol.test.ts": [
     "electrical-plan-symbol-review"
   ],
+  "packages/bim-lint/__tests__/wall-control-host.test.ts": [
+    "wall-control-host"
+  ],
+  "packages/bim-lint/__tests__/wall-receptacle-host.test.ts": [
+    "wall-receptacle-host"
+  ],
   "packages/bim-lint/__tests__/lighting-control-plan-symbol.test.ts": [
     "lighting-control-plan-symbol"
   ],
@@ -139,6 +159,9 @@
     "load-status-mismatch",
     "load-unserved",
     "load-voltage-mismatch"
+  ],
+  "packages/bim-lint/__tests__/note-about-elements-2732.test.ts": [
+    "note-about-missing-element"
   ],
   "packages/bim-lint/__tests__/off-linked-drawing.test.ts": [
     "off-linked-drawing"
@@ -168,6 +191,9 @@
   "packages/bim-lint/__tests__/r4e-electrical-checks.test.ts": [
     "aic-below-available",
     "ocpd-ignitable-material"
+  ],
+  "packages/bim-lint/__tests__/label-outside-room.test.ts": [
+    "label-outside-room"
   ],
   "packages/bim-lint/__tests__/rules.test.ts": [
     "buried-equipment",
@@ -207,6 +233,9 @@
   "packages/bim-lint/__tests__/wall-floor-junctions.test.ts": [
     "wall-floor-junction-clearance",
     "wall-top-slab-clearance"
+  ],
+  "packages/bim-lint/__tests__/wall-head-sleeve-286.test.ts": [
+    "envelope-opening-past-top"
   ],
   "packages/bim-lint/__tests__/wall-junctions.test.ts": [
     "wall-junction-base-target",
@@ -257,6 +286,9 @@
     "civil.slope_too_steep",
     "civil.turf_slope_too_flat"
   ],
+  "packages/bim-pack-civil/__tests__/pools.test.ts": [
+    "civil.pool_part_left_over"
+  ],
   "packages/bim-pack-civil/__tests__/ponding-model.test.ts": [
     "civil.water_trapped"
   ],
@@ -288,6 +320,9 @@
   "packages/bim-pack-civil/__tests__/wall-terrain-checks.test.ts": [
     "civil.terrain_wall_grade"
   ],
+  "packages/bim-pack-electrical/__tests__/branch-wire-settings.test.ts": [
+    "branch-wire-review"
+  ],
   "packages/bim-pack-electrical/__tests__/demand-profiles.test.ts": [
     "electrical.demand_area_review",
     "electrical.load_evidence"
@@ -305,7 +340,8 @@
     "equipment-missing-disconnect"
   ],
   "packages/bim-pack-electrical/__tests__/modeled-fill.test.ts": [
-    "conduit-fill"
+    "conduit-fill",
+    "conduit-ampacity-adjustment"
   ],
   "packages/bim-pack-electrical/__tests__/photometric-sheet.test.ts": [
     "photometric-sheet-incomplete"
@@ -381,8 +417,10 @@
   ],
   "packages/bim-pack-plumbing/__tests__/issue-1128-vent-layout-rules.test.ts": [
     "dry-vent-rise",
+    "dry-vent-rise-review",
     "fixture-drain-vertical-before-vent",
     "vent-drain-back",
+    "vent-header-review",
     "vent-header-sizing",
     "wet-vent-connections",
     "wet-vent-order"
@@ -513,5 +551,20 @@
   ],
   "packages/bim-lint/__tests__/annotation-leader-unresolved.test.ts": [
     "annotation-leader-unresolved"
+  ],
+  "packages/bim-pack-architecture/__tests__/opening-rating-rule.test.ts": [
+    "architecture.opening_rating_below_wall"
+  ],
+  "packages/bim-pack-architecture/__tests__/fall-hazards.test.ts": [
+    "architecture.fall_hazard"
+  ],
+  "packages/bim-lint/__tests__/saved-operations.test.ts": [
+    "saved-operation-blocked"
+  ],
+  "packages/bim-script/__tests__/serviceability-policy-context.test.ts": [
+    "struct.beam_serviceability"
+  ],
+  "packages/bim-pack-architecture/__tests__/building-starters.test.ts": [
+    "starter-assumed-values"
   ]
 }

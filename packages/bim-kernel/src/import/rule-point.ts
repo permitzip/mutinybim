@@ -1,4 +1,5 @@
 import type { UnitSystem } from "../display-units";
+import type { MeshCrossingBudget } from "../part-model/mesh-crossing";
 import type { MeshFileInfo } from "../part-model/mesh-file";
 import { defineExtensionPoint } from "../packs/contract";
 import type { ObjectClass } from "../registry/types";
@@ -58,6 +59,8 @@ export interface ImportRuleContext {
    * `join.connector` is the id of the part's connector at that point.
    */
   joinedTo(port: ImportPort): readonly ImportJoin[];
+  /** Steps left this import for checking that meshes keep clear of themselves (`meshCrossesItself`), shared by every product. Absent: no limit past each mesh's own. */
+  readonly meshChecks?: MeshCrossingBudget;
   /**
    * Every product of the file that has this product's type, itself among them, in the file's order: what a type
    * made here must hold for all of them. A product with no type is alone.
@@ -80,6 +83,8 @@ export interface ImportRuleContext {
   provenance(product: ImportProduct): { readonly ifcGlobalId: string; readonly ifcReferenceId?: string; readonly source: string };
   /** A note for the report, once per text. */
   note(text: string): void;
+  /** Why a wall can't be given a recess here (the server can't store one), in words. Absent: it can. */
+  readonly wallCutsBlocked?: string;
   /**
    * Keep a mesh file a part's shape names (`part-model/mesh-file.ts`): the plan adds its `mesh_file` record once
    * (none when the model has it already) and hands its bytes to the caller to store before landing
@@ -101,6 +106,8 @@ export interface ImportRuleContext {
   readonly depthFills?: readonly ImportProduct[];
   /** Distance from the run face to the source branch end, verified while seating a tap. */
   readonly tapDepthMm?: number;
+  /** The fitting was read from the one arc its body is swept along: the sizes the file writes on it, to compare with its runs'. */
+  readonly arcSizesMm?: readonly number[];
 }
 
 /** What a rule that converts a group is given: the class the group resolved to, and the plan so far. */

@@ -1,8 +1,12 @@
+import { REFERENCE_SOURCE } from "./reference-source";
 import type { CarriedTypes } from "./kit-types";
 import { commandNamed, kitTypes, referenceTopic, scriptAddOnReadTopic, searchReference, type ReferenceHit } from "./reference";
 
 export const DISCOVERY_LIMIT = 6000;
 export const KEPT_SCRIPT_HOURS = 36;
+
+/** The compact tool list omits maxLength. Keep the inline source limit visible in search and on refusal. */
+export const INLINE_SCRIPT_HELP = `Keep script.source within ${REFERENCE_SOURCE.maxScriptSourceChars.toLocaleString("en-US")} UTF-16 code units (JavaScript source.length). Generate repeated values in a loop or remove unused data, then run bim_check_output again.`;
 
 /** Reference hits returned whole; the rest come as a name and a line, read one at a time with `topic`. */
 const FULL_HITS = 2;
@@ -16,7 +20,7 @@ export const SCRIPT_RULES = {
     parts: "parts.part+ctx.parts.define->equipment.place",
     reads: "spaces:walls, routes:segments/fittings/systems",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
+    native_first: "Search native first. Use documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff. Explain gaps before fallback.",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },
@@ -29,7 +33,7 @@ export const SENDING_SCRIPTS = {
   // A stale connector can search even when it cannot send topic or script.id.
   summary: "Reuse a returned script_id as script.id. If the connector lacks that field, refresh its tool definitions (tools/list). For approval, send apply_with.args unchanged.",
   forms: [
-    "script: { source, reads }: the text you wrote. reads may be left out when the script declares them as plain values (reads: { levels: true }).",
+    `script: { source, reads }: the text you wrote. ${INLINE_SCRIPT_HELP} reads may be left out when the script declares them as plain values (reads: { levels: true }).`,
     "script: { id }: a script this server already has, by the script_id an answer gave.",
     "script: { id, replace: [{ old, new }] }: that script with exact text replaced. old must be in the script exactly once (all: true changes every place). The answer carries the changed script's own script_id.",
     "script: { key, version }: a script saved in the library.",
@@ -47,12 +51,13 @@ export const SENDING_SCRIPTS = {
     "Landing by id runs the script with exactly what its preview ran with (model, level or zone, values, selection). To change any of them, preview again.",
     "A replacement whose old text isn't in the script, or is there more than once, changes nothing and says which one (with a numbered excerpt).",
     "After an error change only what the message/excerpt names: inspect with bim_script_reference({ script_id, lines | grep }) if needed, then send one or two replacements — never the whole script again.",
-    'A long apply answers { status: "pending", apply_id, waiting_for, approval_url? } (slow model server, or the person has not approved yet). Send the same apply_with.args again to read its result: it never lands twice. Do not split the script or preview again, unless it answers "stale_preview": the model changed while the request waited, so the person can no longer approve it. Then run bim_run_script again and show them the new preview.',
+    'A long apply answers { status: "pending", apply_id, waiting_for, approval_url? } (slow model server, or the person has not approved yet). With save_confirmed: true the change is already saved as `revision`, and only its check or files are left. Send the same apply_with.args again to read its result: it never lands twice. Do not split the script or preview again, unless it answers "stale_preview": the model changed while the request waited, so the person can no longer approve it. Then run bim_run_script again and show them the new preview.',
     'A proposal of a very large branch can answer { status: "pending", waiting_for: "branch_checks" } while its automated checks run. Send the same bim_run_script call again in a minute: the checks run once.',
     'A run that waits for an EnergyPlus simulation (thermal.runEnergyPlus) answers { status: "pending", waiting_for: "simulating" } after about 40 s. Send the same bim_run_script call again to read its result: the simulation runs once. If your client timed out first, send the same call too: it joins the run while that still goes on.',
   ],
 } as const;
 
+const SOURCE_LIMIT_WORDS = ["script.source", "script source limit", "script source length", "script length", "script size", "script too long", "script too large", "script too big", "script source size"];
 const SENDING_WORDS = ["script id", "script_id", "script.id", "apply_with.args", "tool schema", "tools/list", "replace", "replacement", "patch", "resend", "send a script", "sending", "fix a script", "apply by id", "inspect script", "read script", "script lines", "script grep", "apply pending", "pending apply", "apply timed out", "apply timeout", "run timed out", "simulation timed out", "simulating", "outcome unknown", "stale preview", "stale_preview"];
 
 /** One kit function, recipe or tool topic by its exact name or topic tag (any case), whole; null when there is none. */
@@ -143,7 +148,12 @@ function searchCard(hit: ReferenceHit) {
 export function searchHits(query: string, cards: boolean, reservedChars = 0) {
   const ranked = searchReference(query);
   const q = query.toLowerCase();
-  const sending = SENDING_WORDS.some((w) => q.includes(w)) ? [{ kind: "topic", name: SENDING_SCRIPTS.name, summary: SENDING_SCRIPTS.summary, read: `bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" })` }] : [];
+  const sourceLimit = SOURCE_LIMIT_WORDS.some((w) => q.includes(w));
+  const sending = sourceLimit || SENDING_WORDS.some((w) => q.includes(w)) ? [{
+    kind: "topic", name: SENDING_SCRIPTS.name,
+    summary: sourceLimit ? INLINE_SCRIPT_HELP : SENDING_SCRIPTS.summary,
+    read: `bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" })`,
+  }] : [];
   if (cards) {
     const hits: (ReturnType<typeof searchCard> | typeof sending[number])[] = [...sending];
     let remaining = DISCOVERY_LIMIT - reservedChars - JSON.stringify({ search: query, hits }).length;

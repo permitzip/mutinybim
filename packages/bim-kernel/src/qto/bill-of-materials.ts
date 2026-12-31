@@ -1,13 +1,16 @@
-import { basisTable, BASIS_NOT_RECORDED, type BasisId } from "../basis/types";
+import { BASIS_NOT_RECORDED } from "../basis/types";
 import { readValueBasis } from "../basis/read";
-import type { PartTypeDefinition } from "../parts";
+import { livePartType, type PartTypeDefinition } from "../parts";
 import { submittalsIn } from "../submittals/records";
 import type { SubmittalElement } from "../submittals/types";
 import { elementsOfKind } from "../store";
 import type { BimElement, ParamValue, PartTypeElement } from "../types";
 import { measureElement } from "./measure";
-import { GENERIC_NOT_SELECTED, LEAD_TIME_BASIS_PARAM, LEAD_TIME_MAX_WEEKS, LEAD_TIME_SOURCE_PARAM, LEAD_TIME_WEEKS_PARAM, leadValueProblem, productValues } from "./product-values";
-export { GENERIC_NOT_SELECTED, LEAD_TIME_BASIS_PARAM, LEAD_TIME_MAX_WEEKS, LEAD_TIME_SOURCE_PARAM, LEAD_TIME_WEEKS_PARAM } from "./product-values";
+import { basisRung, LEAD_TIME_BASIS_PARAM, LEAD_TIME_MAX_WEEKS, LEAD_TIME_SOURCE_PARAM, LEAD_TIME_WEEKS_PARAM, leadTimeInputProblem, PRODUCT_SELECTION_STATE_PARAM, productSelectionProblem, productValues, readLeadTime, type BillBasis, type BillLeadTime, type LeadTimeInput, type ProductSelectionInput, type ProductSelectionState } from "./product-values";
+import { runBillRows, type BillOfMaterialsRunRow } from "./run-bill-of-materials";
+export { ALLOWANCE_NOT_SELECTED, GENERIC_NOT_SELECTED, LEAD_TIME_BASIS_PARAM, LEAD_TIME_MAX_WEEKS, LEAD_TIME_SOURCE_PARAM, LEAD_TIME_WEEKS_PARAM, PRODUCT_SELECTION_STATE_PARAM, PRODUCT_SELECTION_STATES, readLeadTime } from "./product-values";
+export type { BillBasis, BillLeadTime, LeadTimeInput, ProductSelectionInput, ProductSelectionState } from "./product-values";
+export * from "./run-bill-of-materials";
 
 /**
  * A bill of materials by product type (#2285): every part type with placed
@@ -22,30 +25,6 @@ export { GENERIC_NOT_SELECTED, LEAD_TIME_BASIS_PARAM, LEAD_TIME_MAX_WEEKS, LEAD_
  * it: weeks, where the figure came from (a quote, a submittal, a call) and,
  * optionally, how far along that figure is (a value basis rung).
  */
-
-/** A lead time to store on a part type. */
-export interface LeadTimeInput {
-  /** Weeks from order to delivery. More than 0, at most 520. */
-  readonly weeks: number;
-  /** Where the figure came from. Required: a lead time with no source is refused. */
-  readonly source: string;
-  /** How far along the figure is: a value basis rung id (`rule_of_thumb`, `selected`, `submitted`…). Absent: not recorded. */
-  readonly basis?: BasisId;
-}
-
-/** A rung as a reader shows it. */
-export interface BillBasis {
-  readonly maturity: BasisId;
-  readonly label: string;
-}
-
-/** A type's lead time as read back. */
-export interface BillLeadTime {
-  readonly weeks: number;
-  readonly source: string;
-  /** Null when the person gave none: print "not recorded". */
-  readonly basis: BillBasis | null;
-}
 
 /** A submittal that covers a type: offered for one of its placed parts, or for the type itself. */
 export interface BillSubmittal {
@@ -70,9 +49,11 @@ export interface BillOfMaterialsRow {
   readonly partIds: readonly string[];
   /** True when the type names a manufacturer. */
   readonly selected: boolean;
+  /** Explicit selection state: `"selected"` (manufacturer named), `"allowance"` (marked allowance, no manufacturer), or `"generic"`. */
+  readonly selectionState: ProductSelectionState;
   readonly manufacturer: string | null;
   readonly model: string | null;
-  /** `manufacturer model`, or "Generic, not selected". Never blank. */
+  /** `manufacturer model`, "Allowance, not selected", or "Generic, not selected". Never blank. */
   readonly product: string;
   /** The literature reference (`cut_sheet`): a URL or a document reference. Null when there is none. */
   readonly cutSheet: string | null;
@@ -85,14 +66,19 @@ export interface BillOfMaterialsRow {
 }
 
 export interface BillOfMaterialsProblem {
+  /** The part type's id, or for a run, its system's id. */
   readonly typeId: string;
   readonly message: string;
 }
 
 export interface BillOfMaterials {
   readonly rows: readonly BillOfMaterialsRow[];
-  /** Type ids with no manufacturer. */
+  /** Runs bought by length: one row per system, its product stored on the system. Empty unless `runs` was asked for. */
+  readonly runs: readonly BillOfMaterialsRunRow[];
+  /** Type ids with no manufacturer (both generic and allowance). */
   readonly notSelected: readonly string[];
+  /** Type ids explicitly marked as an allowance. */
+  readonly allowances: readonly string[];
   /** The threshold used, weeks; null when none was given (nothing is flagged). */
   readonly longLeadOverWeeks: number | null;
   /** Stored values the bill could not use, with the reason (a lead time with no source). */
@@ -104,24 +90,17 @@ export interface BillOfMaterialsOptions {
   readonly longLeadOverWeeks?: number;
   /** Only these families (case-insensitive). Absent: every part type with placed parts. */
   readonly families?: readonly string[];
+  /** Also list runs by length, their product read from their system. `systemKinds`: only those kinds. Absent: no runs. */
+  readonly runs?: { readonly systemKinds?: readonly string[] };
 }
 
 const text = (v: ParamValue | undefined): string | null => (typeof v === "string" && v.trim().length > 0 ? v.trim() : null);
 
-function rung(id: string | null): BillBasis | null {
-  if (id === null) return null;
-  const row = basisTable().row(id);
-  return row ? { maturity: row.id, label: row.label } : null;
-}
+const rung = basisRung;
 
 /** Check a lead time before it is stored. Returns the reason it is refused, or null. */
 export function leadTimeProblem(input: LeadTimeInput): string | null {
-  const problem = leadValueProblem(input.weeks, input.source);
-  if (problem) return problem;
-  if (input.basis !== undefined && !basisTable().row(input.basis)) {
-    return `"${input.basis}" isn't a basis rung; use one of ${basisTable().rows.map((r) => r.id).join(", ")}`;
-  }
-  return null;
+  return leadTimeInputProblem(input);
 }
 
 /**
@@ -148,6 +127,31 @@ export function withLeadTime(definition: PartTypeDefinition, input: LeadTimeInpu
   return { ...definition, typeParams, typeValues };
 }
 
+/**
+ * The definition with its explicit product selection state set (`"allowance"` or `"generic"`).
+ * Refused when marking `"allowance"` on a type that already names a manufacturer or model:
+ * an allowance never fabricates or keeps a vendor selection. Geometry, connectors and other values are kept.
+ */
+export function withProductSelection(definition: PartTypeDefinition, input: ProductSelectionInput): PartTypeDefinition {
+  const problem = productSelectionProblem(input?.state);
+  if (problem) throw new Error(`${definition.familyName} ${definition.typeName}: ${problem}.`);
+  const typeParams = definition.typeParams.slice();
+  const typeValues: Record<string, ParamValue> = { ...definition.typeValues };
+  if (input.state === "allowance") {
+    const existing = productValues(typeValues);
+    if (existing.manufacturer !== null || existing.model !== null) {
+      throw new Error(`${definition.familyName} ${definition.typeName}: an allowance has no selected manufacturer or model; clear them first.`);
+    }
+    if (!typeParams.some((p) => p.name === PRODUCT_SELECTION_STATE_PARAM)) {
+      typeParams.push({ name: PRODUCT_SELECTION_STATE_PARAM, label: "Product selection", kind: "text" });
+    }
+    typeValues[PRODUCT_SELECTION_STATE_PARAM] = "allowance";
+  } else {
+    delete typeValues[PRODUCT_SELECTION_STATE_PARAM];
+  }
+  return { ...definition, typeParams, typeValues };
+}
+
 function submittalCovers(s: SubmittalElement, typeId: string, partIds: ReadonlySet<string>): boolean {
   const refs = [s.submittal.offeredFor, ...s.submittal.items.map((i) => i.offeredFor)];
   return refs.some((r) => (r?.typeIds ?? []).some((id) => String(id) === typeId) || (r?.elementIds ?? []).some((id) => partIds.has(String(id))));
@@ -162,8 +166,8 @@ export function billOfMaterials(elements: Readonly<Record<string, BimElement>>, 
   const submittals = submittalsIn(elements);
   for (const el of elementsOfKind(elements, "part")) {
     if (el.planned !== undefined) continue;
-    const type = elements[el.typeId];
-    if (type?.kind !== "part_type") continue;
+    const type = livePartType(elements, el);
+    if (!type) continue;
     if (families && !families.has(type.definition.familyName.trim().toLowerCase())) continue;
     let entry = byType.get(type.id);
     if (!entry) {
@@ -187,11 +191,12 @@ export function billOfMaterials(elements: Readonly<Record<string, BimElement>>, 
     const d = type.definition;
     const v = d.typeValues;
     const typeId = String(type.id);
-    const { manufacturer, model, weeks, source, problem } = productValues(v);
+    const { manufacturer, model, selectionState, product, problem, stateProblem } = productValues(v);
     const reading = readValueBasis(type, "manufacturer");
     const basis = reading.known ? (rung(reading.basis.maturity) ?? { maturity: reading.basis.maturity, label: reading.basis.maturity }) : null;
     if (problem) problems.push({ typeId, message: `${d.familyName} ${d.typeName}: ${problem}` });
-    const leadTime = weeks !== null && source !== null ? { weeks, source, basis: rung(text(v[LEAD_TIME_BASIS_PARAM])) } : null;
+    if (stateProblem) problems.push({ typeId, message: `${d.familyName} ${d.typeName}: ${stateProblem}` });
+    const leadTime = readLeadTime(v);
     const ids = new Set(partIds);
     return {
       typeId,
@@ -201,10 +206,11 @@ export function billOfMaterials(elements: Readonly<Record<string, BimElement>>, 
       quantity: Math.round(quantity * 1000) / 1000,
       measure: measure ?? { key: "qto.count", unit: "ea", label: "Count" },
       partIds: partIds.sort(),
-      selected: manufacturer !== null,
+      selected: selectionState === "selected",
+      selectionState,
       manufacturer,
       model,
-      product: manufacturer === null ? GENERIC_NOT_SELECTED : [manufacturer, model].filter(Boolean).join(" "),
+      product,
       cutSheet: text(v.cut_sheet),
       basis,
       leadTime,
@@ -216,7 +222,17 @@ export function billOfMaterials(elements: Readonly<Record<string, BimElement>>, 
     };
   });
   rows.sort((a, b) => a.family.localeCompare(b.family) || a.typeName.localeCompare(b.typeName) || a.typeId.localeCompare(b.typeId));
-  return { rows, notSelected: rows.filter((r) => !r.selected).map((r) => r.typeId), longLeadOverWeeks: over ?? null, problems };
+  const runs = options.runs
+    ? runBillRows(elements, submittals, { ...(over !== undefined ? { longLeadOverWeeks: over } : {}), ...(options.runs.systemKinds ? { systemKinds: options.runs.systemKinds } : {}) })
+    : { rows: [], problems: [] };
+  return {
+    rows,
+    runs: runs.rows,
+    notSelected: rows.filter((r) => !r.selected).map((r) => r.typeId),
+    allowances: rows.filter((r) => r.selectionState === "allowance").map((r) => r.typeId),
+    longLeadOverWeeks: over ?? null,
+    problems: [...problems, ...runs.problems],
+  };
 }
 
 /** What a reader prints for a missing basis. */
