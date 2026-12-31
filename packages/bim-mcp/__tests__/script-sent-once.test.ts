@@ -19,6 +19,7 @@ import { compactNamespaceHints, compactReferenceHints, compactTaskHints, example
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { allKitRecipes, formatKitNamespaceLine, kitNamespaceCatalog, KIT_EXAMPLES, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
@@ -68,9 +69,12 @@ describe("script-sent-once", () => {
   async function connect(host: BimToolHost) {
     const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS });
     const c = new Client({ name: "sent-once", version: "1.0.0" });
+    let refreshes = 0;
+    c.setNotificationHandler(ToolListChangedNotificationSchema, async () => { refreshes++; });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), c.connect(a)]);
     return {
+      refreshes: () => refreshes,
       listTools: () => c.listTools(),
       call: async (name: string, args: Body) => answerOf(await c.callTool({ name, arguments: args })),
       callRaw: async (name: string, args: Body) => {
@@ -185,6 +189,42 @@ describe("script-sent-once", () => {
       }
     } finally {
       await c.close();
+    }
+  });
+
+  it("asks a client using a cached script form to refresh once and accepts the exact preview", async () => {
+    const c = await connect(localHost());
+    try {
+      const preview = await c.call("bim_run_script", { model_id: "demo", script: { source: SOURCE, reads: READS } });
+      const args = argsOf(preview);
+      expect(args.script).toEqual({ id: expect.stringMatching(KEPT_SCRIPT_ID) });
+      await c.call("bim_script_reference", {});
+      expect(c.refreshes()).toBe(1);
+      const { tools } = await c.listTools();
+      const apply = tools.find(t => t.name === "bim_apply_output");
+      if (!apply) throw new Error("Missing apply tool");
+      const validate = new AjvJsonSchemaValidator().getValidator(apply.inputSchema);
+      expect(validate({ ...args, ask_first: true })).toMatchObject({ valid: true });
+      expect(validate({ ...args, script: { id: "" } })).toMatchObject({ valid: false });
+      expect(await c.call("bim_apply_output", args)).toMatchObject({ status: "saved" });
+      expect(c.refreshes()).toBe(1);
+    } finally {
+      await c.close();
+    }
+  });
+
+  it("keeps a current tool list quiet and scopes refreshes to each connection", async () => {
+    const listed = await connect(localHost());
+    const cached = await connect(localHost());
+    try {
+      await listed.listTools();
+      await listed.call("bim_script_reference", {});
+      await cached.call("bim_script_reference", {});
+      await cached.call("bim_script_reference", {});
+      expect(listed.refreshes()).toBe(0);
+      expect(cached.refreshes()).toBe(1);
+    } finally {
+      await Promise.all([listed.close(), cached.close()]);
     }
   });
 
