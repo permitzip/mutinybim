@@ -2359,9 +2359,12 @@ function isSummaryRiskRead(value: unknown): value is SiteSummaryRiskRead {
   if (!record(value) || (value.units !== "imperial" && value.units !== "metric")) return false;
   const meta = riskUnitsMeta(value.units);
   const { sources, unlocated, changes } = value;
-  if (!Array.isArray(sources) || new Set(sources).size !== sources.length ||
-      !sources.every(source => RISK_SOURCES.some(known => known === source))) return false;
-  const counts = (v: unknown) => record(v) && sources.every(source => count(v[source]));
+  const isRiskSource = (source: unknown): source is (typeof RISK_SOURCES)[number] =>
+    RISK_SOURCES.some(known => known === source);
+  if (!Array.isArray(sources)) return false;
+  const validSources = sources.filter(isRiskSource);
+  if (validSources.length !== sources.length || new Set(validSources).size !== validSources.length) return false;
+  const counts = (v: unknown) => record(v) && validSources.every(source => count(v[source]));
   return value.areaUnit === meta.areaUnit && value.densityPer === meta.densityPer &&
     (value.bucket === "room" || value.bucket === "level") &&
     (value.orderBy === undefined || value.orderBy === "density" || value.orderBy === "count") &&
