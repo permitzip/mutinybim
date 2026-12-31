@@ -80,6 +80,8 @@ import { pdfUploads, pdfHelp, type PdfHost } from "./pdf-upload-script";
 import { placementScript, placementHelp, type PlacementHost } from "./ifc-placement-script";
 import { ifcLinks, ifcLinkHelp, type IfcLinkHost } from "./ifc-link-script";
 import { ModelAccessRefusal, type modelAccessActions } from "./model-access-actions";
+import { z } from "zod";
+import type { PermissionProposals } from "./permission-proposals";
 import { permissionReference, requiredPermissions, type StandingPermission } from "./assistant-permissions";
 import { modelAccessHelp, modelAccessPreviews, modelAccessScript } from "./model-access-script";
 import { ReleaseRefusal, type showcaseActions } from "./showcase-actions";
@@ -125,6 +127,7 @@ export interface AssistantToolsOptions {
   readonly scripts: HostedScripts;
   readonly modelAccess?: ReturnType<typeof modelAccessActions>;
   readonly standingPermission?: StandingPermission;
+  readonly permissionProposals?: Pick<PermissionProposals, "preview">;
   readonly stageCover?: ReturnType<typeof showcaseActions>["stageCover"];
   readonly showcase?: ReturnType<typeof showcaseActions>["run"];
   readonly ifcPlans?: HostedPlans;
@@ -1669,7 +1672,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       `Hosted MutinyBIM at ${origin}, signed in as ${person.display_name}. ${await modelsLine(person)}${linkedWords ? ` ${linkedWords}` : ""} This app has no projects: leave project_id out where you can, and where a tool needs one pass ${HOSTED_PROJECT_ID}. ` +
       `Scripts run ${options.scripts.where}: preview with bim_run_script, then land the result with bim_apply_output. ` +
       (hostedHelp ? hostedHelp + " " : "") +
-      `When a preview reports standingApproval, apply the requested change without asking again. Other changes may need approval in your approval box or on ${origin}/approvals. Use bim_script_reference({search:"assistant permissions"}) to read standing permissions and get the settings link for this connection. Only the person can change them. Models shared view-only can be read, never changed.`;
+      `When a preview reports standingApproval, apply the requested change without asking again. Other changes may need approval in your approval box or on ${origin}/approvals. Use bim_script_reference({search:"assistant permissions"}) to read standing permissions and get the settings link for this connection. To propose a template or action list use host.assistant-permissions. Only the person can approve the returned review link. Models shared view-only can be read, never changed.`;
     const linkedTool = aroundTool;
     // Not every assistant shows its model the instructions above, so the model list is also one call away.
     const withModelList: ToolCallWrapper = (name, next) => {
@@ -1717,6 +1720,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
             return { isError: true, content: [{ type: "text", text: "Outside the access granted to this CLI." }] };
           }
           return inner(args, extra);
+        }
+        if (options.permissionProposals && ["bim_check_output", "bim_run_script", "bim_apply_output"].includes(name) &&
+            z.object({ key: z.literal("host.assistant-permissions") }).safeParse(given?.script).success) {
+          return options.permissionProposals.preview(name, args, origin, HOSTED_PROJECT_ID, person.id, grant.grantId,
+            () => db.assistantGrantsOf(person.id));
         }
         if (name === "bim_script_reference" && options.standingPermission) {
           const info = permissionReference(args, origin, person.id, grant.grantId, options.standingPermission);

@@ -157,6 +157,93 @@ afterEach(async () => {
   await rm(dataDir, { recursive: true, force: true });
 });
 
+test("a person saves several connections together and can approve one exact, read-only assistant proposal", async () => {
+  const cookie = await signUp("batch@example.test", "Batch");
+  const other = await signUp("other@example.test", "Other");
+  const first = await signInAssistant(cookie), second = await signInAssistant(cookie);
+  const client = await connect(first.access), peer = await connect(second.access);
+  const grants = await app!.db.assistantGrantsOf((await app!.db.userByEmail("batch@example.test"))!.id);
+  const a = grants.find(g => g.client_id === first.clientId)!.id;
+  const b = grants.find(g => g.client_id === second.clientId)!.id;
+  const run = async (who: Client, name: string, args: Record<string, unknown>) =>
+    JSON.parse(textOf(await who.callTool({ name, arguments: args }))) as Record<string, unknown>;
+  const settings = async (who: Client) => {
+    const info = await run(who, "bim_script_reference", { search: "assistant permissions" });
+    return (info.actions as { action: string; allowedWithoutAsking: boolean }[]).filter(r => r.allowedWithoutAsking).map(r => r.action).sort();
+  };
+  const endpoint = "/connect/permissions/review";
+  const submit = (form: URLSearchParams, session = cookie, origin = base) => fetch(base + endpoint, {
+    method: "POST", redirect: "manual", headers: { cookie: session, origin }, body: form,
+  });
+  const script = { key: "host.assistant-permissions", version: "1" };
+  const propose = async (values: Record<string, string>) => {
+    const result = await run(client, "bim_run_script", { model_id: "account", script, values });
+    expect(result).toMatchObject({ status: "previewed", nothing_changed: true });
+    expect(result.apply_with).toBeUndefined();
+    const url = new URL(String(result.reviewUrl));
+    expect(url.origin).toBe(base);
+    return url;
+  };
+  const review = (url: URL, session = cookie) => fetch(url, { headers: { cookie: session } });
+  const targets = (url: URL, ...ids: string[]) => {
+    const form = new URLSearchParams({ proposal: url.searchParams.get("review")! });
+    for (const id of ids) form.append("target", id);
+    return form;
+  };
+  try {
+    const form = { ["previous." + a]: "initial", ["allow." + a]: "cover",
+      ["previous." + b]: "initial", ["allow." + b]: "save", focus: a };
+    const response = await post("/connect/permissions", form, cookie);
+    expect(response.status).toBe(303);
+    expect(await (await review(new URL(response.headers.get("location")!, base))).text()).toContain("All changes saved");
+    expect(await settings(client)).toEqual(["cover"]);
+    expect(await settings(peer)).toEqual(["save"]);
+    expect((await post("/connect/permissions", form, cookie)).status).toBe(409);
+    expect((await post("/connect/permissions", form, other)).status).toBe(409);
+    expect(await run(client, "bim_check_output", { script })).toMatchObject({ ok: true });
+    expect(await run(client, "bim_run_script", { script, values: { actions: "unknown" } })).toMatchObject({ status: "refused" });
+    const preset = new URL("/connect?template=covers&scope=all", base);
+    const presetHtml = await (await review(preset)).text();
+    expect(presetHtml).toContain("All listed connections are selected");
+    expect(presetHtml).toContain("Change covers");
+    expect(presetHtml).not.toContain("Withdraw showcases");
+    expect(await settings(peer)).toEqual(["save"]);
+    const url = await propose({ scope: "all", actions: "cover,withdraw,unshare" });
+    expect((await review(url, other)).status).toBe(409);
+    const html = await (await review(url)).text();
+    expect(html).toContain("Approve selected connections");
+    expect(html).toContain("Withdraw showcases");
+    expect(html).toContain("Remove company view access");
+    const late = await signInAssistant(cookie);
+    const wrong = (await app!.db.assistantGrantsOf(grants[0]!.user_id)).find(g => g.client_id === late.clientId)!.id;
+    expect((await submit(targets(url, a, wrong))).status).toBe(409);
+    expect((await submit(targets(url, a, b), other)).status).toBe(409);
+    expect((await submit(targets(url, a, b), cookie, "https://other.example")).status).toBe(403);
+    expect(await settings(client)).toEqual(["cover"]);
+    expect(await settings(peer)).toEqual(["save"]);
+    expect((await submit(targets(url, a, b))).status).toBe(303);
+    expect((await submit(targets(url, a, b))).status).toBe(409);
+    expect(await settings(client)).toEqual(["cover", "unshare", "withdraw"]);
+    expect(await settings(peer)).toEqual(["cover", "save", "unshare", "withdraw"]);
+    const stale = await propose({ actions: "edit", scope: "all" });
+    const remove = await propose({ template: "cleanup", mode: "remove" });
+    expect((await submit(targets(remove, b))).status).toBe(409);
+    expect((await submit(targets(remove, a))).status).toBe(303);
+    expect((await submit(targets(stale, a, b))).status).toBe(409);
+    expect(await settings(client)).toEqual(["cover"]);
+    expect(await settings(peer)).toEqual(["cover", "save", "unshare", "withdraw"]);
+    const decline = await propose({ template: "showcase", scope: "choose" });
+    const no = targets(decline, a);
+    no.set("decline", "yes");
+    expect((await submit(no)).status).toBe(303);
+    expect((await submit(targets(decline, a))).status).toBe(409);
+    const revoked = await propose({ actions: "publish", scope: "all" });
+    await post("/connect/assistants/" + a + "/delete", {}, cookie);
+    expect((await submit(targets(revoked, b))).status).toBe(409);
+    expect(await settings(peer)).not.toContain("publish");
+  } finally { await client.close(); await peer.close(); }
+}, 120_000);
+
 test("discovery: /mcp asks for sign-in and names its metadata, which names this app's sign-in server", async () => {
   const bare = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: "{}" });
   expect(bare.status).toBe(401);
