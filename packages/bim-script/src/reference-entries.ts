@@ -6575,7 +6575,7 @@ export default defineScript({
     signature: "editRoom(ctx: ScriptContext, roomId: string, changes: RoomEditSpec): void",
     example: kitExampleSource("edit-room"),
     searchPhrases: ["rename a room", "renumber a room", "change room number", "change room name", "swap room numbers", "edit room in place"],
-    topics: ["edit room", "rename room", "renumber room", "room number", "room name", "change room number", "change room name", "swap room numbers", "room in place", "edit_room", "room", "rooms"],
+    topics: ["edit room", "rename room", "renumber room", "room number", "swap room numbers", "edit_room"],
   },
   {
     name: "building.surfacesAt",
