@@ -401,6 +401,7 @@
     "./editor/plumbing/workflow-host": "./src/editor/plumbing/workflow-host.tsx",
     "./editor/plus-tee": "./src/editor/plus-tee.ts",
     "./editor/PlusHandles": "./src/editor/PlusHandles.tsx",
+    "./editor/qc/visual-qc-coverage": "./src/editor/qc/visual-qc-coverage.ts",
     "./editor/questions/AnswerQuestionDialog": "./src/editor/questions/AnswerQuestionDialog.tsx",
     "./editor/questions/AskQuestionDialog": "./src/editor/questions/AskQuestionDialog.tsx",
     "./editor/questions/ForwardQuestionDialog": "./src/editor/questions/ForwardQuestionDialog.tsx",

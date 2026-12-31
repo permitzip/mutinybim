@@ -88,6 +88,8 @@ import {
   calloutSyncCommands,
   coordinationImpactsFor,
   coordinationRecordsForSheet,
+  alignReferenceRevision,
+  checkReferenceMatchLine,
   checkUnderlayAlignment,
   compareUnderlayLinework,
   resolveUnderlayVectors,
@@ -294,6 +296,27 @@ import {
   type TitleBlockOrientation,
   type TitleBlockRow,
   type TitleBlockSlot,
+  type AlignReferenceRevisionOptions,
+  type CheckReferenceMatchLineOptions,
+  type MappedReferenceMeasurement,
+  type MappedReferencePoint,
+  type MatchLineCheckDetail,
+  type MatchLineMetrics,
+  type MatchLineSeamKind,
+  type MatchLineSegment,
+  type MatchLineStatus,
+  type MatchLineTiePoint,
+  type MatchLineTiePointResidual,
+  type ReferenceMatchLineReport,
+  type ReferenceRevisionAlignment,
+  type ReferenceTransform2D,
+  type RevisionAlignmentCoordinateUnit,
+  type RevisionAlignmentMode,
+  type RevisionAlignmentStatus,
+  type RevisionLandmarkPair,
+  type RevisionLandmarkResidual,
+  type RevisionMapPointInput,
+  type RevisionMappingDirection,
   type UnderlayAlignmentOptions,
   type UnderlayAlignmentReport,
   type UnderlayLineworkComparison,
@@ -462,7 +485,16 @@ import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type Con
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
 import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
 import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
-import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+import { underlayControlReview, validateUnderlayControlReviewSpec, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+export type {
+  UnderlayControlPointInput,
+  UnderlayControlPointResult,
+  UnderlayControlPointStatus,
+  UnderlayControlResidual,
+  UnderlayControlReview,
+  UnderlayControlReviewSpec,
+  UnderlayHeldOutSummary,
+} from "./underlay-controls";
 import { asMeasure, planOpeningFromCad, type OpeningFromCadResult, type OpeningFromCadSpec } from "./underlay-opening";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
@@ -1843,6 +1875,111 @@ const REFERENCE_REGION_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "
 const RECORD_REFERENCE_MEASUREMENT_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "record_reference_measurement" }>, "type">>({
   underlayId: true, measurementId: true, label: true, expectedDigest: true, expectedMmPerUnit: true, expectedMmPerUnitY: true, kind: true, pageSize: true, points: true, outlines: true, deductions: true,
 });
+
+/** Input to `documents.alignReferenceRevision`: align a base reference sheet to a revised sheet using landmark pairs. */
+export interface AlignReferenceRevisionSpec {
+  /** Base (earlier) linked reference underlay id. */
+  readonly baseUnderlayId: string;
+  /** Revised (later) linked reference underlay id. */
+  readonly revisedUnderlayId: string;
+  /** Two or more corresponding landmark pairs (`{ base: { x, y }, revised: { x, y }, label? }`). Affine mode requires >= 3 non-collinear pairs. */
+  readonly landmarks: readonly RevisionLandmarkPair[];
+  /** Transform mode: `"rigid"`, `"similarity"` (default), or `"affine"`. */
+  readonly mode?: RevisionAlignmentMode;
+  /** Units of landmark coordinates: `"page"` (source/page units, default) or `"mm"`. */
+  readonly coordinateUnit?: RevisionAlignmentCoordinateUnit;
+  /** Maximum acceptable landmark residual (default `units.mm(25)`). */
+  readonly tolerance?: Measure;
+  /** Scale drift percentage above which a warning is emitted (default `0.5`). */
+  readonly scaleDriftWarningPct?: number;
+  /** Optional scale drift percentage ceiling above which status becomes `"fail"`. */
+  readonly maxScaleDriftPct?: number;
+  /** Anisotropic X/Y stretch percentage above which a warning is emitted (default `0.5`). */
+  readonly stretchWarningPct?: number;
+  /** Shear deviation in degrees above which a warning is emitted (default `0.5`). */
+  readonly shearWarningDeg?: number;
+  /** Optional shear deviation ceiling in degrees above which status becomes `"fail"`. */
+  readonly maxShearDeg?: number;
+  /** Optional points to project through the solved transform without mutating any record. */
+  readonly mapPoints?: readonly RevisionMapPointInput[];
+  /** Projection direction for `mapPoints` and mapped measurements (default `"base_to_revised"`). */
+  readonly mapDirection?: RevisionMappingDirection;
+  /** Optional reference measurement ids on the source sheet to project onto the target sheet without modifying them. */
+  readonly measurementIds?: readonly string[];
+  /** When true, project every reference measurement stored on the source sheet without modifying them. */
+  readonly includeMeasurements?: boolean;
+}
+
+/** Input to `documents.checkReferenceMatchLine`: verify world-space match-line alignment between two adjacent registered sheets. */
+export interface CheckReferenceMatchLineSpec {
+  /** First adjacent linked reference underlay id. */
+  readonly sheetAId: string;
+  /** Second adjacent linked reference underlay id. */
+  readonly sheetBId: string;
+  /** Declared match-line segment on sheet A in page/source coordinates. */
+  readonly matchLineA: MatchLineSegment;
+  /** Corresponding match-line segment on sheet B in page/source coordinates. */
+  readonly matchLineB: MatchLineSegment;
+  /** Optional point in sheet A's page coordinates on its drawn interior side (to distinguish gap vs overlap). */
+  readonly sheetAInterior?: { readonly x: number; readonly y: number };
+  /** Optional point in sheet B's page coordinates on its drawn interior side (to verify opposite-side orientation). */
+  readonly sheetBInterior?: { readonly x: number; readonly y: number };
+  /** Optional page size of sheet A (source units) for inferring interior side when vector bounds and `sheetAInterior` are absent. */
+  readonly pageSizeA?: { readonly x: number; readonly y: number };
+  /** Optional page size of sheet B (source units) for inferring interior side when vector bounds and `sheetBInterior` are absent. */
+  readonly pageSizeB?: { readonly x: number; readonly y: number };
+  /** Optional corresponding tie points along the match line on sheet A and sheet B (page coordinates). */
+  readonly tiePoints?: readonly MatchLineTiePoint[];
+  /** Maximum allowed gap/overlap perpendicular band (default `units.mm(25)`). */
+  readonly gapOverlapTolerance?: Measure;
+  /** Maximum allowed longitudinal shift along the match line (default `gapOverlapTolerance`). */
+  readonly longitudinalTolerance?: Measure;
+  /** Maximum allowed angular discrepancy between match lines in degrees (default `0.5`). */
+  readonly angleToleranceDeg?: number;
+  /** Maximum allowed world-space offset for corresponding tie points (default `gapOverlapTolerance`). */
+  readonly tiePointTolerance?: Measure;
+  /** Maximum allowed host-plane separation (default `units.mm(1)`). */
+  readonly planeTolerance?: Measure;
+}
+
+export type {
+  MappedReferenceMeasurement,
+  MappedReferencePoint,
+  MatchLineCheckDetail,
+  MatchLineMetrics,
+  MatchLineSeamKind,
+  MatchLineSegment,
+  MatchLineStatus,
+  MatchLineTiePoint,
+  MatchLineTiePointResidual,
+  ReferenceMatchLineReport,
+  ReferenceRevisionAlignment,
+  ReferenceTransform2D,
+  RevisionAlignmentCoordinateUnit,
+  RevisionAlignmentMode,
+  RevisionAlignmentStatus,
+  RevisionLandmarkPair,
+  RevisionLandmarkResidual,
+  RevisionMapPointInput,
+  RevisionMappingDirection,
+};
+
+const ALIGN_REFERENCE_REVISION_OPTIONS = knownOptionKeys<AlignReferenceRevisionSpec>({
+  baseUnderlayId: true, revisedUnderlayId: true, landmarks: true, mode: true, coordinateUnit: true,
+  tolerance: true, scaleDriftWarningPct: true, maxScaleDriftPct: true, stretchWarningPct: true,
+  shearWarningDeg: true, maxShearDeg: true, mapPoints: true, mapDirection: true,
+  measurementIds: true, includeMeasurements: true,
+});
+const REVISION_LANDMARK_OPTIONS = knownOptionKeys<RevisionLandmarkPair>({ base: true, revised: true, label: true });
+const REVISION_MAP_POINT_OPTIONS = knownOptionKeys<RevisionMapPointInput>({ x: true, y: true, label: true });
+const CHECK_REFERENCE_MATCH_LINE_OPTIONS = knownOptionKeys<CheckReferenceMatchLineSpec>({
+  sheetAId: true, sheetBId: true, matchLineA: true, matchLineB: true,
+  sheetAInterior: true, sheetBInterior: true, pageSizeA: true, pageSizeB: true,
+  tiePoints: true, gapOverlapTolerance: true, longitudinalTolerance: true,
+  angleToleranceDeg: true, tiePointTolerance: true, planeTolerance: true,
+});
+const MATCH_LINE_SEGMENT_OPTIONS = knownOptionKeys<MatchLineSegment>({ start: true, end: true });
+const MATCH_LINE_TIE_POINT_OPTIONS = knownOptionKeys<MatchLineTiePoint>({ sheetA: true, sheetB: true, label: true });
 const TAG_AUDIT_OPTIONS = knownOptionKeys<TagAuditSpec>({ schedule: true, sheets: true, maxRows: true });
 
 /** `documents.tagAudit`'s answer. Every count lists the element ids behind it. */
@@ -3893,7 +4030,7 @@ export interface ExportModelSpec {
   readonly fileName?: string;
   /** For full or selected IFC export of a saved revision, request emission evidence for up to 32 exact native record IDs. */
   readonly recordEvidenceIds?: readonly string[];
-  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  /** IFC only. IFC4 requires the whole model or one level (`scope: { level }`) and a supported coordination profile. Defaults to IFC4X3_ADD2. */
   readonly schema?: "IFC4" | "IFC4X3_ADD2";
   /** IFC only, the whole model in IFC4X3_ADD2: also write the construction stages as a work schedule (tasks, dates, links and assigned elements). `metadata.counts` gains `tasks`, `milestones`, `taskSequences` and `taskAssignments`. */
   readonly include4d?: boolean;
@@ -4819,6 +4956,89 @@ export const documents = {
   /** Reviews a measurement. Accept only with the current source digest verified by the host. */
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
+  },
+  /**
+   * Aligns a base linked reference sheet to a revised sheet from >= 2 corresponding landmark pairs using a
+   * deterministic rigid, similarity, or affine transform. Reports X/Y or isotropic scale, rotation, translation,
+   * per-landmark residuals and RMS/max residual in mm, scale drift %, anisotropic stretch warnings, and
+   * pass/warn/fail status against explicit tolerances. Optionally projects points or existing reference measurements
+   * between revisions without mutating any underlay or measurement. Read-only.
+   */
+  alignReferenceRevision(ctx: ScriptContext, spec: AlignReferenceRevisionSpec): ReferenceRevisionAlignment {
+    assertKnownOptions(spec, ALIGN_REFERENCE_REVISION_OPTIONS, "documents.alignReferenceRevision");
+    if (!Array.isArray(spec.landmarks)) {
+      throw new ScriptRunError("documents.alignReferenceRevision: landmarks must be an array of { base, revised, label? } pairs.");
+    }
+    for (const [i, lm] of spec.landmarks.entries()) {
+      assertKnownOptions(lm, REVISION_LANDMARK_OPTIONS, `documents.alignReferenceRevision landmarks[${i}]`);
+    }
+    if (spec.mapPoints !== undefined) {
+      if (!Array.isArray(spec.mapPoints)) {
+        throw new ScriptRunError("documents.alignReferenceRevision: mapPoints must be an array of { x, y, label? } points.");
+      }
+      for (const [i, pt] of spec.mapPoints.entries()) {
+        assertKnownOptions(pt, REVISION_MAP_POINT_OPTIONS, `documents.alignReferenceRevision mapPoints[${i}]`);
+      }
+    }
+    const opts: AlignReferenceRevisionOptions = {
+      ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
+      ...(spec.coordinateUnit !== undefined ? { coordinateUnit: spec.coordinateUnit } : {}),
+      ...(spec.tolerance !== undefined ? { toleranceMm: mm(spec.tolerance, "Alignment tolerance") } : {}),
+      ...(spec.scaleDriftWarningPct !== undefined ? { scaleDriftWarningPct: spec.scaleDriftWarningPct } : {}),
+      ...(spec.maxScaleDriftPct !== undefined ? { maxScaleDriftPct: spec.maxScaleDriftPct } : {}),
+      ...(spec.stretchWarningPct !== undefined ? { stretchWarningPct: spec.stretchWarningPct } : {}),
+      ...(spec.shearWarningDeg !== undefined ? { shearWarningDeg: spec.shearWarningDeg } : {}),
+      ...(spec.maxShearDeg !== undefined ? { maxShearDeg: spec.maxShearDeg } : {}),
+      ...(spec.mapPoints !== undefined ? { mapPoints: spec.mapPoints } : {}),
+      ...(spec.mapDirection !== undefined ? { mapDirection: spec.mapDirection } : {}),
+      ...(spec.measurementIds !== undefined ? { measurementIds: spec.measurementIds } : {}),
+      ...(spec.includeMeasurements !== undefined ? { includeMeasurements: spec.includeMeasurements } : {}),
+    };
+    return onWorking(ctx, "documents.alignReferenceRevision", (model) => {
+      try {
+        return alignReferenceRevision(model, asElementId(spec.baseUnderlayId), asElementId(spec.revisedUnderlayId), spec.landmarks, opts);
+      } catch (err) {
+        throw new ScriptRunError(`documents.alignReferenceRevision: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+  },
+  /**
+   * Verifies world-space alignment along the declared match line between two adjacent registered reference sheets
+   * (`sheetA` and `sheetB`). Reports exact lateral offset, longitudinal shift, angular discrepancy, gap/overlap band,
+   * and per-tie-point residuals, or an explicit `status: "incomplete"` report with warnings when either sheet is
+   * uncalibrated or sits on a different host plane. Strictly read-only.
+   */
+  checkReferenceMatchLine(ctx: ScriptContext, spec: CheckReferenceMatchLineSpec): ReferenceMatchLineReport {
+    assertKnownOptions(spec, CHECK_REFERENCE_MATCH_LINE_OPTIONS, "documents.checkReferenceMatchLine");
+    assertKnownOptions(spec.matchLineA, MATCH_LINE_SEGMENT_OPTIONS, "documents.checkReferenceMatchLine matchLineA");
+    assertKnownOptions(spec.matchLineB, MATCH_LINE_SEGMENT_OPTIONS, "documents.checkReferenceMatchLine matchLineB");
+    if (spec.tiePoints !== undefined) {
+      if (!Array.isArray(spec.tiePoints)) {
+        throw new ScriptRunError("documents.checkReferenceMatchLine: tiePoints must be an array of { sheetA, sheetB, label? } pairs.");
+      }
+      for (const [i, tp] of spec.tiePoints.entries()) {
+        assertKnownOptions(tp, MATCH_LINE_TIE_POINT_OPTIONS, `documents.checkReferenceMatchLine tiePoints[${i}]`);
+      }
+    }
+    const opts: CheckReferenceMatchLineOptions = {
+      ...(spec.sheetAInterior !== undefined ? { sheetAInterior: spec.sheetAInterior } : {}),
+      ...(spec.sheetBInterior !== undefined ? { sheetBInterior: spec.sheetBInterior } : {}),
+      ...(spec.pageSizeA !== undefined ? { pageSizeA: spec.pageSizeA } : {}),
+      ...(spec.pageSizeB !== undefined ? { pageSizeB: spec.pageSizeB } : {}),
+      ...(spec.tiePoints !== undefined ? { tiePoints: spec.tiePoints } : {}),
+      ...(spec.gapOverlapTolerance !== undefined ? { gapOverlapToleranceMm: mm(spec.gapOverlapTolerance, "Gap/overlap tolerance") } : {}),
+      ...(spec.longitudinalTolerance !== undefined ? { longitudinalToleranceMm: mm(spec.longitudinalTolerance, "Longitudinal shift tolerance") } : {}),
+      ...(spec.angleToleranceDeg !== undefined ? { angleToleranceDeg: spec.angleToleranceDeg } : {}),
+      ...(spec.tiePointTolerance !== undefined ? { tiePointToleranceMm: mm(spec.tiePointTolerance, "Tie-point tolerance") } : {}),
+      ...(spec.planeTolerance !== undefined ? { planeToleranceMm: mm(spec.planeTolerance, "Host plane tolerance") } : {}),
+    };
+    return onWorking(ctx, "documents.checkReferenceMatchLine", (model) => {
+      try {
+        return checkReferenceMatchLine(model, asElementId(spec.sheetAId), asElementId(spec.sheetBId), spec.matchLineA, spec.matchLineB, opts);
+      } catch (err) {
+        throw new ScriptRunError(`documents.checkReferenceMatchLine: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
   },
   /** Plan an as-built record set: the sheets, each page's sha384 fingerprint as it prints now, and what stops the issue. Signs nothing. */
   recordSetPlan: recordSetPlanRead,
@@ -9602,8 +9822,9 @@ export const documents = {
     ctx.edit(planned.command);
     return { status: "staged", openingId: id, wall: planned.command.hostId, layer: planned.layer, along: asMeasure(planned.alongMm), width: asMeasure(planned.widthMm) };
   },
-  /** Checks points on a saved underlay against exact native site benchmarks, without editing the model. */
+  /** Checks calibration and optional independent held-out points on a saved underlay against exact native site benchmarks, without editing calibration or the model. */
   reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview {
+    validateUnderlayControlReviewSpec(spec);
     const slice = sliceOf(ctx);
     if (!slice) throw new ScriptRunError("Open the saved drawing and site before reviewing controls.");
     return underlayControlReview(sliceAsModel(slice), spec);
