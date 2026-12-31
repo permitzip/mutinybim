@@ -30,6 +30,8 @@ regexes = [
   '''^parkingRatioPer1000Sf$''',
   # A function name imported after linkedIndexesFromSources, which reads as "linkedIn" and an ID. Not a credential.
   '''^readLintConfig$''',
+  # Calc output value key(s) in packages/bim-pack-structural/src/diaphragm-collector.ts, not a credential.
+  '''^(peak_collector_omega0_kip)$''',
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).
