@@ -17,7 +17,7 @@ import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
 import { folderChange } from "./upload-folders";
 import { z } from "zod";
-import { reconcileModels, reconcileRequest } from "./reconciliation";
+import { hostedReconciliation, reconcileModels, reconcileRequest, reconciliationRole } from "./reconciliation";
 import { byteRange, canReadUpload, mediaType, uploadAudienceChange, uploadInput } from "./uploads";
 import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, importMeshFiles, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
@@ -1875,7 +1875,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           // Reading a shared model alone does not confer permission to retain it.
           const source = await liveFileGrant(req, user, db.accessTo(user.id, parsed.data.source));
           const to = await grant();
-          return source?.access === "owner" && to && to.access !== "view" ? to.access : null;
+          return reconciliationRole(source?.access, to?.access);
         });
         return json(res, 200, reply);
       } catch (err) {
@@ -4609,6 +4609,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     showcase: releaseActions.run,
     stageCover: releaseActions.stageCover,
+    ...(importLandDeps ? { reconciliation: hostedReconciliation(models, user => proposalStarts.allow(user)) } : {}),
     modelAccess: modelAccessActions({
       db, creator, modelLimit: owner => accountModelLimit(config, owner), origin: config.origin,
       refresh: id => refreshOrganizationAccess(undefined, id),

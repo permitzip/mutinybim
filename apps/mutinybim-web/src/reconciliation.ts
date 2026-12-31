@@ -1,23 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
-import { z } from "zod";
+import type { z } from "zod";
+import { reconciliationSelection as reconcileRequest } from "@permitzip/bim-script";
+import { agentOnBehalfOf } from "@permitzip/bim-sync";
 import { planReconciliation, projectModelForAudience, reconciliationImpact, type Actor } from "@permitzip/bim-kernel";
 import { stageReconciliation } from "@permitzip/bim-sync/import-land";
 import type { WebModels } from "./web-storage";
 
-const id = z.string().min(1).max(200);
-export const reconcileRequest = z.strictObject({
-  source: z.string().regex(/^[a-z0-9-]+$/), revision: z.int().nonnegative().nullable(),
-  destination: z.int().nonnegative().optional(), name: z.string().trim().min(1).max(72).optional(),
-  choices: z.array(z.strictObject({ id, action: z.enum(["adopt", "keep", "defer"]), target: id.nullable().optional() })).max(2000),
-});
+export { reconcileRequest };
+
+/** A grant to read or edit a model alone does not confer permission to retain its contents. */
+export function reconciliationRole(source?: string | null, destination?: string | null) {
+  return source === "owner" && (destination === "owner" || destination === "edit") ? destination : null;
+}
 
 export async function reconcileModels(models: WebModels, actor: Actor, destination: string, request: z.infer<typeof reconcileRequest>,
   permission: () => Promise<"owner" | "edit" | null>) {
+  const prepared = await prepareReconciliation(models, actor, destination, request, permission);
+  if (request.name) return { branch: (await prepared.stage()).branchId };
+  return prepared.review;
+}
+
+export function hostedReconciliation(models: WebModels, allow: (user: string) => boolean) {
+  return { prepare: prepareReconciliation.bind(undefined, models), allow };
+}
+
+/** Both the browser and hosted scripts stage only the plan computed under the live host grant. */
+async function prepareReconciliation(models: WebModels, actor: Actor, destination: string, request: z.infer<typeof reconcileRequest>,
+  permission: () => Promise<"owner" | "edit" | null>) {
+  const reader = actor.kind === "agent" ? agentOnBehalfOf(actor.id) ?? actor.id : actor.id;
   const role = await permission();
   if (!role || !models.importLandDeps || destination === request.source) throw Error("Choose a source you can export and a different destination you can edit.");
   const main = await models.head(destination);
   if (request.destination !== undefined && request.destination !== main.revision) throw Error("Main changed. Compare again.");
-  const result = models.readRevision ? await models.readRevision(request.source, null, request.revision, actor.id)
+  const result = models.readRevision ? await models.readRevision(request.source, null, request.revision, reader)
     : { model: await models.head(request.source) };
   if (typeof result === "string" || (request.revision !== null && result.model.revision !== request.revision))
     throw Error("That source revision is unavailable.");
@@ -26,19 +41,19 @@ export async function reconcileModels(models: WebModels, actor: Actor, destinati
     ? "Access or Main changed. Compare again." : null;
   if (await recheck()) throw Error("Access or Main changed. Compare again.");
   const plan = planReconciliation(projectModelForAudience(main), source, request.choices);
-  if (request.name) {
-    if (request.destination === undefined || request.revision === null) throw Error("Preview an exact revision first.");
-    const branch = await stageReconciliation(models.importLandDeps(destination), {
+  const stage = async () => {
+    if (!request.name || !models.importLandDeps || request.destination === undefined || request.revision === null)
+      throw Error("Preview an exact revision first.");
+    return stageReconciliation(models.importLandDeps(destination), {
       main, plan, actor, name: request.name, sourceRevision: source.revision, recheck, managerRequired: role !== "owner",
     });
-    return { branch: branch.branchId };
-  }
+  };
 
   const branches: string[] = [];
   if (plan.changes.length && !plan.missing.length && models.exportTargets) {
-    const targets = await models.exportTargets(destination, actor.id);
+    const targets = await models.exportTargets(destination, reader);
     for (const branch of targets.branches.filter(b => b.state === "open").slice(0, 12)) {
-      const admitted = () => models.copyAdmission(destination, branch.modelId, actor.id, true);
+      const admitted = () => models.copyAdmission(destination, branch.modelId, reader, true);
       if (!await admitted()) continue;
       const other = await models.headFor(destination, branch.modelId);
       if (!other) continue;
@@ -54,6 +69,8 @@ export async function reconcileModels(models: WebModels, actor: Actor, destinati
     if (targets.branches.filter(b => b.state === "open").length > 12) branches.push("Additional branches have not been checked.");
   }
   if (await recheck()) throw Error("Access or Main changed. Compare again.");
-  return { revision: source.revision, destination: main.revision, rows: plan.rows, problems: plan.problems,
+  const review = { revision: source.revision, destination: main.revision, rows: plan.rows, problems: plan.problems,
     missing: plan.missing, removed: plan.removed, branches, records: plan.writes.map(w => w.record) };
+  const creates = plan.writes.filter(w => !main.elements[w.elementId]).length;
+  return { review, stage, role, connections: plan.add, changes: { creates, edits: plan.writes.length - creates, deletes: 0 } };
 }

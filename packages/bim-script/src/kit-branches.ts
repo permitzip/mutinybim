@@ -1,3 +1,4 @@
+import { reconciliationCall, type ReconciliationCall, type ReconciliationRequest } from "./reconciliation";
 import type { ScriptContext } from "./context";
 import { z } from "zod";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -527,6 +528,11 @@ function validateMergeIntoResolutions(raw: BranchMergeIntoSpec["resolutions"]) {
 }
 
 export const branches = {
+  /** Prepare an authorized hosted comparison or branch preview. The script sandbox never opens another model. */
+  reconcileModel(_ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall {
+    return reconciliationCall(modelId, request);
+  },
+
   /** Read-only correspondence on already disclosed objects. No second-model grants in the runner. */
   reconcile(ctx: ScriptContext, incoming: readonly { readonly id: string; readonly kind: string }[]) {
     const slice = workingSlice(ctx, "branches.reconcile");

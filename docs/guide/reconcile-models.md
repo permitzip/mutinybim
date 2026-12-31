@@ -15,3 +15,26 @@ Open **Main** in the model whose history you want to keep. Choose **Model menu â
 ![Comparing the proposed slab with the local design](images/reconciliation-dark.png)
 
 After merging, repeat with the same source model. A change on both sides appears as a conflict. You can defer it and adopt another update. Replaying an unchanged source leaves local edits intact. A missing source object is reported for review and stays in the destination.
+
+## Review from a BIM script
+
+Connect the hosted assistant as an account that owns the source and can edit the destination. Look up `branches.reconcileModel` or the `reconcile-branch` example in `bim_script_reference`. The helper prepares the arguments for a separate call. Running the example grants no access and creates no branch.
+
+1. Check `{"script":{"key":"host.reconciliation","version":"1"}}` with `bim_check_output`. Call `bim_run_script` with that script, the destination `model_id` and `values` containing the source ID. Add `revision` for a particular source Main revision. Read `reconciliation.revision` and `reconciliation.destination` from the response. Keep both pins when paging with `offset` and `limit` (1 to 50).
+2. Preview a selection by sending both pins and the decisions. For example, substitute your own model IDs, revisions and object IDs in these `bim_run_script` arguments.
+
+```json
+{
+  "model_id": "design-example",
+  "script": { "key": "host.reconciliation", "version": "1" },
+  "values": {
+    "source": "survey-example", "revision": 7, "destination": 12, "name": "Survey review",
+    "keep.datum": "level-1", "adopt.screen": true, "adopt.post": false, "defer.routing": true
+  }
+}
+```
+
+3. Use a destination object ID to confirm a match, `true` to use a suggested match and `false` on adopt to create a new object. Omitting a row defers it. Resolve missing dependencies and inspect affected branches. Without a name, the script reports the plan only.
+4. Show the selection to the reviewer. Send the exact returned `apply_with.args` to `bim_apply_output` for approval. A changed destination or expired preview requires a fresh comparison. The result names a new review branch. Propose and merge it through the normal review workflow.
+
+A single-model CLI login cannot authorize both hosted models. For two local snapshots, see [Local CLI](../LOCAL-CLI.md).
