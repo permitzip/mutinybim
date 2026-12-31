@@ -132,6 +132,62 @@ describe("mech.data_center_cooling (ASHRAE TC 9.9 / ASHRAE 90.4 / Uptime redunda
     expect(out.detail.overallPass).toBe(true);
   });
 
+  it("sizes the operating row for both airflow and capacity before adding standby units", () => {
+    const base = { it_load_kw: 300, unit_sensible_kw: 115, unit_airflow_cfm: 18_000, bypass_fraction: 0.25 };
+    const design = solveDataCenterCooling(base).detail;
+    expect(design.equipment.activeUnits).toBe(4);
+    expect(design.equipment.requiredTotalUnits).toBe(5);
+    expect(design.equipment.survivingAirflowCfm).toBe(72_000);
+    expect(design.overallPass).toBe(true);
+    const audit = solveDataCenterCooling({ ...base, installed_units: 4 }).detail;
+    expect(audit.equipment.installedUnits).toBe(4);
+    expect(audit.equipment.modeFailureCapacityKw).toBeGreaterThan(audit.loads.totalSensibleKw);
+    expect(audit.checks.airflowOk).toBe(false);
+    expect(audit.overallPass).toBe(false);
+  });
+
+  it("applies the 5th edition coupon limits without relaxing the dew point ceiling", () => {
+    const base = { it_load_kw: 250, unit_sensible_kw: 150, supply_air_temp_f: 68, supply_rh_pct: 65 };
+    const low = { ...base, silver_corrosion_a_per_month: 199 };
+    expect(solveDataCenterCooling(base).detail.checks.recommendedEnvelopeOk).toBe(false);
+    expect(solveDataCenterCooling(low).detail.checks.recommendedEnvelopeOk).toBe(true);
+    expect(solveDataCenterCooling({ ...low, copper_corrosion_a_per_month: 300 }).detail.checks.recommendedEnvelopeOk).toBe(false);
+    expect(solveDataCenterCooling({ ...base, copper_corrosion_a_per_month: 299 }).detail.checks.recommendedEnvelopeOk).toBe(true);
+    expect(solveDataCenterCooling({ ...low, supply_air_temp_f: 78 }).detail.checks.recommendedEnvelopeOk).toBe(false);
+    const options = dataCenterCoolingSheetOptions(low);
+    expect(options.silver_corrosion_a_per_month).toBe(199);
+    expect(dataCenterCoolingInputsFromOptions(options)).toEqual({ inputs: low });
+  });
+
+  it("derates the allowable inlet temperature by equipment class and flags elevations outside the table", () => {
+    const base = { it_load_kw: 250, unit_sensible_kw: 150, supply_dewpoint_f: 50 };
+    for (const [thermal_class, riseM, limitF] of [
+      ["A1", 300, 87.8], ["A2", 300, 93.2], ["A3", 175, 102.2], ["A4", 125, 111.2],
+    ] as const) {
+      const site = { ...base, thermal_class, altitude_ft: (900 + riseM) / 0.3048 };
+      expect(solveDataCenterCooling({ ...site, supply_air_temp_f: limitF }).detail.checks.thermalEnvelopeOk).toBe(true);
+      expect(solveDataCenterCooling({ ...site, supply_air_temp_f: limitF + 0.1 }).detail.checks.thermalEnvelopeOk).toBe(false);
+    }
+    expect(solveDataCenterCooling({ ...base, altitude_ft: 10_500 }).detail.checks.thermalEnvelopeOk).toBe(false);
+    expect(solveDataCenterCooling({ ...base, altitude_ft: 9_800, supply_air_temp_f: 80 }).detail.checks.thermalEnvelopeOk).toBe(false);
+  });
+
+  it("does not silently discard given loads or infer an equipment rating", () => {
+    const base = { it_load_kw: 200, unit_sensible_kw: 100 };
+    for (const extra of [
+      { supply_rh_pct: 0, supply_dewpoint_f: 40 }, { lighting_w_per_sf: 1 },
+      { fan_kw: 10 }, { installed_tile_count: 20 },
+    ]) expect(dataCenterCoolingInputSchema.safeParse({ ...base, ...extra }).success).toBe(false);
+    const result = solveDataCenterCooling(base);
+    expect(result.values.find(v => v.key === "airflow_ok")?.value).toBeNull();
+    expect(result.values.find(v => v.key === "pue_target_ok")?.value).toBeNull();
+    const spec = dataCenterCoolingSheetSpec({ options: dataCenterCoolingSheetOptions(base) }, EMPTY_MODEL);
+    if ("refused" in spec) throw new Error("Unexpected refusal");
+    const rows = spec.sections?.flatMap(section => section.rows);
+    expect(rows?.find(row => row[0] === "Supply Airflow Adequacy")?.[1]).toBe("VERIFY");
+    expect(rows?.find(row => row[0] === "ASHRAE 90.4 MLC & Design PUE")?.[1]).toBe("NO TARGET");
+  });
+
   it("flags undersized raised-floor perforated tile counts", () => {
     const parsed = dataCenterCoolingInputSchema.parse({
       it_load_kw: 200,

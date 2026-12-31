@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 import { defineCalc, methodCite, type CalcIssue, type CalcOutput, type CalcStep, type CalcValue } from "@permitzip/bim-calc";
 import { dewPointFromVaporPressure, saturationVaporPressurePa } from "@permitzip/bim-kernel";
@@ -19,9 +20,9 @@ import { DATA_CENTER_COOLING_REFERENCES } from "./data-center-cooling-references
  */
 
 /** Conversion constant: Btu/hr per kW. */
-export const BTUH_PER_KW = 3412.14;
+export const BTUH_PER_KW = convert(1, "kW", "Btu/h");
 /** Conversion constant: Btu/hr per refrigeration ton. */
-export const BTUH_PER_TON = 12_000;
+export const BTUH_PER_TON = convert(1, "ton_r", "Btu/h");
 /** Standard sea-level sensible air heat factor, Btu/(hr·CFM·°F). */
 export const SENSIBLE_AIR_FACTOR_STD = 1.08;
 /** Standard chilled-water heat transfer factor, Btu/(hr·GPM·°F). */
@@ -29,7 +30,7 @@ export const CHW_WATER_FACTOR = 500;
 /** Sensible heat dissipation per data hall occupant, Btu/hr (ASHRAE Fundamentals). */
 export const OCCUPANT_SENSIBLE_BTUH = 250;
 /** Feet to meters conversion factor. */
-export const FT_TO_M = 0.3048;
+export const FT_TO_M = convert(1, "ft", "m");
 /** Standard 2 ft x 2 ft raised-floor tile gross area, ft². */
 export const RAISED_FLOOR_TILE_AREA_SF = 4.0;
 
@@ -93,7 +94,7 @@ export const ASHRAE_TC99_ENVELOPES: Readonly<Record<DataCenterThermalClass, Ther
     minDewPointF: 15.8,
     maxDewPointF: 59.0,
     minRhPct: 0,
-    maxRhPct: 60,
+    maxRhPct: 50, // Table 2.1 note n, absent evidence of low corrosivity.
   },
   A1: {
     classId: "A1",
@@ -235,6 +236,10 @@ export const dataCenterCoolingInputSchema = z
       .max(100, "Supply relative humidity must be between 0% and 100%.")
       .optional()
       .describe("Design supply air relative humidity (0–100%, default 45% when supply_dewpoint_f is omitted)."),
+    silver_corrosion_a_per_month: z.number().finite().nonnegative().optional()
+      .describe("Measured silver coupon corrosion rate (angstroms/month). The higher recommended humidity limit requires evidence of low corrosion."),
+    copper_corrosion_a_per_month: z.number().finite().nonnegative().optional()
+      .describe("Measured copper coupon corrosion rate (angstroms/month). The higher recommended humidity limit requires evidence of low corrosion."),
     supply_dewpoint_f: z
       .number()
       .finite()
@@ -408,7 +413,13 @@ export const dataCenterCoolingInputSchema = z
         const tSupC = fToC(tSupF);
         const pSat = saturationVaporPressurePa(tSupC);
         const pV = (input.supply_rh_pct / 100) * pSat;
-        if (pV > 0) {
+        if (pV === 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["supply_dewpoint_f"],
+            message: "A finite dew point is inconsistent with zero relative humidity.",
+          });
+        } else {
           const expectedDpF = cToF(dewPointFromVaporPressure(pV));
           if (Math.abs(input.supply_dewpoint_f - expectedDpF) > DEWPOINT_CONSISTENCY_TOL_F) {
             ctx.addIssue({
@@ -421,6 +432,13 @@ export const dataCenterCoolingInputSchema = z
       }
     }
 
+    if (input.lighting_w_per_sf !== undefined && input.hall_area_sf === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["hall_area_sf"], message: "Lighting density requires hall area." });
+    }
+    if (!input.raised_floor && (input.installed_tile_count !== undefined || input.tile_open_area_pct !== undefined || input.max_tile_cfm !== undefined)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["raised_floor"], message: "Perforated tile inputs require a raised floor." });
+    }
+
     const hasExplicitCoolingPower =
       input.fan_kw !== undefined || input.chiller_or_dx_kw !== undefined || input.pump_tower_kw !== undefined;
     if (hasExplicitCoolingPower && input.cooling_kw_per_ton !== undefined) {
@@ -431,6 +449,13 @@ export const dataCenterCoolingInputSchema = z
       });
     }
     if (hasExplicitCoolingPower) {
+      if (input.fan_kw === undefined || input.chiller_or_dx_kw === undefined || input.pump_tower_kw === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["fan_kw"],
+          message: "Explicit power requires fan_kw, chiller_or_dx_kw and pump_tower_kw. Enter 0 for absent components.",
+        });
+      }
       const sumPower = (input.fan_kw ?? 0) + (input.chiller_or_dx_kw ?? 0) + (input.pump_tower_kw ?? 0);
       if (sumPower <= 0) {
         ctx.addIssue({
@@ -452,6 +477,9 @@ export interface EnvelopeCheckResult {
   readonly label: string;
   readonly pass: boolean;
   readonly dryBulbOk: boolean;
+  readonly maxRhPct: number;
+  readonly maxTempF: number;
+  readonly elevationOk: boolean;
   readonly dewPointOk: boolean;
   readonly rhOk: boolean;
   readonly violations: readonly string[];
@@ -518,7 +546,7 @@ export interface DataCenterCoolingResult {
     readonly cfmPerTile: number | null;
     readonly tileFaceVelocityFpm: number | null;
     readonly tileFloorAreaFraction: number | null;
-    readonly tileCapacityOk: boolean;
+    readonly tileCapacityOk: boolean | null;
   };
   readonly equipment: {
     readonly coolingSystemType: DataCenterCoolingSystemType;
@@ -537,7 +565,7 @@ export interface DataCenterCoolingResult {
     readonly unitAirflowCfm: number | null;
     readonly requiredAirflowPerActiveUnitCfm: number;
     readonly survivingAirflowCfm: number | null;
-    readonly airflowOk: boolean;
+    readonly airflowOk: boolean | null;
     readonly redundancyOk: boolean;
     readonly chwDeltaTF: number | null;
     readonly chwFlowGpm: number | null;
@@ -557,33 +585,33 @@ export interface DataCenterCoolingResult {
     readonly estimatedPue: number;
     readonly targetPue: number | null;
     readonly targetMlc: number | null;
-    readonly pueTargetOk: boolean;
+    readonly pueTargetOk: boolean | null;
   };
   readonly checks: {
     readonly thermalEnvelopeOk: boolean;
     readonly recommendedEnvelopeOk: boolean;
     readonly allowableEnvelopeOk: boolean;
-    readonly airflowOk: boolean;
+    readonly airflowOk: boolean | null;
     readonly redundancyOk: boolean;
-    readonly tileCapacityOk: boolean;
-    readonly pueTargetOk: boolean;
+    readonly tileCapacityOk: boolean | null;
+    readonly pueTargetOk: boolean | null;
     readonly overallPass: boolean;
   };
   readonly failedChecks: readonly string[];
   readonly assumptions: readonly string[];
 }
 
-const CITE_TC99 = [methodCite("ASHRAE TC 9.9", "Thermal Guidelines for Data Processing Environments, 5th Ed.")];
+const CITE_TC99 = [methodCite("ASHRAE TC 9.9", "Thermal Guidelines for Data Processing Environments, 5th Ed., Table 2.1, notes e, h, l, m and n")];
 const CITE_904 = [methodCite("ASHRAE 90.4", "Energy Standard for Data Centers — MLC & ELC")];
 const CITE_UPTIME = [methodCite("Uptime Institute", "Tier Standard: Topology — N / N+1 / N+2 / 2N Redundancy")];
 const CITE_FUND = [methodCite("ASHRAE Handbook—Fundamentals", "Ch. 1 Psychrometrics & ISA Air Density Correction")];
 
 function fToC(f: number): number {
-  return ((f - 32) * 5) / 9;
+  return convert(f, "degF", "degC");
 }
 
 function cToF(c: number): number {
-  return (c * 9) / 5 + 32;
+  return convert(c, "degC", "degF");
 }
 
 function roundTo(v: number, digits: number): number {
@@ -596,11 +624,21 @@ function evaluateThermalEnvelope(
   tempF: number,
   rhPct: number,
   dewPointF: number | null,
+  altitudeM: number,
+  equipmentClass: DataCenterThermalClass,
 ): EnvelopeCheckResult {
   const violations: string[] = [];
-  const dryBulbOk = tempF >= limits.minTempF - CHECK_EPS && tempF <= limits.maxTempF + CHECK_EPS;
+  // TC 9.9, Thermal Guidelines, 5th edition (2021), Table 2.1,
+  // note e. For a common recommended range, use the most restrictive class.
+  const equipment = ASHRAE_TC99_ENVELOPES[equipmentClass === "recommended" ? "A1" : equipmentClass];
+  const metresPerDegree = equipmentClass === "A4" ? 125 : equipmentClass === "A3" ? 175 : 300;
+  const allowableMaxC = equipment.maxTempC - Math.max(0, altitudeM - 900) / metresPerDegree;
+  const maxF = Math.min(limits.maxTempF, cToF(allowableMaxC));
+  const elevationOk = altitudeM <= 3050 + CHECK_EPS;
+  if (!elevationOk) violations.push("Above 3050 m, verify operating limits with the IT equipment supplier");
+  const dryBulbOk = tempF >= limits.minTempF - CHECK_EPS && tempF <= maxF + CHECK_EPS;
   if (!dryBulbOk) {
-    violations.push(`Supply dry-bulb ${tempF.toFixed(1)} °F outside ${limits.minTempF}–${limits.maxTempF} °F`);
+    violations.push(`Supply dry-bulb ${tempF.toFixed(1)} °F outside ${limits.minTempF}–${maxF.toFixed(1)} °F at site elevation`);
   }
   const rhOk = rhPct >= limits.minRhPct - CHECK_EPS && rhPct <= limits.maxRhPct + CHECK_EPS;
   if (!rhOk) {
@@ -623,8 +661,11 @@ function evaluateThermalEnvelope(
   }
   return {
     classId: limits.classId,
+    maxRhPct: limits.maxRhPct,
+    maxTempF: maxF,
+    elevationOk,
     label: limits.label,
-    pass: dryBulbOk && rhOk && dewPointOk,
+    pass: elevationOk && dryBulbOk && rhOk && dewPointOk,
     dryBulbOk,
     dewPointOk,
     rhOk,
@@ -694,16 +735,26 @@ export function solveDataCenterCooling(
     supplyDewPointF = cToF(supplyDewPointC);
   }
 
+  const altitudeFt = input.altitude_ft ?? DEFAULT_ALTITUDE_FT;
+  const altitudeM = altitudeFt * FT_TO_M;
+  // Table 2.1 note n permits either coupon. A high result from either
+  // metal takes precedence over a low result on the other metal.
+  const silver = input.silver_corrosion_a_per_month;
+  const copper = input.copper_corrosion_a_per_month;
+  const lowCorrosion = (silver !== undefined || copper !== undefined)
+    && (silver === undefined || silver < 200) && (copper === undefined || copper < 300);
   const recommendedCheck = evaluateThermalEnvelope(
-    ASHRAE_TC99_ENVELOPES.recommended,
+    lowCorrosion ? { ...ASHRAE_TC99_ENVELOPES.recommended, maxRhPct: 70 } : ASHRAE_TC99_ENVELOPES.recommended,
     supplyAirTempF,
     supplyRhPct,
     supplyDewPointF,
+    altitudeM,
+    targetClass,
   );
   const allowableCheck =
     targetClass === "recommended"
       ? recommendedCheck
-      : evaluateThermalEnvelope(ASHRAE_TC99_ENVELOPES[targetClass], supplyAirTempF, supplyRhPct, supplyDewPointF);
+      : evaluateThermalEnvelope(ASHRAE_TC99_ENVELOPES[targetClass], supplyAirTempF, supplyRhPct, supplyDewPointF, altitudeM, targetClass);
   const thermalEnvelopeOk = allowableCheck.pass;
 
   // 2. Total Data Hall Sensible Heat Load
@@ -733,8 +784,6 @@ export function solveDataCenterCooling(
   const containmentType: DataCenterContainmentType = input.containment_type ?? "hot_aisle_containment";
   const bypassSource = input.bypass_fraction !== undefined ? "given" : "containment_default";
   const bypassFraction = input.bypass_fraction ?? DEFAULT_BYPASS_FRACTION[containmentType];
-  const altitudeFt = input.altitude_ft ?? DEFAULT_ALTITUDE_FT;
-  const altitudeM = altitudeFt * FT_TO_M;
   const barometricPressurePa = barometricPressureAtElevationPa(altitudeM);
   const airDensityRatio = barometricPressurePa / SEA_LEVEL_BAROMETRIC_PA;
   const sensibleAirFactor = SENSIBLE_AIR_FACTOR_STD * airDensityRatio;
@@ -756,7 +805,7 @@ export function solveDataCenterCooling(
   let cfmPerTile: number | null = null;
   let tileFaceVelocityFpm: number | null = null;
   let tileFloorAreaFraction: number | null = null;
-  let tileCapacityOk = true;
+  let tileCapacityOk: boolean | null = null;
 
   if (raisedFloor) {
     tileOpenAreaPct = input.tile_open_area_pct ?? DEFAULT_TILE_OPEN_AREA_PCT;
@@ -780,7 +829,10 @@ export function solveDataCenterCooling(
     input.unit_sensible_kw ?? ((input.unit_sensible_tons ?? 0) * BTUH_PER_TON) / BTUH_PER_KW;
   const unitSensibleTons = (unitSensibleKw * BTUH_PER_KW) / BTUH_PER_TON;
 
-  const activeUnits = Math.ceil(totalSensibleKw / unitSensibleKw);
+  const unitAirflowCfm = input.unit_airflow_cfm ?? null;
+  const capacityUnits = Math.ceil(totalSensibleKw / unitSensibleKw);
+  const airflowUnits = unitAirflowCfm === null ? 0 : Math.ceil(totalAirflowCfm / unitAirflowCfm);
+  const activeUnits = Math.max(capacityUnits, airflowUnits);
   const requiredTotalUnits = requiredUnitsForMode(activeUnits, redundancyMode);
   const installedUnits = input.installed_units ?? requiredTotalUnits;
   const spareUnits = installedUnits - activeUnits;
@@ -796,11 +848,10 @@ export function solveDataCenterCooling(
     installedUnits >= requiredTotalUnits && modeFailureCapacityKw >= totalSensibleKw - CHECK_EPS;
   const redundancyOk = capacityOk && modeRedundancyOk;
 
-  const unitAirflowCfm = input.unit_airflow_cfm ?? null;
   const requiredAirflowPerActiveUnitCfm = totalAirflowCfm / activeUnits;
   const survivingAirflowCfm = unitAirflowCfm !== null ? survivingUnitsOnFailure * unitAirflowCfm : null;
   const airflowOk =
-    survivingAirflowCfm === null || survivingAirflowCfm >= totalAirflowCfm - CHECK_EPS;
+    survivingAirflowCfm === null ? null : survivingAirflowCfm >= totalAirflowCfm - CHECK_EPS;
 
   // Hydronic CHW flow or DX condenser rejection
   const isChw = coolingSystemType === "crah_chw" || coolingSystemType === "in_row_chw";
@@ -832,15 +883,15 @@ export function solveDataCenterCooling(
   const targetMlc = input.target_mlc ?? null;
   const pueOk = targetPue === null || estimatedPue <= targetPue + CHECK_EPS;
   const mlcOk = targetMlc === null || designMlc <= targetMlc + CHECK_EPS;
-  const pueTargetOk = pueOk && mlcOk;
+  const pueTargetOk = targetPue === null && targetMlc === null ? null : pueOk && mlcOk;
 
   // 6. Overall Compliance & Issues
   const failedChecks: string[] = [];
   if (!thermalEnvelopeOk) failedChecks.push("thermal_envelope_ok");
-  if (!airflowOk) failedChecks.push("airflow_ok");
+  if (airflowOk === false) failedChecks.push("airflow_ok");
   if (!redundancyOk) failedChecks.push("redundancy_ok");
-  if (!tileCapacityOk) failedChecks.push("tile_capacity_ok");
-  if (!pueTargetOk) failedChecks.push("pue_target_ok");
+  if (tileCapacityOk === false) failedChecks.push("tile_capacity_ok");
+  if (pueTargetOk === false) failedChecks.push("pue_target_ok");
 
   const overallPass = failedChecks.length === 0;
   const status: DataCenterCoolingStatus = overallPass ? "pass" : "fail";
@@ -860,6 +911,13 @@ export function solveDataCenterCooling(
     });
   }
 
+  if (unitAirflowCfm === null) {
+    issues.push({
+      severity: "info",
+      message: `No unit airflow rating supplied. Verify at least ${Math.ceil(requiredAirflowPerActiveUnitCfm)} CFM per active unit.`,
+      cite: CITE_TC99,
+    });
+  }
   if (!redundancyOk) {
     issues.push({
       severity: "error",
@@ -868,7 +926,7 @@ export function solveDataCenterCooling(
     });
   }
 
-  if (!airflowOk && survivingAirflowCfm !== null && unitAirflowCfm !== null) {
+  if (airflowOk === false && survivingAirflowCfm !== null && unitAirflowCfm !== null) {
     issues.push({
       severity: "error",
       message: `Surviving CRAC/CRAH airflow (${survivingUnitsOnFailure} × ${unitAirflowCfm.toLocaleString("en-US")} = ${Math.round(survivingAirflowCfm).toLocaleString("en-US")} CFM) is below required total airflow (${Math.round(totalAirflowCfm).toLocaleString("en-US")} CFM including ${(bypassFraction * 100).toFixed(0)}% bypass).`,
@@ -876,19 +934,22 @@ export function solveDataCenterCooling(
     });
   }
 
-  if (!tileCapacityOk && raisedFloor && cfmPerTile !== null && maxTileCfm !== null && activeTileCount !== null) {
+  if (tileCapacityOk === false && raisedFloor && cfmPerTile !== null && maxTileCfm !== null && activeTileCount !== null) {
+    const flowDetail = cfmPerTile > maxTileCfm + CHECK_EPS
+      ? ` ${cfmPerTile.toFixed(0)} CFM/tile across ${activeTileCount} tile(s) exceeds ${maxTileCfm.toFixed(0)} CFM/tile limit (need at least ${requiredTileCount} tile(s)).`
+      : "";
     const areaDetail =
       tileFloorAreaFraction !== null && tileFloorAreaFraction > MAX_PERFORATED_TILE_FLOOR_FRACTION + CHECK_EPS
         ? ` Perforated tile area covers ${(tileFloorAreaFraction * 100).toFixed(1)}% of hall floor (exceeds 50% practical limit).`
         : "";
     issues.push({
       severity: "error",
-      message: `Raised-floor perforated tile capacity exceeded: ${cfmPerTile.toFixed(0)} CFM/tile across ${activeTileCount} tile(s) exceeds ${maxTileCfm.toFixed(0)} CFM/tile limit (need at least ${requiredTileCount} tile(s)).${areaDetail}`,
+      message: `Raised-floor perforated tile check failed.${flowDetail}${areaDetail}`,
       cite: CITE_TC99,
     });
   }
 
-  if (!pueTargetOk) {
+  if (pueTargetOk === false) {
     const parts: string[] = [];
     if (!pueOk && targetPue !== null) {
       parts.push(`estimated PUE ${estimatedPue.toFixed(3)} exceeds target ${targetPue.toFixed(2)}`);
@@ -898,7 +959,7 @@ export function solveDataCenterCooling(
     }
     issues.push({
       severity: "error",
-      message: `ASHRAE 90.4 efficiency target exceeded: ${parts.join("; ")}.`,
+      message: `Project efficiency target exceeded: ${parts.join("; ")}.`,
       cite: CITE_904,
     });
   }
@@ -920,6 +981,7 @@ export function solveDataCenterCooling(
   }
 
   const assumptions: string[] = [
+    `ASHRAE TC 9.9 Table 2.1 note n: recommended RH limit ${recommendedCheck.maxRhPct}% (${lowCorrosion ? "low coupon corrosion" : "low corrosion not established"}). The 15 °C dew-point limit also applies.`,
     "Steady-state design-day sensible cooling balance; IT equipment power is assumed 100% converted to sensible heat inside the data hall.",
     `Air density ratio ρ/ρ₀ = ${airDensityRatio.toFixed(4)} computed from ISA standard barometric pressure at ${altitudeFt.toLocaleString("en-US")} ft (${(barometricPressurePa / 1000).toFixed(2)} kPa), giving sensible factor 1.08 × ρ/ρ₀ = ${sensibleAirFactor.toFixed(3)} Btu/(hr·CFM·°F).`,
     `Containment airflow bypass fraction ${(bypassFraction * 100).toFixed(1)}% (${bypassSource === "given" ? "user-specified" : `${containmentType} default`}) scales CRAC/CRAH airflow as CFM_total = CFM_it / (1 − bypass).`,
@@ -945,7 +1007,7 @@ export function solveDataCenterCooling(
     },
     {
       label: "CRAC/CRAH unit sizing & Uptime redundancy",
-      detail: `Unit sensible capacity ${unitSensibleKw.toFixed(1)} kW (${unitSensibleTons.toFixed(1)} tons) -> N = ${activeUnits} active, ${requiredTotalUnits} required for ${redundancyMode}, ${installedUnits} installed (${totalInstalledCapacityKw.toFixed(1)} kW total, N-1 = ${singleFailureCapacityKw.toFixed(1)} kW, surviving = ${modeFailureCapacityKw.toFixed(1)} kW).${chwFlowGpm !== null ? ` CHW flow = ${chwFlowGpm.toFixed(1)} GPM at ${chwDeltaTF} °F ΔT.` : ` DX condenser rejection = ${condenserRejectionKw?.toFixed(1)} kW.`}`,
+      detail: `Capacity needs ${capacityUnits} units at ${unitSensibleKw.toFixed(1)} kW each. ${unitAirflowCfm === null ? "Verify airflow." : `Airflow needs ${airflowUnits} units at ${unitAirflowCfm} CFM each.`} N = ${activeUnits} active, ${requiredTotalUnits} required for ${redundancyMode}, ${installedUnits} installed (${totalInstalledCapacityKw.toFixed(1)} kW total, N-1 = ${singleFailureCapacityKw.toFixed(1)} kW, surviving = ${modeFailureCapacityKw.toFixed(1)} kW).${chwFlowGpm !== null ? ` CHW flow = ${chwFlowGpm.toFixed(1)} GPM at ${chwDeltaTF} °F ΔT.` : ` DX condenser rejection = ${condenserRejectionKw?.toFixed(1)} kW.`}`,
       cite: CITE_UPTIME,
     },
     {
@@ -958,12 +1020,14 @@ export function solveDataCenterCooling(
   // Strictly alphabetical snake_case keys (zero digits) for secret-scanner hygiene.
   const values: CalcValue[] = [
     { key: "status", label: "Overall design status", value: status, unit: null, cite: [...CITE_TC99, ...CITE_UPTIME, ...CITE_904] },
-    { key: "overall_pass", label: "All compliance checks pass", value: overallPass, unit: null, cite: [...CITE_TC99, ...CITE_UPTIME, ...CITE_904] },
+    { key: "overall_pass", label: "All specified design checks pass", value: overallPass, unit: null, cite: [...CITE_TC99, ...CITE_UPTIME, ...CITE_904] },
     { key: "thermal_envelope_ok", label: "Target ASHRAE TC 9.9 envelope check", value: thermalEnvelopeOk, unit: null, cite: CITE_TC99 },
+    { key: "recommended_max_rh_pct", label: "Recommended upper relative humidity", value: recommendedCheck.maxRhPct, unit: "%", cite: CITE_TC99 },
     { key: "recommended_envelope_ok", label: "ASHRAE TC 9.9 Recommended envelope check", value: recommendedCheck.pass, unit: null, cite: CITE_TC99 },
     { key: "allowable_envelope_ok", label: "Selected class allowable envelope check", value: allowableCheck.pass, unit: null, cite: CITE_TC99 },
     { key: "airflow_ok", label: "CRAC/CRAH airflow adequacy check", value: airflowOk, unit: null, cite: CITE_TC99 },
     { key: "redundancy_ok", label: "Uptime redundancy capacity check", value: redundancyOk, unit: null, cite: CITE_UPTIME },
+    { key: "raised_floor", label: "Raised-floor supply specified", value: raisedFloor, unit: null, cite: CITE_TC99 },
     { key: "tile_capacity_ok", label: "Raised-floor perforated tile capacity check", value: tileCapacityOk, unit: null, cite: CITE_TC99 },
     { key: "pue_target_ok", label: "Design PUE / MLC target check", value: pueTargetOk, unit: null, cite: CITE_904 },
     { key: "it_load_kw", label: "IT equipment load", value: roundTo(itLoadKw, 3), unit: "kW", cite: CITE_TC99 },

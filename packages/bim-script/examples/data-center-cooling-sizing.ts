@@ -107,11 +107,16 @@ export default defineScript({
     const block1 = mechanical.dataCenterCoolingBlock(dh1Spec);
     const block2 = mechanical.dataCenterCoolingBlock(dh2Spec);
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "DATA CENTER COOLING & PUE SIZING" });
-    documents.placeCalcBlock(ctx, sheet, block1.template, { x: units.mm(25), y: units.mm(20) }, {
+    const graphics = { maxWidthMm: 340, textSizeMm: 3.65 };
+    documents.placeCalcBlock(ctx, sheet, block1.template, { x: units.mm(30), y: units.mm(26) }, {
+      graphics,
+      textSize: units.mm(graphics.textSizeMm),
       title: block1.title,
       options: block1.options,
     });
-    documents.placeCalcBlock(ctx, sheet, block2.template, { x: units.mm(430), y: units.mm(20) }, {
+    documents.placeCalcBlock(ctx, sheet, block2.template, { x: units.mm(426), y: units.mm(26) }, {
+      graphics,
+      textSize: units.mm(graphics.textSizeMm),
       title: block2.title,
       options: block2.options,
     });

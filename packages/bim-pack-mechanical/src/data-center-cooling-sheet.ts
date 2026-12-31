@@ -10,6 +10,8 @@ import type {
 import { DATA_CENTER_COOLING_SHEET_ID } from "./data-center-cooling-id";
 import {
   ASHRAE_TC99_ENVELOPES,
+  BTUH_PER_KW,
+  BTUH_PER_TON,
   dataCenterCoolingInputSchema,
   solveDataCenterCooling,
   type DataCenterCoolingInput,
@@ -38,6 +40,8 @@ export const DATA_CENTER_COOLING_OPTION_KEYS = [
   "thermal_class",
   "supply_air_temp_f",
   "supply_rh_pct",
+  "silver_corrosion_a_per_month",
+  "copper_corrosion_a_per_month",
   "supply_dewpoint_f",
   "containment_type",
   "bypass_fraction",
@@ -266,7 +270,7 @@ export function dataCenterCoolingSheetSpec(
     {
       key: "total_sensible_tons",
       label: "Total sensible cooling load (tons)",
-      formula: "{total_sensible_kw} * 3412.14 / 12000",
+      formula: `{total_sensible_kw} * ${BTUH_PER_KW} / ${BTUH_PER_TON}`,
       unit: "ton_r",
     },
     {
@@ -306,15 +310,15 @@ export function dataCenterCoolingSheetSpec(
       ],
     },
     {
-      title: "Compliance & ASHRAE 90.4 Efficiency Summary",
+      title: "Design Checks & Efficiency Summary",
       headers: ["Check", "Status", "Basis"],
       rows: [
-        ["Overall Design Verdict", r.status.toUpperCase(), r.basis ? cleanText(r.basis) : "ASHRAE TC 9.9, Uptime Redundancy and ASHRAE 90.4 design check"],
-        ["ASHRAE TC 9.9 Envelope", r.checks.thermalEnvelopeOk ? "PASS" : "FAIL", r.checks.thermalEnvelopeOk ? `${envLimits.label} satisfied` : cleanText(r.thermalEnvelope.allowable.violations.join("; "))],
+        ["Specified Design Checks", r.status.toUpperCase(), r.basis ? cleanText(r.basis) : "ASHRAE TC 9.9, Uptime Redundancy and ASHRAE 90.4 design check"],
+        ["ASHRAE TC 9.9 Envelope", r.checks.thermalEnvelopeOk ? "PASS" : "FAIL", r.checks.thermalEnvelopeOk ? `${envLimits.label}: max ${fmt(r.thermalEnvelope.allowable.maxTempF, 1)} degF, ${r.thermalEnvelope.allowable.maxRhPct}% RH` : cleanText(r.thermalEnvelope.allowable.violations.join("; "))],
         ["CRAC/CRAH Redundancy", r.checks.redundancyOk ? "PASS" : "FAIL", `${r.equipment.redundancyMode}: ${r.equipment.installedUnits} installed vs ${r.equipment.requiredTotalUnits} required, surviving ${fmt(r.equipment.modeFailureCapacityKw, 1)} kW`],
-        ["Supply Airflow Adequacy", r.checks.airflowOk ? "PASS" : "FAIL", r.equipment.survivingAirflowCfm !== null ? `Surviving ${fmt(r.equipment.survivingAirflowCfm, 0)} CFM vs ${fmt(r.airflow.totalAirflowCfm, 0)} CFM required` : `Min ${fmt(r.equipment.requiredAirflowPerActiveUnitCfm, 0)} CFM/active unit`],
+        ["Supply Airflow Adequacy", r.checks.airflowOk === null ? "VERIFY" : r.checks.airflowOk ? "PASS" : "FAIL", r.equipment.survivingAirflowCfm !== null ? `Surviving ${fmt(r.equipment.survivingAirflowCfm, 0)} CFM vs ${fmt(r.airflow.totalAirflowCfm, 0)} CFM required` : `Min ${fmt(Math.ceil(r.equipment.requiredAirflowPerActiveUnitCfm), 0)} CFM/active unit`],
         ["Raised-Floor Tile Capacity", r.airflow.raisedFloor ? (r.checks.tileCapacityOk ? "PASS" : "FAIL") : "N/A", r.airflow.raisedFloor ? `${fmt(r.airflow.cfmPerTile ?? 0, 0)} vs ${fmt(r.airflow.maxTileCfm ?? 750, 0)} CFM/tile max` : "Overhead / non-raised floor distribution"],
-        ["ASHRAE 90.4 MLC & Design PUE", r.checks.pueTargetOk ? "PASS" : "FAIL", `PUE ${fmt(r.efficiency.estimatedPue, 3)}${r.efficiency.targetPue !== null ? ` (target <= ${fmt(r.efficiency.targetPue, 2)})` : ""}, MLC ${fmt(r.efficiency.designMlc, 3)}, ELC ${fmt(r.efficiency.designElc, 3)}`],
+        ["ASHRAE 90.4 MLC & Design PUE", r.checks.pueTargetOk === null ? "NO TARGET" : r.checks.pueTargetOk ? "PASS" : "FAIL", `PUE ${fmt(r.efficiency.estimatedPue, 3)}${r.efficiency.targetPue !== null ? ` (target <= ${fmt(r.efficiency.targetPue, 2)})` : ""}, MLC ${fmt(r.efficiency.designMlc, 3)}${r.efficiency.targetMlc !== null ? ` (target <= ${fmt(r.efficiency.targetMlc, 3)})` : ""}, ELC ${fmt(r.efficiency.designElc, 3)}`],
       ],
     },
   ];
@@ -328,7 +332,7 @@ export function dataCenterCoolingSheetSpec(
     checks: [],
     sections,
     citations: [
-      { section: "ASHRAE TC 9.9", edition: "5th Ed.", note: "Thermal Guidelines for Data Processing Environments: Recommended (64.4-80.6 degF, 15.8-59.0 degF DP, max 60% RH) and A1-A4 allowable envelopes" },
+      { section: "ASHRAE TC 9.9", edition: "5th Ed.", note: "Thermal Guidelines for Data Processing Environments: Recommended (64.4-80.6 degF, 15.8-59.0 degF DP, 50% RH or 70% with low coupon corrosion per Table 2.1 note n) and A1-A4 allowable envelopes" },
       { section: "ASHRAE 90.4", edition: "2022", note: "Energy Standard for Data Centers: Mechanical Load Component (MLC) and Electrical Loss Component (ELC) design efficiency" },
       { section: "Uptime Institute", edition: "Tier Standard", note: "Topology redundancy sizing for N, N+1, N+2, and 2N cooling capacity and surviving airflow" },
       { section: "ASHRAE Fundamentals", edition: "Ch. 1", note: "Hyland-Wexler saturation vapor pressure and ISA barometric air density correction at site elevation" },

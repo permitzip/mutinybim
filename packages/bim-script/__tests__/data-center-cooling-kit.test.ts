@@ -82,6 +82,16 @@ describe("mechanical.dataCenterCooling & mechanical.dataCenterCoolingBlock", () 
     expect(report.estimated_pue as number).toBeCloseTo(1.3381, 3);
   });
 
+  it("rejects incomplete inputs before placing the block", () => {
+    const base = { itLoadKw: 200, unitSensibleKw: 100 };
+    expect(mechanical.dataCenterCoolingBlock({ ...base, silverCorrosionAngstromPerMonth: 195, copperCorrosionAngstromPerMonth: 284 }).options)
+      .toMatchObject({ silver_corrosion_a_per_month: 195, copper_corrosion_a_per_month: 284 });
+    expect(() => mechanical.dataCenterCoolingBlock({ ...base, fanKw: 10 })).toThrow(/pumpTowerKw/);
+    expect(() => mechanical.dataCenterCoolingBlock({ ...base, lightingWPerSf: 1 })).toThrow(/hallAreaSf/);
+    expect(() => mechanical.dataCenterCoolingBlock({ ...base, installedTileCount: 1 })).toThrow(/raisedFloor/);
+    expect(() => mechanical.dataCenterCoolingBlock({ ...base, supplyRhPct: 0, supplyDewPoint: 40 })).toThrow(/supplyDewPoint/);
+  });
+
   it("rejects unknown options upfront via assertKnownOptions", async () => {
     const badCalc = defineScript({
       kind: "layout",

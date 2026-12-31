@@ -54,6 +54,9 @@ export interface DataCenterCoolingSpec {
   readonly supplyAirTemp?: Measure | number;
   /** Supply air relative humidity (0–100%, default 45% when `supplyDewPoint` is omitted). */
   readonly supplyRhPct?: number;
+  /** Silver and copper coupon corrosion rates in angstroms/month (TC 9.9 Table 2.1 note n). */
+  readonly silverCorrosionAngstromPerMonth?: number;
+  readonly copperCorrosionAngstromPerMonth?: number;
   /** Optional supply air dew point: a temperature `Measure` or finite number in °F. */
   readonly supplyDewPoint?: Measure | number;
   /** Containment architecture (`"hot_aisle_containment"`, `"cold_aisle_containment"`, `"open_aisle"`, `"in_row"`). */
@@ -115,7 +118,7 @@ export interface DataCenterCoolingBlock {
   readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 
-const SPEC_OPTIONS = knownOptionKeys<DataCenterCoolingSpec>({
+const COOLING_OPTION_KEYS = {
   hallName: true,
   basis: true,
   itLoadKw: true,
@@ -129,6 +132,8 @@ const SPEC_OPTIONS = knownOptionKeys<DataCenterCoolingSpec>({
   thermalClass: true,
   supplyAirTemp: true,
   supplyRhPct: true,
+  silverCorrosionAngstromPerMonth: true,
+  copperCorrosionAngstromPerMonth: true,
   supplyDewPoint: true,
   containmentType: true,
   bypassFraction: true,
@@ -152,45 +157,10 @@ const SPEC_OPTIONS = knownOptionKeys<DataCenterCoolingSpec>({
   miscFacilityKw: true,
   targetPue: true,
   targetMlc: true,
-});
-
+} as const;
+const SPEC_OPTIONS = knownOptionKeys<DataCenterCoolingSpec>(COOLING_OPTION_KEYS);
 const BLOCK_OPTIONS = knownOptionKeys<DataCenterCoolingBlockSpec>({
-  hallName: true,
-  basis: true,
-  itLoadKw: true,
-  upsLossPct: true,
-  pduLossPct: true,
-  hallAreaSf: true,
-  rackCount: true,
-  lightingWPerSf: true,
-  occupantCount: true,
-  miscSensibleKw: true,
-  thermalClass: true,
-  supplyAirTemp: true,
-  supplyRhPct: true,
-  supplyDewPoint: true,
-  containmentType: true,
-  bypassFraction: true,
-  serverDeltaTF: true,
-  altitude: true,
-  raisedFloor: true,
-  tileOpenAreaPct: true,
-  maxTileCfm: true,
-  installedTileCount: true,
-  coolingSystemType: true,
-  unitSensibleKw: true,
-  unitSensibleTons: true,
-  unitAirflowCfm: true,
-  redundancyMode: true,
-  installedUnits: true,
-  chwDeltaTF: true,
-  coolingKwPerTon: true,
-  fanKw: true,
-  chillerOrDxKw: true,
-  pumpTowerKw: true,
-  miscFacilityKw: true,
-  targetPue: true,
-  targetMlc: true,
+  ...COOLING_OPTION_KEYS,
   mark: true,
 });
 
@@ -242,6 +212,8 @@ interface WireInputs {
   readonly thermal_class?: DataCenterThermalClass;
   readonly supply_air_temp_f?: number;
   readonly supply_rh_pct?: number;
+  readonly silver_corrosion_a_per_month?: number;
+  readonly copper_corrosion_a_per_month?: number;
   readonly supply_dewpoint_f?: number;
   readonly containment_type?: DataCenterContainmentType;
   readonly bypass_fraction?: number;
@@ -283,6 +255,8 @@ function normalizeWireInputs(spec: DataCenterCoolingSpec, helper: string): WireI
     ...(spec.supplyAirTemp !== undefined
       ? { supply_air_temp_f: tempF(spec.supplyAirTemp, "supplyAirTemp", helper) }
       : {}),
+    ...(spec.silverCorrosionAngstromPerMonth !== undefined ? { silver_corrosion_a_per_month: spec.silverCorrosionAngstromPerMonth } : {}),
+    ...(spec.copperCorrosionAngstromPerMonth !== undefined ? { copper_corrosion_a_per_month: spec.copperCorrosionAngstromPerMonth } : {}),
     ...(spec.supplyRhPct !== undefined ? { supply_rh_pct: spec.supplyRhPct } : {}),
     ...(spec.supplyDewPoint !== undefined
       ? { supply_dewpoint_f: tempF(spec.supplyDewPoint, "supplyDewPoint", helper) }
@@ -351,8 +325,23 @@ function validateBlockWireInputs(wire: WireInputs, helper: string): void {
   if (wire.bypass_fraction !== undefined && (!Number.isFinite(wire.bypass_fraction) || wire.bypass_fraction < 0 || wire.bypass_fraction > 0.5)) {
     throw new ScriptRunError(`${helper}: bypassFraction must be between 0 and 0.50.`);
   }
+  for (const rate of [wire.silver_corrosion_a_per_month, wire.copper_corrosion_a_per_month]) {
+    if (rate !== undefined && (!Number.isFinite(rate) || rate < 0)) throw new ScriptRunError(`${helper}: coupon corrosion rates must be finite and non-negative.`);
+  }
+  if (wire.lighting_w_per_sf !== undefined && wire.hall_area_sf === undefined) {
+    throw new ScriptRunError(`${helper}: lightingWPerSf requires hallAreaSf.`);
+  }
+  if (!wire.raised_floor && (wire.installed_tile_count !== undefined || wire.tile_open_area_pct !== undefined || wire.max_tile_cfm !== undefined)) {
+    throw new ScriptRunError(`${helper}: tile inputs require raisedFloor.`);
+  }
+  if (wire.supply_rh_pct === 0 && wire.supply_dewpoint_f !== undefined) {
+    throw new ScriptRunError(`${helper}: supplyDewPoint conflicts with zero supplyRhPct.`);
+  }
   const hasExplicitPower =
     wire.fan_kw !== undefined || wire.chiller_or_dx_kw !== undefined || wire.pump_tower_kw !== undefined;
+  if (hasExplicitPower && (wire.fan_kw === undefined || wire.chiller_or_dx_kw === undefined || wire.pump_tower_kw === undefined)) {
+    throw new ScriptRunError(`${helper}: supply fanKw, chillerOrDxKw and pumpTowerKw together, with zero for absent components.`);
+  }
   if (hasExplicitPower && wire.cooling_kw_per_ton !== undefined) {
     throw new ScriptRunError(
       `${helper}: pass either coolingKwPerTon or explicit cooling powers (fanKw / chillerOrDxKw / pumpTowerKw), not both.`,
