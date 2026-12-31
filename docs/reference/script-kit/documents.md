@@ -117,8 +117,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.quantityHandoff`](#documentsquantityhandoff): Reads the working quantity handoff snapshot for the current model state: native model quantities remain completely separate from PDF reference measurements, while `referenceDuplicates` and `referenceSummary` report unresolved cross-sheet overlap warnings, unregistered underlays, active PDF totals, and measurements explicitly excluded by current human duplicate decisions.
 - [`documents.alignReferenceRevision`](#documentsalignreferencerevision): Aligns two revisions of a linked reference PDF or underlay from >= 2 corresponding landmark pairs (`{ base, revised, label? }` in page units or mm).
 - [`documents.checkReferenceMatchLine`](#documentscheckreferencematchline): Checks the declared match line between two adjacent registered reference sheets (`sheetAId` and `sheetBId`) in world/model coordinates.
-- [`documents.tag`](#documentstag): For a door or window, the `type` field prints the assigned type name used in its schedule.
-- [`documents.updateTag`](#documentsupdatetag): Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
+- [`documents.tag`](#documentstag): Use `freeEnd: { x, y }` in the same view coordinates as `at` to place a leader tip anywhere while the tag still reads its element.
+- [`documents.updateTag`](#documentsupdatetag): Set `freeEnd: { x, y }` to move the leader tip independently of the element, head and elbow.
 - [`documents.retargetTags`](#documentsretargettags): Keeps the tags on something you replace: points every tag on `from`, in every view, at `to`, and keeps each tag's place, style, hand-set words and leader.
 - [`documents.assignTagStyle`](#documentsassigntagstyle): Batch-assigns (or clears with `null`) a named Tag Style across one or many existing tags in a single script.
 - [`documents.moveTag`](#documentsmovetag): Move a tag and optionally toggle its leader.
@@ -281,7 +281,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.diagramKinds`](#documentsdiagramkinds): Lists every live diagram kind registered by active packs (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"plumbing_riser"`, …) with its label.
 - [`documents.diagram`](#documentsdiagram): Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds).
 - [`documents.setDiagram`](#documentssetdiagram): Updates an existing live diagram view in place: merges partial `hints` into `view.props.diagram.hints` (supporting all diagram hints including `orientation`, `hidden`, `roots`, `systemKinds`, `pipeLabels`, `showCapacity`, `highlightCriticalPath`, `compact`, `maxWidthMm`, `detail`, `showLoads`, `azimuth`, `showFloorDatums`, and `showCeilingLevels` without replacing other hints) and optionally updates `name`, `discipline`, `browserGroup`, or `sortOrder`.
-- [`documents.setDiagramLabel`](#documentssetdiagramlabel): Repositions a live diagram callout label (`textKey`) and/or customizes its leader `elbow` (with horizontal/vertical/45° snapping) and host-constrained `anchor` point (slides along the labeled pipe or equipment perimeter, in drawing mm).
+- [`documents.setDiagramLabel`](#documentssetdiagramlabel): Use `freeEnd` for a fixed leader tip in drawing mm, or `freeEnd: null` to reattach.
 - [`documents.oneLine`](#documentsoneline): Creates a static (`diagram`) or live (`live`) one-line/riser diagram view.
 - [`documents.detailLibrary`](#documentsdetaillibrary): The 2D detail library: components (id, name, category, default size in mm, whether it stretches), hatch and line patterns, line styles and weights.
 - [`documents.detailAssemblies`](#documentsdetailassemblies): Lists registered 2D detail assemblies from active packs.
@@ -6498,10 +6498,10 @@ export default defineScript({
 
 ## documents.tag
 
-For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: "drawing_item"`, `shape: "tag"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a section or elevation, the leader of a wall, roof, railing or other body ends at the nearest place the view shows it, and a tag placed on its element draws none. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`"center"`, `"top"`, `"bottom"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.
+Use `freeEnd: { x, y }` in the same view coordinates as `at` to place a leader tip anywhere while the tag still reads its element. For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: "drawing_item"`, `shape: "tag"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a section or elevation, the leader of a wall, roof, railing or other body ends at the nearest place the view shows it, and a tag placed on its element draws none. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`"center"`, `"top"`, `"bottom"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.
 
 ```ts
-tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: "auto" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string
+tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: "auto" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; freeEnd?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string
 ```
 
 Topics: tag, tags, label, mark, annotate, see detail, leader anchor, plan tag, stacked run tags, tag leader, pipe size tag, anchorT, tag in 3d view, isometric tag, locked 3d view, anchor3d
@@ -6526,13 +6526,13 @@ export default defineScript({
 
 ## documents.updateTag
 
-Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
+Set `freeEnd: { x, y }` to move the leader tip independently of the element, head and elbow. The tip stays fixed in the view. Use `freeEnd: null` to restore the previous host attachment. Reconfigure a tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
 
 ```ts
-updateTag(ctx: ScriptContext, tagId: string, changes: { element?: string; at?: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[] | null; styleId?: string | null; leader?: boolean; leaderOverride?: boolean | null; mask?: boolean | null; textSizeMm?: number | null; elbow?: "auto" | { x: Measure; y: Measure } | null; anchorT?: number | null; anchorPoint?: { x: Measure; y: Measure } | null; showDetailRef?: boolean; detailViewId?: string | null }): void
+updateTag(ctx: ScriptContext, tagId: string, changes: { element?: string; at?: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[] | null; styleId?: string | null; leader?: boolean; leaderOverride?: boolean | null; mask?: boolean | null; textSizeMm?: number | null; elbow?: "auto" | { x: Measure; y: Measure } | null; anchorT?: number | null; anchorPoint?: { x: Measure; y: Measure } | null; freeEnd?: { x: Measure; y: Measure } | null; showDetailRef?: boolean; detailViewId?: string | null }): void
 ```
 
-Topics: update tag, reassign tag, tag style, see detail, leader anchor, retarget tag
+Topics: update tag, free end leader, free end leaders, free leader end, leader endpoint, move leader tip, drag leader dot, freeEnd, reattach leader, reassign tag, tag style, see detail, leader anchor, retarget tag
 
 <details><summary>Example script</summary>
 
@@ -6546,7 +6546,7 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     const t = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });
-    documents.updateTag(ctx, t, { showDetailRef: true, leader: true, elbow: "auto" });
+    documents.updateTag(ctx, t, { showDetailRef: true, leader: true, elbow: "auto", freeEnd: { x: units.ft(8), y: units.in(1) } });
   },
 });
 ```
@@ -13659,13 +13659,13 @@ export default defineScript({
 
 ## documents.setDiagramLabel
 
-Repositions a live diagram callout label (`textKey`) and/or customizes its leader `elbow` (with horizontal/vertical/45° snapping) and host-constrained `anchor` point (slides along the labeled pipe or equipment perimeter, in drawing mm). Pass `null` to reset back to automatic layout.
+Use `freeEnd` for a fixed leader tip in drawing mm, or `freeEnd: null` to reattach. Repositions a live diagram callout label (`textKey`) and/or customizes its leader `elbow` (with horizontal/vertical/45° snapping) and host-constrained `anchor` point (slides along the labeled pipe or equipment perimeter, in drawing mm). Pass `null` to reset back to automatic layout.
 
 ```ts
-setDiagramLabel(ctx: ScriptContext, viewRef: string, textKey: string, spec: null | { dx?: number; dy?: number; leader?: boolean; elbow?: { x: number; y: number } | null; anchor?: { x: number; y: number } | null }): void
+setDiagramLabel(ctx: ScriptContext, viewRef: string, textKey: string, spec: null | { dx?: number; dy?: number; leader?: boolean; elbow?: { x: number; y: number } | null; anchor?: { x: number | Measure; y: number | Measure } | null; freeEnd?: { x: number | Measure; y: number | Measure } | null }): void
 ```
 
-Topics: diagram, diagram label, textOffsets, leader, elbow, anchor, riser, one-line, callout
+Topics: diagram, diagram label, diagram leader end, riser leader tip, textOffsets, leader, elbow, anchor, riser, one-line, callout
 
 <details><summary>Example script</summary>
 

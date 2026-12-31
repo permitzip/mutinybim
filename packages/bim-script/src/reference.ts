@@ -1536,6 +1536,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("tracer-volume"),
   },
   {
+    name: "thermal.optimizePlacement",
+    summary: "Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits.",
+    topics: ["joint placement", "optimize diffuser placement", "diffuser thermostat optimization", "supply and sensor locations", "thermostat and diffuser layout", "diffuser spacing", "optimize thermostat placement", "joint HVAC layout"],
+    searchPhrases: ["joint placement", "optimize diffuser placement", "diffuser thermostat optimization", "supply and sensor locations", "thermostat and diffuser layout", "diffuser spacing", "optimize thermostat placement", "joint HVAC layout"],
+    signature: "optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult",
+    example: kitExampleSource("joint-placement"),
+  },
+  {
     name: "thermal.rankThermostats",
     summary: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.",
     topics: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
@@ -16225,6 +16233,7 @@ export interface KeynoteTagSpec {
   readonly id?: string; readonly view: string; readonly element: string; readonly key?: string;
   readonly at: { readonly x: Measure; readonly y: Measure };
   readonly leader?: boolean; readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
+  readonly freeEnd?: { readonly x: Measure; readonly y: Measure };
   readonly mask?: boolean; readonly textSizeMm?: number;
 }
 /** Shared optional graphics overrides for sheet tables (schedules, keynotes, legends, and calc blocks). */
@@ -19141,6 +19150,55 @@ export interface CondensationRiskBlockSpec extends CondensationRiskSpec {
 /** Live calculation sheet block payload ready for documents.placeCalcBlock. */
 export interface CondensationRiskBlock {
   readonly template: "mech.condensation_risk";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
+export type PlateHeatExchangerApplication =
+  | "waterside_economizer"
+  | "hydronic_isolation"
+  | "district_energy"
+  | "domestic_hot_water"
+  | "custom";
+
+export type PlateHeatExchangerFluid = "water" | "ethylene_glycol" | "propylene_glycol";
+
+/** Inputs for mechanical.plateHeatExchanger (AHRI 400 / ASHRAE Ch. 44). */
+export interface PlateHeatExchangerSpec {
+  readonly application?: PlateHeatExchangerApplication;
+  readonly hotFluid?: PlateHeatExchangerFluid;
+  readonly hotGlycolPct?: number;
+  readonly coldFluid?: PlateHeatExchangerFluid;
+  readonly coldGlycolPct?: number;
+  /** Temperature Measure or finite number in degF. */
+  readonly hotEnteringTemp: Measure | number;
+  readonly hotLeavingTemp?: Measure | number;
+  readonly coldEnteringTemp: Measure | number;
+  readonly coldLeavingTemp?: Measure | number;
+  readonly dutyMbh?: number;
+  readonly dutyTons?: number;
+  readonly hotGpm?: number;
+  readonly coldGpm?: number;
+  readonly cleanUBtuhSfF?: number;
+  readonly hotFoulingRf?: number;
+  readonly coldFoulingRf?: number;
+  readonly surfaceMarginPct?: number;
+  readonly effectiveAreaPerPlateSf?: number;
+  readonly providedSurfaceAreaSf?: number;
+  readonly hotNozzleIn?: number;
+  readonly coldNozzleIn?: number;
+  readonly maxHeadLossFt?: number;
+  readonly maxNozzleVelocityFps?: number;
+  readonly maxApproachF?: number;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+
+/** Inputs for mechanical.plateHeatExchangerBlock: same as PlateHeatExchangerSpec. */
+export type PlateHeatExchangerBlockSpec = PlateHeatExchangerSpec;
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PlateHeatExchangerBlock {
+  readonly template: "mech.plate_heat_exchanger";
   readonly options: Readonly<Record<string, string | number>>;
 }
 
@@ -23804,7 +23862,7 @@ export interface ProFormaSource {
   readonly elementIds?: readonly string[]; readonly elementCount?: number; readonly note?: string;
 }
 export interface ProFormaWarning {
-  readonly code: "missing_occupancy" | "unmapped_occupancy" | "zero_area" | "count_conflict" | "missing_count" | "unassigned_count" | "demolished" | "unknown_column" | "no_target_profit" | "negative_count" | "no_opex" | "no_vacancy" | "no_soft_cost";
+  readonly code: "missing_occupancy" | "unmapped_occupancy" | "zero_area" | "count_conflict" | "missing_count" | "unassigned_count" | "demolished" | "unknown_column" | "no_target_profit" | "negative_count" | "no_opex" | "no_vacancy" | "no_soft_cost" | "existing";
   /** The count left out by an unassigned_count or negative_count warning. */
   readonly quantity?: "units" | "stalls";
   readonly message: string; readonly ids?: readonly string[];
@@ -23813,13 +23871,16 @@ export interface ProFormaAreaRow {
   readonly column: string; readonly building: string; readonly level: { readonly id: string; readonly name: string } | null;
   readonly use: string; readonly area: Measure; readonly floors: number; readonly elementIds: readonly string[];
 }
+/** The part that was there before the job (the Existing phase or an earlier one): it earns rent and adds no hard cost. */
+export interface ProFormaExisting { readonly gsf: Measure; readonly units: number; readonly stalls: number }
 export interface ProFormaUseLine {
   readonly use: string; readonly label: string; readonly gsf: Measure; readonly units: number; readonly stalls: number;
+  readonly existing: ProFormaExisting;
   readonly hardCost: Money; readonly grossPotentialRent: Money; readonly vacancy: Money; readonly effectiveGrossIncome: Money;
   readonly operatingExpenses: Money; readonly noi: Money;
 }
 export interface ProFormaFigures {
-  readonly gsf: Measure; readonly units: number; readonly stalls: number;
+  readonly gsf: Measure; readonly units: number; readonly stalls: number; readonly existing: ProFormaExisting;
   readonly hardCost: Money; readonly softCost: Money; readonly land: Money; readonly totalDevelopmentCost: Money;
   readonly grossPotentialRent: Money; readonly vacancy: Money; readonly effectiveGrossIncome: Money; readonly operatingExpenses: Money;
   readonly noi: Money; readonly yieldOnCost: number | null; readonly stabilizedValue: Money; readonly profit: Money;
@@ -25502,6 +25563,37 @@ export interface EnergyPlusRunPeriodSpec {
   readonly endMonth: number;
   readonly endDay: number;
 }
+export interface OptimizePlacementSpec {
+  readonly diffuserCount: number;
+  readonly minSpacingMm: number;
+  readonly minSensorDistanceMm: number;
+  readonly maxSpeedMps: number;
+  readonly toleranceK: number;
+  readonly maxBiasK: number;
+  readonly supplies: readonly { readonly id: string; readonly xyzMm: readonly [number, number, number]; readonly blockers: readonly string[] }[];
+  readonly thermostats: readonly { readonly id: string; readonly xyzMm: readonly [number, number, number]; readonly blockers: readonly string[] }[];
+  readonly seatIds: readonly string[];
+  readonly cases: readonly { readonly id: string; readonly targetC: number; readonly weight: number }[];
+  readonly runs: readonly {
+    readonly runId: string; readonly caseId: string; readonly supplyIds: readonly string[];
+    readonly seats: readonly { readonly id: string; readonly airC: number; readonly operativeC: number; readonly speedMps: number }[];
+    readonly sensors: readonly { readonly id: string; readonly airC: number }[];
+  }[];
+}
+export interface OptimizePlacementResult {
+  readonly status: "needs-runs" | "infeasible" | "review";
+  readonly missing: readonly { readonly supplyIds: readonly string[]; readonly caseIds: readonly string[] }[];
+  readonly excluded: readonly { readonly supplyIds: readonly string[]; readonly reason: string }[];
+  readonly feasiblePairs: number;
+  readonly proposal: {
+    readonly supplies: OptimizePlacementSpec["supplies"];
+    readonly thermostat: OptimizePlacementSpec["thermostats"][number];
+    readonly worstFraction: number; readonly controllingSeat: string; readonly controllingCase: string;
+    readonly supplyFraction: number; readonly worstBiasK: number; readonly rmsBiasK: number;
+    readonly biases: readonly { readonly runId: string; readonly caseId: string; readonly biasK: number }[];
+  } | null;
+}
+
 export interface RankSupplyLayoutsSpec {
   readonly maxSpeedMps: number;
   readonly toleranceK: number;
