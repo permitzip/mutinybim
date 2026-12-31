@@ -8952,6 +8952,20 @@ export default defineScript({
     topics: ["plumbing", "civil", "service availability", "availability letter", "will serve", "utility demand", "water demand", "sewer flow", "sewer demand", "wastewater flow", "gpd", "gallons per day", "peak gpm", "wsfu", "fixture units", "unit mix", "bedrooms", "dwelling units", "multifamily", "amenities", "pool", "clubhouse", "meter size", "water meter", "service size", "peak factor", "harmon", "hunter curve"],
   },
   {
+    name: "plumbing.rainwaterHarvesting",
+    summary: "Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, steady-state 12-month water balance (2-year spin-up), annual potable water offset, capture efficiency, recommended commercial cistern volume, and potable makeup air-gap refill check via `plumbing.rainwater_harvesting`. Supports roof-surface runoff coefficients (`metal_standing_seam`, `membrane_tpo_epdm`, `asphalt_shingle`, `gravel_ballasted`, `green_roof`) or explicit `runoff_coeff`, direct `monthly_demand_gal` or structured end-uses (`toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`), and auto-sizing when `cistern_capacity_gal` is omitted. Read only.",
+    signature: "rainwaterHarvesting(ctx: ScriptContext, spec: RainwaterHarvestingSpec): RainwaterHarvestingResult",
+    example: kitExampleSource("rainwater-harvesting"),
+    topics: ["plumbing", "rainwater", "rainwater harvesting", "cistern", "cistern sizing", "first flush", "first-flush diverter", "water balance", "monthly water balance", "potable makeup", "potable water offset", "capture efficiency", "ARCSA 63", "ASPE 63", "CSA B805", "IPC Chapter 13", "nonpotable water", "air gap makeup", "purple pipe", "green roof runoff", "plumbing.rainwater_harvesting", "read only"],
+  },
+  {
+    name: "plumbing.rainwaterHarvestingBlock",
+    summary: "Validate ARCSA/ASPE 63 rainwater harvesting cistern and water-balance inputs and build flat live calculation sheet block options (`template: \"plumbing.rainwater_harvesting\"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.",
+    signature: "rainwaterHarvestingBlock(spec: RainwaterHarvestingBlockSpec): RainwaterHarvestingBlockOptions",
+    example: kitExampleSource("rainwater-harvesting"),
+    topics: ["plumbing", "rainwater", "rainwater harvesting", "cistern", "cistern sizing", "calc block", "sheet block", "ARCSA 63", "CSA B805", "IPC Chapter 13", "plumbing.rainwater_harvesting", "documents.placeCalcBlock"],
+  },
+  {
     name: "plumbing.connectCombustionVent",
     summary: "Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.",
     signature: "connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult",
@@ -12016,6 +12030,19 @@ const authoredRecipes = defineRecipes([
     topics: ["civil", "grading", "landxml", "tin", "feature line", "earthwork", "cut and fill", "cut fill", "terrain", "topography", "site grading", "crs", "ftus", "profile view", "cover depth", "crossings", "hec-22", "hgl", "inlet", "detention", "tr-55", "idf"],
     needsModelContent: true,
     example: layout(`    const landXml = \`<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces><Surface name="Existing"><Definition surfType="TIN"><Pnts><P id="1">0 0 100</P><P id="2">0 80 100</P><P id="3">80 80 100</P><P id="4">80 0 100</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>\`;\n    civil.importLandXml(ctx, { landXml, level: "L1", roles: { Existing: "existing" } });\n    const pad = civil.featureLine(ctx, { name: "Building Pad", role: "building_pad", closed: true, level: "L1", vertices: [{ x: units.ft(15), y: units.ft(15), elevation: units.ft(101.5), label: "FFE" }, { x: units.ft(65), y: units.ft(15), elevation: units.ft(101.5), label: "FFE" }, { x: units.ft(65), y: units.ft(65), elevation: units.ft(101.5), label: "FFE" }, { x: units.ft(15), y: units.ft(65), elevation: units.ft(101.5), label: "FFE" }] });\n    const fg = civil.buildGradingSurface(ctx, { name: "Proposed Grade", role: "proposed", level: "L1", featureLineIds: [pad], compositeBaseSurfaceId: "gs-existing" });\n    const earthwork = civil.earthwork(ctx, { existingId: "gs-existing", proposedId: fg, topsoilDepth: units.in(6), cutShrinkFactor: 0.85, fillSwellFactor: 1.15 });\n    const tc = civil.timeOfConcentration(ctx, { method: "kirpich", length: units.ft(350), slopeFtPerFt: 0.02, returnPeriodYr: 10 });\n    ctx.report("Civil summary", { fg, earthwork, tc });\n    ctx.label("Author grading surface and report earthwork & hydrology");`, '{ levels: true, calc: ["civil.earthwork_balance"] }'),
+  },
+  {
+    name: "Rainwater harvesting cistern sizing and monthly water balance",
+    task: "rainwater harvesting",
+    summary: "Size a commercial rainwater harvesting cistern, first-flush diverter (ARCSA/ASPE 63 §5.2), 2-year steady-state monthly water balance, potable water offset, and IPC Chapter 13 potable makeup air-gap check via `plumbing.rainwaterHarvesting` (`plumbing.rainwater_harvesting`), and place the live calculation block on a sheet with `plumbing.rainwaterHarvestingBlock`.",
+    steps: [
+      "Call `plumbing.rainwaterHarvesting(ctx, spec)` with `catchment_area_sf`, `roof_surface` (or `runoff_coeff`), `monthly_rainfall_in` [12], and non-potable demand (`monthly_demand_gal` [12] or `toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`).",
+      "Omit `cistern_capacity_gal` to auto-size the recommended commercial cistern from drought-day reserve and seasonal mass-curve storage, or supply a provided gross volume with optional `target_potable_offset_pct` and `makeup_supply_gpm`.",
+      "Place the live calculation sheet block: `const block = plumbing.rainwaterHarvestingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.",
+    ],
+    uses: ["plumbing.rainwaterHarvesting", "plumbing.rainwaterHarvestingBlock", "ctx.calc", "documents.sheet", "documents.placeCalcBlock", "ctx.report"],
+    topics: ["plumbing", "rainwater harvesting", "rainwater cistern", "cistern sizing", "first flush", "water balance", "potable makeup", "potable water offset", "capture efficiency", "ARCSA 63", "ASPE 63", "CSA B805", "IPC Chapter 13", "plumbing.rainwater_harvesting", "plumbing.rainwaterHarvesting", "plumbing.rainwaterHarvestingBlock"],
+    example: kitExampleSource("rainwater-harvesting"),
   },
   {
     name: "Commercial plumbing and fuel gas kit",

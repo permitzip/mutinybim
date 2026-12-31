@@ -65,6 +65,18 @@ export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePrevie
 import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type PlaceRoofScupperSpec } from "./kit-roof-scupper";
 export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
+import { rainwaterHarvestingKit } from "./kit-rainwater-harvesting";
+export type {
+  RainwaterComplianceNote,
+  RainwaterHarvestingBlockOptions,
+  RainwaterHarvestingBlockSpec,
+  RainwaterHarvestingDetail,
+  RainwaterHarvestingResult,
+  RainwaterHarvestingSpec,
+  RainwaterMonthName,
+  RainwaterMonthlyBalanceRow,
+  RainwaterRoofSurface,
+} from "./kit-rainwater-harvesting";
 import { READ_FIXTURE_SYMBOLS_OPTIONS, readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
@@ -3513,6 +3525,8 @@ export const plumbing = {
   serviceDemand(ctx: ScriptContext, spec: ServiceDemandSpec): ServiceDemandReport {
     return serviceDemand(ctx, spec);
   },
+
+  ...rainwaterHarvestingKit,
 
   /**
    * Audits every gravity drainage branch reaching one or all sewer connections /

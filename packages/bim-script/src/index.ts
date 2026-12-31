@@ -430,6 +430,17 @@ export type { PathMemberDesignInfo, PathDesignInputs, PathMemberDesignSpec, Slop
 export type { PanelConstruction } from "@permitzip/bim-pack-structural";
 export type { NdsCodeOfRecordInfo, WallHeaderDesignInfo, WallHeaderDesignSpec, WallStudDesignInfo, WallStudDesignSpec, WoodCheckInfo, WoodDesignCandidateInfo, WoodDesignRecordInfo } from "./kit-wood-design";
 export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, ServiceDemandRow, ServiceDemandSpec, ServiceSewerRatesSpec, ServiceUnitTypeSpec, SewerRateBasis } from "./kit-service-demand";
+export type {
+  RainwaterComplianceNote,
+  RainwaterHarvestingBlockOptions,
+  RainwaterHarvestingBlockSpec,
+  RainwaterHarvestingDetail,
+  RainwaterHarvestingResult,
+  RainwaterHarvestingSpec,
+  RainwaterMonthName,
+  RainwaterMonthlyBalanceRow,
+  RainwaterRoofSurface,
+} from "./kit-rainwater-harvesting";
 export * from "./kit-mechanical";
 export type { ProvisionSet, ProvisionSetInput } from "@permitzip/bim-calc";
 export * from "./kit-barriers";

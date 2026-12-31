@@ -1165,6 +1165,8 @@ plumbing.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlacePlumbin
 plumbing.placeRoofScupper :: placeRoofScupper(ctx: ScriptContext, spec: { level: string; wall: string; along: Measure; outside: PlanPoint; kind?: "scupper" | "nozzle"; height: Measure; type?: string; cutWall?: boolean; mark?: string; id?: string }): PlacedPart & { readonly leader: ReturnType<PlacedPart["connector"]>; readonly opening: string | null }
 plumbing.previewPipeGrade :: previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): PipeGradePreview
 plumbing.proposeCleanouts :: proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult
+plumbing.rainwaterHarvesting :: rainwaterHarvesting(ctx: ScriptContext, spec: RainwaterHarvestingSpec): RainwaterHarvestingResult
+plumbing.rainwaterHarvestingBlock :: rainwaterHarvestingBlock(spec: RainwaterHarvestingBlockSpec): RainwaterHarvestingBlockOptions
 plumbing.readFixtureSymbols :: readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead
 plumbing.requiredFixtures :: requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult
 plumbing.reviewApplianceVent :: reviewApplianceVent(ctx: ScriptContext, spec: ApplianceVentSpec): ApplianceVentReview

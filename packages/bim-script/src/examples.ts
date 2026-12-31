@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "rainwater-harvesting", title: "Rainwater harvesting cistern sizing and monthly water balance (ARCSA/ASPE 63)",
+    builds: "Runs ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, and 2-year steady-state monthly water balance via `plumbing.rainwaterHarvesting` across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then places the live calculation block on sheet P-507 via `plumbing.rainwaterHarvestingBlock` and `documents.placeCalcBlock`.",
+    topics: ["rainwater harvesting", "rainwater cistern", "cistern sizing", "first flush", "first-flush diverter", "water balance", "potable makeup", "potable water offset", "capture efficiency", "ARCSA 63", "ASPE 63", "CSA B805", "IPC Chapter 13", "nonpotable water", "green roof runoff", "plumbing.rainwaterHarvesting", "plumbing.rainwaterHarvestingBlock", "plumbing.rainwater_harvesting", "P-507"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

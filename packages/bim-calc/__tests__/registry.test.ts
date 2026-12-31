@@ -176,6 +176,7 @@ describe("the catalogue", () => {
       "plumbing.outfall_audit",
       "plumbing.pipe_system",
       "plumbing.pressure_report",
+      "plumbing.rainwater_harvesting",
       "plumbing.service_demand",
       "plumbing.sewage_pump",
       "plumbing.size_drain",

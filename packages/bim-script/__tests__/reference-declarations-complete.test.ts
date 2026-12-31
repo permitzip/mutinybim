@@ -145,6 +145,13 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["SeismicDriftCheckResult", 'Same<Omit<K.SeismicDriftCheckResult, "calculation">, Omit<R.SeismicDriftCheckResult, "calculation">>'],
   ["SeismicDriftBlockSpec", "Same<Parameters<typeof K.structural.seismicDriftBlock>[0], R.SeismicDriftBlockSpec>"],
   ["SeismicDriftBlockOptions", "Same<ReturnType<typeof K.structural.seismicDriftBlock>, R.SeismicDriftBlockOptions>"],
+  ["RainwaterHarvestingSpec", "Same<Parameters<typeof K.plumbing.rainwaterHarvesting>[1], R.RainwaterHarvestingSpec>"],
+  ["RainwaterHarvestingResult", 'Same<Omit<K.RainwaterHarvestingResult, "calculation">, Omit<R.RainwaterHarvestingResult, "calculation">>'],
+  ["RainwaterHarvestingBlockSpec", "Same<Parameters<typeof K.plumbing.rainwaterHarvestingBlock>[0], R.RainwaterHarvestingBlockSpec>"],
+  ["RainwaterHarvestingBlockOptions", "Same<ReturnType<typeof K.plumbing.rainwaterHarvestingBlock>, R.RainwaterHarvestingBlockOptions>"],
+  ["RainwaterMonthlyBalanceRow", "Same<K.RainwaterMonthlyBalanceRow, R.RainwaterMonthlyBalanceRow>"],
+  ["RainwaterComplianceNote", "Same<K.RainwaterComplianceNote, R.RainwaterComplianceNote>"],
+  ["RainwaterHarvestingDetail", "Same<K.RainwaterHarvestingDetail, R.RainwaterHarvestingDetail>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],
