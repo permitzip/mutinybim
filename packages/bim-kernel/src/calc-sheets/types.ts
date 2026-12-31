@@ -100,6 +100,9 @@ export interface CalcSheetTableSection {
 }
 
 export interface CalcSheetSpec {
+  /** Retain each formula's full numeric result for subsequent steps and checks.
+   * Omit to round each step to 12 significant digits as before. Display precision is independent. */
+  readonly retainStepPrecision?: boolean;
   /** The template that built it (`CALC_SHEET_POINT` id). */
   readonly template: string;
   readonly title: string;
