@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { containsPoint, roomiestPoint, walkMapAt, walkStart, type BimElement, type Vec2 } from "../src";
+import { containsPoint, roomiestPoint, walkMapAt, walkMapStoreyAt, walkStart, type BimElement, type Vec2 } from "../src";
 
 const rect = (x: number, y: number, w: number, h: number): Vec2[] => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
 /** An L whose centroid falls outside it. */
@@ -147,6 +147,12 @@ describe("the map under a walker", () => {
     const elements = model(...levels, space("below", "b1", thinL), space("loft", "l2", rect(0, 0, 3000, 4000)));
     expect(walkMapAt(elements, -3000)?.name).toBe("B1");
     expect(walkMapAt(elements, -101)?.name).toBe("B1");
+    const landing = walkMapStoreyAt(elements, -100);
+    expect(landing).toEqual({ name: "L1", elevationMm: 0, plan: null });
+    expect(walkMapStoreyAt(elements, 3899)).toBe(landing);
+    expect(walkMapStoreyAt(elements, 3900)?.plan).toBe(walkMapAt(elements, 3900));
+    expect(walkMapStoreyAt(elements, -4000)).toBeNull();
+    expect(walkMapStoreyAt(model(), 0)).toBeNull();
     expect(walkMapAt(elements, -100)).toBeNull();
     expect(walkMapAt(elements, 0)).toBeNull();
     expect(walkMapAt(elements, 3899)).toBeNull();

@@ -35,10 +35,15 @@ function wallRuns(wall: Wall, doors: Gap[], runs: Paths["walls"]) {
   if (from < length) runs.push([from ? at(from) : start, end]);
 }
 
-type Storey = { elevationMm: number; plan: WalkMapFloor | null };
+/** A known storey can have a name and elevation without any drawable geometry. */
+export interface WalkMapStorey {
+  readonly name: string;
+  readonly elevationMm: number;
+  readonly plan: WalkMapFloor | null;
+}
 
 /** Group once per drawn revision, using the same room and slab outlines as walkStart. */
-function plans(elements: Elements): Storey[] {
+function plans(elements: Elements): WalkMapStorey[] {
   const levels = withoutOldCopies(elementsOfKind(elements, "level")).sort((a, b) => a.elevationMm - b.elevationMm);
   const ground = siteLevelOf(levels) ?? { name: "Floor plan", elevationMm: 0 };
   const byName = new Map<string, Paths>();
@@ -75,14 +80,14 @@ function plans(elements: Elements): Storey[] {
   // show another floor's walls or put the walker in a room above or below.
   return storeys.map((floor) => {
     const bounds = boxOf([...floor.floors, ...floor.rooms, ...floor.walls].flat());
-    return { elevationMm: floor.elevationMm, plan: Number.isFinite(bounds.minX) ? { ...floor, bounds } : null };
-  });
+    return { name: floor.name, elevationMm: floor.elevationMm, plan: Number.isFinite(bounds.minX) ? { ...floor, bounds } : null };
+  }).filter(floor => levels.length > 0 || floor.plan !== null);
 }
 
-const cached = new WeakMap<Elements, Storey[]>();
+const cached = new WeakMap<Elements, WalkMapStorey[]>();
 
 /** Stay downstairs on a stair until the feet reach the landing. Allow 100 mm for finishes and small steps. */
-export function walkMapAt(elements: Elements, feetMm: number): WalkMapFloor | null {
+export function walkMapStoreyAt(elements: Elements, feetMm: number): WalkMapStorey | null {
   let floors = cached.get(elements);
   if (!floors) {
     floors = plans(elements);
@@ -95,5 +100,10 @@ export function walkMapAt(elements: Elements, feetMm: number): WalkMapFloor | nu
     if (floor && floor.elevationMm <= feetMm + 100) lo = mid + 1;
     else hi = mid;
   }
-  return floors[lo - 1]?.plan ?? null;
+  return floors[lo - 1] ?? null;
+}
+
+/** Only a plan on this storey can supply the drawing. */
+export function walkMapAt(elements: Elements, feetMm: number): WalkMapFloor | null {
+  return walkMapStoreyAt(elements, feetMm)?.plan ?? null;
 }

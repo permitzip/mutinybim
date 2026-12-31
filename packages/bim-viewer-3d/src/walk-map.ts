@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
-import { walkMapAt, type ModelState, type Point3, type WalkMapFloor } from "@permitzip/bim-kernel";
+import { walkMapStoreyAt, type ModelState, type Point3, type WalkMapFloor } from "@permitzip/bim-kernel";
 import { sceneToPoint } from "./coords";
 import type { GameWalkController } from "./game-walk";
 import type { WalkTogether } from "./walk-together";
 
-interface Pin {
+interface Position {
+  readonly at: Point3;
+  /** Fallback when the level is known but has no plan. */
+  readonly level?: Pick<WalkMapFloor, "name" | "elevationMm">;
+}
+
+interface Pin extends Position {
   readonly connection: string;
   readonly name: string;
   readonly guest?: boolean;
-  readonly at: Point3;
   readonly floor: WalkMapFloor | null;
 }
 
-export interface WalkMapFrame {
+export interface WalkMapFrame extends Position {
   readonly plan: WalkMapFloor | null;
-  readonly at: Point3;
   /** Clockwise degrees from project north. */
   readonly heading: number;
   readonly others: readonly Pin[];
@@ -32,20 +36,24 @@ export function followWalkMap(report: (frame: WalkMapFrame) => void) {
     elapsed = 0;
     const pose = walk.pose();
     if (!pose) return;
-    const floor = (p: Point3) => model ? walkMapAt(model.elements, p.z) : null;
+    const storey = (p: Point3) => model ? walkMapStoreyAt(model.elements, p.z) : null;
     const at = sceneToPoint(pose), heading = -pose.yaw * 180 / Math.PI;
-    const plan = floor(at);
+    const here = storey(at);
+    const plan = here?.plan ?? null;
+    const level = here && !plan ? here : undefined;
     const others: Pin[] = [];
     for (const { connection, name, feet } of together?.others() ?? []) {
       const point = sceneToPoint(feet);
-      others.push({ connection, name, at: point, floor: floor(point), ...(together?.isGuest(connection) ? { guest: true } : {}) });
+      const there = storey(point);
+      others.push({ connection, name, at: point, floor: there?.plan ?? null,
+        ...(there && !there.plan ? { level: there } : {}), ...(together?.isGuest(connection) ? { guest: true } : {}) });
     }
-    if (last && last.plan === plan && last.heading === heading && samePlace(at, last.at) &&
+    if (last && last.plan === plan && last.level === level && last.heading === heading && samePlace(at, last.at) &&
         last.others.length === others.length && others.every((p, i) => {
           const was = last?.others[i];
-          return was && was.connection === p.connection && was.name === p.name && was.guest === p.guest && was.floor === p.floor && samePlace(p.at, was.at);
+          return was && was.connection === p.connection && was.name === p.name && was.guest === p.guest && was.floor === p.floor && was.level === p.level && samePlace(p.at, was.at);
         })) return;
-    last = { plan, at, heading, others };
+    last = { plan, at, heading, others, ...(level ? { level } : {}) };
     report(last);
   };
 }

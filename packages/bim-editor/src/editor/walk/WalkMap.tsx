@@ -74,12 +74,17 @@ function MapDrawing({ frame, view, room }: {
 }) {
   const id = useId()
   const { at, plan, others, heading } = frame
+  const here = plan ?? frame.level
   const { x, y, scale, project } = view
   const self = project(at)
   const taken = [self]
   const facing = `translate(${self.x} ${self.y}) rotate(${heading})`
+  const people = others.map(({ name, floor, level }) => {
+    const location = floor ?? level
+    return location ? name + ' on ' + location.name : name
+  }).join(', ')
   return (
-    <svg viewBox="-120 -120 240 240" className="block w-full rounded-full shadow-lg" role="img" aria-label={`Walk map, ${plan?.name ?? 'no floor plan'}. Project north up. Arrow shows your position. ${others.map(p => p.name + (p.floor ? ' on ' + p.floor.name : '')).join(', ')}`}>
+    <svg viewBox="-120 -120 240 240" className="block w-full rounded-full shadow-lg" role="img" aria-label={`Walk map, ${here?.name ?? 'no floor plan'}. Project north up. Arrow shows your position. ${people}`}>
       <defs>
         <pattern id={id + 'grid'} width="18" height="18" patternUnits="userSpaceOnUse">
           <path d="M18 0H0V18" fill="none" stroke={LIGHT} strokeOpacity=".13" />
@@ -99,7 +104,8 @@ function MapDrawing({ frame, view, room }: {
         <circle r="60" fill={`url(#${id}look)`} clipPath={`url(#${id}cone)`} />
         <clipPath id={id + 'cone'}><path d="M0 0L-52 -60H52Z" /></clipPath>
       </g>
-      {others.map(({ at: point, connection, name, floor, guest }) => {
+      {others.map(({ at: point, connection, name, floor: drawing, level: landing, guest }) => {
+        const floor = drawing ?? landing
         // WalkLine appends this qualifier. Keep it in the title and screen reader text.
         const labelName = guest ? name.replace(/ \(guest\)$/, '') : name
         const p = project(point)
@@ -107,7 +113,7 @@ function MapDrawing({ frame, view, room }: {
         const pin = { x: p.x / factor, y: p.y / factor }
         const label = labelAt(pin, taken)
         taken.push(label)
-        const level = plan && floor && plan.elevationMm !== floor.elevationMm ? (floor.elevationMm > plan.elevationMm ? '↑' : '↓') : ''
+        const level = here && floor && here.elevationMm !== floor.elevationMm ? (floor.elevationMm > here.elevationMm ? '↑' : '↓') : ''
         return (
           <g key={connection} data-testid="walk-map-peer">
             <title>{name}{floor && ' · ' + floor.name}</title>
@@ -157,7 +163,7 @@ export function WalkMap({ viewer }: { viewer: ModelViewer3D }) {
           <MapDrawing frame={frame} view={view} room={room} />
           <div className="absolute -bottom-2 left-1/2 flex max-w-[74%] -translate-x-1/2 items-center gap-1.5 rounded-full border border-(--mutiny-paper)/30 bg-(--mutiny-paper-text) px-2.5 py-1 text-xs font-semibold text-(--mutiny-paper) shadow-sm">
             <Layers className="size-3.5 shrink-0 text-(--mutiny-accent)" />
-            <span className="truncate">{plan?.name ?? 'Nearby'}</span>
+            <span className="truncate">{plan?.name ?? frame.level?.name ?? 'Nearby'}</span>
           </div>
         </div>
         <div role="group" aria-label="Map zoom" className="flex flex-col gap-1.5">
