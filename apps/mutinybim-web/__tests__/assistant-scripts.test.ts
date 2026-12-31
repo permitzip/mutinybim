@@ -4546,6 +4546,7 @@ test("hosted model access lets a viewer approve an independent fork only while t
     expect(prompts[0]).toContain("Architecture");
     const shared = await run(engineer);
     expect(shared).toMatchObject({ modelAccess: { permission: { permissionId: expect.any(String), revision } } });
+    expect(shared.modelAccess).not.toHaveProperty("upstream");
     const { permissionId } = (shared.modelAccess as { permission: { permissionId: string } }).permission;
     expect(await run(engineer, fork)).toMatchObject({ status: "refused" });
     const preview = await run(engineer, { ...fork, permissionId });
@@ -4568,6 +4569,14 @@ test("hosted model access lets a viewer approve an independent fork only while t
     expect(await app.models.head(modelId)).toEqual(before);
     expect(await apply(engineer, preview)).toMatchObject({ status: "refused" });
 
+    expect(await call(engineer, "bim_script_reference", { search: "upstream changes" })).toMatchObject({
+      script, forkStatus: { args: { values: { action: "forkStatus" } } },
+    });
+    const readCopy = () => call(engineer, "bim_run_script", { script, model_id: copy, values: { action: "forkStatus" } });
+    expect(await readCopy()).toMatchObject({ status: "reported", nothing_changed: true, modelAccess: {
+      upstream: { modelId, name: "Architecture", revision, head: revision, revisionsSinceFork: 0 },
+    } });
+
     // Even an approved, unused preview cannot follow a replacement permission on the same share.
     const another = await run(engineer, { ...fork, permissionId, requestId: "b671c1e3-85c4-4d98-82a8-0008ce800adf" });
     expect(await apply(engineer, another)).toMatchObject({ message: expect.stringContaining("/approvals/") });
@@ -4580,6 +4589,8 @@ test("hosted model access lets a viewer approve an independent fork only while t
     expect(await apply(engineer, another)).toMatchObject({ status: "refused" });
     expect(await app.db.countModelsOf(recipientId)).toBe(1);
     expect((await app.db.accessTo(recipientId, copy))?.access).toBe("owner");
+    expect((await post(`/models/${modelId}/share/${recipientId}/delete`, {}, owner)).status).toBe(200);
+    expect(await readCopy()).toMatchObject({ status: "reported", modelAccess: { upstream: null } });
   } finally {
     await engineer.close();
     await architect.close();

@@ -164,6 +164,10 @@ const forkPins = z.array(z.object({
   revision: z.int().nonnegative(),
 }));
 
+const forkOrigins = z.array(z.object({
+  copyId: z.string(), modelId: z.string(), revision: z.int().nonnegative(), name: z.string(),
+}));
+
 const stoppedForks = z.array(z.object({ grantId: z.string(), permissionId: z.string() }));
 
 function forkArgs(pin: ForkPin) {
@@ -186,6 +190,10 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
 
   return {
     forks: {
+      async origins(userId, copyId) {
+        const rows = await forkRpc("web_fork_origins", { p_user: userId, p_copy: copyId ?? null });
+        return new Map(forkOrigins.parse(rows ?? []).map(row => [row.copyId, { modelId: row.modelId, revision: row.revision, name: row.name }] as const));
+      },
       async list(userId) {
         const rows = await forkRpc("web_fork_permissions", { p_user: userId });
         return rows === null ? null : forkPins.parse(rows);

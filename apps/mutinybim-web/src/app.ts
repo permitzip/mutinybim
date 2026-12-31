@@ -5,6 +5,7 @@
  * and an optional quote link.
  * One Node process, no framework; see README.md.
  */
+import { forkUpdates, type ForkUpdate } from "./fork-permissions";
 import { mainDrawing } from "./model-file-store";
 import { renderCover } from "./showcase-render";
 import { drawing, Showcases } from "./showcases";
@@ -624,6 +625,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const ipOf = (req: IncomingMessage): string => clientIp(req, Boolean(config.trustProxy));
   const syncUrl = `${config.origin.replace(/^http/, "ws")}/sync`;
   const summaryOf = async (modelId: string) => models.summaryOf ? models.summaryOf(modelId) : summarize(await models.head(modelId));
+  const upstreamFor = (userId: string, copyId?: string) =>
+    forkUpdates(db, userId, async id => (await summaryOf(id)).revision, copyId);
   const revisionOf = async (baseModelId: string, modelId: string) => models.revisionOf
     ? models.revisionOf(baseModelId, modelId) : (await models.headFor(baseModelId, modelId))?.revision ?? null;
   const bookingReads = new Throttle(90,60_000);
@@ -1046,7 +1049,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       });
       if (file) large.set(id, file);
     }
-    return { status, body: modelsPage({ ...config, modelLimit: accountModelLimit(config, user.id) }, user, { models: own, shared, directory,
+    const upstream = shared.length && own.length && permissions ? await upstreamFor(user.id).catch(() => {
+      console.error("[mutinybim-web] fork origins unavailable");
+      return new Map<string, ForkUpdate>();
+    }) : new Map<string, ForkUpdate>();
+    return { status, body: modelsPage({ ...config, modelLimit: accountModelLimit(config, user.id) }, user, { models: own, shared, directory, upstream,
       forkable: new Map(permissions?.filter(pin => pin.recipientId === user.id).map(pin => [pin.modelId, pin.revision])), flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates, importAvailable: Boolean(creator.importPackage) }) };
   }
 
@@ -1103,8 +1110,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           const shares = (await db.sharesOf(modelId)).map(({ user_id: recipientId, grant_id: grantId, email }) => ({
             recipientId, grantId, email, permission: describe(matching.find(pin => pin.grantId === grantId)),
           }));
+          const upstream = (await upstreamFor(user.id, modelId)).get(modelId) ?? null;
           await ownModel(user, modelId);
-          return { ...status, shares };
+          return { ...status, shares, upstream };
         }
         if (!owner) throw new Refusal(403, "Only the owner can allow or stop forks.");
         const { recipientId, grantId, revision } = request;

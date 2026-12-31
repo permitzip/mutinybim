@@ -6072,7 +6072,8 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
 /** Values for host.model-access. On create, supply both organization and grant or neither.
- * For forks, read forkStatus on Main first. Only the owner can omit permissionId when making a copy. */
+ * For forks, read forkStatus on Main first. Only the owner can omit permissionId when making a copy.
+ * To check for upstream changes, run forkStatus on your independent copy and read modelAccess.upstream. */
 export type ModelAccessRequest =
   | { action: "status" }
   | { action: "inbox" }

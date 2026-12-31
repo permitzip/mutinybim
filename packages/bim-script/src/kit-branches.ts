@@ -571,7 +571,8 @@ export const branches = {
     } as BimElement)));
   },
 
-  /** Prepare the arguments for a separate hosted bim_run_script call. No account data enters the sandbox. */
+  /** Prepare the arguments for a separate hosted bim_run_script call. No account data enters the sandbox.
+   * Use forkStatus on your copy to read upstream revisions through the host. */
   modelAccess(_ctx: ScriptContext, request: ModelAccessRequest, modelId = "new"): ModelAccessCall {
     const result = modelAccessRequestSchema.safeParse(request);
     if (!result.success) {
