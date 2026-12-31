@@ -10,21 +10,24 @@ The choices behind the NDS connection calculations that go past reading a clause
 | WC-4, 2026-12-31 | The 5 in. limit across the grain is measured from the first fastener to the last | It was the least gap times the number of rows, so uneven rows 10 in. apart passed. In `struct.wood_connection` a load straight across the grain now measures along its rows | Such layouts are refused | Proposed | A detail for shrinkage can be named (12.5.1.3) |
 | WC-5, 2026-12-31 | Uneven spacing uses the least gap for its limit, and the largest for sharing the load | The group action factor falls as the spacing grows, so one number can't serve both | Slightly lower values in uneven rows | Proposed | - |
 | WC-6, 2026-12-31 | A twist that nets to no load still shears the wood between the fasteners | One side of the group pushes up and the other down. The check read the net load only, so a pure twist never reached the wood | A twisted group needs the member's outline and Fv' | Proposed | - |
+| WC-7, 2026-12-31 | Check stated dimensions against each other | The largest gap cannot be less than the smallest. For a rectangular layout along the load, project the minimum possible extent onto each member’s cross-grain axis. For a measured group, use each member’s actual points instead. | Inconsistent numbers no longer bypass the shrinkage check | Proposed | - |
+| WC-8, 2026-12-31 | Include close staggered rows for group action | Apply 11.3.6.2 only to sharing. Keep actual row gaps for the edge and spacing checks and check the more demanding pairing with odd rows. | Close staggered rows can carry less | Proposed | - |
+| WC-9, 2026-12-31 | Check the forces on both sides of a cut between bolts | With net load and twist, summing from one end alone changes the result when the axis reverses. | Use the larger shear | Proposed | - |
 
 ## Sources
 
-NDS 2018 and 2024: 3.4.3.3, 11.3.6, 12.5.1.2, 12.5.1.3 and Tables 12.5.1A to 12.5.1D. **They were written from the coding agent's knowledge of the standard, not read from a licensed copy here.** Compare the row definitions in 12.1.2 and 11.3.6 with the licensed text of the project's edition.
+NDS 2018 and 2024: 3.4.3.3, 11.3.6, 12.5.1.2, 12.5.1.3 and Tables 12.5.1A to 12.5.1D. Checked row alignment, staggered pairs, the common geometry factor and the 5 in. shrinkage threshold against Chapters 11 and 12 of the [AWC 2018 NDS](https://awc.org/resources/2018-nds/). Check the adopted edition and any project details permitting larger distances. Table 12.5.1F exceptions for glulam are not inferred from a combined sawn/glulam material label.
 
 ## What was compared
 
 | Behavior | Test | Compared with | Tolerance | Not covered |
 | --- | --- | --- | --- | --- |
-| Rows across the grain | `wood-fastener-group`, "rows follow the load" | 5D, 3D and 4D by hand for a 1/2 in. bolt | 0.01 in | Staggered rows |
+| Rows across the grain | `wood-fastener-group`, "rows follow the load" | 5D, 3D and 4D by hand for a 1/2 in. bolt | 0.01 in | Special shrinkage details |
 | Smallest geometry factor | Same | 3.5D of 7D = 0.5 by hand | 1e-6 | - |
 | Largest gap in the group action factor | Same | The same row evenly spaced at that gap | 1e-6 | - |
 | Twist alone | Same | Statics by hand, 400 lb between the bolts | 0.01 | Wood that turns with the group |
 
-The expected numbers are a second calculation by the same agent. That is an arithmetic cross-check, not an independent one. No published worked example was used.
+The group action tests in `wood-connection.test.ts` compare with AWC Table 11.3.6A. Additional tests compare staggered rows with equivalent straight rows, reverse the twist under a net force, and check the dimensions in each wood member’s axes.
 
 Engineering review status: none recorded.
 
