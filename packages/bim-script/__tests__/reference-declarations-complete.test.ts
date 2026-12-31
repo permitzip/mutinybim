@@ -278,6 +278,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["SiteSummaryRiskRead", "Same<K.SiteSummaryRiskRead, R.SiteSummaryRiskRead>"],
   ["SiteSummaryRiskOption", 'Same<Pick<K.SiteSummarySheetSpec, "number" | "name" | "id" | "parcelId" | "showAmounts" | "units" | "refresh" | "risk">, Pick<R.SiteSummarySheetSpec, "number" | "name" | "id" | "parcelId" | "showAmounts" | "units" | "refresh" | "risk">>'],
   ["SiteSummarySheet", "Same<K.SiteSummarySheet, R.SiteSummarySheet>"],
+  ["SetInstallStatusFromChecklistSpec", "Same<K.SetInstallStatusFromChecklistSpec, R.SetInstallStatusFromChecklistSpec>"],
+  ["SetInstallStatusFromChecklistResult", "Same<K.SetInstallStatusFromChecklistResult, R.SetInstallStatusFromChecklistResult>"],
   ["BrandNeutralSpecDraftInput", "Same<K.BrandNeutralSpecDraftInput, G.BrandNeutralSpecDraftInput>"],
   ["BrandNeutralSpecDraft", "Same<K.BrandNeutralSpecDraft, G.BrandNeutralSpecDraft>"],
   ["SubstitutionCheckInput", 'Same<Omit<K.SubstitutionCheckInput, "proposed">, Omit<G.SubstitutionCheckInput, "proposed">>'],
