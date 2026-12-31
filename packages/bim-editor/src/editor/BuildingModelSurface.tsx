@@ -5,10 +5,11 @@ import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
 import { confirmedExportSource } from './export-3d/saved-export-source'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement } from 'react'
-import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
+import { clientOnly as dynamic, ClientOnlyScope, usePendingClientOnly } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
 import type { SampledCameraPose } from '@permitzip/bim-kernel'
+import type { PolicyContext } from '@permitzip/bim-kernel/policy'
 import Check from 'lucide-react/icons/check'
 import ChevronDown from 'lucide-react/icons/chevron-down'
 import Compass from 'lucide-react/icons/compass'
@@ -87,6 +88,9 @@ import type { PullRequestDraftPrefill } from './pull-requests/PullRequestDesk'
 import { placementHint, catalogTarget, isCatalogPlan } from './parts-list/placement-target'
 import { useFirmPartLibrary } from './part-editor/use-firm-part-library'
 import { BranchHeader, CANT_START_BRANCHES } from './branches/BranchHeader'
+import { useCoordination } from './branches/useCoordination'
+import Users from 'lucide-react/icons/users'
+const CoordinationDrawer = dynamic(() => import('./branches/CoordinationDrawer').then((m) => m.CoordinationDrawer), { ssr: false })
 import { useFollowThreadBranchFrom } from '@permitzip/bim-editor/editor/branches/useFollowThreadBranch'
 import { useVersions } from './versions/useVersions'
 import { branchIdFromHref, withBranch } from '../contracts/building-model/branch-href'
@@ -102,7 +106,7 @@ const ModelSchedulePane = dynamic(() => import('./schedules/ModelSchedulePane').
 const ChecklistPane = dynamic(() => import('./checklist/ChecklistPane').then((m) => m.ChecklistPane), { ssr: false })
 const DivergenceBadge = dynamic(() => import('./submittals/DivergenceBadge').then((m) => m.DivergenceBadge), { ssr: false })
 // Sheets and detail views only: the model view never needs the drawing canvas on first load.
-const DrawingCanvas = dynamic(() => import('./views-sheets/DrawingCanvas').then((m) => m.DrawingCanvas), { ssr: false })
+const DrawingCanvas = dynamic(() => import('./views-sheets/DrawingCanvas').then((m) => m.DrawingCanvas), { ssr: false, idleKind: 'sheet' })
 const PublishedModelReviewPanel = dynamic(() => import('./proposals/PublishedModelReview').then((m) => m.PublishedModelReviewPanel), { ssr: false })
 const RedlineReview3D = dynamic(() => import('./views-sheets/RedlineReview3D').then((m) => m.RedlineReview3D), { ssr: false })
 import type { PinnedBranchComparison } from './branches/VisualBranchDiff'
@@ -116,7 +120,7 @@ const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDia
 const ProposeMergeDialog = dynamic(() => import('./merge/ProposeMergeDialog').then((m) => m.ProposeMergeDialog), { ssr: false })
 const CopiesDialog = dynamic(() => import('./copies/CopiesDialog').then((m) => m.CopiesDialog), { ssr: false })
 import { ConstructionPlaybackBar, firstPlannedDate } from './construction/ConstructionPlaybackBar'
-import { InstallStatusFilterBar } from './construction/InstallStatusFilterBar'
+import { InstallStatusFilterBar, installFilterTints } from './construction/InstallStatusFilterBar'
 const ConstructionStagesDialog = dynamic(() => import('./construction/ConstructionStagesDialog').then((m) => m.ConstructionStagesDialog), { ssr: false })
 // Round 10 S10 (`ui.first_chunk.kb`): opened on demand, so off the page's first download.
 const EquipmentListDialog = dynamic(() => import('./equipment-list/EquipmentListDialog').then((m) => m.EquipmentListDialog), { ssr: false })
@@ -246,7 +250,7 @@ import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
 import { captureAssistantSelection, sameAssistantTarget } from './connect-agent/selection-context'
-import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
+import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, installStatusFilter, isPlannedDate, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
@@ -327,6 +331,8 @@ import { useEditorHost } from '@permitzip/bim-editor/host'
 import { paintedPictures } from '@permitzip/bim-editor/host/project-picture'
 import { ScrollStrip, useStudioAppearance, MutinyMark, MutinySplash, WindowControls, useFullscreen, useMutinyPortalContainer, useMutinyPresentation, useMutinyTheme } from '@permitzip/bim-ui'
 import { SessionChromeStore, useSessionChrome } from './state/session-chrome-store'
+import { editorIdle, editorIdleAttributes } from './idle'
+import { useFontsReady } from './use-fonts-ready'
 import { partTypeEditBlockedReason } from './parts-list/part-edit'
 import { catalogSketchCopy, type CatalogSketchAction } from './parts-list/catalog-sketch'
 
@@ -446,7 +452,11 @@ function ModelToolDock({ store, ...props }: Omit<ComponentProps<typeof ToolDock>
   return <ToolDock {...props} focus={focus} />
 }
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface(props: Props) {
+  return <ClientOnlyScope><EditorSurfaceContent {...props} /></ClientOnlyScope>
+}
+
+function EditorSurfaceContent({ projectId, projectName, projectNumber, userName, userId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -922,23 +932,41 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }
   }, [openConfig, addOnsReady, actor, statsFeed, autoSize, loadsLayer, modelStore, viewStore, measureStore, sessionChromeStore, getAccessToken, referencesPort, readPicture, hostCapabilities, dracoDecoderPath, ktx2TranscoderPath, projectId, userId])
 
-  // Route checks read the firm's and the project's design limits (clearances); until they load, the add-ons' defaults.
+  // Shared firm/project policy context: feeds route checks, Inspector computed fields, paper schedules, and Coordination.
+  const [policyContext, setPolicyContext] = useState<PolicyContext | undefined>(undefined)
+  const boundModelId = openConfig?.authority?.modelId ?? null
   useEffect(() => {
     if (!live) return
     let gone = false
-    import('@permitzip/bim-editor/editor/design-limits/design-limits-client')
-      .then((m) => m.loadDesignLimitSourcesFrom(firmLibraryPort, projectId))
-      .then((limits) => {
-        if (!gone) live.setDesignLimits(limits)
+    let boundId: string | null = null
+    let unbind: ((id: string) => void) | null = null
+    Promise.all([
+      import('./policy/policy-client'),
+      import('@permitzip/bim-kernel/policy'),
+    ])
+      .then(async ([client, kernelPolicy]) => {
+        const snapshot = await client.loadPolicyContextFrom(firmLibraryPort, projectId, boundModelId)
+        if (gone) return
+        setPolicyContext(snapshot)
+        live.setDesignLimits(snapshot.designLimits)
+        if (boundModelId) {
+          kernelPolicy.bindModelPolicy(boundModelId, snapshot)
+          boundId = boundModelId
+          unbind = kernelPolicy.unbindModelPolicy
+        }
+        if (snapshot.availability === 'unavailable' && firmLibraryPort) {
+          toast.error("The firm's engineering policy library couldn't be loaded, so policy-driven checks report unavailable. Reload the page to try again.")
+        }
       })
       .catch((err: unknown) => {
-        console.error('[BuildingModelSurface] design limits failed to load for route checks', err)
-        if (!gone) toast.error("The firm's design limits couldn't be loaded, so route checks use the add-ons' defaults. Reload the page to try again.")
+        console.error('[BuildingModelSurface] policy context failed to load', err)
+        if (!gone) toast.error("The firm's engineering policy library couldn't be loaded. Reload the page to try again.")
       })
     return () => {
       gone = true
+      if (boundId && unbind) unbind(boundId)
     }
-  }, [live, projectId, firmLibraryPort])
+  }, [live, projectId, boundModelId, firmLibraryPort])
 
   /** A linked model became ready, switched version, moved or was unlinked: update the 3D view in place. */
   const refreshRequest = useRef(0)
@@ -1102,7 +1130,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** A 3D camera (the free model, a 3D view or a section's live model) fills the canvas. */
   const live3dOpen = open.kind !== 'hub' && !showDrawing && !planOpen && !(open.kind === 'model' && open.mode === 'plan')
   const authorityModelId = config?.authority?.modelId ?? null
-  const [reviewDrawer, setReviewDrawer] = useState<'none' | 'branch_diff' | 'approval' | 'proposals'>('none')
+  const [reviewDrawer, setReviewDrawer] = useState<'none' | 'branch_diff' | 'approval' | 'proposals' | 'coordination'>('none')
   const [reviewRailExpandNonce, setReviewRailExpandNonce] = useState(0)
   const [sheetDiffHost, setSheetDiffHost] = useState<HTMLDivElement | null>(null)
   const [knownBranches, setKnownBranches] = useState<readonly BranchRef[]>([])
@@ -1130,7 +1158,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }
     lastAnnouncedApprovalCountRef.current = pendingMergeApprovals.count
   }, [pendingMergeApprovals.count])
-  const reviewRailActive = !!publishedReview || !redlineReview && ((reviewDrawer === 'approval' && !!branchReview) || reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
+  const branchCoordination = useCoordination(sessionChrome.channel, connection === 'live' || connection === 'degraded')
+  const reviewRailActive = !!publishedReview || !redlineReview && ((reviewDrawer === 'approval' && !!branchReview) || reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available) || (reviewDrawer === 'coordination' && branchCoordination.available))
   const canShowRunMeasure = live3dOpen && !scheduleGridOpen
   const gameWalking = useWalking(viewer)
   const propertiesOpen = !gameWalking && (reviewRailActive || selection !== null || (!showDrawing && openView !== null) || (canShowRunMeasure && runEndPins !== null))
@@ -1204,7 +1233,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // Where the Top-down plan was left, for this tab: it reopens there after other views.
   const topDownPlan = useRef(new TopDownPlanMemory())
   // A settle while a placement is still running says where the camera was, not where this person is.
-  const cameraPlacing = useRef(new CameraPlacement())
+  const [cameraPlacement] = useState(() => new CameraPlacement())
+  const cameraPlacing = useRef(cameraPlacement)
+  const cameraPlacingBusy = useSyncExternalStore(cameraPlacement.subscribe, () => cameraPlacement.inFlight, () => false)
   const [witness, setWitness] = useState<string | null>(null)
   useEffect(() => {
     if (!viewer || !live3dOpen || !witness) return
@@ -1379,6 +1410,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (installFilter && !installFrame) setInstallFilter(null)
   }, [installFilter, installFrame])
   const setViewerTints = useCallback((tints: Parameters<ModelViewer3D['setElementTints']>[0]) => viewer?.setElementTints(tints), [viewer])
+  // When a saved view carries an installed-status filter and no ad-hoc overlay bar is active, colour the live 3D model from the theme.
+  const savedInstallStatusFilter = !showDrawing && !installFrame ? openView?.props?.installStatusFilter ?? null : null
+  const savedInstallStatusTints = useMemo(() => {
+    if (!savedInstallStatusFilter || !model || !isPlannedDate(savedInstallStatusFilter.on)) return null
+    const groups = installStatusFilter(model.elements, savedInstallStatusFilter.on).groups.filter(
+      (g) => savedInstallStatusFilter.display?.[g.status] !== 'hide',
+    )
+    return installFilterTints(groups, mutinyTheme.viewer)
+  }, [savedInstallStatusFilter, model, mutinyTheme.viewer])
+  useEffect(() => {
+    if (installFrame) return
+    setViewerTints(savedInstallStatusTints)
+  }, [installFrame, savedInstallStatusTints, setViewerTints])
   const displayContext = useMemo<DisplayContext>(() => {
     const base = openView ? displayContextOf(openView) : freeDisplay
     return frame ? { ...base, plannedDate: frame.date, followPlannedPhase: frame.followPhase } : base
@@ -1631,6 +1675,23 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       if (!confirmed) return "The model changed or edits are still saving. Try again."
       return wallPullRefusal(command, confirmed.revision, session.syncChannel())
         ?? session.editPausedReason() ?? session.submitCommand(command, label, settled)
+    },
+    live: {
+      model: () => modelForWallPull(switchModelId, sessionRef.current, currentModel()) ?? currentModel(),
+      partCatalog: () => sessionRef.current?.partCatalog() ?? [],
+      preview: (command: Parameters<SubmitCommand>[0]) => {
+        const session = sessionRef.current
+        if (!session) return { ok: false as const, message: "Live editing isn't connected, so changes can't be previewed." }
+        return session.previewLiveEdit(command)
+      },
+      clearPreview: () => { sessionRef.current?.clearLiveEditPreview() },
+      submit: (command: Parameters<SubmitCommand>[0], label: string, settled: Settled) => {
+        const session = sessionRef.current
+        if (!session) return "Live editing isn't connected, so changes can't be saved."
+        return session.editPausedReason() ?? session.submitCommand(command, label, settled)
+      },
+      undo: () => (sessionRef.current ? sessionRef.current.undo() : "Live editing isn't connected, so nothing can be undone."),
+      canUndo: () => Boolean(sessionRef.current?.undoState().undo),
     },
   } : null, [mayEditInWalk, switchModelId, currentModel, modelStore])
   // Read once a light that shows lamps is on, or a game, which can bring its own light.
@@ -2922,14 +2983,27 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // Whether the camera is still easing (a wheel zoom, an orbit), on the canvas as data-camera for people's tools and tests.
   const [cameraStill, setCameraStill] = useState(true)
   useEffect(() => {
+    setCameraStill(true)
     if (!viewer) return undefined
     const offMove = viewer.onCameraChange(() => setCameraStill(false))
     const offStill = viewer.onCameraSettled(() => setCameraStill(true))
     return () => {
       offMove()
       offStill()
+      setCameraStill(true)
     }
   }, [viewer])
+
+  const pendingChunks = usePendingClientOnly()
+  const fontsReady = useFontsReady()
+  const [sheetPreviewBusy, setSheetPreviewBusy] = useState(false)
+  const [sheetNoteFontsLoading, setSheetNoteFontsLoading] = useState(false)
+  useEffect(() => {
+    if (!showDrawing) {
+      setSheetPreviewBusy(false)
+      setSheetNoteFontsLoading(false)
+    }
+  }, [showDrawing])
 
   // The live plan's "+" grip goes on the one selected element, else the hovered one, as on plan drawings.
   const [hoverIds, setHoverIds] = useState<readonly string[] | null>(null)
@@ -4214,7 +4288,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openInstallStatusFilter: () => {
         const live3d = !showDrawing && ((open.kind === 'model' && open.mode === '3d') || openView?.viewType === 'three_d')
         if (!live3d) openItem({ kind: 'model', mode: '3d' })
-        const on = frame?.date ?? new Date().toISOString().slice(0, 10)
+        const on = openView?.props?.installStatusFilter?.on ?? frame?.date ?? new Date().toISOString().slice(0, 10)
         setInstallFilter(installFrame ?? { scope: live3d ? scope : playbackScope('model:3d'), on })
       },
       openPricing: () => openItem({ kind: 'hub', section: 'pricing' }),
@@ -4633,7 +4707,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onApprovalsOnMain={setApprovalsOnMain}
               revision={shown?.revision ?? null}
               {...(live && main && main.modelId === authorityModelId && shown?.modelId === main.modelId ? {
-                approvals: { main, pending: save.pending > 0, submit: rule => live.setBranchApprovals(main, rule) },
+                approvals: { main, pending: save.pending > 0, submit: rule => live.setBranchApprovals(main, rule), submitCoordinationPolicy: policy => live.setCoordinationPolicy(main, policy) },
               } : {})}
               versions={versionEntries}
               versionError={versions.state.status === 'error' ? versions.state.message : undefined}
@@ -4675,6 +4749,34 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     <GitCompare className="size-4" aria-hidden />
                     <span className="hidden 2xl:inline">Compare</span>
                   </Button>
+                  {branchCoordination.available ? (
+                    <Button
+                      size="sm"
+                      variant={reviewDrawer === 'coordination' ? 'secondary' : 'ghost'}
+                      onClick={() => {
+                        setReviewDrawer((cur) => {
+                          const next = cur === 'coordination' ? 'none' : 'coordination'
+                          if (next !== 'none') {
+                            branchCoordination.reload()
+                            setReviewRailExpandNonce((n) => n + 1)
+                          }
+                          return next
+                        })
+                      }}
+                      aria-label={branchCoordination.unreadCount > 0 ? `Coordination ${branchCoordination.unreadCount} waiting` : 'Coordination'}
+                      title="Cross-branch coordination"
+                      className="gap-1.5 px-1.5 text-xs"
+                      data-testid="branch-coordination-toggle"
+                    >
+                      <Users className="size-4" aria-hidden />
+                      <span className="hidden 2xl:inline">Coordination</span>
+                      {branchCoordination.unreadCount > 0 ? (
+                        <Badge className="ml-1 px-1.5 py-0 text-[10px]" variant="default">
+                          {branchCoordination.unreadCount}
+                        </Badge>
+                      ) : null}
+                    </Button>
+                  ) : null}
                   {pendingMergeApprovals.count > 0 ? (
                     <Button
                       size="sm"
@@ -4749,6 +4851,37 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const Workspace = hosted ? 'div' : 'main'
   const OpenTitle = open.kind === 'hub' ? 'span' : 'h1'
 
+  const awaitingInitialSheet = awaitingInitialViewRestore && (initialView === 'sheet' || savedInitialItem?.kind === 'sheet')
+  const canvasVisible = !showDrawing && !scheduleGridOpen && open.kind !== 'hub'
+  const idleState = editorIdle({
+    connecting:
+      loadError !== null ||
+      !addOnsReady ||
+      config === null ||
+      phase !== '' ||
+      status === 'connecting' ||
+      status === 'catching_up' ||
+      status === 'offline' ||
+      status === 'denied' ||
+      problem?.kind === 'loading' ||
+      problem?.kind === 'waiting' ||
+      problem?.kind === 'quiet' ||
+      model === null ||
+      (awaitingInitialViewRestore && !awaitingInitialSheet),
+    saving: save.pending > 0 || save.retrying > 0 || Boolean(save.unconfirmed) || status === 'degraded',
+    loadingSheet:
+      pendingChunks.sheet > 0 ||
+      activeBackgroundsLoading ||
+      awaitingInitialSheet ||
+      (showDrawing && Boolean(sheetImages.loading)) ||
+      (showDrawing && open.kind === 'sheet' && sheetPreviewBusy),
+    loadingPanel: pendingChunks.panel > 0,
+    drawing:
+      (showDrawing && open.kind !== 'sheet' && sheetPreviewBusy) ||
+      (canvasVisible && (!cameraStill || cameraPlacingBusy || loadingReferenceIds.size > 0)),
+    fontsLoading: !fontsReady || (showDrawing && sheetNoteFontsLoading),
+  })
+
   return (
     <WorkspaceProvider enabled={!!studio}>
     <LayoutPrefsProviderFrom port={host.data.layoutPrefs}>
@@ -4759,6 +4892,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       data-testid="building-model-root"
       data-phase={loadError ? 'error' : phase ? 'loading' : 'ready'}
       data-open={open.kind === 'model' ? open.mode : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}`}
+      {...editorIdleAttributes(idleState)}
     >
       <div className={partEditor || shapeEditor ? 'hidden' : 'contents'} inert={!!partEditor || !!shapeEditor}>
       {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
@@ -5195,8 +5329,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {installFrame && !showDrawing && (
             <ModelFromStore store={modelStore}>
-              {(shown) => shown && <InstallStatusFilterBar model={shown} on={installFrame.on} rightInset={besidePropertiesRight(propertiesOpen, propertiesWidth)}
-                onDate={(on) => setInstallFilter({ ...installFrame, on })} onTints={setViewerTints} onClose={() => setInstallFilter(null)} />}
+              {(shown) => shown && <InstallStatusFilterBar
+                model={shown}
+                on={installFrame.on}
+                rightInset={besidePropertiesRight(propertiesOpen, propertiesWidth)}
+                onDate={(on) => setInstallFilter({ ...installFrame, on })}
+                onTints={setViewerTints}
+                onClose={() => setInstallFilter(null)}
+                savedView={openView && (openView.viewType === 'floor_plan' || openView.viewType === 'ceiling_plan' || openView.viewType === 'section' || openView.viewType === 'elevation' || openView.viewType === 'three_d') ? { id: openView.id, name: openView.name, filter: openView.props?.installStatusFilter ?? null } : null}
+                canSaveToView={canEdit}
+                onSaveToView={openView ? (next) => { submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { installStatusFilter: next } }, next ? `save installed-status filter on ${openView.name}` : `clear installed-status filter on ${openView.name}`) } : undefined}
+              />}
             </ModelFromStore>
           )}
           {pickingNorth && !showDrawing && (
@@ -5427,6 +5570,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 onPlanPointer={setSheetPlanPointer}
                 suppressHint={Boolean(toolHint || dragHint || blocker)}
                 scalarHeatmap={activeScalarHeatmap}
+                onPreviewBusyChange={setSheetPreviewBusy}
+                onFontsLoadingChange={setSheetNoteFontsLoading}
                 onOpenTagStyles={(styleId, sampleElementId) => setTagStylesOpen({ styleId, sampleElementId })}
                 viewportProperties={(viewId) => {
                   const liveEl = shownModel.elements[viewId]
@@ -5872,7 +6017,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   ? activeReview ? 'Review changes' : 'Compare branches'
                   : !redlineReview && reviewDrawer === 'proposals' && proposalQueue.available
                     ? 'Agent review queue'
-                    : 'Properties'
+                    : !redlineReview && reviewDrawer === 'coordination' && branchCoordination.available
+                      ? 'Coordination'
+                      : 'Properties'
               }
               defaultWidthPx={PROPERTIES_DEFAULT_WIDTH_PX}
               shortcut={sidebarShortcuts?.right}
@@ -5953,6 +6100,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     </>
                   )}
                 </ModelFromStore>
+              ) : !redlineReview && reviewDrawer === 'coordination' && branchCoordination.available ? (
+                <CoordinationDrawer
+                  state={branchCoordination.state}
+                  canEdit={canEdit}
+                  busyId={branchCoordination.busyId}
+                  onRefresh={branchCoordination.reload}
+                  onAcknowledge={branchCoordination.acknowledge}
+                  onDecideProposal={branchCoordination.decideProposal}
+                  onClose={() => setReviewDrawer('none')}
+                />
               ) : !redlineReview && reviewDrawer === 'proposals' && proposalQueue.available ? (
                 <ModelFromStore store={modelStore}>
                   {(shown) => (
@@ -6079,6 +6236,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     onDrawOn={setPaintOn}
                     onRouteLike={routeLike}
                     onOpenView={(id) => openItem({ kind: 'view', id })}
+                    {...(policyContext !== undefined ? { policy: policyContext } : {})}
                     hiddenServices={hiddenServicesCallbacks}
                   />
                   )}
@@ -6170,6 +6328,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     branchChannel={syncChannel}
                     modelId={mainModelId(config?.authority?.modelId ?? shown.modelId)}
                     model={shown}
+                    {...(policyContext !== undefined ? { policy: policyContext } : {})}
                     canEdit={canEdit}
                     blockedReason={blockedReason ?? "Changing the checklist needs edit access to this project's model; ask a project lead."}
                     manageBlocked={sessionChrome.manageBlocked}
