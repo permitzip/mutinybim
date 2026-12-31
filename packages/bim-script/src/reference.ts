@@ -15646,11 +15646,21 @@ export interface PlanRead {
   /** What was seen but not read, in plain words. */
   readonly notes: readonly PlanReadNote[];
 }
+export interface PlanCrop {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+export interface PlanControl {
+  readonly sheet: PlanReadPoint;
+  readonly modelMm: PlanReadPoint;
+}
 export interface PlanFrame {
   /** The plan window, in sheet units (PDF points) or CAD units (DWG/DXF). Only linework fully inside is read. */
-  readonly crop: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+  readonly crop: PlanCrop;
   /** At least three: the first two set scale and bearing, one off their baseline checks them. */
-  readonly controls: readonly { readonly sheet: PlanReadPoint; readonly modelMm: PlanReadPoint }[];
+  readonly controls: readonly PlanControl[];
   /** A control that misses by more than this stops the read. */
   readonly toleranceMm: number;
   /** Layer names whose lines may be walls. Absent: every layer. */
@@ -15679,6 +15689,139 @@ export interface RegisteredPlan extends PlanRead {
   readonly underlayId: string;
   /** The level the drawing is linked to: place accepted walls and rooms here. */
   readonly levelId: string;
+}
+export interface PlanSetEntrySpec {
+  /** Model level id or level name hosting this plan sheet. */
+  readonly level: string;
+  /** Linked vector PDF or CAD (DWG/DXF) underlay id hosted on level. */
+  readonly underlayId: string;
+  /** Plan crop window in sheet/CAD units; overrides top-level crop. */
+  readonly crop?: PlanCrop;
+  /** At least three grid control points (sheet -> modelMm); overrides top-level controls. */
+  readonly controls?: readonly PlanControl[];
+  /** Maximum acceptable grid control residual in mm for this level; overrides top-level maxResidualMm. */
+  readonly maxResidualMm?: number;
+  /** Layer names whose lines may be walls; overrides top-level layers. */
+  readonly layers?: readonly string[];
+  /** Optional layer names for wall-break doors; overrides top-level doorLayers. */
+  readonly doorLayers?: readonly string[];
+  /** Optional layer names for layered-break windows; overrides top-level windowLayers. */
+  readonly windowLayers?: readonly string[];
+  /** Thinnest and thickest wall to read, mm; overrides top-level wallThicknessMm. */
+  readonly wallThicknessMm?: readonly [number, number];
+  /** Narrowest and widest door leaf to read, mm; overrides top-level doorWidthMm. */
+  readonly doorWidthMm?: readonly [number, number];
+  /** Narrowest and widest window break to read, mm; overrides top-level windowWidthMm. */
+  readonly windowWidthMm?: readonly [number, number];
+  /** Longest break bridged as gap_closed, mm; overrides top-level maxGapMm. */
+  readonly maxGapMm?: number;
+  /** Assumed thickness for single_face or layer_only walls, mm; overrides top-level assumedThicknessMm. */
+  readonly assumedThicknessMm?: number;
+  /** Whether to include detected doors and windows on this level; overrides top-level includeOpenings. */
+  readonly includeOpenings?: boolean;
+}
+export interface PlanSetSpec {
+  /** Explicit per-level plan sheets to read (1 to 32 entries, each on a distinct level and distinct underlay). */
+  readonly plans: readonly PlanSetEntrySpec[];
+  /** Shared plan crop window in sheet/CAD units; inherited by entries that omit crop. */
+  readonly crop?: PlanCrop;
+  /** Shared grid control points (at least three); inherited by entries that omit controls. */
+  readonly controls?: readonly PlanControl[];
+  /** Maximum acceptable grid control residual in mm (default 2). Levels exceeding this are flagged in exceededLevelIds. */
+  readonly maxResidualMm?: number;
+  /** Shared wall layer names; inherited by entries that omit layers. */
+  readonly layers?: readonly string[];
+  /** Shared door layer names; inherited by entries that omit doorLayers. */
+  readonly doorLayers?: readonly string[];
+  /** Shared window layer names; inherited by entries that omit windowLayers. */
+  readonly windowLayers?: readonly string[];
+  /** Shared thinnest and thickest wall to read, mm. Default [50, 600]. */
+  readonly wallThicknessMm?: readonly [number, number];
+  /** Shared narrowest and widest door leaf to read, mm. Default [500, 1500]. */
+  readonly doorWidthMm?: readonly [number, number];
+  /** Shared narrowest and widest window break to read, mm. Default [300, 5000]. */
+  readonly windowWidthMm?: readonly [number, number];
+  /** Shared longest break bridged as gap_closed, mm. Default 300. */
+  readonly maxGapMm?: number;
+  /** Shared assumed thickness for single_face or layer_only walls, mm. */
+  readonly assumedThicknessMm?: number;
+  /** Whether to keep detected doors and windows on each level (default true). */
+  readonly includeOpenings?: boolean;
+  /** Maximum centreline lateral offset in mm between high-confidence walls on adjacent levels to count as vertically stacked (default 150). */
+  readonly stackToleranceMm?: number;
+}
+export interface PlanGridResidual {
+  readonly maxMm: number;
+  readonly rmsMm: number;
+  readonly perPointMm: readonly number[];
+  readonly withinLimit: boolean;
+  readonly limitMm: number;
+}
+export interface PlanLevelCounts {
+  readonly walls: number;
+  readonly highConfidenceWalls: number;
+  readonly doors: number;
+  readonly windows: number;
+  readonly rooms: number;
+  readonly notes: number;
+}
+export interface PlanSetLevelRead {
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly elevationMm: number;
+  readonly underlayId: string;
+  readonly gridResidual: PlanGridResidual;
+  readonly counts: PlanLevelCounts;
+  readonly plan: RegisteredPlan;
+}
+export interface PlanSetSummary {
+  readonly levelCount: number;
+  readonly readyLevelCount: number;
+  readonly exceededLevelIds: readonly string[];
+  readonly worstResidualMm: number;
+  readonly worstLevelId: string | null;
+  readonly totalWalls: number;
+  readonly totalHighConfidenceWalls: number;
+  readonly totalDoors: number;
+  readonly totalWindows: number;
+  readonly totalRooms: number;
+  readonly totalNotes: number;
+}
+export type PlanWallStackStatus = "stacked" | "offset" | "unmatched";
+export interface PlanWallStackComparison {
+  readonly upperWallId: string;
+  readonly lowerWallId: string | null;
+  readonly status: PlanWallStackStatus;
+  readonly offsetMm: number | null;
+  readonly angleDiffDeg: number | null;
+  readonly overlapMm: number;
+}
+export interface PlanAdjacentLevelAlignment {
+  readonly lowerLevelId: string;
+  readonly lowerLevelName: string;
+  readonly upperLevelId: string;
+  readonly upperLevelName: string;
+  readonly lowerWallCount: number;
+  readonly upperWallCount: number;
+  readonly stackedCount: number;
+  readonly offsetCount: number;
+  readonly unmatchedCount: number;
+  readonly maxOffsetMm: number | null;
+  readonly maxAngleDiffDeg: number | null;
+  readonly walls: readonly PlanWallStackComparison[];
+}
+export interface PlanVerticalAlignmentReport {
+  readonly stackToleranceMm: number;
+  readonly pairs: readonly PlanAdjacentLevelAlignment[];
+  readonly totalStacked: number;
+  readonly totalOffset: number;
+  readonly totalUnmatched: number;
+}
+export interface PlanSetRead {
+  /** Level reads ordered by model level elevation ascending. */
+  readonly levels: readonly PlanSetLevelRead[];
+  readonly summary: PlanSetSummary;
+  readonly verticalAlignment: PlanVerticalAlignmentReport;
 }
 /** Extended frame for documents.readPlan with opt-in drawing tags and fixture symbols inside crop. */
 export interface ReadPlanFrame extends PlanFrame {
@@ -19829,6 +19972,57 @@ export interface CivilDetentionRoutingSpec {
   readonly tcMin: number; readonly dtMin?: number;
   readonly basin: Record<string, unknown>; readonly outlets: readonly Record<string, unknown>[];
 }
+export type CivilBioretentionFacilityMode = "bioretention_full_infiltration" | "bioretention_underdrain" | "infiltration_basin";
+export type CivilBioretentionStatus = "PASS" | "FAIL";
+export interface CivilBioretentionBasinSpec {
+  readonly mark?: string; readonly facility_mode?: CivilBioretentionFacilityMode;
+  readonly drainage_area_acres?: number; readonly drainage_area_sf?: number; readonly impervious_pct?: number;
+  readonly water_quality_rainfall_in?: number; readonly required_wqv_ft3?: number;
+  readonly basin_bottom_area_sf?: number; readonly side_slope_h_to_v?: number;
+  readonly ponding_depth_ft?: number; readonly max_ponding_depth_ft?: number;
+  readonly media_depth_ft?: number; readonly media_porosity?: number;
+  readonly stone_depth_ft?: number; readonly stone_porosity?: number;
+  readonly freeboard_ft?: number; readonly excavation_depth_ft?: number;
+  readonly media_k_in_per_hr?: number; readonly media_k_ft_per_day?: number;
+  readonly subsoil_infiltration_in_per_hr: number; readonly infiltration_safety_factor?: number;
+  readonly target_media_drain_hr?: number; readonly max_surface_drain_hr?: number; readonly max_total_drain_hr?: number;
+  readonly underdrain_dia_in?: number; readonly underdrain_slope_pct?: number; readonly underdrain_manning_n?: number; readonly underdrain_count?: number;
+  readonly overflow_weir_length_ft?: number; readonly peak_inflow_cfs?: number; readonly overflow_head_ft?: number; readonly weir_coefficient?: number;
+  readonly water_table_depth_ft?: number; readonly min_groundwater_separation_ft?: number;
+}
+export interface CivilBioretentionBasinBlockSpec extends CivilBioretentionBasinSpec { readonly title?: string }
+export interface CivilBioretentionBasinResult {
+  readonly status: CivilBioretentionStatus; readonly overallPass: boolean; readonly failedChecks: readonly string[];
+  readonly mark: string | null; readonly facilityMode: CivilBioretentionFacilityMode;
+  readonly drainageAreaAcres: number | null; readonly drainageAreaSf: number | null; readonly imperviousPct: number | null;
+  readonly waterQualityRainfallIn: number; readonly runoffCoefficientRv: number | null; readonly requiredWqvFt3: number;
+  readonly wqvSource: "simple_method" | "override"; readonly autoSized: boolean;
+  readonly basinBottomAreaSf: number; readonly basinTopAreaSf: number; readonly sideSlopeHToV: number;
+  readonly pondingDepthFt: number; readonly maxPondingDepthFt: number;
+  readonly mediaDepthFt: number; readonly mediaPorosity: number; readonly stoneDepthFt: number; readonly stonePorosity: number;
+  readonly freeboardFt: number; readonly excavationDepthFt: number;
+  readonly surfacePondingStorageFt3: number; readonly mediaPoreStorageFt3: number; readonly stoneReservoirStorageFt3: number;
+  readonly totalProvidedStorageFt3: number; readonly storageRatio: number;
+  readonly mediaKInPerHr: number; readonly mediaKFtPerDay: number;
+  readonly subsoilInfiltrationInPerHr: number; readonly infiltrationSafetyFactor: number; readonly designSubsoilInfiltrationInPerHr: number;
+  readonly targetMediaDrainHr: number; readonly darcyRequiredAreaSf: number;
+  readonly mediaAvgGradient: number; readonly mediaAvgVelocityFtPerHr: number; readonly peakFilterFlowCfs: number;
+  readonly maxSurfaceDrainHr: number; readonly maxTotalDrainHr: number;
+  readonly surfaceDraindownHr: number | null; readonly totalDraindownHr: number | null;
+  readonly underdrainRequired: boolean; readonly underdrainProvided: boolean;
+  readonly underdrainDiaIn: number | null; readonly underdrainSlopePct: number | null; readonly underdrainManningN: number; readonly underdrainCount: number;
+  readonly underdrainCapacityCfs: number | null; readonly underdrainVelocityFps: number | null; readonly underdrainUtilization: number | null;
+  readonly overflowChecked: boolean; readonly overflowWeirLengthFt: number | null; readonly overflowHeadFt: number | null;
+  readonly weirCoefficient: number; readonly peakInflowCfs: number | null; readonly overflowCapacityCfs: number | null; readonly overflowUtilization: number | null;
+  readonly waterTableDepthFt: number | null; readonly minGroundwaterSeparationFt: number; readonly groundwaterSeparationFt: number | null;
+  readonly checks: {
+    readonly storageOk: boolean; readonly pondingDepthOk: boolean;
+    readonly surfaceDraindownOk: boolean; readonly totalDraindownOk: boolean;
+    readonly underdrainCapacityOk: boolean; readonly groundwaterSeparationOk: boolean | null; readonly overflowOk: boolean | null;
+  };
+}
+export interface CivilBioretentionBasinCheckResult { readonly calc: "civil.bioretention_basin"; readonly status: CivilBioretentionStatus; readonly detail: CivilBioretentionBasinResult; readonly calculation: RunResult }
+export interface CivilBioretentionBasinBlockResult { readonly template: "civil.bioretention_basin"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
 export interface CivilInletChartBoxSpec {
   readonly x: Measure; readonly y: Measure; readonly width: Measure; readonly height: Measure;
 }
