@@ -17146,6 +17146,70 @@ export default defineScript({
 });
 ```
 
+## Review construction cost assumptions before a meeting
+
+Read gross floor area and extend private labor and material allowances in cents per square metre. With no rates the report asks for inputs. Nothing is published.
+
+Run it: `npm run example -- construction-cost --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/construction-cost.ts`](../../packages/bim-script/examples/construction-cost.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Supply private labor and material allowances in cents per square metre.
+import { cost, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    labor: { type: "number", label: "Labor in cents per m²", default: 0, min: 0 },
+    material: { type: "number", label: "Materials in cents per m²", default: 0, min: 0 },
+  },
+  run(ctx, { labor, material }) {
+    const { grossArea, notMeasured } = documents.designMetrics(ctx);
+    const area = grossArea.total.value;
+    if (!area || notMeasured.count || !(labor + material)) {
+      ctx.report("Check scope and enter rates before pricing", { area, unmeasured: notMeasured.count });
+      return;
+    }
+    ctx.report("Preliminary allowances", cost.constructionAllowances("USD", area, [
+      { name: "Included work", labor, material, other: 0, unsplit: 0 },
+    ]));
+  },
+});
+```
+
+## Preview a booking page and request a Mutiny Meet link
+
+Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.
+
+Run it: `npm run example -- meeting-link --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/meeting-link.ts`](../../packages/bim-script/examples/meeting-link.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// On hosted Main, supply a fresh UUID to propose a link. A preview never grants access.
+import { defineScript, rendering } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Inspect a guest view or request a project meeting link." },
+  reads: { all: true },
+  parameters: {
+    requestId: { type: "text", label: "New booking request UUID", default: "", maxLength: 36 },
+    revoke: { type: "text", label: "Or retire this link ID", default: "", maxLength: 36 },
+    title: { type: "text", label: "Meeting title", default: "Project review", maxLength: 90 },
+    preview: { type: "boolean", label: "Include current and future guest views", default: false },
+  },
+  run(ctx, { requestId, revoke, title, preview }) {
+    if (revoke) rendering.meetingLink(ctx, {action:"revokeMeetingLink", id:revoke});
+    else if (requestId) rendering.meetingLink(ctx, {action:"meetingLink", requestId, title, preview});
+    else {
+      const { revision, startViewId, records, shapes, omitted } = rendering.showcaseSnapshot(ctx);
+      ctx.report("Meeting preview", { revision, startViewId, records, shapes, omitted });
+    }
+  },
+});
+```
+
 ## Publish or withdraw a showcase release
 
 Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.
@@ -23917,24 +23981,26 @@ export default defineScript({
 
 ## One-page site summary for Parcel B-1 (G-011)
 
-Prints zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state. The unverified FAR limit marks the zoning block, the pro forma amounts are withheld, carbon reads not estimated, and Print Proof checks the page.
+Prints zoning fit, yield, cost, embodied carbon (A1–A3) and optional side-by-side design options for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.
 
 Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-summary-sheet.ts`](../../packages/bim-script/examples/site-summary-sheet.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A one-page site summary for Parcel B-1: zoning fit, yield, cost and carbon, each figure
- * with its source and state, as on Showcase sheet G-011. Every zoning control is stated with
- * its source. Floors outside the parcel prevent a parcel FAR comparison. The pro forma
- * assumptions are PLACEHOLDERS. They stay in the script. The
- * amounts print as "withheld" unless you turn showAmounts on. Carbon reads "not estimated".
- * The page gives no verdict. Print Proof then checks the page and gives its print hash.
- * It reads the model's first parcel; on a model with none, the zoning block says so.
+ * A one-page site summary for Parcel B-1: zoning fit, yield, cost, embodied carbon (A1 to A3)
+ * and optional side-by-side design options, each figure with its source and state, as on
+ * Showcase sheet G-011. Every zoning control is stated with its source. Floors outside the
+ * parcel prevent a parcel FAR comparison. The pro forma and carbon assumptions are
+ * PLACEHOLDERS and stay in the script (never stored in the model). Amounts print as
+ * "withheld" unless you turn showAmounts on. When includeCarbon is false, carbon reads
+ * "not estimated" (never zero). Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
+ * update an existing sheet in place. The page gives no verdict. Print Proof checks the page
+ * and gives its print hash; issue for decision via the drawing-set flow (purpose: "decision").
  *
  * npm run example -- site-summary-sheet
  */
-import { defineScript, documents, type ProFormaInput, type SiteSummarySheetSpec } from "@permitzip/bim-script";
+import { defineScript, documents, type ProFormaInput, type SiteSummaryCarbonSpec, type SiteSummarySheetSpec } from "@permitzip/bim-script";
 
 const TABLE = "Synthetic C-2 zoning table (made-up figures)";
 const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
@@ -23966,16 +24032,41 @@ const proForma: ProFormaInput = {
   ignore: ["struct.roof_ordinary", "corridor"],
 };
 
+// PLACEHOLDER A1–A3 factors, for illustration only. Never stored in the model.
+const illustrativeCarbon: SiteSummaryCarbonSpec = {
+  source: "Illustrative A1–A3 material factors (made-up figures)",
+  version: "demo-1",
+  verified: false,
+  factors: {
+    "architecture.concrete_slab": { kgCO2ePerUnit: 0.14, declaredUnit: "kg", densityKgPerM3: 2400 },
+    "architecture.concrete": { kgCO2ePerUnit: 0.14, declaredUnit: "kg", densityKgPerM3: 2400 },
+    "architecture.cmu_concrete": { kgCO2ePerUnit: 0.12, declaredUnit: "kg", densityKgPerM3: 1900 },
+    "architecture.gypsum_partition": { kgCO2ePerUnit: 0.24, declaredUnit: "kg", densityKgPerM3: 800 },
+  },
+};
+
 export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {
     showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
+    metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m²)", default: false },
+    includeCarbon: { type: "boolean", label: "Include illustrative A1–A3 embodied carbon", default: false },
+    refresh: { type: "boolean", label: "Refresh existing sheet in place", default: false },
   },
-  run(ctx, { showAmounts }) {
+  run(ctx, { showAmounts, metric, includeCarbon, refresh }) {
     ctx.label("One-page site summary for Parcel B-1");
     ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
-    const page = documents.siteSummarySheet(ctx, { number: "G-011A", name: "SITE SUMMARY (SCRIPT)", sources, proForma, showAmounts });
+    const page = documents.siteSummarySheet(ctx, {
+      number: "G-011A",
+      name: "SITE SUMMARY (SCRIPT)",
+      sources,
+      proForma,
+      showAmounts,
+      units: metric ? "metric" : "imperial",
+      refresh,
+      ...(includeCarbon ? { carbon: illustrativeCarbon } : {}),
+    });
     ctx.report("Blocks", page.blocks.map((b) => ({ block: b.name, state: b.state, rows: b.rows.map((r) => `${r.label}: ${r.value} (${r.state})`) })));
     const proof = documents.proofSheet(ctx, page.sheetId);
     ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof.counts);
@@ -43636,6 +43727,104 @@ export default defineScript({
     const added = demo ? review.points.filter((p) => p.status === "new_point").map((p) => building.addSurveyBenchmark(ctx, p)) : [];
     if (added.length) ctx.note({ publicNote: "Checked the received control list and added CP-10 as a site benchmark." });
     ctx.label(`Survey control: ${review.counts.matches} match, ${review.counts.differs} differ, ${review.counts.not_comparable} not comparable; staged ${added.join(", ") || "nothing"}`);
+  },
+});
+```
+
+## Owner-received survey control with purpose, recipient, CSV digest pin, and placed part insertion points
+
+Verifies the raw SHA-256 digest of an owner-received survey control CSV before parsing, records explicit purpose and recipient, checks placed monument part insertion points against the received control coordinates, and stages a new benchmark carrying the owner metadata.
+
+Run it: `npm run example -- survey-control-owner`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/survey-control-owner.ts`](../../packages/bim-script/examples/survey-control-owner.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Owner-received survey control list with purpose, recipient, SHA-256 CSV
+ * digest pin, and placed part insertion point verification (#2342).
+ *
+ * Sets a made-up metric site frame (EPSG:32618, WGS84, NAVD88, m), places two
+ * survey monument parts (MON-1 on control, MON-2 shifted 25 mm east), verifies
+ * the received CSV's exact SHA-256 pin before parsing, records explicit
+ * `purpose` and `recipient`, and compares both saved benchmarks and placed part
+ * insertion points against the received coordinates.
+ *
+ * Run: npm run example -- survey-control-owner
+ */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const m = units.m;
+const mm = units.mm;
+
+const CSV = [
+  "id,easting,northing,elevation",
+  "MON-1,10.000,20.000,100.000",
+  "MON-2,30.000,20.000,100.000",
+  "CP-NEW,50.000,40.000,100.500",
+].join("\n");
+
+// Exact SHA-256 of the raw UTF-8 bytes of CSV above.
+const CSV_SHA256 = "sha256:fd6350bd579313a2e9ad503fced36b81fed63bdc9c381d508ba7a9b679b96b75";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "part"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L-SITE", name: "Site Datum", elevation: m(0) });
+    ctx.edit({ type: "set_project_origin", mode: "relocate_project", shared: { eastWest: 0, northSouth: 0, elevation: 100_000 } });
+    building.setSiteCrs(ctx, {
+      crsCode: "EPSG:32618",
+      horizontalDatum: "WGS84",
+      verticalDatum: "NAVD88",
+      linearUnit: "m",
+      benchmarks: [
+        { id: "MON-1", name: "MON-1", easting: m(10), northing: m(20), elevation: m(100), description: "Site control monument 1" },
+        { id: "MON-2", name: "MON-2", easting: m(30), northing: m(20), elevation: m(100), description: "Site control monument 2" },
+      ],
+    });
+
+    const monument = parts.part("Survey monument", { type: "200 x 200", category: "generic" });
+    monument.box({ length: mm(200), width: mm(200), height: mm(100) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.survey-monument", definition: monument.build() }] });
+
+    // MON-1 matches control exactly; MON-2 sits 25 mm east of the received control coordinate.
+    const mon1 = equipment.place(ctx, { level, type: "example.survey-monument", mark: "MON-1", at: { x: m(10), y: m(20) } });
+    const mon2 = equipment.place(ctx, { level, type: "example.survey-monument", mark: "MON-2", at: { x: m(30.025), y: m(20) } });
+
+    const review = building.reviewSurveyControl(ctx, {
+      source: { id: "owner-control-pkg", revision: "R1" },
+      purpose: "Owner-issued control for foundation set-out",
+      recipient: "Site & structural layout team",
+      crs: "EPSG:32618",
+      horizontalDatum: "WGS84",
+      verticalDatum: "NAVD88",
+      units: "m",
+      csv: CSV,
+      expectedDigest: CSV_SHA256,
+      tolerance: { horizontal: mm(10), vertical: mm(5) },
+      parts: [mon1.id, { partId: mon2.id, pointId: "MON-2" }],
+    });
+
+    const added = review.points.filter((p) => p.status === "new_point").map((p) => building.addSurveyBenchmark(ctx, p));
+    ctx.report("Owner survey control review", {
+      purpose: review.purpose,
+      recipient: review.recipient,
+      csvDigest: review.csvDigest,
+      counts: review.counts,
+      partCounts: review.partCounts,
+      partChecks: review.partChecks.map((p) => ({
+        partId: p.partId,
+        partMark: p.partMark,
+        pointId: p.pointId,
+        status: p.status,
+        deltaMm: p.deltaMm,
+        reason: p.reason,
+      })),
+      stagedBenchmarks: added,
+    });
+    ctx.note({ publicNote: `Verified owner survey control (${review.purpose}) and checked ${review.partChecks.length} placed monument parts.` });
+    ctx.label(`Owner survey control: ${review.partCounts.matches} part matches, ${review.partCounts.differs} differs; staged ${added.join(", ")}`);
   },
 });
 ```
