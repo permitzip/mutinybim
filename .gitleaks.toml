@@ -54,7 +54,6 @@ regexes = [
   '''^stage1_wet_deflection_in$''',
   '''^suction_pressure_150_psi$''',
   '''^suction_velocity_150_fps$''',
-  '''^suction_(pressure_150_psi|velocity_150_fps)$'''
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).
