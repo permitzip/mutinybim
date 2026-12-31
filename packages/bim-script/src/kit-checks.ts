@@ -31,6 +31,7 @@ export type {
   WallSlabContactItem, WallSlabContactReport, WallSlabContactSummary, WallSlabContactUnsupportedSpan, WallSlabContactWitness,
 };
 import {
+  partGeometryEpoch,
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
   referenceSurfaceContacts,
@@ -106,6 +107,9 @@ export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFir
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import { dockLeveller } from "./kit-dock-leveller";
+import { placedPartFit } from "./kit-placed-fit";
+export type { PlacedPartFitSpec } from "./kit-placed-fit";
+export type { PartPlacementAnswer } from "@permitzip/bim-moves";
 export type { DockLevellerFixture } from "@permitzip/bim-moves";
 import { steerSlew, type SteerSlewCheck } from "./kit-steer-slew";
 export type { SteerSlewCheck };
@@ -1076,9 +1080,37 @@ export function evaluateClashes(
   return finish(clashSteps(model, options, touchedIds, input, linkedSources));
 }
 
-/** One index for many checks of a model and its trial copies, all with the same options but for `ids`. It follows each copy's own changes. */
+/** One index for many checks of a model and its trial copies. It follows each copy's own changes. */
 export interface TrialClashIndex {
-  at?: { readonly engine: LintEngine; readonly model: ModelState; readonly linked: readonly LinkedSurfaceSource[] };
+  at?: {
+    readonly engine: LintEngine; readonly model: ModelState; readonly linked: readonly LinkedSurfaceSource[];
+    /** The rules the index was made for, by id, or null for every rule in force. */
+    readonly rules: string | null;
+    /** What it has already answered on this very model. Dropped with the first edit. */
+    readonly answers?: ClashAnswers;
+  };
+  /** Set where the same question may be asked again: a running script. */
+  readonly keepAnswers?: true;
+}
+
+/** One check's findings, and what it said of the rules on the way. */
+interface ClashAnswer {
+  readonly findings: readonly Finding[];
+  readonly unavailable: readonly RuleNotRun[];
+  readonly checked: readonly string[];
+  readonly belowThreshold: readonly string[];
+}
+/** By the question asked. `shapes`: a part's shape can load with no edit to say so. */
+interface ClashAnswers { readonly shapes: string; readonly byQuestion: Map<string, ClashAnswer> }
+/** More questions than a script asks of one state. Each holds only its findings. */
+const MOST_KEPT_ANSWERS = 16;
+
+/** Each running script's own index. Another script, run or model never sees it. */
+const SCRIPT_INDEX = new WeakMap<ScriptContext, TrialClashIndex>();
+function scriptIndexOf(ctx: ScriptContext): TrialClashIndex {
+  let held = SCRIPT_INDEX.get(ctx);
+  if (!held) SCRIPT_INDEX.set(ctx, held = { keepAnswers: true });
+  return held;
 }
 
 /** `evaluateClashes` on one of many trial copies. Only what differs from the copy checked before is indexed again: its own records, and the linked models when they aren't the same ones. */
@@ -1113,6 +1145,40 @@ const NO_LINKED: readonly LinkedSurfaceSource[] = [];
 // Re-expanding a bounded scope would add the next page of instances while
 // the report and junction preload still describe only the first page.
 function* scopedClashSteps(
+  model: ModelState,
+  options: RawClashReportOptions,
+  scoped: readonly string[],
+  input?: ModelSlice | ModelState,
+  linkedSources?: readonly LinkedSurfaceSource[],
+  unavailable?: RuleNotRun[],
+  belowThreshold?: Set<string>,
+  checked?: Set<string>,
+  reuse?: ClashIndexReuse,
+  trials?: TrialClashIndex,
+): Steps<readonly Finding[]> {
+  if (!trials?.keepAnswers) return yield* freshClashSteps(model, options, scoped, input, linkedSources, unavailable, belowThreshold, checked, reuse, trials);
+  const question = JSON.stringify([options, scoped]);
+  const shapes = partGeometryEpoch();
+  const held = trials.at?.model === model && trials.at.answers?.shapes === shapes ? trials.at.answers.byQuestion.get(question) : undefined;
+  const answer = held ?? (yield* (function* (): Steps<ClashAnswer> {
+    const said = { unavailable: [] as RuleNotRun[], belowThreshold: new Set<string>(), checked: new Set<string>() };
+    const findings = yield* freshClashSteps(model, options, scoped, input, linkedSources, said.unavailable, said.belowThreshold, said.checked, reuse, trials);
+    return { findings, unavailable: said.unavailable, checked: [...said.checked], belowThreshold: [...said.belowThreshold] };
+  })());
+  const at = trials.at;
+  if (!held && at?.model === model) {
+    const answers = at.answers?.shapes === shapes && at.answers.byQuestion.size < MOST_KEPT_ANSWERS ? at.answers : { shapes, byQuestion: new Map<string, ClashAnswer>() };
+    answers.byQuestion.set(question, answer);
+    trials.at = { ...at, answers };
+  }
+  for (const row of answer.unavailable) unavailable?.push({ ...row });
+  for (const id of answer.checked) checked?.add(id);
+  for (const key of answer.belowThreshold) belowThreshold?.add(key);
+  // A script owns the list it gets, and may change it. The kept one stays as it was found.
+  return structuredClone(answer.findings);
+}
+
+function* freshClashSteps(
   model: ModelState,
   options: RawClashReportOptions,
   scoped: readonly string[],
@@ -1199,7 +1265,9 @@ function* scopedClashSteps(
     }
   }
   const fixed = reviews.length ? [...activeLintRules().filter((rule) => !rules || rules.has(rule.id)), ...reviews] : null;
-  const standing = trials?.at;
+  const fixedIds = fixed ? fixed.map((rule) => rule.id).join() : null;
+  const last = trials?.at;
+  const standing = last?.rules === fixedIds ? last : undefined;
   const engine = standing?.engine ?? new LintEngine(fixed);
   // Findings of other types are dropped below, so their rules don't run: one of them draws every sheet.
   const running = rules
@@ -1212,7 +1280,7 @@ function* scopedClashSteps(
     if (standing.linked !== linkedInForce) engine.setLinked(linkedIndexesFromSources(linkedInForce));
     engine.advance(model, changesBetween(standing.model.elements, model.elements).map(({ id }) => id));
   } else yield* engine.buildSteps(model, linkedIndexesFromSources(linkedInForce), reuse?.last && { engine: reuse.last, changedIds: reuse.changedIds });
-  if (trials) trials.at = { engine, model, linked: linkedInForce };
+  if (trials) trials.at = { engine, model, linked: linkedInForce, rules: fixedIds };
   if (reuse) reuse.last = engine;
   // A level or zone read can be complete for that area alone. A rule that reads the whole model must not take it for the whole.
   const coverage = { partial: !!options.partialModel || (!!slice && (!slice.complete || slice.areaOnly === true)) };
@@ -1536,6 +1604,7 @@ function* reportSteps(
   touchedIds: readonly string[],
   input: ModelSlice | ModelState | undefined,
   linkedSources: readonly LinkedSurfaceSource[] | undefined,
+  trials?: TrialClashIndex,
 ): Steps<ClashReport> {
   const reach = touchedScopeOf(model, options, touchedIds);
   const scoped = reach?.ids ?? touchedIds;
@@ -1544,7 +1613,7 @@ function* reportSteps(
   // Track those identities only for comparisons that filter severities.
   const trackSeverity = options.compare && options.minSeverity && options.minSeverity !== "info";
   const hiddenAfter = trackSeverity ? new Set<string>() : undefined;
-  const all = yield* scopedClashSteps(model, options, scoped, input, linkedSources, unavailable, hiddenAfter);
+  const all = yield* scopedClashSteps(model, options, scoped, input, linkedSources, unavailable, hiddenAfter, undefined, undefined, trials);
   yield;
   const verificationCoverage = options.verificationCoverage
     ? evaluateVerificationCoverage(model, options, scoped, input)
@@ -1561,7 +1630,7 @@ function* reportSteps(
   // Keep exactly the same touched IDs, type reach, filters and attached geometry on both sides.
   const beforeUnavailable: RuleNotRun[] = [];
   const hiddenBefore = trackSeverity ? new Set<string>() : undefined;
-  const original = yield* scopedClashSteps(before, options, scoped, input, linkedSources, beforeUnavailable, hiddenBefore);
+  const original = yield* scopedClashSteps(before, options, scoped, input, linkedSources, beforeUnavailable, hiddenBefore, undefined, undefined, trials);
   yield;
   const failed = notCheckedWords(original) ?? notCheckedWords(all)
     ?? coverageGap(options, model, unavailable, original, "edited", hiddenAfter) ?? coverageGap(options, before, beforeUnavailable, all, "input", hiddenBefore);
@@ -2327,7 +2396,7 @@ export function runClashCheck(ctx: ScriptContext, spec: ClashCheckSpec, checked?
     const slice = sliceOf(ctx);
     const reach = touchedScopeOf(model, raw, touchedIds);
     const unavailable: RuleNotRun[] = [];
-    const all = finish(scopedClashSteps(model, raw, reach?.ids ?? touchedIds, slice, undefined, unavailable, undefined, checked));
+    const all = finish(scopedClashSteps(model, raw, reach?.ids ?? touchedIds, slice, undefined, unavailable, undefined, checked, undefined, scriptIndexOf(ctx)));
     if (!comparingResults(ctx)) {
       const cut = touchedScopeWarning(reach);
       if (cut) ctx.report("Clash check scope cut short", cut);
@@ -2453,6 +2522,7 @@ export const checks = {
   drivenMotion,
   trailerHitch,
   move,
+  placedPartFit,
   /** Check a move (slide, turn/slew, steered vehicle, path) or standing position against live operational site-safety zones. */
   safetyZones: safetyZonesCheck,
   /** Ask about an unmarked split only when all saved dividers and floor cuts are visible. */
@@ -2834,7 +2904,7 @@ export const checks = {
   clashReport(ctx: ScriptContext, spec: ClashReportSpec = {}): ClashReport {
     if (spec.compare !== undefined && typeof spec.compare !== "boolean") throw new ScriptBuildError("Set compare to true or false.");
     const raw = { ...toRawOptions(spec), ...(spec.compare ? { compare: true } : {}) };
-    return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds, sliceOf(ctx)));
+    return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => finish(reportSteps(model, raw, touchedIds, sliceOf(ctx), undefined, scriptIndexOf(ctx))));
   },
   /**
    * The finding ledger for some elements (#2261): each finding about them (clashes checked near them, the model's own
