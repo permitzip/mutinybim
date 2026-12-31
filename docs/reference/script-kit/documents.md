@@ -174,6 +174,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.findUnderlayVectorMarks`](#documentsfindunderlayvectormarks): Find every copy of a chosen exemplar on a linked vector PDF page, or only inside a region (page points).
 - [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks.
 - [`documents.readDrawingSchedule`](#documentsreaddrawingschedule): Read a calibrated vector plan schedule by source column edges (left inclusive, right exclusive) and inclusive y range without the header.
+- [`documents.proposeCitedPdfHeadings`](#documentsproposecitedpdfheadings): Propose ordered schedule column headings and legend code/description entries from a cited linked vector PDF page (drawing_underlay), with exact page numbers, digests, bounding boxes in PDF points, confidence levels, and warnings.
+- [`documents.applyCitedPdfHeadings`](#documentsapplycitedpdfheadings): Stage creating a cited static schedule table and/or cited legend table (and optional sheet placement via sheet, scheduleAt, legendAt) from a linked vector PDF page as one atomic, reviewable, single-undo edit.
 - [`documents.readDrawingTags`](#documentsreaddrawingtags): Reads tags like WC-1 from a scaled plan linked on a level: mark, model position and layer of each, and a count per mark.
 - [`documents.reviewSourceIntake`](#documentsreviewsourceintake): Review declared source mount candidates and copy/link destination conflicts without reading, renaming or writing source files.
 - [`documents.reviewedLayout`](#documentsreviewedlayout): Prepare a draft client layout for ctx.decisions.record.
@@ -7710,6 +7712,171 @@ export default defineScript({
     ctx.note({ publicNote: "Place the scheduled fixtures at their plan tags and report unmapped prefixes." });
     ctx.label("Place fixtures from the tags on a plumbing plan");
     ctx.report("Fixture tags read", { counts: read.counts, placed: placed.length, scheduled, notes: read.notes });
+  },
+});
+```
+
+</details>
+
+## documents.proposeCitedPdfHeadings
+
+Propose ordered schedule column headings and legend code/description entries from a cited linked vector PDF page (drawing_underlay), with exact page numbers, digests, bounding boxes in PDF points, confidence levels, and warnings. Optionally scope with scheduleRegion, legendRegion, or layers. Read-only: changes nothing and fails closed on raster, text-less, or non-PDF underlays without guessing. Follow with documents.applyCitedPdfHeadings to stage both as one atomic edit. Example cited-pdf-schedule-legend.
+
+```ts
+proposeCitedPdfHeadings(ctx: ScriptContext, spec: ProposeCitedPdfHeadingsSpec): CitedPdfHeadingsProposal
+```
+
+Topics: cited schedule headings, pdf schedule headings, pdf legend, propose schedule headings, vector PDF, underlay, schedule headings, legend entries, source citation, page citation, drawing_underlay
+
+Search phrases: propose schedule headings from PDF, extract schedule headings and legend from PDF, cited PDF schedule headings, propose legend from vector PDF, read PDF table headings
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const pdf = documents.linkCad(ctx, { name: "M-601.pdf", format: "pdf", page: 1, paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "TEXT" }], segments: [], texts: [{ x: 40, y: 460, text: "MARK", height: 9, layer: "TEXT" }, { x: 140, y: 460, text: "DESCRIPTION", height: 9, layer: "TEXT" }, { x: 40, y: 240, text: "LEGEND", height: 10, layer: "TEXT" }, { x: 40, y: 215, text: "SD — Supply Diffuser", height: 8, layer: "TEXT" }] } });
+    const proposal = documents.proposeCitedPdfHeadings(ctx, { underlayId: pdf });
+    ctx.report("Proposal", proposal);
+  },
+});
+```
+
+</details>
+
+## documents.applyCitedPdfHeadings
+
+Stage creating a cited static schedule table and/or cited legend table (and optional sheet placement via sheet, scheduleAt, legendAt) from a linked vector PDF page as one atomic, reviewable, single-undo edit. Uses native staticTable views with automatic PDF source citation footers, supports human overrides via schedule.headings and legend.entries, and never adds PDF entries to native model quantities or bypasses script approval. Example cited-pdf-schedule-legend.
+
+```ts
+applyCitedPdfHeadings(ctx: ScriptContext, spec: ApplyCitedPdfHeadingsSpec): ApplyCitedPdfHeadingsResult
+```
+
+Topics: cited schedule headings, apply cited PDF headings, stage schedule and legend, pdf schedule, pdf legend, atomic edit, staticTable, source citation, vector PDF
+
+Search phrases: stage cited PDF schedule and legend, create schedule and legend from PDF, apply proposed PDF schedule headings, approve PDF schedule headings and legend as one edit
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Propose schedule column headings and a symbol legend from a cited linked vector PDF page,
+ * review the proposal and source citations, then stage both the cited schedule table and
+ * cited legend table (and place them on a sheet) as one atomic reviewable edit.
+ */
+import { defineScript, building, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay", "sheet", "view"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Propose and stage cited PDF schedule headings and legend");
+    ctx.note({
+      publicNote:
+        "Linked a synthetic vector PDF schedule and legend page, proposed cited schedule headings and legend entries, and staged both native static tables onto sheet G-234 as one atomic edit.",
+    });
+
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const pdf = documents.linkCad(ctx, {
+      id: "pdf-cited-m601",
+      name: "M-601-Schedules.pdf",
+      format: "pdf",
+      page: 2,
+      paperScale: "1:50",
+      host: { kind: "level", level },
+      vectors: {
+        layers: [{ name: "TEXT" }, { name: "GRID" }],
+        segments: [
+          // Schedule header bottom rule and vertical column dividers
+          { x1: 35, y1: 448, x2: 530, y2: 448, layer: "GRID" },
+          { x1: 110, y1: 448, x2: 110, y2: 486, layer: "GRID" },
+          { x1: 270, y1: 448, x2: 270, y2: 486, layer: "GRID" },
+          { x1: 390, y1: 448, x2: 390, y2: 486, layer: "GRID" },
+        ],
+        texts: [
+          // Schedule title + header band + sample body row
+          { x: 40, y: 500, text: "EQUIPMENT SCHEDULE", height: 12, layer: "TEXT" },
+          { x: 42, y: 468, text: "MARK", height: 9, layer: "TEXT" },
+          { x: 118, y: 468, text: "DESCRIPTION", height: 9, layer: "TEXT" },
+          { x: 278, y: 468, text: "CAPACITY", height: 9, layer: "TEXT" },
+          { x: 398, y: 468, text: "NOTES", height: 9, layer: "TEXT" },
+          { x: 42, y: 432, text: "EQ-1", height: 8, layer: "TEXT" },
+          { x: 118, y: 432, text: "Primary Unit", height: 8, layer: "TEXT" },
+          { x: 278, y: 432, text: "100", height: 8, layer: "TEXT" },
+          { x: 398, y: 432, text: "Roof mounted", height: 8, layer: "TEXT" },
+          // Legend block below the schedule
+          { x: 40, y: 260, text: "SYMBOL LEGEND", height: 11, layer: "TEXT" },
+          { x: 40, y: 238, text: "CODE", height: 8, layer: "TEXT" },
+          { x: 120, y: 238, text: "DESCRIPTION", height: 8, layer: "TEXT" },
+          { x: 40, y: 218, text: "SD", height: 8, layer: "TEXT" },
+          { x: 120, y: 218, text: "Supply Diffuser", height: 8, layer: "TEXT" },
+          { x: 40, y: 198, text: "RG", height: 8, layer: "TEXT" },
+          { x: 120, y: 198, text: "Return Grille", height: 8, layer: "TEXT" },
+          { x: 40, y: 178, text: "EF — Exhaust Fan", height: 8, layer: "TEXT" },
+        ],
+      },
+    });
+
+    const scheduleRegion = { minX: 35, minY: 420, maxX: 530, maxY: 515 };
+    const legendRegion = { minX: 35, minY: 165, maxX: 360, maxY: 275 };
+
+    // 1. Read-only proposal with exact page citations and coordinates.
+    const proposal = documents.proposeCitedPdfHeadings(ctx, {
+      underlayId: pdf,
+      scheduleRegion,
+      legendRegion,
+    });
+    if (proposal.status !== "proposed") {
+      ctx.report("Proposal unavailable", proposal);
+      return;
+    }
+
+    // 2. Stage both the cited schedule table and cited legend onto a sheet as one atomic edit.
+    const sheet = documents.sheet(ctx, {
+      id: "sheet-g234",
+      number: "G-234",
+      name: "CITED PDF SCHEDULE & LEGEND",
+      discipline: "general",
+    });
+
+    const staged = documents.applyCitedPdfHeadings(ctx, {
+      underlayId: pdf,
+      scheduleRegion,
+      legendRegion,
+      schedule: {
+        id: "sched-cited-m601",
+        name: "CITED EQUIPMENT SCHEDULE (P.2)",
+        graphics: { border: "box", headerFill: "light" },
+      },
+      legend: {
+        id: "legend-cited-m601",
+        name: "CITED SYMBOL LEGEND (P.2)",
+        includeCitationColumn: true,
+        graphics: { border: "box", headerFill: "light", zebraStripe: true },
+      },
+      sheet,
+      scheduleAt: { x: units.mm(240), y: units.mm(140) },
+      legendAt: { x: units.mm(240), y: units.mm(300) },
+    });
+
+    ctx.report("Cited PDF proposal", {
+      summary: proposal.summary,
+      citation: proposal.citation,
+      headings: proposal.schedule.headings.map((h) => ({ key: h.key, label: h.label, confidence: h.confidence })),
+      legendEntries: proposal.legend.entries.map((e) => ({ code: e.code, description: e.description })),
+      staged: {
+        scheduleViewId: staged.scheduleViewId,
+        legendViewId: staged.legendViewId,
+        scheduleHeadingCount: staged.scheduleHeadingCount,
+        legendEntryCount: staged.legendEntryCount,
+      },
+    });
   },
 });
 ```

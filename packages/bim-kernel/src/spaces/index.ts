@@ -8,6 +8,7 @@ export * from "./underlay-revision";
 export * from "./underlay-opening";
 export * from "./underlay-vector-marks";
 export * from "./underlay-vector-mark-search";
+export * from "./underlay-cited-headings";
 export * from "./analytical-boundaries";
 export { planPiecesOutside } from "./uncovered-plan";
 export { OverheadReader, type SlabOverhead } from "./overhead";

@@ -13485,6 +13485,166 @@ export interface DrawingScheduleRead {
   readonly rows: readonly { readonly y: number; readonly cells: readonly string[] }[];
   readonly notes: readonly string[];
 }
+/** A rectangular box on a PDF page in PDF points (y up). */
+export interface CitedPdfRegion {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+export interface ProposeCitedPdfHeadingsSpec {
+  /** Id or unique source name of a linked vector PDF drawing_underlay. */
+  readonly underlayId: string;
+  readonly scheduleRegion?: CitedPdfRegion;
+  readonly legendRegion?: CitedPdfRegion;
+  readonly layers?: readonly string[];
+  readonly rowTolerancePt?: number;
+  readonly columnGapPt?: number;
+}
+export interface CitedPdfSource {
+  readonly underlayId: string;
+  readonly sourceName: string;
+  readonly sourceRef: string;
+  readonly page: number;
+  readonly sourceDigest?: string;
+  readonly sourceFileDigest?: string;
+  readonly vectorsDigest?: string;
+  readonly sourceUnit: "pdf-point";
+}
+export interface CitedPdfItemCitation {
+  readonly underlayId: string;
+  readonly sourceName: string;
+  readonly sourceRef: string;
+  readonly page: number;
+  readonly sourceDigest?: string;
+  readonly sourceFileDigest?: string;
+  readonly bounds: CitedPdfRegion;
+}
+export type CitedProposalConfidence = "high" | "medium" | "low";
+export type CitedProposalWarningCode =
+  | "truncated_vectors"
+  | "rotated_text_skipped"
+  | "duplicate_heading"
+  | "short_heading"
+  | "merged_heading"
+  | "clamped_heading"
+  | "column_limit_exceeded"
+  | "no_schedule_detected"
+  | "duplicate_legend_code"
+  | "orphan_legend_code"
+  | "unparsed_legend_line"
+  | "no_legend_detected";
+export interface CitedPdfProposalWarning {
+  readonly code: CitedProposalWarningCode;
+  readonly message: string;
+  readonly bounds?: CitedPdfRegion;
+}
+export interface ProposedScheduleHeading {
+  readonly key: string;
+  readonly label: string;
+  readonly index: number;
+  readonly bounds: CitedPdfRegion;
+  readonly textIndices: readonly number[];
+  readonly layer: string;
+  readonly confidence: CitedProposalConfidence;
+  readonly warnings: readonly string[];
+  readonly citation: CitedPdfItemCitation;
+}
+export interface ProposedLegendEntry {
+  readonly code: string;
+  readonly description: string;
+  readonly rowIndex: number;
+  readonly bounds: CitedPdfRegion;
+  readonly textIndices: readonly number[];
+  readonly layer: string;
+  readonly confidence: CitedProposalConfidence;
+  readonly warnings: readonly string[];
+  readonly citation: CitedPdfItemCitation;
+}
+export interface ProposedScheduleSection {
+  readonly detected: boolean;
+  readonly region?: CitedPdfRegion;
+  readonly headings: readonly ProposedScheduleHeading[];
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly citationLine: string;
+}
+export interface ProposedLegendSection {
+  readonly detected: boolean;
+  readonly region?: CitedPdfRegion;
+  readonly entries: readonly ProposedLegendEntry[];
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly citationLine: string;
+}
+export type CitedPdfUnavailableCode =
+  | "missing_underlay"
+  | "not_pdf"
+  | "missing_vectors"
+  | "no_vectors"
+  | "no_text"
+  | "invalid_region"
+  | "invalid_layers"
+  | "invalid_options"
+  | "empty_region"
+  | "nothing_detected";
+export interface CitedPdfHeadingsProposed {
+  readonly status: "proposed";
+  readonly citation: CitedPdfSource;
+  readonly schedule: ProposedScheduleSection;
+  readonly legend: ProposedLegendSection;
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly summary: string;
+}
+export interface CitedPdfHeadingsUnavailable {
+  readonly status: "unavailable";
+  readonly code: CitedPdfUnavailableCode;
+  readonly reason: string;
+}
+export type CitedPdfHeadingsProposal = CitedPdfHeadingsProposed | CitedPdfHeadingsUnavailable;
+export interface CitedScheduleHeadingInput {
+  readonly key?: string;
+  readonly label: string;
+  readonly align?: "left" | "center" | "right";
+  readonly widthMm?: number;
+}
+export interface CitedScheduleApplySpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly headings?: readonly CitedScheduleHeadingInput[];
+  readonly rows?: readonly StaticTableRow[];
+  readonly footerNotes?: readonly string[];
+  readonly graphics?: SheetTableGraphics;
+}
+export interface CitedLegendEntryInput {
+  readonly code: string;
+  readonly description: string;
+  readonly citation?: string | CitedPdfItemCitation;
+}
+export interface CitedLegendApplySpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly entries?: readonly CitedLegendEntryInput[];
+  readonly includeCitationColumn?: boolean;
+  readonly footerNotes?: readonly string[];
+  readonly graphics?: SheetTableGraphics;
+}
+export interface ApplyCitedPdfHeadingsSpec extends ProposeCitedPdfHeadingsSpec {
+  readonly schedule?: CitedScheduleApplySpec | false;
+  readonly legend?: CitedLegendApplySpec | false;
+  readonly sheet?: string;
+  readonly scheduleAt?: { readonly x: Measure; readonly y: Measure };
+  readonly legendAt?: { readonly x: Measure; readonly y: Measure };
+}
+export interface ApplyCitedPdfHeadingsResult {
+  readonly citation: CitedPdfSource;
+  readonly proposal: CitedPdfHeadingsProposed;
+  readonly scheduleViewId?: string;
+  readonly scheduleViewportId?: string;
+  readonly scheduleHeadingCount: number;
+  readonly legendViewId?: string;
+  readonly legendViewportId?: string;
+  readonly legendEntryCount: number;
+  readonly warnings: readonly CitedPdfProposalWarning[];
+}
 /** \`documents.pcfLinework\`: the PCF's text, and optionally a calibrated linked drawing whose frame places the pipes (absent: model mm equal the file's mm). */
 export interface PcfLineworkSpec { readonly text: string; readonly underlay?: string }
 export interface PlacePcfLineworkOptions extends PcfLineworkSpec { readonly title: string; readonly id?: string }

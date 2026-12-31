@@ -6077,6 +6077,22 @@ export default defineScript({
     topics: ["fixture schedule", "linked drawing", "vector PDF", "CAD", "plumbing", "schedule rows"],
   },
   {
+    name: "documents.proposeCitedPdfHeadings",
+    summary: "Propose ordered schedule column headings and legend code/description entries from a cited linked vector PDF page (drawing_underlay), with exact page numbers, digests, bounding boxes in PDF points, confidence levels, and warnings. Optionally scope with scheduleRegion, legendRegion, or layers. Read-only: changes nothing and fails closed on raster, text-less, or non-PDF underlays without guessing. Follow with documents.applyCitedPdfHeadings to stage both as one atomic edit. Example cited-pdf-schedule-legend.",
+    signature: "proposeCitedPdfHeadings(ctx: ScriptContext, spec: ProposeCitedPdfHeadingsSpec): CitedPdfHeadingsProposal",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const pdf = documents.linkCad(ctx, { name: "M-601.pdf", format: "pdf", page: 1, paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "TEXT" }], segments: [], texts: [{ x: 40, y: 460, text: "MARK", height: 9, layer: "TEXT" }, { x: 140, y: 460, text: "DESCRIPTION", height: 9, layer: "TEXT" }, { x: 40, y: 240, text: "LEGEND", height: 10, layer: "TEXT" }, { x: 40, y: 215, text: "SD — Supply Diffuser", height: 8, layer: "TEXT" }] } });\n    const proposal = documents.proposeCitedPdfHeadings(ctx, { underlayId: pdf });\n    ctx.report("Proposal", proposal);`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["cited schedule headings", "pdf schedule headings", "pdf legend", "propose schedule headings", "vector PDF", "underlay", "schedule headings", "legend entries", "source citation", "page citation", "drawing_underlay"],
+    searchPhrases: ["propose schedule headings from PDF", "extract schedule headings and legend from PDF", "cited PDF schedule headings", "propose legend from vector PDF", "read PDF table headings"],
+  },
+  {
+    name: "documents.applyCitedPdfHeadings",
+    summary: "Stage creating a cited static schedule table and/or cited legend table (and optional sheet placement via sheet, scheduleAt, legendAt) from a linked vector PDF page as one atomic, reviewable, single-undo edit. Uses native staticTable views with automatic PDF source citation footers, supports human overrides via schedule.headings and legend.entries, and never adds PDF entries to native model quantities or bypasses script approval. Example cited-pdf-schedule-legend.",
+    signature: "applyCitedPdfHeadings(ctx: ScriptContext, spec: ApplyCitedPdfHeadingsSpec): ApplyCitedPdfHeadingsResult",
+    example: kitExampleSource("cited-pdf-schedule-legend"),
+    topics: ["cited schedule headings", "apply cited PDF headings", "stage schedule and legend", "pdf schedule", "pdf legend", "atomic edit", "staticTable", "source citation", "vector PDF"],
+    searchPhrases: ["stage cited PDF schedule and legend", "create schedule and legend from PDF", "apply proposed PDF schedule headings", "approve PDF schedule headings and legend as one edit"],
+  },
+  {
     name: "documents.readDrawingTags",
     summary: "Reads tags like WC-1 from a scaled plan linked on a level: mark, model position and layer of each, and a count per mark. Places nothing.",
     signature: "readDrawingTags(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingTagsSpec): DrawingTagRead",

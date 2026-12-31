@@ -124,6 +124,23 @@ export type { ZoneAssemblyComparison, ZoneAssemblyFact, ZoneAssemblySource, Zone
 export type { SpaceRejoinEffect, SpaceRejoinList, SpaceRejoinReference, SpaceRejoinReview, SpaceRejoinSnapshot, SpaceRejoinSpec } from "./space-rejoin-review";
 export * from "./kit-documents";
 export type {
+  CitedPdfHeadingsProposal,
+  CitedPdfHeadingsProposed,
+  CitedPdfHeadingsUnavailable,
+  CitedPdfItemCitation,
+  CitedPdfProposalWarning,
+  CitedPdfRegion,
+  CitedPdfSource,
+  CitedPdfUnavailableCode,
+  CitedProposalConfidence,
+  CitedProposalWarningCode,
+  CitedScheduleProposalSpec,
+  ProposedLegendEntry,
+  ProposedLegendSection,
+  ProposedScheduleHeading,
+  ProposedScheduleSection,
+} from "@permitzip/bim-kernel";
+export type {
   AsBuiltChangeCategory,
   AsBuiltDifferencesCounts,
   AsBuiltDifferencesReport,
