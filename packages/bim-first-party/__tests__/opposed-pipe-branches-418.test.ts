@@ -8,6 +8,8 @@
 import {
   DEFAULT_SETTINGS,
   applyChangeset,
+  familyMismatch,
+  fittingFamily,
   canonicalJson,
   planCommit,
   readModelSnapshot,
@@ -177,6 +179,19 @@ describe("#418 opposed pipe branches at one point on a main", () => {
     const why = m.run(m.branch("b", 2, -1, 3030));
     expect(why).toMatch(/overlap/);
     expect(why).not.toMatch(/cross/);
+  });
+
+  it("a manual cross choice cannot admit water pipe materials on a fuel gas system", () => {
+    const generic = fittingFamily("pipe.cross");
+    const threaded = fittingFamily("pipe.gas.cross");
+    if (!generic || !threaded) throw new Error("missing cross family");
+    const fit = (material: PipeMaterial) => ({
+      fittingType: "tee", domain: "pipe", systemKind: "natural_gas",
+      sizes: [{ shape: "pipe", nominalMm: 2 * IN, material }],
+    } as const);
+    expect(familyMismatch(generic, fit("pvc"))).toMatch(/fuel gas/i);
+    expect(familyMismatch(threaded, fit("pvc"))).toMatch(/pvc/i);
+    expect(familyMismatch(threaded, fit("black_steel"))).toBeNull();
   });
 
   it("refuses a drain a cross, even when its tee was changed to the generic one", () => {

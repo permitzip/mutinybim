@@ -419,7 +419,9 @@ export const PIPE_FITTING_FAMILIES: readonly FittingFamily[] = [
     types: ["tee", "wye"],
     loss: "pipe_k",
     info: {
-      services: ["water", "gas"],
+      // Fuel gas uses its own threaded family. A manual choice of the
+      // generic tee must not open gas service to water-only materials.
+      services: ["water"],
       materials: ["copper", "pex", "cpvc", "pp_r", "pvc", "cast_iron", "steel", "black_steel", "galvanized"],
       joints: ALL_JOINTS,
       form: "tee",
