@@ -21086,11 +21086,15 @@ export interface CoordinationTraceWithFindings extends ElementCoordinationTrace 
 export interface SubmittalBasisSpec { readonly elementIds?: readonly string[]; readonly typeIds?: readonly string[]; readonly requirementRefs?: readonly string[]; }
 /** documents.submittalCoverage scope: what should be submitted (#2303). Any mix; at least one list. Categories and classes read an element with a type by its type. A requirement is met only by a submittal naming the key itself. */
 export interface SubmittalCoverageScope { readonly typeIds?: readonly string[]; readonly elementIds?: readonly string[]; readonly categories?: readonly string[]; readonly classes?: readonly string[]; readonly requirementRefs?: readonly string[]; }
+/** documents.submittalCoverage input (#2303). Pass longLeadOver: { weeks } to link stored bill-of-materials lead times. */
+export interface SubmittalCoverageInput { readonly scope: SubmittalCoverageScope; readonly longLeadOver?: { readonly weeks: number }; }
+/** documents.submittalCoverageSchedule input (#2303). Filter placed product types by typeIds, categories, classes or families; pass longLeadOver: { weeks } to flag long-lead procurement risks. */
+export interface SubmittalCoverageScheduleInput { readonly typeIds?: readonly string[]; readonly categories?: readonly PartCategory[]; readonly classes?: readonly string[]; readonly families?: readonly string[]; readonly longLeadOver?: { readonly weeks: number }; readonly name?: string; readonly id?: string; }
 export type SubmittalCoverageRef = { readonly typeId: string } | { readonly elementId: string } | { readonly requirementRef: string };
 /** One current submittal item naming an in-scope entry. itemId is absent when the submittal as a whole names it. */
 export interface SubmittalCoverageNaming { readonly submittalId: string; readonly title: string; readonly revision: string; readonly itemId?: string; readonly label: string; readonly state: string; readonly via: "type" | "element" | "requirement"; }
-/** One in-scope type, element or requirement. covered: named by a current submittal, only by an approved substitution, or null. approved: a naming item is approved (as noted), or a substitution names it. */
-export interface SubmittalCoverageEntry { readonly ref: SubmittalCoverageRef; readonly label: string; readonly elementIds: readonly string[]; readonly covered: "submittal" | "divergence" | null; readonly submittals: readonly SubmittalCoverageNaming[]; readonly divergenceIds: readonly string[]; readonly approved: boolean; }
+/** One in-scope type, element or requirement. covered: named by a current submittal, only by an approved substitution, or null. approved: a naming item is approved (as noted), or a substitution names it. leadTime and longLead mirror billOfMaterials. */
+export interface SubmittalCoverageEntry { readonly ref: SubmittalCoverageRef; readonly label: string; readonly elementIds: readonly string[]; readonly covered: "submittal" | "divergence" | null; readonly submittals: readonly SubmittalCoverageNaming[]; readonly divergenceIds: readonly string[]; readonly approved: boolean; readonly leadTime: BillLeadTime | null; readonly longLead: boolean; }
 /** A submittal (no itemId) or item naming ids the model doesn't have, or nothing in scope. */
 export interface SubmittalNotInDesign { readonly submittalId: string; readonly revision: string; readonly itemId?: string; readonly label: string; readonly names: SubmittalBasisSpec; readonly missing: readonly string[]; readonly why: "not_in_model" | "not_in_scope"; readonly words: string; }
 export interface SubmittalNotReviewed { readonly submittalId: string; readonly title: string; readonly revision: string; readonly itemId: string; readonly label: string; readonly state: string; }
@@ -21098,7 +21102,7 @@ export interface SubmittalNotReviewed { readonly submittalId: string; readonly t
 export interface SubmittalDroppedItem { readonly submittalId: string; readonly fromRevision: string; readonly itemId: string; readonly label: string; readonly lastState: string; readonly laterSubmittalIds: readonly string[]; readonly toRevision: string; readonly names: SubmittalBasisSpec; }
 /** A sent-back item matched on a later revision by a shared type or requirement only: a person checks the mapping. */
 export interface SubmittalResubmittalToCheck { readonly submittalId: string; readonly fromRevision: string; readonly itemId: string; readonly laterSubmittalId: string; readonly toRevision: string; readonly laterItemId: string; readonly matchedBy: "type" | "requirement"; }
-/** documents.submittalCoverage: which in-scope products and requirements have a submittal, and which items are open, out of the design or dropped. Reads only. */
+/** documents.submittalCoverage: which in-scope products and requirements have a submittal, which long-lead products lack a submittal or approval, and which items are open, out of the design or dropped. Reads only. */
 export interface SubmittalCoverage {
   readonly totals: { readonly inScope: number; readonly submitted: number; readonly approved: number; readonly open: number; readonly notSubmitted: number };
   readonly entries: readonly SubmittalCoverageEntry[]; readonly notSubmitted: readonly SubmittalCoverageEntry[];
@@ -21106,6 +21110,12 @@ export interface SubmittalCoverage {
   readonly droppedOnResubmittal: readonly SubmittalDroppedItem[]; readonly resubmittalsToCheck: readonly SubmittalResubmittalToCheck[];
   /** Submittals a later revision supersedes (a supersedes link). Their items count only while no later revision resends them. */
   readonly supersededIds: readonly string[]; readonly scopeNotInModel: readonly string[];
+  /** Long-lead threshold used, weeks; null when none was given. */
+  readonly longLeadOverWeeks: number | null;
+  /** Long-lead in-scope entries with no submittal or approved substitution. */
+  readonly longLeadWithoutSubmittal: readonly SubmittalCoverageEntry[];
+  /** Long-lead in-scope entries that have a submittal, but none is approved yet. */
+  readonly longLeadOpen: readonly SubmittalCoverageEntry[];
 }
 /** documents.submittalLineReview: what the design needs of one line, read at the review's design condition. Give atLeast, atMost or both. */
 export interface SubmittalLineNeed { readonly metric: ComponentMetric; readonly atLeast?: CatalogMeasure; readonly atMost?: CatalogMeasure; }

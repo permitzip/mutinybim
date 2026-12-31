@@ -7,7 +7,7 @@ import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type D
 import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
-import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
+import { compareSubmittalRevisions, submittalCoverage, submittalCoverageScheduleDefinition, submittalLineReview, type PartCategory, type SubmittalCoverage, type SubmittalCoverageOptions, type SubmittalCoverageScheduleOptions, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, viewInstallStatusFilterProblem, type PlanVisibilityReport, type ViewInstallStatusFilter } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -3123,8 +3123,46 @@ function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
     ...(b.requirementRefs?.length ? { requirementRefs: [...b.requirementRefs] } : {}),
   };
 }
-const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
+/** What `documents.submittalCoverage` takes. */
+export interface SubmittalCoverageInput {
+  readonly scope: SubmittalCoverageScope;
+  /** Flag an in-scope product type as long-lead when its stored, sourced lead time (from `parts.setLeadTime`) exceeds this. Absent: nothing is flagged long-lead. */
+  readonly longLeadOver?: { readonly weeks: number };
+}
+
+/** What `documents.submittalCoverageSchedule` takes. */
+export interface SubmittalCoverageScheduleInput {
+  /** Only these product type ids. Omitted: not filtered by type id. Empty list: no rows. */
+  readonly typeIds?: readonly string[];
+  /** Only these part categories. Omitted: every part category. Empty list: no rows. */
+  readonly categories?: readonly PartCategory[];
+  /** Only these object classes (and subclasses). Omitted: derived from `categories` or all part classes. */
+  readonly classes?: readonly string[];
+  /** Only these family names. Omitted: every family. Empty list: no rows. */
+  readonly families?: readonly string[];
+  /** Highlight long-lead types whose stored, sourced lead time exceeds this. Absent: no lead-time columns. */
+  readonly longLeadOver?: { readonly weeks: number };
+  readonly name?: string;
+  readonly id?: string;
+}
+
+const COVERAGE_THRESHOLD_OPTIONS = knownOptionKeys<{ readonly weeks: number }>({ weeks: true });
+const COVERAGE_OPTIONS = knownOptionKeys<SubmittalCoverageInput>({ scope: true, longLeadOver: true });
 const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
+const COVERAGE_SCHEDULE_OPTIONS = knownOptionKeys<SubmittalCoverageScheduleInput>({ typeIds: true, categories: true, classes: true, families: true, longLeadOver: true, name: true, id: true });
+
+function coverageLongLeadWeeks(helper: string, longLeadOver: { readonly weeks: number } | undefined): number | undefined {
+  if (longLeadOver === undefined) return undefined;
+  if (typeof longLeadOver !== "object" || longLeadOver === null || Array.isArray(longLeadOver)) {
+    throw new ScriptRunError(`${helper}: longLeadOver must be { weeks: number }.`);
+  }
+  assertKnownOptions(longLeadOver, COVERAGE_THRESHOLD_OPTIONS, `${helper}.longLeadOver`);
+  const { weeks } = longLeadOver;
+  if (typeof weeks !== "number" || !Number.isFinite(weeks) || weeks < 0) {
+    throw new ScriptRunError(`${helper}: longLeadOver.weeks must be a number of weeks, 0 or more.`);
+  }
+  return weeks;
+}
 const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true });
 const LINE_OPTIONS = knownOptionKeys<SubmittalLineReviewInput["lines"][number]>({ id: true, label: true, partIds: true, typeId: true, variantId: true, quantity: true, need: true });
 const REVISION_COMPARE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput>({ previous: true, current: true, reviewDate: true, selection: true, catalog: true, condition: true });
@@ -6413,23 +6451,73 @@ export const documents = {
    * Which products and requirements have a submittal (#2303). `scope` says what should be submitted: type ids, single
    * elements, part categories, classes, requirement keys, or any mix. Covered means named by a current submittal or
    * item, whatever its review says; the states are listed beside it, and an approved substitution reads
-   * `covered: "divergence"`. Also lists items naming nothing in the model or nothing in scope, items still pending,
-   * and items sent back on one revision that no later revision has (a revision supersedes the earlier record through
-   * a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
+   * `covered: "divergence"`. Pass `longLeadOver: { weeks }` to link stored bill-of-materials lead times
+   * (`parts.setLeadTime`) so `longLeadWithoutSubmittal` and `longLeadOpen` highlight long-lead products that still
+   * lack a submittal or approval. Also lists items naming nothing in the model or nothing in scope, items still
+   * pending, and items sent back on one revision that no later revision has (a revision supersedes the earlier record
+   * through a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
    */
-  submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage {
+  submittalCoverage(ctx: ScriptContext, spec: SubmittalCoverageInput): SubmittalCoverage {
     const helper = "documents.submittalCoverage";
     if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
     assertKnownOptions(spec, COVERAGE_OPTIONS, helper);
-    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs } }.`);
+    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs }, longLeadOver? }.`);
     assertKnownOptions(spec.scope, COVERAGE_SCOPE_OPTIONS, `${helper} scope`);
+    const longLeadOverWeeks = coverageLongLeadWeeks(helper, spec.longLeadOver);
+    const opts: SubmittalCoverageOptions = longLeadOverWeeks !== undefined ? { longLeadOverWeeks } : {};
     return onCompleteWorking(ctx, helper, (model) => {
       try {
-        return submittalCoverage(model.elements, spec.scope);
+        return submittalCoverage(model.elements, spec.scope, opts);
       } catch (error) {
         throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
       }
     });
+  },
+  /**
+   * Create a live submittal coverage schedule view (#2303): one row per in-scope placed product type, printing its
+   * count, coverage status (`SUBMITTED, APPROVED`, `SUBMITTED, OPEN`, `NOT SUBMITTED`, `APPROVED SUBSTITUTION`), and
+   * current submittals and review states directly from the live model. With `longLeadOver: { weeks }`, adds stored
+   * lead time and flags `LONG LEAD — NO SUBMITTAL` and `LONG LEAD — OPEN` so procurement risks stand out on sheets.
+   * Returns the view id.
+   */
+  submittalCoverageSchedule(ctx: ScriptContext, input: SubmittalCoverageScheduleInput = {}): string {
+    const helper = "documents.submittalCoverageSchedule";
+    if (typeof input !== "object" || input === null || Array.isArray(input)) throw new ScriptRunError(`${helper} takes an options object.`);
+    assertKnownOptions(input, COVERAGE_SCHEDULE_OPTIONS, helper);
+    const longLeadOverWeeks = coverageLongLeadWeeks(helper, input.longLeadOver);
+    const checkList = (name: string, value: unknown): readonly string[] | undefined => {
+      if (value === undefined) return undefined;
+      if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) throw new ScriptRunError(`${helper}: ${name} must be a list of strings.`);
+      return value as readonly string[];
+    };
+    const typeIds = checkList("typeIds", input.typeIds);
+    const categories = checkList("categories", input.categories) as readonly PartCategory[] | undefined;
+    const classes = checkList("classes", input.classes);
+    const families = checkList("families", input.families);
+    if (input.name !== undefined && (typeof input.name !== "string" || input.name.trim() === "")) {
+      throw new ScriptRunError(`${helper}: name must be non-empty text.`);
+    }
+    if (input.id !== undefined && (typeof input.id !== "string" || input.id.trim() === "")) {
+      throw new ScriptRunError(`${helper}: id must be non-empty text.`);
+    }
+    const opts: SubmittalCoverageScheduleOptions = {
+      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      ...(typeIds !== undefined ? { typeIds } : {}),
+      ...(categories !== undefined ? { categories } : {}),
+      ...(classes !== undefined ? { classes } : {}),
+      ...(families !== undefined ? { families } : {}),
+      ...(longLeadOverWeeks !== undefined ? { longLeadOverWeeks } : {}),
+    };
+    const definition = onWorking(ctx, helper, () => {
+      try {
+        return submittalCoverageScheduleDefinition(opts);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+    const viewId = input.id ?? ctx.id("submittal-coverage");
+    ctx.edit({ type: "create_view", viewId, name: definition.name, viewType: "schedule", props: { scheduleV2: definition } });
+    return viewId;
   },
   /**
    * One supplier submittal's bill lines against the selected parts and types, and each line's stated catalog variant

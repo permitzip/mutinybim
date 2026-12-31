@@ -216,6 +216,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.conflictTable`](#documentsconflicttable): Recorded document conflicts as a table.
 - [`documents.addSubmittal`](#documentsaddsubmittal): Record a vendor submittal package offered for model elements, types and requirement references.
 - [`documents.submittalCoverage`](#documentssubmittalcoverage): Which products and requirements have a submittal (#2303). scope says what should be submitted: typeIds, elementIds, categories (part categories such as mechanical_equipment), classes, requirementRefs, or any mix; nothing is inferred from a specification.
+- [`documents.submittalCoverageSchedule`](#documentssubmittalcoverageschedule): Create a live submittal coverage schedule view (#2303): one row per in-scope placed product type, printing its count, coverage status (SUBMITTED, APPROVED / SUBMITTED, OPEN / NOT SUBMITTED / APPROVED SUBSTITUTION), and current submittals with revisions and review states directly from the live model.
 - [`documents.submittalLineReview`](#documentssubmittallinereview): One supplier submittal's bill lines against the selected parts and types, and each line's catalog variant against its design need (#2346).
 - [`documents.compareSubmittalRevisions`](#documentscomparesubmittalrevisions): Two revisions of one supplier submittal, line by line (#2346). previous and current each give submittalId, lines (as documents.submittalLineReview takes them), an optional cover and optional documents ({ id, label, validFrom, validUntil }, YYYY-MM-DD, both ends inclusive).
 - [`documents.recordDivergence`](#documentsrecorddivergence): Record a divergence between an approved submittal product / cut sheet and the contract design basis.
@@ -10364,15 +10365,15 @@ export default defineScript({
 
 ## documents.submittalCoverage
 
-Which products and requirements have a submittal (#2303). scope says what should be submitted: typeIds, elementIds, categories (part categories such as mechanical_equipment), classes, requirementRefs, or any mix; nothing is inferred from a specification. Each entry is covered when a current submittal or item names it (the type, one of its elements, or the requirement key), whatever its review says: the review states are listed beside it, and approved is a separate flag. An approved substitution alone reads covered: "divergence". A requirement is met only by a submittal naming the key itself. Also lists notInDesign (items naming ids the model doesn't have, or nothing in scope), notReviewed (pending items with their submittal and revision; records carry no dates, so no age), and droppedOnResubmittal: items sent back (revise_and_resubmit, rejected) on a revision that no later revision has. Revisions are separate records: the newer one supersedes the older through documents.linkRecords with relation "supersedes". Items match across revisions by the earlier item's most specific reference (elements, then types, then requirements); a match on a shared type or requirement alone lands in resubmittalsToCheck. Totals: inScope, submitted, approved, open, notSubmitted. Reads only; it never sets a review state. Set reads: { all: true }.
+Which products and requirements have a submittal (#2303). scope says what should be submitted: typeIds, elementIds, categories (part categories such as mechanical_equipment), classes, requirementRefs, or any mix; nothing is inferred from a specification. Each entry is covered when a current submittal or item names it (the type, one of its elements, or the requirement key), whatever its review says: the review states are listed beside it, and approved is a separate flag. An approved substitution alone reads covered: "divergence". A requirement is met only by a submittal naming the key itself. Pass longLeadOver: { weeks } to link stored bill-of-materials lead times (parts.setLeadTime): each entry carries leadTime and longLead, and longLeadWithoutSubmittal and longLeadOpen list long-lead items with no submittal or an unapproved submittal. Also lists notInDesign (items naming ids the model doesn't have, or nothing in scope), notReviewed (pending items with their submittal and revision; records carry no dates, so no age), and droppedOnResubmittal: items sent back (revise_and_resubmit, rejected) on a revision that no later revision has. Revisions are separate records: the newer one supersedes the older through documents.linkRecords with relation "supersedes". Items match across revisions by the earlier item's most specific reference (elements, then types, then requirements); a match on a shared type or requirement alone lands in resubmittalsToCheck. Totals: inScope, submitted, approved, open, notSubmitted. For an opt-in lint check flagging in-scope types with no submittal, enable rule "submittal-missing" (off by default) via checks.setRuleSettings or checks.clashes(ctx, { onlyRules: ["submittal-missing"], ruleParams: { "submittal-missing": { categories: [...], longLeadOverWeeks: 12 } } }). Reads only; it never sets a review state. Set reads: { all: true }.
 
 ```ts
-submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage
+submittalCoverage(ctx: ScriptContext, spec: SubmittalCoverageInput): SubmittalCoverage
 ```
 
-Topics: submittal, submittal log, submittal register, coverage, not submitted, pending review, resubmittal, revise and resubmit, construction admin, M-154
+Topics: submittal, submittal log, submittal register, coverage, not submitted, pending review, resubmittal, revise and resubmit, long lead, bill of materials, submittal-missing, lint rule, construction admin, M-154
 
-Search phrases: which products have no submittal, check the submittal log against the design, submittal coverage, which submittal items are still pending, what did the resubmittal leave out
+Search phrases: which products have no submittal, check the submittal log against the design, submittal coverage, which submittal items are still pending, what did the resubmittal leave out, long lead items without a submittal, lint rule for missing submittals
 
 <details><summary>Example script</summary>
 
@@ -10383,8 +10384,37 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    const coverage = documents.submittalCoverage(ctx, { scope: { categories: ["mechanical_equipment"] } });
-    ctx.report("Mechanical submittals", coverage.totals);
+    const coverage = documents.submittalCoverage(ctx, { scope: { categories: ["mechanical_equipment"] }, longLeadOver: { weeks: 12 } });
+    ctx.report("Mechanical submittals", { totals: coverage.totals, longLeadWithoutSubmittal: coverage.longLeadWithoutSubmittal.map((e) => e.label) });
+  },
+});
+```
+
+</details>
+
+## documents.submittalCoverageSchedule
+
+Create a live submittal coverage schedule view (#2303): one row per in-scope placed product type, printing its count, coverage status (SUBMITTED, APPROVED / SUBMITTED, OPEN / NOT SUBMITTED / APPROVED SUBSTITUTION), and current submittals with revisions and review states directly from the live model. Filter by typeIds, categories, classes or families. Pass longLeadOver: { weeks } to include stored bill-of-materials lead time (parts.setLeadTime) and a LONG LEAD column that flags LONG LEAD — NO SUBMITTAL and LONG LEAD — OPEN so procurement risks stand out on sheets. Updates live as submittals, reviews, substitutions, placements or lead times change. Returns the view id.
+
+```ts
+submittalCoverageSchedule(ctx: ScriptContext, input?: SubmittalCoverageScheduleInput): string
+```
+
+Topics: submittal, submittal coverage, submittal schedule, submittal log, schedule template, live schedule, long lead, not submitted, construction admin, M-154
+
+Search phrases: create a live submittal coverage schedule, put submittal coverage on a sheet, submittal log schedule template, submittal schedule with long lead flags
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const viewId = documents.submittalCoverageSchedule(ctx, { categories: ["mechanical_equipment"], longLeadOver: { weeks: 12 }, name: "Mechanical Submittal Coverage" });
+    ctx.report("Schedule view", viewId);
   },
 });
 ```
