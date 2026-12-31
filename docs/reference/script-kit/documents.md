@@ -196,7 +196,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.designValue`](#documentsdesignvalue): A design value report, read-only: for each design decision you pick, what it changed.
 - [`documents.placeDesignValue`](#documentsplacedesignvalue): Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), with optional EN 15978 A1–A3 `carbon` factor source (`carbon1..N`), and opt-in `energyPrice` and/or `maintenance` rates (both refused without `showAmounts: true`; label made-up rates in sheet notes).
 - [`documents.placeOptionComparison`](#documentsplaceoptioncomparison): Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands.
-- [`documents.placeMeasuredEnergy`](#documentsplacemeasuredenergy): Puts one meter's measured series on a sheet as a live calculation block against the model's analytical annual estimate: each month's predicted, measured, difference and percent in kWh, the totals of the months compared, black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
+- [`documents.placeMeasuredEnergy`](#documentsplacemeasuredenergy): Puts one meter's measured series—either inline (`measured`) or bound to a versioned `mechanical.measured_energy` model record (`recordId`)—on a sheet as a live calculation block against the model's analytical annual estimate, with optional opt-in degree-day `weatherNormalization`.
 - [`documents.planVisibility`](#documentsplanvisibility): Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference), `drawnFor` (the disciplines whose plans draw it in ink) and, when not drawn, the reason (outside the view crop or view range, a roof, trim or framing above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`, `overhead_framing_left_out`, `overhead_parts_drawn`) with the view property or class that changes it.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`.
 - [`documents.scheduleCsv`](#documentsschedulecsv): A schedule's rows as CSV text, the same file `documents.exportModel(ctx, { format: "csv", scope: { view: schedule } })` asks the host to write: a heading line from the columns, with the unit in brackets for a quantity (`RUN LENGTH (mm)`), then one line per row in the schedule's order.
@@ -9463,41 +9463,44 @@ export default defineScript({
 
 ## documents.placeMeasuredEnergy
 
-Puts one meter's measured series on a sheet as a live calculation block against the model's analytical annual estimate: each month's predicted, measured, difference and percent in kWh, the totals of the months compared, black-on-white text bars, the weather check, the months not compared and why, and the source of every reading. The readings are stored on the block (a month with no reading is left out and printed as not compared); the prediction is read from the model each time the sheet is drawn, so an edit reprints it and an undo prints it as before. Compare a run's own results with `thermal.compareMeasured`. Returns the block id.
+Puts one meter's measured series—either inline (`measured`) or bound to a versioned `mechanical.measured_energy` model record (`recordId`)—on a sheet as a live calculation block against the model's analytical annual estimate, with optional opt-in degree-day `weatherNormalization`. Prints each month's predicted, measured, difference and percent in kWh, totals of months compared, optional weather-normalized table and formula, MEP system link status, black-on-white text bars, weather check, months not compared and why, and the source of every reading. When bound via `recordId`, updating the stored record with `thermal.saveMeasuredSeries` reprints the live block automatically. Returns the block id.
 
 ```ts
 placeMeasuredEnergy(ctx: ScriptContext, sheetRef: string, spec: PlaceMeasuredEnergySpec): string
 ```
 
-Topics: measured energy sheet, measured vs predicted sheet, utility bills on a sheet, monthly energy table, bar chart, calc block, live comparison table
+Topics: measured energy sheet, measured vs predicted sheet, utility bills on a sheet, monthly energy table, bar chart, calc block, live comparison table, stored measured energy block, weather normalized sheet
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Measured energy against predicted, month by month: one small office unit,
- * a named EnergyPlus run's monthly results, and a year of utility bills.
+ * Measured energy against predicted, month by month (#2297):
+ * 1. Save a versioned `mechanical.measured_energy` model record with
+ *    `thermal.saveMeasuredSeries` (preserving every reading's source pointer
+ *    and explicit `null` missing months — never zero) and read it back with
+ *    `thermal.listMeasuredSeries`.
+ * 2. Compare stored + inline series with `thermal.compareMeasured`, including
+ *    opt-in degree-day weather normalization (`weatherNormalization` using
+ *    caller-supplied monthly HDD/CDD) and per-meter / per-`mep_system`
+ *    breakdowns (`byMeter`, `bySystem`, `sharedMeters`, `unlinkedMeters`).
+ * 3. Place a live calculation block bound to the stored record (`recordId`)
+ *    and weather normalization on sheet `M-297` with `documents.placeMeasuredEnergy`.
  *
- * `thermal.compareMeasured` lines each meter up against the prediction per
- * fuel: predicted, measured, difference and percent for each month in kWh
- * (therms and GJ are converted), and the totals of the months both sides
- * have. Every reading carries its source: a bill page, or an export file and
- * its sha384 digest. The run and the bills here are made up and labelled as
- * synthetic.
- *
- * April's electricity bill is missing, so April is skipped and named, never
- * read as zero. The run used typical-year weather and the bills are from
- * 2026, so the report flags the weather mismatch. Nothing is adjusted for
- * weather and nothing is written to the model.
- *
- * `documents.placeMeasuredEnergy` puts the electricity meter on a sheet as a
- * live block against the model's own analytical estimate, drawn from the
- * model each time the sheet is.
- *
+ * All readings, degree days, and predictions here are synthetic.
  * Run it: `npm run example -- measured-energy`.
  */
-import { building, defineScript, documents, thermal, units, type MeasuredSeries, type PredictedRun } from "@permitzip/bim-script";
+import {
+  building,
+  defineScript,
+  documents,
+  thermal,
+  units,
+  type MeasuredSeries,
+  type PredictedRun,
+  type WeatherNormalizationInput,
+} from "@permitzip/bim-script";
 
 const { mm } = units;
 // Clear of the building in the Showcase demo.
@@ -9517,55 +9520,138 @@ const run: PredictedRun = {
 const BILL_DIGEST = `sha384:${"3c".repeat(48)}`;
 const months = (values: readonly (number | null)[]) => Object.fromEntries(values.map((v, i) => [`2026-${String(i + 1).padStart(2, "0")}`, v]));
 
-/** A synthetic year of bills. April's electricity bill is missing. */
-const measured: MeasuredSeries[] = [
-  {
-    meter: "EM-1 (synthetic)",
-    fuel: "electricity",
-    unit: "kWh",
-    source: { ref: "utility-export-2026.csv (synthetic)", digest: BILL_DIGEST },
-    months: { ...months([1250, 1120, 1160, null, 1240, 1530, 1780, 1700, 1390, 1180, 1150, 1260]), "2026-02": { value: 1120, source: "bill-2026-02.pdf#p2 (synthetic)" } },
+/** Caller-supplied monthly degree days (base 65 degF, synthetic NY-area TMY vs 2026). */
+const weatherNormalization: WeatherNormalizationInput = {
+  baseTemp: { value: 65, unit: "degF_day" },
+  source: "NOAA NCEI JFK synthetic 2026 vs TMY3",
+  target: "predicted_weather",
+  predictedHdd: [1010, 880, 720, 410, 145, 18, 0, 0, 42, 285, 555, 895],
+  actualHdd: [1110, 950, 770, 440, 155, 20, 0, 0, 46, 310, 600, 980],
+  predictedCdd: [0, 0, 0, 10, 68, 225, 380, 345, 155, 18, 0, 0],
+  actualCdd: [0, 0, 0, 12, 75, 250, 425, 380, 170, 20, 0, 0],
+  fuels: {
+    electricity: { mode: "cooling", baseloadFraction: 0.65, coolingFraction: 0.35 },
+    natural_gas: { mode: "heating", baseloadFraction: 0.15, heatingFraction: 0.85 },
   },
-  {
-    meter: "GM-1 (synthetic)",
-    fuel: "natural_gas",
-    unit: "therm",
-    source: "gas-bills-2026.pdf (synthetic)",
-    months: months([104, 90, 66, 35, 14, 6, 5, 5, 10, 31, 63, 99]),
+};
+
+/** Synthetic electricity bills. April's bill is missing (`null`, never zero). */
+const electricitySeries: MeasuredSeries = {
+  meter: "EM-1 (synthetic)",
+  fuel: "electricity",
+  unit: "kWh",
+  source: { ref: "utility-export-2026.csv (synthetic)", digest: BILL_DIGEST },
+  months: {
+    ...months([1250, 1120, 1160, null, 1240, 1530, 1780, 1700, 1390, 1180, 1150, 1260]),
+    "2026-02": { value: 1120, source: "bill-2026-02.pdf#p2 (synthetic)" },
   },
-];
+};
+
+/** Synthetic natural gas bills, optionally bound to Showcase gas meter `gm-1` when present. */
+const gasSeries = (hasGm1: boolean): MeasuredSeries => ({
+  meter: hasGm1 ? { element: "gm-1" } : "GM-1 (synthetic)",
+  fuel: "natural_gas",
+  unit: "therm",
+  source: "gas-bills-2026.pdf (synthetic)",
+  months: months([104, 90, 66, 35, 14, 6, 5, 5, 10, 31, 63, 99]),
+});
 
 export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Compare a synthetic year of utility bills with a synthetic energy run, month by month, and put the electricity meter on a sheet against the model's own estimate." });
+    ctx.note({
+      publicNote:
+        "Save versioned synthetic measured-energy series, compare with opt-in degree-day weather normalization and mep_system breakdown, and place a live block bound to the stored record.",
+    });
     // Only seed an unlocated model.
     const site = building.siteLocation(ctx);
     if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
     const level = building.level(ctx, { name: "Measured energy level", elevation: mm(0) });
     const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
-    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
-    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
-    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900) });
+    const walls = building.walls(ctx, {
+      level,
+      points: outline,
+      closed: true,
+      thickness: mm(278),
+      height: mm(3000),
+      values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true },
+    });
+    building.roof(ctx, {
+      level,
+      form: "flat",
+      baseOffset: mm(3000),
+      points: outline,
+      values: { "material.layer_set": "architecture.roof_standing_seam_r30" },
+    });
+    for (const along of [1500, 4500, 7500]) {
+      building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900) });
+    }
     building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
 
-    const cmp = thermal.compareMeasured(ctx, { predicted: run, measured });
+    // 1. Save versioned measured-energy records in the model.
+    const hasGm1 = ctx.model.ofKind("part").some((p) => p.id === "gm-1");
+    const savedElec = thermal.saveMeasuredSeries(ctx, {
+      id: "me-example-elec-2026",
+      series: electricitySeries,
+      note: "Initial synthetic 2026 electricity bills (April missing)",
+      recordedAt: "2026-12-31",
+    });
+    const savedGas = thermal.saveMeasuredSeries(ctx, {
+      id: "me-example-gas-2026",
+      series: gasSeries(hasGm1),
+      note: "Initial synthetic 2026 natural gas bills",
+      recordedAt: "2026-12-31",
+    });
+    const stored = thermal.listMeasuredSeries(ctx);
+
+    // 2. Compare stored records with opt-in degree-day weather normalization and mep_system breakdowns.
+    const cmp = thermal.compareMeasured(ctx, {
+      predicted: run,
+      recordIds: [savedElec.id, savedGas.id],
+      weatherNormalization,
+    });
     const kwh = (v: number) => Math.round(v);
     ctx.report("Measured against predicted", {
+      storedRecords: stored.map((r) => ({ id: r.id, recordVersion: r.recordVersion, year: r.year, fuel: r.series.fuel })),
       measuredYear: cmp.measuredYear,
       weatherMismatch: cmp.weatherMismatch?.reason ?? null,
-      annual: cmp.annual.map((a) => ({ fuel: a.fuel, predictedKwh: kwh(a.predictedKwh), measuredKwh: kwh(a.measuredKwh), percent: a.percent, monthsCompared: a.monthsCompared })),
+      annualRaw: cmp.annual.map((a) => ({
+        fuel: a.fuel,
+        predictedKwh: kwh(a.predictedKwh),
+        measuredKwh: kwh(a.measuredKwh),
+        percent: a.percent,
+        monthsCompared: a.monthsCompared,
+      })),
+      annualNormalized: cmp.weatherNormalization?.annual.map((a) => ({
+        fuel: a.fuel,
+        formula: a.formula,
+        normalizedMeasuredKwh: kwh(a.normalizedMeasuredKwh),
+        normalizedPercent: a.normalizedPercent,
+        monthsNormalized: a.monthsNormalized,
+      })),
+      bySystem: cmp.bySystem.map((s) => ({
+        system: s.system.name,
+        fuel: s.fuel,
+        measuredKwh: kwh(s.measuredKwh),
+        meters: s.meters,
+      })),
+      unlinkedMeters: cmp.unlinkedMeters.map((u) => ({ label: u.label, fuel: u.fuel, reason: u.reason })),
       skipped: cmp.skippedMonths.map((s) => `${s.month} ${s.fuel} ${s.meter ?? ""}: ${s.reason}`.replace(/\s+:/, ":")),
-      january: cmp.months.filter((m) => m.month === "2026-01").map((m) => ({ fuel: m.fuel, predictedKwh: kwh(m.predictedKwh), measuredKwh: kwh(m.measuredKwh), percent: m.percent, source: m.sources[0]?.ref })),
     });
 
+    // 3. Place live measured-energy block bound to the stored record + degree-day weather normalization.
     const sheet = documents.sheet(ctx, { number: "M-297", name: "Measured against predicted energy" });
-    const [electricity] = measured;
-    if (electricity) documents.placeMeasuredEnergy(ctx, sheet, { measured: electricity, at: { x: mm(40), y: mm(30) } });
+    documents.placeMeasuredEnergy(ctx, sheet, {
+      recordId: savedElec.id,
+      weatherNormalization,
+      at: { x: mm(40), y: mm(30) },
+    });
     const elec = cmp.annual.find((a) => a.fuel === "electricity");
-    ctx.label(`Electricity ${elec?.percent ?? "—"}% over ${elec?.monthsCompared ?? 0} months; ${cmp.skippedMonths.length} month skipped; weather ${cmp.weatherMismatch ? "differs" : "matches"}`);
+    ctx.label(
+      `Electricity ${elec?.percent ?? "—"}% raw over ${elec?.monthsCompared ?? 0} months; ${cmp.skippedMonths.length} skipped; ${cmp.bySystem.length} linked system(s)`,
+    );
   },
 });
 ```

@@ -262,6 +262,7 @@ export * from "./annotation/detail-snaps";
 export * from "./drawing/detail-check";
 export * from "./drawing/annotation-conflicts";
 export * from "./drawing/detail-staleness";
+export * from "./drawing/similar-details";
 export { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
 export * from "./organization/model";
 export { phaseStandingOf, type PhaseStanding, type Standing } from "./organization/standing";
@@ -453,7 +454,7 @@ export { CREATE_MAX_BASE_OFFSET_MM, ELEMENT_LABEL_MAX_LENGTH, createCommandSchem
 export { wallEndAttachmentContact, lineJoinsOf, lineMeetingsOf, type EndMeeting, type FaceMeeting, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
-export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, rectangularHostCutter, hostElevation, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock, type HostElevation } from "./hosting/voids";
+export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, rectangularHostCutter, hostElevation, planGapsOf, wallLayerVolumesM3, PLAN_CUT_HEIGHT_MM, type HostBlock, type HostElevation, type WallLayerVolumes } from "./hosting/voids";
 export { LAYER_JOINT_MAX_SCALE } from "./joins/layer-joints";
 export { framedBlocksOf, framedLayoutOf, type FramedBlocks, type FramedLayout, type FramedPiece, type FramedSettings, type FramedSpan } from "./hosting/framed-layout";
 export { OPENING_COMBINE_KEY, OPENING_CUT_KEYS, OPENING_PAST_TOP_KEY, openingRunsPastTop, openingsCombine, OPENING_VOID_ROW, OPENING_SHAPE_KEY, OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingSillProblem, type OpeningCut, type OpeningCutSide } from "./hosting/rows";

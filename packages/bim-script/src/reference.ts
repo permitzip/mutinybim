@@ -7826,20 +7826,24 @@ export interface SpaceOccupancy {
 }
 /** \`building.similarSpaces\`: what to compare. Weights 0 or above, at least one above 0; none ship as the right ones. */
 export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors" | "assemblies";
-/** The parts of the assemblies around a room: the walls along its edges, the slab under it, the slab or roof over it. */
-export type SpaceAssemblyPart = "walls" | "floor" | "above";
+/** The parts of the assemblies around a room: the walls along its edges, the slab under it, the slab or roof over it, and any drawn ceiling over it. */
+export type SpaceAssemblyPart = "walls" | "floor" | "above" | "ceiling";
 /** One layer set around a room: its layers (exterior or top first, 0 mm left out), the elements it was read from and its share of the part (wall length or floor area). */
 export interface SpaceAssembly { readonly layerSetId: string; readonly name: string; readonly thicknessMm: number; readonly layers: readonly { readonly materialId: string; readonly thicknessMm: number }[]; readonly elementIds: readonly string[]; readonly share: number }
-/** One part of a room's assemblies, or why it can't be read (a wall with no layer set, one the model doesn't have, no slab under it). */
-export type SpaceAssemblyRead = { readonly assemblies: readonly SpaceAssembly[]; readonly missing?: undefined } | { readonly assemblies: null; readonly missing: string };
+/** One part of a room's assemblies, or why it can't be read (a wall with no layer set, one the model doesn't have, no slab under it, or an absent optional ceiling). */
+export type SpaceAssemblyRead = { readonly assemblies: readonly SpaceAssembly[]; readonly missing?: undefined; readonly absent?: undefined } | { readonly assemblies: null; readonly missing: string; readonly absent?: true };
 /** One part beside the query's: close 0 to 1 (share matched with the most alike share, by layers, thickness and materials), null with \`missing\` when either room can't give it. */
 export interface SimilarAssemblyPart { readonly part: SpaceAssemblyPart; readonly query: readonly SpaceAssembly[] | null; readonly match: readonly SpaceAssembly[] | null; readonly close: number | null; readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string } }
-export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number }
+export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number; readonly includeLinked?: boolean; readonly linkedModelIds?: readonly string[] }
 /** One property of one room: its value (use id, m2, long/short ratio, mm, m, count), or why it has none. */
 export type SpaceTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
 export interface SimilarSpaceQuestion { readonly id: string; readonly number: string; readonly text: string }
+export type LinkedFootprintSource = "mesh" | "profile" | "boundary" | "outline" | "hull" | "bounding_box" | (string & {});
+export type SimilarSpaceSource = "native" | "linked";
 export interface SpaceTraits {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
+  readonly source: SimilarSpaceSource;
+  readonly linkedModelId?: string; readonly linkedModelName?: string; readonly linkedGlobalId?: string; readonly storey?: string; readonly footprintSource?: LinkedFootprintSource;
   readonly traits: Readonly<Record<SimilarSpaceProperty, SpaceTrait>>;
   readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[];
   readonly assemblies: Readonly<Record<SpaceAssemblyPart, SpaceAssemblyRead>>;
@@ -7849,16 +7853,23 @@ export interface SimilarSpaceComparison {
   readonly name: SimilarSpaceProperty; readonly unit: string; readonly weight: number;
   readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
   readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
-  /** On \`assemblies\` only: walls, floor and the slab or roof above, each beside the query's. A part either room can't give counts 0. */
+  /** On \`assemblies\` only: walls, floor, slab/roof above and (when present on either room) ceiling, each beside the query's. A part in scope either room can't give counts 0. */
   readonly parts?: readonly SimilarAssemblyPart[];
 }
 export interface SimilarSpaceMatch {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
+  readonly source: SimilarSpaceSource;
+  readonly linkedModelId?: string; readonly linkedModelName?: string; readonly linkedGlobalId?: string; readonly storey?: string; readonly footprintSource?: LinkedFootprintSource;
   /** Weighted mean of the closeness figures, a missing property counting 0. The order. */
   readonly weighted: number;
   readonly properties: readonly SimilarSpaceComparison[];
   readonly missing: readonly SimilarSpaceProperty[];
   readonly extra: { readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[] };
+}
+export interface SimilarSpacesLinkedSummary {
+  readonly models: readonly { readonly id: string; readonly name: string; readonly spaces: number }[];
+  readonly incomplete?: true;
+  readonly unread?: readonly string[];
 }
 export interface SimilarSpaces {
   readonly query: SpaceTraits;
@@ -7866,6 +7877,48 @@ export interface SimilarSpaces {
   readonly results: readonly SimilarSpaceMatch[];
   readonly compared: number;
   readonly excluded: readonly { readonly spaceId: string; readonly number: string; readonly name: string; readonly reason: string }[];
+  readonly linked?: SimilarSpacesLinkedSummary;
+}
+/** \`building.similarDetails\`: what to compare on drafting detail views and drafting detail groups. Weights 0 or above, at least one above 0. */
+export type SimilarDetailProperty = "components" | "categories" | "shapes" | "keynotes" | "tags" | "linkedTypes" | "discipline" | "scale";
+export type SimilarDetailScope = "views" | "groups" | "all";
+export type DetailTargetKind = "detail_view" | "detail_group";
+export interface SimilarDetailsSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarDetailProperty, number>>>; readonly scope?: SimilarDetailScope; readonly limit?: number }
+export type DetailTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
+export interface SimilarDetailQuestion { readonly id: string; readonly number: string; readonly text: string }
+export interface DetailTraits {
+  readonly detailId: string; readonly kind: DetailTargetKind; readonly viewId: string; readonly detailGroup: string | null;
+  readonly name: string; readonly discipline: string | null; readonly scale: number | null;
+  readonly sheetNumber: string | null; readonly detailNumber: string | null; readonly refCode: string | null;
+  readonly detailSourceId: string | null; readonly itemCount: number;
+  readonly traits: Readonly<Record<SimilarDetailProperty, DetailTrait>>;
+  readonly components: readonly string[]; readonly linkedTypes: readonly string[]; readonly keynotes: readonly string[];
+  readonly openQuestions: readonly SimilarDetailQuestion[];
+}
+export interface SimilarDetailComparison {
+  readonly name: SimilarDetailProperty; readonly unit: string; readonly weight: number;
+  readonly status: "compared" | "not_compared";
+  readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
+  readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
+  readonly shared?: readonly string[]; readonly onlyInQuery?: readonly string[]; readonly onlyInMatch?: readonly string[];
+  readonly explanation: string;
+}
+export interface SimilarDetailMatch {
+  readonly detailId: string; readonly kind: DetailTargetKind; readonly viewId: string; readonly detailGroup: string | null;
+  readonly name: string; readonly discipline: string | null; readonly scale: number | null;
+  readonly sheetNumber: string | null; readonly detailNumber: string | null; readonly refCode: string | null;
+  readonly itemCount: number; readonly weighted: number;
+  readonly properties: readonly SimilarDetailComparison[];
+  readonly missing: readonly SimilarDetailProperty[];
+  readonly extra: { readonly components: readonly string[]; readonly linkedTypes: readonly string[]; readonly keynotes: readonly string[]; readonly openQuestions: readonly SimilarDetailQuestion[] };
+}
+export interface SimilarDetails {
+  readonly query: DetailTraits;
+  readonly scope: SimilarDetailScope;
+  readonly weights: Readonly<Partial<Record<SimilarDetailProperty, number>>>;
+  readonly results: readonly SimilarDetailMatch[];
+  readonly compared: number;
+  readonly excluded: readonly { readonly detailId: string; readonly kind: DetailTargetKind; readonly name: string; readonly reason: string }[];
 }
 export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number; readonly lpdWPerFt2?: number; readonly plugLoadWPerFt2?: number; readonly outdoorAirCfmPerPerson?: number; readonly outdoorAirCfmPerFt2?: number; readonly exhaustCfmPerFt2?: number; readonly recirculation?: { readonly maxSupplyFraction: number; readonly why: string; readonly cite: string }; readonly ventilationCite?: string; readonly note?: string }
 export interface ScheduleMatchSpec { readonly elementIds?: readonly string[]; readonly rows: readonly Readonly<Record<string, string | number | null | undefined>>[]; readonly key: string; readonly to: "room" | "space" | "opening" }
@@ -22791,8 +22844,29 @@ export interface MeasuredSeries {
   readonly scope?: string;
   /** The source of every month that gives none of its own. A reading with no source is not compared. */
   readonly source?: ReadingSource;
+  /** Optional explicit mep_system IDs monitored by this meter (combined with modeled route/parameter links). */
+  readonly systemIds?: readonly string[];
   /** "YYYY-MM" readings of one calendar year. */
   readonly months: Readonly<Record<string, MeasuredReading>>;
+}
+export type WeatherNormalizationMode = "heating" | "cooling" | "heating_and_cooling";
+export type WeatherNormalizationTarget = "predicted_weather" | "actual_weather";
+export type DegreeDayUnit = "degF_day" | "degC_day";
+export interface WeatherNormalizationFuelConfig {
+  readonly mode: WeatherNormalizationMode;
+  readonly baseloadFraction?: number;
+  readonly heatingFraction?: number;
+  readonly coolingFraction?: number;
+}
+export interface WeatherNormalizationInput {
+  readonly baseTemp: { readonly value: number; readonly unit: DegreeDayUnit };
+  readonly source: string;
+  readonly target?: WeatherNormalizationTarget;
+  readonly predictedHdd?: readonly (number | null)[];
+  readonly actualHdd?: readonly (number | null)[];
+  readonly predictedCdd?: readonly (number | null)[];
+  readonly actualCdd?: readonly (number | null)[];
+  readonly fuels: Partial<Readonly<Record<MeasuredEnergyFuel, WeatherNormalizationFuelConfig>>>;
 }
 export interface PredictedFuelSeries {
   readonly fuel: MeasuredEnergyFuel;
@@ -22828,8 +22902,110 @@ export interface PlanSensorCoverageResult {
 export interface CompareMeasuredSpec {
   /** A run's monthly results, or "model_estimate" for the model's analytical annual estimate (reads the whole model). */
   readonly predicted: PredictedRun | "model_estimate";
-  /** At least one meter series. */
-  readonly measured: readonly MeasuredSeries[];
+  /** Inline meter series. Optional when recordIds or includeStored: true supplies stored records. */
+  readonly measured?: readonly MeasuredSeries[];
+  /** Specific stored mechanical.measured_energy record IDs in the model to include. */
+  readonly recordIds?: readonly string[];
+  /** When true, include all live stored mechanical.measured_energy records in the model. */
+  readonly includeStored?: boolean;
+  /** Optional opt-in degree-day weather normalization using caller-supplied monthly HDD/CDD. */
+  readonly weatherNormalization?: WeatherNormalizationInput;
+}
+export interface SaveMeasuredSeriesSpec {
+  readonly id?: string;
+  readonly expectedVersion?: number | null;
+  readonly series: MeasuredSeries;
+  readonly note?: string;
+  readonly recordedAt?: string;
+}
+export interface SavedMeasuredSeriesResult {
+  readonly id: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly year: number;
+  readonly meter: string | { readonly element: string };
+}
+export interface MeasuredEnergyRevisionEntry {
+  readonly recordVersion: number;
+  readonly digest: string;
+  readonly readingsCount: number;
+  readonly missingCount: number;
+  readonly recordedAt?: string;
+  readonly note?: string;
+}
+export interface MeasuredEnergyRecord {
+  readonly id: string;
+  readonly version: number;
+  readonly recordVersion: number;
+  readonly digest: string;
+  readonly year: number;
+  readonly recordedAt?: string;
+  readonly note?: string;
+  readonly series: MeasuredSeries;
+  readonly revisionHistory: readonly MeasuredEnergyRevisionEntry[];
+}
+export interface MeasuredEnergyRecordRef {
+  readonly id: string;
+  readonly version: number;
+  readonly recordVersion: number;
+  readonly digest: string;
+  readonly meter: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly year: number;
+  readonly overriddenMonths?: readonly string[];
+}
+export type MeasuredEnergySystemLinkSource = "route_link" | "parameter" | "connection" | "series" | "element";
+export interface MeasuredEnergySystemRef {
+  readonly id: string;
+  readonly name: string;
+  readonly systemKind: string;
+  readonly domain: string;
+  readonly linkedVia: MeasuredEnergySystemLinkSource;
+}
+export interface WeatherNormalizedMonth {
+  readonly month: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly rawPredictedKwh: number;
+  readonly rawMeasuredKwh: number;
+  readonly predictedHdd: number | null;
+  readonly actualHdd: number | null;
+  readonly predictedCdd: number | null;
+  readonly actualCdd: number | null;
+  readonly hddRatio: number | null;
+  readonly cddRatio: number | null;
+  readonly factor: number | null;
+  readonly normalizedPredictedKwh: number | null;
+  readonly normalizedMeasuredKwh: number | null;
+  readonly normalizedDifferenceKwh: number | null;
+  readonly normalizedPercent: number | null;
+  readonly note?: string;
+}
+export interface WeatherNormalizedAnnual {
+  readonly fuel: MeasuredEnergyFuel;
+  readonly mode: WeatherNormalizationMode;
+  readonly baseloadFraction: number;
+  readonly heatingFraction: number;
+  readonly coolingFraction: number;
+  readonly formula: string;
+  readonly rawPredictedKwh: number;
+  readonly rawMeasuredKwh: number;
+  readonly normalizedPredictedKwh: number;
+  readonly normalizedMeasuredKwh: number;
+  readonly normalizedDifferenceKwh: number;
+  readonly normalizedPercent: number | null;
+  readonly monthsNormalized: number;
+  readonly fullYear: boolean;
+}
+export interface MeasuredEnergyWeatherNormalization {
+  readonly method: "degree_day_ratio";
+  readonly basis: "caller_supplied_degree_days";
+  readonly status: "screening_estimate";
+  readonly target: WeatherNormalizationTarget;
+  readonly baseTemp: { readonly value: number; readonly unit: DegreeDayUnit };
+  readonly source: string;
+  readonly months: readonly WeatherNormalizedMonth[];
+  readonly annual: readonly WeatherNormalizedAnnual[];
+  readonly notNormalized: readonly { readonly fuel: MeasuredEnergyFuel; readonly reason: string }[];
+  readonly assumptions: readonly string[];
 }
 export interface MeasuredEnergySource { readonly meter: string; readonly ref: string; readonly digest?: string }
 export interface MeasuredEnergyMonth {
@@ -22860,22 +23036,91 @@ export interface MeasuredEnergyMeter {
   readonly unit: MeasuredEnergyUnit;
   readonly scope: string;
   readonly element?: { readonly id: string; readonly label: string } | { readonly id: string; readonly missing: true };
+  readonly systemLinkStatus: "linked" | "shared" | "unlinked";
+  readonly systems: readonly MeasuredEnergySystemRef[];
+  readonly recordId?: string;
+  readonly recordVersion?: number;
+}
+export interface MeasuredEnergyMeterMonthBreakdown {
+  readonly month: string;
+  readonly measuredKwh: number;
+  readonly normalizedMeasuredKwh?: number | null;
+  readonly sources: readonly MeasuredEnergySource[];
+}
+export interface MeasuredEnergyMeterBreakdown {
+  readonly label: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly unit: MeasuredEnergyUnit;
+  readonly scope: string;
+  readonly element?: { readonly id: string; readonly label: string } | { readonly id: string; readonly missing: true };
+  readonly systemLinkStatus: "linked" | "shared" | "unlinked";
+  readonly systems: readonly MeasuredEnergySystemRef[];
+  readonly measuredKwh: number;
+  readonly normalizedMeasuredKwh?: number | null;
+  readonly monthsWithReadings: number;
+  readonly missingMonths: readonly string[];
+  readonly monthly: readonly MeasuredEnergyMeterMonthBreakdown[];
+  readonly recordId?: string;
+  readonly recordVersion?: number;
+}
+export interface MeasuredEnergySystemMonthBreakdown {
+  readonly month: string;
+  readonly measuredKwh: number;
+  readonly normalizedMeasuredKwh?: number | null;
+  readonly meters: readonly string[];
+}
+export interface MeasuredEnergySystemBreakdown {
+  readonly system: { readonly id: string; readonly name: string; readonly systemKind: string; readonly domain: string };
+  readonly fuel: MeasuredEnergyFuel;
+  readonly meters: readonly string[];
+  readonly measuredKwh: number;
+  readonly normalizedMeasuredKwh?: number | null;
+  readonly monthsWithReadings: number;
+  readonly missingMonths: readonly string[];
+  readonly monthly: readonly MeasuredEnergySystemMonthBreakdown[];
+}
+export interface MeasuredEnergySharedMeter {
+  readonly label: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly scope: string;
+  readonly systems: readonly MeasuredEnergySystemRef[];
+  readonly measuredKwh: number;
+  readonly monthsWithReadings: number;
+  readonly reason: string;
+}
+export interface MeasuredEnergyUnlinkedMeter {
+  readonly label: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly scope: string;
+  readonly measuredKwh: number;
+  readonly monthsWithReadings: number;
+  readonly reason: string;
 }
 export interface MeasuredEnergyWithheld { readonly fuel: MeasuredEnergyFuel; readonly reason: string }
 export interface MeasuredEnergyComparison {
   readonly predicted: { readonly run: string; readonly weatherFile: string; readonly weatherYear: number | "typical"; readonly scope: string; readonly from: "supplied" | "model_estimate" };
   readonly measuredYear: number;
   readonly weatherMismatch: { readonly reason: string } | null;
+  readonly weatherNormalization: MeasuredEnergyWeatherNormalization | null;
   readonly meters: readonly MeasuredEnergyMeter[];
   readonly months: readonly MeasuredEnergyMonth[];
   readonly annual: readonly MeasuredEnergyAnnual[];
   readonly skippedMonths: readonly MeasuredEnergySkipped[];
   readonly withheld: readonly MeasuredEnergyWithheld[];
+  readonly byMeter: readonly MeasuredEnergyMeterBreakdown[];
+  readonly bySystem: readonly MeasuredEnergySystemBreakdown[];
+  readonly sharedMeters: readonly MeasuredEnergySharedMeter[];
+  readonly unlinkedMeters: readonly MeasuredEnergyUnlinkedMeter[];
+  readonly records: readonly MeasuredEnergyRecordRef[];
   readonly notes: readonly string[];
 }
 export interface PlaceMeasuredEnergySpec {
-  /** One meter's series, stored on the block. */
-  readonly measured: MeasuredSeries;
+  /** One inline meter series, stored on the block. Mutually exclusive with recordId. */
+  readonly measured?: MeasuredSeries;
+  /** ID of a stored mechanical.measured_energy model record so updating it reprints the live block. Mutually exclusive with measured. */
+  readonly recordId?: string;
+  /** Optional opt-in degree-day weather normalization using caller-supplied HDD/CDD. */
+  readonly weatherNormalization?: WeatherNormalizationInput;
   readonly at: { readonly x: Measure; readonly y: Measure };
   readonly title?: string;
   readonly id?: string;

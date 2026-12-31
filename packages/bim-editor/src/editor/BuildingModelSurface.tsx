@@ -1675,6 +1675,23 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
       return wallPullRefusal(command, confirmed.revision, session.syncChannel())
         ?? session.editPausedReason() ?? session.submitCommand(command, label, settled)
     },
+    live: {
+      model: () => modelForWallPull(switchModelId, sessionRef.current, currentModel()) ?? currentModel(),
+      partCatalog: () => sessionRef.current?.partCatalog() ?? [],
+      preview: (command: Parameters<SubmitCommand>[0]) => {
+        const session = sessionRef.current
+        if (!session) return { ok: false as const, message: "Live editing isn't connected, so changes can't be previewed." }
+        return session.previewLiveEdit(command)
+      },
+      clearPreview: () => { sessionRef.current?.clearLiveEditPreview() },
+      submit: (command: Parameters<SubmitCommand>[0], label: string, settled: Settled) => {
+        const session = sessionRef.current
+        if (!session) return "Live editing isn't connected, so changes can't be saved."
+        return session.editPausedReason() ?? session.submitCommand(command, label, settled)
+      },
+      undo: () => (sessionRef.current ? sessionRef.current.undo() : "Live editing isn't connected, so nothing can be undone."),
+      canUndo: () => Boolean(sessionRef.current?.undoState().undo),
+    },
   } : null, [mayEditInWalk, switchModelId, currentModel, modelStore])
   // Read once a light that shows lamps is on, or a game, which can bring its own light.
   useModelLamps(viewer, model, viewLight.value.preset !== 'no_shadows' || walk.games.on !== null)
