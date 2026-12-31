@@ -29,13 +29,14 @@ import {
 export const CAD_OPENING_GROUP = "group-a1263-cad-opening";
 export const CAD_OPENING_REVIEW_ID = "a1263-opening-review";
 export const CAD_OPENING_AHU_ID = "a1263-ahu";
+export const CAD_OPENING_DUCT_SYSTEM = "sys-a1263-supply";
 
 const UNDERLAY_ID = "a1263-arch-dxf";
 const WALL_ID = "a1263-wall";
 const OPENING_ID = "a1263-opening";
 const AHU_TYPE_ID = "showcase.a1263.ahu";
 const DUCT_PREFIX = "a1263-duct";
-const DUCT_SYSTEM_ID = "sys-a1263-supply";
+const DUCT_SYSTEM_ID = CAD_OPENING_DUCT_SYSTEM;
 const SHEET_ID = "sheet-a1263-cad-opening";
 const PLAN_VIEW = "view-a1263-cad-opening";
 const SCHEDULE_VIEW = "view-a1263-reviewed-openings";
