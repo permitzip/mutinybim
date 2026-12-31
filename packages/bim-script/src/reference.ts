@@ -15787,6 +15787,162 @@ export interface CompressedAirLoopReport {
   readonly basis: readonly string[];
 }
 
+export type FirePipeSchedule = "sch40_steel" | "sch10_steel" | "cpvc" | "copper_l" | "copper_k" | "ductile_iron_cl52";
+export type FireHazardClass = "light" | "ordinary_1" | "ordinary_2" | "extra_1" | "extra_2" | "custom";
+export type FireSystemType = "wet" | "dry";
+export type FireFittingKind = "elbow_45" | "elbow_90" | "elbow_90_long" | "tee_90" | "butterfly_valve" | "gate_valve" | "swing_check" | "alarm_valve" | "custom";
+export interface FireFittingSpec {
+  readonly kind: FireFittingKind;
+  readonly count: number;
+  readonly equivalent_length_ft?: number;
+}
+export interface FireBranchHeadSpec {
+  readonly id?: string;
+  readonly k_factor: number;
+  readonly coverage_area_sqft: number;
+  readonly length_to_next_ft: number;
+  readonly nominal_size_in?: number;
+  readonly pipe_schedule?: FirePipeSchedule;
+  readonly internal_diameter_in?: number;
+  readonly c_factor?: number;
+  readonly elevation_rise_ft?: number;
+  readonly fittings?: readonly FireFittingSpec[];
+}
+export interface FireMainSegmentSpec {
+  readonly name: string;
+  readonly nominal_size_in?: number;
+  readonly pipe_schedule?: FirePipeSchedule;
+  readonly internal_diameter_in?: number;
+  readonly c_factor?: number;
+  readonly length_ft: number;
+  readonly elevation_rise_ft?: number;
+  readonly fittings?: readonly FireFittingSpec[];
+  readonly added_flow_gpm?: number;
+  readonly add_equivalent_branch_lines?: number;
+  readonly add_inside_hose?: boolean;
+  readonly device_loss_psi?: number;
+  readonly device_label?: string;
+}
+export interface FireWaterSupplySpec {
+  readonly static_psi: number;
+  readonly residual_psi: number;
+  readonly test_flow_gpm: number;
+  readonly safety_margin_psi?: number;
+  readonly source?: string;
+}
+export interface FireHydraulicsSpec {
+  readonly hazard_class?: FireHazardClass;
+  readonly design_density_gpm_sqft: number;
+  readonly min_operating_psi?: number;
+  readonly system_type?: FireSystemType;
+  readonly pipe_schedule?: FirePipeSchedule;
+  readonly c_factor?: number;
+  readonly active_branch_lines?: number;
+  readonly branch_heads: readonly FireBranchHeadSpec[];
+  readonly main_segments?: readonly FireMainSegmentSpec[];
+  readonly inside_hose_gpm?: number;
+  readonly outside_hose_gpm?: number;
+  readonly device_loss_psi?: number;
+  readonly device_label?: string;
+  readonly water_supply: FireWaterSupplySpec;
+}
+export interface FireHydraulicsHeadOutput {
+  readonly id: string;
+  readonly kFactor: number;
+  readonly coverageAreaSqft: number;
+  readonly requiredDensityFlowGpm: number;
+  readonly pressurePsi: number;
+  readonly dischargeGpm: number;
+  readonly cumulativeFlowGpm: number;
+  readonly minPressureFloorGoverned: boolean;
+  readonly densityMet: boolean;
+  readonly basis: string;
+}
+export interface FireHydraulicsSegmentOutput {
+  readonly scope: "branch" | "main";
+  readonly name: string;
+  readonly nominalSizeIn: number | null;
+  readonly pipeSchedule: FirePipeSchedule | null;
+  readonly internalDiameterIn: number;
+  readonly cFactor: number;
+  readonly cBasis: string;
+  readonly flowGpm: number;
+  readonly addedFlowGpm: number;
+  readonly addedBranchFlowGpm: number;
+  readonly addedInsideHoseGpm: number;
+  readonly lengthFt: number;
+  readonly fittingEquivalentLengthFt: number;
+  readonly fittingSummary: string;
+  readonly totalLengthFt: number;
+  readonly frictionPsiPerFt: number;
+  readonly frictionLossPsi: number;
+  readonly elevationRiseFt: number;
+  readonly elevationLossPsi: number;
+  readonly deviceLossPsi: number;
+  readonly deviceLabel: string | null;
+  readonly velocityFps: number;
+  readonly startPressurePsi: number;
+  readonly endPressurePsi: number;
+  readonly basis: string;
+}
+export interface FireHydraulicsSupplyOutput {
+  readonly staticPsi: number;
+  readonly residualPsi: number;
+  readonly testFlowGpm: number;
+  readonly sprinklerAndInsideFlowGpm: number;
+  readonly outsideHoseGpm: number;
+  readonly totalFlowGpm: number;
+  readonly demandPsi: number;
+  readonly availablePsi: number;
+  readonly availablePsiRaw: number;
+  readonly marginPsi: number;
+  readonly safetyMarginPsi: number;
+  readonly utilization: number | null;
+  readonly status: "PASS" | "FAIL";
+  readonly extrapolated: boolean;
+  readonly source: string;
+}
+export interface FireHydraulicsResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly remoteHeadPressurePsi: number;
+  readonly remoteHeadFlowGpm: number;
+  readonly branchFlowGpm: number;
+  readonly crossMainPressurePsi: number;
+  readonly branchKFactor: number;
+  readonly sprinklerAndInsideFlowGpm: number;
+  readonly totalFlowGpm: number;
+  readonly totalFrictionLossPsi: number;
+  readonly totalElevationPsi: number;
+  readonly totalDeviceLossPsi: number;
+  readonly demandPressurePsi: number;
+  readonly availableSupplyPsi: number;
+  readonly pressureMarginPsi: number;
+  readonly utilization: number | null;
+  readonly maxVelocityFps: number;
+  readonly heads: readonly FireHydraulicsHeadOutput[];
+  readonly branchSegments: readonly FireHydraulicsSegmentOutput[];
+  readonly mainSegments: readonly FireHydraulicsSegmentOutput[];
+  readonly supply: FireHydraulicsSupplyOutput;
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface FireHydraulicsBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: FireHydraulicsSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface FireHydraulicsBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.fire_hydraulics";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: FireHydraulicsResult;
+}
+
 export interface HotWaterLoopSpec {
   /** The water heater. */
   readonly heater: string;
