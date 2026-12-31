@@ -292,10 +292,10 @@ it("branches.compareToBaseMetrics evaluates energy, quantities, cost and embodie
       ],
     };
     const epd = {
-      id: "mcp-epd", label: "MCP EPD", version: "2026.1",
+      id: "mcp-epd", label: "MCP EPD", effectiveDate: "2026-12-01",
       factors: [
-        { id: "fd", typeId: "win-double", a1a3KgCo2e: 180, declaredUnit: "ea", measure: "qto.count", source: "EPD" },
-        { id: "ft", typeId: "win-triple", a1a3KgCo2e: 240, declaredUnit: "ea", measure: "qto.count", source: "EPD" },
+        { id: "fd", typeId: "win-double", kgCo2ePerUnit: 180, per: "ea", measure: "qto.count", source: "EPD" },
+        { id: "ft", typeId: "win-triple", kgCo2ePerUnit: 240, per: "ea", measure: "qto.count", source: "EPD" },
       ],
     };
     export default defineScript({

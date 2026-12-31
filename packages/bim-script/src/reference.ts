@@ -23201,12 +23201,9 @@ export interface CompareOptionsSpec {
   readonly metrics?: readonly DesignOptionMetric[];
   /** Your own price book, read in memory only. Without it cost is "not compared". */
   readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
-  /** Your own EN 15978 A1–A3 embodied carbon factor source, read in memory only. Without it carbon is "not compared". */
-  readonly carbon?: DesignOptionCarbonInput;
-  readonly maintenance?: DesignOptionMaintenanceInput;
   /** Passed to thermal.compareScenarios as is. */
   readonly energy?: CompareScenariosOptions;
-  /** Your own embodied carbon factor source, read in memory only. Without it carbon is "not compared". */
+  /** Your own EN 15978 A1–A3 embodied carbon factor source, read in memory only. Without it carbon is "not compared". */
   readonly carbon?: DesignOptionCarbonInput;
   /** Optional handover filter and/or your own maintenance rates, read in memory only and never stored. */
   readonly maintenance?: DesignOptionMaintenanceInput;
