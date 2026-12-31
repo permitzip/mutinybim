@@ -58,3 +58,16 @@ it("rejects duplicate runs, bad units, typos and missing evidence", () => {
   const typo = { ...spec, maxBasK: 1 };
   expect(() => thermal.optimizePlacement(typo)).toThrow(/maxBasK/);
 });
+
+it("keeps identical decimal readings at zero bias without relaxing the limit", () => {
+  for (const count of [6, 64]) {
+    const seatIds = Array.from({ length: count }, (_, i) => "seat-" + i);
+    const seats = seatIds.map(id => ({ id, airC: 20.1, operativeC: 23, speedMps: 0.1 }));
+    const study = (airC: number) => thermal.optimizePlacement({
+      ...spec, maxBiasK: 0, seatIds, supplies: [spec.supplies[1]],
+      runs: [{ ...a, seats, sensors: [{ id: "sensor", airC }] }],
+    });
+    expect(study(20.1).proposal?.worstBiasK).toBe(0);
+    expect(study(20.100000000000005).status).toBe("infeasible");
+  }
+});

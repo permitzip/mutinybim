@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { completeSum } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { rankSupplyLayouts } from "./supply-layouts";
 import { rankThermostats } from "./thermostat-sites";
@@ -122,8 +123,13 @@ export function optimizePlacement(input: OptimizePlacementSpec): OptimizePlaceme
     const controlling = probes.find(p => p.id === air.controllingProbe);
     if (!controlling) throw Error("Missing controlling probe.");
     const result = rankThermostats({ maxBiasK,
-      cases: matched.map(({ c, run }) => ({ ...c, runId: run.runId,
-        occupiedC: run.seats.reduce((sum, s) => sum + s.airC, 0) / seatIds.length })),
+      cases: matched.map(({ c, run }) => {
+        // Sum offsets so identical readings preserve zero bias even for a large seating area.
+        const referenceC = Math.min(...run.seats.map(s => s.airC));
+        const offsetsK = completeSum(run.seats.map(s => s.airC - referenceC));
+        if (offsetsK === null) throw Error("Check occupied air temperatures.");
+        return { ...c, runId: run.runId, occupiedC: referenceC + offsetsK / seatIds.length };
+      }),
       sites: eligible.map(s => ({ ...s, readingsC: Object.fromEntries(matched.map(({ c, sensors: readings }) => [c.id, readings.get(s.id) ?? NaN])) })),
     });
     if (!result.ranked.length) return exclude("All eligible thermostats exceed the bias limit.");
