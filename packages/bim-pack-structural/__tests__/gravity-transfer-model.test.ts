@@ -513,6 +513,10 @@ describe("gravity load transfer from the model", () => {
     expect([...planes.values()].sort((x, y) => x - y)).toEqual([1_000, 1_000, 2_000, 2_000].map((x) => expect.closeTo(x, 0)));
     // The end walls match. The long ones don't quite: the end jacks are laid out from the south, not from the middle.
     const wall = (r: GravityTransferRead, id: string) => lb(r.result.walls.find((w) => w.id === id)?.received.dead ?? 0);
+    // All four hip feet sit equally on intersecting walls at the drawing's
+    // precision. The two long walls are listed first at those corners.
+    const hips = all.nodes.flatMap((n) => n.kind === "span" && /^H[1-4]$/.test(n.label) ? [n.supports[0]] : []);
+    expect(hips.map((support) => support.kind === "node" ? support.id : null).sort()).toEqual(["wN-1", "wN-1", "wS-1", "wS-1"]);
     expect(wall(all, "wW-1")).toBeCloseTo(wall(all, "wE-1"), 0);
     expect(["wS-1", "wN-1", "wW-1", "wE-1"].reduce((sum, id) => sum + wall(all, id), 0)).toBeCloseTo(6_000, 0);
     // Less a 32 in. x 48 in. skylight in the south plane, 10.667 ft2: 5,893.3 lb.

@@ -732,8 +732,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.",
     topics: ["rendering.meetingLink", "booking", "schedule project meeting", "Google Calendar", "meeting link", "RFP"] },
   { name: "showcase-release", title: "Publish or withdraw a showcase release",
-    builds: "Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
-    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
+    builds: "Inspect hosted releases as the model owner or update a listed company cover with permission. Save a private walk with an optional drawing set, set a cover from an uploaded PNG or a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
+    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "upload cover", "cover-upload", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
@@ -4277,7 +4277,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "timber-post-and-beam-stages",
     title: "Staged timber frame: posts on posts and posts on beams",
-    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam warns and names that beam, since the load path doesn't carry the post's load into it yet. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
+    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam names the transfer beam and warns you to check it and the bearing seat. Pass loadPathStudy: true to give U-5 a catalogued W8x31 section and read struct.load_path as U-5's dead weight splits across mid-span of B-S into TF-1 and TF-2. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
     topics: ["timber", "wood frame", "timber frame", "post and beam", "post on beam", "post standing on a beam", "column on beam", "transfer beam", "what a post stands on", "no footing below", "unsupported column", "upper floor post", "two-storey", "construction stages", "4D", "schedule.addStage", "load path", "struct.column_on_beam", "struct.footing_unsupported", "struct.bearing_length", "structure", "S-508"],
   },
   {

@@ -154,7 +154,7 @@ export const STEEL_COLUMN_BODY: ClassSolidsRow = {
       const wall = (x0: number, x1: number, y0: number, y1: number) => ({
         outline: rectPoly(c, x0, x1, y0, y1, cos, sin), z0: span.baseZMm, z1: span.topZMm,
       });
-      return [{ shape: { form: "prisms", category: "structure", role: "architecture", blocks: [
+      return [{ resolvedSection: true as const, shape: { form: "prisms", category: "structure", role: "architecture", blocks: [
         wall(-x, x, -y, -y + t), wall(-x, x, y - t, y),
         wall(-x, -x + t, -y + t, y - t), wall(x - t, x, -y + t, y - t),
       ] } }];
@@ -497,7 +497,10 @@ export const PILE_BODY: ClassSolidsRow = {
 export function precastSectionOf(elements: Elements, el: BimElement): PrecastSection | null {
   const name = sectionNameOf(elements, el);
   const sec = name ? precastSectionById(name) : null;
-  return sec ? withFlangeWidth(sec, elementTypeValue(elements, el, STRUCT_KEYS.flangeWidth)) : null;
+  if (!sec) return null;
+  if (el.kind === "beam" && sec.member !== "beam") return null;
+  if (el.kind === "column" && sec.member !== "column") return null;
+  return withFlangeWidth(sec, elementTypeValue(elements, el, STRUCT_KEYS.flangeWidth));
 }
 
 /**
