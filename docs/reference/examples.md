@@ -56168,7 +56168,7 @@ export default defineScript({
   run(ctx) {
     const draftingDetails = ctx.model
       .ofKind("view")
-      .filter((v) => !v.deleted && v.viewType === "detail" && !v.props?.diagram);
+      .filter((v) => !v.deleted && v.viewType === "detail" && !(v.props as { readonly diagram?: unknown } | undefined)?.diagram);
     const target =
       draftingDetails.find((v) => v.id === "view-detail-rtu-curb") ??
       draftingDetails[0];
