@@ -3256,6 +3256,41 @@ export default defineScript({
     }) }]);
   }, 120_000);
 
+  it("pdf-gantt-to-stages suggests vector bars on G-949 and stages only confirmed bands in one batch", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["pdf-gantt-to-stages"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    // 1 publicNote + 2 add_construction_stage steps (equipment-delivery stays pending and is skipped).
+    expect(result.steps).toBe(3);
+    const suggestedReport = result.report?.find((r) => r.label === "Suggested vector bars")?.value as {
+      count: number; scope: string; bands: Array<{ id: string; startState: string; endState: string }>;
+    };
+    expect(suggestedReport.count).toBe(3);
+    expect(suggestedReport.scope).toBe("unconfirmed_bar_geometry_only");
+    expect(suggestedReport.bands.map((b) => [b.id, b.startState, b.endState])).toEqual([
+      ["survey", "pending", "pending"],
+      ["slab-pour", "pending", "pending"],
+      ["equipment-delivery", "pending", "pending"],
+    ]);
+    const stagedReport = result.report?.find((r) => r.label === "Staged construction stages")?.value as {
+      appliedCount: number; createdCount: number; skippedCount: number; endConvention: string;
+      staged: Array<{ stageId: string; plannedStart: string; plannedFinish: string; predecessorId?: string; citation: { note: string } }>;
+      skipped: Array<{ id: string; status: string }>;
+    };
+    expect(stagedReport.appliedCount).toBe(2);
+    expect(stagedReport.createdCount).toBe(2);
+    expect(stagedReport.skippedCount).toBe(1);
+    expect(stagedReport.endConvention).toBe("exclusive");
+    expect(stagedReport.staged.map((s) => [s.stageId, s.plannedStart, s.plannedFinish, s.predecessorId])).toEqual([
+      ["g949-survey", "2026-02-02", "2026-02-09", undefined],
+      ["g949-slab-pour", "2026-02-09", "2026-02-23", "g949-survey"],
+    ]);
+    expect(stagedReport.staged[0]!.citation.note).toContain("Programme issue 1 (synthetic).pdf p.1");
+    expect(stagedReport.skipped).toEqual([expect.objectContaining({ id: "equipment-delivery", status: "pending" })]);
+    const stages = ofKind(result.model, "construction_stage");
+    expect(stages.some((s) => s.id === "g949-survey")).toBe(true);
+    expect(stages.some((s) => s.id === "g949-slab-pour")).toBe(true);
+    expect(stages.some((s) => s.id === "g949-equipment-delivery")).toBe(false);
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
@@ -5498,6 +5533,11 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const low = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("default: ft(12)", "default: ft(9)"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-low" });
     expect(value(low).byRule).toEqual({ "vent-roof-review": 1 });
     expect(value(low).messages?.join(" | ")).toMatch(/ends open .* below the top of the roof modeled over it/);
+
+    // With a cap on that vent no air reaches the lavatory, or the water closet and floor drain its drain wet vents: one error for the three.
+    const capped = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("(the check then reports it)\", default: false", "(the check then reports it)\", default: true"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-capped" });
+    expect(value(capped).byRule).toEqual({ "unvented-fixture-trap": 1 });
+    expect(value(capped).messages?.join(" | ")).toMatch(/^The vent serving VC-FD1, VC-L1, VC-WC1 is capped at every end/);
   }, 120_000);
 
   it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
@@ -6436,5 +6476,30 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
       state: "unverified",
       site: { state: "defined", crsCode: "EPSG:2283", verticalDatum: "NAVD88", coordinatesIncluded: true },
     });
+  }, 120_000);
+
+  it("cited-pdf-schedule-legend proposes cited schedule headings & legend and stages both onto sheet G-234 in one atomic edit (#2344)", async () => {
+    const { model, report } = await run("cited-pdf-schedule-legend");
+    const summary = report?.find((r) => r.label === "Cited PDF proposal")?.value as {
+      citation: { sourceName: string; page: number };
+      headings: { key: string; label: string }[];
+      legendEntries: { code: string; description: string }[];
+      staged: { scheduleViewId: string; legendViewId: string; scheduleHeadingCount: number; legendEntryCount: number };
+    };
+    expect(summary.citation).toMatchObject({ sourceName: "M-601-Schedules.pdf", page: 2 });
+    expect(summary.headings.map((h) => h.label)).toEqual(["MARK", "DESCRIPTION", "CAPACITY", "NOTES"]);
+    expect(summary.legendEntries.map((e) => e.code)).toEqual(["SD", "RG", "EF"]);
+    expect(summary.staged).toMatchObject({
+      scheduleViewId: "sched-cited-m601",
+      legendViewId: "legend-cited-m601",
+      scheduleHeadingCount: 4,
+      legendEntryCount: 3,
+    });
+    const sheet = model.elements["sheet-g234"];
+    expect(sheet?.kind).toBe("sheet");
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-g234", { projectName: "Cited PDF Test" }));
+    expect(svg).toContain("CITED EQUIPMENT SCHEDULE (P.2)");
+    expect(svg).toContain("CITED SYMBOL LEGEND (P.2)");
+    expect(svg).toContain("M-601-SCHEDULES.PDF");
   }, 120_000);
 });
