@@ -9,7 +9,7 @@
  * Fails before the fix: the feeder's row is grouped `code:<system>:EL-2610|#1 CU`
  * and the delta pricer read the code as `EL-2610|#1 CU`, so the row had no price.
  */
-import { asElementId, constructionEstimate, priceQuantityDeltas, priceTakeoff, quantityDeltasBetween, type BimElement, type CostRate, type CostSourceDef } from "@permitzip/bim-kernel";
+import { asElementId, constructionEstimate, planInstallStatusFromChecklist, priceQuantityDeltas, priceTakeoff, quantityDeltasBetween, type BimElement, type CostRate, type CostSourceDef } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { ELECTRICAL_PACK } from "../src";
 import { referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
@@ -96,6 +96,12 @@ it("moves a feeder's measured cost and hours between stages without counting the
       expect(priced.total).toEqual(baseline.total);
       expect(priced.stages).toMatchObject([{ stageId, amount: 200000, laborHours: 8 }]);
     }
+    const plan = planInstallStatusFromChecklist(model.elements,
+      { name: "Feeder check", filter: { classes: ["mep.service_link"] }, items: ["Inspected"] },
+      [{ elementId: "f-t1", checkId: "check_1", outcome: "pass" }],
+      { targetStatus: "installed", on: "2026-07-12" });
+    expect(plan.eligible).toEqual([]);
+    expect(plan.problems).toContainEqual(expect.objectContaining({ kind: "unsupported_element", elementId: "f-t1" }));
     expect(tryCommit(model, { type: "set_install_status", elementIds: ["f-t1"], status: "installed", on: "2026-07-12" }).ok).toBe(false);
   });
 });
