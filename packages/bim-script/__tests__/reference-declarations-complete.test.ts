@@ -205,6 +205,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["SafetyZoneFallHazardsSpec", "Same<K.SafetyZoneFallHazardsSpec, R.SafetyZoneFallHazardsSpec>"],
+  ["ScriptSiteZone", "Same<K.ScriptSiteZone, R.ScriptSiteZone>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {
