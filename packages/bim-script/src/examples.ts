@@ -1161,6 +1161,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["IFC4", "interchange", "equipment", "air terminal", "air handler", "ports", "supply air", "IFC handoff", "save an air handler to IFC", "export a diffuser to IFC", "ifc-interchange-equipment"],
   },
   {
+    name: "ifc-interchange-mep-equipment",
+    title: "Return/exhaust ducts, mounted terminals, and pipe-connected equipment in IFC4",
+    builds: "Return and exhaust air ducts with elbows, mounted grilles (on_side and turned_over), a hydronic circulator pump, a domestic water heater, and a hydronic air handler exported on one level with schema: \"IFC4\".",
+    topics: ["IFC4", "interchange", "return air", "exhaust air", "pipe equipment", "pump", "water heater", "boiler", "mounted equipment", "on_side", "turned_over", "heating water", "domestic water", "IFC4 level scope", "ifc-interchange-mep-equipment"],
+  },
+  {
     name: "ifc-interchange-tray-busway",
     title: "Cable tray and busway with their bends in an IFC4 file",
     builds: "A synthetic open data cable tray and an enclosed busway coordination envelope, each turning one registered 90° bend on its own system. Queues the bounded IFC4 export after approval.",
