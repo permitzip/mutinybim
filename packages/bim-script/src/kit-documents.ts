@@ -444,7 +444,33 @@ export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffRe
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { LINE_WEIGHTS, MAX_REFERENCE_HIDDEN_ELEMENTS, REFERENCE_DISPLAY_PRESETS, linkedGlobalIdSchema, referenceDisplaySchema, referencePresetDisplay, referenceSurfaceOf, withHiddenLinkedElements, withPens, withReferenceDisplay, type LineWeight, type ReferenceDisplay, type ReferenceDisplayPreset } from "@permitzip/bim-kernel";
-import { referenceRegionScaleText } from "@permitzip/bim-kernel";
+import {
+  detectReferenceMeasurementDuplicates,
+  quantityHandoff,
+  referenceRegionScaleText,
+  type HandoffAllowanceInput,
+  type HandoffScopeItem,
+  type NotComparedReferenceMeasurement,
+  type ReferenceDuplicateChoice,
+  type ReferenceDuplicateDecisionState,
+  type ReferenceDuplicatePair,
+  type ReferenceDuplicateReport,
+  type ReferenceDuplicateSide,
+  type ReferenceDuplicateStatus,
+  type ReferenceMeasurementRef,
+  type UnregisteredReferenceUnderlay,
+} from "@permitzip/bim-kernel";
+export type {
+  NotComparedReferenceMeasurement,
+  ReferenceDuplicateChoice,
+  ReferenceDuplicateDecisionState,
+  ReferenceDuplicatePair,
+  ReferenceDuplicateReport,
+  ReferenceDuplicateSide,
+  ReferenceDuplicateStatus,
+  ReferenceMeasurementRef,
+  UnregisteredReferenceUnderlay,
+};
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, SHEET_NUMBERING_SCOPE_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, duplicatePrintedSheetNumberMessage, parseContentDigest, sheetNumberingScopeKey, sheetNumberingScopeOf, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, setProof as kernelSetProof, type SetProofFinding, type SetProofKind, type SetProofSheet, sheetIndexCheck as kernelSheetIndexCheck, type SheetIndexCheckResult, type SheetIndexEntry, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
@@ -539,7 +565,27 @@ import { recordEvidenceRows, type RecordEvidenceList } from "@permitzip/bim-kern
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
-import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
+import {
+  openingReviewSchedule,
+  planPreparedOpeningReview,
+  prepareOpeningReviewPlan,
+  type OpeningInterfaceCenterMm,
+  type OpeningInterfaceCenterSpec,
+  type OpeningInterfaceRequestSpec,
+  type OpeningReviewSchedule,
+  type OpeningReviewSpec,
+  type ReviewedOpeningInterfaceRequest,
+  type ReviewedOpeningRow,
+} from "./opening-review";
+export type {
+  OpeningInterfaceCenterMm,
+  OpeningInterfaceCenterSpec,
+  OpeningInterfaceRequestSpec,
+  OpeningReviewSchedule,
+  OpeningReviewSpec,
+  ReviewedOpeningInterfaceRequest,
+  ReviewedOpeningRow,
+};
 import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { underlayControlReview, validateUnderlayControlReviewSpec, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
 export type {
@@ -554,6 +600,24 @@ export type {
 import { asMeasure, planOpeningFromCad, type OpeningFromCadResult, type OpeningFromCadSpec } from "./underlay-opening";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
+import {
+  applyCitedPdfHeadingsStage,
+  assertApplyCitedPdfHeadingsOptions,
+  assertProposeCitedPdfHeadingsOptions,
+  proposeCitedPdfHeadingsRead,
+  type ApplyCitedPdfHeadingsResult,
+  type ApplyCitedPdfHeadingsSpec,
+  type ProposeCitedPdfHeadingsSpec,
+} from "./underlay-cited-headings";
+export type {
+  ApplyCitedPdfHeadingsResult,
+  ApplyCitedPdfHeadingsSpec,
+  CitedLegendApplySpec,
+  CitedLegendEntryInput,
+  CitedScheduleApplySpec,
+  CitedScheduleHeadingInput,
+  ProposeCitedPdfHeadingsSpec,
+} from "./underlay-cited-headings";
 import {
   joinPlanTagsAndFixtures,
   READ_DRAWING_TAGS_OPTIONS,
@@ -574,8 +638,8 @@ import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-re
 import { checklistRead, checklistRollupBlock, checklistRollupRead, checklistSchedule } from "./kit-checklists";
 import { installSequenceRead, installSheet, proposeInstallSequenceRead } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
-import { checkedMetricSections, checkedMetricSet, metricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
-import type { MetricSet, MetricsSectionRequest } from "@permitzip/bim-kernel";
+import { checkedMetricSections, checkedMetricSet, metricsPackageRead, metricsSeriesRead, verifySignedMetricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
+import { metricsPackageSeriesIntact, type MetricSet, type MetricsPackageSeries, type MetricsSectionRequest } from "@permitzip/bim-kernel";
 export type {
   DrawingTag,
   DrawingTagRead,
@@ -687,6 +751,34 @@ export interface ReferenceMeasurementReading {
   /** The named region of the page it was measured in, at that region's own scale. Null when the page's scale applied. */
   readonly region: { readonly id: string; readonly name: string; readonly mmPerUnit: number; readonly mmPerUnitY: number | null } | null;
 }
+
+/** Options for `documents.referenceMeasurementDuplicates`. */
+export interface ReferenceDuplicatesSpec {
+  /** Minimum overlap ratio `overlap / min(first, second)` in `[0, 1]` (default `0.05`). */
+  readonly minOverlapRatio?: number;
+  /** Maximum lateral offset between collinearly-close length segments (typed `Measure`, default `units.mm(150)`). */
+  readonly lengthLateralTolerance?: Measure;
+  /** Maximum angular difference in degrees between nearly-parallel length segments (default `5`). */
+  readonly lengthAngleToleranceDeg?: number;
+  /** Maximum perpendicular separation between coplanar sheets (typed `Measure`, default `units.mm(1)`). */
+  readonly planeTolerance?: Measure;
+  /** Optional host-observed source digests keyed by underlay id. */
+  readonly observedDigests?: Readonly<Record<string, string>>;
+}
+
+/** Input for `documents.decideReferenceDuplicate`. */
+export type DecideReferenceDuplicateInput = Omit<Extract<Command, { type: "decide_reference_duplicate" }>, "type">;
+
+/** Options for `documents.quantityHandoff`. */
+export interface QuantityHandoffSpec {
+  readonly observedDigests?: Readonly<Record<string, string>>;
+  readonly scope?: readonly HandoffScopeItem[];
+  readonly allowance?: HandoffAllowanceInput;
+  readonly duplicateOptions?: Omit<ReferenceDuplicatesSpec, "observedDigests">;
+}
+
+/** Frozen-ready quantity handoff snapshot returned by `documents.quantityHandoff`. */
+export type QuantityHandoffReport = ReturnType<typeof quantityHandoff>;
 
 function readReferenceMeasurementRow(row: NonNullable<DrawingUnderlay["referenceMeasurements"]>[number]): ReferenceMeasurementReading {
   return {
@@ -1974,6 +2066,15 @@ const REFERENCE_REGION_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "
 });
 const RECORD_REFERENCE_MEASUREMENT_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "record_reference_measurement" }>, "type">>({
   underlayId: true, measurementId: true, label: true, expectedDigest: true, expectedMmPerUnit: true, expectedMmPerUnitY: true, kind: true, pageSize: true, points: true, outlines: true, deductions: true,
+});
+const REFERENCE_DUPLICATES_OPTIONS = knownOptionKeys<ReferenceDuplicatesSpec>({
+  minOverlapRatio: true, lengthLateralTolerance: true, lengthAngleToleranceDeg: true, planeTolerance: true, observedDigests: true,
+});
+const DECIDE_REFERENCE_DUPLICATE_OPTIONS = knownOptionKeys<DecideReferenceDuplicateInput>({
+  first: true, second: true, decision: true, primary: true, excluded: true, reason: true, decidedBy: true, citation: true, expectedBasisDigest: true,
+});
+const QUANTITY_HANDOFF_OPTIONS = knownOptionKeys<QuantityHandoffSpec>({
+  observedDigests: true, scope: true, allowance: true, duplicateOptions: true,
 });
 
 /** Input to `documents.alignReferenceRevision`: align a base reference sheet to a revised sheet using landmark pairs. */
@@ -3497,7 +3598,7 @@ function validatePagePins(pages: unknown, where: string): void {
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, designValue: true, metricSections: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true, options: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, series: true, designValue: true, metricSections: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true, options: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const CAD_OPENING_OPTIONS = knownOptionKeys<OpeningFromCadSpec>({
@@ -4256,6 +4357,8 @@ export interface ExportModelSpec {
   readonly findings?: readonly BcfFindingLike[];
   /** `metrics-json` only (and required there): the metric set the file computes on the saved revision, as `documents.metricsPackage` takes it. */
   readonly metrics?: MetricSet;
+  /** `metrics-series-json` only (and required there): an intact milestone series from `documents.metricsSeries`. */
+  readonly series?: MetricsPackageSeries;
   /** `metrics-json` only: optional design value ledger attached as a digested `mech.design_value_ledger` section (#2296). */
   readonly designValue?: DesignValueMetricsExportSpec;
   /** `metrics-json` only: optional registered `METRICS_SECTION_POINT` sections attached to the metrics package. */
@@ -5420,6 +5523,66 @@ export const documents = {
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
   },
+  /**
+   * Detects overlapping area and length reference measurements across different registered PDF underlays
+   * on the same model plane. Unregistered underlays, stale rows, and inset scale regions are surfaced
+   * explicitly rather than silently claimed duplicate-free. Include `"drawing_underlay"` in `reads.kinds`
+   * (or the underlay ids in `reads.ids`) and `levels: true` when reading existing sheets.
+   */
+  referenceMeasurementDuplicates(ctx: ScriptContext, spec: ReferenceDuplicatesSpec = {}): ReferenceDuplicateReport {
+    assertKnownOptions(spec, REFERENCE_DUPLICATES_OPTIONS, "documents.referenceMeasurementDuplicates");
+    const lengthLateralToleranceMm = spec.lengthLateralTolerance !== undefined ? measureIn(spec.lengthLateralTolerance, "mm") : undefined;
+    const planeToleranceMm = spec.planeTolerance !== undefined ? measureIn(spec.planeTolerance, "mm") : undefined;
+    const observedDigests = spec.observedDigests ? new Map(Object.entries(spec.observedDigests)) : undefined;
+    return onWorking(ctx, "documents.referenceMeasurementDuplicates", (model) =>
+      detectReferenceMeasurementDuplicates(model.elements, {
+        ...(spec.minOverlapRatio !== undefined ? { minOverlapRatio: spec.minOverlapRatio } : {}),
+        ...(lengthLateralToleranceMm !== undefined ? { lengthLateralToleranceMm } : {}),
+        ...(spec.lengthAngleToleranceDeg !== undefined ? { lengthAngleToleranceDeg: spec.lengthAngleToleranceDeg } : {}),
+        ...(planeToleranceMm !== undefined ? { planeToleranceMm } : {}),
+        ...(observedDigests ? { observedDigests } : {}),
+      }),
+    );
+  },
+  /**
+   * Records or reopens an explicit human decision for two overlapping reference measurements across
+   * different registered PDF sheets (`"count_primary"`, `"exclude_duplicate"`, `"keep_both"`, or `"reopen"`).
+   * Persists across saves, invalidates automatically if either sheet's registration or geometry changes,
+   * and never modifies native model quantities.
+   */
+  decideReferenceDuplicate(ctx: ScriptContext, input: DecideReferenceDuplicateInput): void {
+    assertKnownOptions(input, DECIDE_REFERENCE_DUPLICATE_OPTIONS, "documents.decideReferenceDuplicate");
+    ctx.edit({ ...input, type: "decide_reference_duplicate" });
+  },
+  /**
+   * Reads the working quantity handoff snapshot, keeping native model quantities separate from PDF reference
+   * evidence and reporting cross-sheet duplicate warnings, active PDF totals, and current human exclusions.
+   */
+  quantityHandoff(ctx: ScriptContext, spec: QuantityHandoffSpec = {}): QuantityHandoffReport {
+    assertKnownOptions(spec, QUANTITY_HANDOFF_OPTIONS, "documents.quantityHandoff");
+    if (spec.duplicateOptions) {
+      assertKnownOptions(spec.duplicateOptions, REFERENCE_DUPLICATES_OPTIONS, "documents.quantityHandoff.duplicateOptions");
+    }
+    const observedDigests = spec.observedDigests ? new Map(Object.entries(spec.observedDigests)) : undefined;
+    const dup = spec.duplicateOptions;
+    const duplicateOptions = dup
+      ? {
+          ...(dup.minOverlapRatio !== undefined ? { minOverlapRatio: dup.minOverlapRatio } : {}),
+          ...(dup.lengthLateralTolerance !== undefined ? { lengthLateralToleranceMm: measureIn(dup.lengthLateralTolerance, "mm") } : {}),
+          ...(dup.lengthAngleToleranceDeg !== undefined ? { lengthAngleToleranceDeg: dup.lengthAngleToleranceDeg } : {}),
+          ...(dup.planeTolerance !== undefined ? { planeToleranceMm: measureIn(dup.planeTolerance, "mm") } : {}),
+        }
+      : undefined;
+    return onWorking(ctx, "documents.quantityHandoff", (model) =>
+      quantityHandoff(model, {
+        ...(observedDigests ? { observedDigests } : {}),
+        ...(spec.scope ? { scope: spec.scope } : {}),
+        ...(spec.allowance ? { allowance: spec.allowance } : {}),
+        ...(duplicateOptions ? { duplicateOptions } : {}),
+      }),
+    );
+  },
+
   /**
    * Aligns a base linked reference sheet to a revised sheet from >= 2 corresponding landmark pairs using a
    * deterministic rigid, similarity, or affine transform. Reports X/Y or isotropic scale, rotation, translation,
@@ -7559,6 +7722,19 @@ export const documents = {
    */
   metricsPackage: metricsPackageRead,
   /**
+   * A metrics milestone series across saved versions (#2298): evaluates the agreed metric set across ordered
+   * milestones (`reads: { metricsSeries: { set, milestones } }`) or compares intact packages directly
+   * (`{ packages }`), with consecutive deltas (never gap-filled) and a canonical sha512 digest. Write it as JSON
+   * with `documents.exportModel(ctx, { format: "metrics-series-json", series })`.
+   */
+  metricsSeries: metricsSeriesRead,
+  /**
+   * Verify a formally signed metrics package or milestone series against its `#2294` ML-DSA-87 (or interim
+   * `es384+ml-dsa-87`) report manifest and signature envelope. Scripts never hold keys and never sign; only
+   * people sign on the host.
+   */
+  verifySignedMetricsPackage: verifySignedMetricsPackageRead,
+  /**
    * What a BCF 3.0 file would do to this model, topic by topic, without changing it (#2273). `file` is the file's
    * bytes, its base64, or a `data:` URI with base64 (at most 8 MB). Each topic maps to an existing question by its
    * GUID (the one an earlier import stored, or the one documents.exportModel's bcf file gave it) or becomes a new
@@ -7653,8 +7829,9 @@ export const documents = {
   },
   /** Stages a Storybook opening review using the normal model approval path. Does not cut or resize the opening. */
   recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string {
-    const id = spec.id ?? ctx.id("opening-review");
-    const command = onWorking(ctx, "documents.recordOpeningReview", (model) => planOpeningReview(model, id, spec));
+    const { id: requestedId, kernelSpec } = prepareOpeningReviewPlan(spec);
+    const id = requestedId ?? ctx.id("opening-review");
+    const command = onWorking(ctx, "documents.recordOpeningReview", (model) => planPreparedOpeningReview(model, id, kernelSpec));
     ctx.edit(command);
     return id;
   },
@@ -9798,6 +9975,23 @@ export const documents = {
     const metricSections = isMetrics && (spec.metricSections !== undefined || spec.designValue !== undefined)
       ? onWorking(ctx, "documents.exportModel", () => checkedMetricSections("documents.exportModel (metrics-json)", spec.metricSections, spec.designValue))
       : undefined;
+    const isMetricsSeries = target === "metrics-series-json";
+    if (!isMetricsSeries && spec.series !== undefined) throw new ScriptRunError('series is for format "metrics-series-json" only.');
+    if (isMetricsSeries && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A metrics milestone series writes the series it is given: leave scope out.');
+    const metricsSeries = isMetricsSeries
+      ? onWorking(ctx, "documents.exportModel", (model) => {
+          if (spec.series === undefined) {
+            throw new ScriptRunError('A metrics milestone series export needs its series: documents.exportModel(ctx, { format: "metrics-series-json", series: documents.metricsSeries(ctx) }).');
+          }
+          if (!metricsPackageSeriesIntact(spec.series)) {
+            throw new ScriptRunError("documents.exportModel (metrics-series-json): the metrics milestone series failed integrity checks.");
+          }
+          if (spec.series.modelId !== model.modelId) {
+            throw new ScriptRunError(`documents.exportModel (metrics-series-json): the series belongs to model "${spec.series.modelId}", not "${model.modelId}".`);
+          }
+          return spec.series;
+        })
+      : undefined;
     const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
       let scope: ScriptExportRequest["scope"];
       let defaultLabel: string;
@@ -9929,6 +10123,7 @@ export const documents = {
         ...(questions ? { questions } : {}),
         ...(findings ? { findings } : {}),
         ...(metrics ? { metrics } : {}),
+        ...(metricsSeries ? { metricsSeries } : {}),
         ...(metricSections ? { metricSections } : {}),
         ...(spec.options !== undefined ? { options: spec.options } : {}),
       };
@@ -10498,6 +10693,30 @@ export const documents = {
   /** Read the body of a linked vector schedule by source column boundaries. */
   readDrawingSchedule(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingScheduleSpec): DrawingScheduleRead {
     return onWorking(ctx, "documents.readDrawingSchedule", model => readDrawingSchedule(model, drawingRef, spec));
+  },
+  /**
+   * Propose schedule column headings and legend entries from a cited linked vector PDF page, with
+   * exact page citations and coordinates. Read-only: stages nothing and refuses raster or text-less PDFs.
+   */
+  proposeCitedPdfHeadings(ctx: ScriptContext, spec: ProposeCitedPdfHeadingsSpec) {
+    assertProposeCitedPdfHeadingsOptions(spec);
+    return onWorking(ctx, "documents.proposeCitedPdfHeadings", (model) => proposeCitedPdfHeadingsRead(model, spec));
+  },
+  /**
+   * Stage creating a cited static schedule table and/or cited legend table (and optional sheet placement)
+   * from a linked vector PDF page in one atomic reviewable script batch. Supports human overrides of headings
+   * and legend entries; never writes to native model quantities or bypasses approval.
+   */
+  applyCitedPdfHeadings(ctx: ScriptContext, spec: ApplyCitedPdfHeadingsSpec): ApplyCitedPdfHeadingsResult {
+    assertApplyCitedPdfHeadingsOptions(spec);
+    const model = onWorking(ctx, "documents.applyCitedPdfHeadings", (m) => {
+      if (spec.sheet !== undefined) resolveSheetElement(ctx, m, spec.sheet);
+      return m;
+    });
+    return withWorkingEdits(ctx, "documents.applyCitedPdfHeadings", () => applyCitedPdfHeadingsStage(ctx, model, spec, {
+      staticTable: (c, s) => documents.staticTable(c, s),
+      place: (c, sheetRef, viewRef, at) => documents.place(c, sheetRef, viewRef, at),
+    }));
   },
   /**
    * Reads the straight pipes in a PCF (piping component file) the script
