@@ -6437,6 +6437,45 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(optReport.areaBrief.program[0]?.status).toBe("met");
   }, 120_000);
 
+  it("presentation-template generates themed Arrival and Plan-to-Room storyboards on Showcase without modifying native building elements (#4525)", async () => {
+    const start = freshShowcase();
+    const buildingKinds = new Set(["wall", "slab", "column", "beam", "roof", "room", "space", "opening", "part"]);
+    const snapshotBuilding = (m: ModelState) =>
+      Object.values(m.elements)
+        .filter((e) => buildingKinds.has(e.kind))
+        .sort((a, b) => a.id.localeCompare(b.id));
+    const buildingBefore = snapshotBuilding(start);
+    const { model, report } = await runExample(KIT_EXAMPLE_SOURCES["presentation-template"] ?? "", {
+      repoRoot: REPO_ROOT,
+      start,
+    });
+    expect(snapshotBuilding(model)).toEqual(buildingBefore);
+
+    const arrival = model.elements["view-3d-template-arrival"];
+    const planToRoom = model.elements["view-3d-template-plan-to-room"];
+    const classic = model.elements["view-3d-flythrough-campus"];
+    expect(arrival?.kind).toBe("view");
+    expect(planToRoom?.kind).toBe("view");
+    expect(classic?.kind).toBe("view");
+    const arrivalFly = field<{ flythrough?: { presentationTheme?: { preset?: string }; shots?: unknown[] } }>(arrival, "props")?.flythrough;
+    const planFly = field<{ flythrough?: { presentationTheme?: { preset?: string }; shots?: unknown[] } }>(planToRoom, "props")?.flythrough;
+    const classicFly = field<{ flythrough?: { presentationTheme?: unknown } }>(classic, "props")?.flythrough;
+    expect(arrivalFly?.presentationTheme?.preset).toBe("editorial_dark");
+    expect(arrivalFly?.shots).toHaveLength(3);
+    expect(planFly?.presentationTheme?.preset).toBe("blueprint_minimal");
+    expect(planFly?.shots).toHaveLength(3);
+    expect(classicFly?.presentationTheme).toBeUndefined();
+
+    const summary = report?.find((r) => r.label === "Presentation templates")?.value as {
+      arrival: { id: string; theme: string };
+      planToRoom: { id: string; theme: string };
+      preservedClassicCount: number;
+    };
+    expect(summary.arrival).toMatchObject({ id: "view-3d-template-arrival", theme: "editorial_dark" });
+    expect(summary.planToRoom).toMatchObject({ id: "view-3d-template-plan-to-room", theme: "blueprint_minimal" });
+    expect(summary.preservedClassicCount).toBeGreaterThanOrEqual(1);
+  }, 120_000);
+
   it("edit-room renames and swaps room numbers in place while preserving room IDs and room tags (#4526)", async () => {
     const { model, report } = await run("edit-room");
     const rooms = ofKind(model, "room");
@@ -6578,4 +6617,100 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
       sheets: ["C-001", "C-002", "C-101", "C-102", "C-103", "C-104", "C-201", "C-202", "C-301", "C-302", "C-401"],
     });
   }, 120_000);
+
+  it("ifc-export-report and ifc-qto-coverage-check run cleanly on an empty starter model and pass on a covered synthetic building (#2155)", async () => {
+    const emptyReport = await run("ifc-export-report");
+    expect(emptyReport.steps).toBe(0);
+    expect(emptyReport.report?.find((r) => r.label === "IFC export")?.value).toMatchObject({ schema: "IFC4X3_ADD2", elements: 0 });
+    expect(emptyReport.report?.find((r) => r.label === "Coverage by IFC class")?.value).toMatch(/Nothing to write yet/);
+
+    const emptyQto = await run("ifc-qto-coverage-check");
+    expect(emptyQto.steps).toBe(0);
+    expect(emptyQto.report?.find((r) => r.label === "IFC quantity-set check")?.value).toMatchObject({
+      status: "empty",
+      schema: "IFC4X3_ADD2",
+      missing: [],
+    });
+
+    // Build a small covered model (wall, slab, beam, column) and verify both examples pass with zero edits.
+    const buildSource = `import { building, defineScript, units } from "@permitzip/bim-script";
+      export default defineScript({
+        kind: "layout",
+        reads: { all: true },
+        parameters: {},
+        run(ctx) {
+          const { ft, in: inch } = units;
+          const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+          const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+          building.wall(ctx, { level: l1, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(8), height: ft(12) });
+          building.floor(ctx, { level: l1, points: [{ x: ft(0), y: ft(0) }, { x: ft(20), y: ft(0) }, { x: ft(20), y: ft(12) }, { x: ft(0), y: ft(12) }], thickness: inch(6) });
+          building.column(ctx, { level: l1, topLevel: l2, at: { x: ft(0), y: ft(12) }, section: "W10X33", mark: "C1" });
+          building.column(ctx, { level: l1, topLevel: l2, at: { x: ft(20), y: ft(12) }, section: "W10X33", mark: "C2" });
+          building.beam(ctx, { level: l2, from: { x: ft(0), y: ft(12) }, to: { x: ft(20), y: ft(12) }, section: "W16X26", mark: "B1" });
+          ctx.label("Build sample covered building");
+          ctx.note({ publicNote: "Sample covered building for IFC Qto check." });
+        },
+      });`;
+    const built = await runScriptThroughCoreTools(starterModel("ifc-qto-covered"), buildSource, { repoRoot: REPO_ROOT, apply: true });
+    expect(built).toMatchObject({ ok: true });
+    const revBefore = built.model.revision;
+    const passed = await runScriptThroughCoreTools(built.model, KIT_EXAMPLE_SOURCES["ifc-qto-coverage-check"] ?? "", {
+      repoRoot: REPO_ROOT,
+      apply: false,
+      acceptReports: true,
+      values: { strict: true },
+    });
+    expect(passed.ok).toBe(true);
+    expect(passed.model.revision).toBe(revBefore);
+    const passedReport = passed.preview?.report as { label: string; value: unknown }[] | undefined;
+    expect(passedReport?.find((r) => r.label === "IFC quantity-set check")?.value).toMatchObject({
+      status: "pass",
+      schema: "IFC4X3_ADD2",
+      missing: [],
+      message: expect.stringContaining("PASS:"),
+    });
+    const covered = await runExample(KIT_EXAMPLE_SOURCES["ifc-export-report"] ?? "", {
+      repoRoot: REPO_ROOT,
+      start: built.model,
+    });
+    expect(covered.steps).toBe(0);
+    expect(covered.report?.find((r) => r.label === "Building elements with no quantity set")?.value).toBe("none");
+  }, 180_000);
+
+  it("ifc-qto-coverage-check fails in plain words on a model whose slab lacks a base quantity set, and stops when strict is true (#2155)", async () => {
+    // Showcase currently has IfcSlab instances without base quantity sets (while walls, beams and columns are covered).
+    const start = freshShowcase();
+    const res = await runExample(KIT_EXAMPLE_SOURCES["ifc-qto-coverage-check"] ?? "", {
+      repoRoot: REPO_ROOT,
+      start,
+    });
+    expect(res.model.revision).toBe(start.revision);
+    expect(res.steps).toBe(0);
+    const verdict = res.report?.find((r) => r.label === "IFC quantity-set check")?.value as {
+      status: string;
+      schema: string;
+      message: string;
+      missing: string[];
+      classes: { ifcClass: string; elements: number; withQuantitySet: number; missingQuantitySet: number; status: string }[];
+    };
+    expect(verdict.schema).toBe("IFC4X3_ADD2");
+    expect(verdict.status).toBe("fail");
+    expect(verdict.message).toMatch(/FAIL: IFC export would leave building elements without base quantity sets/);
+    expect(verdict.missing.some((line) => line.startsWith("IfcSlab:"))).toBe(true);
+    for (const coveredClass of ["IfcWall", "IfcBeam", "IfcColumn"]) {
+      const row = verdict.classes.find((c) => c.ifcClass === coveredClass);
+      expect(row?.elements).toBeGreaterThan(0);
+      expect(row?.status).toBe("pass");
+    }
+    // Strict mode stops the script in plain words naming the missing class.
+    const strictRun = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["ifc-qto-coverage-check"] ?? "", {
+      repoRoot: REPO_ROOT,
+      apply: false,
+      acceptReports: true,
+      values: { strict: true },
+    });
+    expect(strictRun.ok).toBe(false);
+    expect(strictRun.model.revision).toBe(start.revision);
+    expect(JSON.stringify(strictRun.preview)).toMatch(/FAIL: IFC export would leave building elements without base quantity sets.*IfcSlab/);
+  }, 180_000);
 });

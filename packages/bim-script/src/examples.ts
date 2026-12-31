@@ -2693,6 +2693,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Works Parcel B-1's yield from setbacks derived off the parcel outline, with an upper-storey step-back inset and a 3-type residential unit mix (Studio, 1BR, 2BR) with per-type parking ratios, reporting per-storey gross/net areas and reconciled unit counts. Reads only.",
     topics: ["civil.yieldStudy", "site yield", "unit mix", "step-backs", "upper-storey footprint", "derived setbacks", "zoning envelope", "parking ratio", "residual area"],
   },
+  {
+    name: "yield-to-massing",
+    title: "Block massing from Parcel B-1's site yield study",
+    fixture: "showcase",
+    builds: "Turns Parcel B-1's site yield study (with an upper-storey step-back) into a reviewable block massing of ordinary levels, mixed-use floor slabs and a roof slab in a named group, verified inside setbacks, height, coverage and FAR via civil.massingFit.",
+    topics: ["civil.yieldMassing", "civil.yieldStudy", "civil.massingFit", "yield massing", "block massing", "site yield", "step-backs", "zoning envelope"],
+  },
   { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",
@@ -3391,6 +3398,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["flythrough", "presentation", "video", "animation", "walkthrough", "camera path", "storyboard", "captions", "title card", "soundtrack", "music", "render", "export video", "webm", "fly-through", "county", "planning"],
   },
   {
+    name: "presentation-template",
+    title: "Themed architectural presentation templates",
+    fixture: "showcase",
+    builds: "Generates two editable presentation storyboards from Showcase's actual native model bounds, entrance and rooms without modifying any building elements: an Arrival storyboard with the editorial_dark theme and a Plan-to-Room storyboard into Reception with the blueprint_minimal theme, then reads both back alongside the existing classic Showcase flythrough.",
+    topics: ["presentation template", "architectural presentation", "storytelling", "arrival", "plan to room", "plan_to_room", "presentationTheme", "editorial_light", "editorial_dark", "blueprint_minimal", "storyboard", "flythrough", "safe margin", "reduced motion", "rendering.presentationTemplate"],
+  },
+  {
     name: "presentation-render",
     title: "Rendered still and flythrough files",
     builds: "A synthetic pavilion on a site pad with dusk lights at its entry (uplights, string lights, a fire pit) and a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view at dusk, lit by the lights' glowing emissive materials, and a 2-second approach in late-afternoon sun as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",
@@ -3539,6 +3553,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Read what an IFC export would write",
     builds: "Runs the IFC writer without writing a file and reports its schema, counts, what it leaves out, and coverage by IFC class: which classes carry property and quantity sets of their own. Showcase G-932 shows it. Makes no edits.",
     topics: ["ifc", "export ifc", "export report", "ifc coverage", "quantity set", "property set", "base quantities", "before exporting", "G-932"],
+  },
+  {
+    name: "ifc-qto-coverage-check",
+    title: "Fail when walls, slabs, beams or columns lack IFC quantity sets",
+    builds: "Runs ifc.exportReport without writing a file and checks that every modeled IfcWall, IfcSlab, IfcBeam and IfcColumn carries a base quantity set of its own, reporting missing classes and counts in plain words (or throwing when strict is true). Showcase G-932 shows this check beside the coverage table. Makes no edits.",
+    topics: ["ifc", "export ifc", "export report", "quantity set", "base quantities", "qto", "ifc coverage", "IfcWall", "IfcSlab", "IfcBeam", "IfcColumn", "qto check", "missing quantity set", "before exporting", "G-932"],
   },
   {
     name: "review-vector-mark-transforms",
