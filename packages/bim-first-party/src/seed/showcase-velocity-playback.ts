@@ -18,7 +18,7 @@ export function velocityPlans(): Command[] {
     { type: "create_text_note", itemId: "note-seat-radiation", ownerId: sheetId, at: { x: 297, y: 77 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Seat exposure    room-exchange can request radiant and operative temperatures." }] }] },
     { type: "create_text_note", itemId: "note-room-boundaries", ownerId: sheetId, at: { x: 297, y: 26 }, width: 228, textSize: 2.8,
-      paragraphs: [{ runs: [{ text: "EnergyPlus inputs    room-boundaries uses matching node and surface timesteps." }] }] },
+      paragraphs: [{ runs: [{ text: "EnergyPlus    Match room-boundaries node times. Review mixed outdoor air in room-exchange." }] }] },
     { type: "create_text_note", itemId: "note-cfd-mesh-check", ownerId: sheetId, at: { x: 58, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Numerical checks    cfd-mesh-check compares mass balance, residuals and probe speeds." }] }] },
     { type: "create_text_note", itemId: "note-supply-layouts", ownerId: sheetId, at: { x: 58, y: 60 }, width: 228, textSize: 2.8,
