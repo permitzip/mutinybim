@@ -6,6 +6,33 @@ scheduled opening, wind reversal or cross ventilation. The agent sets
 example. Add `withTerminals: true` for balanced prescribed terminals.
 A proposal cannot authorize a run or change geometry.
 
+## Mechanical travel in the 3D cloud
+
+Request `withOpenings` and `playbackFrames` together. The agent sees which
+opening IDs have modeled motion and which are fixed or missing it. Check
+the preview against the project before approving the case. The active
+architectural bodies supply the moving parts, hinges, offsets, handedness
+and travel limits. The script cannot supply geometry or authorize motion.
+
+- Door leaves use the same swing, slide, fold or lift as the 3D model.
+- Window operation (`architecture.window_operation`) is read from the
+  instance or its type. Choose `CASEMENT_LEFT` or `CASEMENT_RIGHT` for a
+  single panel, or `HUNG_BOTTOM` or `HUNG_TOP` for the moving pane of a
+  `DOUBLE_PANEL_HORIZONTAL` window. Fixed, unspecified and incompatible
+  glazing stays stationary. Review any proposed model correction separately.
+- For an opening with known mechanical positions, include `travel` at every
+  interval in its existing operator schedule. Zero is closed and one is full
+  travel. A 45° position on a 90° casement has travel 0.5. For example,
+  `{"fraction":0.025,"travel":0.5,"temperatureK":293,"pressurePa":0.1}`.
+  A closed leaf requires zero free area. Without position data, omit travel
+  for the entire opening. The study still computes its approved airflow.
+
+Use `--publish` or `--viewer` after review. Play the temperature cloud in
+**Thermal and Loads → Room CFD in 3D**. The viewer checks the room, model
+revision, patch extents and hardware before drawing. Mechanical motion is
+a visualization of the reviewed schedule. CFD still uses two pressure
+bands and a fixed mesh. It does not resolve flow around a moving panel.
+
 ## Operator review
 
 Follow [the local review procedure](room-review.md). Use a rectangular

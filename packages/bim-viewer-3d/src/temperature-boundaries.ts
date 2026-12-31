@@ -8,6 +8,8 @@ export interface FieldBoundary {
   readonly fromM: readonly [number,number];
   readonly toM: readonly [number,number];
   readonly openingId?: string;
+  readonly band?: "low" | "high";
+  readonly travel?: number;
   readonly flowM3s: number;
 }
 

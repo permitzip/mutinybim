@@ -213,3 +213,47 @@ test("mixed outdoor air goes through the supply and only aperture heat is impose
     assert.equal(openingJ===0,i===1);
   }
 });
+
+test("review and release separate mechanical travel for model-bound leaves without changing flow",async()=>{
+  const {installFirstPartyAddOns} = await import("@permitzip/bim-first-party");
+  const {projectPlayback} = await import("./project-playback.mjs");
+  const {viewerFile} = await import("./room-review.mjs");
+  installFirstPartyAddOns();
+  const data = fixture();
+  data.playbackFrames = 1;
+  const request = {...plan,spec:{...spec,playbackFrames:1}};
+  const {window,door} = data.model.elements;
+  window.classId = "arch.window";
+  window.values["architecture.window_operation"] = "CASEMENT_RIGHT";
+  door.classId = "arch.door";
+  door.values["architecture.door_operation"] = "SLIDING_TO_LEFT";
+  const baseline = roomSnapshot(request,()=>data);
+  for (const row of data.openings) row.schedule.forEach((t,i)=>t.travel=[0.4,0,1][i]);
+  const input = roomSnapshot(request,()=>data);
+  assert.notEqual(input.fingerprint,baseline.fingerprint);
+  assert.deepEqual(input.openings.map(p=>p.operation),["swing","slide"]);
+  const frames = [1,2,3].map(endS=>({endS,temperaturesK:[294],velocitiesMps:[[0,0,0]]}));
+  const steps = frames.map(({endS},i)=>{
+    const openings = apertureFlow(input.openings,i,293);
+    assert.deepEqual(openings.ports.map(p=>p.intoRoomM3s),apertureFlow(baseline.openings,i,293).ports.map(p=>p.intoRoomM3s));
+    return {air:{start:i,end:endS,occupied:[],openings}};
+  });
+  const playback = projectPlayback(input,{frames,widths:[[3],[3],[2.5]]},steps);
+  const release = ()=>viewerFile({status:"complete",result:{mode:"two-way",qualified:true,playback}},data.model);
+  const released = JSON.parse(release());
+  assert.deepEqual(released.playback.frames.map(f=>f.terminals.map(p=>p.travel)),[[.4,.4,.4,.4],[0,0,0,0],[1,1,1,1]]);
+  assert.doesNotMatch(JSON.stringify(released),/pivotMm|shiftMm|architecture\./);
+  const low = playback.frames[0].terminals[0];
+  low.travel = .9;
+  assert.throws(release,/bands/);
+  low.travel = .4;
+  for (const f of playback.frames) for (const p of f.terminals) if (p.openingId==="window") p.openingId="outside";
+  assert.throws(release,/outside/);
+  delete data.openings[0].schedule[0].travel;
+  assert.throws(()=>roomSnapshot(request,()=>data),/travel/);
+  data.openings[0].schedule[0].travel = 0;
+  assert.throws(()=>roomSnapshot(request,()=>data),/closed/);
+  data.openings[0].schedule[0].travel = 1;
+  window.values["architecture.window_operation"] = "FIXED";
+  assert.throws(()=>roomSnapshot(request,()=>data),/modeled/);
+});

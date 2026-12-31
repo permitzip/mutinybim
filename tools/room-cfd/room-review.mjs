@@ -116,6 +116,10 @@ export async function localStudy(planFile,caseFile,signal,html=false,viewer=fals
   // reviewedExchange owns its strict schema and re-derives the grid and limits.
   const plan = load(planFile,16_384);
   if ((html || viewer) && !plan.spec?.playbackFrames) throw Error("Request playback before exporting a section.");
+  if (plan.spec?.withOpenings && plan.spec.playbackFrames) {
+    const {installFirstPartyAddOns} = await import("@permitzip/bim-first-party");
+    installFirstPartyAddOns();
+  }
   const job = reviewedExchange(plan,{current:() => currentCase(caseFile),review:terminalReview},signal);
   const timer = setInterval(job.read,5000);
   try {

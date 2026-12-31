@@ -50,13 +50,21 @@ export function roomSnapshot(plan,current) {
       (epw !== null && (typeof epw !== "string" || !epw.length || Buffer.byteLength(epw) > 8_000_000))) {
     throw Error("Check the authorized room, thermal case, revision and input sizes.");
   }
-  const {mesh,refused} = roomMesh(model,{spaceId,maxCellM:spec.maxCellM,maxCells:ROOM_EXCHANGE_CELL_LIMIT});
+  const {mesh,refused,openingMotion} = roomMesh(model,{spaceId,maxCellM:spec.maxCellM,maxCells:ROOM_EXCHANGE_CELL_LIMIT});
   if (!mesh) throw Error(refused);
   const {shell} = extractRoomShell(model,spaceId);
   if ((spec.withOpenings ?? false)!==(input!==undefined)) throw Error("Opening mode differs from the plan.");
   if (!shell || shell.surfaces.some(s=>s.glazedWall || (!input && s.subSurfaces.length))) throw Error("Select opaque faces without openings.");
   if (input && ((liveHVAC && !spec.withOutdoorAir) || jets || assumptions)) throw Error("Use a passive room, prescribed terminals or a reviewed mixed-air system for openings.");
   const openings = spec.withOpenings ? bindOpenings(input,shell,mesh,spec.intervals) : undefined;
+  for (const row of openings ?? []) {
+    if (!row.schedule.some(t=>t.travel!==undefined)) continue;
+    const operation = openingMotion?.find(p=>p.elementId===row.elementId)?.operation;
+    if (!playbackFrames || !operation) {
+      throw Error("Review travel only for modeled moving openings with playback enabled.");
+    }
+    row.operation = operation;
+  }
   const {originM,dimensionsM} = mesh;
   const grid = roomExchangeGrid(dimensionsM,mesh.counts,6);
   if ("refused" in grid) throw Error(grid.refused);
@@ -85,7 +93,7 @@ export function roomSnapshot(plan,current) {
     protocol,epJSON,epw,occupied,...active,...(playback && {playback}),...(radiation && {radiation}),
     ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:6,
       scope:"Dry pressure-driven openings in an equivalent opaque room. Zero heat through closed inserts. Prescribed reservoirs. With live HVAC, only opening heat is added separately. Research only.",
-      pressure:"Review operability, effective free-area fractions and discharge coefficients. Check reservoir pressures at room floor. Add wind speed and coefficients only if wind is excluded from those pressures. Two equal-area strips per aperture. No solar gain, door swing, humidity or adjacent-zone feedback."}}),
+      pressure:"Review operability, effective free-area fractions and discharge coefficients. Check reservoir pressures at room floor. Add wind speed and coefficients only if wind is excluded from those pressures. Two equal-area strips per aperture. Travel animates the released viewer only. No solar gain, moving mesh, humidity or adjacent-zone feedback."}}),
     ...(jets && {jets,protocol:{...active.protocol,version:liveHVAC ? 5 : 4,jetTolerance,
       budget:"Also run the 5,400-cell round jet for 1,400 iterations. "+protocol.budget,
       scope:liveHVAC ? "Live ideal loads and realizable k-epsilon. Check the measured flow range and axial decay each active interval on all three runs. Research only." :

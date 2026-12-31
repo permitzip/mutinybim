@@ -7,7 +7,7 @@ const point = z.tuple([z.number().nonnegative(),z.number().nonnegative()]);
 const terminal = z.strictObject({
   id,kind:z.enum(["supply","return","exhaust"]),patch:z.enum(["xMin","xMax","yMin","yMax","zMin","zMax"]),fromM:point,toM:point,
   flowM3s:z.number().nonnegative(),temperatureK:z.number().optional(),
-  openingId:id.optional(),band:z.enum(["low","high"]).optional(),fraction:z.number().min(0).max(1).optional(),
+  travel:z.number().min(0).max(1).optional(),openingId:id.optional(),band:z.enum(["low","high"]).optional(),fraction:z.number().min(0).max(1).optional(),
 });
 const axis = z.array(z.number().positive()).min(1).max(50000);
 const report = z.strictObject({
@@ -35,6 +35,9 @@ export function projectRoomField(input: unknown) {
   for (const p of data.occupied ?? []) {
     if (p.positionM.some((x,d) => x<=(data.originM[d] ?? NaN) || x>=(data.originM[d] ?? NaN)+(span[d] ?? NaN))) throw Error("Point outside room.");
   }
+  // Both pressure bands describe one physical leaf. Require a complete clock
+  // and stable patch extents even when an opening reverses flow or closes.
+  const motion = new Map<string,string>();
   const frames = data.frames.map((f,i) => {
     if (i && f.endS<=(data.frames[i-1]?.endS ?? Infinity)) throw Error("Check field time order.");
     const {temperaturesK,velocitiesMps} = f;
@@ -50,6 +53,21 @@ export function projectRoomField(input: unknown) {
     for (const p of f.terminals ?? []) {
       const dims = span.filter((_,d) => d!=="xyz".indexOf(p.patch.charAt(0)));
       if (p.toM.some((x,d) => x<=(p.fromM[d] ?? NaN) || x>(dims[d] ?? NaN)+1e-8)) throw Error("Terminal outside room.");
+    }
+    const driven = new Set((f.terminals ?? []).filter(p => p.travel !== undefined).map(p => p.openingId));
+    if (driven.size > 12 || (i && driven.size !== motion.size)) throw Error("Check opening travel across frames.");
+    for (const openingId of driven) {
+      const bands = f.terminals?.filter(p => p.openingId === openingId);
+      const low = bands?.find(p => p.band === "low");
+      const high = bands?.find(p => p.band === "high");
+      if (!openingId || bands?.length !== 2 || !low || !high || low.travel === undefined || low.travel !== high.travel ||
+          low.fraction === undefined || low.fraction !== high.fraction || (low.travel === 0 && low.fraction > 0) ||
+          low.patch[0] === "z" || low.patch !== high.patch || low.fromM[0] !== high.fromM[0] ||
+          low.toM[0] !== high.toM[0] || low.toM[1] !== high.fromM[1] ||
+          Math.abs(low.toM[1] - (low.fromM[1] + high.toM[1])/2) > 1e-7) throw Error("Check the two bands of each moving opening.");
+      const extent = JSON.stringify([low.patch,low.fromM,low.toM,high.toM]);
+      if (i && motion.get(openingId) !== extent) throw Error("Opening changed across frames.");
+      motion.set(openingId,extent);
     }
     return {...f, temperaturesK:temperatures, velocitiesMps:velocities};
   });

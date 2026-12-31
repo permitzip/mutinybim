@@ -5,6 +5,8 @@ import { z } from "zod";
 import { patches,faceAxis } from "./room-faces.mjs";
 
 const tick = z.strictObject({
+  // Mechanical stroke on the modeled hardware, independent of aerodynamic free area.
+  travel:z.number().min(0).max(1).optional(),
   fraction:z.number().min(0).max(1),
   temperatureK:z.number().min(260).max(340),
   pressurePa:z.number().min(-1000).max(1000),
@@ -28,6 +30,10 @@ export function bindOpenings(input,shell,mesh,intervals) {
   return rows.map(row => {
     const pair = subs.find(x=>x.sub.elementId===row.elementId);
     if (!pair || row.schedule.length!==intervals) throw Error("Match every opening ID and interval to this room.");
+    if (row.schedule.some(t=>t.travel!==undefined) &&
+        row.schedule.some(t=>t.travel===undefined || (t.travel===0 && t.fraction>0))) {
+      throw Error("Review mechanical travel at every interval. A closed leaf cannot have positive free area.");
+    }
     const {s,sub} = pair;
     const axis = s.normal.findIndex(n=>Math.abs(n)>1-1e-10);
     if (axis<0 || axis>1 || sub.role!=="fill" || !["window","door"].includes(sub.openingType) ||

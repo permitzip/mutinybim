@@ -316,6 +316,7 @@ export interface RoomMeshSpec {
   readonly maxCells: number;
 }
 export interface RoomMeshResult {
+  readonly openingMotion?: readonly { elementId: string; operation: string | null }[];
   readonly refused?: string;
   readonly mesh?: {
     readonly spaceId: string;
@@ -1060,7 +1061,7 @@ export const thermal = {
     return { status: "review", plans };
   },
 
-  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system. */
+  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system. */
   planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
     assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
     const { spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals, withRadiation, withOutdoorAir, withOpenings, playbackFrames, withLiveJets } = spec;
@@ -1089,7 +1090,7 @@ export const thermal = {
     if (ctx.model.find(spaceId)?.kind !== "space") {
       return { refused: "Select a rectangular space in this model and supply its space ID." };
     }
-    const { mesh, refused } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
+    const { mesh, refused, openingMotion } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
     if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
     const { originM, dimensionsM } = mesh;
     // Report the largest grid in the host's 4-layer / 6-layer comparison.
@@ -1115,6 +1116,10 @@ export const thermal = {
           : "Check the occupied-zone grid or seat locations with the operator. Samples report air temperature and velocity only.",
         ...(withOutdoorAir ? ["Review the outdoor node, outdoor air schedule, mixed supply and relief path. Count outdoor air only once."] : []),
         ...(withOpenings ? ["Review all door and window IDs, free-area fractions, discharge coefficients, weather and adjacent pressures at each interval."] : []),
+        ...(withOpenings && playbackFrames && openingMotion?.length ? [
+          "Review mechanical travel separately from free area. Openings without travel stay still. " +
+          openingMotion.map(p => p.elementId + " (" + (p.operation ?? "fixed or missing motion") + ")").join(", ").slice(0,420),
+        ] : []),
         ...(playbackFrames ? ["For 3D playback in Thermal and Loads ask the operator for --viewer. Confirm the field export, sample interval and review scope. The offline report contains project geometry and cannot be revoked after export."] : []),
         ...(withLiveJets ? ["Review the HVAC node pair, diffuser connector, measured operating points and allowed flow range."] : []),
         "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],

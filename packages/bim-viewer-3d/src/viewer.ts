@@ -1590,7 +1590,16 @@ export class ModelViewer3D {
     const cloud = this.mode === "3d" && !this.gameWalkOn ? this.cloud : null;
     if (cloud) {
       drawTemperatureContext(this.materials.values(), this.toneMaterials.values(), this.referenceRoot,
-        this.palette.edge, () => this.renderScene(cam, null));
+        this.palette.edge, () => cloud.openings.draw({
+          scene: this.scene, edge: this.palette.edge,
+          solids: id => {
+            if (this.lastAuthored?.view.elements[id]?.kind !== "opening" || this.leavesOut(id)) return;
+            const solids = this.solidsById.get(id);
+            return solids?.some(s => this.hiddenGroups.has(s.group)) ? undefined : solids;
+          },
+          material: s => this.material(s.group, s.tint, s),
+          hide: id => this.hidePartForPreview(asElementId(id)),
+        }, () => this.renderScene(cam, null)));
     } else this.renderScene(cam, realisticFrame && this.activeBackend
       ? this.backendFrame(cam, width, hPx, frameDirty, detail)
       : null);

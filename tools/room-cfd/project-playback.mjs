@@ -16,7 +16,7 @@ export function projectPlayback(input,fields,steps) {
     }));
     for (const p of air.openings?.ports ?? []) {
       ports.push({id:p.id,kind:p.intoRoomM3s>0 ? "supply" : "exhaust",patch:p.patch,fromM:p.fromM,toM:p.toM,
-        openingId:p.elementId,band:p.band,fraction:p.fraction,flowM3s:Math.abs(p.intoRoomM3s),
+        openingId:p.elementId,band:p.band,fraction:p.fraction,...(p.travel!==undefined && {travel:p.travel}),flowM3s:Math.abs(p.intoRoomM3s),
         ...(p.intoRoomM3s>0 && {temperatureK:p.temperatureK})});
     }
     const outdoor = appliedHVAC?.outdoorAir;

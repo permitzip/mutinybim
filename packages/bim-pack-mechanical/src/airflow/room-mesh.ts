@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, computeAnalysisInputFingerprint, type ModelState } from "@permitzip/bim-kernel";
+import { activeClassRegistry, classSolidsOf, asElementId, computeAnalysisInputFingerprint, type ModelState } from "@permitzip/bim-kernel";
 import { extractRoomShell } from "./room-shell";
 export interface RoomMeshSpec {
   readonly spaceId: string;
@@ -7,6 +7,7 @@ export interface RoomMeshSpec {
   readonly maxCells: number;
 }
 export interface RoomMeshResult {
+  readonly openingMotion?: readonly { elementId: string; operation: string | null }[];
   readonly refused?: string;
   readonly mesh?: {
     readonly spaceId: string;
@@ -16,6 +17,15 @@ export interface RoomMeshResult {
     readonly cells: number;
     readonly blockMeshDict: string;
   };
+}
+
+/** Use the active pack's actual display body, including instance and type
+ * overrides. A travel interval cannot supply its own hinge or moving body. */
+function motions(model: ModelState, id: string) {
+  const el = model.elements[id];
+  if (el?.kind !== "opening") return [];
+  const parts = classSolidsOf(el, { elements: model.elements, floorMm: 0 }, activeClassRegistry());
+  return parts?.flatMap(p => p.openMotion ? [p.openMotion] : []) ?? [];
 }
 
 export function roomMesh(model: ModelState, spec: RoomMeshSpec): RoomMeshResult {
@@ -33,7 +43,13 @@ export function roomMesh(model: ModelState, spec: RoomMeshSpec): RoomMeshResult 
       shell.surfaces.some(s => !s.normal.some(n => Math.abs(n) > 1 - 1e-10))) {
     return { refused: "Select an axis-aligned rectangular room. The bounding box would change the air volume." };
   }
-  return boxMesh(spec, shell.originM.map((v,i) => v + (low[i] ?? NaN)), dimensions);
+  const result = boxMesh(spec, shell.originM.map((v,i) => v + (low[i] ?? NaN)), dimensions);
+  const openingMotion = shell.surfaces.flatMap(s => s.subSurfaces.map(({elementId}) => {
+    const kinds = new Set(motions(model,elementId).map(m => "shiftMm" in m ? (m.shiftMm.z ? "lift" : "slide")
+      : m.foldTowardMm ? "fold" : "swing"));
+    return { elementId, operation: [...kinds].join("/") || null };
+  }));
+  return openingMotion.length ? { ...result, openingMotion } : result;
 }
 
 /** OpenFOAM Foundation v14 User Guide, blockMesh. xMin/xMax are whole-face test patches. */
@@ -78,6 +94,9 @@ export const roomMeshRead: MechanicalPackRead = {
  * A coarse preflight here only checks extents, never resamples the field. */
 export function roomFieldBinding(model: ModelState, field: {
   modelId: string; revision: number; spaceId: string;
+  frames?: readonly { terminals?: readonly {
+    openingId?: string; travel?: number; patch: string; fromM: readonly number[]; toM: readonly number[]; band?: string;
+  }[] }[];
   originM: readonly number[]; widths: readonly (readonly number[])[];
 }): string {
   const { spaceId, originM, widths } = field;
@@ -91,5 +110,25 @@ export function roomFieldBinding(model: ModelState, field: {
     throw Error("The solved region does not fit this room. Check its location and dimensions.");
   }
   const { shell } = extractRoomShell(model, spaceId);
-  return computeAnalysisInputFingerprint(model, [asElementId(spaceId)], { shell });
+  const moving = field.frames?.[0]?.terminals?.filter(p => p.travel !== undefined && p.band === "low") ?? [];
+  const ids = [asElementId(spaceId)];
+  const hardware = moving.map(p => {
+    const surface = shell?.surfaces.find(s => s.subSurfaces.some(f => f.elementId === p.openingId));
+    const fill = surface?.subSurfaces.find(f => f.elementId === p.openingId);
+    if (!shell || !surface || !fill) throw Error("Moving opening is outside the selected room.");
+    const axis = surface.normal.findIndex(n => Math.abs(n) > 1 - 1e-10);
+    const patch = (axis === 0 ? "x" : "y") + ((surface.normal[axis] ?? 0) > 0 ? "Max" : "Min");
+    const extent = [1-axis,2].map(d => {
+      const values = fill.verticesM.map(v => (v[d] ?? NaN) + (shell.originM[d] ?? NaN) - (originM[d] ?? NaN));
+      return [Math.min(...values),Math.max(...values)] as const;
+    });
+    const body = motions(model,fill.elementId);
+    if (!body.length || patch !== p.patch || extent.some(([lo,hi],i) =>
+      !(Math.abs((p.fromM[i] ?? NaN) - lo) <= 1e-7 && Math.abs((p.toM[i] ?? NaN) - (i ? (lo+hi)/2 : hi)) <= 1e-7))) {
+      throw Error("Check opening motion and location against the model.");
+    }
+    ids.push(asElementId(fill.elementId));
+    return body;
+  });
+  return computeAnalysisInputFingerprint(model, ids, { shell, ...(moving.length && { hardware }) });
 }

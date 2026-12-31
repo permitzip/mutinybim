@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as THREE from "three";
+import { OpeningPlayback } from "./opening-playback";
 import { boundaryLines, type FieldBoundary } from "./temperature-boundaries";
 import { kernelToScene } from "./coords";
 import { volumeVertex, volumeRay } from "./volume-ray";
@@ -85,6 +86,7 @@ function fill(out: Uint8Array, channel: number, values: readonly number[], x: Ax
 export class TemperatureCloud {
   readonly scene = new THREE.Scene();
   readonly bounds: THREE.Box3;
+  readonly openings = new OpeningPlayback();
   readonly blend = { value: 0 };
   readonly strength = { value: 1 };
   private readonly mesh: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>;
@@ -160,11 +162,13 @@ export class TemperatureCloud {
       this.patchIndex = patchIndex;
     }
     this.blend.value = (seconds-a.endS)/(b.endS-a.endS);
+    this.openings.seek(a.terminals ?? [],b.terminals ?? [],this.blend.value);
     this.strength.value = Math.min(4,Math.max(.1,strength));
     return true;
   }
 
   dispose() {
+    this.openings.dispose();
     this.patches.dispose();
     this.texture.dispose();
     this.mesh.geometry.dispose();

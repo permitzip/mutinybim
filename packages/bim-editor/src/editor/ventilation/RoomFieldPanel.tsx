@@ -194,7 +194,8 @@ function Review({ model, field, vectorViewer, onOpenModel3d, published }: Props 
     </>}
     {frame.outdoorFlowKgS !== undefined && <p>Outdoor air · {frame.outdoorFlowKgS.toPrecision(3)} kg/s in supply</p>}
     {frame.terminals?.filter(p => p.openingId && p.band === 'low' && p.fraction !== undefined).map(p =>
-      <p key={p.id}>{p.openingId} · {((p.fraction ?? 0)*100).toFixed(1)}% free area</p>)}
+      <p key={p.id}>{p.openingId} · {((p.fraction ?? 0)*100).toFixed(1)}% free area
+        {p.travel !== undefined && ' · '+(p.travel*100).toFixed(1)+'% travel'}</p>)}
     {!!frame.terminals?.length && <details>
       <summary>Boundary flows ({frame.terminals.length})</summary>
       {frame.terminals.map(p => <p key={p.id}>{p.openingId ? [p.openingId, p.band].join(' ') : p.id} · {p.flowM3s ? p.kind : 'idle'} · {(p.flowM3s*1000).toFixed(2)} L/s

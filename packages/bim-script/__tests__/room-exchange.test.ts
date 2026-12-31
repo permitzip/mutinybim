@@ -121,3 +121,12 @@ it("bounds field playback by final grid, refined cadence and time window", () =>
   expect(thermal.planRoomExchange(ctx, { ...spec, intervals: 24, playbackFrames: 6 })).toHaveProperty("refused");
   expect(() => thermal.planRoomExchange(ctx, { ...spec, ...{ outputFile: "x" } })).toThrow(/outputFile/);
 });
+
+it("reports the modeled opening movements and gaps without accepting agent-supplied travel", () => {
+  const openingMotion = [{elementId:"D1",operation:"slide"},{elementId:"W1",operation:null}];
+  const source = { ...ctx, read: () => ({mesh,openingMotion}) } as unknown as ScriptContext;
+  const request = { ...spec, withOpenings:true, playbackFrames:1 };
+  const plan = thermal.planRoomExchange(source,request);
+  expect(plan).toMatchObject({spec:request,review:expect.arrayContaining([expect.stringContaining("D1 (slide), W1 (fixed or missing motion)")])});
+  expect(() => thermal.planRoomExchange(source,{...request,...{travel:[0,1]}})).toThrow(/travel/);
+});
