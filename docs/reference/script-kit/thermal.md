@@ -19,7 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.planInterzoneExchange`](#thermalplaninterzoneexchange): Plan multi-zone CFD for two to four separated rooms.
 - [`thermal.proposeRoomStudy`](#thermalproposeroomstudy): Propose an in-app CFD run for one saved BIM room.
 - [`thermal.planRoomExchange`](#thermalplanroomexchange): Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request.
-- [`thermal.roomMesh`](#thermalroommesh): Inspect an orthogonal room CFD mesh including L-shaped footprints, furniture and internal obstructions.
+- [`thermal.roomMesh`](#thermalroommesh): Inspect a room CFD mesh with angled walls, L-shaped footprints, furniture and internal obstructions.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
 - [`thermal.mapRoomBoundaries`](#thermalmaproomboundaries): Read a single EnergyPlus ESO timestep for named supply nodes and inside faces.
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
@@ -1268,15 +1268,15 @@ export default defineScript({
 
 ## thermal.planRoomExchange
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withAirLoops with model HVAC for live air handlers and VAV reheat. Multi-terminal systems with equipment links and VAV paths select this automatically. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. After operator release, open Room CFD in 3D for the temperature cloud on transparent geometry. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Combine withOpenings and withAirLoops under model HVAC for simultaneous doors, windows and native VAV operation. The operator reviews travel, pressure and free area on the shared clock. For angled or obstructed rooms, check both jambs, the clear width along each wall and the connected air volume. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withAirLoops with model HVAC for live air handlers and VAV reheat. Multi-terminal systems with equipment links and VAV paths select this automatically. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. After operator release, open Room CFD in 3D for the temperature cloud on transparent geometry. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 ```ts
 planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan
 ```
 
-Topics: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling, adaptive time step, adaptive CFD, Courant number, CFL limit, OpenFOAM timestep, solver stability, automatic substeps, BIM HVAC extraction, model driven HVAC, automatic HVAC simulation, supply return exhaust, active air terminals, ventilated room CFD, occupied zone samples, seat temperature and velocity, live HVAC coupling, turbulent diffuser jets, mean radiant temperature, operative temperature, radiant exposure, longwave room radiation, variable flow diffuser, live turbulent jets, dynamic HVAC jets, diffuser operating points, 3D CFD, CFD in the model, 3D airflow overlay, room CFD in 3D, 3D CFD results, show solved velocity, view room field, temperature arrows, temperature cloud, temperature distribution, transparent room CFD, dynamic CFD rendering, CFD animation, room airflow playback, temperature contours, airflow particles, CFD playback, project specific CFD, thermal section, airflow animation, dynamic openings, animate doors, animate windows, opening motion, window travel, window opening schedule, door opening schedule, cross ventilation, wind driven ventilation, buoyancy driven airflow, window and door CFD, natural ventilation CFD, outdoor air coupling, OA inlet, mixed supply air, outdoor air fraction, relief airflow, OA coupling, fresh air intake, outdoor air CFD
+Topics: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling, adaptive time step, adaptive CFD, Courant number, CFL limit, OpenFOAM timestep, solver stability, automatic substeps, BIM HVAC extraction, model driven HVAC, automatic HVAC simulation, supply return exhaust, active air terminals, ventilated room CFD, occupied zone samples, seat temperature and velocity, live HVAC coupling, turbulent diffuser jets, mean radiant temperature, operative temperature, radiant exposure, longwave room radiation, variable flow diffuser, live turbulent jets, dynamic HVAC jets, diffuser operating points, 3D CFD, CFD in the model, 3D airflow overlay, room CFD in 3D, 3D CFD results, show solved velocity, view room field, temperature arrows, temperature cloud, temperature distribution, transparent room CFD, dynamic CFD rendering, CFD animation, room airflow playback, temperature contours, airflow particles, CFD playback, project specific CFD, thermal section, airflow animation, dynamic openings, animate doors, animate windows, opening motion, window travel, window opening schedule, door opening schedule, cross ventilation, wind driven ventilation, buoyancy driven airflow, window and door CFD, natural ventilation CFD, outdoor air coupling, OA inlet, mixed supply air, outdoor air fraction, relief airflow, OA coupling, fresh air intake, outdoor air CFD, mixed mode CFD, VAV with open windows, door and window airflow, simultaneous openings, air handler and windows, operable doors HVAC, natural and mechanical ventilation, window pressure schedule, VAV opening loads, mixed ventilation study, angled window airflow, diagonal wall openings, irregular room ventilation, door across a recess, fitted opening study, VAV in angled room, diagonal window CFD, window in sloping plan, obstructed room airflow, polygonal room with doors
 
-Search phrases: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling, adaptive time step, adaptive CFD, Courant number, CFL limit, OpenFOAM timestep, solver stability, automatic substeps, BIM HVAC extraction, model driven HVAC, automatic HVAC simulation, supply return exhaust, active air terminals, ventilated room CFD, occupied zone samples, seat temperature and velocity, live HVAC coupling, turbulent diffuser jets, mean radiant temperature, operative temperature, radiant exposure, longwave room radiation, variable flow diffuser, live turbulent jets, dynamic HVAC jets, diffuser operating points, 3D CFD, CFD in the model, 3D airflow overlay, room CFD in 3D, 3D CFD results, show solved velocity, view room field, temperature arrows, temperature cloud, temperature distribution, transparent room CFD, dynamic CFD rendering, CFD animation, room airflow playback, temperature contours, airflow particles, CFD playback, project specific CFD, thermal section, airflow animation, dynamic openings, animate doors, animate windows, opening motion, window travel, window opening schedule, door opening schedule, cross ventilation, wind driven ventilation, buoyancy driven airflow, window and door CFD, natural ventilation CFD, outdoor air coupling, OA inlet, mixed supply air, outdoor air fraction, relief airflow, OA coupling, fresh air intake, outdoor air CFD
+Search phrases: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling, adaptive time step, adaptive CFD, Courant number, CFL limit, OpenFOAM timestep, solver stability, automatic substeps, BIM HVAC extraction, model driven HVAC, automatic HVAC simulation, supply return exhaust, active air terminals, ventilated room CFD, occupied zone samples, seat temperature and velocity, live HVAC coupling, turbulent diffuser jets, mean radiant temperature, operative temperature, radiant exposure, longwave room radiation, variable flow diffuser, live turbulent jets, dynamic HVAC jets, diffuser operating points, 3D CFD, CFD in the model, 3D airflow overlay, room CFD in 3D, 3D CFD results, show solved velocity, view room field, temperature arrows, temperature cloud, temperature distribution, transparent room CFD, dynamic CFD rendering, CFD animation, room airflow playback, temperature contours, airflow particles, CFD playback, project specific CFD, thermal section, airflow animation, dynamic openings, animate doors, animate windows, opening motion, window travel, window opening schedule, door opening schedule, cross ventilation, wind driven ventilation, buoyancy driven airflow, window and door CFD, natural ventilation CFD, outdoor air coupling, OA inlet, mixed supply air, outdoor air fraction, relief airflow, OA coupling, fresh air intake, outdoor air CFD, mixed mode CFD, VAV with open windows, door and window airflow, simultaneous openings, air handler and windows, operable doors HVAC, natural and mechanical ventilation, window pressure schedule, VAV opening loads, mixed ventilation study, angled window airflow, diagonal wall openings, irregular room ventilation, door across a recess, fitted opening study, VAV in angled room, diagonal window CFD, window in sloping plan, obstructed room airflow, polygonal room with doors
 
 <details><summary>Example script</summary>
 
@@ -1293,7 +1293,7 @@ export default defineScript({
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
     withOutdoorAir: { type: "boolean", label: "Review outdoor air mixed into the live supply", default: false },
-    withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
+    withOpenings: { type: "boolean", label: "Review doors and windows together, including angled walls with modeled air loops", default: false },
     playbackFrames: { type: "number", label: "CFD playback frames per interval (0 disables)", default: 0 },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
     withAirLoops: { type: "boolean", label: "Request modeled air loops including outdoor air and VAV reheat", default: false },
@@ -1316,7 +1316,7 @@ export default defineScript({
   },
   run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, timeControl, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withAirLoops, withModelHVAC, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
-      ctx.report("Input", "Select a rectangular space in the active model to review its thermal case.");
+      ctx.report("Input", "Select a space with vertical walls in the active model to review its thermal case.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
@@ -1333,15 +1333,15 @@ export default defineScript({
 
 ## thermal.roomMesh
 
-Inspect an orthogonal room CFD mesh including L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict.
+Inspect a room CFD mesh with angled walls, L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict.
 
 ```ts
 roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult
 ```
 
-Topics: room mesh, blockMesh, CFD domain, irregular room, L-shaped room, furniture CFD, internal obstructions, air volume, room solids, obstructed airflow, concave room CFD, room footprint
+Topics: room mesh, blockMesh, CFD domain, irregular room, L-shaped room, furniture CFD, internal obstructions, air volume, room solids, obstructed airflow, concave room CFD, room footprint, angled room, diagonal walls, trapezoid CFD, skewed room, non orthogonal room, angled wall heat, clipped CFD cells, polygonal room, diagonal footprint, oblique room mesh
 
-Search phrases: room mesh, blockMesh, CFD domain, irregular room, L-shaped room, furniture CFD, internal obstructions, air volume, room solids, obstructed airflow, concave room CFD, room footprint
+Search phrases: room mesh, blockMesh, CFD domain, irregular room, L-shaped room, furniture CFD, internal obstructions, air volume, room solids, obstructed airflow, concave room CFD, room footprint, angled room, diagonal walls, trapezoid CFD, skewed room, non orthogonal room, angled wall heat, clipped CFD cells, polygonal room, diagonal footprint, oblique room mesh
 
 <details><summary>Example script</summary>
 
@@ -1356,10 +1356,10 @@ export default defineScript({
   parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-217" } },
   run(ctx, { spaceId }) {
     if (!ctx.model.find(spaceId)) {
-      ctx.report("Input", "Select a sealed orthogonal space or open Showcase and use sp-217.");
+      ctx.report("Input", "Select a sealed space with vertical walls or open Showcase and use sp-217.");
       return;
     }
-    ctx.report("Review the air volume and obstruction IDs", thermal.roomMesh(ctx, {
+    ctx.report("Review wall vertices, air volume and obstruction IDs", thermal.roomMesh(ctx, {
       spaceId, maxCellM: 0.25, maxCells: 120000,
     }));
   },

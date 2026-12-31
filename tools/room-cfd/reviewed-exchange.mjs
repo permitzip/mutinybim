@@ -16,6 +16,7 @@ import { loopDifferences } from "./air-loop-report.mjs";
 import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
 import { domainFaces } from "./domain-faces.mjs";
+import { angledFootprint } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { domainCore, domainGrid } from "./domain-grid.mjs";
 import { domainProbes, occupiedPoints } from "./occupied-sampling.mjs";
 import { faceLedger } from "./face-ledger.mjs";
@@ -74,8 +75,12 @@ export function roomSnapshot(plan,current) {
   if (input && ((liveHVAC && !spec.withOutdoorAir) || jets || assumptions)) throw Error("Use a passive room, prescribed terminals or a reviewed mixed-air system for openings.");
   const openings = spec.withOpenings ? bindOpenings(input,shell,mesh,spec.intervals) : undefined;
   for (const row of openings ?? []) {
-    if (!row.schedule.some(t=>t.travel!==undefined)) continue;
     const operation = openingMotion?.find(p=>p.elementId===row.elementId)?.operation;
+    const travel = row.schedule.some(t=>t.travel!==undefined);
+    if (liveHVAC?.airLoops && row.schedule.some(t=>t.fraction>0) && (!operation || (playbackFrames && !travel))) {
+      throw Error("Check the modeled operation and scheduled playback travel for "+row.elementId+".");
+    }
+    if (!travel) continue;
     if (!playbackFrames || !operation) {
       throw Error("Review travel only for modeled moving openings with playback enabled.");
     }
@@ -93,10 +98,13 @@ export function roomSnapshot(plan,current) {
   checkLiveCase(liveHVAC,terminals,jets);
   const outdoorAir = reviewOutdoorAir(spec,liveHVAC,epJSON);
   const {originM,dimensionsM,domain} = mesh;
-  if (domain && (openings || radiation || jets)) {
-    throw Error("Study an irregular or obstructed room without openings, radiant probes or jet data.");
+  if (domain && (radiation || jets)) {
+    throw Error("Study an irregular or obstructed room without radiant probes or jet data.");
   }
-  const core = domain ? domainCore(domain,spec.maxCellM,terminals,spec.withModelHVAC) : mesh.counts;
+  if (domain && openings && !(spec.withAirLoops && spec.withModelHVAC && liveHVAC?.airLoops)) {
+    throw Error("Use detailed model air loops for openings in a fitted room.");
+  }
+  const core = domain ? domainCore(domain,spec.maxCellM,terminals,spec.withModelHVAC,openings) : mesh.counts;
   const grid = roomExchangeGrid(dimensionsM,core,6);
   if ("refused" in grid) throw Error(grid.refused);
   const {counts,cells} = grid;
@@ -114,7 +122,7 @@ export function roomSnapshot(plan,current) {
     const mapping = domainFaces(epJSON,domain,dimensionsM);
     const candidates = occupied;
     for (const layers of [4,6]) {
-      const fitted = domainGrid(domain,dimensionsM,spec.maxCellM,layers,terminals,spec.withModelHVAC,mapping);
+      const fitted = domainGrid(domain,dimensionsM,spec.maxCellM,layers,terminals,spec.withModelHVAC,mapping,false,openings);
       rate = Math.max(rate,boundaryRate(fitted.ports,fitted.widths));
       const probes = domainProbes(candidates,fitted,originM,dimensionsM,selection?.seats!==undefined);
       const {airVolumeM3,activeCells,solidAreas} = fitted;
@@ -142,7 +150,7 @@ export function roomSnapshot(plan,current) {
     ...(hvacReview && {hvacReview}),
     ...(derived && {modelTerminalFaces:derived.faces,
       terminalReview:"Compare the mapped terminal plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
-    ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:6,
+    ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:liveHVAC?.airLoops ? 9 : 6,
       scope:"Dry pressure-driven openings in an equivalent opaque room. Zero heat through closed inserts. Prescribed reservoirs. With live HVAC, only opening heat is added separately. Research only.",
       pressure:"Review operability, effective free-area fractions and discharge coefficients. Check reservoir pressures at room floor. Add wind speed and coefficients only if wind is excluded from those pressures. Two equal-area strips per aperture. Travel animates the released viewer only. No solar gain, moving mesh, humidity or adjacent-zone feedback."}}),
     ...(jets && {jets,protocol:{...active.protocol,version:liveHVAC ? 5 : 4,jetTolerance,
@@ -153,8 +161,11 @@ export function roomSnapshot(plan,current) {
   if (domain) {
     receipt.domain = domain;
     receipt.domainReview = domainReview;
-    receipt.protocol = {...receipt.protocol,version:7,
-      scope:"Orthogonal room. Fixed obstructions are insulated no-slip boundaries. Check the net air volume, "+
+    const angled = angledFootprint(domain);
+    receipt.protocol = {...receipt.protocol,version:openings ? 10 : angled ? 8 : 7,
+      scope:(angled ? "Angled walls use clipped prisms. Check diagonal cell sizes and mesh quality. " : "Orthogonal room. ")+
+        (openings ? "Check jamb coordinates, band elevations and observed flow for each fitted opening. " : "")+
+        "Fixed obstructions are insulated no-slip boundaries. Check the net air volume, "+
         "occupied probes, and 4/6-layer refinement at the outermost walls. "+
         (receipt.protocol===protocol ? "Passive laminar study. Research only." : receipt.protocol.scope)};
     const zones = Object.keys(epJSON.Zone);

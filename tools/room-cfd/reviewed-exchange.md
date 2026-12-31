@@ -27,7 +27,7 @@ Run `node --import tsx --test tools/room-cfd/reviewed-exchange.test.mjs` for the
 
 ## Irregular rooms and fixed obstructions
 
-For a supported orthogonal footprint or a room with solid obstructions,
+For a supported polygonal footprint or a room with solid obstructions,
 inspect the derived `domain` and `domainReview` in the approval receipt.
 Check element IDs, footprint, solid extents, thermal surface IDs and
 exposed areas in m². The reported `cells` bounds storage. The number of
@@ -37,7 +37,8 @@ invalidates approval even when the outer dimensions stay the same.
 
 The fitted worker supports a single dry room with laminar air, a flat
 floor and ceiling, and fixed insulated no-slip obstructions. Review
-passive or terminal-driven cases. Keep scheduled openings, radiation,
+passive or terminal-driven cases. [Scheduled openings](dynamic-openings.md#fitted-openings)
+require detailed modeled air loops in a fitted room. Keep radiation,
 turbulent jet calibration and multi-room loops separate. See the
 [grid and heat accounting](thermal-foam.md#fitted-room-grid).
 

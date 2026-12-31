@@ -4,10 +4,12 @@ import { readAnswer } from '../../contracts/read-answer'
 
 const id = z.string().regex(/\S/)
 const index = z.int().nonnegative()
+const point = z.tuple([z.number(),z.number()])
 const summary = z.looseObject({
   fingerprint: id, revision: index, modelId: id, cells: z.int().positive(),
   spec: z.looseObject({
     caseId: id, spaceId: id, withModelHVAC: z.literal(true),
+    withOpenings: z.boolean().optional(), withAirLoops: z.boolean().optional(),
     start: index, intervals: z.int().positive(), substeps: z.int().positive(),
   }),
   protocol: z.looseObject({ budget: id, scope: id, engines: z.array(id).min(1) }),
@@ -17,6 +19,7 @@ const summary = z.looseObject({
     airVolumeM3: z.number().positive(), fluidCells: z.int().positive(), omittedGridPoints: index,
   }).optional(),
   domain: z.looseObject({
+    footprintM: z.array(z.tuple([z.number(),z.number()])).min(3).optional(),
     obstructions: z.array(z.looseObject({ elementId: id })).max(128),
   }).optional(),
   timeControl: z.looseObject({
@@ -34,6 +37,16 @@ const summary = z.looseObject({
       id, handlerId: id.optional(), vavId: id.optional(), temperatureSource: id.optional(), openingSource: id.optional(),
     })).min(2).max(24),
   }),
+  openings: z.array(z.looseObject({
+    elementId: id, openingType: z.enum(['window','door']), operation: id.optional(),
+    wallM: z.tuple([point,point]).optional(), fromM: point.optional(), toM: point.optional(),
+    dischargeCoefficient: z.number().positive().max(1),
+    schedule: z.array(z.looseObject({
+      fraction: z.number().min(0).max(1), travel: z.number().min(0).max(1).optional(),
+      pressurePa: z.number(), temperatureK: z.number().positive(),
+      wind: z.looseObject({ speedMps: z.number().nonnegative(), coefficient: z.number() }).optional(),
+    })).min(1).max(48),
+  })).min(1).max(12).optional(),
   terminals: z.array(z.looseObject({
     id, kind: id, flowM3s: z.number().positive(), temperatureK: z.number().optional(),
   })).min(2).max(24),
@@ -80,6 +93,21 @@ export async function roomStudyRequest(
       (review && (review.modelId !== target.modelId || review.revision !== target.revision ||
         review.spec.spaceId !== target.spaceId || review.fingerprint !== answer.fingerprint))) {
     throw Error('This reply does not match the room and revision. Refresh the saved model and prepare a new study.')
+  }
+  if (review?.spec.withOpenings && review.spec.withAirLoops &&
+      (!review.hvacReview.airLoops || !review.openings ||
+        review.openings.some(o => o.schedule.length !== review.spec.intervals) ||
+        new Set(review.openings.map(o => o.elementId)).size !== review.openings.length)) {
+    throw Error('Review every door and window interval with the serving air handlers before approval.')
+  }
+  if (review?.spec.withOpenings && (review.domain || review.domainReview) &&
+      (!review.domain || !review.domainReview || !review.spec.withAirLoops || !review.openings ||
+        review.openings.some(({ wallM, fromM, toM }) => {
+          if (!wallM || !fromM || !toM || fromM[0] !== 0 || fromM[1] < 0 || toM[1] <= fromM[1]) return true
+          const [[x,y],[u,v]] = wallM
+          return toM[0] <= 0 || Math.abs(Math.hypot(x-u,y-v)-toM[0]) > 1e-7
+        }))) {
+    throw Error('Check every opening against the fitted room walls before approval.')
   }
   return answer
 }

@@ -16,8 +16,10 @@ export function boundaryRate(ports,widths) {
   for (const port of ports) {
     const i = patches.indexOf(port.patch);
     const axis = faceAxis(i);
-    const depth = widths[axis]?.at(i%2 ? -1 : 0);
-    const speed = Math.abs(port.velocityMps[axis]);
+    // Recesses and bevels need the actual adjacent prism volume / face
+    // area. There is no Cartesian end layer normal to a diagonal jamb.
+    const depth = port.normalDepthM ?? widths[axis]?.at(i%2 ? -1 : 0);
+    const speed = port.normal ? Math.hypot(...port.velocityMps) : Math.abs(port.velocityMps[axis]);
     if (!(depth>0) || !Number.isFinite(speed/depth)) throw Error("Check the boundary speed and first cell width.");
     rate = Math.max(rate,speed/depth);
   }
@@ -66,12 +68,13 @@ export function airSchedule(spec,frames = spec.playbackFrames ?? 1,standalone=fa
     const budget = clock.budgets[stage];
     const multiplier = factor(stage);
     const steps = () => multiplier*clock.count;
-    let retry;
+    let retry,stepLimit;
     const check = (source,peak) => {
       if (!(Number.isFinite(peak) && peak>=0)) throw new AirStepError("Check the air Courant number.");
       if (peak<=maxCo) return;
       const minimum = Math.ceil(clock.count*peak/maxCo);
       if (minimum>ceiling) {
+        if (Number.isSafeInteger(minimum)) stepLimit = {minimum,ceiling};
         throw new AirStepError("The "+source+" Courant number "+peak+" indicates at least "+minimum+
           " base steps. The reviewed limit with this playback cadence is "+ceiling+". No coupled result.");
       }
@@ -89,7 +92,7 @@ export function airSchedule(spec,frames = spec.playbackFrames ?? 1,standalone=fa
       },
       measured(peak) { check("measured",peak); },
       report:()=>({requested:substeps*multiplier,steps:steps(),deltaS:durationS/steps(),
-        attempts:budget.attempts,adjustments:[...clock.adjustments]}),
+        attempts:budget.attempts,adjustments:[...clock.adjustments],...(stepLimit && {stepLimit})}),
       async run(exchange) {
         do {
           const iterations = trials-budget.attempts;

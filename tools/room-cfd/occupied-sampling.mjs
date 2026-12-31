@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Host only. All locations are measured from the room's lower corner in metres.
 import { z } from "zod";
+import { insideFootprint } from "./field-plane.mjs";
 
 const count = z.int().min(1).max(16);
 const seat = z.strictObject({
@@ -92,8 +93,12 @@ export function domainProbes(points,grid,originM,dimensionsM,explicit) {
         touching.push(...touching.map(i=>i-strides[d]));
       }
     }
-    if (touching.every(i=>labels.has(i))) resolved.push({...point,index:labels.get(point.index)});
-    else if (explicit) throw Error("Place each named probe inside the room air and clear of obstructions.");
+    const local = point.positionM.map((v,d)=>v-originM[d]);
+    if (touching.every(i=>labels.has(i)) && (!grid.footprintM || insideFootprint(local,grid.footprintM))) {
+      const column = grid.columns?.[point.index%strides[2]];
+      if (column) for (const d of [0,1]) point.centreM[d] = originM[d]+column.centreM[d];
+      resolved.push({...point,index:labels.get(point.index)});
+    } else if (explicit) throw Error("Place each named probe inside the room air and clear of obstructions.");
   }
   if (!resolved.length) throw Error("Choose occupied points inside the room air.");
   return resolved;

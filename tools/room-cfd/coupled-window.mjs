@@ -100,6 +100,9 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
   if (Boolean(openings)!==(spec.withOpenings ?? false) || (openings && ((liveHVAC && !spec.withOutdoorAir) || jets))) throw Error("Check the opening study mode.");
   // With a live air handler only the measured opening heat is imposed.
   // Keep that separate from the native mechanical delivery on every replay.
+  if (domain && openings && !(spec.withAirLoops && spec.withModelHVAC && liveHVAC?.airLoops)) {
+    throw Error("Use detailed model air loops for openings in a fitted room.");
+  }
   const mapping = domain && domainFaces(model,domain,dimensionsM);
   const names = mapping ? Object.keys(mapping.faces) : patches;
   const byPatch = indexed(names);

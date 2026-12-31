@@ -23,10 +23,11 @@ balancing and a common discharge temperature within each branch.
 
 EnergyPlus sizes central equipment using the thermal compiler's assumptions.
 Other zones remain in the native model. Only the selected room exchanges
-wall heat. Use a sealed room with balanced ducts. Independent exhaust,
-infiltration in the selected room, water plants, heat recovery, cascades,
-opening motion, jet profiles and radiant studies require separate review
-and are outside this mode. The worker restricts the entire export to
+wall heat. Use balanced ducts. For simultaneous door and window operation
+see [scheduled openings with detailed equipment](dynamic-openings.md#detailed-air-loops-and-opening-schedules).
+Independent exhaust, background infiltration in the selected room, water
+plants, heat recovery, cascades, jet profiles and radiant studies are
+outside this mode. The worker restricts the entire export to
 supported native objects. Unsupported systems or missing readings stop
 the run. The worker cannot certify ventilation, duct sizing or performance.
 

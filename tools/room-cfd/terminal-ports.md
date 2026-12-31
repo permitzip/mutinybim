@@ -90,7 +90,7 @@ there are no missing devices on links or other levels. Point terminals
 lack a plate. Oblique edges, overlapping faces, competing room ownership,
 nonpositive or unbalanced flows and incompatible clear areas prevent
 review. Use the manual case for other geometries only after checking the
-actual terminal details. For an orthogonal room or internal obstructions,
+actual terminal details. For a polygonal room or internal obstructions,
 review the [fitted grid](thermal-foam.md) and use terminals on the outer
 planes. Both graded meshes fit every
 edge exactly. If the cuts do not fit, adjust the cell size within the

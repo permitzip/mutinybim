@@ -29,7 +29,7 @@ This is a trusted operator adapter for [reviewed exchange](reviewed-exchange.md)
 
 ### Engineering limits
 
-Use one axis-aligned room with matching surface IDs, site location and a design
+Use one vertical-walled room with matching surface IDs, site location and a design
 day or protected weather. The [terminal mapping](terminal-ports.md) uses
 supported ceiling, wall and floor terminals. Balanced prescribed conditions
 can use multiple terminals. For live air handlers or VAV boxes use
@@ -40,11 +40,12 @@ excludes detailed plant control and solar gains through glazing. Confirm
 compiler defaults and thermostat limits. Unknown supply temperatures and
 clear areas block the study.
 
-For an orthogonal footprint or internal solids, inspect the local vertices
+For a polygonal footprint or internal solids, inspect the local vertices
 and solid element IDs with `room-mesh`. Compare the volume and active cells
 in both grids. Only the connected air participates. Supported solids are
 fixed, insulated and axis-aligned. The envelope retains gross thermal areas.
-Openings, radiation, jets and interzone studies require the box workflow.
+For doors and windows use the [detailed air loop workflow](dynamic-openings.md#fitted-openings).
+Radiation, jets and interzone studies still require the box workflow.
 
 ## Use an existing thermal export
 

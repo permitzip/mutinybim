@@ -7,6 +7,8 @@ export interface FieldBoundary {
   readonly patch: "xMin" | "xMax" | "yMin" | "yMax" | "zMin" | "zMax";
   readonly fromM: readonly [number,number];
   readonly toM: readonly [number,number];
+  /** Jamb coordinates in the room plane, ordered along the actual wall. */
+  readonly wallM?: readonly [readonly [number,number],readonly [number,number]];
   readonly openingId?: string;
   readonly band?: "low" | "high";
   readonly travel?: number;
@@ -29,7 +31,10 @@ export function boundaryLines() {
       const face = p.patch[0];
       const side = p.patch.endsWith("Max") ? 1 : 0;
       const point = (u: number, v: number) => {
-        if (face === "x") xyz.setXYZ(n++,side*span.x,u,v);
+        if (p.wallM) {
+          const [x,y] = p.wallM[u === a ? 0 : 1];
+          xyz.setXYZ(n++,x,y,v);
+        } else if (face === "x") xyz.setXYZ(n++,side*span.x,u,v);
         else if (face === "y") xyz.setXYZ(n++,u,side*span.y,v);
         else xyz.setXYZ(n++,u,v,side*span.z);
       };

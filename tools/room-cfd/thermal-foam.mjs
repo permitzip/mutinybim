@@ -25,7 +25,7 @@ const header = (object, kind="dictionary") =>
   `FoamFile { version 2.0; format ascii; class ${kind}; object ${object}; }\n`;
 const temperature = v => Number.isFinite(v) && v >= 260 && v <= 340;
 const product = values => values.reduce((a,b) => a*b, 1);
-const properties = (initialK, centre, rans) => ({
+const properties = (initialK, centre, rans, angled) => ({
   "constant/g": header("g","uniformDimensionedVectorField")+"dimensions [acceleration]; value (0 0 -9.81);",
   "constant/momentumTransport": header("momentumTransport")+"simulationType laminar;",
   "constant/physicalProperties": header("physicalProperties")+`
@@ -40,9 +40,9 @@ const properties = (initialK, centre, rans) => ({
     gradSchemes { default Gauss linear; }
     divSchemes { default Gauss linear; div(phi,U) Gauss limitedLinearV 1; div(phi,e) Gauss limitedLinear 1;
       ${rans?.divSchemes ?? ""} }
-    laplacianSchemes { default Gauss linear orthogonal; }
+    laplacianSchemes { default Gauss linear ${angled ? "corrected" : "orthogonal"}; }
     interpolationSchemes { default linear; }
-    snGradSchemes { default orthogonal; }`,
+    snGradSchemes { default ${angled ? "corrected" : "orthogonal"}; }`,
   "system/fvSolution": header("fvSolution")+`
     solvers {
       ${rans?.solvers ?? ""}
@@ -51,7 +51,7 @@ const properties = (initialK, centre, rans) => ({
       "(U|e).*" { solver PBiCGStab; preconditioner DILU; tolerance 1e-10; relTol 0; }
     }
     PIMPLE { momentumPredictor yes; nOuterCorrectors 2; nCorrectors 2;
-      nNonOrthogonalCorrectors 0; pRefCell ${centre}; pRefValue 0; }`,
+      nNonOrthogonalCorrectors ${angled ? 2 : 0}; pRefCell ${centre}; pRefValue 0; }`,
   "system/functions": header("functions")+`
     heat { type wallHeatFlux; libs ("libfieldFunctionObjects.so");
       executeControl timeStep; writeControl timeStep; log false; }`,
@@ -171,8 +171,8 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   const { mesh, refused } = boxMesh({ spaceId: "air", maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT },[0,0,0],dims);
   if (!mesh) throw Error(refused);
   if (openings && jets) throw Error("Request a laminar opening study.");
-  if (domain && (openings || jets || symmetry || !mapping)) throw Error("Check the irregular room study mode.");
-  const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true)
+  if (domain && (jets || symmetry || !mapping)) throw Error("Check the irregular room study mode.");
+  const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true,openings)
     : graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals);
   const probes = occupied === undefined ? undefined : domain ? domainProbes(occupied,grid,originM,dims,true)
     : occupiedCells(occupied,grid.widths,originM,dims);
@@ -187,14 +187,17 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   const dispose = () => rm(cwd,{recursive:true,force:true});
   const execute = async tool => (await run(tool,[],{cwd, signal, timeout:120000, maxBuffer:32*1024*1024})).stdout;
   const write = (file,data) => writeFile(join(cwd,file), data+"\n");
-  const control = (start,end,dt,steps) => write("system/controlDict",header("controlDict")+
+  // Foundation keeps the cumulative step index across restarts. A new
+  // adaptive step count need not divide that index. Write fields on the
+  // shared physical clock while the heat and flux probes sample every step.
+  const control = (start,end,dt,writeEveryS) => write("system/controlDict",header("controlDict")+
     `application foamRun; solver fluid; startFrom startTime; startTime ${start}; stopAt endTime;
-    endTime ${end}; deltaT ${dt}; writeControl timeStep; writeInterval ${steps};
+    endTime ${end}; deltaT ${dt}; writeControl runTime; writeInterval ${writeEveryS};
     writeFormat ascii; writePrecision 13; timePrecision 12; runTimeModifiable false;`);
   const slip = i => symmetry && (i === 2 || i === 3);
   try {
     for (const folder of ["constant","system","0"]) await mkdir(join(cwd,folder));
-    for (const [path,data] of Object.entries(properties(initialK,reference,rans))) await write(path,path==="system/functions" ? data+"\n"+portMonitors(ports) : data);
+    for (const [path,data] of Object.entries(properties(initialK,reference,rans,grid.footprintM))) await write(path,path==="system/functions" ? data+"\n"+portMonitors(ports) : data);
     await control(0,1,1,1);
     if (domain) {
       await mkdir(join(cwd,"constant/polyMesh"));
@@ -260,7 +263,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
         }
       }
       await rm(join(cwd,"postProcessing"),{recursive:true,force:true});
-      await control(start,end,dt,steps/(captureFrames ?? 1));
+      await control(start,end,dt,durationS/(captureFrames ?? 1));
       await write("constant/fvModels",header("fvModels")+`gains { type heatSource; cellZone all; Q ${internalW}; }`);
       const file = join(cwd,String(start),"T");
       const source = start ? (await readFile(file,"utf8")).split("boundaryField")[0]+bc :

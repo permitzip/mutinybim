@@ -96,11 +96,47 @@ function bind(model,compiled,zone,terminals,sources,loop,connection,units) {
     ...(vavId && setBoxLimits(model,doc,vavId,box,flow))};
 }
 
-export function airLoopCase(model,compiled,zone,terminals,sources,spec,extra) {
-  if (!spec.withOutdoorAir || spec.withLiveJets || spec.withOpenings || spec.withRadiation ||
-      extra.jets || extra.openings || extra.radiation) {
-    throw Error("Use the modeled outdoor air controls and review jet, opening and radiation cases separately.");
+// The six wall loads use gross thermal faces. The CFD port owns the
+// reviewed opening heat. Keep unrelated native glazing on other zones.
+// Only compiler-owned inserts bound to the scheduled BIM IDs may be
+// projected away, including the matching side of an interzone door.
+function projectApertures({epJson:doc,surfaceSources},zone,spaceId,openings) {
+  const type = "FenestrationSurface:Detailed";
+  const inserts = doc[type] ?? {};
+  const remaining = new Set(openings.map(o=>o.elementId));
+  const remove = new Set();
+  for (const [name,insert] of Object.entries(inserts)) {
+    const wall = doc["BuildingSurface:Detailed"][insert.building_surface_name];
+    if (wall.zone_name!==zone) continue;
+    const source = surfaceSources.get(type+"."+name);
+    if (source?.spaceId!==spaceId || !remaining.delete(source.openingId)) {
+      throw Error("Match every room insert to a scheduled BIM window or door.");
+    }
+    remove.add(name);
+    const partner = insert.outside_boundary_condition_object;
+    if (partner) {
+      if (inserts[partner]?.outside_boundary_condition_object!==name ||
+          inserts[partner].building_surface_name!==wall.outside_boundary_condition_object ||
+          surfaceSources.get(type+"."+partner)?.openingId!==source.openingId) {
+        throw Error("Review the paired thermal opening on the adjacent room.");
+      }
+      remove.add(partner);
+    }
   }
+  if (remaining.size || new Set(openings.map(o=>o.elementId)).size!==openings.length) {
+    throw Error("Check that each scheduled opening compiled exactly once in the selected room.");
+  }
+  for (const name of remove) delete inserts[name];
+  if (!Object.keys(inserts).length) delete doc[type];
+}
+
+export function airLoopCase(model,compiled,zone,terminals,sources,spec,extra) {
+  if (!spec.withOutdoorAir || spec.withLiveJets || spec.withRadiation ||
+      extra.jets || extra.radiation) {
+    throw Error("Use the modeled outdoor air controls and review jet and radiation cases separately.");
+  }
+  if (Boolean(extra.openings)!==Boolean(spec.withOpenings)) throw Error("Match opening schedules to the study mode.");
+  if (extra.openings) projectApertures(compiled,zone,spec.spaceId,extra.openings);
   const {epJson:doc,hvacTopology:topology} = compiled;
   const selected = topology.airLoops.filter(a=>a.servedZoneNames.includes(zone));
   if (!selected.length || selected.length>4 || sources.some(p=>!selected.some(a=>a.equipmentId===p.handlerId))) {
@@ -142,13 +178,17 @@ export function airLoopCase(model,compiled,zone,terminals,sources,spec,extra) {
     "The thermal compiler sizes central coils and fans by design day. Check the sizing assumptions, zone thermostats and outdoor air controls.",
     "Review proportional outdoor air minimums at part load. Measured mixed-air fractions cannot establish ventilation compliance.",
     "Within each duct branch, supply and return flows follow their separate design proportions. Review the neck flows and any simultaneous operation."];
+  if (extra.openings) warnings.push(
+    "Scheduled openings and their paired inserts use gross opaque walls. No glazing gains or closed leaf heat. "+
+    "The reservoir is prescribed. Adjacent rooms receive no opening airflow. Only measured opening heat enters the selected zone separately.");
   if (!extra.epw) {
     const pairs = [...compiled.designDayNameToConditionId];
     const [day] = pairs.find(([,id])=>id===spec.caseId) ?? pairs[0];
     doc["SizingPeriod:DesignDay"] = {[day]:doc["SizingPeriod:DesignDay"][day]};
     warnings.push("The selected design day supplies sizing and operation: "+day+".");
   }
-  const scope = "Detailed EnergyPlus air loops with native return paths. The CFD room uses dry sensible heat and no infiltration. Other zones remain native.";
+  const scope = "Detailed EnergyPlus air loops with native return paths. The CFD room uses dry sensible heat and no infiltration."+
+    (extra.openings ? " Check the simultaneous opening and intake schedules." : " Other zones remain native.");
   const hvacReview = {sources,warnings,scope,airLoops,outdoorSource:"Compiled outdoor air controllers and live intake nodes"};
   return {epJSON:doc,liveHVAC,hvacReview};
 }

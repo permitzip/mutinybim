@@ -14,7 +14,9 @@ A field report is a portable copy of one reviewed CFD study. Compare its model, 
 
 Temperatures are stored in kelvin. Velocities are stored in m/s and terminal volume flows in m³/s. The reader uses the actual spacing of each graded axis and the solver's X-fastest cell order. On an internal face the cell on the increasing side owns the point, as in occupied sampling. At a saved time the inspector returns the cell value. Between frames it linearly interpolates temperature and each velocity component, then calculates speed. Boundary settings are held over the interval ending at the next saved frame. Boundary changes can therefore coincide with a gradual change in the displayed interior field.
 
-The color map interpolates cell scalars bilinearly between centers, clamps to the outermost centers near walls and uses a bounded raster. For numerical comparisons read the cell values at solved times. The arrows use a midpoint step in the section's projected velocity field. They are reseeded as they age or leave the section. Direction indicates projected motion. Arrow length is capped for readability. These markers cannot establish a three-dimensional trajectory, outdoor-air source, contaminant clearance or occupant exposure. Fast events between saved frames can be missed. Increase sampling frequency and rerun within the study budget if needed.
+For fitted rooms, only the solved part of each prism contributes. The section clips temperature and velocity markers at the footprint. Choose an occupied point to inspect its physical cut. Marker locations remain fixed on these grids to prevent motion through walls.
+
+For an empty box, the color map interpolates cell scalars bilinearly between centers, clamps to the outermost centers near walls and uses a bounded raster. For numerical comparisons read the cell values at solved times. The arrows use a midpoint step in the section's projected velocity field. They are reseeded as they age or leave the section. Direction indicates projected motion. Arrow length is capped for readability. These markers cannot establish a three-dimensional trajectory, outdoor-air source, contaminant clearance or occupant exposure. Fast events between saved frames can be missed. Increase sampling frequency and rerun within the study budget if needed.
 
 ## Data and safety
 
@@ -85,6 +87,12 @@ Open **Thermal & Loads → Room CFD in 3D**. The editor checks for the release w
 ### Read the temperature cloud
 
 The live camera shows transparent building surfaces, linked geometry and a continuous temperature volume. The scale spans all recorded temperatures across the run. Air near the initial volume-weighted mean is faint. For a clearer view adjust cloud opacity, rotate or use the section box. Blue outlines show the recorded patch extents of grilles and openings carrying flow. The cloud moves actual leaves and sashes with [reviewed mechanical travel](dynamic-openings.md#mechanical-travel-in-the-3d-cloud). Their positions blend between recorded frames. The percentages beside the timeline give separate free area and travel at the last solved time. An opening without recorded travel stays still.
+
+For fitted openings, `wallM` holds the two jambs in room-local XY metres.
+The boundary outline and section use these endpoints. The patch label
+only gives the dominant direction. Selecting a band in the offline report
+opens a horizontal section at its mid-height. A point on a wall has no
+solved air value. Select an adjacent fluid cell to inspect velocity.
 
 The display linearly interpolates between adjacent solver cell centres in physical metres on each axis, clamping at the outermost centres. Two 48 × 48 × 48 normalized display grids blend in solver time. Thin boundary layers can be smaller than a display cell. For values use the occupied probes. Probes, opening states, mixed outdoor air and flows read the last reached solver frame at full precision before rounding. Velocity arrows use at most ten sampled locations per axis and have fixed length. The display never writes the model or alters a drawing. Hide the field or close the panel to restore the normal view.
 

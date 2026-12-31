@@ -62,14 +62,14 @@ def box(model, target=None):
 
 
 def domain_surfaces(model, faces):
-    """Recheck the host mapping and each signed, axis-aligned polygon area."""
+    """Independently check the mapped IDs, planarity and 3D area of each wall or horizontal polygon."""
     zones = model["Zone"]
     rules, = model["GlobalGeometryRules"].values()
     zone, = zones
     require(zones[zone].get("multiplier", 1) == 1 and rules["coordinate_system"].lower() == "world"
             and rules["vertex_entry_direction"].lower() == "counterclockwise", "Check the CFD zone coordinates.")
     surfaces = model["BuildingSurface:Detailed"]
-    require(6 <= len(surfaces) <= 258 and len(faces) == len(surfaces)
+    require(5 <= len(surfaces) <= 258 and len(faces) == len(surfaces)
             and {f["id"] for f in faces.values()} == set(surfaces), "Check the coupled surface IDs.")
     points = []
     mapped = {}
@@ -79,15 +79,21 @@ def domain_surfaces(model, faces):
         face = faces[key]
         surface = surfaces[face["id"]]
         vertices = [tuple(v[f"vertex_{d}_coordinate"] for d in "xyz") for v in surface["vertices"]]
-        require(surface["zone_name"].upper() == zone.upper() and 4 <= len(vertices) <= 256
+        require(surface["zone_name"].upper() == zone.upper() and 3 <= len(vertices) <= 256
                 and all(math.isfinite(x) for p in vertices for x in p), "Check zone surface coordinates.")
         points.extend(vertices)
-        flat = [i for i in range(3) if all(abs(p[i]-vertices[0][i]) < 1e-7 for p in vertices)]
-        require(len(flat) == 1, "Check the surface plane.")
-        a, b = [i for i in range(3) if i not in flat]
-        x, y = vertices[0][a], vertices[0][b]
-        area = abs(sum((p[a]-x)*(q[b]-y)-(p[b]-y)*(q[a]-x)
-                       for p, q in zip(vertices, vertices[1:]+vertices[:1])))/2
+        # Vector area by the Newell formula. Translate first to avoid
+        # cancellation when the zone is far from the model origin.
+        local = [tuple(a-b for a, b in zip(p, vertices[0])) for p in vertices]
+        pairs = list(zip(local, local[1:]+local[:1]))
+        normal = [sum(p[a]*q[b]-p[b]*q[a] for p, q in pairs)
+                  for a, b in ((1, 2), (2, 0), (0, 1))]
+        length = math.hypot(*normal)
+        require(math.isfinite(length) and length > 0, "Check coupled face size.")
+        require(all(abs(sum(v*n for v, n in zip(p, normal))) <= 1e-7*length for p in local)
+                and (all(abs(p[2]) <= 1e-7 for p in local)
+                     or (abs(normal[2]) <= 1e-7*length and len(local) == 4)), "Check the surface plane.")
+        area = length/2
         require(area > 0 and math.isclose(area, face["areaM2"], abs_tol=1e-7), "Check coupled surface area.")
         mapped[key] = {"id": face["id"], "areaM2": area}
     sizes = [max(col)-min(col) for col in zip(*points)]
@@ -115,8 +121,19 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
         if detailed or "outdoorNode" in live_hvac:
             allowed.update(OUTDOOR_CLASSES)
     if opening_loads is not None:
-        require(live_hvac is not None and "outdoorNode" in live_hvac and terminal_loads is None,
+        require(live_hvac is not None and (detailed or "outdoorNode" in live_hvac) and terminal_loads is None,
                 "Only add separate opening heat to a mixed-air system.")
+        if detailed:
+            # The reviewed BIM projection owns all CFD apertures. Only
+            # unrelated zones can retain native windows or doors.
+            if faces is not None:
+                require(set(source["Zone"]) == {live_hvac["zone"]},
+                        "Match the fitted opening loads to the serving air loop zone.")
+            allowed.add("FenestrationSurface:Detailed")
+            for row in source.get("FenestrationSurface:Detailed", {}).values():
+                host = source["BuildingSurface:Detailed"][row["building_surface_name"]]
+                require(host["zone_name"].upper() != live_hvac["zone"].upper(),
+                        "Do not couple both native and scheduled openings.")
         terminal_loads = opening_loads
     require(not set(source)-allowed, "Supply an isolated zone without other controls or openings.")
     require(all(not name.lower().startswith("mbx_") for group in source.values() for name in group),

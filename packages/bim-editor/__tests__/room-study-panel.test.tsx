@@ -123,12 +123,14 @@ it('reopens a running study and permits cancellation without exposing a result',
 it('shows the air volume and excluded solids before approval', async () => {
   http.mockResolvedValueOnce(answer({ ...review, summary: { ...summary,
     domainReview: { airVolumeM3: 17.25, fluidCells: 138, omittedGridPoints: 10 },
-    domain: { obstructions: [{ elementId: 'counter' }] },
+    domain: { footprintM: [[0,0],[4,0],[3,2],[0,2]], obstructions: [{ elementId: 'counter' }] },
   } }))
   render(panel())
   click('Prepare study')
   expect(await screen.findByText(/17.25 m³ of air · 138 fluid cells/)).toBeInTheDocument()
   expect(screen.getByText('counter')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('Room outline · 4 corners'))
+  expect(screen.getByText(/3\.000, 2\.000/)).toBeVisible()
   expect(http).toHaveBeenCalledTimes(1)
 })
 
@@ -143,4 +145,62 @@ it('shows the equipment and design shares before running the actual air loop', a
   expect(await screen.findByText('Air handler H1 · VAV Box1')).toBeInTheDocument()
   expect(screen.getByText('D2 · supply · 75.0%')).toBeInTheDocument()
   expect(http).toHaveBeenCalledTimes(1)
+})
+
+const scheduleReview = {
+  ...summary, spec: { ...summary.spec, withAirLoops: true, withOpenings: true },
+  hvacReview: { ...summary.hvacReview, airLoops: [{ name: 'Serving loop', handlerId: 'ahu1', vavId: 'box1',
+    ports: [{ id:'S', kind:'supply', share:1 },{ id:'R', kind:'return', share:1 }] }] },
+  openings: ['door','window'].map((openingType,i) => ({
+    elementId: i ? 'W4' : 'D3', openingType, operation: i ? 'slide' : 'swing', dischargeCoefficient: 0.6,
+    schedule: [{ fraction: 0.006, travel: i ? 0.2 : 0.35, pressurePa: i ? 0.3 : -0.3, temperatureK:294 },
+      { fraction:0, travel:0, pressurePa:0, temperatureK:294 }],
+  })),
+}
+it('reviews the independent motion and free area on the same clock as the air handler', async () => {
+  http.mockResolvedValueOnce(answer({ ...review, summary: scheduleReview }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/Door D3/)
+  fireEvent.click(screen.getByText(/Door D3/))
+  fireEvent.click(screen.getByText(/Window W4/))
+  expect(screen.getByText(/0.6% free area · 35% travel/)).toBeVisible()
+  expect(screen.getByText(/0.6% free area · 20% travel/)).toBeVisible()
+  expect(screen.getAllByText(/Interval 1 · 0% free area · 0% travel/)).toHaveLength(2)
+  expect(screen.getByText(/VAV box1/)).toBeVisible()
+  expect(http).toHaveBeenCalledTimes(1)
+})
+
+it('withholds approval for a missing interval in a mixed study', async () => {
+  const openings = scheduleReview.openings.map(o => ({ ...o, schedule: o.schedule.slice(0,1) }))
+  http.mockResolvedValueOnce(answer({ ...review, summary: { ...scheduleReview, openings } }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/Review every door and window interval/)
+  expect(screen.queryByLabelText('Operator key')).toBeNull()
+})
+
+const fittedReview = {
+  ...scheduleReview,
+  domain: { footprintM: [[0,0],[4,0],[2,2],[0,2]], obstructions: [] },
+  domainReview: { airVolumeM3: 15, fluidCells: 120, omittedGridPoints: 2 },
+  openings: scheduleReview.openings.map((o,i) => ({ ...o, fromM: [0,0], toM: [i ? Math.SQRT2 : 1,2],
+    wallM: i ? [[3.5,0.5],[2.5,1.5]] : [[1,0],[2,0]] })),
+}
+it('shows the actual jamb locations and diagonal width before running', async () => {
+  http.mockResolvedValueOnce(answer({ ...review, summary: fittedReview }))
+  render(panel())
+  click('Prepare study')
+  fireEvent.click(await screen.findByText(/Window W4/))
+  expect(screen.getByText(/3\.500, 0\.500.*2\.500, 1\.500/)).toBeVisible()
+  expect(screen.getByText(/Width 1\.414 m/)).toBeVisible()
+  expect(http).toHaveBeenCalledTimes(1)
+})
+it('withholds fitted approval for inconsistent jamb geometry', async () => {
+  const openings = fittedReview.openings.map(o => ({ ...o, toM: [1,2] }))
+  http.mockResolvedValueOnce(answer({ ...review, summary: { ...fittedReview, openings } }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/Check every opening against the fitted room walls/)
+  expect(screen.queryByLabelText('Operator key')).toBeNull()
 })

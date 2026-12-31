@@ -19,6 +19,28 @@ type Props = {
   open: boolean
 }
 
+function OpeningSchedules({ data }: { data: RoomStudySummary }) {
+  if (!data.openings) return null
+  return <div className="grid gap-2">
+    <p className="font-medium">Door and window schedules</p>
+    <p>Check free area separately from leaf travel. The intake and opening flows share the same clock.</p>
+    {data.openings.map(o => <details key={o.elementId}>
+      <summary>{o.openingType === 'door' ? 'Door' : 'Window'} {o.elementId} · {o.operation ?? 'no motion'}</summary>
+      {o.wallM && o.fromM && o.toM && <div className="tabular-nums">
+        <p>Jambs in room XY (m) · {o.wallM.map(([x,y]) => '(' + x.toFixed(3) + ', ' + y.toFixed(3) + ')').join(' to ')}</p>
+        <p>Width {o.toM[0].toFixed(3)} m · Height above floor {o.fromM[1].toFixed(3)} to {o.toM[1].toFixed(3)} m</p>
+      </div>}
+      <p>Discharge coefficient {o.dischargeCoefficient}</p>
+      {o.schedule.map((step,i) => <div key={i} className="mt-1 tabular-nums">
+        <p>Interval {data.spec.start+i} · {Number((100*step.fraction).toFixed(4))}% free area
+          {step.travel !== undefined && ' · ' + Number((100*step.travel).toFixed(3)) + '% travel'}</p>
+        <p>{step.temperatureK} K · {step.pressurePa} Pa
+          {step.wind && ' · Wind ' + step.wind.speedMps + ' m/s · Coefficient ' + step.wind.coefficient}</p>
+      </div>)}
+    </details>)}
+  </div>
+}
+
 function ReviewInputs({ data }: { data: RoomStudySummary }) {
   const [all, setAll] = useState(false)
   const { spec, hvacReview, protocol } = data
@@ -28,6 +50,11 @@ function ReviewInputs({ data }: { data: RoomStudySummary }) {
     {data.domainReview && <div className="grid gap-1">
       <p className="font-medium">{data.domainReview.airVolumeM3.toFixed(2)} m³ of air · {data.domainReview.fluidCells.toLocaleString()} fluid cells</p>
       <p>Excluded {data.domainReview.omittedGridPoints} grid points outside the air volume.</p>
+      {data.domain?.footprintM && <details>
+        <summary>Room outline · {data.domain.footprintM.length} corners</summary>
+        <p>Local X and Y in metres</p>
+        <p>{data.domain.footprintM.map(([x,y]) => '(' + x.toFixed(3) + ', ' + y.toFixed(3) + ')').join(' → ')}</p>
+      </details>}
       {!!data.domain?.obstructions.length && <details>
         <summary>Insulated obstructions ({data.domain.obstructions.length})</summary>
         <p>{data.domain.obstructions.map(o => o.elementId).join(', ')}</p>
@@ -42,6 +69,7 @@ function ReviewInputs({ data }: { data: RoomStudySummary }) {
       <p>{loop.name} · Design flow shares</p>
       {loop.ports.map(p => <p key={p.id}>{p.id} · {p.kind} · {(100*p.share).toFixed(1)}%</p>)}
     </details>)}
+    <OpeningSchedules data={data} />
     <details>
       <summary>Terminal inputs ({data.terminals.length})</summary>
       {data.terminals.map(t => {
