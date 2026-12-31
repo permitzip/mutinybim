@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
+Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 5/17 (12 cases, 5 edge), `struct`: 12/62 (40 cases, 4 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
-| `plumbing` | 4 / 16 | 8 | 4 |
+| `plumbing` | 5 / 17 | 12 | 5 |
 | `struct` | 12 / 62 | 40 | 4 |
-| **Total** | **29 / 132** | **74** | **22** |
+| **Total** | **30 / 133** | **78** | **23** |
 
 ## Calculations
 
@@ -76,6 +76,7 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `nec.voltage_drop` | Voltage drop (NEC Chapter 9 Table 9) | electrical | Effective impedance Ze = R x PF + XL x sin(arccos PF) from Chapter 9 Table 9 (75°C, by raceway), then 2 x I x Ze x L single-phase or √3 x I x Ze x L three-phase; percent of the nominal voltage, against the design target. | 2 (2 hand; 1 edge) |
 | `nec.wireway_fill` | Metal wireway or auxiliary gutter fill | electrical | Check one clear rectangular section under NEC 376 or 366. Count all conductors for 20% and include extra splice or tap area for 75%. Flag over 30 current-carrying conductors. Check pull space, bend room, ampacity and listing separately. | 1 (1 hand) |
 | `plumbing.building_sewer` | Building sewer: gravity, backwater valves and drain capacity | plumbing | Which floors drain to the sewer by gravity (712.1: the rest need a sewage pump or ejector), which sit below the next upstream manhole cover and need a backwater valve (715.1), and the fixture units at the connection against the building drain's size and slope (Table 710.1(1)). | none yet |
+| `plumbing.expansion_tank_sizing` | Thermal expansion tank sizing (IPC §607.3 / ASHRAE Ch. 13) | plumbing | Sizes thermal expansion tanks for potable domestic hot water (IPC §607.3) and closed-loop hydronic water or glycol systems (ASHRAE Ch. 13), computing fluid expansion, pipe expansion offset, barometric-adjusted acceptance factor (diaphragm/bladder or plain steel), static head, relief-valve margin, and selected tank verification. | 4 (4 hand; 1 edge) |
 | `plumbing.gas_system` | Gas system sizing by pressure zone (IFGC 402.4) | plumbing | Sizes a drawn gas system zone by zone (each regulator starts a zone at its outlet pressure and allowable drop) from the Table 402.4(n) for the gas, material and pressure, by longest or branch length. Returns each pipe's needed size against the drawn size, findings (undersized pipe, regulator missing between zones, appliance below its minimum inlet), the gas equipment schedule, each outlet's developed length and sizing basis, and total input. Proposes only; bim_size_pipes applies it. | none yet |
 | `plumbing.grease_interceptor` | Grease interceptor flow and retention | plumbing | Required flow rating by the PDI G101 fixture-volume method (volume × fill factor / drain-down time) and the grease retention capacity from Table 1003.3.5.1 (twice the rating over 100 gpm); checks a rated unit. Given an interceptor in the model, sizes from its drain loads. A sink can use the live sheet’s numeric bowl_length_in, bowl_width_in, bowl_depth_in and bowl_count for one load covering all bowls. Never names a product. | 2 (2 hand; 1 edge) |
 | `plumbing.hunter_demand` | Water demand from fixture units (Hunter curve) | plumbing | Design flow (gpm) from water supply fixture units on a chosen curve: ASHRAE modified Curves A–D (default by building type) or the firm's IPC Appendix E import. Returns the chart points and operating point for the printed curve, and how far the old built-in fit was off. | none yet |

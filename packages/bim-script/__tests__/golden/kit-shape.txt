@@ -1136,6 +1136,8 @@ plumbing.configureCodeRules :: configureCodeRules(ctx: ScriptContext, spec: Plum
 plumbing.connectCombustionVent :: connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult
 plumbing.drainEave :: drainEave(ctx: ScriptContext, spec: EaveDrainSpec): EaveDrainResult
 plumbing.drainFall :: drainFall(ctx: ScriptContext, spec: DrainFallSpec): DrainFallReport
+plumbing.expansionTankSizing :: expansionTankSizing(ctx: ScriptContext, spec: ExpansionTankSizingSpec): ExpansionTankSizingResult
+plumbing.expansionTankSizingBlock :: expansionTankSizingBlock(spec: ExpansionTankSizingBlockSpec): ExpansionTankSizingBlockOptions
 plumbing.fixtureUnitSources :: fixtureUnitSources(ctx: ScriptContext, fixtures?: ReadonlyArray<string | PlacedPart>): FixtureUnitSourcesReport
 plumbing.gasPressurePair :: gasPressurePair(inlet: GasPressureInput, drop: GasPressureInput): GasPressurePair
 plumbing.gasReport :: gasReport(ctx: ScriptContext, systemRef: string, opts?: GasReportOptions): GasSystemReport

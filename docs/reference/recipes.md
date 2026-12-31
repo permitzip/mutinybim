@@ -609,6 +609,18 @@ Distribute seismic base shear V vertically across story levels with `struct.asce
 
 Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Thermal expansion tank sizing (IPC §607.3 / ASHRAE Ch. 13)
+
+Task: size a thermal expansion tank for potable DHW or closed-loop hydronics
+
+Size a thermal expansion tank for potable domestic hot water (IPC §607.3 / ASPE) or closed-loop hydronic water, propylene glycol, or ethylene glycol loops (ASHRAE Handbook—HVAC Systems and Equipment Ch. 13) via `plumbing.expansionTankSizing` (`plumbing.expansion_tank_sizing`). Computes fluid specific volumes, pipe expansion offset (`steel` / `copper` / `none`), elevation-adjusted atmospheric pressure, diaphragm/bladder or plain steel compression tank acceptance factor (ASHRAE Eq. 12), static head fill check, ASME relief-valve margin, and selected tank PASS/FAIL verification.
+
+1. plumbing.expansionTankSizing(ctx, spec) (or ctx.calc({ calc: "plumbing.expansion_tank_sizing", inputs })) with system_mode ("potable_dhw" or "hydronic_closed"), system_volume_gal (or heater_volume_gal + piping_volume_gal), t_min_f, t_max_f, p_fill_psig (or static_height_ft in hydronic_closed), p_max_psig, optional fluid/glycol_pct, pipe_material, tank_type, elevation_ft, relief_valve_psig, safety_factor_pct, selected_tank_gal, and selected_acceptance_gal.
+2. Inspect detail.netExpansionGal, detail.acceptanceFactor, detail.requiredAcceptanceGal, detail.requiredTankGal, detail.recommendedPrechargePsig, detail.reliefValveStatus, and detail.passes.
+3. On a sheet: const block = plumbing.expansionTankSizingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `plumbing.expansionTankSizing`, `plumbing.expansionTankSizingBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)
 
 Task: seismic story drift and P-Delta

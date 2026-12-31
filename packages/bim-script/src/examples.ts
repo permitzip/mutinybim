@@ -4585,6 +4585,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "expansion-tank-sizing",
+    title: "Thermal expansion tank sizing for potable DHW and closed-loop glycol hydronics",
+    builds: "Sizes a potable domestic hot water expansion tank (IPC 607.3) and a 30% propylene glycol closed-loop chilled-water expansion tank (ASHRAE Ch. 13) via plumbing.expansionTankSizing, then places both live plumbing.expansion_tank_sizing calculation blocks on a new sheet via plumbing.expansionTankSizingBlock.",
+    topics: ["expansion tank sizing", "thermal expansion tank", "potable dhw", "hydronic closed loop", "propylene glycol", "ethylene glycol", "acceptance factor", "plain steel tank", "diaphragm tank", "bladder tank", "IPC 607.3", "ASHRAE Ch. 13", "relief valve margin", "plumbing.expansion_tank_sizing", "plumbing.expansionTankSizing", "plumbing.expansionTankSizingBlock"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

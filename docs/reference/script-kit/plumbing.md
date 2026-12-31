@@ -20,6 +20,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.wetTree`](#plumbingwettree): Use reads: { all: true } on a complete model.
 - [`plumbing.reviewIndirectWaste`](#plumbingreviewindirectwaste): Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor.
 - [`plumbing.reviewExpansionTank`](#plumbingreviewexpansiontank): Check one thermal expansion tank against the water it stands for.
+- [`plumbing.expansionTankSizing`](#plumbingexpansiontanksizing): Size a thermal expansion tank for potable domestic hot water (IPC §607.3 / ASPE) or a closed-loop hydronic water, propylene glycol, or ethylene glycol system (ASHRAE Handbook—HVAC Systems and Equipment Ch. 13) via `plumbing.expansion_tank_sizing`.
+- [`plumbing.expansionTankSizingBlock`](#plumbingexpansiontanksizingblock): Build flat live calculation sheet block options (`template: "plumbing.expansion_tank_sizing"`, `title`, `options`) for `documents.placeCalcBlock`.
 - [`plumbing.reviewApplianceVent`](#plumbingreviewappliancevent): Measure the exhaust and combustion air pipes of one direct vent or condensing gas appliance, such as a tankless water heater, against the maker's instructions.
 - [`plumbing.reviewCombustionAir`](#plumbingreviewcombustionair): Check whether a room gives its gas appliances enough air to burn.
 - [`plumbing.compressedAirLoop`](#plumbingcompressedairloop): Estimate simultaneous outlet pressures and signed standard flows in one compressed_air ring with laterals.
@@ -764,6 +766,226 @@ export default defineScript({
       subjectId: tank.id, title: "EXPANSION TANK", options: { hotF: 140, maxPressurePsi: 125, prechargePsi: 65 },
     });
     ctx.label("Expansion tank checked against its water heater");
+  },
+});
+```
+
+</details>
+
+## plumbing.expansionTankSizing
+
+Size a thermal expansion tank for potable domestic hot water (IPC §607.3 / ASPE) or a closed-loop hydronic water, propylene glycol, or ethylene glycol system (ASHRAE Handbook—HVAC Systems and Equipment Ch. 13) via `plumbing.expansion_tank_sizing`. Computes fluid specific volumes (IAPWS-95 saturated liquid water 32–250 °F and ASHRAE Ch. 31 aqueous glycol 0–50% by volume), pipe thermal expansion offset (steel, copper, or none), elevation-adjusted barometric pressure, Boyle's law acceptance factor for precharged diaphragm/bladder or plain steel compression tanks (ASHRAE Eq. 12), static head fill verification, relief-valve margin (ASME BPVC Section VIII), and PASS/FAIL check against optional selected_tank_gal and selected_acceptance_gal. Read only.
+
+```ts
+expansionTankSizing(ctx: ScriptContext, spec: ExpansionTankSizingSpec): ExpansionTankSizingResult
+```
+
+Topics: expansion tank sizing, thermal expansion tank, hydronic expansion tank, potable dhw expansion tank, glycol expansion tank, propylene glycol, ethylene glycol, acceptance factor, plain steel compression tank, diaphragm tank, bladder tank, IPC 607.3, ASHRAE Ch. 13, relief valve margin, plumbing.expansion_tank_sizing
+
+Search phrases: size a thermal expansion tank, hydronic glycol expansion tank sizing, potable hot water expansion tank calculation, plain steel compression tank ASHRAE Eq 12
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- expansion-tank-sizing
+ * Sizes thermal expansion tanks for both potable domestic hot water (IPC §607.3)
+ * and a 30% propylene glycol closed-loop chilled-water system (ASHRAE Ch. 13),
+ * then prints both live `plumbing.expansion_tank_sizing` blocks on a new sheet.
+ */
+import { defineScript, documents, plumbing, units, type ExpansionTankSizingSpec } from "@permitzip/bim-script";
+
+const { mm } = { mm: units.mm };
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "P-168", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size potable DHW (IPC 607.3) and 30% propylene glycol chilled-water (ASHRAE Ch. 13) thermal expansion tanks and place live calculation blocks on a sheet.",
+    });
+
+    const dhwSpec: ExpansionTankSizingSpec = {
+      system_mode: "potable_dhw",
+      heater_volume_gal: 100,
+      piping_volume_gal: 10,
+      t_min_f: 50,
+      t_max_f: 140,
+      p_fill_psig: 60,
+      p_max_psig: 135,
+      relief_valve_psig: 150,
+      selected_tank_gal: 5.0,
+      selected_acceptance_gal: 3.0,
+    };
+
+    const chwSpec: ExpansionTankSizingSpec = {
+      system_mode: "hydronic_closed",
+      system_volume_gal: 800,
+      fluid: "propylene_glycol",
+      glycol_pct: 30,
+      t_min_f: 42,
+      t_max_f: 95,
+      pipe_material: "copper",
+      tank_type: "diaphragm_bladder",
+      static_height_ft: 40,
+      p_fill_psig: 22,
+      p_max_psig: 65,
+      relief_valve_psig: 75,
+      selected_tank_gal: 25,
+    };
+
+    const dhw = plumbing.expansionTankSizing(ctx, dhwSpec);
+    const chw = plumbing.expansionTankSizing(ctx, chwSpec);
+
+    ctx.report("Potable DHW expansion tank (ET-DHW-1)", {
+      systemVolumeGal: dhw.detail.systemVolumeGal,
+      netExpansionGal: round2(dhw.detail.netExpansionGal),
+      acceptanceFactor: round2(dhw.detail.acceptanceFactor),
+      requiredTankGal: round2(dhw.detail.requiredTankGal),
+      prechargePsig: dhw.detail.recommendedPrechargePsig,
+      reliefValveStatus: dhw.reliefValveStatus,
+      passes: dhw.passes,
+    });
+
+    ctx.report("Chilled-water 30% PG expansion tank (ET-CHW-1)", {
+      systemVolumeGal: chw.detail.systemVolumeGal,
+      glycolMultiplierVsWater: round2(chw.detail.glycolExpansionMultiplier),
+      netExpansionGal: round2(chw.detail.netExpansionGal),
+      acceptanceFactor: round2(chw.detail.acceptanceFactor),
+      requiredTankGal: round2(chw.detail.requiredTankGal),
+      reliefValveStatus: chw.reliefValveStatus,
+      passes: chw.passes,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "THERMAL EXPANSION TANK SIZING" });
+    const dhwBlock = plumbing.expansionTankSizingBlock({ ...dhwSpec, mark: "ET-DHW-1" });
+    const chwBlock = plumbing.expansionTankSizingBlock({ ...chwSpec, mark: "ET-CHW-1" });
+
+    documents.placeCalcBlock(ctx, sheet, dhwBlock.template, { x: mm(20), y: mm(20) }, {
+      title: dhwBlock.title,
+      options: dhwBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, chwBlock.template, { x: mm(225), y: mm(20) }, {
+      title: chwBlock.title,
+      options: chwBlock.options,
+    });
+
+    ctx.label("Thermal expansion tank sizing blocks placed");
+  },
+});
+```
+
+</details>
+
+## plumbing.expansionTankSizingBlock
+
+Build flat live calculation sheet block options (`template: "plumbing.expansion_tank_sizing"`, `title`, `options`) for `documents.placeCalcBlock`. Accepts the exact same potable DHW or closed-loop hydronic inputs as `plumbing.expansionTankSizing` plus optional `mark` and `title`.
+
+```ts
+expansionTankSizingBlock(spec: ExpansionTankSizingBlockSpec): ExpansionTankSizingBlockOptions
+```
+
+Topics: expansion tank sizing, expansion tank sheet block, thermal expansion calc block, plumbing.expansion_tank_sizing, documents.placeCalcBlock, IPC 607.3, ASHRAE Ch. 13
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- expansion-tank-sizing
+ * Sizes thermal expansion tanks for both potable domestic hot water (IPC §607.3)
+ * and a 30% propylene glycol closed-loop chilled-water system (ASHRAE Ch. 13),
+ * then prints both live `plumbing.expansion_tank_sizing` blocks on a new sheet.
+ */
+import { defineScript, documents, plumbing, units, type ExpansionTankSizingSpec } from "@permitzip/bim-script";
+
+const { mm } = { mm: units.mm };
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "P-168", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size potable DHW (IPC 607.3) and 30% propylene glycol chilled-water (ASHRAE Ch. 13) thermal expansion tanks and place live calculation blocks on a sheet.",
+    });
+
+    const dhwSpec: ExpansionTankSizingSpec = {
+      system_mode: "potable_dhw",
+      heater_volume_gal: 100,
+      piping_volume_gal: 10,
+      t_min_f: 50,
+      t_max_f: 140,
+      p_fill_psig: 60,
+      p_max_psig: 135,
+      relief_valve_psig: 150,
+      selected_tank_gal: 5.0,
+      selected_acceptance_gal: 3.0,
+    };
+
+    const chwSpec: ExpansionTankSizingSpec = {
+      system_mode: "hydronic_closed",
+      system_volume_gal: 800,
+      fluid: "propylene_glycol",
+      glycol_pct: 30,
+      t_min_f: 42,
+      t_max_f: 95,
+      pipe_material: "copper",
+      tank_type: "diaphragm_bladder",
+      static_height_ft: 40,
+      p_fill_psig: 22,
+      p_max_psig: 65,
+      relief_valve_psig: 75,
+      selected_tank_gal: 25,
+    };
+
+    const dhw = plumbing.expansionTankSizing(ctx, dhwSpec);
+    const chw = plumbing.expansionTankSizing(ctx, chwSpec);
+
+    ctx.report("Potable DHW expansion tank (ET-DHW-1)", {
+      systemVolumeGal: dhw.detail.systemVolumeGal,
+      netExpansionGal: round2(dhw.detail.netExpansionGal),
+      acceptanceFactor: round2(dhw.detail.acceptanceFactor),
+      requiredTankGal: round2(dhw.detail.requiredTankGal),
+      prechargePsig: dhw.detail.recommendedPrechargePsig,
+      reliefValveStatus: dhw.reliefValveStatus,
+      passes: dhw.passes,
+    });
+
+    ctx.report("Chilled-water 30% PG expansion tank (ET-CHW-1)", {
+      systemVolumeGal: chw.detail.systemVolumeGal,
+      glycolMultiplierVsWater: round2(chw.detail.glycolExpansionMultiplier),
+      netExpansionGal: round2(chw.detail.netExpansionGal),
+      acceptanceFactor: round2(chw.detail.acceptanceFactor),
+      requiredTankGal: round2(chw.detail.requiredTankGal),
+      reliefValveStatus: chw.reliefValveStatus,
+      passes: chw.passes,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "THERMAL EXPANSION TANK SIZING" });
+    const dhwBlock = plumbing.expansionTankSizingBlock({ ...dhwSpec, mark: "ET-DHW-1" });
+    const chwBlock = plumbing.expansionTankSizingBlock({ ...chwSpec, mark: "ET-CHW-1" });
+
+    documents.placeCalcBlock(ctx, sheet, dhwBlock.template, { x: mm(20), y: mm(20) }, {
+      title: dhwBlock.title,
+      options: dhwBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, chwBlock.template, { x: mm(225), y: mm(20) }, {
+      title: chwBlock.title,
+      options: chwBlock.options,
+    });
+
+    ctx.label("Thermal expansion tank sizing blocks placed");
   },
 });
 ```

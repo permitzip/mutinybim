@@ -1,7 +1,7 @@
 import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { fixtureUnitSources, setFixtureUnits } from "./kit-fixture-units";
 export type { FixtureUnitReading, FixtureUnitSourceSpec, FixtureUnitSourcesReport, FixtureUnitsSpec, FixtureUnitStatus } from "./kit-fixture-units";
-import { isIpc2021Basis, requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
+import { isIpc2021Basis, requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult, type RunResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
   storedField,
@@ -619,6 +619,114 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export type ExpansionTankSystemMode = "potable_dhw" | "hydronic_closed";
+export type ExpansionTankFluid = "water" | "propylene_glycol" | "ethylene_glycol";
+export type ExpansionTankPipeMaterial = "steel" | "copper" | "none";
+export type ExpansionTankType = "diaphragm_bladder" | "plain_steel";
+export type ExpansionTankReliefStatus = "ok" | "tight_margin" | "fail" | "not_checked";
+
+export interface ExpansionTankSizingSpec {
+  readonly system_mode: ExpansionTankSystemMode;
+  readonly system_volume_gal?: number;
+  readonly heater_volume_gal?: number;
+  readonly piping_volume_gal?: number;
+  readonly fluid?: ExpansionTankFluid;
+  readonly glycol_pct?: number;
+  readonly t_min_f: number;
+  readonly t_max_f: number;
+  readonly pipe_material?: ExpansionTankPipeMaterial;
+  readonly tank_type?: ExpansionTankType;
+  readonly p_fill_psig?: number;
+  readonly p_max_psig: number;
+  readonly static_height_ft?: number;
+  readonly min_top_psig?: number;
+  readonly relief_valve_psig?: number;
+  readonly relief_elevation_diff_ft?: number;
+  readonly elevation_ft?: number;
+  readonly safety_factor_pct?: number;
+  readonly selected_tank_gal?: number;
+  readonly selected_acceptance_gal?: number;
+}
+
+export interface ExpansionTankSizingDetail {
+  readonly systemMode: ExpansionTankSystemMode;
+  readonly fluid: ExpansionTankFluid;
+  readonly glycolPct: number;
+  readonly pipeMaterial: ExpansionTankPipeMaterial;
+  readonly tankType: ExpansionTankType;
+  readonly systemVolumeGal: number;
+  readonly heaterVolumeGal: number | null;
+  readonly pipingVolumeGal: number | null;
+  readonly tMinF: number;
+  readonly tMaxF: number;
+  readonly deltaTF: number;
+  readonly densityMinLbFt3: number;
+  readonly densityMaxLbFt3: number;
+  readonly specificVolumeMinFt3Lb: number;
+  readonly specificVolumeMaxFt3Lb: number;
+  readonly fluidExpansionFraction: number;
+  readonly waterReferenceExpansionFraction: number;
+  readonly glycolExpansionMultiplier: number;
+  readonly pipeAlphaPerF: number;
+  readonly pipeExpansionFraction: number;
+  readonly netExpansionFraction: number;
+  readonly netExpansionGal: number;
+  readonly elevationFt: number;
+  readonly atmosphericPressurePsia: number;
+  readonly staticHeightFt: number | null;
+  readonly minTopPsig: number | null;
+  readonly staticHeadPsig: number | null;
+  readonly minFillFromStaticPsig: number | null;
+  readonly fillPressureComputedFromStatic: boolean;
+  readonly staticHeadPass: boolean | null;
+  readonly pFillPsig: number;
+  readonly pMaxPsig: number;
+  readonly pFillPsia: number;
+  readonly pMaxPsia: number;
+  readonly recommendedPrechargePsig: number;
+  readonly baseAcceptanceFactor: number;
+  readonly acceptanceFactor: number;
+  readonly plainSteelAirAllowanceGal: number;
+  readonly safetyFactorPct: number;
+  readonly requiredAcceptanceGal: number;
+  readonly requiredTankGalUnfactored: number;
+  readonly requiredTankGal: number;
+  readonly reliefValvePsig: number | null;
+  readonly reliefElevationDiffFt: number;
+  readonly reliefElevationPressurePsig: number;
+  readonly pressureAtReliefValvePsig: number;
+  readonly maxAllowableAtTankPsig: number | null;
+  readonly reliefValveMarginPct: number | null;
+  readonly reliefValveStatus: ExpansionTankReliefStatus;
+  readonly reliefValvePass: boolean | null;
+  readonly selectedTankGal: number | null;
+  readonly selectedAcceptanceGal: number | null;
+  readonly tankVolumeUtilization: number | null;
+  readonly acceptanceUtilization: number | null;
+  readonly tankVolumePass: boolean | null;
+  readonly acceptanceVolumePass: boolean | null;
+  readonly passes: boolean | null;
+}
+
+export interface ExpansionTankSizingResult {
+  readonly calc: "plumbing.expansion_tank_sizing";
+  readonly passes: boolean | null;
+  readonly reliefValveStatus: ExpansionTankReliefStatus;
+  readonly detail: ExpansionTankSizingDetail;
+  readonly calculation: RunResult;
+}
+
+export interface ExpansionTankSizingBlockSpec extends ExpansionTankSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+
+export interface ExpansionTankSizingBlockOptions {
+  readonly template: "plumbing.expansion_tank_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface ExpansionTankSpec {
   readonly tank: string;
   /** The most pressure the system may reach at the tank: some way below the relief valve's setting. */
@@ -947,6 +1055,52 @@ export interface MoveStackSpec {
 
 const MOVE_STACK_OPTIONS = knownOptionKeys<MoveStackSpec>({ stack: true, to: true, by: true, also: true });
 const EXPANSION_TANK_OPTIONS = knownOptionKeys<ExpansionTankSpec>({ tank: true, maxPressurePsi: true, fillPressurePsi: true, prechargePsi: true, coldF: true, hotF: true, addedGal: true });
+const EXPANSION_TANK_SIZING_OPTIONS = knownOptionKeys<ExpansionTankSizingSpec>({
+  system_mode: true,
+  system_volume_gal: true,
+  heater_volume_gal: true,
+  piping_volume_gal: true,
+  fluid: true,
+  glycol_pct: true,
+  t_min_f: true,
+  t_max_f: true,
+  pipe_material: true,
+  tank_type: true,
+  p_fill_psig: true,
+  p_max_psig: true,
+  static_height_ft: true,
+  min_top_psig: true,
+  relief_valve_psig: true,
+  relief_elevation_diff_ft: true,
+  elevation_ft: true,
+  safety_factor_pct: true,
+  selected_tank_gal: true,
+  selected_acceptance_gal: true,
+});
+const EXPANSION_TANK_SIZING_BLOCK_OPTIONS = knownOptionKeys<ExpansionTankSizingBlockSpec>({
+  system_mode: true,
+  system_volume_gal: true,
+  heater_volume_gal: true,
+  piping_volume_gal: true,
+  fluid: true,
+  glycol_pct: true,
+  t_min_f: true,
+  t_max_f: true,
+  pipe_material: true,
+  tank_type: true,
+  p_fill_psig: true,
+  p_max_psig: true,
+  static_height_ft: true,
+  min_top_psig: true,
+  relief_valve_psig: true,
+  relief_elevation_diff_ft: true,
+  elevation_ft: true,
+  safety_factor_pct: true,
+  selected_tank_gal: true,
+  selected_acceptance_gal: true,
+  mark: true,
+  title: true,
+});
 const APPLIANCE_VENT_OPTIONS = knownOptionKeys<ApplianceVentSpec>({ appliance: true, rule: true, airRule: true, exhaustConnector: true, airConnector: true, minSeparation: true });
 const APPLIANCE_VENT_RULE_OPTIONS = knownOptionKeys<ApplianceVentRule>({ source: true, maxLength: true, diameter: true, elbows: true, minRise: true });
 const COMBUSTION_AIR_OPTIONS = knownOptionKeys<CombustionAirSpec>({ space: true, openTo: true, rule: true, openings: true, leaveOut: true });
@@ -1907,6 +2061,72 @@ export const plumbing = {
   reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview {
     assertKnownOptions(spec, EXPANSION_TANK_OPTIONS, "plumbing.reviewExpansionTank");
     return ctx.read<ExpansionTankReview>("plumbing.review_expansion_tank", spec);
+  },
+
+  /**
+   * Size a thermal expansion tank for potable domestic hot water (IPC §607.3) or a closed-loop hydronic
+   * water/glycol system (ASHRAE Handbook—HVAC Systems and Equipment Ch. 13) via `plumbing.expansion_tank_sizing`.
+   * Computes fluid expansion (IAPWS-95 water & ASHRAE Ch. 31 propylene/ethylene glycol), pipe thermal
+   * expansion offset, altitude-adjusted acceptance factor (diaphragm/bladder or plain steel), static head,
+   * relief-valve margin, and optional selected tank verification. Read only.
+   */
+  expansionTankSizing(ctx: ScriptContext, spec: ExpansionTankSizingSpec): ExpansionTankSizingResult {
+    assertKnownOptions(spec, EXPANSION_TANK_SIZING_OPTIONS, "plumbing.expansionTankSizing");
+    const calculation = ctx.calc({ calc: "plumbing.expansion_tank_sizing", inputs: spec });
+    if (!calculation.ok) throw new ScriptRunError(`plumbing.expansion_tank_sizing did not run: ${calculation.reason}`);
+    const detail = calculation.run.detail as ExpansionTankSizingDetail;
+    return {
+      calc: "plumbing.expansion_tank_sizing",
+      passes: detail.passes,
+      reliefValveStatus: detail.reliefValveStatus,
+      detail,
+      calculation,
+    };
+  },
+
+  /**
+   * Build flat live calculation sheet block options (`template`, `title`, `options`) for
+   * `plumbing.expansion_tank_sizing`. Pass directly to `documents.placeCalcBlock`.
+   */
+  expansionTankSizingBlock(spec: ExpansionTankSizingBlockSpec): ExpansionTankSizingBlockOptions {
+    assertKnownOptions(spec, EXPANSION_TANK_SIZING_BLOCK_OPTIONS, "plumbing.expansionTankSizingBlock");
+    const { mark, title, ...inputs } = spec;
+    const options: Record<string, string | number> = {
+      system_mode: inputs.system_mode,
+      t_min_f: inputs.t_min_f,
+      t_max_f: inputs.t_max_f,
+      p_max_psig: inputs.p_max_psig,
+    };
+    if (inputs.system_volume_gal !== undefined) options.system_volume_gal = inputs.system_volume_gal;
+    if (inputs.heater_volume_gal !== undefined) options.heater_volume_gal = inputs.heater_volume_gal;
+    if (inputs.piping_volume_gal !== undefined) options.piping_volume_gal = inputs.piping_volume_gal;
+    if (inputs.fluid !== undefined) options.fluid = inputs.fluid;
+    if (inputs.glycol_pct !== undefined) options.glycol_pct = inputs.glycol_pct;
+    if (inputs.pipe_material !== undefined) options.pipe_material = inputs.pipe_material;
+    if (inputs.tank_type !== undefined) options.tank_type = inputs.tank_type;
+    if (inputs.p_fill_psig !== undefined) options.p_fill_psig = inputs.p_fill_psig;
+    if (inputs.static_height_ft !== undefined) options.static_height_ft = inputs.static_height_ft;
+    if (inputs.min_top_psig !== undefined) options.min_top_psig = inputs.min_top_psig;
+    if (inputs.relief_valve_psig !== undefined) options.relief_valve_psig = inputs.relief_valve_psig;
+    if (inputs.relief_elevation_diff_ft !== undefined) options.relief_elevation_diff_ft = inputs.relief_elevation_diff_ft;
+    if (inputs.elevation_ft !== undefined) options.elevation_ft = inputs.elevation_ft;
+    if (inputs.safety_factor_pct !== undefined) options.safety_factor_pct = inputs.safety_factor_pct;
+    if (inputs.selected_tank_gal !== undefined) options.selected_tank_gal = inputs.selected_tank_gal;
+    if (inputs.selected_acceptance_gal !== undefined) options.selected_acceptance_gal = inputs.selected_acceptance_gal;
+    const cleanMark = typeof mark === "string" && mark.trim().length > 0 ? mark.trim() : undefined;
+    if (cleanMark !== undefined) options.mark = cleanMark;
+    const modeTag = inputs.system_mode === "potable_dhw" ? "IPC §607.3" : "ASHRAE Ch. 13";
+    const resolvedTitle =
+      typeof title === "string" && title.trim().length > 0
+        ? title.trim()
+        : cleanMark
+          ? `THERMAL EXPANSION TANK SIZING (${modeTag}) — ${cleanMark.toUpperCase()}`
+          : `THERMAL EXPANSION TANK SIZING (${modeTag})`;
+    return {
+      template: "plumbing.expansion_tank_sizing",
+      title: resolvedTitle,
+      options,
+    };
   },
 
   /**

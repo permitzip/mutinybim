@@ -7,6 +7,7 @@ import { DRAINAGE_CALCS } from "./drainage-checks";
 import { gasSystemCalc } from "./gas-system";
 import { sizeSystemCalc } from "./system-sizing";
 import { serviceDemandCalc } from "./service-demand";
+import { expansionTankSizingCalc } from "./expansion-tank-sizing";
 import { WATER_FRICTION_REFERENCES } from "./water-friction-references";
 
 /**
@@ -102,4 +103,4 @@ export const pipeSystemCalc = defineCalc({
   },
 });
 
-export const PLUMBING_CALCS = [waterFrictionCalc, pipeSystemCalc, ...PLUMBING_CODE_CALCS, gasSystemCalc, sizeSystemCalc, serviceDemandCalc, ...DRAINAGE_CALCS] as const;
+export const PLUMBING_CALCS = [waterFrictionCalc, pipeSystemCalc, ...PLUMBING_CODE_CALCS, gasSystemCalc, sizeSystemCalc, serviceDemandCalc, expansionTankSizingCalc, ...DRAINAGE_CALCS] as const;

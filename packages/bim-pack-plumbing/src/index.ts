@@ -52,6 +52,9 @@ export * from "./schedules/pipe-insulation-form";
 export * from "./schedules/templates";
 
 export * from "./calc/plumbing/plugins";
+export * from "./calc/plumbing/expansion-tank-sizing-id";
+export * from "./calc/plumbing/expansion-tank-sizing";
+export * from "./calc/plumbing/expansion-tank-sizing-references";
 export * from "./calc/plumbing/code-calcs";
 export * from "./calc/plumbing/settings";
 export * from "./calc/plumbing/gas-system";
