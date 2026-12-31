@@ -2,7 +2,7 @@ import { isReadonlyArray } from "../is-readonly-array";
 import { sameCanonicalJson } from "../canonical";
 import { PARTS_SAVED_SLIDER_FEATURE, savedSliderProblem, sliderOwners, storedSliderParentRef } from "../straight-slider";
 import { PARTS_SAVED_OPERATIONS_FEATURE } from "../saved-operations";
-import { refuse, registerEditHook } from "../command-core";
+import { refuse, refuseFeature, registerEditHook } from "../command-core";
 import { stepAllowed, writerReads, type SchemaStep } from "../schema-version/registry";
 import { legacyLinkShape, type ServiceLink } from "../connections/types";
 import { isHungHosting, PARTS_HUNG_HOSTING_FEATURE, LEGACY_PART_CONNECTOR_LIMIT, LEGACY_PART_GEOMETRY_LIMIT, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, hasMeasuredIfcSource, PARTS_IFC_MEASURED_GEOMETRY_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE, marksSupports, storedFormulas, type PartConnector } from "../parts";
@@ -540,7 +540,7 @@ function checkTouched(base: Readonly<Record<string, BimElement>>, working: Recor
     if (next.kind === "part_type") {
       checkConnectors(working, next, base[id]);
       const refusal = partTypeFeatureRefusal(next, base[id], peerReadsServiceFeature, "write", writerReads);
-      if (refusal) refuse("invalid_value", refusal, [id]);
+      if (refusal) refuseFeature(refusal, [id]);
     }
     if (next.kind === "part") {
       const prior = base[id];

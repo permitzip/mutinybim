@@ -438,6 +438,20 @@ export function refuseMissing(message: string, inputs: readonly MissingInput[], 
   throw error;
 }
 
+// A feature refusal is still invalid_value on the wire. Callers that know
+// how features were negotiated can distinguish it from an invalid edit.
+const featureRefusals = new WeakSet<CommandError>();
+
+export function isFeatureRefusal(error: CommandError): boolean {
+  return featureRefusals.has(error);
+}
+
+export function refuseFeature(message: string, elementIds: readonly ElementId[] = []): never {
+  const error = new KernelError("invalid_value", message, elementIds);
+  featureRefusals.add(error);
+  throw error;
+}
+
 export function guard(fn: () => ExecuteResult): ExecuteResult {
   try {
     return fn();
@@ -446,6 +460,7 @@ export function guard(fn: () => ExecuteResult): ExecuteResult {
       const error = { code: err.code, message: err.message, elementIds: err.elementIds };
       const missing = missingInputsOf(err);
       if (missing) missingInputs.set(error, missing);
+      if (isFeatureRefusal(err)) featureRefusals.add(error);
       return { ok: false, error };
     }
     throw err;

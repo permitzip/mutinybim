@@ -91,7 +91,7 @@ export function childEnv(): Record<string, string> {
 export type ChildLine =
   | { readonly ready: true; readonly heapLimitMb: number }
   | { readonly ok: true; readonly output: unknown; readonly manifest?: unknown }
-  | { readonly ok: false; readonly message: string; readonly manifest?: unknown; readonly kernel_code?: unknown; readonly element_ids?: unknown; readonly repair?: unknown };
+  | { readonly ok: false; readonly message: string; readonly manifest?: unknown; readonly kernel_code?: unknown; readonly element_ids?: unknown; readonly feature_required?: unknown; readonly repair?: unknown };
 
 /** Whether a parsed line is one the child prints. A script's `output` and a refusal's details stay unchecked here: the host checks the result it builds from them. */
 export function isChildLine(line: unknown): line is ChildLine {

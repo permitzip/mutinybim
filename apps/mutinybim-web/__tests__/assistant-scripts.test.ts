@@ -268,6 +268,32 @@ async function hostedFiles(owner: string, modelId: string) {
   }
 }
 
+test("an unbound edit points to model selection without diagnosing a server version", async () => {
+  const owner = await signUp("owner@example.com", "Owner");
+  const client = await connect(await signInAssistant(owner));
+  try {
+    const source = [
+      'import { building, defineScript, units } from "@permitzip/bim-script";',
+      'export default defineScript({ kind:"layout", reads:{}, parameters:{}, run(ctx) {',
+      '  const m = units.m, level = building.level(ctx, { name:"Preview", elevation:m(0) });',
+      '  building.wall(ctx, { level, from:{x:m(0),y:m(0)}, to:{x:m(5),y:m(0)}, height:m(3), thickness:m(0.2) });',
+      '} });',
+    ].join("\n");
+    const args = { project_id: HOSTED_PROJECT_ID, script: { source } };
+    const reply = await call(client, "bim_run_script", args);
+    expect(reply).toMatchObject({ status: "stopped", code: "step_refused", kernel_code: "invalid_value", nothing_changed: true,
+      script_id: expect.any(String), excerpt: expect.anything() });
+    expect(reply.message).toContain("model_id");
+    expect(reply.message).not.toContain("older version");
+    const model_id = await makeModel(owner, "Preview target");
+    expect(reply.next).toBe('bim_model_summary({ model_id: "list" })');
+    expect((await call(client, "bim_model_summary", { model_id: "list" })).message).toContain(model_id);
+    expect(await call(client, "bim_run_script", { ...args, model_id })).toMatchObject({ status: "previewed" });
+  } finally {
+    await client.close();
+  }
+});
+
 test("linkedPointSamples carries only the requested host measurements through an authorized script", async () => {
   await app?.close();
   const read = jest.fn(async (model: string, allowed: () => Promise<boolean>, points?: readonly { xMm: number; yMm: number }[]) => {

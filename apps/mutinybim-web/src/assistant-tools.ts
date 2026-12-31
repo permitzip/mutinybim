@@ -1754,6 +1754,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       host,
       schemas: hostedHelp ? { ...HOSTED_SCHEMAS, scripts: { project_id: LOCAL_SCHEMAS.scripts.project_id.describe(hostedHelp) } } : HOSTED_SCHEMAS,
       runsWhere: options.scripts.where,
+      listModelsWord: LIST_MODELS_WORD,
       instructions,
       families: [...new Set([family, ...turnedOn].filter((f) => f.length > 0))],
       packs: [localToolPacks(host, filesDir, packsHost)],

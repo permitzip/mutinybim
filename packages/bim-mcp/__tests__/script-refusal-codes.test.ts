@@ -67,6 +67,45 @@ describe("script-refusal-codes: bim_run_script says what kind of refusal stopped
 
   const run = (c: { call(name: string, args: Body): Promise<Body> }, source: string, reads: Body = { levels: true }) => c.call("bim_run_script", { model_id: "demo", script: { source, reads } });
 
+  it("distinguishes an unbound part edit from a real peer without the part feature", async () => {
+    const c = await connect({ runner: {
+      id: "without-part-feature", limits: RUNNER_CONTRACT,
+      run: request => runner.run({ ...request, slice: { ...request.slice, features: [] } }),
+    } });
+    try {
+      const source = [
+        'import { defineScript, parts, units } from "@permitzip/bim-script";',
+        'export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {',
+        '  const box = parts.part("Bollard", { type: "Test", category: "generic" });',
+        '  box.box({ length: units.mm(100), width: units.mm(100), height: units.mm(800) });',
+        '  ctx.edit({ type: "save_part_types", types: [{ typeId: "test.bollard", definition: box.build() }] });',
+        '} });',
+      ].join("\n");
+      const before = await models.head("demo");
+      const withoutModel = await c.call("bim_run_script", { script: { source, reads: {} } });
+      expect(withoutModel).toMatchObject({ code: "step_refused", kernel_code: "invalid_value", nothing_changed: true, message: expect.stringContaining("model_id") });
+      expect(withoutModel.message).not.toContain("bim_model_summary");
+      const bound = await run(c, source, {});
+      expect(bound).toMatchObject({ code: "step_refused", kernel_code: "invalid_value", nothing_changed: true, message: expect.stringContaining("older version") });
+      expect(await models.head("demo")).toEqual(before);
+    } finally {
+      await c.close();
+    }
+  }, 180_000);
+
+  it("keeps validation text even when an unbound ID quotes the server warning", async () => {
+    const c = await connect();
+    try {
+      const id = "the model server this model is open on is an older version";
+      const source = script(`    ctx.edit({ type: "delete_elements", ids: ["${id}", "${id}"], policy: "refuse" });`, "{}");
+      const stopped = await c.call("bim_run_script", { script: { source, reads: {} } });
+      expect(stopped).toMatchObject({ code: "step_refused", kernel_code: "invalid_value", nothing_changed: true });
+      expect(stopped.message).toContain(id + " is listed twice in the delete");
+    } finally {
+      await c.close();
+    }
+  }, 180_000);
+
   it("an id the model already has: already_exists, and the id reads back with a core tool", async () => {
     const c = await connect();
     const before = await models.head("demo");

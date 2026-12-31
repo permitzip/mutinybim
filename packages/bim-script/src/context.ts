@@ -31,6 +31,7 @@ import {
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
+  isFeatureRefusal,
   linkedDetailImpacts,
   missingInputsOf,
   modelSetupHostPacks,
@@ -1290,7 +1291,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           ? requestedId : undefined;
         const outsideReadIds = !input.slice.reads.all && outside?.typedIds.length ? outside.typedIds : undefined;
         const missingInputIds = missingInputsOf(result.error)?.map(input => input.id);
-        const site = { revision: input.slice.revision, duplicateId, outsideReadIds, missingInputIds };
+        const site = { revision: input.slice.revision, duplicateId, outsideReadIds, missingInputIds, featureRequired: isFeatureRefusal(result.error) };
         if (outside?.message) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${outside.message}`), result.error, site);
         const nearest = nearestRunReadWords(input.slice, step, result.error);
         if (nearest) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${nearest}`), result.error, site);

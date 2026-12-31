@@ -3,7 +3,7 @@ import { useSettingsProblem } from "../use/settings";
 import { geometryAt } from "../math/geometry-index";
 import { glazingMaterialProblem } from "../materials";
 import { z } from "zod";
-import { finish, refuse, type ExecuteResult } from "../command-core";
+import { finish, refuse, refuseFeature, type ExecuteResult } from "../command-core";
 import { gridAxisFamily } from "../datums/rows";
 import { gridArcPlacement, gridArcProblem } from "../datums/grid-curve";
 import { nextGridLabel } from "../datums/grid-labels";
@@ -339,7 +339,7 @@ function checkGlazing(d: Draft, values: Readonly<Record<string, unknown>> | unde
 }
 
 function gate(kind: string): void {
-  if (!peerReads(ELEMENTS_CREATE_FEATURE)) refuse("invalid_value", `${article(words(kind))} can't be drawn yet: the model server this model is open on is an older version that doesn't take drawn elements. Try again once the server is updated`);
+  if (!peerReads(ELEMENTS_CREATE_FEATURE)) refuseFeature(`${article(words(kind))} can't be drawn yet: the model server this model is open on is an older version that doesn't take drawn elements. Try again once the server is updated`);
 }
 
 interface Draft {

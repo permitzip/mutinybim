@@ -3767,6 +3767,8 @@ export interface ScriptToolOptions {
   readonly schemas?: CoreSchemas;
   /** Where this host runs scripts, in bim_run_script's description (default: a sealed machine per thread). */
   readonly runsWhere?: string;
+  /** Only hosts with a model-list alias on bim_model_summary can offer this lookup. */
+  readonly listModelsWord?: string;
 }
 
 const MAX_LANDED_PREVIEWS = 256;
@@ -4471,7 +4473,19 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             stopped.set(stoppedKey(runSeed, values, run.slice.revision), got.stopped);
             STOPPED.set(conv, stopped);
           }
-          return json(stoppedBody(got.stopped, repeated, sid, run.head, allowPriv, resolved.script.source));
+          const failure = stoppedBody(got.stopped, repeated, sid, run.head, allowPriv, resolved.script.source);
+          // An unbound preview uses EMPTY_SLICE. No peer negotiated its feature list.
+          if (!effectiveModelId && got.stopped.code === "step_refused" &&
+              got.stopped.kernel_code === "invalid_value" && got.stopped.feature_required) {
+            const list = options.listModelsWord;
+            const message = "Select a model to preview this edit. Pass its model_id to bim_run_script.";
+            return json({
+              ...failure,
+              message: list ? `${message} Use bim_model_summary with model_id set to ${list} to find your models.` : message,
+              next: list ? `bim_model_summary({ model_id: ${JSON.stringify(list)} })` : undefined,
+            });
+          }
+          return json(failure);
         }
         if ("refused" in got) {
           const errLine = extractErrorLineNumber(got.refused);

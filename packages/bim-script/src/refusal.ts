@@ -5,6 +5,7 @@ import { findIdNext, freshIdNext, readIdsNext, type RefusalRepair } from "./next
 export const scriptRefusalSchema = z.object({
   kernel_code: z.string().min(1),
   element_ids: z.array(z.string()),
+  feature_required: z.literal(true).optional(),
   // The child can identify a remedy, never provide arbitrary instructions to the host.
   repair: z.object({
     action: z.enum(["use_fresh_id", "add_to_reads", "check_id"]),
@@ -27,6 +28,8 @@ export interface ScriptRepairHint extends RefusalRepair {
 export interface ScriptRefusal {
   readonly kernel_code: string;
   readonly element_ids: readonly string[];
+  /** A feature gate refused this edit. This alone says nothing about the server version. */
+  readonly feature_required?: true;
   /** Only with `scriptRefusalOf(err, { repairHint: true })`, and only for already_exists and element_not_found. */
   readonly repair_hint?: ScriptRepairHint;
 }
@@ -35,6 +38,7 @@ export interface ScriptRefusal {
 export interface ScriptRefusalSite {
   readonly revision: number;
   readonly duplicateId?: string;
+  readonly featureRequired?: boolean;
   /** Only typed refusal IDs outside the read request, never IDs inferred from older prose. */
   readonly outsideReadIds?: readonly string[];
   /** Dependencies explicitly identified by the kernel, excluding context records. */
@@ -94,5 +98,5 @@ export function scriptRefusalOf(error: unknown, options?: { readonly repairHint?
   const refusal = kernelRefusals.get(error);
   if (!refusal) return undefined;
   const hint = options?.repairHint === true ? repairHintOf(refusal) : undefined;
-  return { kernel_code: refusal.kernel_code, element_ids: [...refusal.element_ids], ...(hint ? { repair_hint: hint } : {}) };
+  return { kernel_code: refusal.kernel_code, element_ids: [...refusal.element_ids], ...(refusal.site?.featureRequired ? { feature_required: true } : {}), ...(hint ? { repair_hint: hint } : {}) };
 }
