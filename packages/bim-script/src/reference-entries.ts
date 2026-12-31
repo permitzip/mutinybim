@@ -194,6 +194,22 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "schedule.compareAssetRegisters",
+    summary: "Compare an operations copy's asset register with an as-built baseline register (or any two schedule.assetRegister reads): pass { baseline, current } or omit current / pass current: \"model\" (with optional filter) to read the live model's register. Classifies assets by stable elementId into added, removed, changed (field-by-field diff with before, after, beforeSource, afterSource across mark, type, level, space, system, manufacturer, model, warrantyStart, warrantyYears, warrantyEnd, expectedLifeYears, maintenance), rekeyed (unmatched removed+added pair sharing a unique non-empty mark, reported honestly when an element was replaced; ambiguous marks stay removed/added with a warning), and unchangedCount. Reports missing-field gap deltas (gaps.baselineMissing, gaps.currentMissing, gaps.delta, gaps.byField) so handover gap improvements or regressions show immediately, carries copy-role and revision provenance (as_built, operations, or unset) with expectRoles warnings and identical-snapshot warnings, and bounds lists with limit while keeping full counts. Strictly read-only.",
+    signature: "compareAssetRegisters(ctx: ScriptContext, spec: CompareAssetRegistersSpec): AssetRegisterComparison",
+    searchPhrases: ["compare asset registers", "operations copy vs as-built", "as-built vs operations asset register", "asset register diff", "compare operations and as-built asset register"],
+    topics: ["asset register", "compare asset register", "operations copy", "operations", "as built", "as-built", "handover", "facilities", "diff", "asset changes", "rekeyed", "gaps", "o&m", "closeout"],
+    example: `const current = schedule.assetRegister(ctx);
+const diff = schedule.compareAssetRegisters(ctx, {
+  baseline: asBuiltRegister,
+  current,
+  baselineRole: "as_built",
+  currentRole: "operations",
+  expectRoles: { baseline: "as_built", current: "operations" },
+});
+ctx.report("Operations vs As-Built", { counts: diff.counts, gaps: diff.gaps.totalDelta, warnings: diff.warnings });`,
+  },
+  {
     name: "documents.designMetrics",
     summary: "Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind, optional cost, optional A1-A3 embodied carbon, and the latest recorded energy run with explicit current/stale freshness. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: \"ft2\" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. carbon: your private CarbonFactorSourceDef ({ id, name, version, factors() }); absent, carbon reads not_bound in words, and uncovered materials or elements are named in notEstimated, never counted as zero. Cost and carbon assumptions are yours and are never written to the model. energy reads saved analysis_result records and marks them stale when watched envelope or space inputs change (never runs EnergyPlus synchronously). The same incremental read powers the editor's metrics strip. Needs reads: { all: true }; refuses a level or zone slice.",
     signature: "designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput; carbon?: CarbonFactorSourceDef }): DesignMetricsRead",
