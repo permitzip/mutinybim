@@ -211,6 +211,7 @@ describe("the catalogue", () => {
       "struct.geo_consolidation_settlement",
       "struct.geo_immediate_settlement",
       "struct.gravity_load_path",
+      "struct.load_combinations",
       "struct.masonry_anchor",
       "struct.masonry_footing_dowels",
       "struct.masonry_junction",
