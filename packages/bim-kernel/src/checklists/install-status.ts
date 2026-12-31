@@ -226,6 +226,7 @@ interface ResolvedChecklistElement {
   readonly elementId: string;
   readonly tag: string | null;
   readonly requiredCheckIds: readonly string[];
+  readonly invalidRows?: boolean;
 }
 
 interface ResolvedChecklistInput {
@@ -306,13 +307,14 @@ function resolveChecklistInput(
 
   const elementOrderList: string[] = [];
   const tags = new Map<string, string | null>();
-  const requiredByElement = new Map<string, string[]>();
+  const requiredByElement = new Map<string, Set<string>>();
+  const inconsistent = new Set<string>();
 
   const registerElement = (elementId: string, tag: string | null) => {
     if (!requiredByElement.has(elementId)) {
       elementOrderList.push(elementId);
       tags.set(elementId, tag);
-      requiredByElement.set(elementId, []);
+      requiredByElement.set(elementId, new Set());
     }
   };
 
@@ -337,15 +339,22 @@ function resolveChecklistInput(
       throw new Error(`checklist.rows[${i}].itemNumber (${String(itemNumber)}) is not a check number in checklist.items`);
     }
     const elementId = row.elementId.trim();
+    if (raw.elements !== undefined && !requiredByElement.has(elementId)) inconsistent.add(elementId);
     registerElement(elementId, typeof row.tag === "string" ? row.tag : null);
     const req = requiredByElement.get(elementId);
-    if (req && !req.includes(matchedCheck.checkId)) req.push(matchedCheck.checkId);
+    if (req?.has(matchedCheck.checkId) || typeof row.item !== "string" || row.item.trim() !== matchedCheck.item) {
+      inconsistent.add(elementId);
+    }
+    req?.add(matchedCheck.checkId);
   }
 
+  // A printed checklist has one row per element and item. A partial export must
+  // never silently reduce the checks the planner requires for that element.
   const covered: ResolvedChecklistElement[] = elementOrderList.map((elementId) => ({
     elementId,
     tag: tags.get(elementId) ?? null,
-    requiredCheckIds: requiredByElement.get(elementId) ?? [],
+    requiredCheckIds: [...(requiredByElement.get(elementId) ?? [])],
+    invalidRows: inconsistent.has(elementId) || requiredByElement.get(elementId)?.size !== checks.length,
   }));
 
   const placementProblems: ChecklistStatusProblem[] = [];
@@ -361,20 +370,16 @@ function resolveChecklistInput(
 }
 
 function buildCheckLookup(checks: readonly ChecklistCheckRef[]): (rawCheckId: string) => ChecklistCheckRef | null {
-  const byCanonical = new Map<string, ChecklistCheckRef>();
-  const byNumber = new Map<string, ChecklistCheckRef>();
-  const byItemLower = new Map<string, ChecklistCheckRef>();
+  // A description can itself be another item's number or canonical id.
+  // Only accept a spelling that identifies exactly one check.
+  const lookup = new Map<string, ChecklistCheckRef | null>();
   for (const c of checks) {
-    byCanonical.set(c.checkId.toLowerCase(), c);
-    byNumber.set(String(c.itemNumber), c);
-    byItemLower.set(c.item.toLowerCase(), c);
+    for (const key of [c.checkId.toLowerCase(), String(c.itemNumber), c.item.toLowerCase()]) {
+      const found = lookup.get(key);
+      lookup.set(key, found === undefined || found === c ? c : null);
+    }
   }
-  return (rawCheckId: string) => {
-    const trimmed = rawCheckId.trim();
-    if (trimmed === "") return null;
-    const lower = trimmed.toLowerCase();
-    return byCanonical.get(lower) ?? byNumber.get(trimmed) ?? byItemLower.get(lower) ?? null;
-  };
+  return (rawCheckId) => lookup.get(rawCheckId.trim().toLowerCase()) ?? null;
 }
 
 /**
@@ -449,9 +454,9 @@ export function planInstallStatusFromChecklist(
     const rawCheckId = typeof raw.checkId === "string" ? raw.checkId.trim() : "";
     const matchedCheck = lookupCheck(rawCheckId);
     if (!matchedCheck) {
-      const msg = `${elementId}: unknown check "${rawCheckId}" (expected ${resolved.checks.map((c) => c.checkId).join(", ")})`;
+      const msg = `${elementId}: unknown check "${rawCheckId}" or ambiguous identifier (expected ${resolved.checks.map((c) => c.checkId).join(", ")})`;
       problems.push({ kind: "unknown_check", elementId, checkId: rawCheckId, message: msg });
-      addElementProblem(elementId, `unknown check "${rawCheckId}"`);
+      addElementProblem(elementId, `unknown check "${rawCheckId}" or ambiguous identifier`);
       continue;
     }
 
@@ -550,6 +555,7 @@ export function planInstallStatusFromChecklist(
     }
 
     const reasons: string[] = [];
+    if (item.invalidRows) reasons.push("checklist rows must match each listed check exactly once");
     if (requiredCheckIds.length === 0) {
       reasons.push("element has no required checklist items");
     }

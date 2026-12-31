@@ -52,6 +52,34 @@ function setupModel(): ModelState {
 }
 
 describe("#2291 / #2286 planInstallStatusFromChecklist", () => {
+  it("refuses ambiguous aliases and rows for elements absent from the printed list", () => {
+    const m = setupModel();
+    const list = checklist(m.elements, { ...WALL_TEMPLATE, items: ["2", "Finish"] });
+    const results = ["1", "2"].map((checkId) => ({ elementId: "W-11", checkId, outcome: "pass" as const }));
+    const plan = planInstallStatusFromChecklist(m.elements, list, results, { on: "2027-01-15" });
+    expect(plan.eligible).toHaveLength(0);
+    expect(plan.problems.some((p) => p.message.includes("ambiguous"))).toBe(true);
+    const explicit = results.map((r) => ({ ...r, checkId: "check_" + r.checkId }));
+    expect(planInstallStatusFromChecklist(m.elements, list, explicit, { on: "2027-01-15" }).eligible).toHaveLength(1);
+    expect(planInstallStatusFromChecklist(m.elements, { ...list, elements: [] }, explicit, { on: "2027-01-15" }).eligible).toHaveLength(0);
+  });
+
+  it("does not advance from a partial, duplicated or relabeled set of printed rows", () => {
+    const m = setupModel();
+    const list = checklist(m.elements, WALL_TEMPLATE);
+    const others = list.rows.filter((r) => r.elementId !== "W-11");
+    const own = list.rows.filter((r) => r.elementId === "W-11");
+    const first = own[0];
+    if (!first) throw new Error("Expected W-11 checks");
+    const results = ["W-11", "W-12"].flatMap((elementId) =>
+      own.map((row) => ({ elementId, checkId: String(row.itemNumber), outcome: "pass" as const })));
+    for (const rows of [[first], [first, first, ...own.slice(1)], [{ ...first, item: "Different inspection" }, ...own.slice(1)]]) {
+      const plan = planInstallStatusFromChecklist(m.elements, { ...list, rows: [...others, ...rows] }, results, { on: "2027-01-15" });
+      expect(plan.eligible.map((e) => e.elementId)).toEqual(["W-12"]);
+      expect(plan.blocked.find((e) => e.elementId === "W-11")?.reason).toMatch(/checklist rows/i);
+    }
+  });
+
   it("advances only all-pass installed elements, categorizes already-inspected, and blocks failed/pending/not-installed elements", () => {
     const m = setupModel();
     const list = checklist(m.elements, WALL_TEMPLATE);
