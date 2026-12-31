@@ -1073,6 +1073,7 @@ mechanical.envelopeSchedule :: envelopeSchedule(ctx: ScriptContext, spec?: Build
 mechanical.exportDuctBlanks :: exportDuctBlanks(ctx: ScriptContext, spec: ExportDuctBlanksSpec): ScriptExportRequest
 mechanical.fabricDuct :: fabricDuct(ctx: ScriptContext, spec: FabricDuctSpec): FabricDuctResult
 mechanical.fabricDuctOutlets :: fabricDuctOutlets(ctx: ScriptContext, spec: FabricDuctOutletsSpec): FabricDuctOutletsResult
+mechanical.hydronicPumpHead :: hydronicPumpHead(ctx: ScriptContext, spec: HydronicPumpHeadSpec): RunResult
 mechanical.indoorAirQuality :: indoorAirQuality(ctx: ScriptContext, spec: IndoorAirQualitySpec | { readonly saved: string }): IndoorAirQualityReport
 mechanical.linkSystems :: linkSystems(ctx: ScriptContext, spec: LinkMechanicalSystemsSpec): LinkMechanicalSystemsResult
 mechanical.loadCalculationReport :: loadCalculationReport(ctx: ScriptContext, spec?: LoadCalculationReportSpec): LoadCalculationReportResult
@@ -1080,6 +1081,7 @@ mechanical.mountRegister :: mountRegister(ctx: ScriptContext, spec: MountRegiste
 mechanical.outdoorAirDelivery :: outdoorAirDelivery(ctx: ScriptContext, spec: OutdoorAirDeliverySpec): OutdoorAirDeliveryReport
 mechanical.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlaceMechanicalAccessorySpec): PlaceMechanicalAccessoryResult
 mechanical.placeDamper :: placeDamper(ctx: ScriptContext, spec: PlaceDamperSpec): PlaceMechanicalAccessoryResult
+mechanical.placeHydronicPumpHeadBlock :: placeHydronicPumpHeadBlock(ctx: ScriptContext, sheet: string, at: { readonly x: Measure; readonly y: Measure }, spec: HydronicPumpHeadSpec, options?: HydronicPumpHeadBlockOptions): string
 mechanical.placeLoadReport :: placeLoadReport(ctx: ScriptContext, sheetRef: string, options: PlaceLoadReportOptions): string
 mechanical.previewAirflowChange :: previewAirflowChange(ctx: ScriptContext, spec: AirflowChangeSpec): AirflowChangeImpact
 mechanical.psychrometrics :: psychrometrics(ctx: ScriptContext, spec: PsychrometricsSpec): PsychrometricsResult

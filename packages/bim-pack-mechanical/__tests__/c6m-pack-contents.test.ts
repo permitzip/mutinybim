@@ -12,6 +12,7 @@ import {
   AGENT_TOOL_POINT,
   BLOCK_TABLE_POINT,
   CALC_POINT,
+  CALC_SHEET_POINT,
   COMMAND_POINT,
   FIELD_PROVIDER_POINT,
   LINT_RULE_POINT,
@@ -56,6 +57,8 @@ describe("the Mechanical add-on", () => {
     expect(count(PRESSURE_TARGET_POINT)).toBe(1);
     expect(count(OCCUPANT_DENSITY_SOURCE_POINT)).toBe(1);
     expect(count(CALC_POINT)).toBeGreaterThanOrEqual(4);
+    const calcSheets = MECHANICAL_PACK.contributions.filter((c) => c.pointId === CALC_SHEET_POINT.id).flatMap((c) => c.items);
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.hydronic_pump_head", discipline: "mechanical" }));
     // Round 14 M14: the rated-crossing and ceiling-clearance route checks join the four balance rules.
     // #1247: the opposed-takeoff advice on a level duct.
     const lint = MECHANICAL_PACK.contributions.filter((c) => c.pointId === LINT_RULE_POINT.id).flatMap((c) => c.items);

@@ -8985,6 +8985,22 @@ export default defineScript({
     searchPhrases: ["is the dryer vent too long", "how long can a dryer duct be"],
   },
   {
+    name: "mechanical.hydronicPumpHead",
+    summary: "Sizes a closed-loop or open-loop hydronic index circuit and selects the pump head, motor power, and cavitation margin per ASHRAE Fundamentals Ch. 22 & Ch. 31, ASHRAE HVAC Systems and Equipment Ch. 13/44, and Crane Technical Paper No. 410. Supports water, propylene glycol, or ethylene glycol (0–50% wt) with temperature-interpolated density, specific gravity, viscosity, specific heat, and vapor pressure; ASME B36.10M / ASTM B88 / D1785 / F714 pipe inside diameters (`steel_sch40`, `copper_type_l`, `copper_type_k`, `pvc_sch80`, `hdpe_sdr11`); Colebrook-White Darcy friction (Swamee-Jain seed, laminar 64/Re below Re=2300); Crane TP-410 fitting K-factors and custom K entries; direct GPM or thermal load (`loadBtuh` + `deltaTF`); equipment pressure drops; open-loop static lift and explicit safety factor; WHP, BHP, motor input kW, next NEMA motor HP; and optional elevation-adjusted NPSHa vs NPSHr cavitation check. Put `mech.hydronic_pump_head` in reads.calc.",
+    signature: "hydronicPumpHead(ctx: ScriptContext, spec: HydronicPumpHeadSpec): RunResult",
+    example: kitExampleSource("hydronic-pump-head"),
+    topics: ["mechanical", "hvac", "hydronic", "hydronic pipe sizing", "pump head", "TDH", "total dynamic head", "Darcy-Weisbach", "Colebrook-White", "Crane TP-410", "fitting K-factor", "glycol", "propylene glycol", "ethylene glycol", "chilled water", "hot water", "condenser water", "BHP", "WHP", "pump horsepower", "NEMA motor", "NPSHa", "NPSHr", "cavitation", "mech.hydronic_pump_head"],
+    searchPhrases: ["hydronic pump head calculation", "size chilled water pipe and pump TDH", "calculate glycol pump head BHP and NPSHa"],
+  },
+  {
+    name: "mechanical.placeHydronicPumpHeadBlock",
+    summary: "Places a live `mech.hydronic_pump_head` calculation sheet block onto a drawing sheet at `at`, encoding the index-circuit fluid, segment schedule, pump TDH, WHP/BHP/kW, NEMA motor recommendation, and optional NPSHa cavitation check through the exact same ASHRAE / Crane TP-410 solver as `mechanical.hydronicPumpHead`.",
+    signature: "placeHydronicPumpHeadBlock(ctx: ScriptContext, sheet: string, at: { readonly x: Measure; readonly y: Measure }, spec: HydronicPumpHeadSpec, options?: HydronicPumpHeadBlockOptions): string",
+    example: kitExampleSource("hydronic-pump-head"),
+    topics: ["mechanical", "hvac", "hydronic", "pump head", "calc block", "calculation sheet", "TDH", "BHP", "NPSHa", "mech.hydronic_pump_head"],
+    searchPhrases: ["place hydronic pump head calculation block on sheet", "hydronic pump schedule sheet block"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",

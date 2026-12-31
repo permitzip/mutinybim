@@ -17858,6 +17858,77 @@ export interface DryerExhaustSpec {
   readonly transitionDuct?: Measure;
 }
 
+export type HydronicFluidType = "water" | "propylene_glycol" | "ethylene_glycol";
+export type HydronicPipeMaterial = "steel_sch40" | "copper_type_l" | "copper_type_k" | "pvc_sch80" | "hdpe_sdr11";
+export type HydronicStandardFittingType =
+  | "elbow_90_std"
+  | "elbow_90_lr"
+  | "elbow_45"
+  | "tee_through"
+  | "tee_branch"
+  | "gate_valve"
+  | "globe_valve"
+  | "ball_valve"
+  | "butterfly_valve"
+  | "swing_check_valve"
+  | "y_strainer"
+  | "balancing_valve"
+  | "sudden_enlargement"
+  | "sudden_contraction";
+
+export type HydronicFittingSpec =
+  | { readonly type: HydronicStandardFittingType; readonly count: number; readonly beta?: number }
+  | { readonly type?: "custom"; readonly label: string; readonly k: number; readonly count: number };
+
+export interface HydronicSegmentSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly flowGpm?: Measure | number;
+  readonly loadBtuh?: Measure | number;
+  readonly deltaTF?: Measure | number;
+  readonly length: Measure | number;
+  readonly nominalSizeIn: Measure | number;
+  readonly pipeMaterial?: HydronicPipeMaterial;
+  readonly fittings?: readonly HydronicFittingSpec[];
+  readonly equipmentDropFt?: Measure | number;
+  readonly equipmentDropPsi?: Measure | number;
+  readonly equipmentLabel?: string;
+  readonly maxVelocityFps?: number;
+  readonly maxHeadLossFtPer100Ft?: number;
+}
+
+export interface HydronicSuctionSpec {
+  readonly elevation?: Measure | number;
+  readonly staticHead: Measure | number;
+  readonly surfaceGaugePressurePsi?: Measure | number;
+  readonly frictionLoss?: Measure | number;
+  readonly npshr?: Measure | number;
+  readonly safetyMargin?: Measure | number;
+}
+
+export interface HydronicPumpHeadSpec {
+  readonly mark?: string;
+  readonly fluidType?: HydronicFluidType;
+  readonly glycolPct?: number;
+  readonly tempF: Measure | number;
+  readonly pipeMaterial?: HydronicPipeMaterial;
+  readonly pumpFlowGpm?: Measure | number;
+  readonly staticHeadFt?: Measure | number;
+  readonly safetyFactorPct?: number;
+  readonly pumpEfficiency?: number;
+  readonly motorEfficiency?: number;
+  readonly maxVelocityFps?: number;
+  readonly maxHeadLossFtPer100Ft?: number;
+  readonly suction?: HydronicSuctionSpec;
+  readonly segments: readonly HydronicSegmentSpec[];
+}
+
+export interface HydronicPumpHeadBlockOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly textSize?: Measure;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

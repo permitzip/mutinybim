@@ -81,6 +81,7 @@ import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits, withWorkingPreview } from "./working";
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
+import { hydronicPumpHead, placeHydronicPumpHeadBlock, type HydronicPumpHeadBlockOptions, type HydronicPumpHeadSpec } from "./kit-hydronic-pump-head";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
@@ -2754,6 +2755,30 @@ export const mechanical = {
    */
   dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult {
     return dryerExhaustLength(ctx, spec);
+  },
+
+  /**
+   * Closed-loop or open-loop hydronic pipe sizing, Darcy-Weisbach / Colebrook-White
+   * friction loss, Crane TP-410 fitting minor losses, TDH, WHP/BHP/kW, next NEMA
+   * motor HP, and optional elevation-adjusted NPSHa cavitation check. Needs
+   * `mech.hydronic_pump_head` in reads.calc.
+   */
+  hydronicPumpHead(ctx: ScriptContext, spec: HydronicPumpHeadSpec): RunResult {
+    return hydronicPumpHead(ctx, spec);
+  },
+
+  /**
+   * Places a live `mech.hydronic_pump_head` calculation sheet block onto a drawing
+   * sheet using the exact same ASHRAE / Crane TP-410 solver as `mechanical.hydronicPumpHead`.
+   */
+  placeHydronicPumpHeadBlock(
+    ctx: ScriptContext,
+    sheet: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    spec: HydronicPumpHeadSpec,
+    options?: HydronicPumpHeadBlockOptions,
+  ): string {
+    return placeHydronicPumpHeadBlock(ctx, sheet, at, spec, options);
   },
 
   /**
