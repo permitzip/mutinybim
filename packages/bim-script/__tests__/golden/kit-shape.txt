@@ -1294,6 +1294,7 @@ starters.begin :: begin(ctx: ScriptContext, spec: StarterBeginSpec): StarterSess
 starters.read :: read(ctx: ScriptContext, opts?: { starter?: string }): StarterRead
 starters.rules :: rules(list: readonly StarterRuleSpec[]): StarterRules
 starters.sources :: sources(): readonly StarterRuleSource[]
+starters.unconfirmedValues :: unconfirmedValues(ctx: ScriptContext, spec?: UnconfirmedStarterValuesOptions): UnconfirmedStarterValuesReport
 structural.acceptMasonryWall :: acceptMasonryWall(ctx: ScriptContext, id: string, options?: { readonly despite?: string }): void
 structural.acceptSteelFloor :: acceptSteelFloor(ctx: ScriptContext, idOrFloor: string, options?: { despite?: string }): void
 structural.acceptSteelRoof :: acceptSteelRoof(ctx: ScriptContext, idOrRoof: string, options?: { despite?: string }): void

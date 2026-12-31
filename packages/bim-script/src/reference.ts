@@ -10431,7 +10431,7 @@ export interface BuildingCodeRuleState { readonly id: string; readonly section: 
 export interface BuildingCodeReport { readonly code: string; readonly summary: { readonly fail: number; readonly pass: number; readonly unverified: number }; readonly by_rule: Readonly<Record<string, { readonly fail: number; readonly pass: number; readonly unverified: number }>>; readonly rules: readonly BuildingCodeRuleState[]; readonly shown: number; readonly items: readonly BuildingCodeItem[]; readonly note: string; }
 /** starters: where a rule's value comes from. */
 export type StarterRuleSource = "firm" | "code" | "rule_of_thumb";
-/** starters: a field a starter traces, read back from the element as it is now. length (wall), height (wall, column, opening), thickness (wall), width (opening; column across), depth (column), use (space use id). */
+/** starters: a field a starter traces, read back from the element as it is now. length (wall), height (wall, column, opening, ceiling), thickness (wall, slab), width (opening; column across), depth (column), use (space use id). */
 export type StarterField = "length" | "height" | "thickness" | "width" | "depth" | "use";
 /** starters: the value basis a traced value would carry (not stored until every peer reads value bases). */
 export interface StarterValueBasis { readonly maturity: string; readonly source?: { readonly kind: string; readonly ref?: string } }
@@ -10454,6 +10454,12 @@ export interface StarterTraceEntry { readonly starter: string; readonly elementI
 export interface StarterTraceRow { readonly starter: string; readonly key: string; readonly from: "given" | "rule"; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly value: number | string; readonly kind: "length" | "number" | "text"; readonly fields: readonly string[]; readonly set: number; readonly asWritten: number; readonly changed: number; readonly unreadable: number; readonly elementIds: readonly string[]; readonly basis: StarterValueBasis; }
 /** starters.read: the stamped traces; problems lists stamps that can't be read (never dropped). */
 export interface StarterRead { readonly entries: readonly StarterTraceEntry[]; readonly rows: readonly StarterTraceRow[]; readonly problems: readonly { readonly elementId: string; readonly problem: string }[]; readonly totals: { readonly elements: number; readonly fields: number; readonly asWritten: number; readonly changed: number; readonly unreadable: number }; }
+/** starters.unconfirmedValues: one value still at rule_of_thumb or assumed before issue. */
+export interface UnconfirmedStarterValue { readonly elementId: string; readonly elementKind: string; readonly starter: string | null; readonly field: string; readonly key: string; readonly text: string; readonly source: StarterRuleSource | "value_basis"; readonly cite?: string; readonly basis: StarterValueBasis; readonly reason: string; }
+/** starters.unconfirmedValues: filter by starter, rule sources (defaults to ["rule_of_thumb"]), or includeValueBasis (defaults to true). */
+export interface UnconfirmedStarterValuesOptions { readonly starter?: string; readonly sources?: readonly StarterRuleSource[]; readonly includeValueBasis?: boolean; }
+/** starters.unconfirmedValues: remaining assumed/rule_of_thumb values, unreadable stamp problems, and counts by starter, source, and maturity. */
+export interface UnconfirmedStarterValuesReport { readonly items: readonly UnconfirmedStarterValue[]; readonly problems: readonly { readonly elementId: string; readonly problem: string }[]; readonly totals: { readonly total: number; readonly elements: number; readonly byStarter: Readonly<Record<string, number>>; readonly bySource: Readonly<Record<string, number>>; readonly byMaturity: Readonly<Record<string, number>> }; }
 /** checks.fallHazards: the guard height and the drop are the person's to supply; no height is assumed. Lengths as units.in(42), units.ft(10). */
 export interface FallHazardsSpec { readonly guardHeight: Measure; readonly minDrop: Measure; readonly levels?: readonly string[]; readonly ids?: readonly string[]; readonly nearEquipment?: Measure; readonly minOpening?: Measure; readonly reach?: Measure; readonly band?: Measure; readonly maxGap?: Measure; readonly maxItems?: number; readonly stages?: boolean; }
 /** A construction stage by id and name. */

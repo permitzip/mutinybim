@@ -6222,4 +6222,36 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
       site: { state: "defined", crsCode: "EPSG:2283", verticalDatum: "NAVD88", coordinatesIncluded: true },
     });
   }, 120_000);
+
+  it("housing-unit-starter builds a 1-bedroom unit with rooms, walls, openings, floor, ceiling, and rule trace on empty and populated models (#2264)", async () => {
+    const { model, report } = await run("housing-unit-starter");
+    expect(ofKind(model, "space").map((s) => field<string>(s, "name")).sort()).toEqual(["Bath", "Bedroom", "Entry", "Living / Kitchen"]);
+    expect(ofKind(model, "wall")).toHaveLength(12);
+    expect(ofKind(model, "opening")).toHaveLength(7);
+    expect(ofKind(model, "slab")).toHaveLength(1);
+    expect(ofKind(model, "ceiling")).toHaveLength(1);
+    const trace = report?.find((r) => r.label === "Rule trace")?.value as { element: string; field: string; source: string }[];
+    expect(trace.some((t) => t.element === "hu-entry" && t.field === "use" && t.source === "code")).toBe(true);
+    expect(trace.some((t) => t.source === "rule_of_thumb")).toBe(true);
+
+    // Also runs cleanly on a populated model (auto-clearing existing geometry).
+    const onStarter = await runExample(KIT_EXAMPLE_SOURCES["housing-unit-starter"] ?? "", { repoRoot: REPO_ROOT, start: starterModel("hu-existing") });
+    expect(ofKind(onStarter.model, "space").some((s) => field<string>(s, "name") === "Bedroom")).toBe(true);
+  }, 120_000);
+
+  it("classroom-starter builds a classroom bay with alcove, space-use citations, and rule trace on empty and populated models (#2264)", async () => {
+    const { model, report } = await run("classroom-starter");
+    expect(ofKind(model, "space").map((s) => field<string>(s, "name")).sort()).toEqual(["Classroom (Age 9+)", "Coat / Storage Alcove"]);
+    expect(ofKind(model, "wall")).toHaveLength(7);
+    expect(ofKind(model, "opening")).toHaveLength(5);
+    expect(ofKind(model, "slab")).toHaveLength(1);
+    expect(ofKind(model, "ceiling")).toHaveLength(2);
+    const trace = report?.find((r) => r.label === "Rule trace")?.value as { element: string; field: string; source: string }[];
+    expect(trace.some((t) => t.element === "cr-classroom" && t.field === "use" && t.source === "code")).toBe(true);
+    expect(trace.some((t) => t.element === "cr-alcove" && t.field === "use" && t.source === "code")).toBe(true);
+
+    // Also runs cleanly on a populated model (auto-clearing existing geometry).
+    const onStarter = await runExample(KIT_EXAMPLE_SOURCES["classroom-starter"] ?? "", { repoRoot: REPO_ROOT, start: starterModel("cr-existing") });
+    expect(ofKind(onStarter.model, "space").some((s) => field<string>(s, "name") === "Classroom (Age 9+)")).toBe(true);
+  }, 120_000);
 });

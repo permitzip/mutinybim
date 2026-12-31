@@ -163,6 +163,8 @@ export interface RuleDef {
   readonly softens?: string;
   /** A cheap element rule to run on touched parts during script preview, even without a requested clash report. */
   readonly previewOnPlacement?: boolean;
+  /** When true, the rule stays off in every ruleset until opted in via rule_overrides or requested directly in onlyRules. */
+  readonly offByDefault?: boolean;
   readonly severity: Severity;
   /** Plain words: what it flags. */
   readonly title: string;
@@ -507,7 +509,7 @@ export function resolveRuleConfig(
   const inRuleset = includedInRuleset(rule, membershipOf(config.ruleset));
   const override = config.rule_overrides?.[rule.id];
   const enabled =
-    override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(rule.id);
+    override?.enabled !== undefined ? override.enabled : !rule.offByDefault && inRuleset && !off.has(rule.id);
   const severity = override?.severity ?? rule.severity;
   const params = effectiveRuleParams(rule, override?.params);
   const parameters = Object.entries(rule.params ?? {}).map(([name, def]): RuleParamEntry => {
@@ -548,7 +550,7 @@ export function inspectLintRules(
   return rules.map((r) => resolveRuleConfig(r, config, builtinIds, setBy?.[r.id]));
 }
 
-export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig): RuleDef[] {
+export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig, onlyRules?: ReadonlySet<string>): RuleDef[] {
   const membership = membershipOf(config.ruleset);
   const off = new Set(config.disabled_rules);
   const overrides = config.rule_overrides;
@@ -556,7 +558,8 @@ export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig
   for (const r of rules) {
     const override = overrides?.[r.id];
     const inRuleset = includedInRuleset(r, membership);
-    const enabled = override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(r.id);
+    const optedIn = !r.offByDefault || Boolean(onlyRules?.has(r.id));
+    const enabled = override?.enabled !== undefined ? override.enabled : optedIn && inRuleset && !off.has(r.id);
     if (!enabled) continue;
     // A rule can escalate a finding above its declared severity. An explicit setting also covers those findings.
     const severityOverride = override?.severity;

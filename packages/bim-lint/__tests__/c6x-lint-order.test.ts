@@ -125,6 +125,9 @@ const HOLLOW_METAL_WALL = "architecture.hollow_metal_wall";
 /** The Architecture add-on's check for a door or window rated below its wall (#2324), with the wall type thickness rule before the 1300 group. */
 const OPENING_RATING = "architecture.opening_rating_below_wall";
 
+/** The Architecture add-on's opt-in pre-issue check for unconfirmed starter rule-of-thumb / assumed values (#2264), after the opening rating rule. */
+const STARTER_ASSUMED_VALUES = "starter-assumed-values";
+
 /** IBC 2021 stair, guard and parking garage geometry rules (#1227), Architecture's add-on rules, run together in this order. */
 const ADDED_BUILDING_CODE = [
   "architecture.stair_riser_tread",
@@ -220,7 +223,7 @@ describe("c6x-lint-order", () => {
       .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_LEADER_REFS.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_DRAWINGS.includes(r.id) && !ADDED_OPPOSED_TAKEOFFS.includes(r.id) && !ADDED_STRUCTURE_1226.includes(r.id) && !ADDED_ANCHOR_ASSEMBLY.includes(r.id) && !ADDED_WALL_FRAMING.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PLUMBING_VENT_LAYOUT.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && r.id !== "electrical.demand_area_review" && r.id !== "electrical.load_evidence" && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && !ADDED_PRINT_PROOF.includes(r.id) && r.id !== OPEN_RUN_END && r.id !== OPEN_PART_CONNECTOR && r.id !== ORPHANED_FITTING && r.id !== PENETRATION && !ADDED_ENVELOPE.includes(r.id) && !ADDED_JUNCTIONS.includes(r.id) && !ADDED_BUILDING_CODE.includes(r.id))
       .filter((r) => r.id !== "client-layout-drift")
       .filter((r) => r.id !== DUPLICATE_FOOTPRINT && r.id !== CLASH_OUTLINE)
-      .filter((r) => !ADDED_DOOR_CLEARANCE.includes(r.id) && r.id !== HOLLOW_METAL_WALL && r.id !== OPENING_RATING)
+      .filter((r) => !ADDED_DOOR_CLEARANCE.includes(r.id) && r.id !== HOLLOW_METAL_WALL && r.id !== OPENING_RATING && r.id !== STARTER_ASSUMED_VALUES)
       .filter((r) => !ADDED_TYPE_SIZES.includes(r.id))
       .filter((r) => !ADDED_CONSTRUCTABILITY.includes(r.id))
       .filter((r) => !ADDED_BARRIERS.includes(r.id))

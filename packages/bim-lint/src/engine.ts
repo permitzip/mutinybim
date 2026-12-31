@@ -434,7 +434,7 @@ export class LintEngine {
       const unknown = [...only].filter((id) => !known.has(id)).sort();
       if (unknown.length > 0) throw new Error(`No lint rule is named ${unknown.map((id) => `"${id}"`).join(", ")}. Check the rule id.`);
     }
-    const on = rulesFor(this.rules, opts.config);
+    const on = rulesFor(this.rules, opts.config, only ?? undefined);
     const softened = new Set(on.map((r) => r.id).filter((id) => !only || only.has(id)));
     const rules = on.filter((r) => (r.softens ? softened.has(r.softens) || only?.has(r.id) : !only || only.has(r.id)) && (!r.available || r.available(avail) === null));
     const found = new Map<string, Finding>();
@@ -702,7 +702,7 @@ export class LintEngine {
         if (!rule.coverage) continue;
         if (only ? !only.has(rule.id) : !ruleInRuleset(rule, config.ruleset)) continue;
         const override = config.rule_overrides?.[rule.id];
-        const disabled = override?.enabled === false || (override?.enabled !== true && disabledSet.has(rule.id));
+        const disabled = override?.enabled === false || (override?.enabled !== true && (disabledSet.has(rule.id) || (Boolean(rule.offByDefault) && !only?.has(rule.id))));
         if (disabled) disabledRules.push(rule.id);
         const availReason = !disabled && rule.available ? rule.available(avail) : null;
         const params = Object.freeze(effectiveRuleParams(rule, override?.params));

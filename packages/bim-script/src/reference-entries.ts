@@ -10406,6 +10406,14 @@ export default defineScript({
     example: `import { defineScript, starters } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    ctx.report("Rule sources", starters.sources());\n  },\n});\n`,
     topics: ["starter", "rule source", "firm", "code", "rule of thumb"],
   },
+  {
+    name: "starters.unconfirmedValues",
+    summary: "Pre-issue check listing every starter-stamped value still at rule_of_thumb (basis assumed) and any recorded element valueBasis at assumed or rule_of_thumb, excluding given/firm/code values by default and excluding fields a person has since changed beyond 0.5 mm. Returns items ({ elementId, starter, field, key, text, source, basis, reason }), unreadable stamp problems, and totals by starter, source and maturity. Needs reads: { all: true }. The opt-in lint rule starter-assumed-values runs the same check.",
+    signature: "unconfirmedValues(ctx: ScriptContext, spec?: UnconfirmedStarterValuesOptions): UnconfirmedStarterValuesReport",
+    example: `import { defineScript, starters } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const report = starters.unconfirmedValues(ctx);\n    ctx.report("Unconfirmed starter values", report.totals);\n    ctx.report("Items", report.items);\n  },\n});\n`,
+    searchPhrases: ["unconfirmed starter values", "assumed values before issue", "rule of thumb values remaining"],
+    topics: ["starter", "unconfirmed", "assumed", "rule of thumb", "pre-issue", "starter-assumed-values", "confirm before issue"],
+  },
 ];
 
 export const KIT_ENTRIES: readonly KitEntry[] = KIT_ENTRIES_ALL;
@@ -11011,16 +11019,16 @@ const authoredRecipes = defineRecipes([
   {
     name: "A building-type starter with a rule trace",
     task: "building type starter",
-    summary: "Build a repeated building type (a single-storey warehouse of bays with a dock door each and an office) from a rule table whose every default says where it came from, take the person's values over the rules, and report and stamp which one set each value written.",
+    summary: "Build a repeated building type (warehouse bay, housing unit, or classroom) from a rule table whose every default says where it came from, take the person's values over the rules, report and stamp which one set each value written, and check remaining unconfirmed rule-of-thumb values before issue.",
     steps: [
       "starters.rules([{ id, value, source, cite? }]): firm, code (with the citation building.spaceUses gives) or rule_of_thumb.",
       "starters.begin(ctx, { starter, rules, given }): given values by rule id win; a quantity parameter left at 0 maps to undefined, so the rule answers.",
       "Build with s.value(id) and record each written field with s.set(elementId, field, id). Give stable ids so the same values build the same model.",
       "s.finish() checks each value against the model, stamps each element (architecture.starter_trace) and returns the trace and each rule's use for ctx.report.",
-      "Later: starters.read(ctx) (reads: { all: true }) says which traced values someone has changed since; a schedule view with formSchedule kind architecture.starter_trace prints the same live.",
+      "Before issue: starters.read(ctx) (reads: { all: true }) says which traced values someone changed since, and starters.unconfirmedValues(ctx) lists every value still at rule_of_thumb/assumed; the opt-in starter-assumed-values lint rule and architecture.starter_trace schedule read the same stamps.",
     ],
-    uses: ["starters.rules", "starters.begin", "building.spaceUses", "building.wall", "building.door", "building.column", "building.spaceInWalls", "starters.read"],
-    topics: ["starter", "building type", "warehouse", "warehouse bay", "dock door", "rule table", "rule trace", "defaults", "firm standard", "rule of thumb", "given value"],
+    uses: ["starters.rules", "starters.begin", "building.spaceUses", "building.wall", "building.door", "building.window", "building.floor", "building.ceiling", "building.column", "building.spaceInWalls", "starters.read", "starters.unconfirmedValues"],
+    topics: ["starter", "building type", "warehouse", "warehouse bay", "housing unit", "classroom", "dock door", "rule table", "rule trace", "defaults", "firm standard", "rule of thumb", "given value", "unconfirmed values"],
     example: kitExampleSource("warehouse-bay-starter"),
   },
   {
