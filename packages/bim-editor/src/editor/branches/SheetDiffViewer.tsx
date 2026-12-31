@@ -324,11 +324,16 @@ export function SheetDiffViewer({
       fitRef.current()
       return
     }
-    const minX = Math.min(...boxes.map((b) => b.min.x))
-    const minY = Math.min(...boxes.map((b) => b.min.y))
-    const maxX = Math.max(...boxes.map((b) => b.max.x))
-    const maxY = Math.max(...boxes.map((b) => b.max.y))
-    zoomBoxRef.current({ min: { x: minX, y: minY }, max: { x: maxX, y: maxY } })
+    // One by one: a dense sheet can have more changes than a single call takes as arguments.
+    const min = { x: Infinity, y: Infinity }
+    const max = { x: -Infinity, y: -Infinity }
+    for (const box of boxes) {
+      min.x = Math.min(min.x, box.min.x)
+      min.y = Math.min(min.y, box.min.y)
+      max.x = Math.max(max.x, box.max.x)
+      max.y = Math.max(max.y, box.max.y)
+    }
+    zoomBoxRef.current({ min, max })
   }, [])
 
   const paired = !!pair

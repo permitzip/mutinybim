@@ -787,10 +787,16 @@ function corners3d(box: { min: { x: number; y: number; z: number }; max: { x: nu
 
 function unionBoxes(boxes: readonly SheetPaperRect[]): SheetPaperRect | null {
   if (boxes.length === 0) return null;
-  return {
-    min: { x: Math.min(...boxes.map((b) => b.min.x)), y: Math.min(...boxes.map((b) => b.min.y)) },
-    max: { x: Math.max(...boxes.map((b) => b.max.x)), y: Math.max(...boxes.map((b) => b.max.y)) },
-  };
+  // One by one: a dense sheet has more boxes than a single call takes as arguments.
+  const min = { x: Infinity, y: Infinity };
+  const max = { x: -Infinity, y: -Infinity };
+  for (const box of boxes) {
+    min.x = Math.min(min.x, box.min.x);
+    min.y = Math.min(min.y, box.min.y);
+    max.x = Math.max(max.x, box.max.x);
+    max.y = Math.max(max.y, box.max.y);
+  }
+  return { min, max };
 }
 
 function drawnItemBox(item: DrawingItem, toPaper: (p: Vec2) => Vec2, units: UnitSystem, alignColumnMm?: number): SheetPaperRect | null {
