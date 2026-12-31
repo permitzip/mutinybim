@@ -120,6 +120,28 @@ export type {
   CivilSheetPileWallSpec,
   CivilSheetPileWallType,
 } from "./kit-sheet-pile";
+export type {
+  CivilWeirOrificeSpillwayBlock,
+  CivilWeirOrificeSpillwayBlockSpec,
+  CivilWeirOrificeSpillwaySpec,
+  CivilWeirOrificeStageSpec,
+  CivilWeirOrificeStageType,
+} from "./kit-weir-orifice-spillway";
+export type {
+  CivilConsolidationRegime,
+  CivilDrainageBoundary,
+  CivilSoilConsolidationBlockResult,
+  CivilSoilConsolidationBlockSpec,
+  CivilSoilConsolidationResult,
+  CivilSoilConsolidationSpec,
+  CivilSoilConsolidationStatus,
+  CivilStressDistributionMethod,
+} from "./kit-soil-consolidation";
+export type {
+  CivilGravitySewerBlock,
+  CivilGravitySewerBlockSpec,
+  CivilGravitySewerSpec,
+} from "./kit-gravity-sewer";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
   CompareScanProgressElement,
@@ -636,6 +658,16 @@ export type {
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
 export type {
+  CivilDeepFoundationPileBlock,
+  CivilDeepFoundationPileBlockSpec,
+  CivilDeepFoundationPileSpec,
+  CivilDeepFoundationType,
+  CivilFoundationDesignMethod,
+  CivilPileGroupSpec,
+  CivilSoilLayerSpec,
+  CivilSoilLayerType,
+} from "./kit-deep-foundation-pile";
+export type {
   RcBeamAsMinStatus,
   RcBeamBarSize,
   RcBeamBlockResult,
@@ -673,6 +705,60 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+export type {
+  CivilAashtoFlexibleDetail,
+  CivilAashtoFlexibleLayerResult,
+  CivilAashtoPavementBlockResult,
+  CivilAashtoPavementDetail,
+  CivilAashtoPavementResult,
+  CivilAashtoPavementSpec,
+  CivilAashtoRigidDetail,
+  CivilAashtoTrafficSummary,
+  CivilPavementDesignStatus,
+  CivilPavementLayerRole,
+  CivilPavementLayerSpec,
+  CivilPavementType,
+} from "./kit-pavement";
+export type {
+  CivilForceMainPipeMaterial,
+  CivilLiftStationPumpConfig,
+  CivilLiftStationStatus,
+  CivilLiftStationWastewaterType,
+  CivilSanitaryLiftStationBlockResult,
+  CivilSanitaryLiftStationDetail,
+  CivilSanitaryLiftStationResult,
+  CivilSanitaryLiftStationSpec,
+} from "./kit-lift-station";
+export type {
+  RoadwayDsdManeuver,
+  RoadwayHorizontalCurveResult,
+  RoadwayHorizontalCurveSpec,
+  RoadwaySightDistanceBlockResult,
+  RoadwaySightDistanceCheckResult,
+  RoadwaySightDistanceDetail,
+  RoadwaySightDistanceSpec,
+  RoadwaySightDistanceStatus,
+  RoadwayVerticalControllingCriterion,
+  RoadwayVerticalCurveKind,
+  RoadwayVerticalCurveRegime,
+  RoadwayVerticalCurveResult,
+  RoadwayVerticalCurveSpec,
+} from "./kit-roadway-sight-distance";
+
+export type {
+  CivilSlopeStabilityBlockResult,
+  CivilSlopeStabilityBlockSpec,
+  CivilSlopeStabilityCircularDetail,
+  CivilSlopeStabilityCircularSolve,
+  CivilSlopeStabilityDetail,
+  CivilSlopeStabilityInfiniteDetail,
+  CivilSlopeStabilityMode,
+  CivilSlopeStabilityResult,
+  CivilSlopeStabilitySlice,
+  CivilSlopeStabilitySlipCircleSpec,
+  CivilSlopeStabilitySpec,
+  CivilSlopeStabilityStatus,
+} from "./kit-slope-stability";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

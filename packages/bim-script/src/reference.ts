@@ -20527,6 +20527,79 @@ export interface CivilSheetPileWallBlock {
   readonly template: "civil.sheet_pile_wall";
   readonly options: Readonly<Record<string, string | number>>;
 }
+export type CivilDeepFoundationType = "drilled_shaft" | "driven_pipe_closed" | "driven_concrete_square" | "driven_h_pile";
+export type CivilSoilLayerType = "clay" | "sand" | "rock_socket";
+export type CivilFoundationDesignMethod = "LRFD" | "ASD";
+export interface CivilSoilLayerSpec {
+  readonly name?: string;
+  readonly thickness: Measure | number;
+  readonly soilType: CivilSoilLayerType;
+  readonly gammaPcf: number;
+  readonly suPsf?: number;
+  readonly phiDeg?: number;
+  readonly n60?: number;
+  readonly quPsi?: number;
+  readonly downdrag?: boolean;
+}
+export interface CivilPileGroupSpec {
+  readonly rows: number;
+  readonly cols: number;
+  readonly spacingDiameters: number;
+}
+export interface CivilDeepFoundationPileSpec {
+  readonly foundationName?: string;
+  readonly basis?: string;
+  readonly foundationType: CivilDeepFoundationType;
+  readonly diameterOrWidth: Measure | number;
+  readonly embedment: Measure | number;
+  readonly groundwaterDepth?: Measure | number;
+  readonly topExclusion?: Measure | number;
+  readonly layers: readonly CivilSoilLayerSpec[];
+  readonly designMethod?: CivilFoundationDesignMethod;
+  readonly factoredCompressionKips: number;
+  readonly factoredUpliftKips?: number;
+  readonly structuralLimitKips?: number;
+  readonly group?: CivilPileGroupSpec;
+  readonly fsCompression?: number;
+  readonly fsUplift?: number;
+}
+export interface CivilDeepFoundationPileBlockSpec extends CivilDeepFoundationPileSpec {
+  readonly mark?: string;
+}
+export interface CivilDeepFoundationPileBlock {
+  readonly template: "civil.deep_foundation_pile";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export interface CivilGravitySewerSpec {
+  readonly designPopulation?: number;
+  readonly perCapitaFlowGpcd?: number;
+  readonly averageDailyFlowGpd?: number;
+  readonly infiltrationInflowGpd?: number;
+  readonly peakingFactor?: number;
+  readonly peakDesignFlowCfs?: number;
+  readonly peakDesignFlowGpm?: number;
+  readonly peakDesignFlowMgd?: number;
+  readonly pipeDiameter: Measure | number;
+  readonly slopeFtPerFt?: number;
+  readonly manningN?: number;
+  readonly maxDepthRatio?: number;
+  readonly minVelocityFps?: number;
+  readonly maxVelocityFps?: number;
+  readonly minTractiveForcePsf?: number;
+  readonly upstreamInvert?: Measure | number;
+  readonly downstreamInvert?: Measure | number;
+  readonly runLength?: Measure | number;
+  readonly coverDepth?: Measure | number;
+  readonly minCover?: Measure | number;
+  readonly dropHeight?: Measure | number;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+export type CivilGravitySewerBlockSpec = CivilGravitySewerSpec;
+export interface CivilGravitySewerBlock {
+  readonly template: "civil.gravity_sewer";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilDetentionRoutingSpec {
   readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
   readonly tcMin: number; readonly dtMin?: number;
@@ -20583,6 +20656,42 @@ export interface CivilBioretentionBasinResult {
 }
 export interface CivilBioretentionBasinCheckResult { readonly calc: "civil.bioretention_basin"; readonly status: CivilBioretentionStatus; readonly detail: CivilBioretentionBasinResult; readonly calculation: RunResult }
 export interface CivilBioretentionBasinBlockResult { readonly template: "civil.bioretention_basin"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type CivilCulvertEntranceType =
+  | "concrete_square_edge_headwall"
+  | "concrete_groove_end_headwall"
+  | "concrete_groove_end_projecting"
+  | "cmp_headwall"
+  | "cmp_mitered_to_slope"
+  | "cmp_projecting"
+  | "box_wingwall_30_to_75"
+  | "box_wingwall_90_headwall"
+  | "box_wingwall_parallel";
+export interface CivilCulvertHydraulicsSpec {
+  readonly shape: "circular" | "box";
+  readonly barrels?: number;
+  readonly diameter?: Measure | number;
+  readonly span?: Measure | number;
+  readonly rise?: Measure | number;
+  readonly entranceType: CivilCulvertEntranceType;
+  readonly flowCfs: number;
+  readonly length: Measure | number;
+  readonly inletInvert: Measure | number;
+  readonly outletInvert: Measure | number;
+  readonly tailwaterDepth?: Measure | number;
+  readonly roadwayCrestElev: Measure | number;
+  readonly material?: "concrete" | "cmp" | "hdpe";
+  readonly manningN?: number;
+  readonly manningNSource?: string;
+  readonly maxHwToD?: number;
+  readonly minFreeboard?: Measure | number;
+  readonly maxOutletVelocityFps?: number;
+}
+export interface CivilCulvertHydraulicsBlockOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly textSize?: Measure;
+}
 export interface CivilInletChartBoxSpec {
   readonly x: Measure; readonly y: Measure; readonly width: Measure; readonly height: Measure;
 }
@@ -20596,6 +20705,275 @@ export interface CivilFireFlowSpec {
   readonly sprinklerReductionPct?: number;
   /** Floor on the required flow. Default 1,500 gpm, or 1,000 with a sprinkler reduction. */
   readonly minFireFlowGpm?: number;
+}
+export type CivilPavementType = "flexible" | "rigid";
+export type CivilPavementLayerRole = "surface" | "base" | "subbase";
+export type CivilPavementDesignStatus = "PASS" | "FAIL";
+export interface CivilPavementLayerSpec {
+  readonly name: string;
+  readonly role: CivilPavementLayerRole;
+  readonly thickness_in: number;
+  readonly layer_coeff_a: number;
+  readonly drainage_coeff_m?: number;
+}
+export interface CivilAashtoPavementSpec {
+  readonly mark?: string;
+  readonly pavement_type: CivilPavementType;
+  readonly design_esal_w18?: number;
+  readonly initial_aadt?: number;
+  readonly truck_pct?: number;
+  readonly truck_factor?: number;
+  readonly directional_distribution?: number;
+  readonly lane_distribution?: number;
+  readonly annual_growth_rate_pct?: number;
+  readonly design_life_years?: number;
+  readonly reliability_pct: number;
+  readonly overall_std_dev_s0?: number;
+  readonly initial_serviceability_p0?: number;
+  readonly terminal_serviceability_pt?: number;
+  readonly subgrade_mr_psi?: number;
+  readonly base_mr_psi?: number;
+  readonly subbase_mr_psi?: number;
+  readonly layers?: readonly CivilPavementLayerSpec[];
+  readonly pcc_modulus_rupture_sc_psi?: number;
+  readonly pcc_elastic_modulus_ec_psi?: number;
+  readonly subgrade_k_pci?: number;
+  readonly load_transfer_j?: number;
+  readonly drainage_coeff_cd?: number;
+  readonly slab_thickness_in?: number;
+}
+export interface CivilAashtoTrafficSummary {
+  readonly mode: "direct_esal" | "traffic_growth";
+  readonly designEsalW18: number;
+  readonly log10W18: number;
+  readonly initialAadt: number | null;
+  readonly truckPct: number | null;
+  readonly truckFactor: number | null;
+  readonly directionalDistribution: number | null;
+  readonly laneDistribution: number | null;
+  readonly annualGrowthRatePct: number | null;
+  readonly designLifeYears: number | null;
+  readonly firstYearEsal: number | null;
+  readonly growthFactor: number | null;
+}
+export interface CivilAashtoFlexibleLayerResult {
+  readonly name: string;
+  readonly role: CivilPavementLayerRole;
+  readonly thicknessIn: number;
+  readonly layerCoeffA: number;
+  readonly drainageCoeffM: number;
+  readonly snContribution: number;
+}
+export interface CivilAashtoFlexibleDetail {
+  readonly subgradeMrPsi: number;
+  readonly baseMrPsi: number | null;
+  readonly subbaseMrPsi: number | null;
+  readonly snRequired: number;
+  readonly layers: readonly CivilAashtoFlexibleLayerResult[];
+  readonly layersSupplied: boolean;
+  readonly snSurfaceProvided: number;
+  readonly snBaseProvided: number;
+  readonly snSubbaseProvided: number;
+  readonly snProvided: number;
+  readonly snMargin: number;
+  readonly snUtilization: number;
+  readonly capacityW18: number;
+  readonly esalDemandCapacityRatio: number;
+  readonly totalThicknessIn: number;
+  readonly surfaceThicknessIn: number;
+  readonly baseThicknessIn: number;
+  readonly minThicknessTier: string;
+  readonly minSurfaceThicknessIn: number;
+  readonly minBaseThicknessIn: number;
+  readonly minSurfaceOk: boolean;
+  readonly minBaseOk: boolean;
+  readonly sn1RequiredOverBase: number | null;
+  readonly baseProtectionOk: boolean | null;
+  readonly sn2RequiredOverSubbase: number | null;
+  readonly subbaseProtectionOk: boolean | null;
+  readonly overallSnOk: boolean;
+  readonly recommendedSurfaceIn: number;
+  readonly recommendedBaseIn: number | null;
+}
+export interface CivilAashtoRigidDetail {
+  readonly pccModulusRuptureScPsi: number;
+  readonly pccElasticModulusEcPsi: number;
+  readonly subgradeKPci: number;
+  readonly loadTransferJ: number;
+  readonly drainageCoeffCd: number;
+  readonly domainPoleIn: number;
+  readonly branchFloorIn: number;
+  readonly minimumGoverned: boolean;
+  readonly dRequiredIn: number;
+  readonly slabThicknessSupplied: boolean;
+  readonly dEvaluatedIn: number;
+  readonly dRecommendedIn: number;
+  readonly dMarginIn: number;
+  readonly thicknessUtilization: number;
+  readonly capacityW18: number;
+  readonly esalDemandCapacityRatio: number;
+  readonly slabThicknessOk: boolean;
+  readonly maxJointSpacingFt: number;
+  readonly jointSpacingFormula: string;
+  readonly dowelBarsRecommended: boolean;
+  readonly dowelBarReason: string;
+  readonly recommendedDowelDiameterIn: number | null;
+  readonly recommendedDowelLengthIn: number | null;
+  readonly recommendedDowelSpacingIn: number | null;
+}
+export interface CivilAashtoPavementDetail {
+  readonly mark: string | null;
+  readonly pavementType: CivilPavementType;
+  readonly status: CivilPavementDesignStatus;
+  readonly failedChecks: readonly string[];
+  readonly traffic: CivilAashtoTrafficSummary;
+  readonly reliabilityPct: number;
+  readonly zr: number;
+  readonly s0: number;
+  readonly p0: number;
+  readonly pt: number;
+  readonly deltaPsi: number;
+  readonly flexible: CivilAashtoFlexibleDetail | null;
+  readonly rigid: CivilAashtoRigidDetail | null;
+  readonly disclaimer: string;
+}
+export interface CivilAashtoPavementResult {
+  readonly calc: "civil.aashto_pavement_design";
+  readonly status: CivilPavementDesignStatus;
+  readonly detail: CivilAashtoPavementDetail;
+  readonly calculation: RunResult;
+}
+export interface CivilAashtoPavementBlockResult {
+  readonly template: "civil.aashto_pavement_design";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type CivilSlopeStabilityMode = "infinite_slope" | "circular_bishop";
+export type CivilSlopeStabilityStatus = "pass" | "fail";
+export interface CivilSlopeStabilitySlipCircleSpec {
+  readonly center_x_ft: number;
+  readonly center_y_ft: number;
+  readonly radius_ft: number;
+}
+export interface CivilSlopeStabilitySpec {
+  readonly mode: CivilSlopeStabilityMode;
+  readonly slope_height_ft: number;
+  readonly slope_angle_deg?: number;
+  readonly horizontal_to_vertical?: number;
+  readonly surcharge_psf?: number;
+  readonly c_psf: number;
+  readonly phi_deg: number;
+  readonly gamma_pcf: number;
+  readonly ru?: number;
+  readonly kh?: number;
+  readonly slip_depth_ft?: number;
+  readonly seepage_depth_ratio?: number;
+  readonly n_slices?: number;
+  readonly slip_circle?: CivilSlopeStabilitySlipCircleSpec;
+  readonly required_fs_static?: number;
+  readonly required_fs_seismic?: number;
+  readonly mark?: string;
+}
+export interface CivilSlopeStabilitySlice {
+  readonly index: number;
+  readonly xLeftFt: number;
+  readonly xMidFt: number;
+  readonly xRightFt: number;
+  readonly widthFt: number;
+  readonly midHeightFt: number;
+  readonly baseElevFt: number;
+  readonly topElevFt: number;
+  readonly alphaDeg: number;
+  readonly baseArcLengthFt: number;
+  readonly weightLbPerFt: number;
+  readonly surchargeLbPerFt: number;
+  readonly porePressurePsf: number;
+  readonly poreForceLbPerFt: number;
+  readonly leverRatio: number;
+  readonly mAlpha: number;
+}
+export interface CivilSlopeStabilityCircularSolve {
+  readonly centerXFt: number;
+  readonly centerYFt: number;
+  readonly radiusFt: number;
+  readonly entryXFt: number;
+  readonly exitXFt: number;
+  readonly sliceCount: number;
+  readonly fsBishop: number;
+  readonly fsFellenius: number;
+  readonly bishopIterations: number;
+  readonly bishopConverged: boolean;
+  readonly minMAlpha: number;
+  readonly mAlphaGuardPassed: boolean;
+  readonly drivingMomentKipFtPerFt: number;
+  readonly resistingMomentBishopKipFtPerFt: number;
+  readonly resistingMomentFelleniusKipFtPerFt: number;
+  readonly totalWeightKipPerFt: number;
+  readonly slices: readonly CivilSlopeStabilitySlice[];
+}
+export interface CivilSlopeStabilityInfiniteDetail {
+  readonly slipDepthFt: number;
+  readonly seepageDepthRatio: number | null;
+  readonly effectiveRu: number;
+  readonly porePressurePsf: number;
+  readonly overburdenPsf: number;
+  readonly normalStressStaticPsf: number;
+  readonly effectiveNormalStaticPsf: number;
+  readonly drivingShearStaticPsf: number;
+  readonly resistingShearStaticPsf: number;
+  readonly fsStatic: number;
+  readonly normalStressSeismicPsf: number | null;
+  readonly effectiveNormalSeismicPsf: number | null;
+  readonly drivingShearSeismicPsf: number | null;
+  readonly resistingShearSeismicPsf: number | null;
+  readonly fsSeismic: number | null;
+}
+export interface CivilSlopeStabilityCircularDetail {
+  readonly searchMode: "explicit" | "grid_search";
+  readonly nSlicesRequested: number;
+  readonly trialsEvaluated: number;
+  readonly staticResult: CivilSlopeStabilityCircularSolve;
+  readonly seismicResult: CivilSlopeStabilityCircularSolve | null;
+  readonly governingResult: CivilSlopeStabilityCircularSolve;
+}
+export interface CivilSlopeStabilityDetail {
+  readonly mode: CivilSlopeStabilityMode;
+  readonly mark: string | null;
+  readonly status: CivilSlopeStabilityStatus;
+  readonly staticPass: boolean;
+  readonly seismicPass: boolean | null;
+  readonly slopeHeightFt: number;
+  readonly slopeAngleDeg: number;
+  readonly horizontalToVertical: number;
+  readonly slopeLengthFt: number;
+  readonly surchargePsf: number;
+  readonly cPsf: number;
+  readonly phiDeg: number;
+  readonly gammaPcf: number;
+  readonly ru: number;
+  readonly kh: number;
+  readonly requiredFsStatic: number;
+  readonly requiredFsSeismic: number;
+  readonly fsStatic: number;
+  readonly fsSeismic: number | null;
+  readonly governingFs: number;
+  readonly infinite: CivilSlopeStabilityInfiniteDetail | null;
+  readonly circular: CivilSlopeStabilityCircularDetail | null;
+}
+export interface CivilSlopeStabilityResult {
+  readonly calc: "civil.slope_stability";
+  readonly status: CivilSlopeStabilityStatus;
+  readonly fsStatic: number;
+  readonly fsSeismic: number | null;
+  readonly detail: CivilSlopeStabilityDetail;
+  readonly calculation: RunResult;
+}
+export interface CivilSlopeStabilityBlockSpec extends CivilSlopeStabilitySpec {
+  readonly title?: string;
+}
+export interface CivilSlopeStabilityBlockResult {
+  readonly template: "civil.slope_stability";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
 }
 export interface CivilUtilityDemandUseSpec {
   readonly label?: string;
@@ -20648,6 +21026,83 @@ export interface CivilSanitaryHydraulicsSpec {
   readonly diameter: Measure | number; readonly slopePct: number; readonly peakFlowGpm?: number;
   readonly peakFlowCfs?: number; readonly material?: string; readonly manningN?: number;
   readonly pipeRole?: "main" | "lateral";
+}
+export type CivilLiftStationPumpConfig = "duplex_100_100" | "triplex_50_50_50" | "simplex";
+export type CivilLiftStationWastewaterType = "raw_sewage" | "grinder_effluent";
+export type CivilForceMainPipeMaterial = "pvc_c900" | "pvc_sdr21" | "dip_class52" | "hdpe_dr11";
+export type CivilLiftStationStatus = "PASS" | "FAIL";
+export interface CivilSanitaryLiftStationSpec {
+  readonly mark?: string; readonly peak_flow_gpm?: number; readonly average_flow_gpm?: number;
+  readonly average_daily_flow_gpd?: number; readonly population?: number; readonly peaking_factor?: number;
+  readonly ii_allowance_gpm?: number; readonly pump_configuration?: CivilLiftStationPumpConfig;
+  readonly pump_capacity_gpm?: number; readonly wastewater_type?: CivilLiftStationWastewaterType;
+  readonly force_main_length_ft: number; readonly force_main_diameter_in: number;
+  readonly pipe_material?: CivilForceMainPipeMaterial; readonly pipe_id_in?: number;
+  readonly c_factor?: number; readonly c_factor_new?: number; readonly minor_loss_k?: number;
+  readonly pump_efficiency?: number; readonly motor_efficiency?: number;
+  readonly wet_well_diameter_ft?: number; readonly wet_well_area_ft2?: number;
+  readonly active_depth_ft?: number; readonly min_cycle_minutes?: number;
+  readonly bottom_elev_ft: number; readonly pump_off_elev_ft?: number;
+  readonly min_submergence_ft?: number; readonly lag_offset_ft?: number; readonly alarm_offset_ft?: number;
+  readonly influent_invert_elev_ft: number; readonly discharge_invert_ft: number;
+  readonly high_point_elev_ft?: number; readonly rim_elev_ft?: number;
+  readonly groundwater_elev_ft?: number; readonly structure_weight_kips?: number;
+  readonly wall_thickness_in?: number; readonly base_thickness_in?: number;
+  readonly top_thickness_in?: number; readonly base_projection_in?: number;
+}
+export interface CivilSanitaryLiftStationDetail {
+  readonly mark: string | null; readonly status: CivilLiftStationStatus;
+  readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+  readonly flowInputMode: "explicit_gpm" | "adf_gpd"; readonly averageDailyFlowGpd: number;
+  readonly averageFlowGpm: number; readonly peakingFactor: number; readonly peakingBasis: string;
+  readonly peakSanitaryGpm: number; readonly iiAllowanceGpm: number; readonly designPeakGpm: number;
+  readonly pumpConfiguration: CivilLiftStationPumpConfig; readonly totalPumpCount: number;
+  readonly dutyPumpCount: number; readonly standbyPumpCount: number;
+  readonly singlePumpCapacityGpm: number; readonly dutyTotalFlowGpm: number;
+  readonly firmCapacityGpm: number; readonly redundancyOk: boolean;
+  readonly wastewaterType: CivilLiftStationWastewaterType; readonly minNominalDiameterIn: number;
+  readonly minDiameterOk: boolean; readonly forceMainLengthFt: number;
+  readonly forceMainNominalIn: number; readonly pipeMaterial: CivilForceMainPipeMaterial;
+  readonly pipeIdIn: number; readonly pipeIdBasis: string;
+  readonly cFactorAged: number; readonly cFactorNew: number; readonly minorLossK: number;
+  readonly velocitySingleFps: number; readonly velocityPeakFps: number;
+  readonly scouringVelocityOk: boolean; readonly maxVelocityOk: boolean;
+  readonly forceMainVolumeGal: number; readonly forceMainDetentionHr: number;
+  readonly forceMainSepticityRisk: boolean; readonly dischargeStaticLiftFt: number;
+  readonly governingStaticElevFt: number; readonly staticLiftFt: number;
+  readonly airReleaseValveRequired: boolean; readonly frictionLossAgedFt: number;
+  readonly frictionLossNewFt: number; readonly minorLossFt: number;
+  readonly tdhAgedFt: number; readonly tdhNewFt: number;
+  readonly pumpEfficiency: number; readonly motorEfficiency: number;
+  readonly hydraulicWhp: number; readonly shaftBhp: number;
+  readonly requiredMotorHp: number; readonly selectedMotorHp: number;
+  readonly electricalPowerKw: number; readonly totalDutyPowerKw: number;
+  readonly wetWellShape: "circular" | "rectangular"; readonly wetWellDiameterFt: number | null;
+  readonly wetWellAreaFt2: number; readonly governingMinCycleMin: number; readonly minCycleBasis: string;
+  readonly requiredActiveVolGal: number; readonly requiredActiveVolFt3: number;
+  readonly requiredActiveDepthFt: number; readonly activeDepthAutoSized: boolean;
+  readonly actualActiveDepthFt: number; readonly actualActiveVolFt3: number;
+  readonly actualActiveVolGal: number; readonly actualMinCycleMin: number;
+  readonly maxStartsPerHr: number; readonly cycleTimeOk: boolean;
+  readonly retentionTimeMin: number; readonly retentionOk: boolean;
+  readonly bottomElevFt: number; readonly pumpOffElevFt: number;
+  readonly submergenceFt: number; readonly minSubmergenceFt: number; readonly submergenceOk: boolean;
+  readonly leadOnElevFt: number; readonly lagOnElevFt: number; readonly highWaterAlarmElevFt: number;
+  readonly influentInvertElevFt: number; readonly influentFreeboardFt: number;
+  readonly noSurchargeOk: boolean; readonly dischargeInvertFt: number;
+  readonly highPointElevFt: number | null; readonly rimElevFt: number | null;
+  readonly buoyancyEvaluated: boolean; readonly groundwaterElevFt: number | null;
+  readonly structureWeightKips: number | null; readonly structureWeightBasis: string | null;
+  readonly submergedVolumeFt3: number | null; readonly buoyantForceKips: number | null;
+  readonly flotationFs: number | null; readonly flotationOk: boolean | null;
+  readonly requiredBallastKips: number | null; readonly requiredSubmergedConcreteCy: number | null;
+}
+export interface CivilSanitaryLiftStationResult {
+  readonly calc: "civil.sanitary_lift_station"; readonly status: CivilLiftStationStatus;
+  readonly detail: CivilSanitaryLiftStationDetail; readonly calculation: RunResult;
+}
+export interface CivilSanitaryLiftStationBlockResult {
+  readonly template: "civil.sanitary_lift_station"; readonly options: Readonly<Record<string, string | number>>;
 }
 export interface CivilSiteDiagnosticsSpec {
   /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
@@ -22083,6 +22538,162 @@ export type CivilPlacedNarrativeBlock =
       readonly atMm: { readonly x: number; readonly y: number };
       readonly paperWidthMm: number; readonly paperHeightMm: number; readonly boundQuantities: readonly CivilBoundQuantityRow[];
     };
+export type RoadwayDsdManeuver = "A" | "B" | "C" | "D" | "E";
+export type RoadwayVerticalCurveKind = "crest" | "sag";
+export type RoadwaySightDistanceStatus = "PASS" | "FAIL";
+export type RoadwayVerticalCurveRegime = "L>=S" | "L<S";
+export type RoadwayVerticalControllingCriterion = "stopping_sight_distance" | "headlight_sight_distance" | "rider_comfort";
+export interface RoadwayVerticalCurveSpec {
+  readonly kind: RoadwayVerticalCurveKind; readonly g1_pct: number; readonly g2_pct: number;
+  readonly provided_length_ft?: number; readonly h1_eye_ft?: number; readonly h2_object_ft?: number;
+  readonly headlight_height_ft?: number; readonly headlight_angle_deg?: number;
+}
+export interface RoadwayHorizontalCurveSpec {
+  readonly radius_ft: number; readonly provided_offset_ft?: number; readonly lane_width_ft?: number;
+  readonly superelevation_pct?: number; readonly max_side_friction_f?: number;
+}
+export interface RoadwaySightDistanceSpec {
+  readonly mark?: string; readonly design_speed_mph: number; readonly grade_pct?: number;
+  readonly reaction_time_s?: number; readonly deceleration_ft_s2?: number;
+  readonly vertical_curve?: RoadwayVerticalCurveSpec; readonly horizontal_curve?: RoadwayHorizontalCurveSpec;
+  readonly dsd_maneuver?: RoadwayDsdManeuver; readonly include_passing_sight?: boolean;
+}
+export interface RoadwayVerticalCurveResult {
+  readonly kind: RoadwayVerticalCurveKind; readonly g1Pct: number; readonly g2Pct: number;
+  readonly algebraicDiffPct: number; readonly controllingSsdFt: number;
+  readonly h1EyeFt: number | null; readonly h2ObjectFt: number | null;
+  readonly headlightHeightFt: number | null; readonly headlightAngleDeg: number | null;
+  readonly lMinLGeSFt: number; readonly lMinLLtSRawFt: number; readonly lMinLLtSFt: number;
+  readonly governingRegime: RoadwayVerticalCurveRegime; readonly lMinSightFt: number;
+  readonly lComfortFt: number | null; readonly controllingCriterion: RoadwayVerticalControllingCriterion;
+  readonly lMinFt: number; readonly kMin: number; readonly providedLengthFt: number | null;
+  readonly kProvided: number | null; readonly passesLength: boolean | null; readonly drainageAdvisory: boolean;
+}
+export interface RoadwayHorizontalCurveResult {
+  readonly radiusFt: number; readonly laneWidthFt: number; readonly superelevationPct: number;
+  readonly superelevationSource: "input" | "default_6pct"; readonly fMax: number;
+  readonly fMaxSource: "input" | "aashto_table_3_7"; readonly controllingSsdFt: number;
+  readonly rMinFt: number; readonly passesRadius: boolean; readonly hsoFt: number;
+  readonly hsoHalfAngleDeg: number; readonly providedOffsetFt: number | null; readonly passesHso: boolean | null;
+}
+export interface RoadwaySightDistanceDetail {
+  readonly mark: string | null; readonly status: RoadwaySightDistanceStatus; readonly failedChecks: readonly string[];
+  readonly designSpeedMph: number; readonly gradePct: number; readonly reactionTimeS: number; readonly decelerationFtS2: number;
+  readonly brakeReactionDistanceFt: number; readonly brakingDistanceLevelFt: number;
+  readonly ssdLevelFt: number; readonly ssdLevelDesignFt: number;
+  readonly brakingDistanceFt: number; readonly ssdFt: number; readonly ssdDesignFt: number;
+  readonly verticalCurve: RoadwayVerticalCurveResult | null; readonly horizontalCurve: RoadwayHorizontalCurveResult | null;
+  readonly dsdManeuver: RoadwayDsdManeuver | null; readonly dsdFt: number | null; readonly dsdBelowTableMin: boolean;
+  readonly psdFt: number | null; readonly psdBelowTableMin: boolean;
+}
+export interface RoadwaySightDistanceCheckResult {
+  readonly calc: "civil.roadway_sight_distance"; readonly status: RoadwaySightDistanceStatus;
+  readonly detail: RoadwaySightDistanceDetail; readonly calculation: RunResult;
+}
+export interface RoadwaySightDistanceBlockResult {
+  readonly template: "civil.roadway_sight_distance";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+/** Outlet hydraulic element type for civil.weirOrificeSpillway. */
+export type CivilWeirOrificeStageType =
+  | "sharp_crested_rect"
+  | "broad_crested"
+  | "v_notch"
+  | "cipolletti"
+  | "ogee_spillway"
+  | "orifice_circular"
+  | "orifice_rect";
+/** One outlet stage (weir or orifice) on a multi-stage riser, dam, or basin. */
+export interface CivilWeirOrificeStageSpec {
+  readonly id: string;
+  readonly label?: string;
+  readonly type: CivilWeirOrificeStageType;
+  readonly invertEl: Measure | number;
+  readonly crestLength?: Measure | number;
+  readonly cw?: number;
+  readonly nContractions?: 0 | 1 | 2;
+  readonly notchAngleDeg?: number;
+  readonly cv?: number;
+  readonly co?: number;
+  readonly designHead?: Measure | number;
+  readonly diameter?: Measure | number;
+  readonly width?: Measure | number;
+  readonly height?: Measure | number;
+  readonly cd?: number;
+}
+/** Inputs for civil.weirOrificeSpillway (USBR / FHWA HDS-4 / HEC-22 rating curve & freeboard check). */
+export interface CivilWeirOrificeSpillwaySpec {
+  readonly structureName?: string;
+  readonly basis?: string;
+  readonly designInflowCfs: number;
+  readonly topOfDamEl: Measure | number;
+  readonly minFreeboard?: Measure | number;
+  readonly designWse?: Measure | number;
+  readonly tailwaterEl?: Measure | number;
+  readonly ratingSteps?: number;
+  readonly stages: readonly CivilWeirOrificeStageSpec[];
+}
+/** Inputs for civil.weirOrificeSpillwayBlock: same as CivilWeirOrificeSpillwaySpec plus optional sheet mark. */
+export interface CivilWeirOrificeSpillwayBlockSpec extends CivilWeirOrificeSpillwaySpec {
+  readonly mark?: string;
+}
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface CivilWeirOrificeSpillwayBlock {
+  readonly template: "civil.weir_orifice_spillway";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type CivilConsolidationRegime = "normally_consolidated" | "overconsolidated_elastic" | "overconsolidated_yielding";
+export type CivilDrainageBoundary = "double" | "single";
+export type CivilStressDistributionMethod = "two_to_one" | "boussinesq_center";
+export type CivilSoilConsolidationStatus = "PASS" | "FAIL";
+export interface CivilSoilConsolidationSpec {
+  readonly mark?: string; readonly layer_thickness_ft: number; readonly initial_void_ratio: number;
+  readonly compression_index_cc: number; readonly recompression_index_cr?: number;
+  readonly initial_effective_stress_psf: number; readonly preconsolidation_pressure_psf?: number;
+  readonly delta_stress_psf?: number; readonly footing_pressure_psf?: number;
+  readonly footing_width_ft?: number; readonly footing_length_ft?: number;
+  readonly depth_below_footing_ft?: number; readonly stress_distribution_method?: CivilStressDistributionMethod;
+  readonly skempton_bjerrum_mu?: number; readonly cv_ft2_per_day: number;
+  readonly drainage?: CivilDrainageBoundary; readonly elapsed_time_years?: number;
+  readonly target_consolidation_pct?: number; readonly secondary_compression_index_ca?: number;
+  readonly design_life_years?: number; readonly end_of_primary_years?: number;
+  readonly allowable_total_settlement_in?: number; readonly allowable_residual_settlement_in?: number;
+}
+export interface CivilSoilConsolidationResult {
+  readonly runKey: string; readonly mark: string | null; readonly status: CivilSoilConsolidationStatus;
+  readonly consolidationRegime: CivilConsolidationRegime; readonly layerThicknessFt: number;
+  readonly initialVoidRatio: number; readonly endOfPrimaryVoidRatio: number;
+  readonly compressionIndexCc: number; readonly recompressionIndexCr: number | null;
+  readonly initialEffectiveStressPsf: number; readonly preconsolidationPressurePsf: number;
+  readonly ocr: number; readonly stressDistributionMethod: "direct" | CivilStressDistributionMethod;
+  readonly stressInfluenceFactor: number | null; readonly deltaStressPsf: number;
+  readonly finalEffectiveStressPsf: number; readonly skemptonBjerrumMu: number;
+  readonly primarySettlementIn: number; readonly skemptonCorrectedSettlementIn: number;
+  readonly drainage: CivilDrainageBoundary; readonly drainagePathFt: number;
+  readonly cvFt2PerDay: number; readonly elapsedTimeYears: number;
+  readonly targetConsolidationPct: number; readonly timeFactorAtElapsed: number;
+  readonly degreeAtElapsedPct: number; readonly settlementAtElapsedIn: number;
+  readonly residualPrimarySettlementIn: number; readonly timeTo50PctYears: number;
+  readonly timeTo90PctYears: number; readonly timeToTargetYears: number;
+  readonly secondaryCompressionIndexCa: number; readonly designLifeYears: number;
+  readonly endOfPrimaryYears: number; readonly secondarySettlementIn: number;
+  readonly totalSettlementIn: number; readonly residualTotalSettlementIn: number;
+  readonly allowableTotalSettlementIn: number; readonly allowableResidualSettlementIn: number | null;
+  readonly effectiveResidualLimitIn: number; readonly totalSettlementUtilization: number;
+  readonly residualSettlementUtilization: number; readonly totalSettlementOk: boolean;
+  readonly residualSettlementOk: boolean; readonly surchargeRecommended: boolean;
+  readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+}
+export interface CivilSoilConsolidationBlockSpec {
+  readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CivilSoilConsolidationSpec; readonly title?: string;
+  readonly mark?: string; readonly id?: string; readonly textSize?: Measure;
+}
+export interface CivilSoilConsolidationBlockResult {
+  readonly itemId: string; readonly template: "civil.soil_consolidation";
+  readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>>;
+  readonly result: CivilSoilConsolidationResult;
+}
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
 export interface StageSegment { readonly start: string; readonly finish: string; readonly label?: string; }
