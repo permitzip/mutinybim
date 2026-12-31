@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { collectHeightChange, lengthText, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
-import { showcaseTable } from "./showcase-table";
+import { collectHeightChange, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { showcaseLengthField as len, showcaseTable } from "./showcase-table";
 
 /**
  * P-172 (#491): the top run of a branch raised on its own, off a 45° wye on a trunk that stays. Drawn twice: A as drawn, B raised 200 mm.
@@ -43,7 +43,6 @@ export function showcaseWyeHeightSheet(model: ModelState): readonly Command[] {
   const show = { groupDisplay: { [groupId]: "show" as const }, discipline: "plumbing" };
   const [a, b] = showcaseWyeHeightRows(model);
   if (!a || !b) throw new Error("Showcase P-172 has two branches");
-  const len = (mm: number) => lengthText(mm, "imperial");
   return [
     { type: "create_group", groupId, name: "P-172 Height off a wye", description: "Two trunks with a branch each; shown only on P-172.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: Object.keys(model.elements).filter((id) => id.startsWith("p172-")), groupId },
@@ -55,17 +54,18 @@ export function showcaseWyeHeightSheet(model: ModelState): readonly Command[] {
     })),
     { type: "place_viewport", viewportId: "vp-p172-plan", sheetId, viewId: "view-p172-plan", center: { x: 140, y: 70 }, scale: 96 },
     ...AT.map(([key], i): Command => ({ type: "place_viewport", viewportId: `vp-p172-${key}`, sheetId, viewId: `view-p172-${key}`, center: { x: 95 + i * 145, y: 150 }, scale: 48 })),
-    showcaseTable(sheetId, "note-p172-read", 2.4, 30, 190, 130, "READ BACK FROM THE MODEL", [
+    showcaseTable(sheetId, "note-p172-read", 2.4, 30, 190, 130, "AT SETUP", [
       "Reading | A | B",
       `Wye, along its trunk | ${len(a.wye)} | ${len(b.wye)}`,
       `Leg out of the wye | ${len(a.leg)} | ${len(b.leg)}`,
       `Top run's height | ${len(a.top)} | ${len(b.top)}`,
+      `Rise from A | ${len(0)} | ${len(b.top - a.top)}`,
     ]),
     {
       type: "create_text_note", itemId: "note-p172-words", ownerId: sheetId, at: { x: 180, y: 190 }, width: 150, textSize: 2.4,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: RAISE ONE RUN OF A BRANCH", bold: true }] },
-        { runs: [{ text: `Only B's top run was named, and raised ${len(riseMm)}. Its trunk stayed. The wye slid along the trunk and its leg got shorter, so every piece still runs the way it did.` }] },
+        { runs: [{ text: "Only B's top run was selected and raised. Its trunk stayed. The wye slid along the trunk and its leg got shorter, so every piece still runs the way it did." }] },
         { runs: [{ text: "Script: routes.changeHeight(ctx, { ids: [topRun], by }). Synthetic." }] },
       ],
     },

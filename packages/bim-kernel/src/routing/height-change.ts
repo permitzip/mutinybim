@@ -2,6 +2,7 @@
 import { elementsOfKind, isLiveElement } from "../store";
 import type { BimElement, ElementId } from "../types";
 import { isPlumbRiserSegment, linksOf, segmentAxis } from "./geometry";
+import { legPast } from "./topology";
 import { MAX_PITCH_IN_PER_FT } from "./pipe/design";
 import type { PortRef, RunSegment } from "./types";
 
@@ -40,14 +41,6 @@ function risesAtAngle(seg: RunSegment): boolean {
   return !seg.flex && !isPlumbRiserSegment(seg) && Math.abs(segmentAxis(seg).z) > Math.sin(Math.atan(MAX_PITCH_IN_PER_FT / 12)) + 1e-6;
 }
 
-/** The leg past `ref`: joined straight to it, or through one in-line fitting. */
-function legPast(elements: Elements, ref: PortRef | undefined): { readonly leg: RunSegment; readonly port: string } | null {
-  const el = ref && elements[ref.elementId];
-  const next = el?.kind === "run_fitting" && !el.host && el.ports.length === 2 ? el.ports.find((p) => p.id !== ref?.port)?.link : ref;
-  const leg = next && elements[next.elementId];
-  return next && leg?.kind === "run_segment" ? { leg, port: next.port } : null;
-}
-
 /**
  * The elbow to move in place of `seg`, a named piece that rises at an angle off level legs nobody named, when those start at a tap on a
  * trunk that stays and isn't plumb. Neither the legs nor the tap can change height, so the piece stretches at its other end instead.
@@ -56,8 +49,10 @@ function elbowAbove(elements: Elements, named: ReadonlySet<ElementId>, seg: RunS
   if (!risesAtAngle(seg)) return null;
   const held = (ref: PortRef | undefined): boolean => {
     let at = ref;
-    for (let steps = 0; at && steps < 32; steps++) {
-      const past = legPast(elements, at);
+    const visited = new Set<ElementId>();
+    while (at && !visited.has(at.elementId)) {
+      visited.add(at.elementId);
+      const past = legPast((id) => elements[id], at);
       if (!past || named.has(past.leg.id) || isPlumbRiserSegment(past.leg) || risesAtAngle(past.leg)) return false;
       at = past.port === "start" ? past.leg.links.end : past.leg.links.start;
       const tap = at && elements[at.elementId];
@@ -67,8 +62,9 @@ function elbowAbove(elements: Elements, named: ReadonlySet<ElementId>, seg: RunS
     return false;
   };
   const { start, end } = seg.links;
-  if (held(start) === held(end)) return null;
-  const free = held(start) ? end : start;
+  const heldStart = held(start);
+  if (heldStart === held(end)) return null;
+  const free = heldStart ? end : start;
   const elbow = free && elements[free.elementId];
   return elbow?.kind === "run_fitting" && !elbow.host ? elbow.id : null;
 }

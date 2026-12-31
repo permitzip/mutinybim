@@ -1,4 +1,4 @@
-import { isFaceConnection } from "./topology";
+import { isFaceConnection, legPast } from "./topology";
 import { KernelError, type TrackedReader } from "../model";
 import type { BimElement, ElementId, PartInstance } from "../types";
 import { add3, dot3, isPlumbLeg, len3, linkAt, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
@@ -300,12 +300,11 @@ export class RunPropagator {
 
   /** The far end's move that the leg past `ref` and the takeoff it ends on can take up between them (`absorbIntoTakeoff`), or null. */
   private takeoffShift(ref: PortRef | undefined, d: RunPoint, u: RunPoint): RunPoint | null {
-    const el = ref ? this.current(ref.elementId) : null;
-    if (!ref || !el) return null;
-    const next = el.kind === "run_segment" ? ref : el.kind === "run_fitting" && !el.host && el.ports.length === 2 ? el.ports.find((p) => p.id !== ref.port)?.link : undefined;
-    const leg = next ? this.current(next.elementId) : null;
-    if (!next || leg?.kind !== "run_segment" || leg.flex || leg.branches.length > 0 || this.moving.has(leg.id) || this.moved.has(leg.id)) return null;
-    const a = this.heldTrunkAxis(next.port === "start" ? leg.links.end : leg.links.start);
+    const past = legPast((id) => this.current(id), ref);
+    if (!past) return null;
+    const { leg, port } = past;
+    if (leg.flex || leg.branches.length > 0 || this.moving.has(leg.id) || this.moved.has(leg.id)) return null;
+    const a = this.heldTrunkAxis(port === "start" ? leg.links.end : leg.links.start);
     const p = segmentAxis(leg);
     const fit = a && absorbIntoTakeoff(d, u, p, a);
     return a && fit ? add3(scale3(a, fit.along), scale3(p, fit.grow)) : null;
@@ -316,14 +315,8 @@ export class RunPropagator {
    * transition, or joined end to end), or null when there is none.
    */
   private legAxisBeyond(ref: PortRef | undefined): RunPoint | null {
-    if (!ref) return null;
-    const el = this.current(ref.elementId);
-    if (el.kind === "run_segment") return segmentAxis(el);
-    if (el.kind !== "run_fitting" || el.host || el.ports.length !== 2) return null;
-    const out = el.ports.find((p) => p.id !== ref.port)?.link;
-    if (!out) return null;
-    const next = this.current(out.elementId);
-    return next.kind === "run_segment" ? segmentAxis(next) : null;
+    const past = legPast((id) => this.current(id), ref);
+    return past ? segmentAxis(past.leg) : null;
   }
 
   /** Where the far end of `seg` goes when its `end` moves by `d`: the next leg stretches if it can, else the piece moves square to itself. */

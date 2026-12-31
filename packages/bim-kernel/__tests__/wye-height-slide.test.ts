@@ -148,6 +148,17 @@ describe("raising the rising piece itself", () => {
     expect(seg(m, "b-s2").end.y).toBe(1800);
   });
 
+  it("reaches a tap past 33 level legs on a long branch", () => {
+    const points: P[] = Array.from({ length: 33 }, (_, i) => [5000 - 1000 * Math.floor(i / 2), 1000 + 1000 * Math.ceil(i / 2)]);
+    const m = branch([...points, [-11000, 18000, Z + 600], [-11000, 22000]]);
+    const was = m.head;
+    expect(collectHeightChange(was.elements, ["b-s35"]).stretchIds).toEqual(["b-s35"]);
+    m.ok(raise(m, ["b-s35"], 200));
+    whole(m, was);
+    expect(wye(m).host?.s).toBe(6000);
+    expect(seg(m, "b-s34").end.y).toBe(17800);
+  });
+
   it("still takes its own two elbows when nothing holds it", () => {
     const m = twoLevels("free");
     m.ok({ type: "route_run", idPrefix: "f", levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: 101.6, material: "pvc" }, insulation: null, system: { id: "sys", kind: "vent", name: "Pipe" }, elevationMm: Z, riseStyle: "45", points: [{ x: 0, y: 0 }, { x: 2000, y: 0, elevationMm: Z + 600 }, { x: 6000, y: 0 }] });

@@ -10,6 +10,18 @@ type Elements = Readonly<Record<string, BimElement>>;
 /** Why a `run_fitting` is orphaned and serves no live run or hosted inline function. */
 export type OrphanedFittingReason = "zero_links" | "dead_branch_takeoff" | "fitting_only_island";
 
+/** The next run, joined directly or through one inline fitting.
+ * A callback lets command propagation record reads against its working copy. */
+export function legPast(read: (id: ElementId) => BimElement | undefined, ref: PortRef | undefined): { readonly leg: RunSegment; readonly port: string } | null {
+  if (!ref) return null;
+  const el = read(ref.elementId);
+  if (el?.kind === "run_segment") return { leg: el, port: ref.port };
+  if (el?.kind !== "run_fitting" || el.host || el.ports.length !== 2) return null;
+  const next = el.ports.find((p) => p.id !== ref.port)?.link;
+  const leg = next && read(next.elementId);
+  return next && leg?.kind === "run_segment" ? { leg, port: next.port } : null;
+}
+
 /** True for branch takeoffs hosted on a continuous trunk (every hosted fitting except inline accessories). */
 export function isBranchTakeoff(el: RunFitting): boolean {
   return el.host !== undefined && el.fittingType !== "accessory";
