@@ -9213,7 +9213,7 @@ export interface CopyDetached { readonly copyId: string; readonly field: "host" 
 /** A door or window copied with its wall: station along the wall and sill, mm. */
 export interface CopiedOpening { readonly sourceId: string; readonly copyId: string; readonly hostId: string; readonly openingType: string; readonly stationMm: number; readonly sillMm: number }
 /** A part mounted on a copied wall and listed with it: mounted on the wall's copy (hostId) at the same station, face (side, for wall_face) and height above its level, mm. */
-export interface CopiedMountedPart { readonly sourceId: string; readonly copyId: string; readonly hostId: string; readonly mount: "wall_face" | "element"; readonly stationMm: number; readonly side?: 1 | -1; readonly offsetMm: number }
+export interface CopiedMountedPart { readonly sourceId: string; readonly copyId: string; readonly hostId: string; readonly mount: "wall_face" | "element"; readonly stationMm: number; readonly side?: 1 | -1 | "start" | "end"; readonly offsetMm: number }
 /** What a copied wall or opening leaves behind, and why. */
 export interface CopyLeftBehind { readonly id: string; readonly kind: "unselected_opening" | "wall_mounted_part" | "drawing_tag" | "group" | "joined_wall"; readonly sourceId: string; readonly reason: string }
 /** One end of a copied wall that meets another wall, on the target or at the source: its join there and at the source, the copies it meets in place of the source's partners (rewired), partners not copied (lost) and walls already on the level it now meets (met). */
@@ -9336,8 +9336,8 @@ export interface SiteLocationReport {
 }
 /** Measure station along the beam in plan. Only followXY: true opts into plan translation. */
 export interface BeamMountSpec { readonly beam: string; readonly station: Measure; readonly followXY?: boolean }
-/** Wall-face placement. A type's wall_recess_offset shifts its pocket vertically, leaving the placement height unchanged. */
-export interface WallMountSpec { readonly wall: string; readonly along?: Measure; readonly side?: 1 | -1; readonly toward?: PlanPoint; readonly offset?: Measure }
+/** Wall-face placement (long faces 1 | -1 including joined outer corners, or end faces "start" | "end"). A type's wall_recess_offset shifts its pocket vertically, leaving the placement height unchanged. */
+export interface WallMountSpec { readonly wall: string; readonly along?: Measure; readonly side?: 1 | -1 | "start" | "end"; readonly toward?: PlanPoint; readonly offset?: Measure }
 /** Linked IFC wall-face placement for equipment.place(ctx, { ..., onLinkedWall }). */
 export interface LinkedWallPlaceSpec { readonly linkedModelId?: string; readonly globalId?: string; readonly toward?: PlanPoint; readonly maxDistance?: Measure; readonly offset?: Measure }
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }

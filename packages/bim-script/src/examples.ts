@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "wall-end-and-corner", title: "Mount a device on a wall's end and on a joined outer corner",
+    builds: "Builds an L-corner of two 150 mm walls, places a switch on the free end face (side: \"end\") and a sensor on the outer corner stretch past the wall's centreline end (along: -40 mm), lengthens the wall to show the wall-end switch follows automatically, and confirms building.hostReview treats both as sound.",
+    topics: ["wall end", "end of wall", "narrow end", "wall start", "joined corner", "outer corner", "past_wall_end", "onWall", "wall_face", "hostReview", "equipment.place", "equipment.hostOnWall", "switch on wall end"] },
   { name: "open-web-steel-joists", title: "Open-web steel joists and joist girders",
     builds: "Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.",
     topics: ["structural.steelJoist", "open web steel joist", "joist girder", "SJI", "bar joist", "joist loads", "OWSJ"] },
