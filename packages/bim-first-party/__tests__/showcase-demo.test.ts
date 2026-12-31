@@ -2155,6 +2155,7 @@ describe("createShowcaseDemoModel", () => {
       "P-155",
       "P-157",
       "P-160",
+      "P-162",
       "P-164",
       "P-501",
       "Q-001",
@@ -3147,6 +3148,12 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-160") {
         // One small section and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p160-upward-outlets")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-162") {
+        // Two small plans and a note: a sparse sheet on purpose. The right one alone shows the sump under the slab.
+        const printed = sceneToSvg(scene);
+        expect(printed.match(/>SP-162A</g)).toHaveLength(2);
+        expect(printed.match(/>SP-162B</g)).toHaveLength(1);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-153") {
         // One short synthetic drain, one branch and one note: a sparse sheet on purpose.

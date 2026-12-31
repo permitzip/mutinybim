@@ -559,6 +559,7 @@ import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
 import { showcaseHideCategories } from "./showcase-hide-categories";
 import { UPWARD_OUTLETS_SYSTEM, showcaseUpwardOutletRuns, showcaseUpwardOutletSheet } from "./showcase-upward-outlets";
+import { showcaseEquipmentBelowSlab } from "./showcase-equipment-below-slab";
 import { showcaseDrainageAnglesRuns, showcaseDrainageAnglesSheet, DRAINAGE_ANGLES_SYSTEM } from "./showcase-drainage-angles";
 import { showcaseUnequalDrainsRuns, showcaseUnequalDrainsSheet, UNEQUAL_DRAINS_SYSTEM } from "./showcase-unequal-drains";
 import { CROSS_LEVEL_SYSTEM, showcaseCrossLevelJoins, showcaseCrossLevelRuns, showcaseCrossLevelSheet } from "./showcase-cross-level-branch";
@@ -10178,6 +10179,8 @@ function buildShowcase(modelId: string): ModelState {
   // P-160 (#406): outlets that face up, each to its own riser or header.
   m = runCmds(m, showcaseUpwardOutletRuns());
   m = runCmds(m, showcaseUpwardOutletSheet(m));
+  // P-162 (#407): a sump under the slab, on its level's plan with and without equipment below the bottom.
+  m = runCmds(m, showcaseEquipmentBelowSlab());
   // P-153 (#383): a 1½ in. drain made 3 in. before a 3 in. drain joins it.
   m = runCmds(m, showcaseUnequalDrainsRuns());
   m = runCmds(m, showcaseUnequalDrainsSheet(m));
