@@ -136,6 +136,15 @@ describe("a schedule split into sections", () => {
     expect(sheetViewportOverlaps(m, "s1")).toEqual([]);
   });
 
+  it("shares one plan per snapshot without reusing it across read scopes", () => {
+    const model = long();
+    const original = plan(model);
+    const limited = { ...model, partialRead: true };
+    expect(plan(model)).toBe(original);
+    expect(plan(limited)).not.toBe(original);
+    expect(plan(model)).toBe(original);
+  });
+
   it("keeps to a set height", () => {
     const m = run(base(60), section("a", "s1", 20, { maxHeightMm: 120 }), section("b", "s1", 260, { maxHeightMm: 90 }), section("c", "s1", 500));
     expect(table(m, "a").size.y).toBeLessThanOrEqual(120.05);

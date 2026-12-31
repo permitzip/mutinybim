@@ -165,21 +165,23 @@ export interface ScheduleSectionPlan {
 }
 
 interface Entry {
-  /** Everything besides the elements the plan can follow. */
+  /** View and ambient rendering contexts in addition to the snapshot. */
   readonly on: readonly unknown[];
   readonly plan: ScheduleSectionPlan | null;
 }
 
-const byElements = new WeakMap<ModelState["elements"], Map<string, Entry>>();
+// Two reads can share elements and connections while differing in revision
+// or completeness. A form may depend on either, including on a split sheet.
+const bySnapshot = new WeakMap<ModelState, Map<string, Entry>>();
 
 /** How a schedule view's sections print, or null when the schedule isn't split (or isn't placed). */
 export function scheduleSectionPlan(model: ModelState, view: ViewElement): ScheduleSectionPlan | null {
   if (view.viewType !== "schedule") return null;
   const placements = documentIndex(model).placementsByView.get(view.id) ?? [];
   if (!placements.some((vp) => vp.scheduleSection)) return null;
-  const on = [view, model.connections, model.settings, activePackSet(), fieldProviderRegistry(), measuringCapitals()];
-  let plans = byElements.get(model.elements);
-  if (!plans) byElements.set(model.elements, (plans = new Map<string, Entry>()));
+  const on = [view, activePackSet(), fieldProviderRegistry(), measuringCapitals()];
+  let plans = bySnapshot.get(model);
+  if (!plans) bySnapshot.set(model, (plans = new Map<string, Entry>()));
   const hit = plans.get(view.id);
   if (hit?.on.every((v, i) => v === on[i])) return hit.plan;
   const plan = planSections(model, view, inSectionOrder(placements));
