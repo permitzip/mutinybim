@@ -4649,6 +4649,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "data-center-cooling-sizing",
+    title: "Data center cooling, CRAC/CRAH redundancy & PUE sizing",
+    builds: "Runs ASHRAE TC 9.9 thermal envelope, containment airflow, Uptime Institute redundancy (N+1 and N+2), and ASHRAE 90.4 MLC/PUE sizing for an enterprise data hall (DH-1) and a high-density AI/HPC pod (DH-2), placing both live calculation blocks side-by-side on sheet M-510.",
+    topics: ["data center", "data hall", "ashrae tc 9.9", "ashrae 90.4", "crac", "crah", "hot aisle containment", "in-row cooling", "pue", "mlc", "redundancy", "calc block", "mech.data_center_cooling"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

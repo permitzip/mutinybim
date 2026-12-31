@@ -153,6 +153,9 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["NdsTimberColumnCheckResult", 'Same<Omit<K.NdsTimberColumnCheckResult, "calculation">, Omit<R.NdsTimberColumnCheckResult, "calculation">>'],
   ["NdsTimberColumnBlockSpec", "Same<Parameters<typeof K.structural.ndsTimberColumnBlock>[0], R.NdsTimberColumnBlockSpec>"],
   ["NdsTimberColumnBlockResult", "Same<ReturnType<typeof K.structural.ndsTimberColumnBlock>, R.NdsTimberColumnBlockResult>"],
+  ["DataCenterCoolingSpec", "Same<Parameters<typeof K.mechanical.dataCenterCooling>[1], R.DataCenterCoolingSpec>"],
+  ["DataCenterCoolingBlockSpec", "Same<Parameters<typeof K.mechanical.dataCenterCoolingBlock>[0], R.DataCenterCoolingBlockSpec>"],
+  ["DataCenterCoolingBlock", "Same<ReturnType<typeof K.mechanical.dataCenterCoolingBlock>, R.DataCenterCoolingBlock>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],
