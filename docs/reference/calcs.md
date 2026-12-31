@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **31/134 calcs** (82 cases, 24 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 14/64 (48 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **30 / 133** | **78** | **23** |
+| `struct` | 14 / 64 | 48 | 6 |
+| **Total** | **31 / 134** | **82** | **24** |
 
 ## Calculations
 
