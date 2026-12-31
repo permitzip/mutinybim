@@ -331,6 +331,41 @@ export {
   rcBeamSheetSpec,
 } from "./rc-beam-sheet";
 export {
+  MAX_SPECIAL_WALL_SPACING_IN,
+  MIN_WALL_RHO,
+  PHI_SHEAR_SPECIAL_CONTROLLED,
+  RC_SHEAR_WALL_CALC,
+  RC_SHEAR_WALL_CALC_ID,
+  RC_SHEAR_WALL_CALC_VERSION,
+  RC_SHEAR_WALL_EXAMPLE,
+  RC_SHEAR_WALL_INPUTS_NOTE,
+  RC_SHEAR_WALL_SCOPE_NOTE,
+  rcShearWall,
+  rcShearWallInputSchema,
+  runRcShearWall,
+  wallAlphaC,
+  type RcShearWallCategory,
+  type RcShearWallDuctilityClass,
+  type RcShearWallInput,
+  type RcShearWallOutputItem,
+  type RcShearWallParsed,
+  type RcShearWallResult,
+  type RcShearWallSbeMethod,
+  type RcShearWallSbeStatus,
+  type RcShearWallShearCapMode,
+  type RcShearWallStatus,
+} from "./rc-shear-wall";
+export { RC_SHEAR_WALL_REFERENCES } from "./rc-shear-wall-references";
+export {
+  RC_SHEAR_WALL_NUMBER_KEYS,
+  RC_SHEAR_WALL_SHEET,
+  RC_SHEAR_WALL_SHEET_ID,
+  RC_SHEAR_WALL_SOURCED_KEYS,
+  rcShearWallInputsFromOptions,
+  rcShearWallSheetOptions,
+  rcShearWallSheetSpec,
+} from "./rc-shear-wall-sheet";
+export {
   prestressedMember,
   prestressedMemberInputSchema,
   concreteModulusKsi,

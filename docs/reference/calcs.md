@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **31/134 calcs** (82 cases, 24 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 14/64 (48 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **30 / 133** | **78** | **23** |
+| `struct` | 14 / 64 | 48 | 6 |
+| **Total** | **31 / 134** | **82** | **24** |
 
 ## Calculations
 
@@ -130,6 +130,7 @@ Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civi
 | `struct.rafter_ties` | Rafter tie and collar tie forces | struct | Two rafters leaning on a ridge board: the pull in the ties that stop them pushing the walls out, the moment a raised tie puts in the rafters, and the pull at the ridge under uplift, by statics, against capacities the engineer states with a source. A collar tie is never counted as a rafter tie. | 2 (2 hand; 1 edge) |
 | `struct.rc_beam` | ACI 318-19 RC beam flexure, one-way shear & reinforcement limits | struct | Reinforced concrete rectangular and flanged T-beam flexure (Whitney stress block / strain compatibility, Table 21.2.2 φ, §9.3.3.1 ductility, §9.6.1.2 As,min with §9.6.1.3 4/3 relief) and one-way shear (Table 22.5.5.1 Vc with λs size effect when Av < Av,min, Vs, §22.5.1.2 Vs,max, Table 9.7.6.2.2 smax). | 4 (4 hand; 1 edge) |
 | `struct.rc_column` | Tied concrete column (ACI 318-19) | struct | A short tied rectangular reinforced concrete column to ACI 318-19: the φPn,max axial cap, the axial-moment strength by strain compatibility at the load's eccentricity (Bresler for biaxial bending), steel ratio, bar spacing, ties and a slenderness flag; pass or fail per check. | none yet |
+| `struct.rc_shear_wall` | ACI 318-19 RC structural shear wall design (Ch. 11 & §18.10) | struct | Reinforced concrete ordinary (Chapter 11) and special (§18.10) structural shear wall design: aspect ratio αc, minimum distributed web steel & curtain limits, in-plane shear with 10/8·Acv·√f'c caps and §21.2.4.1 φv, exact strain-compatibility P-M axial-flexural strength (compression or tension/uplift), §18.10.6.2/§18.10.6.3 Special Boundary Element triggers, and §22.9 base sliding shear friction. | 4 (4 hand; 1 edge) |
 | `struct.shear_wall_from_model` | Modeled shear wall check (from modeled walls) | struct | Reads selected modeled wall elements (by wall_ids or level + axis line) and their hosted openings, subtracts openings to derive full-height solid shear wall piers, distributes line shear proportionally by counted segment length, and computes unit shear v = V / sum(L), aspect ratios h/L, overturning moments, dead-load counter-moments, factored uplift and net chord forces in the active or selected phase, and utilization against caller-supplied capacity. Also accepts explicit wall geometry for standalone hand-worked verification. | 5 (5 hand) |
 | `struct.shear_wall_unit_shear` | Shear wall unit shear and hold-down tension | struct | Segmented shear wall line statics: unit shear v = V/ΣL, overturning moment M_ot = v·L_i·h_i, aspect ratio h/L, uniform roof uplift M_u and stabilizing dead load M_r, hold-down tension T_hd = max(0, (M_ot + M_u - M_r)/a) using toe-to-anchor arm a, and optional shear and hold-down utilization against sourced capacities (null with a Not checked warning when omitted). | 4 (4 hand) |
 | `struct.simple_beam` | Simple beam | struct | End reactions, the largest bending moment and its utilisation for a simply supported beam under a uniform load and point loads (one service-level case); given E and I, or E and a verified Ix from an explicit structural lookup table, also the largest elastic deflection and where it is. | 3 (3 hand; 2 edge) |

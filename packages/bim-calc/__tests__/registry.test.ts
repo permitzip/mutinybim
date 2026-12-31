@@ -227,6 +227,7 @@ describe("the catalogue", () => {
       "struct.rafter_ties",
       "struct.rc_beam",
       "struct.rc_column",
+      "struct.rc_shear_wall",
       // Modeled shear wall check fed from modeled walls (#2318).
       "struct.shear_wall_from_model",
       "struct.shear_wall_unit_shear",

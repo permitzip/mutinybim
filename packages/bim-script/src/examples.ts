@@ -24,6 +24,28 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  {
+    name: "rc-shear-wall",
+    title: "ACI 318-19 reinforced concrete structural shear wall design (Ch. 11 & §18.10)",
+    builds:
+      "Runs ACI 318-19 reinforced concrete structural shear wall checks (`struct.rc_shear_wall`) via `structural.rcShearWallCheck` covering aspect ratio αc, minimum distributed web steel and two-curtain rules, in-plane shear with 10/8·Acv·√f'c caps, exact strain-compatibility P-M axial-flexural strength (compression and uplift tension), Special Boundary Element triggers (§18.10.6.2/§18.10.6.3), and §22.9 base sliding shear friction, then places the live calculation block on sheet S-797 via `structural.rcShearWallBlock`.",
+    topics: [
+      "rc shear wall",
+      "concrete shear wall",
+      "reinforced concrete wall",
+      "ACI 318-19 shear wall",
+      "special structural wall",
+      "special boundary element",
+      "SBE",
+      "18.10",
+      "shear friction",
+      "base sliding",
+      "structural.rcShearWallCheck",
+      "structural.rcShearWallBlock",
+      "struct.rc_shear_wall",
+      "S-797",
+    ],
+  },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

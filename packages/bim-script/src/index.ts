@@ -534,6 +534,23 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  RcShearWallBarSize,
+  RcShearWallBlockResult,
+  RcShearWallBoundaryBarsSpec,
+  RcShearWallCategory,
+  RcShearWallCheckResult,
+  RcShearWallCheckSpec,
+  RcShearWallDuctilityClass,
+  RcShearWallOutputItem,
+  RcShearWallResult,
+  RcShearWallSbeMethod,
+  RcShearWallSbeStatus,
+  RcShearWallShearCapMode,
+  RcShearWallSourcedValue,
+  RcShearWallStatus,
+  RcShearWallWebBarsSpec,
+} from "./kit-rc-shear-wall";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

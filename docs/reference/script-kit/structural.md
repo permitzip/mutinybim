@@ -10,6 +10,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.rcBeamCheck`](#structuralrcbeamcheck): Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax.
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.rcShearWallCheck`](#structuralrcshearwallcheck): Check an ordinary (Ch. 11) or special (§18.10) reinforced concrete structural shear wall per ACI 318-19 (`struct.rc_shear_wall`): wall aspect ratio hw/lw and αc (§11.5.4.3/§18.10.4.1), minimum distributed web steel ρt/ρl >= 0.0025 and two-curtain limits (§18.10.2.2), in-plane shear Vn with 10/8·Acv·√f'c caps and §21.2.4.1 φv, exact strain-compatibility P-M axial-flexural strength (compression or tension/uplift), Special Boundary Element triggers (§18.10.6.2 displacement & §18.10.6.3 stress) with lbe,req, and §22.9 base construction-joint shear friction sliding.
+- [`structural.rcShearWallBlock`](#structuralrcshearwallblock): Build a live `struct.rc_shear_wall` ACI 318-19 reinforced concrete structural shear wall calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
@@ -329,6 +331,97 @@ export default defineScript({
     });
     const sheet = documents.sheet(ctx, { number: "S-710", name: "RC BEAM CALCULATION" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(30), y: units.mm(30) }, { title: "RC BEAM B-101 (ACI 318-19)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.rcShearWallCheck
+
+Check an ordinary (Ch. 11) or special (§18.10) reinforced concrete structural shear wall per ACI 318-19 (`struct.rc_shear_wall`): wall aspect ratio hw/lw and αc (§11.5.4.3/§18.10.4.1), minimum distributed web steel ρt/ρl >= 0.0025 and two-curtain limits (§18.10.2.2), in-plane shear Vn with 10/8·Acv·√f'c caps and §21.2.4.1 φv, exact strain-compatibility P-M axial-flexural strength (compression or tension/uplift), Special Boundary Element triggers (§18.10.6.2 displacement & §18.10.6.3 stress) with lbe,req, and §22.9 base construction-joint shear friction sliding. Requires `{ value, source }` provenance on fc_psi and fy_psi. Read-only.
+
+```ts
+rcShearWallCheck(ctx: ScriptContext, spec: RcShearWallCheckSpec): RcShearWallCheckResult
+```
+
+Topics: structural, concrete, reinforced concrete, rc shear wall, concrete shear wall, ACI 318, ACI 318-19, special structural wall, special boundary element, SBE, in-plane shear, P-M interaction, shear friction, base sliding, struct.rc_shear_wall
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.rcShearWallCheck(ctx, {
+      mark: "SW-1",
+      category: "special",
+      lw_in: 180,
+      h_in: 12,
+      hw_in: 420,
+      fc_psi: { value: 5000, source: "Synthetic structural notes" },
+      fy_psi: { value: 60000, source: "ASTM A706 Grade 60" },
+      curtains: 2,
+      transverse_bars: { bar_size: "#4", spacing_in: 10 },
+      longitudinal_bars: { bar_size: "#4", spacing_in: 10 },
+      boundary_bars: { count: 6, bar_size: "#7" },
+      lbe_in: 24,
+      pu_kip: 450,
+      vu_kip: 260,
+      mu_kip_ft: 3200,
+      delta_u_over_hw: 0.006,
+      flexure_controlled_shear: true,
+    });
+    ctx.report("RC shear wall", { status: res.status, phiVnKip: res.detail.phiVnKip, phiMnKipFt: res.detail.phiMnKipFt, sbeStatus: res.detail.sbeStatus });
+  },
+});
+```
+
+</details>
+
+## structural.rcShearWallBlock
+
+Build a live `struct.rc_shear_wall` ACI 318-19 reinforced concrete structural shear wall calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates wall category, geometry, sourced concrete/steel strengths, distributed and boundary reinforcement, demands, optional δu/hw, and friction coefficient upfront before placing on a sheet.
+
+```ts
+rcShearWallBlock(spec: RcShearWallCheckSpec): RcShearWallBlockResult
+```
+
+Topics: structural, concrete, rc shear wall, concrete shear wall, ACI 318-19, special boundary element, calc block, live block, sheet, placeCalcBlock, struct.rc_shear_wall
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.rcShearWallBlock({
+      mark: "SW-1",
+      category: "special",
+      lw_in: 180,
+      h_in: 12,
+      hw_in: 420,
+      fc_psi: { value: 5000, source: "Synthetic structural notes" },
+      fy_psi: { value: 60000, source: "ASTM A706 Grade 60" },
+      curtains: 2,
+      transverse_bars: { bar_size: "#4", spacing_in: 10 },
+      longitudinal_bars: { bar_size: "#4", spacing_in: 10 },
+      boundary_bars: { count: 6, bar_size: "#7" },
+      lbe_in: 24,
+      pu_kip: 450,
+      vu_kip: 260,
+      mu_kip_ft: 3200,
+      delta_u_over_hw: 0.006,
+      flexure_controlled_shear: true,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-797", name: "RC SHEAR WALL DESIGN" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: "RC SHEAR WALL SW-1 (ACI 318-19)", options: block.options });
   },
 });
 ```

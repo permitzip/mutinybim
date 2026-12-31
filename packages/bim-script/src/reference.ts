@@ -3837,6 +3837,59 @@ export interface RcBeamResult {
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
 export interface RcBeamBlockResult { readonly template: "struct.rc_beam"; readonly options: Readonly<Record<string, string | number>> }
+export type RcShearWallBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type RcShearWallCategory = "ordinary" | "special";
+export type RcShearWallShearCapMode = "single_wall" | "wall_group";
+export type RcShearWallDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
+export type RcShearWallSbeStatus = "required" | "not_required" | "not_applicable";
+export type RcShearWallSbeMethod = "displacement_18_10_6_2" | "stress_18_10_6_3" | "not_applicable";
+export type RcShearWallStatus = "PASS" | "FAIL";
+export interface RcShearWallSourcedValue { readonly value: number; readonly source: string }
+export interface RcShearWallWebBarsSpec { readonly bar_size: RcShearWallBarSize; readonly spacing_in: number }
+export interface RcShearWallBoundaryBarsSpec { readonly count: number; readonly bar_size: RcShearWallBarSize }
+export interface RcShearWallCheckSpec {
+  readonly mark?: string; readonly category: RcShearWallCategory; readonly lw_in: number; readonly h_in: number; readonly hw_in: number;
+  readonly h_story_in?: number; readonly fc_psi: RcShearWallSourcedValue; readonly fy_psi: RcShearWallSourcedValue;
+  readonly lambda?: number; readonly curtains?: 1 | 2;
+  readonly rho_t?: number; readonly s_t_in?: number; readonly transverse_bars?: RcShearWallWebBarsSpec;
+  readonly rho_l?: number; readonly s_l_in?: number; readonly longitudinal_bars?: RcShearWallWebBarsSpec;
+  readonly as_boundary_in2?: number; readonly boundary_bars?: RcShearWallBoundaryBarsSpec;
+  readonly lbe_in?: number; readonly cover_in?: number;
+  readonly pu_kip: number; readonly vu_kip: number; readonly mu_kip_ft: number;
+  readonly delta_u_over_hw?: number; readonly flexure_controlled_shear?: boolean;
+  readonly shear_cap_mode?: RcShearWallShearCapMode; readonly friction_mu?: number; readonly check_sliding?: boolean;
+}
+export interface RcShearWallOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface RcShearWallResult {
+  readonly status: RcShearWallStatus; readonly failedChecks: readonly string[]; readonly category: RcShearWallCategory;
+  readonly lwIn: number; readonly hIn: number; readonly hwIn: number; readonly hStoryIn: number | null; readonly storySlenderness: number | null;
+  readonly agIn2: number; readonly acvIn2: number; readonly sElasticIn3: number; readonly hwOverLw: number; readonly alphaC: number;
+  readonly fcPsi: number; readonly fyPsi: number; readonly lambda: number; readonly beta1: number; readonly rootFcShearPsi: number;
+  readonly curtains: 1 | 2; readonly twoCurtainsRequired: boolean; readonly twoCurtainsReason: string | null; readonly curtainsOk: boolean;
+  readonly rhoT: number; readonly rhoL: number; readonly rhoMin: number; readonly rhoTOk: boolean; readonly rhoLOk: boolean; readonly squatRhoLOk: boolean;
+  readonly transverseLabel: string | null; readonly longitudinalLabel: string | null;
+  readonly sTIn: number | null; readonly sLIn: number | null; readonly sMaxIn: number; readonly spacingTOk: boolean | null; readonly spacingLOk: boolean | null;
+  readonly lbeIn: number; readonly coverIn: number; readonly dtIn: number;
+  readonly asBoundaryEachIn2: number; readonly boundaryBarsLabel: string | null; readonly asWebVertIn2: number; readonly asTotalVertIn2: number;
+  readonly shearCapMode: RcShearWallShearCapMode;
+  readonly vnConcreteKip: number; readonly vnSteelKip: number; readonly vnRawKip: number;
+  readonly vnMaxSingleKip: number; readonly vnMaxGroupKip: number; readonly vnMaxGoverningKip: number; readonly vnCapped: boolean;
+  readonly vnKip: number; readonly phiShear: number; readonly phiShearBasis: string; readonly phiVnKip: number;
+  readonly vuKip: number; readonly shearUtilization: number; readonly shearOk: boolean;
+  readonly puKip: number; readonly muKipFt: number; readonly p0Kip: number; readonly phiPnMaxKip: number; readonly phiPnTensionKip: number; readonly axialOk: boolean;
+  readonly cIn: number; readonly aIn: number; readonly epsT: number; readonly epsTy: number; readonly epsTensionControlledLimit: number;
+  readonly ductilityClass: RcShearWallDuctilityClass; readonly phiFlexure: number;
+  readonly mnKipFt: number; readonly phiMnKipFt: number; readonly flexureUtilization: number | null; readonly flexureOk: boolean;
+  readonly sigmaMaxPsi: number; readonly sbeStressLimitPsi: number; readonly sbeStressRatio: number; readonly sbeStressTriggered: boolean;
+  readonly deltaUOverHw: number | null; readonly sbeDisplacementApplicable: boolean; readonly cLimitIn: number | null; readonly sbeDisplacementTriggered: boolean | null;
+  readonly sbeMethod: RcShearWallSbeMethod; readonly sbeStatus: RcShearWallSbeStatus; readonly lbeReqIn: number | null; readonly sbeLengthOk: boolean;
+  readonly checkSliding: boolean; readonly frictionMu: number; readonly avfIn2: number; readonly clampingKip: number;
+  readonly vnSlidingRawKip: number; readonly vnSlidingMaxKip: number; readonly vnSlidingKip: number;
+  readonly phiSliding: number; readonly phiVnSlidingKip: number; readonly slidingUtilization: number | null; readonly slidingOk: boolean;
+  readonly outputs: Readonly<Record<string, RcShearWallOutputItem>>;
+}
+export interface RcShearWallCheckResult { readonly calc: "struct.rc_shear_wall"; readonly status: RcShearWallStatus; readonly detail: RcShearWallResult; readonly calculation: RunResult }
+export interface RcShearWallBlockResult { readonly template: "struct.rc_shear_wall"; readonly options: Readonly<Record<string, string | number | boolean>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
