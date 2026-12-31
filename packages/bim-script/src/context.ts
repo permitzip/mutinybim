@@ -12,6 +12,7 @@ import {
   bcfFindingInputsSchema,
   type BcfFindingInput,
   type SurfaceCoverageConfirmation,
+  metricSectionsProblem,
   metricSetProblem,
   acceptGhostsCommand,
   commandIssueMessage,
@@ -62,6 +63,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { exportRecordEvidenceIds } from "@permitzip/bim-kernel/formats";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { policyForModel, withModelPolicy } from "@permitzip/bim-kernel/policy";
 import { scriptSourceIssues, type ScriptKind, type ScriptValue } from "@permitzip/bim-library";
 import { activeLintRules, ruleSettingsEntryProblem } from "@permitzip/bim-lint";
 import { CalcModelKey } from "./calc-model-key";
@@ -954,6 +956,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (pts.some((p) => !p || typeof p.name !== "string" || typeof p.code !== "string" || ![p.x, p.y, p.z].every((v) => typeof v === "number" && Number.isFinite(v)))) {
           throw new ScriptRunError("ctx.export points: each point needs a name, a code and a finite x, y and z in model millimetres.");
         }
+        if (pts.some((p) => p.anchorType !== undefined && (typeof p.anchorType !== "string" || !p.anchorType.trim() || p.anchorType.trim().length > 80 || /[\r\n]/.test(p.anchorType)))) {
+          throw new ScriptRunError("ctx.export points: anchorType must be 1 to 80 characters without line breaks.");
+        }
+        if (pts.some((p) => p.embedmentMm !== undefined && (typeof p.embedmentMm !== "number" || !Number.isFinite(p.embedmentMm) || p.embedmentMm <= 0))) {
+          throw new ScriptRunError("ctx.export points: embedmentMm must be a finite length greater than zero.");
+        }
       }
       if (request.zones !== undefined) {
         const zones = request.zones;
@@ -1005,6 +1013,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (target !== "metrics-json") throw new ScriptRunError('ctx.export metrics is for target "metrics-json" only.');
         const problem = withPackSet(input.packs, () => metricSetProblem(request.metrics));
         if (problem) throw new ScriptRunError(`ctx.export metrics: ${problem}.`);
+      }
+      if (request.metricSections !== undefined) {
+        if (target !== "metrics-json") throw new ScriptRunError('ctx.export metricSections is for target "metrics-json" only.');
+        const problem = withPackSet(input.packs, () => metricSectionsProblem(request.metricSections));
+        if (problem) throw new ScriptRunError(`ctx.export metricSections: ${problem}.`);
       }
       if (target === "bcf" && findings === undefined && !input.slice.complete && !input.slice.reads.all) {
         const plans = bcfTopicPlans(working, request.questions === undefined ? {} : { questions: request.questions });
@@ -1065,12 +1078,19 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
         ...(request.zip === true ? { zip: true } : {}),
         ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
-        ...(request.points !== undefined ? { points: request.points.map(({ name, code, x, y, z }) => ({ name, code, x, y, z })) } : {}),
+        ...(request.points !== undefined ? {
+          points: request.points.map(({ name, code, x, y, z, anchorType, embedmentMm }) => ({
+            name, code, x, y, z,
+            ...(anchorType !== undefined ? { anchorType: anchorType.trim() } : {}),
+            ...(embedmentMm !== undefined ? { embedmentMm } : {}),
+          })),
+        } : {}),
         ...(request.columns !== undefined ? { columns: request.columns } : {}),
         ...(request.zones !== undefined ? { zones: request.zones.map(scriptSiteZoneCopy) } : {}),
         ...(request.questions !== undefined ? { questions: request.questions.map((q) => q.trim()) } : {}),
         ...(findings !== undefined ? { findings: structuredClone(findings) } : {}),
         ...(request.metrics !== undefined ? { metrics: structuredClone(request.metrics) } : {}),
+        ...(request.metricSections !== undefined ? { metricSections: structuredClone(request.metricSections) } : {}),
         ...(options !== undefined ? { options: structuredClone(options) } : {}),
         ...(render ? { render } : {}),
         ...(image ? { image } : {}),
@@ -1097,7 +1117,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({
         id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel || c.readsGivenModel === true,
         // Keep both levels of the registered summary private to the registry.
-        references: { count: c.references?.count ?? 0, kinds: { ...c.references?.kinds } },
+        references: { count: c.references?.count ?? 0, kinds: { ...c.references?.kinds }, ...(c.references?.edges ? { edges: c.references.edges } : {}) },
       }));
     },
     calc(asked) {
@@ -1168,10 +1188,14 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         const words = withPackSet(input.packs, () => pinnedReadMissingWords(id, input.slice, activePackSet(), input.carriedAddOns)) ?? `No add-on read "${id}" on this model. ctx.reads() lists them`;
         throw new ScriptRunError(`${words}${missingTradesWords(input.slice)}.`);
       }
-      const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
-        complete: input.slice.complete === true && !input.slice.areaOnly,
-        holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
-      }));
+      const policy = policyForModel(input.slice.policy, working.modelId);
+      const out: unknown = withModelPolicy(working.modelId, policy, () =>
+        withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
+          complete: input.slice.complete === true && !input.slice.areaOnly,
+          holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
+          ...(policy !== undefined ? { policy } : {}),
+        })),
+      );
       if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`);
       return out as T;
     },

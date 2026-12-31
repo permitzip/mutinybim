@@ -1,5 +1,6 @@
 import { segmentsKeepingStoredFlow, withUpgradePolicy, type ModelState, type ReviewDelegationLookup, type SurfaceCoverageConfirmation } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { policyForModel, withModelPolicy, type PolicyContext } from "@permitzip/bim-kernel/policy";
 import type { ScriptContext } from "./context";
 import type { ShowcaseRequest, ScriptBranchAction, ScriptExportRequest, ScriptRenderRequest } from "./output";
 import { runFlowReadIssue, ScriptReadError, type ModelSlice } from "./slice";
@@ -78,9 +79,11 @@ export class ScriptBuildError extends Error {
 }
 
 function runInWorkingScope<T>(w: Working, fn: () => T): T {
-  const { features } = w;
-  const run = features ? () => withUpgradePolicy((f) => features.has(f), fn) : fn;
-  return withPackSet(w.packs, run);
+  const { features, slice } = w;
+  const withFeatures = features ? () => withUpgradePolicy((f) => features.has(f), fn) : fn;
+  const withPacks = () => withPackSet(w.packs, withFeatures);
+  const modelId = w.model().modelId;
+  return slice?.policy ? withModelPolicy(modelId, slice.policy, withPacks) : withPacks();
 }
 
 /** Include direct ctx.render calls and earlier batches in the same run. */
@@ -215,6 +218,13 @@ export function sliceOf(ctx: ScriptContext): ModelSlice | undefined {
 /** Trusted-host delegation approval lookup bound by `runScript`, or undefined when no host supplied one. */
 export function reviewDelegationLookupOf(ctx: ScriptContext): ReviewDelegationLookup | undefined {
   return WORKING.get(ctx)?.reviewDelegationLookup;
+}
+
+/** The project/model-isolated policy context attached to this script's slice, when present. */
+export function policyOf(ctx: ScriptContext): PolicyContext | undefined {
+  const w = WORKING.get(ctx);
+  if (!w?.slice?.policy) return undefined;
+  return policyForModel(w.slice.policy, w.model().modelId);
 }
 
 /** A read helper must leave its ordinary diagnostics unconsumed during isolated trials. */
