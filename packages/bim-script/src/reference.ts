@@ -17988,7 +17988,7 @@ export interface CivilCadastralParcel {
   readonly grid: readonly { readonly easting: number; readonly northing: number }[];
   /** Model plan corners, mm. */
   readonly model: readonly { readonly x: number; readonly y: number }[];
-  readonly comparison?: { readonly zoneId: string; readonly toleranceMm: number; readonly maxGapMm: number; readonly class: "within_tolerance" | "outside_tolerance" };
+  readonly comparison?: { readonly zoneId: string; readonly toleranceMm: number; readonly maxGapMm: number; readonly maxEdgeGapMm: number; readonly class: "within_tolerance" | "outside_tolerance" };
   readonly proposedZone: { readonly type: "create_zone"; readonly zoneId: string; readonly name: string; readonly purpose: "civil.parcel"; readonly outline: { readonly levelId: string; readonly outline: readonly { readonly x: number; readonly y: number }[] } } | null;
   readonly note: string;
 }

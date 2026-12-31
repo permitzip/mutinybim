@@ -2984,7 +2984,8 @@ export const civil = {
   /**
    * Reads one parcel boundary from a GeoJSON or WKT file in the saved site's projected CRS and places it in the model
    * through the site frame (base point, true north, linear unit and grid scale). Reports corners, area, perimeter and the
-   * grid and model coordinates; with `compareZoneId`, the farthest gap to a parcel already drawn. Refuses a file in
+   * grid and model coordinates; with `compareZoneId`, both the farthest corner gap (`maxGapMm`) and exact edge-to-edge
+   * gap (`maxEdgeGapMm`) to a parcel already drawn, classifying tolerance by `maxEdgeGapMm`. Refuses a file in
    * another CRS (nothing is reprojected), more than one feature, holes, a self-crossing ring and files over 1 MiB or
    * 1000 corners. With `keepOnLevel` it proposes one `civil.parcel` zone, saved only when the person applies the run;
    * without it nothing is written. A reference, not a survey. Async: await it.

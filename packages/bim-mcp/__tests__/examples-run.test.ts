@@ -996,7 +996,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([{ label: "C-133 parcel review", value: {
       vertices: 4, gridScaleFactor: 0.99995, proposedZone: null,
-      comparison: { zoneId: "civil-parcel-1", toleranceMm: 10, class: "within_tolerance", maxGapMm: expect.closeTo(5.9, 1) },
+      comparison: { zoneId: "civil-parcel-1", toleranceMm: 10, class: "within_tolerance", maxGapMm: expect.closeTo(5.9, 1), maxEdgeGapMm: expect.closeTo(5.9, 1) },
     } }]);
     expect(result.model.elements["sheet-c133"]).toMatchObject({ kind: "sheet", number: "C-133" });
   }, 120_000);
