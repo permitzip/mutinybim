@@ -161,6 +161,7 @@ const SelectionPanel = dynamic(() => import('./SelectionPanel').then((m) => m.Se
 const GroupProperties = dynamic(() => import('./GroupProperties').then((m) => m.GroupProperties), { ssr: false, loading: () => <LoadingLine label="Loading selection properties…" /> })
 const StructuralMemberDesignSettings = dynamic(() => import('./structural/StructuralMemberDesignSettings').then((m) => m.StructuralMemberDesignSettings), { ssr: false, loading: () => <LoadingLine label="Loading structural settings…" /> })
 const ElementOrganizationFields = dynamic(() => import('./organization/ElementOrganizationFields').then((m) => m.ElementOrganizationFields), { ssr: false, loading: () => <LoadingLine label="Loading groups and phases…" /> })
+const ValueBasisSection = dynamic(() => import('./basis/ValueBasisSection').then((m) => m.ValueBasisSection), { ssr: false, loading: () => <LoadingLine label="Loading value basis…" /> })
 const LoadsBreakdownPopover = dynamic(() => import('./loads/LoadsBreakdownPopover').then((m) => m.LoadsBreakdownPopover), { ssr: false, loading: () => <LoadingLine label="Loading loads…" /> })
 const OriginOverlay = dynamic(() => import('./orientation/OriginOverlay').then((m) => m.OriginOverlay), {
   ssr: false,
@@ -307,6 +308,7 @@ import { typingInField } from './input/typing-in-field'
 import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
 import { useWalk, useWalking } from './walk/use-walk'
+import { ConstructionCost } from './cost/ConstructionCost'
 import { WalkShell } from './walk/WalkShell'
 import { pinWalkWallPull, wallPullRefusal } from './wall-change-revision'
 import { place3dView } from './walk/show-view-3d'
@@ -4403,6 +4405,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   })
   const headerStatus = (
     <div className="flex shrink-0 items-center gap-2">
+      <ConstructionCost key={authorityModelId ?? projectId} store={modelStore} projectId={projectId} room={walk.meet.room} />
       <MeetButton meet={walk.meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />
       {/* Guests keep walking when a meeting ends, so the way to close their link stays in sight. */}
       {invite?.link && !walk.meet.room && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive" disabled={invite.busy} title="Guests can still walk in this building. This puts them out." onClick={invite.end}>End guest link</Button>}
@@ -5231,11 +5234,48 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                 void sessionRef.current?.clearSelection()
                 toast.info(`Hidden category "${catInfo.label}" in this view.`)
               }
+              const currentGreyed = openView?.props?.halftoneElementIds ?? []
+              const allSelectedGreyed = authoredIds.length > 0 && authoredIds.every((id) => currentGreyed.includes(id))
+              const greyBlocked =
+                authoredIds.length === 0
+                  ? 'Select a model element to grey it.'
+                  : !openView
+                    ? 'Open a saved view to set greyed (halftone) elements.'
+                    : !canEdit
+                      ? blockedReason
+                      : null
+              const greyElementRun = () => {
+                if (authoredIds.length === 0 || !openView) return
+                const next = allSelectedGreyed
+                  ? currentGreyed.filter((id) => !authoredIds.includes(id))
+                  : [...currentGreyed, ...authoredIds.filter((id) => !currentGreyed.includes(id))]
+                const verb = allSelectedGreyed ? 'restore' : 'grey'
+                const refusal = submitWithUndo(
+                  { type: 'set_view_properties', viewId: openView.id, props: { halftoneElementIds: next } },
+                  `${verb} ${authoredIds.length === 1 ? 'element' : `${authoredIds.length} elements`} in ${openView.name}`,
+                )
+                if (refusal) {
+                  toast.error(refusal)
+                  return
+                }
+                toast.info(
+                  allSelectedGreyed
+                    ? (authoredIds.length === 1 ? 'Restored to ink in this view.' : `Restored ${authoredIds.length} elements to ink in this view.`)
+                    : (authoredIds.length === 1 ? 'Greyed (halftone) in this view.' : `Greyed ${authoredIds.length} elements in this view.`),
+                )
+              }
               return {
                 hideElement: {
                   label: authoredIds.length > 1 ? `Hide ${authoredIds.length} elements in this view` : 'Hide in this view',
                   blocked: hideBlocked,
                   run: hideElementRun,
+                },
+                greyElement: {
+                  label: allSelectedGreyed
+                    ? (authoredIds.length > 1 ? `Restore ${authoredIds.length} greyed elements` : 'Restore from greyed (ink)')
+                    : (authoredIds.length > 1 ? `Grey ${authoredIds.length} elements in this view` : 'Grey in this view (halftone)'),
+                  blocked: greyBlocked,
+                  run: greyElementRun,
                 },
                 hideCategory: {
                   label: catInfo ? `Hide category (${catInfo.label}) in this view` : 'Hide category in this view',
@@ -5601,6 +5641,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                         phaseFields={viewPhaseFields(view)}
                         onOpenTextStyles={() => setTextStylesOpen(true)}
                         elements={shownModel.elements}
+                        selectedElementIds={selectedIds}
                         onSelectElement={(id) => modelEdit?.select(id)}
                         schedule={extra}
                         diagram={
@@ -5643,6 +5684,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                       phaseFields={viewPhaseFields(inspectedView)}
                       onOpenTextStyles={() => setTextStylesOpen(true)}
                       elements={shownModel.elements}
+                      selectedElementIds={selectedIds}
                       onSelectElement={(id) => modelEdit?.select(id)}
                       schedule={workflows.viewProperties(inspectedView)}
                       diagram={
@@ -6247,6 +6289,23 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                       {(shown) => shown && <DiagramProperties model={shown} view={openView} selectedIds={selectedIds} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onSelect={(id) => modelEdit?.select(id)} />}
                     </ModelFromStore>
                   )}
+                  {selection.kind === 'authored' && (
+                    <ModelFromStore store={modelStore}>
+                      {(shown) =>
+                        shown && (
+                          <ValueBasisSection
+                            key={`basis:${selection.element.id}`}
+                            model={shown}
+                            elementId={selection.element.id}
+                            canEdit={canEdit}
+                            blockedReason={blockedReason}
+                            serverFeatures={sessionRef.current?.serverFeatures()}
+                            submit={submitWithUndo}
+                          />
+                        )
+                      }
+                    </ModelFromStore>
+                  )}
                   {(selection.kind === 'authored' || selection.kind === 'group') && (
                     <ModelFromStore store={modelStore}>
                       {(shown) =>
@@ -6297,6 +6356,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                     phaseFields={viewPhaseFields(inspectedView)}
                     crop3d={inspectedView.viewType === 'three_d' ? crop3dControls : undefined}
                     elements={model?.elements}
+                    selectedElementIds={selectedIds}
                     onSelectElement={(id) => void sessionRef.current?.selectElement(id)}
                     schedule={workflows.viewProperties(inspectedView)}
                   />
