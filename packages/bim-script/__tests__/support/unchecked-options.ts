@@ -19,7 +19,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
   charts: `
     create update`,
   checks: `
-    buildingCode clashReport clashes collapseHistoryRows configureRules doorClearance exitWidth floorFinishCoverage groupedClashReport historyGraph
+    buildingCode clashReport clashes collapseHistoryRows doorClearance exitWidth floorFinishCoverage groupedClashReport historyGraph
     inspectDecision insulationFit insulationPenetration mergeBranches move openEnds orphanRuns partInventory rebaseCommands routingZones rules
     stairArrival whichChanged`,
   civil: `
