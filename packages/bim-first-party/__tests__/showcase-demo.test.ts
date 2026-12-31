@@ -3502,8 +3502,9 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g986-inspection-checklist")).toBe(true);
       } else if (sh.number === "G-011") {
-        // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
-        expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
+        // Text only: the site summary's title, scope, five blocks and footer, with no drawing behind them.
+        expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(8);
+        expect(scene.textBlocks?.some((block) => block.itemId === "g011-options")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-465") {
         // A small plan of two round ducts, a beam and a supply duct, and two live readings (showcase-round-clearance.test.ts).

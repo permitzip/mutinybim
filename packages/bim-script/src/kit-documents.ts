@@ -1,5 +1,7 @@
 import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
+import { ExportTargetError, exportReportOf, type ExportApproximation, type ExportClassCoverage, type ExportScope, type ExportSkippedKind } from "@permitzip/bim-kernel/formats";
+export type { ExportApproximation, ExportClassCoverage, ExportScope, ExportSkippedKind };
 import { buildFallHazardSheet, type FallHazardSheetSpec, type FallHazardSheetsResult } from "./kit-fall-hazards";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
@@ -444,7 +446,33 @@ export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffRe
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { LINE_WEIGHTS, MAX_REFERENCE_HIDDEN_ELEMENTS, REFERENCE_DISPLAY_PRESETS, linkedGlobalIdSchema, referenceDisplaySchema, referencePresetDisplay, referenceSurfaceOf, withHiddenLinkedElements, withPens, withReferenceDisplay, type LineWeight, type ReferenceDisplay, type ReferenceDisplayPreset } from "@permitzip/bim-kernel";
-import { referenceRegionScaleText } from "@permitzip/bim-kernel";
+import {
+  detectReferenceMeasurementDuplicates,
+  quantityHandoff,
+  referenceRegionScaleText,
+  type HandoffAllowanceInput,
+  type HandoffScopeItem,
+  type NotComparedReferenceMeasurement,
+  type ReferenceDuplicateChoice,
+  type ReferenceDuplicateDecisionState,
+  type ReferenceDuplicatePair,
+  type ReferenceDuplicateReport,
+  type ReferenceDuplicateSide,
+  type ReferenceDuplicateStatus,
+  type ReferenceMeasurementRef,
+  type UnregisteredReferenceUnderlay,
+} from "@permitzip/bim-kernel";
+export type {
+  NotComparedReferenceMeasurement,
+  ReferenceDuplicateChoice,
+  ReferenceDuplicateDecisionState,
+  ReferenceDuplicatePair,
+  ReferenceDuplicateReport,
+  ReferenceDuplicateSide,
+  ReferenceDuplicateStatus,
+  ReferenceMeasurementRef,
+  UnregisteredReferenceUnderlay,
+};
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, SHEET_NUMBERING_SCOPE_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, duplicatePrintedSheetNumberMessage, parseContentDigest, sheetNumberingScopeKey, sheetNumberingScopeOf, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, setProof as kernelSetProof, type SetProofFinding, type SetProofKind, type SetProofSheet, sheetIndexCheck as kernelSheetIndexCheck, type SheetIndexCheckResult, type SheetIndexEntry, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
@@ -490,6 +518,7 @@ import {
   SITE_SUMMARY_UNITS,
   siteSummary,
   siteSummaryNoteCommands,
+  siteSummaryOptions,
   siteSummaryRefreshCommands,
   type CarbonDeclaredUnit,
   type ProFormaInput,
@@ -725,6 +754,34 @@ export interface ReferenceMeasurementReading {
   /** The named region of the page it was measured in, at that region's own scale. Null when the page's scale applied. */
   readonly region: { readonly id: string; readonly name: string; readonly mmPerUnit: number; readonly mmPerUnitY: number | null } | null;
 }
+
+/** Options for `documents.referenceMeasurementDuplicates`. */
+export interface ReferenceDuplicatesSpec {
+  /** Minimum overlap ratio `overlap / min(first, second)` in `[0, 1]` (default `0.05`). */
+  readonly minOverlapRatio?: number;
+  /** Maximum lateral offset between collinearly-close length segments (typed `Measure`, default `units.mm(150)`). */
+  readonly lengthLateralTolerance?: Measure;
+  /** Maximum angular difference in degrees between nearly-parallel length segments (default `5`). */
+  readonly lengthAngleToleranceDeg?: number;
+  /** Maximum perpendicular separation between coplanar sheets (typed `Measure`, default `units.mm(1)`). */
+  readonly planeTolerance?: Measure;
+  /** Optional host-observed source digests keyed by underlay id. */
+  readonly observedDigests?: Readonly<Record<string, string>>;
+}
+
+/** Input for `documents.decideReferenceDuplicate`. */
+export type DecideReferenceDuplicateInput = Omit<Extract<Command, { type: "decide_reference_duplicate" }>, "type">;
+
+/** Options for `documents.quantityHandoff`. */
+export interface QuantityHandoffSpec {
+  readonly observedDigests?: Readonly<Record<string, string>>;
+  readonly scope?: readonly HandoffScopeItem[];
+  readonly allowance?: HandoffAllowanceInput;
+  readonly duplicateOptions?: Omit<ReferenceDuplicatesSpec, "observedDigests">;
+}
+
+/** Frozen-ready quantity handoff snapshot returned by `documents.quantityHandoff`. */
+export type QuantityHandoffReport = ReturnType<typeof quantityHandoff>;
 
 function readReferenceMeasurementRow(row: NonNullable<DrawingUnderlay["referenceMeasurements"]>[number]): ReferenceMeasurementReading {
   return {
@@ -2012,6 +2069,15 @@ const REFERENCE_REGION_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "
 });
 const RECORD_REFERENCE_MEASUREMENT_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "record_reference_measurement" }>, "type">>({
   underlayId: true, measurementId: true, label: true, expectedDigest: true, expectedMmPerUnit: true, expectedMmPerUnitY: true, kind: true, pageSize: true, points: true, outlines: true, deductions: true,
+});
+const REFERENCE_DUPLICATES_OPTIONS = knownOptionKeys<ReferenceDuplicatesSpec>({
+  minOverlapRatio: true, lengthLateralTolerance: true, lengthAngleToleranceDeg: true, planeTolerance: true, observedDigests: true,
+});
+const DECIDE_REFERENCE_DUPLICATE_OPTIONS = knownOptionKeys<DecideReferenceDuplicateInput>({
+  first: true, second: true, decision: true, primary: true, excluded: true, reason: true, decidedBy: true, citation: true, expectedBasisDigest: true,
+});
+const QUANTITY_HANDOFF_OPTIONS = knownOptionKeys<QuantityHandoffSpec>({
+  observedDigests: true, scope: true, allowance: true, duplicateOptions: true,
 });
 
 /** Input to `documents.alignReferenceRevision`: align a base reference sheet to a revised sheet using landmark pairs. */
@@ -3537,6 +3603,24 @@ const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
   upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, series: true, designValue: true, metricSections: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true, options: true,
 });
+const EXPORT_REPORT_OPTIONS = knownOptionKeys<ExportReportSpec>({
+  format: true,
+  scope: true,
+  levelId: true,
+  viewId: true,
+  sheetId: true,
+  schema: true,
+  include4d: true,
+  detail: true,
+  centerAtOrigin: true,
+  unit: true,
+  upAxis: true,
+  version: true,
+  mode: true,
+  scaleDenominator: true,
+  options: true,
+});
+const EXPORT_REPORT_SCOPE_KEYS = new Set(["level", "elements", "view", "sheet"]);
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const CAD_OPENING_OPTIONS = knownOptionKeys<OpeningFromCadSpec>({
   underlay: true, line: true, wall: true, openingLayers: true, height: true, sill: true, tolerance: true, id: true, mark: true,
@@ -4304,6 +4388,66 @@ export interface ExportModelSpec {
   readonly options?: Readonly<Record<string, unknown>>;
 }
 
+/** Scope selector for `documents.exportReport`. */
+export type ExportReportScopeSpec =
+  | "model"
+  | { readonly level: string }
+  | { readonly elements: readonly string[] }
+  | { readonly view: string }
+  | { readonly sheet: string };
+
+/** Inputs for `documents.exportReport`: what an export would write, skip, and approximate, without emitting bytes. */
+export interface ExportReportSpec {
+  /** Registered export format id (`"glb"`, `"obj"`, `"stl"`, `"usdz"`, `"dwg"`, `"dxf"`, `"ifc"`, or `"<pack>.<name>"`). */
+  readonly format: string;
+  /** Scope to inspect: `"model"` (default), `{ level }`, `{ elements }`, `{ view }`, or `{ sheet }`. Mutually exclusive with `levelId`, `viewId`, and `sheetId`. */
+  readonly scope?: ExportReportScopeSpec;
+  /** Shorthand for `scope: { level: levelId }`. */
+  readonly levelId?: string;
+  /** Shorthand for `scope: { view: viewId }`. */
+  readonly viewId?: string;
+  /** Shorthand for `scope: { sheet: sheetId }`. */
+  readonly sheetId?: string;
+  /** IFC only: `"IFC4"` or `"IFC4X3_ADD2"` (default). */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
+  /** IFC only, whole-model IFC4X3_ADD2: include construction stages as a work schedule. */
+  readonly include4d?: boolean;
+  /** Geometry detail level for 3D mesh and CAD exports (`"fine"` | `"medium"` | `"coarse"`). */
+  readonly detail?: "fine" | "medium" | "coarse";
+  /** Shift horizontal center to `(0, 0)` with base at `z = 0`. */
+  readonly centerAtOrigin?: boolean;
+  /** Linear unit for OBJ/STL/DWG/DXF exports (`"m"` | `"mm"` | `"in"` | `"ft"`). */
+  readonly unit?: "m" | "mm" | "in" | "ft";
+  /** Up-axis for OBJ exports (`"y"` | `"z"`). */
+  readonly upAxis?: "y" | "z";
+  /** File version for DWG/DXF exports (`"AC1015"` | `"AC1018"` | `"AC1024"` | `"AC1032"`). */
+  readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
+  /** CAD export mode for model/level/elements scopes: `"3d"` (default) or `"2d"`. */
+  readonly mode?: "3d" | "2d";
+  /** USDZ scale denominator (`1` | `10` | `20` | `30` | `50`). */
+  readonly scaleDenominator?: 1 | 10 | 20 | 30 | 50;
+  /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT`. */
+  readonly options?: Readonly<Record<string, unknown>>;
+}
+
+/** Preflight report returned by `documents.exportReport` from the target's own `report()` hook. */
+export interface ExportReportRead {
+  readonly target: string;
+  readonly targetLabel: string;
+  readonly modelId: string;
+  readonly revision: number;
+  readonly scope: ExportScope;
+  readonly summary: string;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly warnings: readonly string[];
+  readonly skipped: readonly ExportSkippedKind[];
+  readonly approximated: readonly ExportApproximation[];
+  readonly notes: readonly string[];
+  readonly schema?: string;
+  readonly byEntity?: Readonly<Record<string, number>>;
+  readonly coverage?: Readonly<Record<string, ExportClassCoverage>>;
+}
+
 /** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
 export type CadUnderlayHostSpec =
   | { readonly kind: "level"; readonly level: string; readonly elevationOffset?: Measure }
@@ -5048,19 +5192,14 @@ export const documents = {
             warnings: cmp.warnings,
           };
         } else {
-          optionsRead = {
-            basis: cmp.basis,
-            baseline: toSiteOptionRow(cmp.baseline),
-            rows: cmp.rows.map((r) => toSiteOptionRow(r)),
-            warnings: cmp.warnings,
-          };
+          optionsRead = siteSummaryOptions(cmp);
         }
       } else if ("baseline" in rawOpt && "rows" in rawOpt && "basis" in rawOpt) {
-        const cmp = rawOpt as SiteSummaryOptionsRead;
+        const cmp = rawOpt as DesignOptionComparison | SiteSummaryOptionsRead;
         if (!Array.isArray(cmp.rows) || cmp.rows.length === 0 || cmp.rows.length > 3) {
           throw new ScriptRunError("documents.siteSummarySheet: options comparison must include 1 to 3 options beside the baseline.");
         }
-        optionsRead = cmp;
+        optionsRead = siteSummaryOptions(cmp);
       } else {
         throw new ScriptRunError("documents.siteSummarySheet: options must be a checks.compareOptions result or { options: ScenarioOverlay[], metrics?, cost?, energy? }.");
       }
@@ -5460,6 +5599,66 @@ export const documents = {
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
   },
+  /**
+   * Detects overlapping area and length reference measurements across different registered PDF underlays
+   * on the same model plane. Unregistered underlays, stale rows, and inset scale regions are surfaced
+   * explicitly rather than silently claimed duplicate-free. Include `"drawing_underlay"` in `reads.kinds`
+   * (or the underlay ids in `reads.ids`) and `levels: true` when reading existing sheets.
+   */
+  referenceMeasurementDuplicates(ctx: ScriptContext, spec: ReferenceDuplicatesSpec = {}): ReferenceDuplicateReport {
+    assertKnownOptions(spec, REFERENCE_DUPLICATES_OPTIONS, "documents.referenceMeasurementDuplicates");
+    const lengthLateralToleranceMm = spec.lengthLateralTolerance !== undefined ? measureIn(spec.lengthLateralTolerance, "mm") : undefined;
+    const planeToleranceMm = spec.planeTolerance !== undefined ? measureIn(spec.planeTolerance, "mm") : undefined;
+    const observedDigests = spec.observedDigests ? new Map(Object.entries(spec.observedDigests)) : undefined;
+    return onWorking(ctx, "documents.referenceMeasurementDuplicates", (model) =>
+      detectReferenceMeasurementDuplicates(model.elements, {
+        ...(spec.minOverlapRatio !== undefined ? { minOverlapRatio: spec.minOverlapRatio } : {}),
+        ...(lengthLateralToleranceMm !== undefined ? { lengthLateralToleranceMm } : {}),
+        ...(spec.lengthAngleToleranceDeg !== undefined ? { lengthAngleToleranceDeg: spec.lengthAngleToleranceDeg } : {}),
+        ...(planeToleranceMm !== undefined ? { planeToleranceMm } : {}),
+        ...(observedDigests ? { observedDigests } : {}),
+      }),
+    );
+  },
+  /**
+   * Records or reopens an explicit human decision for two overlapping reference measurements across
+   * different registered PDF sheets (`"count_primary"`, `"exclude_duplicate"`, `"keep_both"`, or `"reopen"`).
+   * Persists across saves, invalidates automatically if either sheet's registration or geometry changes,
+   * and never modifies native model quantities.
+   */
+  decideReferenceDuplicate(ctx: ScriptContext, input: DecideReferenceDuplicateInput): void {
+    assertKnownOptions(input, DECIDE_REFERENCE_DUPLICATE_OPTIONS, "documents.decideReferenceDuplicate");
+    ctx.edit({ ...input, type: "decide_reference_duplicate" });
+  },
+  /**
+   * Reads the working quantity handoff snapshot, keeping native model quantities separate from PDF reference
+   * evidence and reporting cross-sheet duplicate warnings, active PDF totals, and current human exclusions.
+   */
+  quantityHandoff(ctx: ScriptContext, spec: QuantityHandoffSpec = {}): QuantityHandoffReport {
+    assertKnownOptions(spec, QUANTITY_HANDOFF_OPTIONS, "documents.quantityHandoff");
+    if (spec.duplicateOptions) {
+      assertKnownOptions(spec.duplicateOptions, REFERENCE_DUPLICATES_OPTIONS, "documents.quantityHandoff.duplicateOptions");
+    }
+    const observedDigests = spec.observedDigests ? new Map(Object.entries(spec.observedDigests)) : undefined;
+    const dup = spec.duplicateOptions;
+    const duplicateOptions = dup
+      ? {
+          ...(dup.minOverlapRatio !== undefined ? { minOverlapRatio: dup.minOverlapRatio } : {}),
+          ...(dup.lengthLateralTolerance !== undefined ? { lengthLateralToleranceMm: measureIn(dup.lengthLateralTolerance, "mm") } : {}),
+          ...(dup.lengthAngleToleranceDeg !== undefined ? { lengthAngleToleranceDeg: dup.lengthAngleToleranceDeg } : {}),
+          ...(dup.planeTolerance !== undefined ? { planeToleranceMm: measureIn(dup.planeTolerance, "mm") } : {}),
+        }
+      : undefined;
+    return onWorking(ctx, "documents.quantityHandoff", (model) =>
+      quantityHandoff(model, {
+        ...(observedDigests ? { observedDigests } : {}),
+        ...(spec.scope ? { scope: spec.scope } : {}),
+        ...(spec.allowance ? { allowance: spec.allowance } : {}),
+        ...(duplicateOptions ? { duplicateOptions } : {}),
+      }),
+    );
+  },
+
   /**
    * Aligns a base linked reference sheet to a revised sheet from >= 2 corresponding landmark pairs using a
    * deterministic rigid, similarity, or affine transform. Reports X/Y or isotropic scale, rotation, translation,
@@ -10007,6 +10206,174 @@ export const documents = {
     });
     ctx.export(req);
     return req;
+  },
+  /**
+   * Read-only preflight export report for any registered export target that implements `report()`
+   * (`"glb"`, `"obj"`, `"stl"`, `"usdz"`, `"dwg"`, `"dxf"`, `"ifc"`, or `"<pack>.<name>"`):
+   * returns the exact `summary`, `counts`, `warnings`, `skipped`, `approximated`, `notes`,
+   * and (when the format provides them) `schema`, `byEntity`, and `coverage` that writing the
+   * file would produce, without emitting bytes or mutating the model. Requires `reads: { all: true }`.
+   */
+  exportReport(ctx: ScriptContext, spec: ExportReportSpec): ExportReportRead {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+      throw new ScriptRunError('documents.exportReport needs { format: "glb" | "obj" | "stl" | "usdz" | "dwg" | "dxf" | "ifc", ... }.');
+    }
+    assertKnownOptions(spec, EXPORT_REPORT_OPTIONS, "documents.exportReport");
+    if (typeof spec.format !== "string" || !spec.format.trim()) {
+      throw new ScriptRunError('documents.exportReport requires a non-empty format such as "glb", "obj", "stl", "usdz", "dwg", "dxf", or "ifc".');
+    }
+    const target = spec.format.trim().toLowerCase();
+    const scopeInputs = [
+      spec.scope !== undefined,
+      spec.levelId !== undefined,
+      spec.viewId !== undefined,
+      spec.sheetId !== undefined,
+    ].filter(Boolean).length;
+    if (scopeInputs > 1) {
+      throw new ScriptRunError("documents.exportReport: specify at most one of scope, levelId, viewId, or sheetId.");
+    }
+    if (spec.options !== undefined && (typeof spec.options !== "object" || spec.options === null || Array.isArray(spec.options))) {
+      throw new ScriptRunError("documents.exportReport: options must be a plain object.");
+    }
+    let rawScope: ExportReportScopeSpec = "model";
+    if (spec.levelId !== undefined) {
+      if (typeof spec.levelId !== "string" || !spec.levelId.trim()) throw new ScriptRunError("documents.exportReport: levelId must be a non-empty string.");
+      rawScope = { level: spec.levelId };
+    } else if (spec.viewId !== undefined) {
+      if (typeof spec.viewId !== "string" || !spec.viewId.trim()) throw new ScriptRunError("documents.exportReport: viewId must be a non-empty string.");
+      rawScope = { view: spec.viewId };
+    } else if (spec.sheetId !== undefined) {
+      if (typeof spec.sheetId !== "string" || !spec.sheetId.trim()) throw new ScriptRunError("documents.exportReport: sheetId must be a non-empty string.");
+      rawScope = { sheet: spec.sheetId };
+    } else if (spec.scope !== undefined) {
+      if (spec.scope !== "model") {
+        if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) {
+          throw new ScriptRunError('documents.exportReport: scope must be "model", { level }, { view }, { sheet }, or { elements }.');
+        }
+        assertKnownOptions(spec.scope, EXPORT_REPORT_SCOPE_KEYS, "documents.exportReport scope");
+        const scopeKeys = Object.keys(spec.scope);
+        if (scopeKeys.length !== 1) {
+          throw new ScriptRunError('documents.exportReport: scope object must specify exactly one of level, view, sheet, or elements.');
+        }
+      }
+      rawScope = spec.scope;
+    }
+
+    return onCompleteWorking(ctx, "documents.exportReport", (model) => {
+      const slice = sliceOf(ctx);
+      if (slice?.exportMeshLimit) {
+        throw new ScriptRunError("The model's imported meshes exceed this script runner's memory allowance for an accurate export report. Read the host's export report instead.");
+      }
+      let scope: ExportScope;
+      if (rawScope === "model") {
+        scope = { kind: "model" };
+      } else if ("level" in rawScope) {
+        const wanted = rawScope.level.trim();
+        const direct = model.elements[wanted];
+        let level = direct && direct.kind === "level" ? direct : undefined;
+        if (!level) {
+          const lower = wanted.toLowerCase();
+          for (const el of Object.values(model.elements)) {
+            if (el.kind === "level" && el.name.toLowerCase() === lower) {
+              level = el;
+              break;
+            }
+          }
+        }
+        if (!level) throw new ScriptRunError(`Level "${rawScope.level}" was not found.`);
+        scope = { kind: "level", levelId: level.id };
+      } else if ("view" in rawScope) {
+        const v = viewIn(model, rawScope.view, "exportReport");
+        scope = { kind: "view", viewId: v.id };
+      } else if ("sheet" in rawScope) {
+        const sheet = resolveSheetElement(ctx, model, rawScope.sheet);
+        scope = { kind: "sheet", sheetId: sheet.id };
+      } else {
+        if (!isReadonlyArray(rawScope.elements) || rawScope.elements.length === 0) {
+          throw new ScriptRunError("documents.exportReport elements scope requires at least one element id, part type id, or part mark.");
+        }
+        const resolvedIds: ElementId[] = [];
+        const seen = new Set<string>();
+        let byName: Map<string, string> | undefined;
+        for (const ref of rawScope.elements) {
+          const trimmed = ref.trim();
+          if (!trimmed) continue;
+          const direct = model.elements[trimmed];
+          if (direct && !("deleted" in direct && direct.deleted)) {
+            if (!seen.has(direct.id)) {
+              seen.add(direct.id);
+              resolvedIds.push(direct.id);
+            }
+            continue;
+          }
+          if (!byName) {
+            byName = new Map<string, string>();
+            for (const el of elementsOfKind(model.elements, "part", "part_type")) {
+              if ("deleted" in el && el.deleted) continue;
+              const name = (el.kind === "part" ? el.mark : el.definition.typeName).trim().toLowerCase();
+              if (!byName.has(name)) byName.set(name, el.id);
+            }
+          }
+          const finalId = byName.get(trimmed.toLowerCase()) ?? trimmed;
+          if (!seen.has(finalId)) {
+            seen.add(finalId);
+            resolvedIds.push(asElementId(finalId));
+          }
+        }
+        if (resolvedIds.length === 0) {
+          throw new ScriptRunError("documents.exportReport elements scope resolved no non-empty ids.");
+        }
+        scope = { kind: "elements", ids: resolvedIds };
+      }
+
+      const mergedOptions: Record<string, unknown> = {
+        ...(spec.options ?? {}),
+        ...(spec.schema !== undefined ? { schema: spec.schema } : {}),
+        ...(spec.include4d !== undefined ? { include4d: spec.include4d } : {}),
+        ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
+        ...(spec.centerAtOrigin !== undefined ? { centerAtOrigin: spec.centerAtOrigin } : {}),
+        ...(spec.unit !== undefined ? { unit: spec.unit } : {}),
+        ...(spec.upAxis !== undefined ? { upAxis: spec.upAxis } : {}),
+        ...(spec.version !== undefined ? { version: spec.version } : {}),
+        ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
+        ...(spec.scaleDenominator !== undefined ? { scaleDenominator: spec.scaleDenominator } : {}),
+      };
+
+      let row;
+      try {
+        row = exportReportOf(
+          target,
+          {
+            model,
+            project: { id: slice?.exportProjectId ?? (model.modelId || "model"), name: model.modelId || "Building Model" },
+            timeStamp: "1970-01-01T00:00:00.000Z",
+            scope,
+            ...(Object.keys(mergedOptions).length > 0 ? { options: mergedOptions } : {}),
+          },
+          slice?.exportUnavailableSurfaces,
+        );
+      } catch (err) {
+        if (err instanceof ExportTargetError) throw new ScriptRunError(`documents.exportReport: ${err.message}`);
+        throw err;
+      }
+
+      return {
+        target: row.target,
+        targetLabel: row.targetLabel,
+        modelId: row.modelId,
+        revision: row.revision,
+        scope: row.scope,
+        summary: row.summary,
+        counts: row.counts,
+        warnings: row.warnings,
+        skipped: row.skipped ?? [],
+        approximated: row.approximated ?? [],
+        notes: row.notes ?? [],
+        ...(row.schema !== undefined ? { schema: row.schema } : {}),
+        ...(row.byEntity !== undefined ? { byEntity: row.byEntity } : {}),
+        ...(row.coverage !== undefined ? { coverage: row.coverage } : {}),
+      };
+    }, "documents.exportReport reads the whole model, as an export writes it: set reads: { all: true } and run the script again.");
   },
   /** Lists every linked CAD (`.dwg` / `.dxf`), vector PDF, or image underlay on the model with its 3D host plane and layer table. */
   underlays(ctx: ScriptContext): readonly UnderlaySummary[] {

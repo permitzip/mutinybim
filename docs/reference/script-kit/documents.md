@@ -109,6 +109,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.calibrateReferenceRegion`](#documentscalibratereferenceregion): Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left.
 - [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its X scale (`mmPerUnit`) and optional Y scale (`mmPerUnitY`, null when uniform) in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
 - [`documents.reviewReferenceMeasurement`](#documentsreviewreferencemeasurement): Accept, omit, or reopen a reference PDF measurement with a reason.
+- [`documents.referenceMeasurementDuplicates`](#documentsreferencemeasurementduplicates): Detects overlapping area (multi-outline and deductions) and length reference measurements across different registered PDF underlays on the same model plane by projecting page points through each sheet's registration into shared model coordinates.
+- [`documents.decideReferenceDuplicate`](#documentsdecidereferenceduplicate): Records or reopens an explicit human decision (`"count_primary"`, `"exclude_duplicate"`, `"keep_both"`, or `"reopen"`) for two overlapping reference measurements on different registered PDF sheets, with a required reason and optional reviewer label, citation, and `expectedBasisDigest`.
+- [`documents.quantityHandoff`](#documentsquantityhandoff): Reads the working quantity handoff snapshot for the current model state: native model quantities remain completely separate from PDF reference measurements, while `referenceDuplicates` and `referenceSummary` report unresolved cross-sheet overlap warnings, unregistered underlays, active PDF totals, and measurements explicitly excluded by current human duplicate decisions.
 - [`documents.alignReferenceRevision`](#documentsalignreferencerevision): Aligns two revisions of a linked reference PDF or underlay from >= 2 corresponding landmark pairs (`{ base, revised, label? }` in page units or mm).
 - [`documents.checkReferenceMatchLine`](#documentscheckreferencematchline): Checks the declared match line between two adjacent registered reference sheets (`sheetAId` and `sheetBId`) in world/model coordinates.
 - [`documents.tag`](#documentstag): For a door or window, the `type` field prints the assigned type name used in its schedule.
@@ -158,6 +161,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by live ID, then number, then unique title, in that order).
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }), one standalone view (plan, section, elevation, 3D, detail, drafting, or schedule) as a review PDF sized to the view at its scale with `documents.exportModel(ctx, { format: "pdf", scope: { view: "Floor Plan - Level 1" } })`, one combined PDF in list order with `scope: { sheets: ["M-201", "M-101"] }` (unique saved sheet IDs or numbers), or a saved native sheet set in its authored print order with `scope: { sheetSet: "Permit Set" }` (by saved set ID or name; see `documents.sheetSet` and `sheet-sets`).
+- [`documents.exportReport`](#documentsexportreport): Preflight report for any registered export format (`glb`, `obj`, `stl`, `usdz`, `dwg`, `dxf`, `ifc`, or `<pack>.<name>`) that implements `report()`: runs the target's exact export pass without emitting bytes and returns `summary`, `counts`, `warnings`, `skipped` (records left out by kind and reason), `approximated` (elements simplified, flattened to 2D, using placeholder boxes, or omitting detailed 3D part models), `notes`, and format-specific `schema`, `byEntity`, and `coverage`.
 - [`documents.layoutPoints`](#documentslayoutpoints): Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall), wall sleeves (plain wall openings, code sleeve), floor sleeves and slab openings (`"floor_sleeve"`: slab holes, hosted slab voids, and parts cast into a slab, code floor_sleeve), column centres at column base elevation (`"column_center"` or `{ columns: ids }`, code column_center), the insertion point of named parts (`{ parts: ids }`, code part) and the ceiling anchor drill points of run supports (`"anchors"` or `{ anchors: supportIds }`, code anchor, carrying optional anchorType and embedmentMm / embedment when recorded; needs reads: { all: true }).
 - [`documents.setLayoutPointName`](#documentssetlayoutpointname): Store or clear an explicit stable total-station point ID (`layout.point_name`, 1 to 40 characters without commas, quotes or line breaks) on any element (column, wall, wall sleeve, slab, part, support) via set_element_values so field layout points keep the exact same point name (e.g. `PT-101`, `COL-A1`) across re-exports even when other elements are added or removed.
 - [`documents.layoutPointsSheet`](#documentslayoutpointssheet): Create a live field layout sheet on one level pairing a floor plan with crosshair point markers and collision-free point name labels alongside a live coordinate table (POINT, CODE, NORTHING, EASTING, ELEV. plus survey basis and model revision footer).
@@ -5771,6 +5775,116 @@ export default defineScript({
 
 </details>
 
+## documents.referenceMeasurementDuplicates
+
+Detects overlapping area (multi-outline and deductions) and length reference measurements across different registered PDF underlays on the same model plane by projecting page points through each sheet's registration into shared model coordinates. Unregistered underlays, stale rows, and inset scale regions are listed explicitly instead of claiming zero duplicates. Never auto-drops a measurement or edits native model totals.
+
+```ts
+referenceMeasurementDuplicates(ctx: ScriptContext, spec?: ReferenceDuplicatesSpec): ReferenceDuplicateReport
+```
+
+Topics: PDF, takeoff, duplicates, cross-sheet duplicates, overlapping sheets, enlarged plan, overall plan, registered PDF, double count, deduplicate
+
+Search phrases: detect duplicate pdf takeoff measurements across sheets, find overlapping areas between overall plan and enlarged plan pdfs, check registered pdf sheets for double counted measurements
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const report = documents.referenceMeasurementDuplicates(ctx, { lengthLateralTolerance: units.mm(150) });
+    ctx.report("Cross-sheet duplicates", {
+      unresolved: report.unresolvedCount,
+      resolved: report.resolvedCount,
+      stale: report.staleDecisionCount,
+      complete: report.complete,
+      unregistered: report.unregisteredUnderlays.length,
+    });
+  },
+});
+```
+
+</details>
+
+## documents.decideReferenceDuplicate
+
+Records or reopens an explicit human decision (`"count_primary"`, `"exclude_duplicate"`, `"keep_both"`, or `"reopen"`) for two overlapping reference measurements on different registered PDF sheets, with a required reason and optional reviewer label, citation, and `expectedBasisDigest`. Persists across saves, invalidates automatically if either sheet's registration or measurement geometry changes, supports undo/redo, and omits the excluded side from active `quantityHandoff` PDF totals while preserving native model totals untouched.
+
+```ts
+decideReferenceDuplicate(ctx: ScriptContext, input: DecideReferenceDuplicateInput): void
+```
+
+Topics: PDF, takeoff, duplicates, decide duplicate, exclude duplicate, count primary, keep both, cross-sheet duplicates, quantity handoff
+
+Search phrases: record human decision for overlapping pdf measurements, exclude duplicate measurement on overall plan pdf, resolve cross-sheet takeoff duplicate
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const report = documents.referenceMeasurementDuplicates(ctx);
+    const pair = report.pairs[0];
+    if (pair) {
+      documents.decideReferenceDuplicate(ctx, {
+        first: { underlayId: pair.first.underlayId, measurementId: pair.first.measurementId },
+        second: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        decision: "count_primary",
+        primary: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        reason: "Enlarged plan governs this room; exclude overall plan copy.",
+        decidedBy: "J. Reviewer",
+        expectedBasisDigest: pair.basisDigest,
+      });
+    } else {
+      ctx.report("Duplicates", { pairs: report.pairs.length });
+    }
+  },
+});
+```
+
+</details>
+
+## documents.quantityHandoff
+
+Reads the working quantity handoff snapshot for the current model state: native model quantities remain completely separate from PDF reference measurements, while `referenceDuplicates` and `referenceSummary` report unresolved cross-sheet overlap warnings, unregistered underlays, active PDF totals, and measurements explicitly excluded by current human duplicate decisions.
+
+```ts
+quantityHandoff(ctx: ScriptContext, spec?: QuantityHandoffSpec): QuantityHandoffReport
+```
+
+Topics: PDF, takeoff, quantity handoff, duplicates, reference summary, active totals, excluded duplicates
+
+Search phrases: read quantity handoff with cross-sheet duplicate decisions, check pdf takeoff totals after excluding duplicates
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const handoff = documents.quantityHandoff(ctx);
+    ctx.report("Quantity handoff", {
+      activeAreaM2: handoff.referenceSummary.active.areaM2,
+      excludedCount: handoff.referenceSummary.excludedByDuplicateDecision.count,
+      unresolvedDuplicates: handoff.referenceDuplicates.unresolvedCount,
+    });
+  },
+});
+```
+
+</details>
+
 ## documents.alignReferenceRevision
 
 Aligns two revisions of a linked reference PDF or underlay from >= 2 corresponding landmark pairs (`{ base, revised, label? }` in page units or mm). Computes a deterministic rigid, similarity (default), or affine (>= 3 non-collinear landmarks) transform with scale X/Y, isotropic scale, rotation, translation, per-landmark residuals and RMS/max residual in mm, scale drift %, anisotropic stretch warnings, and pass/warn/fail status against explicit tolerances. Refuses degenerate, duplicate, zero-length, or collinear affine landmark sets cleanly. Pass `mapPoints`, `measurementIds`, or `includeMeasurements: true` to project points or existing reference measurement outlines onto the other revision without modifying stored measurements. Read-only.
@@ -7245,6 +7359,37 @@ export default defineScript({
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.exportReport
+
+Preflight report for any registered export format (`glb`, `obj`, `stl`, `usdz`, `dwg`, `dxf`, `ifc`, or `<pack>.<name>`) that implements `report()`: runs the target's exact export pass without emitting bytes and returns `summary`, `counts`, `warnings`, `skipped` (records left out by kind and reason), `approximated` (elements simplified, flattened to 2D, using placeholder boxes, or omitting detailed 3D part models), `notes`, and format-specific `schema`, `byEntity`, and `coverage`. Accepts `scope` (`"model"`, `{ level }`, `{ elements }`, `{ view }`, or `{ sheet }`) or shorthand `levelId`, `viewId`, `sheetId`, plus format options (`detail`, `unit`, `upAxis`, `version`, `mode`, `centerAtOrigin`, `scaleDenominator`, `schema`, `include4d`, `options`). Strictly read-only: writes no file and makes no edit. Requires `reads: { all: true }`.
+
+```ts
+exportReport(ctx: ScriptContext, spec: ExportReportSpec): ExportReportRead
+```
+
+Topics: export report, export preflight, preflight export, glb, gltf, obj, stl, usdz, dwg, dxf, ifc, skipped, approximated, left out, omitted, detailed model, warnings, 3d export, cad export, mesh export, documents.exportReport
+
+Search phrases: what will a GLB export skip or approximate, GLB export report, DWG export report, DXF export report, preflight report for DWG or GLB export, what does a 3D mesh export leave out, check CAD export warnings and skipped elements, export report before exporting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const glb = documents.exportReport(ctx, { format: "glb", scope: "model", detail: "medium" });
+    const dxf = documents.exportReport(ctx, { format: "glb", scope: "model", mode: "2d", unit: "in" });
+    ctx.report("GLB preflight", { summary: glb.summary, counts: glb.counts, skipped: glb.skipped, approximated: glb.approximated.slice(0, 10), warnings: glb.warnings });
+    ctx.report("DXF preflight", { summary: dxf.summary, counts: dxf.counts, skipped: dxf.skipped, approximated: dxf.approximated.slice(0, 10), warnings: dxf.warnings });
   },
 });
 ```
@@ -9270,14 +9415,16 @@ Search phrases: site summary sheet, go no-go page, one page site summary, zoning
  * Showcase sheet G-011. Every zoning control is stated with its source. Floors outside the
  * parcel prevent a parcel FAR comparison. The pro forma and carbon assumptions are
  * PLACEHOLDERS and stay in the script (never stored in the model). Amounts print as
- * "withheld" unless you turn showAmounts on. When includeCarbon is false, carbon reads
- * "not estimated" (never zero). Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
+ * "withheld" unless you turn showAmounts on. When includeCarbon is false, site carbon reads
+ * "not estimated". Turn includeOptions on to print a separate unverified A1–A3 comparison.
+ * It counts slab area only, so changing the glass leaves that estimate unchanged.
+ * Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
  * update an existing sheet in place. The page gives no verdict. Print Proof checks the page
  * and gives its print hash; issue for decision via the drawing-set flow (purpose: "decision").
  *
- * npm run example -- site-summary-sheet
+ * npm run example -- site-summary-sheet --showcase
  */
-import { defineScript, documents, type ProFormaInput, type SiteSummaryCarbonSpec, type SiteSummarySheetSpec } from "@permitzip/bim-script";
+import { checks, defineScript, documents, type ProFormaInput, type SiteSummaryCarbonSpec, type SiteSummarySheetSpec } from "@permitzip/bim-script";
 
 const TABLE = "Synthetic C-2 zoning table (made-up figures)";
 const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
@@ -9328,13 +9475,26 @@ export default defineScript({
   parameters: {
     showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
     metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m²)", default: false },
+    includeOptions: { type: "boolean", label: "Compare glazing options using an illustrative slab factor", default: false },
     includeCarbon: { type: "boolean", label: "Include illustrative A1–A3 embodied carbon", default: false },
     refresh: { type: "boolean", label: "Refresh existing sheet in place", default: false },
   },
-  run(ctx, { showAmounts, metric, includeCarbon, refresh }) {
+  run(ctx, { showAmounts, metric, includeCarbon, includeOptions, refresh }) {
     ctx.label("One-page site summary for Parcel B-1");
     ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
+    const options = includeOptions ? checks.compareOptions(ctx, {
+      options: [{
+        scenario: { id: "triple-glazing", label: "Triple glazing", kind: "alternative" },
+        selectors: [{ where: { classId: "arch.window" }, values: { "architecture.thermal_transmittance": 1.0, "architecture.shgc": 0.25 } }],
+      }],
+      metrics: ["carbon"],
+      carbon: { source: {
+        id: "Illustrative slab area only",
+        factors: [{ materialId: "architecture.concrete_slab", kgCo2ePerUnit: 10, per: "m2", source: "Made up" }],
+      } },
+    }) : undefined;
     const page = documents.siteSummarySheet(ctx, {
+      ...(options ? { options } : {}),
       number: "G-011A",
       name: "SITE SUMMARY (SCRIPT)",
       sources,

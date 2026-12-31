@@ -1176,6 +1176,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-cross-sheet-duplicates detects overlapping PDF areas and lengths across registered sheets and applies human decisions in quantityHandoff", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-cross-sheet-duplicates"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([
+      {
+        label: "Duplicates before decision",
+        value: {
+          unresolvedCount: 2,
+          complete: true,
+          activeAreaM2: 38,
+          activeLengthM: 10,
+          pairs: expect.arrayContaining([
+            { kind: "area", overlap: 19, overlapRatio: 1, status: "unresolved" },
+            { kind: "length", overlap: 5, overlapRatio: 1, status: "unresolved" },
+          ]),
+        },
+      },
+      {
+        label: "Quantity handoff after decisions",
+        value: {
+          unresolvedCount: 0,
+          resolvedCount: 2,
+          activeAreaM2: 19,
+          activeLengthM: 10,
+          excludedCount: 1,
+          excludedAreaM2: 19,
+        },
+      },
+    ]);
+  }, 120_000);
+
   it("reference-revision-matchline aligns shifted/stretched revisions and verifies clean vs gapped adjacent match lines", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["reference-revision-matchline"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.report).toMatchObject([
@@ -3337,7 +3367,7 @@ export default defineScript({
     expect(result.model.elements).toEqual({});
     expect(result.report).toEqual([{ label: "Estimate arithmetic", value: {
       status: "findings",
-      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 },
+      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 },
       findings: [
         { kind: "amount_mismatch", severity: "error", sourceLine: "BOQ!A12:F12" },
         { kind: "negative_not_deduction", severity: "error", sourceLine: "BOQ!A15:F15" },
@@ -3369,7 +3399,7 @@ export default defineScript({
         { line: "05 Metals / metals-total", status: "missing_budget", findings: ["possible_subtotal"] },
       ],
       arithmetic: { status: "findings", budget: "clean",
-        estimate: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 } },
+        estimate: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 } },
     } }]);
   }, 120_000);
 
@@ -3387,7 +3417,7 @@ export default defineScript({
       ],
       ownerArithmetic: "clean",
       ownerNotPriced: ["+140 ft of 23 21 13 (CHW header piping) (no_rate)"],
-      quoteArithmetic: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 0, subtotal_mismatch: 0 },
+      quoteArithmetic: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 0, subtotal_mismatch: 0, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 },
     } }]);
   }, 120_000);
 

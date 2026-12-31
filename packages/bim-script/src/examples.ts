@@ -1565,6 +1565,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "stretched scan", "anisotropic scale", "X Y scale", "diagonal check", "mixed scale", "region scale", "calibrateUnderlay"],
   },
   {
+    name: "reference-cross-sheet-duplicates",
+    title: "Cross-sheet duplicate detection and decisions across registered PDFs",
+    builds: "Links an overall floor plan PDF and a 4x enlarged plan PDF registered to the same level, records overlapping room areas (with shaft deductions) and wall lengths, flags the cross-sheet duplicates with documents.referenceMeasurementDuplicates, records explicit human decisions with documents.decideReferenceDuplicate (count_primary for area, keep_both for distinct linear scopes), and reads the updated documents.quantityHandoff totals without changing native model quantities.",
+    topics: ["reference measurement", "PDF takeoff", "duplicates", "cross-sheet duplicates", "overlapping sheets", "enlarged plan", "overall plan", "decideReferenceDuplicate", "quantityHandoff"],
+  },
+  {
     name: "reference-revision-matchline",
     title: "Align PDF sheet revisions and check adjacent sheet match lines",
     builds: "Aligns two revisions of a linked PDF sheet from landmark pairs via documents.alignReferenceRevision (detecting shift and 2% vertical stretch while projecting an existing Rev A measurement outline onto Rev B without mutating it), then verifies both a flush and a shifted match line between adjacent calibrated plan sheets via documents.checkReferenceMatchLine.",
