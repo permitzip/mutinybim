@@ -6326,6 +6326,22 @@ export default defineScript({
     topics: ["fixture schedule", "linked drawing", "vector PDF", "CAD", "plumbing", "schedule rows"],
   },
   {
+    name: "documents.proposeCitedPdfHeadings",
+    summary: "Propose ordered schedule column headings and legend code/description entries from a cited vector PDF underlay (drawing_underlay), with exact sheet indices, digests, bounding boxes in PDF points, confidence levels, and warnings. Optionally scope with scheduleRegion, legendRegion, or layers. Read-only: changes nothing and fails closed on raster, text-less, or non-PDF underlays without guessing. Follow with documents.applyCitedPdfHeadings to stage both as one atomic edit. Example cited-pdf-schedule-legend.",
+    signature: "proposeCitedPdfHeadings(ctx: ScriptContext, spec: ProposeCitedPdfHeadingsSpec): CitedPdfHeadingsProposal",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const pdf = documents.linkCad(ctx, { name: "M-601.pdf", format: "pdf", page: 1, paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "TEXT" }], segments: [], texts: [{ x: 40, y: 460, text: "MARK", height: 9, layer: "TEXT" }, { x: 140, y: 460, text: "DESCRIPTION", height: 9, layer: "TEXT" }, { x: 40, y: 240, text: "LEGEND", height: 10, layer: "TEXT" }, { x: 40, y: 215, text: "SD — Supply Diffuser", height: 8, layer: "TEXT" }] } });\n    const proposal = documents.proposeCitedPdfHeadings(ctx, { underlayId: pdf });\n    ctx.report("Proposal", proposal);`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["cited schedule headings", "pdf schedule headings", "pdf legend", "propose schedule headings", "vector PDF", "underlay", "schedule headings", "legend entries", "source citation", "drawing_underlay"],
+    searchPhrases: ["propose schedule headings from PDF", "extract schedule headings and legend from PDF", "cited PDF schedule headings", "propose legend from vector PDF", "read PDF table headings"],
+  },
+  {
+    name: "documents.applyCitedPdfHeadings",
+    summary: "Stage creating a cited static schedule table and/or cited legend table (and optional sheet placement via sheet, scheduleAt, legendAt) from a linked vector PDF page as one atomic, reviewable, single-undo edit. Uses native staticTable views with automatic PDF source citation footers, supports human overrides via schedule.headings and legend.entries, and never adds PDF entries to native model quantities or bypasses script approval. Example cited-pdf-schedule-legend.",
+    signature: "applyCitedPdfHeadings(ctx: ScriptContext, spec: ApplyCitedPdfHeadingsSpec): ApplyCitedPdfHeadingsResult",
+    example: kitExampleSource("cited-pdf-schedule-legend"),
+    topics: ["cited schedule headings", "apply cited PDF headings", "stage schedule and legend", "pdf schedule", "pdf legend", "atomic edit", "staticTable", "source citation", "vector PDF"],
+    searchPhrases: ["stage cited PDF schedule and legend", "create schedule and legend from PDF", "apply proposed PDF schedule headings", "approve PDF schedule headings and legend as one edit"],
+  },
+  {
     name: "documents.readDrawingTags",
     summary: "Reads tags like WC-1 from a scaled plan linked on a level: mark, model position and layer of each, and a count per mark. Places nothing.",
     signature: "readDrawingTags(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingTagsSpec): DrawingTagRead",
@@ -7155,6 +7171,24 @@ export default defineScript({
     topics: ["stairs", "stair continuity", "stair landing continuity", "lower landing", "upper landing", "entry slab", "arrival slab", "usable contact width", "gap", "elevation mismatch", "exempt", "not_applicable", "verification"],
   },
   {
+    name: "checks.wallSlabContact",
+    summary: "Check continuous wall-to-slab support/contact coverage across an explicit station span (`\"full\"` or `{ from, to }`) for one `(wall, slab)` target or a batch (`requirements`), distinguishing explicitly required contact (`intent: \"contact_required\"`, default) from ordinary elevation binding (`intent: \"elevation_only\"`, which reports `status: \"not_required\"` with informational overhang/opening measurements instead of false-positive failures). Evaluates slab outer edges (`beyond_edge`), authored slab openings (`over_opening`), and vertical clearance against `tolerance` (`vertical_gap`, default 1/2 in.) for either wall `" + '"base"' + "` or `" + '"top"' + "`. Returns exact unsupported intervals (`startMm`, `endMm`, `lengthMm`, `kind`, `maxGapMm`, display-unit `summary`), `requiredLengthMm`, `supportedLengthMm`, `unsupportedLengthMm`, `coverageRatio`, witnesses with coordinates/stations/gaps formatted in model display units, and fail-closed `status: \"not_verified\"` on missing elements/levels, sloped slabs, invalid rings, or hosted slab cutters. Strictly read-only. Declare `reads: { levels: true, kinds: [\"wall\", \"slab\"] }` (or `{ all: true }` when slab cutters are registered).",
+    signature: "wallSlabContact(ctx: ScriptContext, spec: WallSlabContactSpec): WallSlabContactReport",
+    example: layout(`    const slab = building.floor(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], thickness: units.in(8) });
+    const supported = building.wall(ctx, { level: "L1", from: { x: units.ft(2), y: units.ft(2) }, to: { x: units.ft(18), y: units.ft(2) }, thickness: units.in(6), height: units.ft(10), base: "slab below" });
+    const wing = building.wall(ctx, { level: "L1", from: { x: units.ft(2), y: units.ft(10) }, to: { x: units.ft(24), y: units.ft(10) }, thickness: units.in(6), height: units.ft(10) });
+    const report = checks.wallSlabContact(ctx, {
+      requirements: [
+        { wall: supported, slab, span: "full", intent: "contact_required" },
+        { wall: wing, slab, span: { from: units.ft(0), to: units.ft(18) }, intent: "contact_required" },
+        { wall: wing, slab, span: "full", intent: "elevation_only" },
+      ],
+    });
+    ctx.report("Wall-slab contact coverage", report);`, '{ levels: true, kinds: ["wall", "slab"] }'),
+    searchPhrases: ["wall slab contact span", "wall slab overhang gap", "required contact span vs elevation binding", "wall over slab opening"],
+    topics: ["wall slab contact", "wall-slab contact", "contact span", "support span", "wall overhang", "beyond edge", "over opening", "vertical gap", "elevation binding", "elevation_only", "contact_required", "coverage ratio", "unsupported span", "bearing span", "wall base support", "slab opening", "slab edge"],
+  },
+  {
     name: "checks.verificationCoverage",
     summary: "Enumerate per-connection verification coverage (`pass`, `fail`, `unknown`, `not_applicable`) before any finding or severity filtering, so zero findings never silently certifies an unmeasured, unbound, disabled, or unsupported connection. Covers every rule implementing verification coverage (including `architecture.stair_arrival` for stair entry/exit landing continuity and `wall-floor-junction-clearance` / `wall-top-slab-clearance` for wall-to-slab junctions). Reports `summary` (`total`, `pass`, `fail`, `unknown`, `not_applicable`, `complete`, `certified`), `by_rule`, structured `items` with element/target IDs, end, point, measured values, requirement, and tolerance, plus `disabled_rules` and `partial` flags.",
     signature: "verificationCoverage(ctx: ScriptContext, spec?: VerificationCoverageSpec): VerificationCoverageReport",
@@ -7840,17 +7874,17 @@ export default defineScript({
   },
   {
     name: "documents.recordOpeningReview",
-    summary: "Stages a proposed or accepted Storybook review of an existing opening. Pins its wall, level and any supplied drawing and related elements. Applying uses normal approval. No host cut or permit approval.",
+    summary: "Stages a proposed or accepted Storybook review of an existing opening. Pins its wall, level, any supplied drawing and related elements, and optionally records an interfaceRequest (passing equipment/run ids, requested centre, width/height or diameter, and explicit tolerance) plus sleeveOwner and firestopOwner. Passing elements are pinned for staleness so moving them marks the review stale. Applying uses normal approval. No host cut or permit approval.",
     signature: "recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string",
-    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const walls = building.walls(ctx, { level, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(0) }], thickness: units.mm(150), height: units.mm(2600) });\n    const door = building.door(ctx, { wall: walls.element(1), along: units.mm(1700), width: units.mm(900), mark: "D-101" });\n    ctx.report("Opening review", documents.recordOpeningReview(ctx, { openingId: door, owner: "Architecture", decidedBy: "Sample reviewer", reason: "Opening position reviewed on the native wall.", disposition: "proposed" }));`, '{ levels: true, kinds: ["opening", "wall", "determination"] }'),
-    topics: ["opening", "review", "coordination", "approval", "evidence"],
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const walls = building.walls(ctx, { level, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(0) }], thickness: units.mm(150), height: units.mm(2600) });\n    const opening = building.wallOpening(ctx, { wall: walls.element(1), along: units.mm(1700), width: units.mm(900), height: units.mm(900), sill: units.mm(300), mark: "OP-101" });\n    const duct = routes.along(ctx, { level, domain: "duct", system: { id: "sys-supply", kind: "supply_air", name: "Supply" }, size: routes.rect(units.mm(700), units.mm(700)), height: units.mm(750), points: [{ x: units.mm(1700), y: units.mm(-500) }, { x: units.mm(1700), y: units.mm(500) }] });\n    ctx.report("Opening review", documents.recordOpeningReview(ctx, { openingId: opening, owner: "Architecture", decidedBy: "Sample reviewer", reason: "Opening position reviewed for supply duct penetration.", disposition: "proposed", interfaceRequest: { runId: duct.segment(1), center: { x: units.mm(1700), y: units.mm(0), z: units.mm(750) }, width: units.mm(900), height: units.mm(900), tolerance: units.mm(25) }, sleeveOwner: "Mechanical contractor", firestopOwner: "Firestop subcontractor" }));`, '{ levels: true, kinds: ["opening", "wall", "run_segment", "determination"] }'),
+    topics: ["opening", "review", "coordination", "approval", "evidence", "sleeve", "sleeve owner", "firestop", "firestop owner", "interface request", "penetration", "passing run", "passing equipment", "tolerance"],
   },
   {
     name: "documents.reviewedOpenings",
-    summary: "Reads the accepted opening schedule from the saved input slice. Withholds draft, stale, competing and unchecked reviews. Explicitly supply the reviewed active drawing IDs for drawing-dependent rows.",
+    summary: "Reads the accepted opening schedule from the saved input slice, including any recorded sleeveOwner, firestopOwner, and interfaceRequest (passing elements, centre, size, tolerance). Withholds draft, stale (including when a passing run or equipment moves), competing and unchecked reviews. Explicitly supply the reviewed active drawing IDs for drawing-dependent rows.",
     signature: "reviewedOpenings(ctx: ScriptContext, activeDrawingIds?: readonly string[]): OpeningReviewSchedule",
-    example: layout(`    ctx.report("Accepted opening reviews", documents.reviewedOpenings(ctx));`, '{ levels: true, kinds: ["determination", "opening", "wall", "drawing_underlay"] }'),
-    topics: ["opening", "schedule", "review", "coordination", "evidence"],
+    example: layout(`    ctx.report("Accepted opening reviews", documents.reviewedOpenings(ctx));`, '{ levels: true, kinds: ["determination", "opening", "wall", "drawing_underlay", "run_segment", "part"] }'),
+    topics: ["opening", "schedule", "review", "coordination", "evidence", "sleeve", "sleeve owner", "firestop", "firestop owner", "interface request", "penetration"],
   },
   {
     name: "documents.reviewClarificationEvidence",
