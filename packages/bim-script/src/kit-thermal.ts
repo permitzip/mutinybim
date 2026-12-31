@@ -46,6 +46,7 @@ import {
   rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
+  optimizePlacement, type OptimizePlacementSpec, type OptimizePlacementResult,
   rankSupplyLayouts, type RankSupplyLayoutsSpec, type RankSupplyLayoutsResult,
   STAGED_UNIT_CHART_ID,
   RunInputRefusal,
@@ -598,6 +599,11 @@ export interface RunEnergyPlusSpec {
   readonly writeback?: boolean;
 }
 
+export type { OptimizePlacementSpec, OptimizePlacementResult };
+const placementKeys = knownOptionKeys<OptimizePlacementSpec>({
+  diffuserCount: true, minSpacingMm: true, minSensorDistanceMm: true, maxSpeedMps: true, toleranceK: true,
+  maxBiasK: true, supplies: true, thermostats: true, seatIds: true, cases: true, runs: true,
+});
 export type { RankSupplyLayoutsSpec, RankSupplyLayoutsResult };
 
 /** What `placeVentilationChart` draws. */
@@ -1527,6 +1533,12 @@ export const thermal = {
       ...(spec.title !== undefined ? { title: spec.title } : {}),
       params: { unit: typeof spec.unit === "string" ? spec.unit : spec.unit.id, show: spec.show, ...(spec.designDay !== undefined ? { designDay: spec.designDay } : {}) },
     });
+  },
+
+  /** Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits. */
+  optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult {
+    assertKnownOptions(spec, placementKeys, "thermal.optimizePlacement");
+    return optimizePlacement(spec);
   },
 
   /** Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. */

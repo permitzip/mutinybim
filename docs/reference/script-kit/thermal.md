@@ -39,6 +39,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.setTracerSlice`](#thermalsettracerslice): Run OpenFOAM separately or use another external CFD solver, then plot local tracer concentration after a release on a floor plan and its sheets.
 - [`thermal.setTracerPassages`](#thermalsettracerpassages): Attach OpenFOAM duct cells or other solver samples inside round ducts, pipes or hoses to a timed tracer volume.
 - [`thermal.setTracerVolume`](#thermalsettracervolume): Run OpenFOAM separately or use another external CFD solver.
+- [`thermal.optimizePlacement`](#thermaloptimizeplacement): Optimize diffuser and thermostat placement together across surveyed sites.
 - [`thermal.rankThermostats`](#thermalrankthermostats): Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias.
 - [`thermal.setVelocitySlice`](#thermalsetvelocityslice): Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets.
 - [`thermal.rankSupplyLayouts`](#thermalranksupplylayouts): Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases.
@@ -2900,6 +2901,58 @@ export default defineScript({
     });
     ctx.report("Volume test", { spaceId, plan, runId: grid.runId });
     ctx.label("Attach a test volume to a timed tracer plan");
+  },
+});
+```
+
+</details>
+
+## thermal.optimizePlacement
+
+Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits.
+
+```ts
+optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult
+```
+
+Topics: joint placement, optimize diffuser placement, diffuser thermostat optimization, supply and sensor locations, thermostat and diffuser layout, diffuser spacing, optimize thermostat placement, joint HVAC layout
+
+Search phrases: joint placement, optimize diffuser placement, diffuser thermostat optimization, supply and sensor locations, thermostat and diffuser layout, diffuser spacing, optimize thermostat placement, joint HVAC layout
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal, type OptimizePlacementSpec } from "@permitzip/bim-script";
+
+// Synthetic measurements. Survey sites and use matched project runs before reviewing any move.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { planOnly: { type: "boolean", label: "Show required runs first", default: false } },
+  run(ctx, { planOnly }) {
+    const spec: OptimizePlacementSpec = {
+      diffuserCount: 1, minSpacingMm: 1200, minSensorDistanceMm: 1800,
+      maxSpeedMps: 0.25, toleranceK: 2, maxBiasK: 1,
+      supplies: [
+        { id: "east", xyzMm: [9200,3000,2700], blockers: [] },
+        { id: "west", xyzMm: [6300,3000,2700], blockers: [] },
+      ],
+      thermostats: [
+        { id: "entry", xyzMm: [5700,2500,1300], blockers: [] },
+        { id: "partition", xyzMm: [8400,800,1300], blockers: [] },
+      ],
+      seatIds: ["desk"], cases: [{ id: "peak", targetC: 24, weight: 1 }],
+      runs: planOnly ? [] : [
+        { runId: "east-peak", caseId: "peak", supplyIds: ["east"],
+          seats: [{ id: "desk", airC: 23, operativeC: 24.2, speedMps: 0.1 }],
+          sensors: [{ id: "entry", airC: 23.9 }, { id: "partition", airC: 24.2 }] },
+        { runId: "west-peak", caseId: "peak", supplyIds: ["west"],
+          seats: [{ id: "desk", airC: 23, operativeC: 24.5, speedMps: 0.15 }],
+          sensors: [{ id: "entry", airC: 23.1 }, { id: "partition", airC: 23.2 }] },
+      ],
+    };
+    ctx.report("Review supply and thermostat options", thermal.optimizePlacement(spec));
   },
 });
 ```
