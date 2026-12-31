@@ -14148,7 +14148,7 @@ export interface CitedScheduleApplySpec {
   readonly id?: string;
   readonly name: string;
   readonly headings?: readonly CitedScheduleHeadingInput[];
-  readonly rows?: readonly StaticTableRow[];
+  readonly rows?: readonly Readonly<Record<string, string | number | boolean | null | undefined>>[];
   readonly footerNotes?: readonly string[];
   readonly graphics?: SheetTableGraphics;
 }
