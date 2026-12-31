@@ -252,6 +252,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["ApplyStarterRuleTableResult", "Same<K.ApplyStarterRuleTableResult, R.ApplyStarterRuleTableResult>"],
   ["SetInstallStatusFromChecklistSpec", "Same<K.SetInstallStatusFromChecklistSpec, R.SetInstallStatusFromChecklistSpec>"],
   ["SetInstallStatusFromChecklistResult", "Same<K.SetInstallStatusFromChecklistResult, R.SetInstallStatusFromChecklistResult>"],
+  ["ProgressVsBaselineSpec", "Same<K.ProgressVsBaselineSpec, R.ProgressVsBaselineSpec>"],
+  ["ProgressVsBaselineResult", "Same<K.ProgressVsBaselineResult, R.ProgressVsBaselineResult>"],
   ["ReadPlanFrame", "Same<K.ReadPlanFrame, R.ReadPlanFrame>"],
   ["PlanReadNearestLabel", "Same<K.PlanReadNearestLabel, R.PlanReadNearestLabel>"],
   ["PlanReadTag", "Same<K.PlanReadTag, R.PlanReadTag>"],

@@ -2232,7 +2232,11 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
             context={displayContextOf(view)}
             disabledReason={canEdit ? null : blockedReason}
             onEditFilters={() => setOrganizationDialog('filters')}
-            onChange={(change) => submitWithUndo({ type: 'set_view_properties', viewId: view.id, props: change }, change.phaseId ? 'change the view phase' : 'change the phase filter')}
+            onChange={(change) => {
+              const refusal = submitWithUndo({ type: 'set_view_properties', viewId: view.id, props: change }, change.phaseId ? 'change the view phase' : 'change the phase filter')
+              if (refusal) toast.error(refusal)
+              return refusal
+            }}
           />
         )
       }
@@ -5107,6 +5111,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               })
               return (
                 <AssetLibraryPanel
+                  unitSystem={unitSystem}
                   activeTab={librarySection}
                   onTabChange={setLibrarySection}
                   integrated
@@ -5510,7 +5515,10 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                 onClose={() => setInstallFilter(null)}
                 savedView={openView && (openView.viewType === 'floor_plan' || openView.viewType === 'ceiling_plan' || openView.viewType === 'section' || openView.viewType === 'elevation' || openView.viewType === 'three_d') ? { id: openView.id, name: openView.name, filter: openView.props?.installStatusFilter ?? null } : null}
                 canSaveToView={canEdit}
-                onSaveToView={openView ? (next) => { submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { installStatusFilter: next } }, next ? `save installed-status filter on ${openView.name}` : `clear installed-status filter on ${openView.name}`) } : undefined}
+                onSaveToView={openView ? (next) => {
+                  const refusal = submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { installStatusFilter: next } }, next ? `save installed-status filter on ${openView.name}` : `clear installed-status filter on ${openView.name}`)
+                  if (refusal) toast.error(refusal)
+                } : undefined}
               />}
             </ModelFromStore>
           )}
@@ -6675,7 +6683,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                               return
                             }
                             const nextAtmosphere = viewAtmosphereFromControls(viewLight.value)
-                            submitWithUndo(
+                            const refusal = submitWithUndo(
                               {
                                 type: 'set_view_properties',
                                 viewId: openView.id,
@@ -6683,7 +6691,8 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                               },
                               `save atmosphere onto ${openView.name}`,
                             )
-                            toast.success(`Saved atmosphere to "${openView.name}"`)
+                            if (refusal) toast.error(refusal)
+                            else toast.success(`Saved atmosphere to "${openView.name}"`)
                           }
                         : undefined
                     }
