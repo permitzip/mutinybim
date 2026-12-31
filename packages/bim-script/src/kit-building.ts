@@ -2325,7 +2325,7 @@ function reviewScopeIssue(ctx: ScriptContext): string | null {
   return slice?.complete === true ? null : "Include all model kinds (set reads: { all: true }) so the review sees phase order and the current group, category and element locks.";
 }
 
-export type { ValueBasisResult, ValueBasisWrite, ValueRef } from "./kit-value-basis";
+export type { ValueBasisInput, ValueBasisResult, ValueBasisWrite, ValueRef } from "./kit-value-basis";
 const PHASE_OPTIONS = knownOptionKeys<PhaseSpec>({ name: true, after: true, id: true });
 const SET_PHASES_OPTIONS = knownOptionKeys<Parameters<typeof building.setPhases>[2]>({ created: true, demolished: true });
 const MOVE_WALL_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof building.moveWall>[3]>>({ disjoin: true });

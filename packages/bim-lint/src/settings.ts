@@ -356,7 +356,7 @@ export function evaluateRuleParamBasis(
   config: LintConfig,
   rules: readonly RuleDef[],
 ): LintRuleBasisReport | null {
-  const { firm, project } = storedRuleOverrides(model);
+  const { project } = storedRuleOverrides(model);
   const session = config.rule_overrides ?? {};
   const effective = effectiveLintConfig(model, config);
   const overrides = effective.rule_overrides ?? {};
@@ -373,7 +373,6 @@ export function evaluateRuleParamBasis(
     ]);
     if (paramNames.size === 0) continue;
     const resolved = effectiveRuleParams(rule, override.params);
-    const f = firm[rule.id];
     const p = project[rule.id];
     const s = session[rule.id];
     for (const name of [...paramNames].sort()) {
