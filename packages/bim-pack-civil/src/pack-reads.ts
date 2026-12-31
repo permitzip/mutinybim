@@ -45,9 +45,11 @@ import { CIVIL_ROAD_REPORT_READ } from "./road-report";
 import { CIVIL_ROAD_POINTS_READ } from "./road-points";
 import { CIVIL_SLOPE_TIE_IN_READ } from "./slope-tie-in";
 import { CIVIL_SITE_YIELD_READ } from "./site-yield";
+import { CIVIL_SITE_YIELD_MASSING_PLAN_READ } from "./site-yield-massing";
 import { CIVIL_MASSING_FIT_READ } from "./massing-fit";
 import { CIVIL_MASSING_COMPARE_READ } from "./massing-compare";
 import { CIVIL_ZONING_ENVELOPE_READ } from "./zoning-envelope";
+import { CIVIL_CHECK_ZONING_READ } from "./zoning-check";
 import { CIVIL_FEATURE_LINE_EXCHANGE_READ } from "./feature-line-exchange";
 import { CIVIL_STREET_REFERENCE_READ } from "./street-reference";
 import { readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND } from "./terrain-wall-intent";
@@ -661,9 +663,11 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_PLANT_LIST_READ,
   CIVIL_SLOPE_TIE_IN_READ,
   CIVIL_SITE_YIELD_READ,
+  CIVIL_SITE_YIELD_MASSING_PLAN_READ,
   CIVIL_MASSING_FIT_READ,
   CIVIL_MASSING_COMPARE_READ,
   CIVIL_ZONING_ENVELOPE_READ,
+  CIVIL_CHECK_ZONING_READ,
   CIVIL_FEATURE_LINE_EXCHANGE_READ,
   CIVIL_ROAD_REPORT_READ,
   CIVIL_ROAD_POINTS_READ,
