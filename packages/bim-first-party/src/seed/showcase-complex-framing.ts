@@ -31,6 +31,7 @@ export const SLOPED_MEMBERS_SHEET = "sheet-s651-sloped-members";
 export const SLOPED_MEMBERS_GROUP = "group-s651-sloped-members";
 /** Kept apart: load arrows and footings would crowd the framing plan. Its schedule is on S-651. */
 export const SLOPED_LOADS_GROUP = "group-s651-sloped-loads";
+export const SLOPED_FOOTINGS = ["s651-f1", "s651-f2", "s651-f3", "s651-f4", "s651-f5", "s651-f6"] as const;
 export const ROOF_SHAPES_GROUP = "group-s646-roof-shapes";
 export const SHAPED_FLOORS_GROUP = "group-s647-shaped-floors";
 export const RAKED_WALL_GROUP = "group-s648-raked-wall";
@@ -183,8 +184,8 @@ function sloped(): Command[] {
 
 /** The hip roof's load path and the footings it ends on. */
 function slopedLoads(): Command[] {
-  const footing = (n: number, p: P, size: P): Command => ({
-    type: "create_element", elementId: `s651-f${n}`, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at(p[0], TIED_Y + p[1]), rotationDeg: 0 },
+  const footing = (n: 1 | 2 | 3 | 4 | 5 | 6, p: P, size: P): Command => ({
+    type: "create_element", elementId: SLOPED_FOOTINGS[n - 1], levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at(p[0], TIED_Y + p[1]), rotationDeg: 0 },
     size: { widthMm: Math.round(size[0] * IN), depthMm: Math.round(size[1] * IN) }, values: { "struct.footing_thickness_mm": Math.round(10 * IN), mark: `HF${n}` },
   } as Command);
   return [
