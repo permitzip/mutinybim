@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { feederCellEdit, feederTypeField, feederTypeOf, type FeederTypeEntry } from "@permitzip/bim-pack-electrical";
+import { builtinFormTemplate, evaluateFormSchedule, fieldText } from "@permitzip/bim-kernel";
 import { referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const type: FeederTypeEntry = {
@@ -124,4 +125,24 @@ describe("feeder schedule cells", () => {
     }
     expect(b.head).toBe(model);
   });
+});
+
+it("keeps switchboard conductors consistent with feeder types across edits and overrides", () => {
+  const { b, edit } = fixture({ ...type, conductors: { sets: 2, phaseSize: "250", groundSize: "4", material: "al", neutralCount: 0 } });
+  const def = { kind: "switchboard" as const, elementId: "mdp", template: builtinFormTemplate("switchboard"), rules: "nec-2023" };
+  const wire = () => evaluateFormSchedule(b.head, def).grid.rows[0]?.[7];
+  const field = (path: string) => fieldText(b.head.elements, "f-h1", path, { rules: "nec-2023" });
+  expect(field("material")).toBe("AL");
+  expect(field("wire_size")).toBe("#250");
+  expect(field("wire")).toBe("2 sets of 3#250, #4 G");
+  expect(wire()).toBe(field("wire"));
+  expect(fieldText(b.head.elements, "h1", "supply.conductors")).toBe("(2) SETS 3#250 AL, 1#4 G");
+  edit("conductors", "3#350, #4 G");
+  expect(wire()).toBe("2 sets of 3#350, #4 G");
+  b.ok({ type: "undo", revision: b.head.revision });
+  expect(wire()).toBe("2 sets of 3#250, #4 G");
+  b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { ratingA: 225, feederType: type.mark,
+    conductors: { sets: 1, phaseSize: "4/0", neutralSize: "1", groundSize: "2", material: "cu" } } });
+  expect(wire()).toBe("3#4/0, #1 N, #2 G");
+  expect(field("material")).toBe("CU");
 });
