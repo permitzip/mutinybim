@@ -1,3 +1,4 @@
+import { isSteelJoist } from "./steel-joist";
 import { CONTACT_MM, extendChain, lastsAsLongAs, momentsOf, NEAR_MISS_MM, sameStructureAs, type StructureModel, type SupportChain } from "./support-chain";
 import { plateShares, type ColumnShare, type PlateShares } from "./plate-shares";
 import { containsPoint, toLocal } from "./footing-outline";
@@ -8,6 +9,7 @@ import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
 import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID, METAL_DECK_CLASS } from "./catalog";
 import { frameOf, frameSupportsOf, linkedBeamOf, type BeamBody, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameFooting, type FrameSupportColumn, type FrameSupports, type LinkedBeam } from "./frame";
+import { deckOverhangs } from "./deck-check";
 import { liveLoadRate } from "./live-loads";
 import { sectionKey } from "./sections-precast";
 import type { StatedWideFlangeSection } from "./sections-stated";
@@ -124,6 +126,41 @@ export interface BeamLoadResult {
   readonly maxLiveDeflectionAt?: Quantity<"length">;
 }
 
+/**
+ * Combine actions at their actual stations before finding the peak. Peaks of
+ * different load cases can occur at different points along the same span.
+ * Equipment includes reactions passed on by supported beams.
+ */
+export function combinedBeamDeflection(
+  elements: ModelState["elements"],
+  beam: BeamLoadResult,
+  factors: Readonly<Record<LoadCase, number>>,
+): Quantity<"length"> | undefined {
+  if (!beam.loadCounted || beam.deflectionInputStatus !== "Modeled") return undefined;
+  const member = frameOf({ elements }).byId.get(beam.id);
+  if (!member || !("elasticModulus" in member) || !member.elasticModulus || !member.section?.ix) return undefined;
+  if (LOAD_CASES.some((c) => !Number.isFinite(factors[c]) || factors[c] < 0)) return undefined;
+  // The reported uniform rates already include the span average of each strip.
+  let uniform = beam.uniformDead * factors.dead + beam.uniformLive * factors.live;
+  const partialLoads = beam.partialLoads.map(({ loadCase, load, from, to }) => {
+    const scaled = load * factors[loadCase];
+    uniform -= scaled * (to - from) / beam.span;
+    return { from, to, load: fromCanonical("line_load", scaled) };
+  });
+  const pointLoads = beam.pointLoads.map(({ at, load, loadCase, from }) => ({
+    at, label: from, load: fromCanonical("force", load * factors[loadCase]),
+  }));
+  try {
+    return simpleBeam({
+      span: beam.span, uniform: fromCanonical("line_load", Math.max(0, uniform)), partialLoads, pointLoads,
+      elasticModulus: member.elasticModulus, momentOfInertia: member.section.ix,
+    }).maxDeflection;
+  } catch (err) {
+    if (!(err instanceof SimpleBeamInputError)) throw err;
+    return undefined;
+  }
+}
+
 export interface ColumnLoadResult {
   readonly id: string;
   readonly label: string;
@@ -173,7 +210,7 @@ export const LOAD_PATH_DEAD_LOAD_COMPLETE: boolean = false;
 /** What a preliminary check says about the load path's dead load. */
 export const LOAD_PATH_DEAD_LOAD_GAP = "Dead load from the gravity load path is incomplete: deck self-weight and superimposed dead load count where stated. Verify missing loads and foundation weights.";
 
-export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment, unfactored). Dead load includes member self-weight only for beams and columns with catalogue sections or sections given with their own weight. It also includes stated deck self-weight and superimposed dead load. Unstated loads are omitted. Footing and pedestal self-weight are excluded. Live load by use from ASCE 7-22 Table 4.3-1, unreduced. Only equipment with a modeled weight and a load path contributes. Load combinations are not applied. A beam end on a wood plate between two studs is shared between them by distance, with the plate as a simple span. Whether the plate can carry it is not checked. Check the loads and supports before using them in a design.";
+export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment, unfactored). Dead load includes member self-weight only for beams and columns with catalogue sections or sections given with their own weight. It also includes stated deck self-weight and superimposed dead load. Unstated loads are omitted. Open-web steel joist and joist girder envelopes and their specified loads are excluded. Footing and pedestal self-weight are excluded. Live load by use from ASCE 7-22 Table 4.3-1, unreduced. Only equipment with a modeled weight and a load path contributes. Load combinations are not applied. A beam end on a wood plate between two studs is shared between them by distance, with the plate as a simple span. Whether the plate can carry it is not checked. Check the loads and supports before using them in a design.";
 
 /** A supported beam end and the exact receiving station when it frames into a girder. */
 export type MemberSupport =
@@ -644,6 +681,8 @@ function beamBodiesNear(elements: ModelState["elements"]): (p: Vec2) => LinkedBe
 }
 
 function placedBody(elements: ModelState["elements"], el: BeamElement): LinkedBeam | null {
+  // Keep the point support lookup consistent with the whole-frame analysis.
+  if (isSteelJoist(el.classId)) return null;
   const view = elementPlacementOf(elements, el);
   const p = view?.placement;
   const level = p ? elements[p.levelId] : undefined;
@@ -867,6 +906,31 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
     if (deck.selfWeightPsf === null) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
   }
   if (tributaryOn) {
+    for (const deck of frame.decks) {
+      for (const { beamIds, pastMm, square, bare, sharedWithOutside } of deckOverhangs(deck, frame.beamsByLevel.get(deck.levelId) ?? [])) {
+        const labels = beamIds.map((id) => work.get(id)?.beam.label ?? id), one = labels.length === 1;
+        const beams = labels.length > 3 ? `${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more` : labels.join(", ");
+        if (labels.length === 0) {
+          problems.push(`${deck.label} has no beam under a strip of it ${lengthText(pastMm, units)} wide, and none in line with it, so no beam is given that load. Check what holds it.`);
+          continue;
+        }
+        if (bare) {
+          problems.push(`Part of ${deck.label} has no beam under it, so its load is given to beams beyond it, such as ${beams}. Check what holds it.`);
+          continue;
+        }
+        const runs = `${deck.label} runs ${one ? "" : "up to "}${lengthText(pastMm, units)} past ${beams}`;
+        if (sharedWithOutside) {
+          const edge = square ? "with no beam under that edge" : "to an edge that isn't square to its span. A beam along that edge isn't read";
+          problems.push(`${runs} ${edge}. The tributary strips follow the full beam grid, so a beam beyond the outline gets part of this load. Check the load split and what holds the edge.`);
+          continue;
+        }
+        if (!square) {
+          problems.push(`${runs} to an edge that isn't square to its span. A beam along that edge isn't read, so ${one ? `${beams} is` : "they are"} given all of that part's load. Check what holds it.`);
+          continue;
+        }
+        problems.push(`${runs} with no beam under that edge, so ${one ? `${beams} is` : "they are"} given all of that part's load. If a wall or another support holds the edge, ${one ? `${beams}'s` : "their"} real load is less.`);
+      }
+    }
     for (const w of work.values()) {
       const el = model.elements[w.beam.id];
       if (!el) continue;

@@ -2,6 +2,7 @@ import type { StraightSliderAttachment } from "./straight-slider";
 import type { SavedOperation } from "./saved-operations";
 import type { DrawingItem, SheetProps, ViewProps, ViewTemplateElement, ViewType, Viewport } from "./documents";
 import { readStoredPackPins, storedPackPin } from "./packs/pin";
+import { readBranchReviewRules, type BranchReviewRules } from "./branches/review-rules";
 
 /**
  * MutinyBIM domain model. All lengths are millimetres in plan coordinates
@@ -38,6 +39,7 @@ import type { GateElement, StagePlanElement } from "./lifecycle/records";
 import type { MeshFileRecord } from "./part-model/mesh-file";
 import type { QuestionAnswerElement, QuestionReplyElement } from "./questions/records";
 import type { DivergenceElement, SubmittalElement } from "./submittals/types";
+import type { ReviewAssignmentElement } from "./drawing/review-assignment-records";
 
 export type * from "./routing/types";
 
@@ -429,11 +431,12 @@ export interface Wall extends ModelElementBase, ElementCore {
   readonly endAttachments?: Readonly<Partial<Record<"start" | "end", WallEndAttachment>>>;
   /**
    * Non-level wall base/top along its length, in mm above its level at stations
-   * from its start: either derived from a non-level top/base surface binding (a
-   * sloped roof over it, two slabs of different depth) or preserved from an
-   * imported sloped, stepped, or gable wall body. Absent: flat. `height` is
-   * then the tallest stretch. Editing placement/height on an unbound wall
-   * without a surface binding flattens `bodyProfile` back to `height`.
+   * from its start: either derived from a non-level top/base binding (a
+   * sloped roof over it, two slabs of different depth, or a sloped base under a
+   * level- or surface-bound top) or preserved from an imported sloped, stepped,
+   * or gable wall body. Absent: flat. `height` is then the tallest stretch.
+   * Editing placement/height on an unbound wall flattens `bodyProfile` back to
+   * `height`.
    */
   readonly bodyProfile?: readonly WallBodyPoint[];
   /** Cuts part way through the wall. Absent: none. Read them with `wallCutsOf` (`hosting/wall-cuts.ts`), which never trusts them to fit. */
@@ -459,11 +462,17 @@ export interface WallRecess {
 /** A cut, by `kind`. A kind this version doesn't know is kept as it is and reported, never drawn. */
 export type WallCut = WallRecess | { readonly id: string; readonly kind: string & {} };
 
-/** One station of a wall's body profile, mm: distance from its start, its base and top above its level. */
+/**
+ * One station of a wall's body profile, mm: distance from its start, its base and top above its level.
+ * When the top slopes linearly across the thickness, `leftTopMm` and `rightTopMm` hold the top heights on the
+ * left (`+n`) and right (`-n`) faces looking from `start` to `end`, and `topMm` is the centreline average.
+ */
 export interface WallBodyPoint {
   readonly atMm: number;
   readonly baseMm: number;
   readonly topMm: number;
+  readonly leftTopMm?: number;
+  readonly rightTopMm?: number;
 }
 
 export interface Slab extends ModelElementBase, ElementCore {
@@ -641,6 +650,15 @@ export interface Beam extends ModelElementBase, ElementCore {
   readonly sectionOutline?: readonly SectionPoint[];
   /** A void inside the outline: one closed ring, in the same frame. Its interior contributes no material. */
   readonly sectionHole?: readonly SectionPoint[];
+  /**
+   * Plan mitre angle at the start end, degrees from square (0 or absent: square).
+   * Positive rotates the end face counter-clockwise in plan (pulling the left side back and extending the right side);
+   * the same sign convention at both ends means reversing a beam swaps `startCutDeg` and `endCutDeg` without negating.
+   * Bounded to [-60, 60] (no sharper than 30° to the beam's length).
+   */
+  readonly startCutDeg?: number;
+  /** Plan mitre angle at the end, degrees from square (0 or absent: square). See `startCutDeg`. */
+  readonly endCutDeg?: number;
 }
 
 /** One level's piece of a vertical riser. All pieces sharing `riserId` are one riser through the building. */
@@ -798,6 +816,28 @@ export interface ElementTypeElement extends ModelElementBase, ValuedCore {
   readonly size?: ElementTypeSize;
 }
 
+/** Recorded field test status for one commissioning checklist step (#2287). */
+export type CommissioningResultStatus = "pass" | "fail" | "not_tested";
+
+/** Allowed deviation from a design target: percentage of target magnitude, or absolute value (with optional unit). */
+export type CommissioningTolerance =
+  | { readonly percent: number }
+  | { readonly absolute: number; readonly unit?: string };
+
+/** Recorded commissioning test result for a single template step on a part (#2287). */
+export interface CommissioningStepResultRecord {
+  readonly status: CommissioningResultStatus;
+  readonly measured?: number;
+  readonly unit?: string;
+  readonly tolerance?: CommissioningTolerance;
+  readonly recordedBy?: string;
+  readonly recordedOn?: string;
+  readonly note?: string;
+}
+
+/** Recorded commissioning test results on a part, keyed by template id then step key (#2287). */
+export type CommissioningResultsRecord = Readonly<Record<string, Readonly<Record<string, CommissioningStepResultRecord>>>>;
+
 /** A placed instance of a part type, hosted to a level. */
 export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly kind: "part";
@@ -805,6 +845,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly straightSlider?: StraightSliderAttachment;
   /** Optional ordered 3D straight-line move sequences stored on this part. */
   readonly savedOperations?: readonly SavedOperation[];
+  /** Recorded commissioning test results per template and step (#2287). Not design values. Written only to peers advertising `commissioning:results`. */
+  readonly commissioningResults?: CommissioningResultsRecord;
   readonly typeId: ElementId;
   readonly levelId: ElementId;
   /** Insertion point in plan. Authored. */
@@ -873,7 +915,7 @@ export type SpatialDesignElement = Space | Zone | DrawingUnderlay | SpaceSeparat
  * Records the kernel keeps through a kind row (`registerKernelKindRows`): never drawn, no shape, no ends. A saved
  * analysis result is one too, but its `values` is a list, not an element's parameter values, so it stays out of the union.
  */
-export type KernelRecordElement = SubmittalElement | DivergenceElement | QuestionAnswerElement | QuestionReplyElement | FindingDispositionElement | GateElement | StagePlanElement | IfcSetRecord | MeshFileRecord | UnderlayVectorsRecord;
+export type KernelRecordElement = SubmittalElement | DivergenceElement | QuestionAnswerElement | QuestionReplyElement | FindingDispositionElement | GateElement | StagePlanElement | IfcSetRecord | MeshFileRecord | UnderlayVectorsRecord | ReviewAssignmentElement;
 
 export type BimElement = AddOnElement | BuildingElement | DocumentElement | PartElement | RunElement | OrganizationElement | SiteElement | ServiceLink | ServiceCatalogElement | LoadPointElement | SpatialDesignElement | Question | GraphElement | ConstructionStageElement | ReferencePlane | KernelRecordElement;
 export type ElementKind = BimElement["kind"];
@@ -965,6 +1007,69 @@ export interface ModelSettings {
    * `set_branch_approvals`; Main itself always asks. Absent: "each_step".
    */
   readonly branchApprovals?: BranchApprovals;
+  /**
+   * Independent rule on Main for which open development branches may submit
+   * and update merge reviews automatically by branch name or pattern
+   * (`branchReviewRulesOf`, #4417). Set on Main by a model manager with
+   * `set_branch_review_rules`. Absent: every submission asks.
+   */
+  readonly branchReviewRules?: BranchReviewRules;
+  /**
+   * Project-level cross-branch coordination permissions (#2793). Read from Main
+   * only, set on Main by a model manager (its owner) with `set_coordination_policy`.
+   * Absent: routine coordination (`assignments`, `dependencies`, `questionProposals`)
+   * is automatic and inferred change notices are enabled.
+   */
+  readonly coordinationPolicy?: CoordinationPolicy;
+}
+
+export const COORDINATION_PERMISSION_MODES = ["auto", "require_approval"] as const;
+export type CoordinationPermissionMode = (typeof COORDINATION_PERMISSION_MODES)[number];
+
+export interface CoordinationPolicy {
+  readonly assignments: CoordinationPermissionMode;
+  readonly dependencies: CoordinationPermissionMode;
+  readonly questionProposals: CoordinationPermissionMode;
+  readonly allowInferredNotices: boolean;
+}
+
+export const DEFAULT_COORDINATION_POLICY: CoordinationPolicy = {
+  assignments: "auto",
+  dependencies: "auto",
+  questionProposals: "auto",
+  allowInferredNotices: true,
+};
+
+export function readCoordinationPolicy(raw: unknown): CoordinationPolicy | undefined {
+  if (raw === undefined || raw === null || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const assignments = obj.assignments === "auto" || obj.assignments === "require_approval" ? obj.assignments : DEFAULT_COORDINATION_POLICY.assignments;
+  const dependencies = obj.dependencies === "auto" || obj.dependencies === "require_approval" ? obj.dependencies : DEFAULT_COORDINATION_POLICY.dependencies;
+  const questionProposals = obj.questionProposals === "auto" || obj.questionProposals === "require_approval" ? obj.questionProposals : DEFAULT_COORDINATION_POLICY.questionProposals;
+  const allowInferredNotices = typeof obj.allowInferredNotices === "boolean" ? obj.allowInferredNotices : DEFAULT_COORDINATION_POLICY.allowInferredNotices;
+  return { assignments, dependencies, questionProposals, allowInferredNotices };
+}
+
+export function coordinationPolicyOf(settings: Pick<ModelSettings, "coordinationPolicy"> | undefined): CoordinationPolicy {
+  return settings?.coordinationPolicy ?? DEFAULT_COORDINATION_POLICY;
+}
+
+export function coordinationPolicyEquals(a: CoordinationPolicy, b: CoordinationPolicy): boolean {
+  return (
+    a.assignments === b.assignments &&
+    a.dependencies === b.dependencies &&
+    a.questionProposals === b.questionProposals &&
+    a.allowInferredNotices === b.allowInferredNotices
+  );
+}
+
+export function coordinationPolicyWords(policy: CoordinationPolicy): string {
+  return [
+    `assignments: ${policy.assignments === "auto" ? "automatic" : "require approval"}`,
+    `dependencies: ${policy.dependencies === "auto" ? "automatic" : "require approval"}`,
+    `question proposals: ${policy.questionProposals === "auto" ? "automatic" : "require approval"}`,
+    `inferred notices: ${policy.allowInferredNotices ? "on" : "off"}`,
+  ].join(", ");
 }
 
 /**
@@ -1018,12 +1123,14 @@ export function readModelSettings(raw: unknown): ModelSettings {
     if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new Error(`Model setting ${key} must be a number of mm, got ${JSON.stringify(v)}`);
     out[key] = v;
   }
-  const { packs: rawPacks, requirementsSources: rawRequirementsSources, strictProvenance: rawStrictProvenance, unitSystem: rawUnitSystem, branchApprovals: rawBranchApprovals, ...others } = value as Record<string, unknown>;
+  const { packs: rawPacks, requirementsSources: rawRequirementsSources, strictProvenance: rawStrictProvenance, unitSystem: rawUnitSystem, branchApprovals: rawBranchApprovals, branchReviewRules: rawBranchReviewRules, coordinationPolicy: rawCoordinationPolicy, ...others } = value as Record<string, unknown>;
   const packs = readPackPins(rawPacks);
   const requirementsSources = readRequirementsSourcePins(rawRequirementsSources);
   const strictProvenance = typeof rawStrictProvenance === "boolean" ? rawStrictProvenance : undefined;
   const unitSystem = rawUnitSystem === "imperial" || rawUnitSystem === "metric" ? rawUnitSystem : undefined;
   const branchApprovals = rawBranchApprovals === "each_step" || rawBranchApprovals === "none" ? rawBranchApprovals : undefined;
+  const branchReviewRules = readBranchReviewRules(rawBranchReviewRules);
+  const coordinationPolicy = readCoordinationPolicy(rawCoordinationPolicy);
   return {
     ...others,
     ...out,
@@ -1032,6 +1139,8 @@ export function readModelSettings(raw: unknown): ModelSettings {
     ...(strictProvenance !== undefined ? { strictProvenance } : {}),
     ...(unitSystem !== undefined ? { unitSystem } : {}),
     ...(branchApprovals !== undefined ? { branchApprovals } : {}),
+    ...(branchReviewRules !== undefined ? { branchReviewRules } : {}),
+    ...(coordinationPolicy !== undefined ? { coordinationPolicy } : {}),
   };
 }
 

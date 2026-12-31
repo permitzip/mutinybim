@@ -4,6 +4,7 @@ import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import { elementClass, elementKindTable, fieldProviderRegistry, kindNatureOf, quantityText, displayProfileOf, unitSystemOf, type SheetReference, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment, type UnitSystem } from '@permitzip/bim-kernel'
+import type { PolicyContext } from '@permitzip/bim-kernel/policy'
 import { Button } from '../ui/button'
 import { Field, FieldGroup, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
@@ -26,9 +27,11 @@ import { PartProperties, type SaveLabel } from './PartProperties'
 import { savedSliderSource } from './inspector/saved-slider-source'
 import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { PartSpaceProperties } from './PartSpaceProperties'
+import { RoomProperties } from './RoomProperties'
 import { ElementLinkedDetails } from './LinkedDetailsSection'
 import { PipeLoadRow } from './schedules/PipeLoadRow'
 import { useInspectorModel } from './state/use-inspector-model'
+import type { HiddenServicesCallbacks } from './inspector/HiddenServicesCard'
 
 const ClassificationSection = dynamic(() => import('./construction/ClassificationSection').then((m) => m.ClassificationSection), { ssr: false })
 const MaterialFinishPanel = dynamic(() => import('./architecture/MaterialFinishPanel').then((m) => m.MaterialFinishPanel), { ssr: false })
@@ -43,6 +46,7 @@ const RunProperties = dynamic(() => import('./RunProperties').then((m) => m.RunP
 const PartUpdateReview = dynamic(() => import('./part-editor/PartUpdateReview').then((m) => m.PartUpdateReview), { ssr: false })
 const SavedSliderCard = dynamic(() => import('./inspector/SavedSliderCard').then((m) => m.SavedSliderCard), { ssr: false })
 const SavedOperationsCard = dynamic(() => import('./inspector/SavedOperationsCard').then((m) => m.SavedOperationsCard), { ssr: false })
+const HiddenServicesCard = dynamic(() => import('./inspector/HiddenServicesCard').then((m) => m.HiddenServicesCard), { ssr: false })
 
 const INSPECTOR_BLOCKED = "Live editing isn't connected, so changes can't be saved"
 
@@ -101,6 +105,8 @@ export function SelectionPanel({
   onRouteLike,
   onOpenView,
   onPartPositionPreview,
+  policy,
+  hiddenServices,
 }: {
   projectId: string
   backgrounds?: readonly SheetReference[]
@@ -124,6 +130,10 @@ export function SelectionPanel({
   /** Jump straight to a detail view linked to the selected element. */
   onOpenView?: (viewId: string) => void
   onPartPositionPreview?: (partId: string, preview: PartPositionPreview | null) => void
+  /** Optional read-only firm/project policy snapshot for policy-aware computed fields. */
+  policy?: PolicyContext
+  /** "Behind this wall" / hidden-services isolation callbacks for wall, floor, ceiling, and wall-opening selections. */
+  hiddenServices?: HiddenServicesCallbacks
 }) {
   const view = useInspectorModel(viewStore)
   const units = unitSystemOf(view)
@@ -317,9 +327,27 @@ export function SelectionPanel({
           </Item>
         ))}
       </ItemGroup>
+      {view && el.kind === 'room' && (
+        <RoomProperties
+          key={`room:${el.id}:${el.version}`}
+          model={view}
+          room={el}
+          canEdit={canEdit && session !== null}
+          blockedReason={INSPECTOR_BLOCKED}
+          submit={(c, label) => (session ? session.submitCommand(c, label) : INSPECTOR_BLOCKED)}
+        />
+      )}
+      {view && hiddenServices && (el.kind === 'wall' || el.kind === 'slab' || el.kind === 'ceiling' || (el.kind === 'opening' && view.elements[el.hostId]?.kind === 'wall')) && (
+        <HiddenServicesCard
+          key={`hidden-services:${el.id}`}
+          model={view}
+          element={el}
+          {...hiddenServices}
+        />
+      )}
       {view && session && <RecordSections model={view} elementId={el.id} elementKind={el.kind} canEdit={canEdit} onCommand={(c) => session.submitCommand(c)} />}
       {view && <ElementLinkedDetails model={view} elementId={el.id} onOpenView={onOpenView} />}
-      {view && <ComputedFieldsSection model={view} element={el} />}
+      {view && <ComputedFieldsSection model={view} element={el} policy={policy} />}
       {view && session && <StructuralWallControls model={view} selectedIds={[el.id]} canEdit={canEdit} onSubmit={(command, label) => session.submitCommand(command, label)} />}
       {view && session && <StructuralAnnotationControls model={view} selectedIds={[el.id]} canEdit={canEdit} onSubmit={(command, label) => session.submitCommand(command, label)} />}
       {view && session && <StructuralMemberDesignSettings model={view} selectedIds={[el.id]} canEdit={canEdit} onSubmit={(command, label) => session.submitCommand(command, label)} />}
@@ -368,11 +396,15 @@ export function SelectionPanel({
 const SKIP_COMPUTED_GROUPS: ReadonlySet<string> = new Set(['Identity', 'Location', 'Quantities'])
 
 /** Read-only computed fields contributed by active field providers for the selected element's class, grouped generically. */
-function ComputedFieldsSection({ model, element }: { readonly model: ModelState; readonly element: BimElement }) {
+function ComputedFieldsSection({ model, element, policy }: { readonly model: ModelState; readonly element: BimElement; readonly policy?: PolicyContext }) {
   const cls = elementClass(model.elements, element)
   if (!cls) return null
   const groups = new Map<string, [string, string][]>()
-  const ctx = { elements: model.elements, connectorToleranceMm: model.settings.connectorToleranceMm }
+  const ctx = {
+    elements: model.elements,
+    connectorToleranceMm: model.settings.connectorToleranceMm,
+    ...(policy !== undefined ? { policy } : {}),
+  }
   for (const f of fieldProviderRegistry().fieldsFor(cls)) {
     if (f.writer.kind !== 'none' || !f.read || !f.group || SKIP_COMPUTED_GROUPS.has(f.group)) continue
     const raw = f.read(element, ctx)
