@@ -17,6 +17,7 @@ import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
 import { folderChange } from "./upload-folders";
 import { z } from "zod";
+import { hostedReconciliation, reconcileModels, reconcileRequest, reconciliationRole } from "./reconciliation";
 import { byteRange, canReadUpload, mediaType, uploadAudienceChange, uploadInput } from "./uploads";
 import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, importMeshFiles, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
@@ -38,6 +39,7 @@ import {
   createPortableNativePackage,
   meshFileNamed,
   parseAgentSubject,
+  baseModelOf,
   parseBranchModelId,
   PORTABLE_NATIVE_PACKAGE_FORMAT,
   PORTABLE_PACKAGE_LIMITS,
@@ -78,6 +80,7 @@ import { BODY_LIMIT } from "./body-limit";
 import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
 import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalPage, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
 import { ApprovalBook, approvalPicture, approvalTitle, hasReviewPicture, needsReviewAccess } from "./assistant-approvals";
+import { assistantAnchor, AssistantPermissions, eligibleAssistant } from "./assistant-permissions";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { modelAccessActions } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
@@ -490,10 +493,6 @@ const GUEST_WAITING = { messages: 400, chars: 512 * 1024 };
 /** A guest whose line is this far behind is let go: what they are owed is kept in memory until they take it. */
 const GUEST_BEHIND_BYTES = 32 * 1024 * 1024;
 
-function baseModelOf(modelId: string): string {
-  return parseBranchModelId(modelId)?.baseModelId ?? modelId;
-}
-
 /**
  * Sent many times a minute, and it changes nothing saved, so it isn't worth reading the accounts for each one.
  * Taking away someone's access or session closes their connection at once, which ends these too.
@@ -591,6 +590,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const libraryWrites = new Throttle(60, 60_000);
   const libraryUploads = new Throttle(12, 60_000);
   const siteContextHandler = createSiteContextHandler();
+  const assistantPermissions = new AssistantPermissions(path.join(config.dataDir, "assistant-permissions.sqlite"));
   const showcases = new Showcases(path.join(config.dataDir, "showcases.sqlite"), db);
   const releaseWrites = new Throttle(6, 60_000);
   const releaseReads = new Throttle(120, 60_000);
@@ -1847,6 +1847,39 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         return sendStored(res, stored, headers, range ? 206 : 200);
       }
       throw new Refusal(405, "Method not allowed.");
+    }
+
+    const nativeReview = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/reconcile$/);
+    if (nativeReview?.[1] && importLandDeps) {
+      const destination = nativeReview[1];
+      if (!user || req.headers.authorization !== undefined) throw new Refusal(401, "Sign in first.");
+      const grant = () => liveFileGrant(req, user, db.accessTo(user.id, destination));
+      const access = await grant();
+      if (!access || access.access === "view") throw new Refusal(403, "You need edit access to the destination.");
+      res.setHeader("cache-control", "private, no-store");
+      if (method === "GET") {
+        const own = await db.modelsOf(user.id);
+        return json(res, 200, { sources: own.filter(m => m.id !== destination).map(({ id, name }) => ({ id, name })) });
+      }
+      if (method !== "POST" || req.headers.origin !== config.origin ||
+          req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") throw new Refusal(403, "Open reconciliation in this app.");
+      if (!proposalStarts.allow(user.id)) throw new Refusal(429, "Wait a minute before comparing again.");
+      let body: unknown;
+      try { body = JSON.parse(await readBody(req, 512 * 1024)); } catch { throw new Refusal(400, "Check the selection."); }
+      const parsed = reconcileRequest.safeParse(body);
+      if (!parsed.success) throw new Refusal(400, "Check the source revision and selection.");
+      const actor = { id: user.id, name: user.display_name, kind: "human" as const };
+      try {
+        const reply = await reconcileModels(models, actor, destination, parsed.data, async () => {
+          // Reading a shared model alone does not confer permission to retain it.
+          const source = await liveFileGrant(req, user, db.accessTo(user.id, parsed.data.source));
+          const to = await grant();
+          return reconciliationRole(source?.access, to?.access);
+        });
+        return json(res, 200, reply);
+      } catch (err) {
+        return json(res, 409, { error: err instanceof Error ? err.message : "Check access and compare again." });
+      }
     }
 
     const proposeRoute = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/ifc-import\/(state|preview|start|stop|run\/([a-f0-9-]{36}))$/);
@@ -3399,10 +3432,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
 
     if (user && pathname === "/connect" && method === "GET") return html(res, 200, await connectView(user, null));
+    const permissionRoute = pathname.match(/^\/connect\/assistants\/([0-9a-f-]{36})\/permissions$/);
+    if (user && method === "POST" && permissionRoute?.[1]) {
+      if (req.headers.origin !== config.origin) throw new Refusal(403, "Open Connect in Mutiny BIM.");
+      const form = await readForm(req);
+      const grant = (await db.assistantGrantsOf(user.id)).find(a => a.id === permissionRoute[1] && eligibleAssistant(a));
+      if (!grant) throw new Refusal(404, "That assistant is no longer connected.");
+      if (!assistantPermissions.save(user.id, grant.id, form)) throw new Refusal(409, "Reload Connect to review the current permissions.");
+      return redirect(res, "/connect#" + assistantAnchor(grant.id));
+    }
     const assistantDelete = pathname.match(/^\/connect\/assistants\/([0-9a-f-]{36})\/delete$/);
     if (user && method === "POST" && assistantDelete?.[1]) {
       await db.deleteAssistantGrant(assistantDelete[1], user.id);
       assistantTools.endGrant(assistantDelete[1]);
+      assistantPermissions.forget(user.id, assistantDelete[1]);
       console.log("[mutinybim-web] an assistant was signed out", { userId: user.id });
       return html(res, 200, await connectView(user, null, { kind: "ok", text: "Signed out. That assistant can no longer reach your models; it asks you to sign in again next time." }));
     }
@@ -3923,7 +3966,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!user) return json(res, 401, { error: "You are signed out. Log in again." });
       const rawModelId = (url.searchParams.get("model") ?? "").trim();
       if (!rawModelId) return json(res, 400, { error: "Pass ?model=<model id>." });
-      const baseModelId = parseBranchModelId(rawModelId)?.baseModelId ?? rawModelId;
+      const baseModelId = baseModelOf(rawModelId);
       const { model, access } = await reachableModel(user, baseModelId);
       if (!await models.copyAdmission(model.id, rawModelId, user.id, access !== "view")) return json(res, 404, { error: "No such branch on this model." });
       const head = await models.headFor(model.id, rawModelId);
@@ -4030,7 +4073,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           branchReview = { version, id: detail.id, review, model: target, actions: detail.actions };
         } catch { return unavailable(); }
       }
-      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), canShareSavedVersions: pageAccess === "owner" && !!models.savedVersionSummary, accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), accountBranchReviewMarkers: !!(models.savedVersions && db.branchReviewMarker && db.setBranchReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, ifcImport: Boolean(proposals), quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
+      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), canShareSavedVersions: pageAccess === "owner" && !!models.savedVersionSummary, accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), accountBranchReviewMarkers: !!(models.savedVersions && db.branchReviewMarker && db.setBranchReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, ifcImport: Boolean(proposals), reconciliation: !!importLandDeps && pageAccess !== "view", quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
       const opening = branchReview && {
         title: branchReview.review.title, project: branchReview.review.project,
         mainRevision: branchReview.review.mainRevision, copyRevision: branchReview.model.revision,
@@ -4564,6 +4607,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     fetchImpl: createThermalWorkerFetch(),
   });
   const assistantTools = createAssistantTools({
+    standingPermission: assistantPermissions.standing,
     ...(models.mergesFor ? { mergesFor: (modelId: string) => {
       if (!models.mergesFor) throw new Error("This model store no longer lists pull requests.");
       return models.mergesFor(modelId);
@@ -4575,6 +4619,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     showcase: releaseActions.run,
     stageCover: releaseActions.stageCover,
+    ...(importLandDeps ? { reconciliation: hostedReconciliation(models, user => proposalStarts.allow(user)) } : {}),
     modelAccess: modelAccessActions({
       db, creator, modelLimit: owner => accountModelLimit(config, owner), origin: config.origin,
       refresh: id => refreshOrganizationAccess(undefined, id),
@@ -4610,7 +4655,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if ((await db.linkedGrant(user.id, p.id))?.state === "ok") linkedLabels.push(p.models.label);
     }
     const [ownModels, keys, assistants] = await Promise.all([db.modelsOf(user.id), db.agentKeysOf(user.id), db.assistantGrantsOf(user.id)]);
-    return connectPage(config, user, { models: ownModels, keys, assistants, newKey, linkedLabels }, flash);
+    const choices = new Map(assistants.filter(eligibleAssistant).map(a => [a.id, assistantPermissions.read(user.id, a.id)]));
+    return connectPage(config, user, { models: ownModels, keys, assistants, newKey, linkedLabels, choices }, flash);
   }
 
   function serveSocket(socket: WebSocket, stream: IncomingMessage["socket"], person: UserRow, modelFromUrl: string | null, auth: ConnectionAuth): void {
@@ -4731,6 +4777,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       await closed;
       while (inFlight.size || afterReply.size) await Promise.allSettled([...inFlight, ...afterReply]);
       bookings.close();
+      assistantPermissions.close();
       showcases.close();
       disposeScripts?.();
       await closeStorage(db, storage);
