@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   componentBaseMm, componentHeightMm, componentPlanOutline, clipPolygonToConvex, convexHull2D, convexPlanOverlapExceeds, elementsOfKind, insetPlanOutline, isLiveElement, kindBodyBox, levelOf, outlineAreaMm2,
-  planAreaCoverage, planObstaclesInBand, pointInOutline, polygonBounds, segmentWithinOutlines, type ModelState, type PartInstance, type Vec2,
+  OutlineGrid, planAreaCoverage, planObstaclesInBand, pointInOutline, polygonBounds, REFERENCE_GRID_MM, segmentWithinOutlines, type ModelState, type PartInstance, type Vec2,
 } from "@permitzip/bim-kernel";
 import { measureIn } from "@permitzip/bim-units";
 import { roomConstraintName, roomConstraints, type RoomConstraints } from "./room-constraints";
@@ -223,14 +223,39 @@ export function readRoomLayout(model: ModelState, query: Omit<RoomLayoutQuery, "
   };
   // A level can hold thousands of bodies and a proposal tries hundreds of places, so most pairs are told apart by their boxes.
   const obstacles = read.obstacles.map((o) => ({ ...o, box: polygonBounds(o.outline) }));
+  // A single check needs no index. On repeat checks query the actual footprint, even outside the room.
+  // Fall back to the full list if the grid could skip a damaged outline.
+  let examined = false;
+  let grid: OutlineGrid<(typeof obstacles)[number]> | null | undefined;
+  let standingIds: Set<string> | undefined;
+  const unreadBoxes = new Map<string, ReturnType<typeof kindBodyBox>>();
+  // With no extra clear floor the zone can repeat the body's exact footprint.
+  // Only reuse the area, since heights and inset cores can still differ.
+  let last: { footprint: readonly Vec2[]; covered: number | string } | undefined;
+  const coveredArea = (footprint: readonly Vec2[]): number | string => {
+    const previous = last;
+    if (previous && previous.footprint.length === footprint.length && footprint.every((p, i) =>
+      p.x === previous.footprint[i]?.x && p.y === previous.footprint[i]?.y)) return previous.covered;
+    last = { footprint, covered: insideRooms(outlines, footprint) };
+    return last.covered;
+  };
   const examine = (checked: readonly LayoutBody[], pieces: readonly LayoutBody[]): Examined | Refused => {
-    const pieceIds = new Set(pieces.map((p) => p.id));
+    if (examined && grid === undefined) {
+      grid = obstacles.length > 0 && obstacles.every((o) => o.box && o.outline.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)))
+        ? new OutlineGrid(REFERENCE_GRID_MM, () => false, obstacles) : null;
+    }
+    examined = true;
+    const pieceIds = pieces === standing ? (standingIds ??= new Set(standing.map((p) => p.id))) : new Set(pieces.map((p) => p.id));
     // Not `room.unread`: that also lists bodies whose floor area couldn't be worked out, and those are read here.
     // A proposal may hide a survey in the display. Its whole body can still
     // prove it is below the band or away from every piece. Keep missing bounds.
     const unread = read.unread.filter((id) => {
-      const el = left.elements[id];
-      const box = el && kindBodyBox(left.elements, el, floor);
+      let box = unreadBoxes.get(id);
+      if (box === undefined) {
+        const el = left.elements[id];
+        box = el ? kindBodyBox(left.elements, el, floor) : null;
+        unreadBoxes.set(id, box);
+      }
       if (!box) return true;
       if (box.max.z <= read.bandMm.bottom || box.min.z >= read.bandMm.top) return false;
       return checked.some(({ footprint }) =>
@@ -240,7 +265,7 @@ export function readRoomLayout(model: ModelState, query: Omit<RoomLayoutQuery, "
 
     const overhangs = new Map<string, number>();
     for (const piece of checked) {
-      const covered = insideRooms(outlines, piece.footprint);
+      const covered = coveredArea(piece.footprint);
       if (typeof covered === "string") return { refused: `${piece.label}: the room's floor can't be compared with it. ${covered}` };
       const outside = outlineAreaMm2(piece.footprint) - covered;
       if (outside <= 1) continue;
@@ -270,7 +295,7 @@ export function readRoomLayout(model: ModelState, query: Omit<RoomLayoutQuery, "
       }
       const bodies = new Map<string, number>();
       const box = polygonBounds(piece.footprint);
-      for (const o of obstacles) {
+      for (const o of grid && box ? grid.nearBox(box.min, box.max) : obstacles) {
         if (pieceIds.has(o.id)) continue;
         if (box && o.box && (box.max.x < o.box.min.x || box.min.x > o.box.max.x || box.max.y < o.box.min.y || box.min.y > o.box.max.y)) continue;
         const z = o.zMm ? { bottom: o.zMm.bottom - floor, top: o.zMm.top - floor } : null;

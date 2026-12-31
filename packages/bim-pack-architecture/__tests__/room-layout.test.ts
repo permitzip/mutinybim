@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { findImpactedSheets, partDefinition, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { findImpactedSheets, kindRowOf, partDefinition, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checkRoomLayout, proposeRoomLayout, ROOM_LAYOUT_SHEET, ROOM_LAYOUT_SHEET_ID, type LayoutPiece, type RoomLayoutCheck } from "../src";
+import { readRoomLayout } from "../src/room-layout";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -37,6 +38,42 @@ function check(...args: Parameters<typeof checkRoomLayout>): RoomLayoutCheck {
 const kinds = (out: RoomLayoutCheck) => out.pieces.map((p) => [p.id, p.status, p.clashes.map((c) => `${c.kind}:${c.with}`)]);
 
 describe("proposeRoomLayout", () => {
+  it("reads a hidden survey's whole body only once, when the first place is tried", () => {
+    const surface = (id: string, role: "existing" | "proposed", elevationMm: number) => ({
+      type: "civil.build_grading_surface", id, name: id, role, linearUnit: "m", levelId: "G", featureLineIds: [],
+      spotPoints: [2000, 3200].flatMap((xMm) => [1500, 2600].map((yMm) => ({ xMm, yMm, elevationMm }))),
+    });
+    const model = office(surface("survey", "existing", 20_500), surface("proposal", "proposed", 19_000));
+    const row = kindRowOf(model.elements.survey!.kind)!;
+    const solid = jest.spyOn(row, "solid");
+    const reads = () => solid.mock.calls.filter(([el, ctx]) => el.id === "survey" && ctx.whole).length;
+    try {
+      const reader = readRoomLayout(model, { spaceId: "R" });
+      if ("refused" in reader) throw new Error(reader.refused);
+      expect(reads()).toBe(0);
+      for (const x of [2500, 4300, 2500]) {
+        const body = reader.bodyOf(piece("desk", x, 2000));
+        if ("refused" in body) throw new Error(body.refused);
+        expect(reader.examine([body], reader.standing)).toMatchObject({ unread: x === 2500 ? ["survey"] : [] });
+        expect(reads()).toBe(1);
+      }
+    } finally {
+      solid.mockRestore();
+    }
+  });
+
+  it("still finds a wall well beyond the room when a later piece reaches it at an angle", () => {
+    const reader = readRoomLayout(office(wall("far", 20_000, 0, 20_000, 4000)), { spaceId: "R" });
+    if ("refused" in reader) throw new Error(reader.refused);
+    for (const x of [3000, 19_100]) {
+      const body = reader.bodyOf(piece("desk", x, 2000, { rotationDeg: 45 }));
+      if ("refused" in body) throw new Error(body.refused);
+      const out = reader.examine([body], reader.standing);
+      if ("refused" in out) throw new Error(out.refused);
+      expect(out.pieces[0]?.clashes.map((c) => c.with)).toEqual(x === 3000 ? [] : [null, "far"]);
+    }
+  });
+
   it("refuses a dense grid before evaluating individual places", () => {
     const result = proposeRoomLayout(office(), {
       spaceId: "R", name: "dense", stepMm: 25,
