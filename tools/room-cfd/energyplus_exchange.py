@@ -180,11 +180,22 @@ def convective_load(zone, schedule):
 
 
 def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=None, opening_loads=None, faces=None,
-           humidity_loads=None, with_solar=False):
+           humidity_loads=None, with_solar=False, return_loads=None):
     """Replay the entire accepted prefix, then one candidate, in a fresh process."""
     model, zone, sizes, mapped = prepare(source, start, loads, terminal_loads, live_hvac, opening_loads, faces, with_solar)
     if opening_loads is not None:
         terminal_loads = opening_loads
+    # CFD measures the leaving stream separately from the well-mixed
+    # return. Only the signed difference is applied to the zone. The
+    # native terminal and outdoor-air system continue to operate.
+    if return_loads is not None:
+        require(live_hvac and live_hvac.get("airLoops") and isinstance(return_loads, list)
+                and len(return_loads) == len(loads) and all(
+                    q is None if row is None else
+                    type(q) in (float, int) and math.isfinite(q) and abs(q) <= 1e6
+                    for row, q in zip(loads, return_loads)), "Check signed return heat and clock.")
+        model.setdefault("Schedule:Constant", {})["mbx_return"] = {"hourly_value": 0}
+        model.setdefault("OtherEquipment", {})["mbx_return"] = convective_load(zone, "mbx_return")
     from pyenergyplus.api import EnergyPlusAPI
     api = EnergyPlusAPI()
     state = api.state_manager.new_state()
@@ -197,6 +208,9 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
     detailed = live_hvac is not None and "airLoops" in live_hvac
     if live_hvac is not None:
         variables.update(loop_variables(model, live_hvac) if detailed else hvac_variables(model, live_hvac))
+    if return_loads is not None:
+        variables["returnW"] = ("Other Equipment Convective Heating Rate", "mbx_return")
+        actuators["mbx_return"] = ("Schedule:Constant", "Schedule Value", "mbx_return")
     if terminal_loads is not None:
         variables["terminal"] = ("Other Equipment Convective Heating Rate", "mbx_vent")
         actuators["mbx_vent"] = ("Schedule:Constant", "Schedule Value", "mbx_vent")
@@ -246,6 +260,8 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
         row = loads[index-start]
         if moisture:
             moisture.begin(index-start, read, lambda key, value: exchange.set_actuator_value(state, handles[key], value))
+        if return_loads is not None:
+            exchange.set_actuator_value(state, handles["mbx_return"], return_loads[index-start] or 0)
         if terminal_loads is not None:
             exchange.set_actuator_value(state, handles["mbx_vent"], terminal_loads[index-start] or 0)
         for patch, face in mapped.items():
@@ -261,6 +277,11 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
             area = face.get("opaqueAreaM2", face["areaM2"])
             for key, value in [(patch, 0), (sid, -q/area), (sid+"_air", q)]:
                 exchange.set_actuator_value(state, handles[key], value)
+
+    def observe_outlets():
+        if index >= start:
+            require(pending, "Unexpected air loop iteration.")
+            operating.observe(read)
 
     def sample():
         require(pending, "Unexpected HVAC system step.")
@@ -299,6 +320,11 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
             extra["humidity"] = moisture.finish(exchange.zone_time_step(state)*3600, read)
         if live_hvac is not None:
             extra["hvac"] = operating.finish(live_hvac, exchange.zone_time_step(state)*3600)
+        return_w = 0
+        if return_loads is not None:
+            return_w = read("returnW")
+            require(abs(return_w-(return_loads[index-start-1] or 0)) < 1e-6, "Unconfirmed return heat.")
+            extra["returnW"] = return_w
         terminal = 0
         if terminal_loads is not None:
             terminal = read("terminal")
@@ -308,7 +334,7 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
         output.append({**extra, "index": index-1, "durationS": exchange.zone_time_step(state)*3600,
                        "environment": exchange.current_environment_num(state),
                        "initialK": initial, "airK": read("air")+273.15, "faces": faces,
-                       "internalW": read("internal")-terminal-sum(f["toAirW"] for f in faces.values())})
+                       "internalW": read("internal")-return_w-terminal-sum(f["toAirW"] for f in faces.values())})
         if len(output) == len(loads):
             runtime.stop_simulation(state)
 
@@ -330,6 +356,11 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
         return callback
 
     runtime.callback_begin_zone_timestep_before_init_heat_balance(state, protect(begin))
+    if detailed:
+        # EnergyPlus 26.1 HVACManager::SimHVAC re-solves the air side after
+        # each of the first two iteration callbacks. This read-only meter
+        # lets VAV demand propagate to the supply fan without changing flows.
+        runtime.callback_inside_system_iteration_loop(state, protect(observe_outlets))
     if live_hvac is not None:
         runtime.callback_end_system_timestep_after_hvac_reporting(state, protect(sample))
     runtime.callback_end_zone_timestep_after_zone_reporting(state, protect(finish))
@@ -354,7 +385,8 @@ if __name__ == "__main__":
         result = replay(request["model"], request["start"], request["loads"], *sys.argv[1:],
                         terminal_loads=request.get("terminalLoads"), live_hvac=request.get("liveHVAC"),
                         opening_loads=request.get("openingLoads"), faces=request.get("faces"),
-                        humidity_loads=request.get("humidityLoads"), with_solar=request.get("withSolar", False))
+                        humidity_loads=request.get("humidityLoads"), with_solar=request.get("withSolar", False),
+                        return_loads=request.get("returnLoads"))
     except AirLoopBalanceError:
         # Reserved status for coupled-window.mjs. Keep meter names and logs private.
         sys.exit(65)

@@ -110,6 +110,24 @@ export function operatingPorts(ports, hvac) {
   });
 }
 
+// On an opening the upstream reservoir supplies a *total* sensible flux.
+// A prescribed face temperature would conduct through the entire pressure
+// band even as its free area and mass flow approach zero. Use the Foundation
+// externalTemperature mixed condition with h = mass rate times cp per area.
+// Then h A (T_reservoir - T_face) + mass rate cp T_face carries the inlet
+// enthalpy. Meter both terms because local density and diffusivity can vary.
+export function portTemperature(p) {
+  if (!supply(p) || p.flowM3s===0) return "type zeroGradient;";
+  if (!(Number.isFinite(p.temperatureK) && p.temperatureK>=260 && p.temperatureK<=340)) {
+    throw Error("Check inlet temperature.");
+  }
+  const value = "value uniform "+p.temperatureK+";";
+  if (!p.band) return "type fixedValue; "+value;
+  const h = 1.2*p.flowM3s*1005/p.areaM2;
+  if (!(Number.isFinite(h) && h>0)) throw Error("Check the inlet band area and mass flow.");
+  return "type externalTemperature; Ta constant "+p.temperatureK+"; h uniform "+h+"; "+value;
+}
+
 export function portVelocity(p) {
   if (p.flowM3s === 0) return "type fixedValue; value uniform (0 0 0);";
   if (p.jet) return "type fixedValue; value uniform ("+p.velocityMps.join(" ")+");";
@@ -169,7 +187,7 @@ export async function terminalBudget(cwd,ports,start,dt,steps) {
   const records = [];
   for (const p of ports) {
     const mass = await read(p,"mass"), thermal = await read(p,"thermal"), q = await read(p,"q");
-    let massKg = 0, advectiveJ = 0, diffusiveJ = 0;
+    let massKg = 0, advectiveJ = 0, diffusiveJ = 0, inletErrorJ = 0;
     for (let i=0;i<steps;i++) {
       if (p.flowM3s === 0) {
         if (Math.abs(mass[i])>1e-10 || Math.abs(thermal[i])>1e-8 || Math.abs(q[i])>1e-8) {
@@ -179,13 +197,17 @@ export async function terminalBudget(cwd,ports,start,dt,steps) {
       }
       const kgS = mass[i], temperatureK = thermal[i]/kgS;
       if (Math.abs(kgS-sign(p)*p.flowM3s*1.2)>Math.max(1e-9,p.flowM3s*1e-4) ||
-          !(temperatureK>=260 && temperatureK<=340) || (supply(p) && Math.abs(temperatureK-p.temperatureK)>1e-5)) {
+          !(temperatureK>=260 && temperatureK<=340) || (supply(p) && !p.band && Math.abs(temperatureK-p.temperatureK)>1e-5)) {
         throw Error("Unverified terminal mass flow or temperature.");
       }
+      // Incoming bands prescribe total heat using the upstream temperature.
+      // Sum absolute errors to prevent cancellation across substeps.
+      if (supply(p) && p.band) inletErrorJ += Math.abs(1005*(thermal[i]-p.temperatureK*kgS)+q[i])*dt;
       massKg += kgS*dt;
       diffusiveJ -= q[i]*dt;
       advectiveJ -= 1005*(thermal[i]-293.15*kgS)*dt;
     }
+    if (!(inletErrorJ<=0.05*dt*steps)) throw Error("Unverified inlet band sensible heat.");
     records.push({id:p.id,kind:p.band ? "opening" : p.kind,patch:p.patch,areaM2:p.areaM2,massKg,advectiveJ,diffusiveJ,
       heatJ:advectiveJ+diffusiveJ,temperatureK:p.flowM3s === 0 ? null : 293.15-advectiveJ/(1005*massKg)});
   }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apertureFlow, runApertures, apertureBands } from "./dynamic-openings.mjs";
+import { apertureFlow, runApertures, apertureBands, wallClearance } from "./dynamic-openings.mjs";
 import { inletTurbulence } from "./jet-rans.mjs";
 import { compilePorts } from "./terminal-ports.mjs";
 import { operatingRans, reviewTurbulence, roomRansEvidence, turbulenceSensitivity, turbulenceSummary } from "./room-rans.mjs";
@@ -63,6 +63,15 @@ test("compare volume-weighted turbulent kinetic energy and speed independently",
   assert.equal(turbulenceSensitivity(),0);
 });
 
+test("turbulent wall layers stop at the nearest terminal edge or band",()=>{
+  const near = {...terminals[0],fromM:[0.16,0.17],toM:[0.66,0.67]};
+  assert.equal(wallClearance([], [near],0,3),3);
+  assert.equal(wallClearance([], [near],1,3),0.16);
+  assert.equal(wallClearance([], [near],2,2.5),0.17);
+  const doorway = {...openings[0],fromM:[0.6,0],toM:[1.6,2.4]};
+  assert.ok(Math.abs(wallClearance([doorway], [near],2,2.5)-0.1)<1e-9);
+});
+
 test("rectangular room turbulence restarts at changed flow and preserves trial isolation",
   {skip:process.env.WM_PROJECT_VERSION!=="14"},async ()=>{
     const turbulence = reviewTurbulence(terminals);
@@ -120,4 +129,27 @@ test("BIM turbulence follows the live VAV and both opening states through adapti
     }
     assert.notEqual(run.steps[0].air.ventilation.openingJ,0);
     assert.equal(run.steps[1].air.ventilation.openingJ,0);
+  });
+
+test("turbulent rectangular pressure solves retain the reviewed wall refinements",
+  {skip:process.env.WM_PROJECT_VERSION!=="14"},async ()=>{
+    const hvac = {supplyNode:"s",returnNode:"r",massFlowKgS:0.03,temperatureK:292,returnK:293,sensibleW:-30.15,systemSteps:1};
+    const temperatureK = Object.fromEntries(patches.map(p=>[p,293]));
+    const first = [];
+    for (const layers of [4,6]) {
+      const room = await thermalRoom({dimensionsM,initialK:293,maxCellM:0.5,layers,terminals,
+        fitTerminals:true,turbulence:reviewTurbulence(terminals),captureFrames:1});
+      try {
+        const dx = room.widths[0];
+        assert.equal(dx.length,6+2*layers);
+        assert.ok(Math.abs(dx[layers-1]/dx[0]-(layers===4 ? 2.25 : 1.5))<1e-8);
+        first.push(dx[0]);
+        const air = await room.trial({temperatureK,internalW:0,durationS:1,steps:20,hvac});
+        assert.ok(air.maxCo<0.5);
+        assert.equal(air.ventilation.records.length,2);
+      } finally {
+        await room.dispose();
+      }
+    }
+    assert.ok(first[1]<first[0]);
   });

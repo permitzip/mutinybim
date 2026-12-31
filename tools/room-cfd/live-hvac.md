@@ -54,6 +54,17 @@ signed terminal rates must agree with `Zone Air Heat Balance System Air Transfer
 within 0.1 W. The convergence and sensible energy checks below apply to
 each serving branch and to the room total.
 
+For detailed systems the worker observes the native HVAC iteration loop.
+[EnergyPlus 26.1 HVACManager](https://github.com/NatLabRockies/EnergyPlus/blob/v26.1.0/src/EnergyPlus/HVACManager.cc)
+resimulates the air side after each of the first two HVAC iterations
+when that callback runs. This lets a change in VAV demand reach the fan.
+The observer reads the outlet before the initial pass and before each
+subsequent iteration. It requires at least four observations per system
+sample and compares the last observed outlet against the reported value
+using the same 0.1% or 1e-5 kg/s limit. The meter still checks all final
+branch, return, intake and relief readings independently. It never adjusts
+a flow or counts a solver iteration as another elapsed timestep.
+
 Inspect `steps[i].envelope.hvac.airLoops` for intake, relief, discharge
 and return temperatures, economizer activity, damper position and reheat.
 The handler minimum intake can vary proportionally at part load.
@@ -61,6 +72,38 @@ The handler minimum intake can vary proportionally at part load.
 before interval averaging. Outdoor air and reheat are already included
 in the delivered supply. Never add either to room gains. Test hot and mild
 design days and review free cooling with actual reheat and sensible delivery.
+
+### Return air in a turbulent room
+
+A high return can remove warmer air than the well-mixed EnergyPlus
+zone predicts. For detailed air loops with `withTurbulence`, the worker
+computes a signed transfer for each handler in every CFD trial. For
+each outlet let M be its measured outward mass in kg, T the temperature
+in K derived from its integrated advective flux and R the mass-weighted
+native return temperature applied in the trial. The adjustment to the
+zone air in joules is the sum of `1005 × M × (R − T)`. For example, 1.2 kg
+leaving 2 K above the native return removes an extra 2,412 J in a minute
+or 40.2 W. Only the advective part is adjusted. The diffusion, supply,
+opening and outdoor air terms remain independently measured.
+
+EnergyPlus meters the aggregate adjustment as `envelope.returnW` on a
+dedicated signed, fuel-free convective schedule. The source resets to
+zero on each native interval. The worker excludes this meter from
+internal gains because the full return transfer is already in the CFD
+terminal measurements. Require both the sum and each handler's transfer
+to settle within 0.05 W between successive trials and against the new
+EnergyPlus return conditions. Check `rawDifferenceJ` (CFD minus native heat),
+`returnJ` and `differenceJ` (raw difference minus the return adjustment)
+for the room and each branch in the private HVAC ledger. The residual
+must fit the original 5% of absolute native sensible delivery or 0.1 W,
+whichever is larger. Compare the actual terminal temperatures to site
+observations before relying on a large adjustment.
+
+This correction closes the selected zone's sensible balance. The native
+handler still uses its own return node to calculate mixed air and coil
+conditions. It does not model heat exchange along the return duct or
+solve return plenum temperatures. A coil sizing or energy study needs
+independent checks of return conditions and equipment operation.
 
 ## One ideal-loads pair
 
@@ -85,9 +128,9 @@ To model turbulent discharge, provide the [measured operating points](jet-profil
 ## What circulates in each trial
 
 1. EnergyPlus meters supply and return temperature and mass flow at every system reporting step, plus the system's zone sensible heating and cooling rates. Require a contiguous clock across the zone interval and balanced, nonnegative flow. Divide integrated mass and net heating by zone duration. Use mass-weighted temperatures. For a fully off interval, report time averages for diagnostics and impose zero velocity and zero temperature gradient at both terminals.
-2. OpenFOAM restarts from the accepted fields with the previous trial's supply temperature and balanced mass flow. The first trial uses the native predictor after replaying accepted history. Use the Boussinesq reference density of 1.2 kg/m³ to express flow in m³/s. Measure actual terminal mass and sensible heat and return the wall rates to EnergyPlus. The native HVAC system responds to those rates. Sending an additional terminal heat load would double count its contribution and is refused.
+2. OpenFOAM restarts from the accepted fields with the previous trial's supply temperature and balanced mass flow. The first trial uses the native predictor after replaying accepted history. Use the Boussinesq reference density of 1.2 kg/m³ to express flow in m³/s. Measure actual terminal mass and sensible heat and return the wall rates to EnergyPlus. The native HVAC system responds to those rates. Imposing the complete terminal heat load again would double count its contribution and is refused. Only the detailed turbulent room uses the separate return adjustment described above.
 3. In addition to the wall and terminal convergence checks, require the applied and replayed flows to agree within 0.00001 kg/s, supply and return temperatures within 0.005 K, sensible delivery within 0.05 W and the on/off state to match. Keep the actual `appliedHVAC` and resulting `envelope.hvac` on each accepted interval. Compare flow and native sensible heat independently under mesh and time refinement.
-4. The ledger uses the measured CFD terminal heat for CFD storage. Each terminal records energy transported by mass flow (`advectiveJ`) and heat crossing the patch by diffusion (`diffusiveJ`). Both enter the CFD net and the comparison with EnergyPlus. Only the advective component determines the measured stream temperature. The off state requires zero flow and zero diffusive heat. It also records `hvac.nativeJ`, `hvac.differenceJ` (CFD minus EnergyPlus) and `hvac.limitJ`. EnergyPlus uses mixed return conditions and its own air properties. CFD samples the local return and uses 1005 J/(kg K). Withhold the pair if the difference exceeds the larger of 5% of native sensible delivery or 0.1 W averaged over the interval. This numerical screening limit does not validate the physical model.
+4. The ledger uses the measured CFD terminal heat for CFD storage. Each terminal records energy transported by mass flow (`advectiveJ`) and heat crossing the patch by diffusion (`diffusiveJ`). Both enter the CFD net and the comparison with EnergyPlus. Only the advective component determines the measured stream temperature. The off state requires zero flow and zero diffusive heat. It also records `hvac.nativeJ`, `hvac.differenceJ` (CFD minus EnergyPlus after any return adjustment) and `hvac.limitJ`. EnergyPlus uses mixed return conditions and its own air properties. CFD samples the local return and uses 1005 J/(kg K). Withhold the pair if the difference exceeds the larger of 5% of native sensible delivery or 0.1 W averaged over the interval. This numerical screening limit does not validate the physical model.
 
 ## Outdoor air in the supply
 

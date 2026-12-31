@@ -91,20 +91,82 @@ export function branchConditions(reading,p) {
   throw Error("Terminal is outside the reviewed air loop.");
 }
 
-export function branchBalances(measured,applied,ventilation,durationS) {
+// Use only the measured advective return component. Hotter exhaust
+// removes extra heat from the room. A supply, wall or diffusion error
+// cannot be charged to stratification. Signs and the sensible heat datum
+// match terminalBudget (kg outward, J inward, reference 293.15 K).
+function mechanicalRecords(hvac,ventilation) {
+  const ports = hvac.airLoops.flatMap(b=>b.ports);
+  const items = ventilation.records.filter(p=>p.kind!=="opening");
+  const index = new Map(items.map(p=>[p.id,p]));
+  if (ports.length!==items.length || index.size!==items.length ||
+      ports.some(p=>index.get(p.id)?.kind!==p.kind)) throw Error("Incomplete mechanical port measurements.");
+  return index;
+}
+
+function returnTransferJ(branch,index) {
+  return sum(branch.ports,p=>{
+    if (p.kind!=="return") return 0;
+    const r = index.get(p.id);
+    const transfer = r.advectiveJ+1005*r.massKg*(branch.returnK-293.15);
+    if (!Number.isFinite(transfer) || !(r.massKg>=0) ||
+        (r.massKg===0 ? r.advectiveJ!==0 || r.temperatureK!==null :
+          !(r.temperatureK>=260 && r.temperatureK<=340 &&
+            Math.abs(r.advectiveJ+1005*r.massKg*(r.temperatureK-293.15))<=1e-5))) {
+      throw Error("Invalid return heat transport.");
+    }
+    return transfer;
+  });
+}
+
+export function returnTransfers(hvac,ventilation,durationS) {
+  if (!hvac?.airLoops?.length || !(durationS>0 && Number.isFinite(durationS))) {
+    throw Error("Return transfer needs detailed air loops and a verified clock.");
+  }
+  const index = mechanicalRecords(hvac,ventilation);
+  const loops = hvac.airLoops.map(b=>({handlerId:b.handlerId,heatJ:returnTransferJ(b,index)}));
+  return {loops,durationS,watts:sum(loops,b=>b.heatJ)/durationS};
+}
+
+// Opposing changes at different returns may cancel in the zone load.
+// Compare each handler both to the previous trial and to native feedback.
+export function returnsSettled(last,next) {
+  return !!last && last.durationS===next.durationS && last.loops.length===next.loops.length &&
+    Math.abs(last.watts-next.watts)<=0.05 && last.loops.every((b,i)=>
+      b.handlerId===next.loops[i].handlerId &&
+      Math.abs(b.heatJ-next.loops[i].heatJ)<=0.05*next.durationS);
+}
+
+export function branchBalances(measured,applied,ventilation,durationS,withReturn=false) {
+  const index = mechanicalRecords(applied,ventilation);
   return measured.airLoops.map((b,i)=>{
+    const source = applied.airLoops[i];
     const heatJ = sum(b.ports,p=>{
-      const record = ventilation.records.find(r=>r.id===p.id && r.kind===p.kind);
-      const expected = applied.airLoops[i].massFlowKgS*p.share*(p.kind==="supply" ? -1 : 1);
-      if (!record || !(Math.abs(record.massKg/durationS-expected)<=Math.max(1e-9,Math.abs(expected)*1e-4))) {
+      const record = index.get(p.id);
+      const expected = source.massFlowKgS*p.share*(p.kind==="supply" ? -1 : 1);
+      if (!(Math.abs(record.massKg/durationS-expected)<=Math.max(1e-9,Math.abs(expected)*1e-4))) {
         throw Error("Check each measured terminal mass against its air loop.");
+      }
+      if (withReturn) {
+        const {massKg,temperatureK,advectiveJ,diffusiveJ} = record;
+        if (!(Math.abs(advectiveJ+diffusiveJ-record.heatJ)<=1e-5) ||
+            (expected===0 && (massKg!==0 || advectiveJ!==0 || diffusiveJ!==0 || temperatureK!==null)) ||
+            (expected!==0 && p.kind==="supply" && !(massKg<0 &&
+              Math.abs(temperatureK-source.temperatureK)<=1e-5 &&
+              Math.abs(advectiveJ+1005*massKg*(temperatureK-293.15))<=1e-5))) {
+          throw Error("Check the measured supply and return heat components.");
+        }
       }
       return record.heatJ;
     });
     const nativeJ = b.sensibleW*durationS;
-    if (!(Math.abs(heatJ-nativeJ)<=Math.max(0.1*durationS,0.05*Math.abs(nativeJ)))) {
+    const returnJ = withReturn ? returnTransferJ(source,index) : 0;
+    const differenceJ = heatJ-nativeJ-returnJ;
+    if ((withReturn && Math.abs(returnJ-returnTransferJ(b,index))>0.05*durationS) ||
+        !(Math.abs(differenceJ)<=Math.max(0.1*durationS,0.05*Math.abs(nativeJ)))) {
       throw Error("Check each air loop's sensible heat separately.");
     }
-    return {handlerId:b.handlerId,heatJ,nativeJ};
+    return {handlerId:b.handlerId,heatJ,nativeJ,
+      ...(withReturn && {rawDifferenceJ:heatJ-nativeJ,returnJ,differenceJ})};
   });
 }

@@ -128,6 +128,23 @@ and mid-heights while preserving the cell budget, wall layers and maximum
 spacing. If those constraints conflict, revise the spacing and replan.
 A partially open leaf's local jet shape and motion are unresolved.
 
+For an entering strip the scheduled reservoir temperature sets the total
+sensible energy carried into the room. Foundation 14's
+`externalTemperature` mixed boundary uses h = ρ |Q| cₚ / A with the
+gross strip area A and cₚ = 1,005 J/(kg K). Free area is already in Q.
+At face temperature T, the inward diffusive term h A (T_reservoir − T)
+adds to the advective term ρ |Q| cₚ (T − 293.15 K). Their sum should equal
+ρ |Q| cₚ (T_reservoir − 293.15 K). Both terms tend to zero as Q tends
+to zero. Outgoing strips use zero normal temperature gradient. Recompute
+the boundary on every trial, including reversals and restarts.
+
+The solver checks actual mass and integrated heat at each entering strip.
+Local density and thermal diffusivity may vary. Refuse an interval if the
+time average of the absolute power error exceeds 0.05 W on any strip.
+In `air.ventilation.records`, `temperatureK` is the mass-weighted face
+temperature. Use the matched record in `air.openings.ports` for the
+reservoir temperature.
+
 Inspect `steps[i].air.openings` for pressure, fraction and per-band
 `intoRoomM3s` (positive inward). Match each ID to `air.ventilation.records`
 for measured kg (positive outward) and heat J (positive inward).
@@ -183,17 +200,21 @@ separate measurements.
 
 The host matches thermal inserts to scheduled element IDs before projecting
 them to gross opaque wall faces. Any paired insert on the far side receives
-the same treatment. Unrelated glazing in other zones is retained. Air
-crossing an opening sees a prescribed reservoir. This approximation excludes
-solar gain through the selected glazing, heat transfer through the closed
-leaf, moving panel aerodynamics and airflow feedback to adjacent zones.
+the same treatment. Unrelated glazing in other zones is retained. With
+[solar exchange](solar.md), eligible exterior windows kept closed for the
+entire window retain native glazing. Other inserts omit solar gain and
+heat transfer through closed leaves. Air crossing an opening sees a
+prescribed reservoir. The model omits moving panel aerodynamics and
+airflow feedback to adjacent zones.
 
 At each iteration the air loops meter their own supply, return, intake and
 relief. OpenFOAM balances the pressure bands independently. During each
 interval sum the two band heat integrals per opening and compare their total
 with `envelope.openingW` times elapsed seconds. The remaining ventilation
-heat must agree with the native delivery overall and per handler. For
-example, 60 J from openings in a 60 s interval gives 1 W of added heat.
+heat must agree with the native delivery overall and per handler, including
+the [return adjustment](live-hvac.md#return-air-in-a-turbulent-room) in
+turbulent cases. Keep the return and opening meters separate. For example,
+60 J from openings in a 60 s interval gives 1 W of added heat.
 The mechanical intake remains part of native supply. Any failed check
 withholds the field.
 

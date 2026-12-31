@@ -9,12 +9,12 @@ import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-p
 import { boxMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 
 import { designBoundaryRate } from "./air-steps.mjs";
-import { domainGrid } from "./domain-grid.mjs";
+import { domainGrid, wallRatio } from "./domain-grid.mjs";
 import { solarSources } from "./solar.mjs";
 import { domainProbes, occupiedCells, sampleOccupied } from "./occupied-sampling.mjs";
 import { faceAxis, patches } from "./room-faces.mjs";
-import { apertureBands, fittedCore, runApertures } from "./dynamic-openings.mjs";
-import { compilePorts, portGeometry, operatingPorts, portDictionary, portMonitors, portVelocity, terminalBudget } from "./terminal-ports.mjs";
+import { apertureBands, fittedCore, runApertures, wallClearance } from "./dynamic-openings.mjs";
+import { compilePorts, portGeometry, operatingPorts, portDictionary, portMonitors, portVelocity, portTemperature, terminalBudget } from "./terminal-ports.mjs";
 import { velocityCells } from "./openfoam.mjs";
 import { reviewTurbulence, operatingRans, wallMonitor, roomRansEvidence, turbulenceSummary } from "./room-rans.mjs";
 import { verifyRans } from "./jet-rans.mjs";
@@ -138,7 +138,7 @@ export function integrateHeat(text, areas, start, dt, steps) {
 
 // A uniform core with geometrically expanding layers at every wall. The block
 // uses explicit cell fractions. Use the same widths for storage and initial p.
-function graded(mesh, dims, layers, openings, terminals, maxCellM, fitTerminals) {
+function graded(mesh, dims, layers, openings, terminals, maxCellM, fitTerminals, turbulent) {
   const fit = openings || fitTerminals;
   const grid = roomExchangeGrid(dims, mesh.counts, layers);
   if ("refused" in grid) throw Error(grid.refused);
@@ -147,8 +147,12 @@ function graded(mesh, dims, layers, openings, terminals, maxCellM, fitTerminals)
   const widths = dims.map((length,i) => {
     const core = mesh.counts[i];
     if (!layers && !fit) return Array(core).fill(length/core);
-    const t = layers ? Math.min(length/6, length/core, 0.12) : 0;
-    const ratio = layers === 4 ? 2 : 1.6;
+    // Match the fitted-room refinement protocol on turbulent boxes. Retain
+    // every physical cut and the approved cell count on both grids.
+    const band = turbulent ? Math.min(length/(2*core),0.24,wallClearance(openings ?? [],terminals,i,length))
+      : Math.min(length/core,0.12);
+    const t = layers ? Math.min(length/6,band) : 0;
+    const ratio = wallRatio(layers,turbulent);
     const wall = Array.from({length:layers},(_,j) => t*ratio**j*(ratio-1)/(ratio**layers-1));
     const expansion = ratio**(layers-1);
     if (fit) {
@@ -185,11 +189,11 @@ function casePorts(terminals,openings,dims,widths) {
   return portGeometry([...mechanical,...closed],dims,widths);
 }
 
-export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM,fitTerminals) {
+export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM,fitTerminals,turbulent) {
   if (terminals===undefined && jets===undefined && !openings) return 0;
   let rate = 0;
   for (const layers of [4,6]) {
-    const {widths} = graded(mesh,mesh.dimensionsM,layers,openings,terminals,maxCellM,fitTerminals);
+    const {widths} = graded(mesh,mesh.dimensionsM,layers,openings,terminals,maxCellM,fitTerminals,turbulent);
     const {ports} = prepareJets(jets,casePorts(terminals,openings,mesh.dimensionsM,widths),widths,300,model);
     rate = Math.max(rate,designBoundaryRate(ports,widths,openings));
   }
@@ -247,8 +251,9 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
     turbulence = reviewed;
   }
   const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true,openings)
-    : graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals);
-  const algorithm = grid.footprintM && fitTerminals && terminals?.length ? piso : pimple;
+    : graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals,Boolean(turbulence));
+  const algorithm = grid.footprintM && fitTerminals && terminals?.length ? piso :
+    turbulence ? {outerLoops:1,extraPasses:0} : pimple;
   const probes = occupied === undefined ? undefined : domain ? domainProbes(occupied,grid,originM,dims,true)
     : occupiedCells(occupied,grid.widths,originM,dims);
   const areas = Object.freeze(grid.areas ?? Object.fromEntries(patches.map((p,i) => [p,product(dims)/dims[faceAxis(i)]])));
@@ -331,8 +336,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
     const glass = solarSources(solar,openings,operating);
     timeStep?.before(operating,grid.widths);
     const bc = boundaries(walls,p => p==="obstacle" || temperatureK[p] === null ? "type zeroGradient;" :
-      "type fixedValue; value uniform "+temperatureK[p]+";",operating,p => p.kind==="supply" && p.flowM3s>0
-        ? "type fixedValue; value uniform "+p.temperatureK+";" : "type zeroGradient;");
+      "type fixedValue; value uniform "+temperatureK[p]+";",operating,portTemperature);
     busy = true;
     try {
       // Drop rejected trials and per-substep function output, retaining only
@@ -368,7 +372,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
         }
       }
       const log = await execute("foamRun");
-      if (grid.footprintM) verifyClippedPressure(log,steps,algorithm);
+      if (grid.footprintM || turbulence) verifyClippedPressure(log,steps,algorithm);
       if (jetModel) verifyRans(log);
       const wallYPlus = turbulence && roomRansEvidence(log,steps,walls);
       const series = await readFile(join(cwd,"postProcessing","heat",String(start),"wallHeatFlux.dat"),"utf8");

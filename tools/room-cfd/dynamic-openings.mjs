@@ -71,10 +71,7 @@ export function apertureBands(openings) {
   });
 }
 
-// Redistribute the existing core cells between exact geometric breakpoints.
-// Never snap to neighbouring cells, enlarge a cell beyond maxCellM, change
-// wall grading or add unapproved cells. Include mechanical port edges too.
-export function fittedCore(openings,terminals,axis,lo,hi,count,maxCellM) {
+function coreCuts(openings,terminals,axis,lo,hi) {
   const cuts = [lo,hi];
   for (const p of [...apertureBands(openings),...(terminals ?? [])]) {
     const normal = faceAxis(patches.indexOf(p.patch));
@@ -84,7 +81,21 @@ export function fittedCore(openings,terminals,axis,lo,hi,count,maxCellM) {
       if (x>lo+1e-8 && x<hi-1e-8 && !cuts.some(c=>Math.abs(x-c)<1e-8)) cuts.push(x);
     }
   }
-  cuts.sort((a,b)=>a-b);
+  return cuts.sort((a,b)=>a-b);
+}
+
+// The first interior port edge limits both symmetric wall bands. Otherwise
+// an expanded wall band can cut through a plate or an opening midpoint.
+export function wallClearance(openings,terminals,axis,length) {
+  const cuts = coreCuts(openings,terminals,axis,0,length);
+  return Math.min(cuts[1],length-cuts.at(-2));
+}
+
+// Redistribute the existing core cells between exact geometric breakpoints.
+// Never snap to neighbouring cells, enlarge a cell beyond maxCellM, change
+// wall grading or add unapproved cells. Include mechanical port edges too.
+export function fittedCore(openings,terminals,axis,lo,hi,count,maxCellM) {
+  const cuts = coreCuts(openings,terminals,axis,lo,hi);
   const spans = cuts.slice(1).map((c,i)=>c-cuts[i]);
   const sizes = spans.map(s=>Math.max(1,Math.ceil((s-1e-9)/maxCellM)));
   const used = sizes.reduce((a,b)=>a+b,0);

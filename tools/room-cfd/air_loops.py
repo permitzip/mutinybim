@@ -99,6 +99,10 @@ class AirLoopBalanceError(ValueError):
     """The native supply, return or outside air measurements disagree."""
 
 
+def follows_outlet(outlet, other):
+    return abs(outlet-other) <= max(1e-5, outlet*0.001)
+
+
 def sample_branch(values):
     v = values
     m, loop = v["supply"], v["loop"]
@@ -110,7 +114,7 @@ def sample_branch(values):
     balanced = (all(x >= 0 for k, x in v.items() if k.startswith(("branch", "back")))
                 and 0 <= m and 0 <= loop and abs(m-v["return"]) <= 1e-8 and m <= demand+1e-8
                 and abs(back-demand) <= 1e-8 and abs(back-v["loopReturn"]) <= 1e-8
-                and abs(loop-demand) <= max(1e-5, loop*0.001)
+                and follows_outlet(loop, demand)
                 and 0 <= oa <= loop+1e-8 and abs(oa-v["relief"]) <= 1e-8 and abs(oa-v["intake"]) <= 1e-8)
     if not balanced:
         raise AirLoopBalanceError("Check supply, return, intake and relief on each air loop.")
@@ -135,6 +139,14 @@ class LoopMeter:
         self.variables = [k for k in variables if isinstance(k, tuple)]
         self.steps = []
         self.elapsed = 0
+        self.iterations = 0
+        self.outlets = {}
+
+    def observe(self, read):
+        # The callback runs before each native solve. Keep only the last
+        # pre-solve outlet, not the startup guess or a time average.
+        self.iterations += 1
+        self.outlets = {i: read((i, key)) for i, key in self.variables if key == "loop"}
 
     def sample(self, end_s, dt, read):
         require(0 < dt <= 3600 and len(self.steps) < 60 and abs(end_s-self.start-self.elapsed-dt) < 1e-6,
@@ -142,11 +154,19 @@ class LoopMeter:
         branches = {}
         for i, key in self.variables:
             branches.setdefault(i, {})[key] = read((i, key))
+        # EnergyPlus 26.1 calls once before the first equipment pass and
+        # again before each of at least three HVAC iterations. Require a
+        # settled outlet AND independent post-reporting mass balances.
+        if self.iterations < 4 or any(not follows_outlet(b["loop"], self.outlets[i])
+                                      for i, b in branches.items()):
+            raise AirLoopBalanceError("The air handler outlet has not settled.")
         reports = [sample_branch(b) for b in branches.values()]
         require(abs(sum(r["sensibleW"] for r in reports)-read("delivery")) <= 0.1,
                 "Summed terminal heat differs from native zone air delivery.")
         self.steps.append((dt, reports))
         self.elapsed += dt
+        self.iterations = 0
+        self.outlets = {}
 
     def finish(self, nodes, duration):
         require(self.steps and abs(self.elapsed-duration) < 1e-6, "Incomplete air loop interval.")

@@ -3,6 +3,7 @@ import { liveJetSpec, jetSpec } from "./jet-profile.mjs";
 import { outdoorBalance, outdoorReport, outdoorSettled } from "./outdoor-air.mjs";
 import { airReport, airSelection, branchBalances, checkAirPaths, checkReading, loopDifferences } from "./air-loop-report.mjs";
 import { z } from "zod";
+export { returnTransfers, returnsSettled } from "./air-loop-report.mjs";
 
 const node = z.string().min(1).max(100).refine(v => v === v.trim() && !/\p{C}/u.test(v));
 const nodes = {supplyNode:node,returnNode:node,outdoorNode:node.optional()};
@@ -69,18 +70,27 @@ export function checkLiveCase(liveHVAC, terminals, jets) {
 
 // The CFD air uses dry, constant heat capacity and the outlet temperature
 // measured on the mesh. EnergyPlus uses its zone return and air properties.
-export function hvacBalance(applied, measured, ventilation, durationS) {
+export function hvacBalance(applied, measured, ventilation, durationS, returnW) {
   const nodes = {supplyNode:measured.supplyNode,returnNode:measured.returnNode,outdoorNode:measured.outdoorNode};
   if (measured.airLoops) {
     const delta = loopDifferences(airReport.parse(applied),airReport.parse(measured),true);
     if (!(delta.fraction<=1 && delta.temperatureK<=0.005)) throw Error("Unconfirmed live air loops.");
   } else if (!checkHVAC(nodes,measured,applied)) throw Error("Unconfirmed live HVAC operating point.");
   const nativeJ = measured.sensibleW*durationS;
-  const differenceJ = ventilation.netJ-(ventilation.openingJ ?? 0)-nativeJ;
+  const corrected = returnW!==undefined;
+  const airLoops = measured.airLoops && branchBalances(measured,applied,ventilation,durationS,corrected);
+  const rawDifferenceJ = ventilation.netJ-(ventilation.openingJ ?? 0)-nativeJ;
+  const returnJ = corrected ? returnW*durationS : 0;
+  if (corrected && (!airLoops || !Number.isFinite(returnW) ||
+      !(Math.abs(airLoops.reduce((s,b)=>s+b.returnJ,0)-returnJ)<=durationS*1e-6) ||
+      !(Math.abs(airLoops.reduce((s,b)=>s+b.rawDifferenceJ,0)-rawDifferenceJ)<=1e-5))) {
+    throw Error("Unverified return transfer or inconsistent mechanical heat total.");
+  }
+  const differenceJ = rawDifferenceJ-returnJ;
   const limitJ = Math.max(0.1*durationS,0.05*Math.abs(nativeJ));
   if (!(Math.abs(differenceJ)<=limitJ)) throw Error("CFD terminal heat differs from native HVAC delivery.");
   const air = measured.outdoorAir;
-  return {nativeJ,differenceJ,limitJ,...(measured.airLoops && {airLoops:branchBalances(measured,applied,ventilation,durationS)}),...(air && {outdoorAir:{
+  return {nativeJ,differenceJ,limitJ,...(corrected && {rawDifferenceJ,returnJ}),...(airLoops && {airLoops}),...(air && {outdoorAir:{
     intakeKg:durationS*air.massFlowKgS, reliefKg:durationS*air.reliefKgS,
     recirculatedKg:durationS*air.recirculatedKgS, conditioningJ:durationS*air.conditioningW,
     coilJ:durationS*air.coilW,

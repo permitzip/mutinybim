@@ -150,7 +150,7 @@ export function roomSnapshot(plan,current,extended=false) {
         omittedGridPoints:candidates.length-occupied.length};
     }
   } else {
-    rate = checkTerminals(terminals,mesh,jets,model,openings,spec.maxCellM,spec.withModelTerminals);
+    rate = checkTerminals(terminals,mesh,jets,model,openings,spec.maxCellM,spec.withModelTerminals,spec.withTurbulence);
   }
   const active = liveHVAC ? {terminals,liveHVAC,protocol:{...protocol,version:liveHVAC.airLoops ? 8 : 3,
     scope:liveHVAC.airLoops ? hvacReview.scope : "One sensible ideal loads system. Live nodes replace both nominal flows and supply temperature. Research only.",
@@ -160,7 +160,7 @@ export function roomSnapshot(plan,current,extended=false) {
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
     protocol,epJSON,epw,occupied,...active,...(playback && {playback}),...(radiation && {radiation}),
-    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep,Boolean(domain && spec.withModelHVAC))}),
+    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep,Boolean((domain || turbulence) && spec.withModelHVAC))}),
     ...(hvacReview && {hvacReview}),
     ...(derived && {modelTerminalFaces:derived.faces,
       terminalReview:"Compare the mapped terminal plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
@@ -204,8 +204,18 @@ export function roomSnapshot(plan,current,extended=false) {
     const budget = (turbulence ? "Run the round jet benchmark too. " : "")+
       "Reference cavity then three room runs. Each run allows 12 trials and 300 seconds per interval including retries. "+
       "The study has "+minutes+" minutes of runtime.";
-    receipt.protocol = {...receipt.protocol,version:12,scope:context+scope,budget,minutes,
+    receipt.protocol = {...receipt.protocol,version:13,scope:context+scope,budget,minutes,
       ...(openings && {pressure:"Review each opening schedule, adjacent conditions and two pressure bands. Count wind only once."})};
+  }
+  if (liveHVAC?.airLoops) {
+    receipt.protocol = {...receipt.protocol,
+      scope:receipt.protocol.scope+" Check settled EnergyPlus air-loop flow against all serving branches."+
+        (turbulence ? " Apply only the measured sensible difference between stratified and mixed return air to the zone. The coil and plenum still use native zone return conditions." : ""),
+      ...(turbulence && !domain && {wallGrading:"Wall bands span up to 0.24 m, limited by terminal edges. Compare four and six layers and half the air timestep."})};
+  }
+  if (openings) {
+    receipt.protocol = {...receipt.protocol,scope:receipt.protocol.scope+
+      " Check inlet heat from advection and diffusion against reservoir enthalpy within 0.05 W per incoming band."};
   }
   for (const source of hvacReview?.sources ?? []) {
     if (source.vavId) watched.push(asElementId(source.vavId));

@@ -151,27 +151,31 @@ fingerprint and attempts the reference cavity, both wall grids and time
 refinement. It requires eight frames with a valid model binding. It has
 no publication or production model access. A skipped check is not a pass.
 
-For a second commissioning check, run the following on the same host.
-The first command checks a 48-minute plan and EnergyPlus replay plus
-a three-minute coupled transient on the core grid. It also checks that
-an imbalanced VAV replay is withheld. The second command checks a
-pair of one-minute morning cases with all three physical options against
-the cavity, the free jet, both wall grids and the halved timestep. The
-closed-door control must qualify with four private frames. The open-door
-case is a negative control. Its test passes only when the terminal
-comparison exceeds the mesh tolerance and no field is released.
+For detailed turbulent rooms, run the following checks separately on
+the same host. These use synthetic BIM and native solvers. Start with a
+48-minute morning EnergyPlus replay and a three-minute core-grid exchange.
+The second command runs twelve coupled minutes from both 05:30 and midnight.
+The last two commands run the independent cavity and round jet, both wall
+grids, the halved timestep and private field checks. The one-minute
+open-door case and its closed control each need four frames. The
+three-minute test needs twelve frames through opening and closure.
 
 ```sh
 RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/advanced-room.test.mjs
+RUN_LONG_ROOM=1 node --import tsx --test --test-name-pattern 'couple 12 VAV' tools/room-cfd/advanced-room.test.mjs
 RUN_ADVANCED_QUALIFICATION=1 node --import tsx --test --test-name-pattern 'independent references' tools/room-cfd/advanced-room.test.mjs
+RUN_LONG_QUALIFICATION=1 node --import tsx --test --test-name-pattern 'qualify the daylight transient' tools/room-cfd/advanced-room.test.mjs
 ```
 
 A core-grid run or an EnergyPlus replay alone cannot qualify a study.
-Every requested minute must pass on each grid. For example, stratified
-return air may carry different sensible heat from the well-mixed zone
-prediction. A difference above the larger of 5% and 0.1 W blocks release.
-Review terminal location, return temperatures and zone mixing. Evaluate
-the real load and pressure schedule over the full intended period.
+Every requested minute must pass on each grid. In turbulent rooms with
+detailed air loops, review the [measured return transfer](live-hvac.md).
+This signed heat adjustment accounts for the local return air temperature
+in the zone balance. The mixed zone still supplies the coil and plenum
+conditions. Check each handler and the room total. Disagreement after
+the adjustment above the larger of 5% of native delivery and 0.1 W
+blocks release. Review terminal locations and zone mixing. Compare
+the intake, relief and measured return conditions over the full period.
 
 A refinement refusal reports the first failed comparison, the value
 and its limit. Per-interval comparisons count minutes from one at the

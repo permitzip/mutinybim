@@ -76,7 +76,12 @@ export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
       if (air.openings ? !(Math.abs(openingJ/durationS-envelope.openingW)<=1e-6) : envelope.openingW!==undefined || openingJ!==undefined) {
         throw Error("Opening heat readback differs.");
       }
-      hvac = hvacBalance(step.appliedHVAC,envelope.hvac,air.ventilation,durationS);
+      // The zone return adjustment is already present in the CFD port
+      // heat. Keep its measured value in the HVAC ledger, never in gains.
+      if (Boolean(air.turbulence && envelope.hvac?.airLoops)!==(envelope.returnW!==undefined)) {
+        throw Error("Check the reviewed return heat measurement.");
+      }
+      hvac = hvacBalance(step.appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW);
     } else if (!(Math.abs(terminalJ/durationS-(envelope.terminalW ?? 0))<=1e-6)) {
       throw Error("Terminal heat readback differs.");
     }

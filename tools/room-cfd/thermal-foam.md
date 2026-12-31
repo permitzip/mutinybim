@@ -45,6 +45,14 @@ These bands resolve the gradient only to the extent demonstrated by the
 refinement comparison. Check the physical wall treatment independently.
 
 Clipped prisms use corrected surface-normal gradients and Laplacians.
+Rectangular rooms using the turbulent air-loop model also bound wall
+expansion to 2.25 on the four-layer grid and 1.5 on the six-layer grid.
+Each wall band fits within half a nominal core cell, 0.24 m and the
+nearest required port edge. The review and worker compute the same
+widths. An incompatible cut or an excessive Courant peak still stops
+the run. The orthogonal mesh uses one outer loop and two pressure
+correctors. Both solves use absolute pressure tolerance.
+
 For angled rooms with fitted terminals the transient PISO configuration
 uses one outer loop, two pressure correctors and one extra non-orthogonal
 correction per corrector. Other angled rooms retain two outer loops and

@@ -30,15 +30,19 @@ export function domainCore(domain,maxCellM,terminals,fit,openings) {
   return domainCounts(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings));
 }
 
+export function wallRatio(layers,operating) {
+  // Bound total expansion on a fitted operating room. Compounding
+  // adjacent-cell growth in both directions makes tiny edge cells with
+  // little room for a live jet. Six layers still refine the first cell.
+  return operating ? (layers===4 ? 2.25 : 1.5)**(1/(layers-1)) : layers===4 ? 2 : 1.6;
+}
+
 // Keep every compulsory plane. Reserve wall layers out of each end cell,
 // independent of its neighbours. Interior corners use the requested core spacing.
 function gradedAxis(spans,layers,operating) {
   const widths = spans.flatMap(({length,cells})=>Array(cells).fill(length/cells));
   if (!layers) return widths;
-  // Bound total expansion on a fitted operating room. Compounding
-  // adjacent-cell growth in both directions makes tiny edge cells with
-  // little room for a live jet. Six layers still refine the first cell.
-  const ratio = operating ? (layers===4 ? 2.25 : 1.5)**(1/(layers-1)) : layers===4 ? 2 : 1.6;
+  const ratio = wallRatio(layers,operating);
   function wall(i) {
     const t = Math.min(operating ? 0.24 : 0.12,widths[i]/2);
     widths[i] -= t;
