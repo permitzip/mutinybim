@@ -55312,6 +55312,92 @@ export default defineScript({
 });
 ```
 
+## Highway culvert hydraulics (FHWA HDS-5 inlet/outlet control & live sheet)
+
+Runs civil.culvert_hydraulics via civil.culvertHydraulics for a 36 in circular RCP (inlet control) and a twin 6 ft x 4 ft concrete box culvert (30-75 deg wingwalls), checking HW/D, roadway overtopping/freeboard, and outlet velocity, then places live calculation blocks on sheet C-501 with civil.placeCulvertHydraulics.
+
+Run it: `npm run example -- civil-culvert-hydraulics`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/civil-culvert-hydraulics.ts`](../../packages/bim-script/examples/civil-culvert-hydraulics.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// FHWA HDS-5 highway culvert hydraulics (inlet control, outlet control,
+// roadway overtopping/freeboard, and outlet velocity) + live sheet block.
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["civil.culvert_hydraulics"] },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Evaluate circular RCP (inlet control), long CMP (outlet control), and twin concrete box culverts per FHWA HDS-5 and place live calculation blocks on sheet C-501.",
+  },
+  run(ctx) {
+    ctx.label("FHWA HDS-5 culvert hydraulics analysis and live calc sheet");
+
+    const rcpSpec = {
+      shape: "circular" as const,
+      barrels: 1,
+      diameter: units.in(36),
+      entranceType: "concrete_square_edge_headwall" as const,
+      flowCfs: 35,
+      length: units.ft(80),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.4),
+      tailwaterDepth: units.ft(1.5),
+      roadwayCrestElev: units.ft(106.0),
+      maxHwToD: 1.2,
+    };
+
+    const boxSpec = {
+      shape: "box" as const,
+      barrels: 2,
+      span: units.ft(6),
+      rise: units.ft(4),
+      entranceType: "box_wingwall_30_to_75" as const,
+      flowCfs: 260,
+      length: units.ft(100),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.5),
+      tailwaterDepth: units.ft(2.0),
+      roadwayCrestElev: units.ft(108.0),
+      maxHwToD: 1.2,
+    };
+
+    const rcp = civil.culvertHydraulics(ctx, rcpSpec);
+    const box = civil.culvertHydraulics(ctx, boxSpec);
+
+    const sheet = documents.sheet(ctx, {
+      number: "C-501",
+      name: "CULVERT HYDRAULICS (FHWA HDS-5)",
+      discipline: "civil",
+    });
+
+    const rcpBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(45) },
+      rcpSpec,
+      { mark: "CULV-1 (36 in RCP)", textSize: units.mm(2.6) },
+    );
+    const boxBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(265) },
+      boxSpec,
+      { mark: "CULV-2 (Twin 6x4 Box)", textSize: units.mm(2.6) },
+    );
+
+    ctx.report("Culvert hydraulics summary", {
+      sheet,
+      blocks: [rcpBlock, boxBlock],
+      rcp: rcp.ok ? { values: rcp.run.values, issues: rcp.run.issues } : { ok: false, reason: rcp.reason },
+      box: box.ok ? { values: box.run.values, issues: box.run.issues } : { ok: false, reason: box.reason },
+    });
+  },
+});
+```
+
 ## Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)
 
 Runs struct.asce7_seismic_drift via structural.seismicDriftCheck on a synthetic 3-story frame: amplified deflection δ_x = C_d·δ_xe/I_e (Eq. 12.8-15), story drift Δ_x and drift ratio Δ_x/h_sx against Table 12.12-1 allowable drift, and §12.8.7 P-Delta stability coefficient θ (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (not_required / amplify / potentially_unstable), and a_d = 1/(1-θ) amplification. Shows null + 'Not checked' warnings when allowable_drift_ratio or P_x/V_x are omitted, then places the live calculation block via structural.seismicDriftBlock + documents.placeCalcBlock.

@@ -18608,6 +18608,42 @@ export interface CivilDetentionRoutingSpec {
   readonly tcMin: number; readonly dtMin?: number;
   readonly basin: Record<string, unknown>; readonly outlets: readonly Record<string, unknown>[];
 }
+export type CivilCulvertEntranceType =
+  | "concrete_square_edge_headwall"
+  | "concrete_groove_end_headwall"
+  | "concrete_groove_end_projecting"
+  | "cmp_headwall"
+  | "cmp_mitered_to_slope"
+  | "cmp_projecting"
+  | "box_wingwall_30_to_75"
+  | "box_wingwall_90_headwall"
+  | "box_wingwall_parallel";
+export interface CivilCulvertHydraulicsSpec {
+  readonly shape: "circular" | "box";
+  readonly barrels?: number;
+  readonly diameter?: Measure | number;
+  readonly span?: Measure | number;
+  readonly rise?: Measure | number;
+  readonly entranceType: CivilCulvertEntranceType;
+  readonly flowCfs: number;
+  readonly length: Measure | number;
+  readonly inletInvert: Measure | number;
+  readonly outletInvert: Measure | number;
+  readonly tailwaterDepth?: Measure | number;
+  readonly roadwayCrestElev: Measure | number;
+  readonly material?: "concrete" | "cmp" | "hdpe";
+  readonly manningN?: number;
+  readonly manningNSource?: string;
+  readonly maxHwToD?: number;
+  readonly minFreeboard?: Measure | number;
+  readonly maxOutletVelocityFps?: number;
+}
+export interface CivilCulvertHydraulicsBlockOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly textSize?: Measure;
+}
 export interface CivilInletChartBoxSpec {
   readonly x: Measure; readonly y: Measure; readonly width: Measure; readonly height: Measure;
 }

@@ -431,6 +431,7 @@ civil.checkZoning :: checkZoning(ctx: ScriptContext, parcelId: string, spec: Civ
 civil.clearVision :: clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview
 civil.compareMassing :: compareMassing(ctx: ScriptContext, parcelId: string, spec: CompareMassingSpec): MassingComparison
 civil.createSafetyZone :: createSafetyZone(ctx: ScriptContext, spec: CreateSafetyZoneSpec): CreatedSafetyZone
+civil.culvertHydraulics :: culvertHydraulics(ctx: ScriptContext, spec: CivilCulvertHydraulicsSpec): RunResult
 civil.designStorm :: designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult
 civil.detentionRouting :: detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult
 civil.earthwork :: earthwork(ctx: ScriptContext, spec: CivilEarthworkSpec): RunResult
@@ -457,6 +458,7 @@ civil.markSafetyZone :: markSafetyZone(ctx: ScriptContext, spec: { ids: readonly
 civil.massingFit :: massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit
 civil.mulch :: mulch(ctx: ScriptContext, spec: CivilMulchSpec): CivilMulch
 civil.pathReview :: pathReview(ctx: ScriptContext, spec: CivilPathReviewSpec): CivilPathReview
+civil.placeCulvertHydraulics :: placeCulvertHydraulics(ctx: ScriptContext, sheet: string, at: { readonly x: Measure; readonly y: Measure }, spec: CivilCulvertHydraulicsSpec, options?: CivilCulvertHydraulicsBlockOptions): string
 civil.placeFeatureLineExchange :: placeFeatureLineExchange(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, options?: { featureLineIds?: readonly string[]; id?: string; title?: string; textSize?: Measure }): string
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
 civil.placeMassingComparison :: placeMassingComparison(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: Omit<CompareMassingSpec, "proForma">, options?: { id?: string; title?: string; textSize?: Measure }): string

@@ -27,6 +27,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.inletCapacity`](#civilinletcapacity): Evaluates FHWA HEC-22 on-grade and sag grate, curb-opening, or combination inlet capture, bypass, gutter spread, and ponding depth (`civil.inlet_capacity`).
 - [`civil.designStorm`](#civildesignstorm): Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`).
 - [`civil.detentionRouting`](#civildetentionrouting): Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`).
+- [`civil.culvertHydraulics`](#civilculverthydraulics): Evaluates FHWA HDS-5 (3rd Ed.) circular and box culvert inlet control (Appendix A Eqs.
+- [`civil.placeCulvertHydraulics`](#civilplaceculverthydraulics): Places a live FHWA HDS-5 culvert hydraulics calculation block (`civil.culvert_hydraulics`) on a sheet showing inlet vs. outlet control headwater, HW/D check, roadway overtopping/freeboard, outlet velocity, and HDS-5 citations.
 - [`civil.stormNetwork`](#civilstormnetwork): Reads per-pipe upstream and downstream inverts (mm), sump and orifice dimensions, chamber storage, storm runoff, Manning full-flow pipe capacity and upstream/downstream structure trace (`civil.storm_network`).
 - [`civil.siteDiagnostics`](#civilsitediagnostics): Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).
 - [`civil.utilityGroundProfile`](#civilutilitygroundprofile): Samples one grading surface above 1 to 16 straight pipes (`civil.utility_ground_profile`): at even stations, at most `spacing` apart with both ends included, it gives ground (null where the surface has no face), crown, invert and cover, plus how many stations had ground.
@@ -755,6 +757,194 @@ export default defineScript({
     ctx.report("Shifted chamber numerical control", shiftedChamber.ok
       ? { ok: true, values: shiftedChamber.run.values }
       : { ok: false, reason: shiftedChamber.reason });
+  },
+});
+```
+
+</details>
+
+## civil.culvertHydraulics
+
+Evaluates FHWA HDS-5 (3rd Ed.) circular and box culvert inlet control (Appendix A Eqs. A.1-A.3, Table A.1, linear transition across 3.5 < Q/(A·D^0.5) < 4.0) and outlet control (Chapter 3 Eq. 3.4b full-flow energy balance), returning governing headwater HW, HW/D ratio, roadway overtopping/freeboard, normal/critical depth, and outlet velocity scour warning (`civil.culvert_hydraulics`).
+
+```ts
+culvertHydraulics(ctx: ScriptContext, spec: CivilCulvertHydraulicsSpec): RunResult
+```
+
+Topics: civil, culvert, hds-5, fhwa, hydraulics, inlet control, outlet control, headwater, hw/d, overtopping, freeboard, outlet velocity, scour, box culvert, rcp, cmp, civil.culvert_hydraulics
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// FHWA HDS-5 highway culvert hydraulics (inlet control, outlet control,
+// roadway overtopping/freeboard, and outlet velocity) + live sheet block.
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["civil.culvert_hydraulics"] },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Evaluate circular RCP (inlet control), long CMP (outlet control), and twin concrete box culverts per FHWA HDS-5 and place live calculation blocks on sheet C-501.",
+  },
+  run(ctx) {
+    ctx.label("FHWA HDS-5 culvert hydraulics analysis and live calc sheet");
+
+    const rcpSpec = {
+      shape: "circular" as const,
+      barrels: 1,
+      diameter: units.in(36),
+      entranceType: "concrete_square_edge_headwall" as const,
+      flowCfs: 35,
+      length: units.ft(80),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.4),
+      tailwaterDepth: units.ft(1.5),
+      roadwayCrestElev: units.ft(106.0),
+      maxHwToD: 1.2,
+    };
+
+    const boxSpec = {
+      shape: "box" as const,
+      barrels: 2,
+      span: units.ft(6),
+      rise: units.ft(4),
+      entranceType: "box_wingwall_30_to_75" as const,
+      flowCfs: 260,
+      length: units.ft(100),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.5),
+      tailwaterDepth: units.ft(2.0),
+      roadwayCrestElev: units.ft(108.0),
+      maxHwToD: 1.2,
+    };
+
+    const rcp = civil.culvertHydraulics(ctx, rcpSpec);
+    const box = civil.culvertHydraulics(ctx, boxSpec);
+
+    const sheet = documents.sheet(ctx, {
+      number: "C-501",
+      name: "CULVERT HYDRAULICS (FHWA HDS-5)",
+      discipline: "civil",
+    });
+
+    const rcpBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(45) },
+      rcpSpec,
+      { mark: "CULV-1 (36 in RCP)", textSize: units.mm(2.6) },
+    );
+    const boxBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(265) },
+      boxSpec,
+      { mark: "CULV-2 (Twin 6x4 Box)", textSize: units.mm(2.6) },
+    );
+
+    ctx.report("Culvert hydraulics summary", {
+      sheet,
+      blocks: [rcpBlock, boxBlock],
+      rcp: rcp.ok ? { values: rcp.run.values, issues: rcp.run.issues } : { ok: false, reason: rcp.reason },
+      box: box.ok ? { values: box.run.values, issues: box.run.issues } : { ok: false, reason: box.reason },
+    });
+  },
+});
+```
+
+</details>
+
+## civil.placeCulvertHydraulics
+
+Places a live FHWA HDS-5 culvert hydraulics calculation block (`civil.culvert_hydraulics`) on a sheet showing inlet vs. outlet control headwater, HW/D check, roadway overtopping/freeboard, outlet velocity, and HDS-5 citations.
+
+```ts
+placeCulvertHydraulics(ctx: ScriptContext, sheet: string, at: { readonly x: Measure; readonly y: Measure }, spec: CivilCulvertHydraulicsSpec, options?: CivilCulvertHydraulicsBlockOptions): string
+```
+
+Topics: civil, culvert, hds-5, calc block, sheet block, inlet control, outlet control, headwater, overtopping, freeboard, civil.culvert_hydraulics
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// FHWA HDS-5 highway culvert hydraulics (inlet control, outlet control,
+// roadway overtopping/freeboard, and outlet velocity) + live sheet block.
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["civil.culvert_hydraulics"] },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Evaluate circular RCP (inlet control), long CMP (outlet control), and twin concrete box culverts per FHWA HDS-5 and place live calculation blocks on sheet C-501.",
+  },
+  run(ctx) {
+    ctx.label("FHWA HDS-5 culvert hydraulics analysis and live calc sheet");
+
+    const rcpSpec = {
+      shape: "circular" as const,
+      barrels: 1,
+      diameter: units.in(36),
+      entranceType: "concrete_square_edge_headwall" as const,
+      flowCfs: 35,
+      length: units.ft(80),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.4),
+      tailwaterDepth: units.ft(1.5),
+      roadwayCrestElev: units.ft(106.0),
+      maxHwToD: 1.2,
+    };
+
+    const boxSpec = {
+      shape: "box" as const,
+      barrels: 2,
+      span: units.ft(6),
+      rise: units.ft(4),
+      entranceType: "box_wingwall_30_to_75" as const,
+      flowCfs: 260,
+      length: units.ft(100),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.5),
+      tailwaterDepth: units.ft(2.0),
+      roadwayCrestElev: units.ft(108.0),
+      maxHwToD: 1.2,
+    };
+
+    const rcp = civil.culvertHydraulics(ctx, rcpSpec);
+    const box = civil.culvertHydraulics(ctx, boxSpec);
+
+    const sheet = documents.sheet(ctx, {
+      number: "C-501",
+      name: "CULVERT HYDRAULICS (FHWA HDS-5)",
+      discipline: "civil",
+    });
+
+    const rcpBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(45) },
+      rcpSpec,
+      { mark: "CULV-1 (36 in RCP)", textSize: units.mm(2.6) },
+    );
+    const boxBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(265) },
+      boxSpec,
+      { mark: "CULV-2 (Twin 6x4 Box)", textSize: units.mm(2.6) },
+    );
+
+    ctx.report("Culvert hydraulics summary", {
+      sheet,
+      blocks: [rcpBlock, boxBlock],
+      rcp: rcp.ok ? { values: rcp.run.values, issues: rcp.run.issues } : { ok: false, reason: rcp.reason },
+      box: box.ok ? { values: box.run.values, issues: box.run.issues } : { ok: false, reason: box.reason },
+    });
   },
 });
 ```

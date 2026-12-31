@@ -6,21 +6,22 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
+Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 5/18 (12 cases, 5 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
-| `civil` | 4 / 17 | 8 | 4 |
+| `civil` | 5 / 18 | 12 | 5 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 12 / 62 | 40 | 4 |
-| **Total** | **29 / 132** | **74** | **22** |
+| **Total** | **30 / 133** | **78** | **23** |
 
 ## Calculations
 
 | Calc | Title | Domain | What it does | Checked against |
 | --- | --- | --- | --- | --- |
+| `civil.culvert_hydraulics` | Highway culvert hydraulics (FHWA HDS-5) | civil | FHWA HDS-5 (3rd Ed.) circular and box culvert inlet-control (Appendix A) and outlet-control (Chapter 3) headwater, governing control regime, HW/D ratio, roadway overtopping/freeboard, and outlet velocity check. | 4 (4 hand; 1 edge) |
 | `civil.design_storm` | Alternating-block design storm | civil | Builds a design storm hyetograph from rainfall depths by duration, so each shorter duration inside the storm holds its published depth. | none yet |
 | `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented. | none yet |
 | `civil.earthwork_balance` | Earthwork balance and subgrade takeoff | civil | Construction-grade earthwork balance between existing and proposed grading TINs: topsoil stripping, polygonal subgrade stratum deductions (pavement, sidewalk, slab), cut shrink and fill swell conversion, cut/fill depth bands, and per-zone summaries in cubic yards and cubic metres. | none yet |

@@ -238,6 +238,12 @@ const LAND_XML_FILE_OPTIONS = knownOptionKeys<CivilExportLandXmlFileSpec>({
 });
 const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
 const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
+const CULVERT_HYDRAULICS_OPTIONS = knownOptionKeys<CivilCulvertHydraulicsSpec>({
+  shape: true, barrels: true, diameter: true, span: true, rise: true, entranceType: true, flowCfs: true,
+  length: true, inletInvert: true, outletInvert: true, tailwaterDepth: true, roadwayCrestElev: true,
+  material: true, manningN: true, manningNSource: true, maxHwToD: true, minFreeboard: true, maxOutletVelocityFps: true,
+});
+const CULVERT_HYDRAULICS_BLOCK_OPTIONS = knownOptionKeys<CivilCulvertHydraulicsBlockOptions>({ id: true, title: true, mark: true, textSize: true });
 const STORM_HYDRAULICS_OPTIONS = knownOptionKeys<CivilStormHydraulicsSpec>({ returnPeriodYr: true, useIdf: true, tailwaterElev: true, minFreeboard: true });
 const SWEPT_PATH_OPTIONS = knownOptionKeys<CivilSweptPathSpec>({
   vehicle: true, featureLineId: true, centerlineFt: true, clearanceBufferFt: true, terrain: true, stepFt: true,
@@ -760,6 +766,54 @@ export interface CivilDetentionRoutingSpec {
   readonly dtMin?: number;
   readonly basin: Record<string, unknown>;
   readonly outlets: readonly Record<string, unknown>[];
+}
+
+export type CivilCulvertEntranceType =
+  | "concrete_square_edge_headwall"
+  | "concrete_groove_end_headwall"
+  | "concrete_groove_end_projecting"
+  | "cmp_headwall"
+  | "cmp_mitered_to_slope"
+  | "cmp_projecting"
+  | "box_wingwall_30_to_75"
+  | "box_wingwall_90_headwall"
+  | "box_wingwall_parallel";
+
+export interface CivilCulvertHydraulicsSpec {
+  readonly shape: "circular" | "box";
+  readonly barrels?: number;
+  /** Circular culvert diameter (plain number is inches). */
+  readonly diameter?: Measure | number;
+  /** Box culvert span / width (plain number is feet). */
+  readonly span?: Measure | number;
+  /** Box culvert rise / height (plain number is feet). */
+  readonly rise?: Measure | number;
+  readonly entranceType: CivilCulvertEntranceType;
+  readonly flowCfs: number;
+  /** Culvert barrel length (plain number is feet). */
+  readonly length: Measure | number;
+  /** Inlet invert elevation (plain number is feet). */
+  readonly inletInvert: Measure | number;
+  /** Outlet invert elevation (plain number is feet). */
+  readonly outletInvert: Measure | number;
+  /** Tailwater depth above outlet invert (plain number is feet; default 0). */
+  readonly tailwaterDepth?: Measure | number;
+  /** Roadway crest elevation for overtopping and freeboard checks (plain number is feet). */
+  readonly roadwayCrestElev: Measure | number;
+  readonly material?: "concrete" | "cmp" | "hdpe";
+  readonly manningN?: number;
+  readonly manningNSource?: string;
+  readonly maxHwToD?: number;
+  /** Minimum required roadway freeboard (plain number is feet; default 1.0 ft). */
+  readonly minFreeboard?: Measure | number;
+  readonly maxOutletVelocityFps?: number;
+}
+
+export interface CivilCulvertHydraulicsBlockOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly textSize?: Measure;
 }
 
 export interface CivilInletChartBoxSpec {
@@ -1808,6 +1862,29 @@ function siteConstraintIn(rule: CivilSiteConstraint) {
   }
 }
 
+function culvertHydraulicsInputOf(spec: CivilCulvertHydraulicsSpec): Record<string, string | number> {
+  return {
+    shape: spec.shape,
+    ...(spec.barrels !== undefined ? { barrels: spec.barrels } : {}),
+    ...(spec.diameter !== undefined ? { diameter_in: lengthIn(spec.diameter, "Culvert diameter") } : {}),
+    ...(spec.span !== undefined ? { span_ft: lengthFt(spec.span, "Box culvert span") } : {}),
+    ...(spec.rise !== undefined ? { rise_ft: lengthFt(spec.rise, "Box culvert rise") } : {}),
+    entrance_type: spec.entranceType,
+    flow_cfs: spec.flowCfs,
+    length_ft: lengthFt(spec.length, "Culvert length"),
+    inlet_invert_ft: lengthFt(spec.inletInvert, "Inlet invert elevation"),
+    outlet_invert_ft: lengthFt(spec.outletInvert, "Outlet invert elevation"),
+    ...(spec.tailwaterDepth !== undefined ? { tailwater_depth_ft: lengthFt(spec.tailwaterDepth, "Tailwater depth") } : {}),
+    roadway_crest_elev_ft: lengthFt(spec.roadwayCrestElev, "Roadway crest elevation"),
+    ...(spec.material !== undefined ? { material: spec.material } : {}),
+    ...(spec.manningN !== undefined ? { manning_n: spec.manningN } : {}),
+    ...(spec.manningNSource !== undefined ? { manning_n_source: spec.manningNSource } : {}),
+    ...(spec.maxHwToD !== undefined ? { max_hw_to_d: spec.maxHwToD } : {}),
+    ...(spec.minFreeboard !== undefined ? { min_freeboard_ft: lengthFt(spec.minFreeboard, "Minimum roadway freeboard") } : {}),
+    ...(spec.maxOutletVelocityFps !== undefined ? { max_outlet_velocity_fps: spec.maxOutletVelocityFps } : {}),
+  };
+}
+
 export const civil = {
   /**
    * Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with
@@ -2184,6 +2261,38 @@ export const civil = {
         basin: spec.basin,
         outlets: spec.outlets,
       },
+    });
+  },
+
+  /** Runs FHWA HDS-5 circular or box culvert inlet/outlet control headwater, HW/D, roadway overtopping/freeboard, and outlet velocity calculation (`civil.culvert_hydraulics`). */
+  culvertHydraulics(ctx: ScriptContext, spec: CivilCulvertHydraulicsSpec): RunResult {
+    assertKnownOptions(spec, CULVERT_HYDRAULICS_OPTIONS, "civil.culvertHydraulics");
+    return ctx.calc({
+      calc: "civil.culvert_hydraulics",
+      inputs: culvertHydraulicsInputOf(spec),
+    });
+  },
+
+  /** Places a live FHWA HDS-5 culvert hydraulics calculation block (`civil.culvert_hydraulics`) on `sheet` at top-left paper position `at`. Returns the block's id. */
+  placeCulvertHydraulics(
+    ctx: ScriptContext,
+    sheet: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    spec: CivilCulvertHydraulicsSpec,
+    options: CivilCulvertHydraulicsBlockOptions = {},
+  ): string {
+    assertKnownOptions(options, CULVERT_HYDRAULICS_BLOCK_OPTIONS, "civil.placeCulvertHydraulics options");
+    assertKnownOptions(spec, CULVERT_HYDRAULICS_OPTIONS, "civil.placeCulvertHydraulics");
+    const inputs = culvertHydraulicsInputOf(spec);
+    return documents.placeCalcBlock(ctx, sheet, "civil.culvert_hydraulics", at, {
+      title: options.title ?? (options.mark ? `CULVERT HYDRAULICS - ${options.mark}` : "CULVERT HYDRAULICS (FHWA HDS-5)"),
+      caption: options.mark ? `Culvert hydraulics (${options.mark})` : "Culvert hydraulics (FHWA HDS-5)",
+      options: {
+        ...inputs,
+        ...(options.mark !== undefined ? { mark: options.mark } : {}),
+      },
+      ...(options.id !== undefined ? { id: options.id } : {}),
+      ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
     });
   },
 

@@ -166,6 +166,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   // Only a sampled path has a station.
   ["SurfaceSample", 'Same<K.SurfaceSample, Omit<NonNullable<ReturnType<typeof R.building.surfaceElevation>>, "stationMm">>'],
   ["CivilImportLandXmlPipeNetworksSpec", "Same<K.CivilImportLandXmlPipeNetworksSpec, R.CivilImportLandXmlPipeNetworksSpec>"],
+  ["CivilCulvertHydraulicsSpec", "Same<Parameters<typeof K.civil.culvertHydraulics>[1], R.CivilCulvertHydraulicsSpec>"],
+  ["CivilCulvertHydraulicsBlockOptions", "Same<NonNullable<Parameters<typeof K.civil.placeCulvertHydraulics>[4]>, R.CivilCulvertHydraulicsBlockOptions>"],
   ["HandoffAreaBasis", "Same<K.HandoffAreaBasis, G.HandoffAreaBasis>"],
   ["RunAngleConstraintsInput", "Same<K.RunAngleConstraintsInput, G.RunAngleConstraintsInput>"],
   ["DraftingCategory", "SameUnion<K.DraftingCategory, G.DraftingCategory>"],

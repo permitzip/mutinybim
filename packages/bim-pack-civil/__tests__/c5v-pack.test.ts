@@ -95,6 +95,7 @@ describe("civil pack contract", () => {
       "civil.inlet_capacity",
       "civil.detention_routing",
       "civil.design_storm",
+      "civil.culvert_hydraulics",
       "civil.fire_flow",
       "civil.utility_demand",
       "civil.pressure_hydraulics",
