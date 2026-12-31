@@ -1862,10 +1862,24 @@ test("a reconnected assistant can discover and follow namespace pages or open th
     const schema = tools.find(t => t.name === tool)?.inputSchema;
     expect(schema?.properties?.offset).toMatchObject({ type: "integer", minimum: 0 });
     expect(schema?.required ?? []).not.toContain("offset");
-    const next = await call(fresh, tool, { ...args, offset: page.next_offset });
-    expect(next).toMatchObject({ namespace: args.namespace, search: args.search });
-    const functions = (next.functions as { name: string }[]).map(f => f.name);
-    const names = [...functions, ...(next.recipes as { name: string }[]).map(r => r.name)];
+    // The remaining catalog may span several pages as more routes are documented.
+    // A client that reconnected must reach every topic in the original order.
+    const names: string[] = [];
+    const functions = new Set<string>();
+    let offset = page.next_offset as number;
+    for (;;) {
+      const next = await call(fresh, tool, { ...args, offset });
+      expect(next).toMatchObject({ namespace: args.namespace, search: args.search });
+      expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThan(45_000);
+      const entries = (next.functions as { name: string }[]).map(f => f.name);
+      for (const name of entries) functions.add(name);
+      names.push(...entries, ...((next.recipes ?? []) as { name: string }[]).map(r => r.name));
+      if (next.next_offset === undefined) break;
+      expect(next.next_offset).toBeGreaterThan(offset);
+      expect(next.next_offset).toBe((page.next_offset as number) + names.length);
+      offset = next.next_offset as number;
+    }
+    expect(new Set(names).size).toBe(names.length);
     expect(names).toContain("routes.setBranchSystem");
     expect(names).toContain("Grade a vent header back to its stack");
 
@@ -1874,7 +1888,7 @@ test("a reconnected assistant can discover and follow namespace pages or open th
     expect(page.read_more).toContain("topic");
     for (const topic of names) {
       expect(await call(fresh, tool, { topic, target_add_ons: args.target_add_ons })).toMatchObject({
-        name: topic, kind: functions.includes(topic) ? "function" : "recipe", example: expect.any(String),
+        name: topic, kind: functions.has(topic) ? "function" : "recipe", example: expect.any(String),
       });
     }
   } finally { await fresh.close(); }
@@ -4003,7 +4017,7 @@ test("standing permissions belong to one connection and require every action in 
     body: new URLSearchParams([["previous", previous], ...allow.map(action => ["allow", action])]),
   });
   const page = async (user: string) => (await fetch(base + "/connect", { headers: { cookie: user } })).text();
-  expect(await page(curator)).toContain(delegatePath);
+  expect(await page(curator)).toContain('action="/connect/permissions"');
   expect((await form(cookie, delegatePath, ["cover"])).status).toBe(404);
   expect((await form(curator, delegatePath, ["unknown"])).status).toBe(409);
   expect((await form(curator, delegatePath, ["cover"])).status).toBe(303);
@@ -4059,7 +4073,7 @@ test("standing permissions belong to one connection and require every action in 
     const version = (changed.showcase as { coverVersion: string }).coverVersion;
     const next = await run(delegate, (await stage(version)).values as Body);
     const html = await page(curator);
-    const previous = html.match(/name="previous" value="([a-f0-9-]{36})"/)?.[1];
+    const previous = html.match(/name="previous\.[a-f0-9-]{36}" value="([a-f0-9-]{36})"/)?.[1];
     if (!previous) throw new Error("Missing permission version");
     expect((await form(curator, delegatePath, [], previous)).status).toBe(303);
     expect((await reference(delegate)).actions).toContainEqual(expect.objectContaining({ action: "cover", allowedWithoutAsking: false }));
@@ -4471,7 +4485,14 @@ test("headless reconciliation pins both models and stages only an approved desti
     for (const modelId of [source, model_id]) {
       await shareByInvitation(base, dataDir, { owner, recipient: editor, modelId, email: "writer@example.test", role: "edit" });
     }
-    expect(await preview(other, values)).toMatchObject({ status: "refused" });
+    const shared = await preview(other, values);
+    expect(shared).toMatchObject({ status: "reported", nothing_changed: true, message: expect.stringContaining("comparison only"),
+      reconciliation: { canStage: false, revision: 0, destination: 0, changes: { edits: 1 }, rows: [{ target: "level-1" }] } });
+    expect(shared).not.toHaveProperty("apply_with");
+    expect(shared.reconciliation).not.toHaveProperty("records");
+    expect(await preview(other, { source })).toMatchObject({ status: "reported", reconciliation: { canStage: false } });
+    expect(prompts).toHaveLength(0);
+    expect(await list()).toHaveLength(0);
     const review = await preview(client, { source });
     expect(review).toMatchObject({ status: "reported", nothing_changed: true,
       reconciliation: { revision: 0, destination: 0, rows: [{ id: "level-1", target: "level-1" }] } });
@@ -4481,7 +4502,7 @@ test("headless reconciliation pins both models and stages only an approved desti
       expect(await preview(client, { ...values, ...change })).toMatchObject({ status: "refused" });
     }
     const result = await preview(client, values);
-    expect(result).toMatchObject({ status: "previewed", nothing_changed: true, reconciliation: { changes: { edits: 1 } } });
+    expect(result).toMatchObject({ status: "previewed", nothing_changed: true, reconciliation: { canStage: true, changes: { edits: 1 } } });
     const args = (result.apply_with as { args: Body }).args;
     expect(await call(client, "bim_apply_output", { ...args, values: { ...values, name: "Other" } })).toMatchObject({ status: "refused" });
     expect(await call(other, "bim_apply_output", args)).toMatchObject({ status: "refused" });

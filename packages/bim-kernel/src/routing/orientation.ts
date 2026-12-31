@@ -1,4 +1,4 @@
-import { dot3, len3, p3, scale3, unit3, add3, isRiserDirection } from "./geometry";
+import { cross3, dot3, len3, p3, scale3, unit3, add3, isRiserDirection } from "./geometry";
 import type { RunPoint, RunSize } from "./types";
 
 /**
@@ -12,7 +12,6 @@ import type { RunPoint, RunSize } from "./types";
  * duct on its side: the route then needs a transition back to its size.
  */
 
-const cross3 = (a: RunPoint, b: RunPoint): RunPoint => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 const Z = p3(0, 0, 1);
 const PARALLEL = 0.999;
 

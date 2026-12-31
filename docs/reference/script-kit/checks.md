@@ -20,6 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.trailerHitch`](#checkstrailerhitch): Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.safetyZones`](#checkssafetyzones): Checks a move (steered vehicle, straight slide, turn/slew, or polyline path) or a standing position against live operational site-safety zones (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, `reversing_path`) created with `civil.createSafetyZone`.
+- [`checks.placedPartFit`](#checksplacedpartfit): Ask whether a part that is already placed would fit somewhere else on its level.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
 - [`checks.dockLeveller`](#checksdockleveller): Check declared synthetic dock leveller deck/lip motion and simultaneous distinct seat reactions using the joint graph.
 - [`checks.routedTension`](#checksroutedtension): Check a cord through eyes or rollers, or an open belt, over declared motion.
@@ -762,6 +763,71 @@ export default defineScript({
       activeTriggers: ["slewing"],
     });
     ctx.report("Tail-swing check", { state: check.state, breaches: check.breaches.map((b) => b.summary) });
+  },
+});
+```
+
+</details>
+
+## checks.placedPartFit
+
+Ask whether a part that is already placed would fit somewhere else on its level. Give the place in plan, the rotation and the height it already has. It keeps its id, type and values, and nothing in the model changes. Touching counts as contact, so leave a gap at walls, and name the floor in `restsOn`: that excuses contact underfoot, and doesn't say the floor holds it. `clear` is about that one place, not the way there: check the way with checks.move. A change of height, an attached or connected part, and links it can't see all come back `not-proven`. Requires reads: { all: true }.
+
+```ts
+placedPartFit(ctx: ScriptContext, spec: PlacedPartFitSpec): Promise<PartPlacementAnswer>
+```
+
+Topics: static fit, candidate placement, furniture, existing part, clear endpoint, height preservation, checks.placedPartFit
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Create a small synthetic layout on a level, then check only static candidate
+ * positions of its original raised part. No saved pose is changed by the check.
+ * A complete link inventory is needed to say clear; otherwise it stays unknown.
+ * Run it: npm run example -- check-placed-part-fit
+ */
+import { building, checks, defineScript, equipment, parts, units, type PlacedPartFitSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check candidate placements of an existing raised part, not the route to them." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const { mm } = units;
+    const level = building.level(ctx, { name: "Synthetic fit study", elevation: mm(1000) });
+    const box = parts.part("Moving box", { type: "100 mm square", category: "generic" });
+    box.box({ length: mm(100), width: mm(100), height: mm(100) });
+    const low = parts.part("Low obstruction", { type: "12 mm high", category: "generic" });
+    low.box({ length: mm(50), width: mm(50), height: mm(12) });
+    const tall = parts.part("High obstruction", { type: "13 mm high", category: "generic" });
+    tall.box({ length: mm(50), width: mm(50), height: mm(13) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fit-moving", definition: box.build() },
+      { typeId: "example.fit-low", definition: low.build() },
+      { typeId: "example.fit-high", definition: tall.build() },
+    ] });
+    const moving = equipment.place(ctx, { level, type: "example.fit-moving", mark: "FIT-A", at: { x: mm(0), y: mm(0) }, height: mm(12.7) });
+    equipment.place(ctx, { level, type: "example.fit-low", mark: "LOW", at: { x: mm(500), y: mm(0) }, height: mm(0) });
+    const obstruction = equipment.place(ctx, { level, type: "example.fit-high", mark: "HIGH", at: { x: mm(1000), y: mm(0) }, height: mm(0) });
+    const pose = (x: number, height = 12.7): PlacedPartFitSpec => ({
+      partId: moving.id, at: { x: mm(x), y: mm(0) }, rotation: units.of("angle", 90, "deg"), height: mm(height),
+    });
+    for (const [label, spec] of [
+      ["Above low obstruction", pose(500)], ["At high obstruction", pose(1000)],
+      ["Far static destination", pose(1500)], ["Different height", pose(500, 0)],
+    ] as const) {
+      const result = await checks.placedPartFit(ctx, spec);
+      ctx.report(label, "candidate" in result
+        ? { state: result.state, staticOnly: result.staticOnly, contacts: result.check.contacts.map(c => c.obstacleId === obstruction.id ? "HIGH" : c.obstacleId), unresolved: result.check.unresolved, heightMm: result.candidate.offsetMm }
+        : { state: result.state, reason: result.reason });
+    }
+    const travel = await checks.move(ctx, { partId: moving.id, kind: "slide", localAxis: [1, 0, 0], from: mm(0), to: mm(1500) });
+    ctx.report("Straight route to far destination", { state: travel.state, meets: travel.contacts.map(c => c.obstacleId === obstruction.id ? "HIGH" : c.obstacleId) });
+    ctx.label("Static candidate fit is not delivery clearance");
   },
 });
 ```
@@ -3592,7 +3658,7 @@ export default defineScript({
 
 ## checks.feasibility
 
-Evaluate inherited edit locks and cross-trade checkpoint feasibility for the script's edits against its unedited input snapshot (#886). Validates direct and indirect writes (shared part/element types, level shifts, system edits, host moves/deletes) against model locks and parent-to-child inherited lock policies, discovers spatial/network/clearance impacts (including NEC 110.26 panel working spaces), tracks baseline findings vs newly introduced violations and traceable person-authorized exceptions, and returns explicit `unknown` evidence (never `pass`) when linked models are missing/unread or the slice is incomplete. See the `cross-trade-feasibility` example.
+Evaluate inherited edit locks and cross-trade checkpoint feasibility for the script's edits against its unedited input snapshot (#886). Validates direct and indirect writes (shared part/element types, level shifts, system edits, host moves/deletes) against model locks and parent-to-child inherited lock policies, discovers spatial/network/clearance impacts (including NEC 110.26 panel working spaces), tracks baseline findings vs newly introduced violations and traceable person-authorized exceptions, and returns explicit `unknown` evidence (never `pass`) when linked models are missing/unread, the slice is incomplete, or a change may run through a stair or a cabinet (neither has a clash solid, so the clash rule can't measure it). See the `cross-trade-feasibility` example.
 
 ```ts
 feasibility(ctx: ScriptContext, spec: FeasibilitySpec): CrossTradeFeasibilityReport

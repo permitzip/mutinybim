@@ -1,7 +1,7 @@
 import { isFaceConnection, legPast } from "./topology";
 import { KernelError, type TrackedReader } from "../model";
 import type { BimElement, ElementId, PartInstance } from "../types";
-import { add3, dot3, isPlumbLeg, len3, linkAt, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
+import { add3, cross3, dot3, isPlumbLeg, len3, linkAt, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
 import { hostedPortsAt } from "./hosted-double";
 import { straightPiece, transitionSeat, type TransitionFlat } from "./fittings/geometry";
 import { bentFlex } from "./flex";
@@ -88,10 +88,10 @@ export function absorbInto(d: RunPoint, u: RunPoint, a: RunPoint): RunPoint | nu
  * three directions don't span space, so no such pair is the only one.
  */
 export function absorbIntoTakeoff(d: RunPoint, u: RunPoint, p: RunPoint, a: RunPoint): { readonly along: number; readonly grow: number } | null {
-  const cross = (v: RunPoint, w: RunPoint): RunPoint => ({ x: v.y * w.z - v.z * w.y, y: v.z * w.x - v.x * w.z, z: v.x * w.y - v.y * w.x });
-  const det = dot3(a, cross(p, u));
+  const normal = cross3(p, u);
+  const det = dot3(a, normal);
   if (Math.abs(det) < 1e-4) return null;
-  return { along: dot3(d, cross(p, u)) / det, grow: dot3(a, cross(d, u)) / det };
+  return { along: dot3(d, normal) / det, grow: dot3(a, cross3(d, u)) / det };
 }
 
 /**

@@ -140,7 +140,7 @@ export default defineScript({
 
 ## branches.reconcileModel
 
-Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "owned-model-id" } to compare. Review rows, dependencies, conflicts, branch impacts and missing references. Page with offset and limit (1–50). For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. This creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
+Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "source-model-id" } to compare. Shared edit access supports preview only (reconciliation.canStage is false). Only an owned source can produce apply_with. Review rows, dependencies, conflicts, branch impacts and missing references. Page with offset and limit (1–50). For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. This creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
 
 ```ts
 reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall
@@ -148,7 +148,7 @@ reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationReque
 
 Topics: reconciliation, independent models, host.reconciliation, adoption, review branch
 
-Search phrases: host.reconciliation, reconcile model revisions, reconcile into a branch, stage reconciliation branch, import changes into existing model, adopt source changes, headless reconciliation, keep adopt defer, reconcile another model, preview reconciliation branch
+Search phrases: host.reconciliation, preview a shared model, reconcile model revisions, reconcile into a branch, stage reconciliation branch, import changes into existing model, adopt source changes, headless reconciliation, keep adopt defer, reconcile another model, preview reconciliation branch
 
 <details><summary>Example script</summary>
 
@@ -156,7 +156,8 @@ Search phrases: host.reconciliation, reconcile model revisions, reconcile into a
 // SPDX-License-Identifier: Apache-2.0
 // Run these arguments separately on the connected account. Compare the actual
 // source first, then use its returned revisions and IDs for a branch preview.
-// Apply only the approved preview's apply_with.args with bim_apply_output.
+// A shared source with edit access returns a report with canStage false.
+// Only use bim_apply_output when the preview offers apply_with and the person approves.
 import { branches, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({

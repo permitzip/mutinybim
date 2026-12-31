@@ -71,7 +71,7 @@ export function showcaseWyeHeightSheet(model: ModelState): readonly Command[] {
   return [
     { type: "create_group", groupId, name: "P-172 Height off a wye", description: "Two trunks with a branch each; shown only on P-172.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: Object.keys(model.elements).filter((id) => id.startsWith("p172-")), groupId },
-    { type: "create_sheet", sheetId, number: "P-172", name: "RAISE A RUN OFF A 45° WYE", discipline: "plumbing", group: "Plumbing", sortOrder: 172, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "P-172", name: "RAISE A RUN OFF A 45° WYE", discipline: "plumbing", group: "Plumbing", sortOrder: 672, titleBlock: "ansi_b_mutinybim" },
     { type: "create_view", viewId: "view-p172-plan", name: "Plan: A as drawn, B raised", viewType: "floor_plan", crop: { min: at(-600, -700), max: at(20_600, 5_300) }, props: { level: "Level 1", scale: 96, ...show } },
     ...AT.map(([key, dx]): Command => ({
       type: "create_view", viewId: `view-p172-${key}`, name: key === "a" ? "Branch A, as drawn" : "Branch B, top run raised", viewType: "elevation", crop: { min: { x: 0, y: LOW - 500 }, max: { x: 6_000, y: LOW + 1_300 } },

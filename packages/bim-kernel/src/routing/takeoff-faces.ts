@@ -1,6 +1,6 @@
 import type { BimElement, ElementId } from "../types";
 import { takeoffRimSpan } from "./fittings/geometry";
-import { dir3, dist3, dot3, hostHalfWidth, p3, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
+import { dir3, dist3, cross3, dot3, hostHalfWidth, p3, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
 import { sizeHeight, sizeWidth } from "./rules";
 import type { RunFitting, RunPoint, RunSegment } from "./types";
 
@@ -51,8 +51,6 @@ interface Opening {
 const SAME_FACE_DOT = Math.SQRT1_2;
 /** Openings that reach to within this of the shared corner touch there (mm). */
 const TOUCH_MM = 0.5;
-
-const cross3 = (a: RunPoint, b: RunPoint): RunPoint => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 
 function openingOf(elements: Elements, trunk: RunSegment, axis: RunPoint, f: RunFitting): Opening | null {
   // Single-line runs connect at the centreline and have no separate faces.
