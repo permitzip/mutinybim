@@ -1553,14 +1553,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Rooftop equipment & roof interface handoff",
     builds: "Reads the Showcase east flat roof (net plan area minus its 3 ft opening, 5 slope zones), access and service clearance reservations, and RTU-1's footprint from part geometry. Keeps what the model says apart from what a pinned source says and what nobody has supplied yet; unlinked submittal pins keep mass and curb unverified. Nothing is edited.",
     fixture: "showcase",
-    topics: ["roof interface handoff", "rooftop equipment handoff", "roof curb", "roof opening", "equipment footprint", "equipment mass", "equipment weight", "access reservation", "service clearance", "source pin"],
+    topics: ["roof interface handoff", "rooftop equipment handoff", "roof curb", "roof opening", "equipment footprint", "equipment mass", "equipment weight", "access reservation", "service clearance", "source pin", "G-942"],
   },
   {
     name: "foundation-anchor-handoff",
     title: "Pad, anchor & foundation interface handoff",
     builds: "Reads Showcase pads FTG-1A, FTG-2A and S521-F1 (with its modeled base plate & anchor rod assembly S521-BP1), includes site coordinates because the Showcase site record names EPSG:2283 and NAVD88, preserves reaction signs including negative uplift, and lists missing geotechnical and reaction source pins. Nothing is edited.",
     fixture: "showcase",
-    topics: ["foundation handoff", "pad anchor handoff", "pad footing", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "source pin"],
+    topics: ["foundation handoff", "pad anchor handoff", "pad footing", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "source pin", "G-942"],
   },
   {
     name: "power-scenario",

@@ -3298,7 +3298,7 @@ export default defineScript({
     signature: "roofInterface(ctx: ScriptContext, spec: RoofInterfaceSpec): RoofInterfaceReport",
     example: kitExampleSource("roof-interface"),
     searchPhrases: ["roof interface handoff", "rooftop equipment handoff", "rooftop unit weight and footprint handoff", "roof curb and penetration handoff"],
-    topics: ["roof interface", "rooftop equipment", "rooftop unit", "RTU", "roof curb", "roof opening", "roof penetration", "access reservation", "service clearance", "equipment footprint", "equipment mass", "equipment weight", "engineering handoff", "source pin", "missing inputs"],
+    topics: ["roof interface", "rooftop equipment", "rooftop unit", "RTU", "roof curb", "roof opening", "roof penetration", "access reservation", "service clearance", "equipment footprint", "equipment mass", "equipment weight", "engineering handoff", "source pin", "missing inputs", "G-942"],
   },
   {
     name: "building.foundationHandoff",
@@ -3306,7 +3306,7 @@ export default defineScript({
     signature: "foundationHandoff(ctx: ScriptContext, spec: FoundationHandoffSpec): FoundationHandoffReport",
     example: kitExampleSource("foundation-anchor-handoff"),
     searchPhrases: ["foundation handoff", "pad anchor handoff", "pad footing and anchor bolt handoff", "foundation reactions and site coordinates handoff"],
-    topics: ["foundation handoff", "pad anchor", "pad footing", "strip footing", "foundation wall", "anchor assembly", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "engineering handoff", "source pin", "missing inputs"],
+    topics: ["foundation handoff", "pad anchor", "pad footing", "strip footing", "foundation wall", "anchor assembly", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "engineering handoff", "source pin", "missing inputs", "G-942"],
   },
   {
     name: "building.turningSpace",
