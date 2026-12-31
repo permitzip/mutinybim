@@ -18113,6 +18113,114 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type CoolingTowerType = "open_axial" | "open_centrifugal" | "closed_axial";
+export type CoolingTowerRedundancy = "none" | "n_plus_1";
+
+/** Inputs for mechanical.coolingTowerSizing (mech.cooling_tower_sizing). */
+export interface CoolingTowerSizingSpec {
+  readonly chiller_tons?: number;
+  readonly heat_rejection_btuh_per_ton?: number;
+  readonly heat_rejection_btuh?: number;
+  readonly heat_rejection_mbtuh?: number;
+  readonly ewt_f: number;
+  readonly lwt_f: number;
+  readonly wet_bulb_f: number;
+  readonly flow_gpm?: number;
+  readonly cells?: number;
+  readonly redundancy?: CoolingTowerRedundancy;
+  readonly evap_latent_fraction?: number;
+  readonly drift_rate_pct?: number;
+  readonly cycles_of_concentration?: number;
+  readonly makeup_tds_ppm?: number;
+  readonly max_basin_tds_ppm?: number;
+  readonly peak_hours_per_day?: number;
+  readonly tower_type?: CoolingTowerType;
+  readonly fan_hp_total?: number;
+  readonly piping_draindown_gal?: number;
+  readonly basin_volume_gal?: number;
+  readonly basin_surge_minutes?: number;
+}
+
+/** Structured detail returned by mechanical.coolingTowerSizing. */
+export interface CoolingTowerSizingDetail {
+  readonly capacityMode: "chiller_tons" | "heat_rejection_btuh" | "heat_rejection_mbtuh";
+  readonly chillerTons: number | null;
+  readonly heatRejectionBtuhPerTon: number | null;
+  readonly heatRejectionBtuh: number;
+  readonly heatRejectionMbtuh: number;
+  readonly ctiNominalTons: number;
+  readonly ewtF: number;
+  readonly lwtF: number;
+  readonly wetBulbF: number;
+  readonly rangeF: number;
+  readonly approachF: number;
+  readonly effectivenessPct: number;
+  readonly thermalFlowGpm: number;
+  readonly designFlowGpm: number;
+  readonly flowDeviationPct: number | null;
+  readonly dutyCells: number;
+  readonly standbyCells: number;
+  readonly installedCells: number;
+  readonly redundancy: CoolingTowerRedundancy;
+  readonly flowPerCellGpm: number;
+  readonly heatRejectionPerCellBtuh: number;
+  readonly evapLatentFraction: number;
+  readonly evaporationGpm: number;
+  readonly evaporationConservativeGpm: number;
+  readonly driftRatePct: number;
+  readonly driftGpm: number;
+  readonly targetCoc: number;
+  readonly effectiveCoc: number;
+  readonly maxDriftLimitedCoc: number | null;
+  readonly driftLimited: boolean;
+  readonly blowdownGpm: number;
+  readonly makeupGpm: number;
+  readonly makeupGph: number;
+  readonly peakHoursPerDay: number;
+  readonly makeupGpd: number;
+  readonly recommendedMakeupPipeIn: number;
+  readonly makeupPipeVelocityFps: number;
+  readonly makeupTdsPpm: number | null;
+  readonly maxBasinTdsPpm: number | null;
+  readonly maxTdsCoc: number | null;
+  readonly basinTdsPpm: number | null;
+  readonly waterChemistryPass: boolean | null;
+  readonly towerType: CoolingTowerType;
+  readonly fanHpTotal: number | null;
+  readonly fanGpmPerHp: number | null;
+  readonly ashrae901MinGpmPerHp: number;
+  readonly fanPowerPass: boolean | null;
+  readonly basinSurgeMinutes: number;
+  readonly basinOperatingReserveGal: number;
+  readonly pipingDraindownGal: number | null;
+  readonly requiredBasinVolumeGal: number;
+  readonly basinVolumeGal: number | null;
+  readonly basinMarginGal: number | null;
+  readonly basinPass: boolean | null;
+  readonly passes: boolean;
+}
+
+/** Return value of mechanical.coolingTowerSizing. */
+export interface CoolingTowerSizingResult {
+  readonly calc: "mech.cooling_tower_sizing";
+  readonly passes: boolean;
+  readonly detail: CoolingTowerSizingDetail;
+  readonly calculation: RunResult;
+}
+
+/** Inputs for mechanical.coolingTowerBlock, ready for documents.placeCalcBlock. */
+export interface CoolingTowerBlockSpec extends CoolingTowerSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+
+/** Template, title, and flat options returned by mechanical.coolingTowerBlock. */
+export interface CoolingTowerBlockOptions {
+  readonly template: "mech.cooling_tower_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
 
 /** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */

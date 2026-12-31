@@ -35,6 +35,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.fabricDuct`](#mechanicalfabricduct): Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow.
 - [`mechanical.fabricDuctOutlets`](#mechanicalfabricductoutlets): The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down).
 - [`mechanical.dwellingVentilation`](#mechanicaldwellingventilation): The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s.
+- [`mechanical.coolingTowerSizing`](#mechanicalcoolingtowersizing): Sizes a cooling tower's thermal duty, condenser water circulation flow, water mass balance (evaporation, drift, blowdown, make-up water and Sch 40 pipe size), optional TDS chemistry limit, optional ASHRAE 90.1-2022 Table 6.8.1-7 fan gpm/hp efficiency, and optional cold-water basin draindown capacity via `mech.cooling_tower_sizing` (ASHRAE Ch. 40 / CTI STD-201).
+- [`mechanical.coolingTowerBlock`](#mechanicalcoolingtowerblock): Builds flat live calculation sheet block options (`template`, `title`, `options`) for `mech.cooling_tower_sizing` ready to pass to `documents.placeCalcBlock`.
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
@@ -2343,6 +2345,198 @@ export default defineScript({
     check("Bedrooms not given", { edition: "2022", unitSystem: "ip", spaces: [home] });
     check("Infiltration credit asked for", { ...twoBedroom, spaces: [home], adjustments: ["infiltration_credit"] });
     ctx.label("Apartment ventilation airflow");
+  },
+});
+```
+
+</details>
+
+## mechanical.coolingTowerSizing
+
+Sizes a cooling tower's thermal duty, condenser water circulation flow, water mass balance (evaporation, drift, blowdown, make-up water and Sch 40 pipe size), optional TDS chemistry limit, optional ASHRAE 90.1-2022 Table 6.8.1-7 fan gpm/hp efficiency, and optional cold-water basin draindown capacity via `mech.cooling_tower_sizing` (ASHRAE Ch. 40 / CTI STD-201). Accepts either `chiller_tons` (+ optional `heat_rejection_btuh_per_ton`, default 15,000 Btu/h-ton) or direct `heat_rejection_btuh` / `heat_rejection_mbtuh`, plus `ewt_f`, `lwt_f`, `wet_bulb_f`, multi-cell `cells` and `redundancy` (`"none" | "n_plus_1"`). Read-only. Put `mech.cooling_tower_sizing` in reads.calc.
+
+```ts
+coolingTowerSizing(ctx: ScriptContext, spec: CoolingTowerSizingSpec): CoolingTowerSizingResult
+```
+
+Topics: mechanical, hvac, cooling tower, heat rejection, condenser water, cti, range, approach, wet bulb, evaporation, drift, blowdown, make-up water, makeup water, cycles of concentration, coc, tds, ashrae 90.1, fan power, gpm/hp, basin, draindown, mech.cooling_tower_sizing
+
+Search phrases: size a cooling tower, cooling tower make-up water and blowdown, cooling tower fan gpm per hp
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook—HVAC Systems & Equipment Ch. 40 cooling tower thermal duty,
+ * circulation flow, water mass balance (evaporation, drift, blowdown, make-up
+ * water & pipe size), water chemistry TDS check, ASHRAE 90.1-2022 Table 6.8.1-7
+ * fan gpm/hp check, and cold-water basin draindown check
+ * (`mech.cooling_tower_sizing`) via `mechanical.coolingTowerSizing` and
+ * `mechanical.coolingTowerBlock`, placed as a live calculation block on a new
+ * sheet.
+ *
+ * Run it: `npm run example -- cooling-tower-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "M-490", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Cooling tower thermal duty, water balance & ASHRAE 90.1 fan check on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 40 cooling tower thermal duty, water mass balance, TDS chemistry, ASHRAE 90.1 Table 6.8.1-7 fan efficiency, and basin draindown sizing via mechanical.coolingTowerSizing, and place live calculation blocks on a new mechanical sheet.",
+    });
+
+    const plantTower = {
+      chiller_tons: 500,
+      ewt_f: 95,
+      lwt_f: 85,
+      wet_bulb_f: 78,
+      cells: 2,
+      redundancy: "n_plus_1" as const,
+      evap_latent_fraction: 0.85,
+      drift_rate_pct: 0.005,
+      cycles_of_concentration: 5.0,
+      makeup_tds_ppm: 250,
+      max_basin_tds_ppm: 1500,
+      peak_hours_per_day: 10,
+      tower_type: "open_axial" as const,
+      fan_hp_total: 30,
+      piping_draindown_gal: 600,
+      basin_volume_gal: 2500,
+    };
+
+    const result = mechanical.coolingTowerSizing(ctx, plantTower);
+    const checked = ctx.calcs().find((c) => c.id === "mech.cooling_tower_sizing")?.references.count ?? 0;
+
+    ctx.report("Cooling tower sizing (CT-1, 500-ton 2-cell N+1)", {
+      passes: result.passes,
+      heat_rejection_btuh: result.detail.heatRejectionBtuh,
+      cti_nominal_tons: result.detail.ctiNominalTons,
+      range_f: result.detail.rangeF,
+      approach_f: result.detail.approachF,
+      effectiveness_pct: result.detail.effectivenessPct,
+      design_flow_gpm: result.detail.designFlowGpm,
+      installed_cells: result.detail.installedCells,
+      flow_per_cell_gpm: result.detail.flowPerCellGpm,
+      evaporation_gpm: result.detail.evaporationGpm,
+      drift_gpm: result.detail.driftGpm,
+      blowdown_gpm: result.detail.blowdownGpm,
+      makeup_gpm: result.detail.makeupGpm,
+      makeup_gpd: result.detail.makeupGpd,
+      recommended_makeup_pipe_in: result.detail.recommendedMakeupPipeIn,
+      fan_gpm_per_hp: result.detail.fanGpmPerHp,
+      fan_power_pass: result.detail.fanPowerPass,
+      water_chemistry_pass: result.detail.waterChemistryPass,
+      basin_pass: result.detail.basinPass,
+      reference_cases: checked,
+    });
+
+    const block = mechanical.coolingTowerBlock({ ...plantTower, mark: "CT-1 (500-Ton Plant)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COOLING TOWER SIZING & WATER BALANCE" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## mechanical.coolingTowerBlock
+
+Builds flat live calculation sheet block options (`template`, `title`, `options`) for `mech.cooling_tower_sizing` ready to pass to `documents.placeCalcBlock`. Pure helper; edits nothing.
+
+```ts
+coolingTowerBlock(spec: CoolingTowerBlockSpec): CoolingTowerBlockOptions
+```
+
+Topics: mechanical, hvac, cooling tower, calc block, sheet block, mech.cooling_tower_sizing, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook—HVAC Systems & Equipment Ch. 40 cooling tower thermal duty,
+ * circulation flow, water mass balance (evaporation, drift, blowdown, make-up
+ * water & pipe size), water chemistry TDS check, ASHRAE 90.1-2022 Table 6.8.1-7
+ * fan gpm/hp check, and cold-water basin draindown check
+ * (`mech.cooling_tower_sizing`) via `mechanical.coolingTowerSizing` and
+ * `mechanical.coolingTowerBlock`, placed as a live calculation block on a new
+ * sheet.
+ *
+ * Run it: `npm run example -- cooling-tower-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "M-490", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Cooling tower thermal duty, water balance & ASHRAE 90.1 fan check on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 40 cooling tower thermal duty, water mass balance, TDS chemistry, ASHRAE 90.1 Table 6.8.1-7 fan efficiency, and basin draindown sizing via mechanical.coolingTowerSizing, and place live calculation blocks on a new mechanical sheet.",
+    });
+
+    const plantTower = {
+      chiller_tons: 500,
+      ewt_f: 95,
+      lwt_f: 85,
+      wet_bulb_f: 78,
+      cells: 2,
+      redundancy: "n_plus_1" as const,
+      evap_latent_fraction: 0.85,
+      drift_rate_pct: 0.005,
+      cycles_of_concentration: 5.0,
+      makeup_tds_ppm: 250,
+      max_basin_tds_ppm: 1500,
+      peak_hours_per_day: 10,
+      tower_type: "open_axial" as const,
+      fan_hp_total: 30,
+      piping_draindown_gal: 600,
+      basin_volume_gal: 2500,
+    };
+
+    const result = mechanical.coolingTowerSizing(ctx, plantTower);
+    const checked = ctx.calcs().find((c) => c.id === "mech.cooling_tower_sizing")?.references.count ?? 0;
+
+    ctx.report("Cooling tower sizing (CT-1, 500-ton 2-cell N+1)", {
+      passes: result.passes,
+      heat_rejection_btuh: result.detail.heatRejectionBtuh,
+      cti_nominal_tons: result.detail.ctiNominalTons,
+      range_f: result.detail.rangeF,
+      approach_f: result.detail.approachF,
+      effectiveness_pct: result.detail.effectivenessPct,
+      design_flow_gpm: result.detail.designFlowGpm,
+      installed_cells: result.detail.installedCells,
+      flow_per_cell_gpm: result.detail.flowPerCellGpm,
+      evaporation_gpm: result.detail.evaporationGpm,
+      drift_gpm: result.detail.driftGpm,
+      blowdown_gpm: result.detail.blowdownGpm,
+      makeup_gpm: result.detail.makeupGpm,
+      makeup_gpd: result.detail.makeupGpd,
+      recommended_makeup_pipe_in: result.detail.recommendedMakeupPipeIn,
+      fan_gpm_per_hp: result.detail.fanGpmPerHp,
+      fan_power_pass: result.detail.fanPowerPass,
+      water_chemistry_pass: result.detail.waterChemistryPass,
+      basin_pass: result.detail.basinPass,
+      reference_cases: checked,
+    });
+
+    const block = mechanical.coolingTowerBlock({ ...plantTower, mark: "CT-1 (500-Ton Plant)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COOLING TOWER SIZING & WATER BALANCE" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
   },
 });
 ```

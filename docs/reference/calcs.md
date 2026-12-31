@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
+Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 7 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
-| `mechanical` | 4 / 24 | 9 | 6 |
+| `mechanical` | 5 / 25 | 13 | 7 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 12 / 62 | 40 | 4 |
-| **Total** | **29 / 132** | **74** | **22** |
+| **Total** | **30 / 133** | **78** | **23** |
 
 ## Calculations
 
@@ -42,6 +42,7 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `electrical.photometrics_normal` | Normal room illuminance & LPD photometrics (IES LM-63 / ASHRAE 90.1) | electrical | Point-by-point IES LM-63 photometric illuminance calculation across active spaces/rooms (or custom zones) on a configurable grid with luminaire rotation/aim, 3D wall/slab/column occlusion ray-casting, optional 80/50/20 zonal-cavity diffuse inter-reflectance, uniformity checks, and ASHRAE 90.1 Space-by-Space LPD verification. | none yet |
 | `electrical.photometrics_site` | Exterior site lighting photometrics, uniformity & property-line spill light (IES LM-63 / RP-8) | electrical | Evaluates point-by-point IES LM-63 exterior footcandle grids draped over parking/drive/sidewalk zones (with 3D building shadow occlusion and optional TIN grade), computes IES RP-8/RP-20 uniformity (min/max/avg, max:min, avg:min), checks property-line spill light (≤ 0.5 fc default), and compiles the Exterior Luminaire Schedule. PASS requires a sampled property line and grid points in every calculation zone, with at least one zone. | none yet |
 | `mech.building_envelope_summary` | Building envelope & HVAC load basis summary (ASHRAE 90.1 / IECC 2021 + EnergyPlus 26.1) | mechanical | Extracts the complete EnergyPlus 26.1-synced building envelope assembly schedule (walls, roofs, slabs, windows, doors, U-factor, R-eff, SHGC, prescriptive checks against ASHRAE 90.1-2019 or IECC 2021 C402 by climate zone), cardinal orientation WWR breakdown, and per-space internal load/infiltration/ventilation assumptions. Reports the climate zone's source and warns when it is estimated or assumed. | none yet |
+| `mech.cooling_tower_sizing` | Cooling tower thermal duty, water balance & fan power (ASHRAE Ch. 40 / 90.1) | mechanical | Sizes cooling tower thermal heat rejection (from chiller tons + rejection factor or direct Btu/h / MBH), range, approach, thermal effectiveness, condenser water flow GPM, CTI nominal tons, multi-cell N+1 layout, evaporation/drift/blowdown/make-up water balance and pipe sizing at cycles of concentration (with optional TDS limit check), ASHRAE 90.1-2022 Table 6.8.1-7 fan gpm/hp efficiency check, and optional cold-water basin draindown verification. | 4 (4 hand; 1 edge) |
 | `mech.dryer_exhaust_length` | Clothes dryer exhaust duct length | mechanical | Measures one clothes dryer exhaust duct, from the dryer or its transition duct to the outlet terminal you name, and compares its developed length with the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions. You give that length, the diameter it is for and each elbow's allowance with their source, because they differ. None is built in. Reports straight duct, elbow allowances and transition duct apart. A missing length, an elbow without an allowance, a branch, a size change or an unnamed fan gives `Not verified`. Doesn't check duct material, joints, supports, where the duct ends, makeup air or the dryer's airflow. | none yet |
 | `mech.duct_acoustics` | Duct sound attenuation and room noise | mechanical | Octave band attenuation (63 to 8000 Hz) of duct, lined duct, elbows, branches, end reflection and plenum along a path, read from the model or entered. With a manufacturer's sound power and a room it gives the room's sound pressure, NC and dBA. Withholds any band or piece with no published value. An engineering estimate, not a measurement or a rating. | none yet |
 | `mech.duct_friction` | Duct friction rate and velocity | mechanical | Velocity, velocity pressure and friction rate (in. w.c. per 100 ft) for an airflow in a round or rectangular duct: Darcy–Weisbach with Colebrook (or Altshul–Tsal), the material's roughness, and air density and viscosity at the altitude and temperature. The same engine as the duct pressure report. | none yet |

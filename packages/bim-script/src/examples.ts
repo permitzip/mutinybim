@@ -3230,6 +3230,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["load calculation report", "load report", "loads", "manual n", "cooling load", "heating load", "unit peak hour", "assumptions", "sheet", "mechanical.loadCalculationReport", "mechanical.placeLoadReport", "M-310"],
   },
   {
+    name: "cooling-tower-sizing",
+    title: "Cooling tower thermal duty, water balance & ASHRAE 90.1 fan power check",
+    builds: "Runs mech.cooling_tower_sizing via mechanical.coolingTowerSizing on a 500-ton 2-cell N+1 cooling tower: heat rejection (CTI nominal tons), range, approach, thermal effectiveness, condenser water GPM, evaporation/drift/blowdown/make-up water mass balance and pipe sizing at 5 COC, TDS water chemistry check, ASHRAE 90.1-2022 Table 6.8.1-7 fan gpm/hp check, and cold-water basin draindown check, then places the live calculation block via mechanical.coolingTowerBlock + documents.placeCalcBlock.",
+    topics: ["mechanical", "hvac", "cooling tower", "heat rejection", "condenser water", "cti", "range", "approach", "wet bulb", "evaporation", "drift", "blowdown", "make-up water", "makeup water", "cycles of concentration", "coc", "tds", "ashrae 90.1", "fan power", "gpm/hp", "basin", "draindown", "mech.cooling_tower_sizing", "mechanical.coolingTowerSizing", "mechanical.coolingTowerBlock", "calc block"],
+  },
+  {
     name: "plenum-return-coil-load",
     title: "Coil load with a ceiling plenum return",
     fixture: "showcase",

@@ -109,6 +109,7 @@ import { COOLING_HOURS_SOURCE } from "./charts/cooling-hours";
 import { UNIT_AIR_STATES_SOURCE } from "./charts/unit-air-states";
 import { DUCT_ACOUSTIC_CALCS } from "./calc/acoustics";
 import { FABRIC_DUCT_CALCS } from "./calc/fabric-duct";
+import { COOLING_TOWER_SHEET } from "./calc/mechanical/cooling-tower-sheet";
 import { MECHANICAL_CALCS } from "./calc/mechanical/plugins";
 import { PRESSURIZATION_CALCS } from "./calc/mechanical/pressurization";
 import { PSYCHROMETRIC_CALCS } from "./calc/psychrometrics/plugin";
@@ -313,7 +314,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(LIBRARY_ROWS_POINT, [...MECHANICAL_SCHEDULE_TEMPLATES, ...MECHANICAL_KEYNOTE_TABLES]),
   contribute(MATERIAL_POINT, MECHANICAL_MATERIALS),
   contribute(USABLE_SOURCE_POINT, [MECHANICAL_USABLES]),
-  contribute(CALC_SHEET_POINT, [DESIGN_OPTION_SHEET, DESIGN_VALUE_SHEET, ENERGY_PERFORMANCE_SHEET, MEASURED_ENERGY_SHEET, PV_BATTERY_HEAT_PUMP_SHEET]),
+  contribute(CALC_SHEET_POINT, [COOLING_TOWER_SHEET, DESIGN_OPTION_SHEET, DESIGN_VALUE_SHEET, ENERGY_PERFORMANCE_SHEET, MEASURED_ENERGY_SHEET, PV_BATTERY_HEAT_PUMP_SHEET]),
   contribute(METRIC_READ_POINT, [DESIGN_VALUE_METRIC_READ]),
   contribute(METRICS_SECTION_POINT, [DESIGN_VALUE_METRICS_SECTION]),
 ];

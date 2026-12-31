@@ -9011,6 +9011,21 @@ export default defineScript({
     searchPhrases: ["how much fresh air does an apartment need", "whole-house ventilation rate"],
   },
   {
+    name: "mechanical.coolingTowerSizing",
+    summary: "Sizes a cooling tower's thermal duty, condenser water circulation flow, water mass balance (evaporation, drift, blowdown, make-up water and Sch 40 pipe size), optional TDS chemistry limit, optional ASHRAE 90.1-2022 Table 6.8.1-7 fan gpm/hp efficiency, and optional cold-water basin draindown capacity via `mech.cooling_tower_sizing` (ASHRAE Ch. 40 / CTI STD-201). Accepts either `chiller_tons` (+ optional `heat_rejection_btuh_per_ton`, default 15,000 Btu/h-ton) or direct `heat_rejection_btuh` / `heat_rejection_mbtuh`, plus `ewt_f`, `lwt_f`, `wet_bulb_f`, multi-cell `cells` and `redundancy` (`\"none\" | \"n_plus_1\"`). Read-only. Put `mech.cooling_tower_sizing` in reads.calc.",
+    signature: "coolingTowerSizing(ctx: ScriptContext, spec: CoolingTowerSizingSpec): CoolingTowerSizingResult",
+    example: kitExampleSource("cooling-tower-sizing"),
+    topics: ["mechanical", "hvac", "cooling tower", "heat rejection", "condenser water", "cti", "range", "approach", "wet bulb", "evaporation", "drift", "blowdown", "make-up water", "makeup water", "cycles of concentration", "coc", "tds", "ashrae 90.1", "fan power", "gpm/hp", "basin", "draindown", "mech.cooling_tower_sizing"],
+    searchPhrases: ["size a cooling tower", "cooling tower make-up water and blowdown", "cooling tower fan gpm per hp"],
+  },
+  {
+    name: "mechanical.coolingTowerBlock",
+    summary: "Builds flat live calculation sheet block options (`template`, `title`, `options`) for `mech.cooling_tower_sizing` ready to pass to `documents.placeCalcBlock`. Pure helper; edits nothing.",
+    signature: "coolingTowerBlock(spec: CoolingTowerBlockSpec): CoolingTowerBlockOptions",
+    example: kitExampleSource("cooling-tower-sizing"),
+    topics: ["mechanical", "hvac", "cooling tower", "calc block", "sheet block", "mech.cooling_tower_sizing", "documents.placeCalcBlock"],
+  },
+  {
     name: "mechanical.dryerExhaustLength",
     summary: "Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions. Name the route's two ends, the dryer (or the first duct after its transition duct) and the outlet terminal, or give the duct as `pieces`. You give the allowed length, the diameter it is for and each elbow's allowance with their source: none is built in, because they differ. Straight duct is measured between fitting faces, and an elbow's allowance stands for the whole elbow. On ok, run.values has straight_ft, elbows, fitting_allowance_ft, transition_duct_ft, developed_ft, allowable_ft, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. An open joint, a branch, a size change, a fan the basis isn't for, an elbow with no allowance or anything left unsaid gives `Not verified` with the reason in run.issues. Say 0 for no transition duct and no duct inside the terminal. Compared before rounding. Edits nothing, never looks for dryers, and doesn't check material, joints, where the duct ends, makeup air or airflow. Put `mech.dryer_exhaust_length` in reads.calc.",
     signature: "dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult",
@@ -11080,6 +11095,19 @@ const authoredRecipes = defineRecipes([
     uses: ["building.walls", "building.room", "ctx.calc", "ctx.report"],
     topics: ["space heating", "heating load", "heat pump", "COP", "ERV", "defrost", "heat_pump_electrical", "space_heating_load"],
     example: kitExampleSource("winter-heating-duty"),
+  },
+  {
+    name: "Cooling tower thermal duty, water balance & fan power (ASHRAE Ch. 40 / 90.1)",
+    task: "cooling tower sizing",
+    summary: "Compute cooling tower heat rejection, circulation GPM, range/approach/effectiveness, multi-cell N+1 layout, evaporation/drift/blowdown/make-up water balance, TDS limit, ASHRAE 90.1 fan efficiency, and basin draindown, then place a live calculation sheet block.",
+    steps: [
+      "Call mechanical.coolingTowerSizing(ctx, spec) with chiller_tons (or direct heat_rejection_btuh / heat_rejection_mbtuh), ewt_f, lwt_f, wet_bulb_f, cells/redundancy, cycles_of_concentration, and optional TDS, fan_hp_total, and basin volume.",
+      "Inspect detail.makeupGpm, detail.blowdownGpm, detail.recommendedMakeupPipeIn, detail.fanPowerPass, detail.waterChemistryPass, and detail.basinPass.",
+      "Build flat options with mechanical.coolingTowerBlock(spec) and place on a sheet with documents.placeCalcBlock.",
+    ],
+    uses: ["mechanical.coolingTowerSizing", "mechanical.coolingTowerBlock", "documents.sheet", "documents.placeCalcBlock", "ctx.report"],
+    topics: ["cooling tower", "heat rejection", "condenser water", "evaporation", "blowdown", "make-up water", "cycles of concentration", "ashrae 90.1", "fan power", "basin draindown", "mech.cooling_tower_sizing"],
+    example: kitExampleSource("cooling-tower-sizing"),
   },
   {
     name: "Duct routing",

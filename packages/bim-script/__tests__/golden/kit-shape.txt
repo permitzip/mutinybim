@@ -1064,6 +1064,8 @@ mechanical.compareDuctRoutes :: compareDuctRoutes(ctx: ScriptContext, spec: Duct
 mechanical.compareDuctSize :: compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison
 mechanical.compareNativeDesignDayRuns :: compareNativeDesignDayRuns(baseline: SavedNativeDesignDayRun, candidate: SavedNativeDesignDayRun): DesignDayComparison
 mechanical.connectDiffusers :: connectDiffusers(ctx: ScriptContext, spec: ConnectDiffusersSpec): ConnectDiffusersResult
+mechanical.coolingTowerBlock :: coolingTowerBlock(spec: CoolingTowerBlockSpec): CoolingTowerBlockOptions
+mechanical.coolingTowerSizing :: coolingTowerSizing(ctx: ScriptContext, spec: CoolingTowerSizingSpec): CoolingTowerSizingResult
 mechanical.createSchematicView :: createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult
 mechanical.designDayLoads :: designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult
 mechanical.dryerExhaustLength :: dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult

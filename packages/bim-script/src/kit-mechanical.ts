@@ -80,6 +80,7 @@ import { levelOf } from "./levels";
 import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits, withWorkingPreview } from "./working";
+import { coolingTowerBlock, coolingTowerSizing, type CoolingTowerBlockOptions, type CoolingTowerBlockSpec, type CoolingTowerSizingResult, type CoolingTowerSizingSpec } from "./kit-cooling-tower";
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
@@ -2752,6 +2753,14 @@ export const mechanical = {
    * basis you name allows. Edits nothing. Needs `mech.dryer_exhaust_length` in
    * reads.calc.
    */
+  coolingTowerSizing(ctx: ScriptContext, spec: CoolingTowerSizingSpec): CoolingTowerSizingResult {
+    return coolingTowerSizing(ctx, spec);
+  },
+
+  coolingTowerBlock(spec: CoolingTowerBlockSpec): CoolingTowerBlockOptions {
+    return coolingTowerBlock(spec);
+  },
+
   dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult {
     return dryerExhaustLength(ctx, spec);
   },

@@ -72,6 +72,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "One-line diagram": { stage: "document", packs: ["electrical"] },
   "Size ducts from airflow": { stage: "check", packs: ["mechanical"] },
   "Winter heating duty": { stage: "check", packs: ["mechanical"] },
+  "Cooling tower thermal duty, water balance & fan power (ASHRAE Ch. 40 / 90.1)": { stage: "check", packs: ["mechanical"] },
   "Clash check": { stage: "check" },
   "Levels from a linked model": { stage: "setup" },
   "Catalogues": { stage: "setup" },

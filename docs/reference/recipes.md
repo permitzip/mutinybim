@@ -310,6 +310,18 @@ Check sensible heat loss and heat pump electrical demand at the same operating p
 
 Uses: `building.walls`, `building.room`, `ctx.calc`, `ctx.report`
 
+## Cooling tower thermal duty, water balance & fan power (ASHRAE Ch. 40 / 90.1)
+
+Task: cooling tower sizing
+
+Compute cooling tower heat rejection, circulation GPM, range/approach/effectiveness, multi-cell N+1 layout, evaporation/drift/blowdown/make-up water balance, TDS limit, ASHRAE 90.1 fan efficiency, and basin draindown, then place a live calculation sheet block.
+
+1. Call mechanical.coolingTowerSizing(ctx, spec) with chiller_tons (or direct heat_rejection_btuh / heat_rejection_mbtuh), ewt_f, lwt_f, wet_bulb_f, cells/redundancy, cycles_of_concentration, and optional TDS, fan_hp_total, and basin volume.
+2. Inspect detail.makeupGpm, detail.blowdownGpm, detail.recommendedMakeupPipeIn, detail.fanPowerPass, detail.waterChemistryPass, and detail.basinPass.
+3. Build flat options with mechanical.coolingTowerBlock(spec) and place on a sheet with documents.placeCalcBlock.
+
+Uses: `mechanical.coolingTowerSizing`, `mechanical.coolingTowerBlock`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Duct routing
 
 Task: duct routing
