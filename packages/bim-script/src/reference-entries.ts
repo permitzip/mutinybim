@@ -6469,6 +6469,34 @@ export default defineScript({
     topics: ["vector PDF", "PDF plan", "DWG plan", "DXF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "windows from plan", "glazing break", "wall break", "hingeSide", "swingSide", "read plan", "takeoff from drawing", "plan tags", "plan fixtures", "drawing tags in plan", "fixture symbols in plan", "unified plan report", "matchedTag"],
   },
   {
+    name: "documents.readPlanSet",
+    summary: "Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one read-only call, checking shared or per-level grid controls and returning a grid residual per level (maxMm, rmsMm, perPointMm, withinLimit, limitMm), per-level wall/door/window/room candidates ordered by elevation, summary counts with exceededLevelIds and worstResidualMm, and cross-level verticalAlignment comparing stacked vs offset high-confidence walls between adjacent levels. Places nothing. Refuses empty or >32 sets, duplicate levels or underlays, and sheets hosted on the wrong level.",
+    signature: "readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead",
+    example: layout(`    const l1 = building.level(ctx, { id: "PS-L1", name: "Plan Set Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { id: "PS-L2", name: "Plan Set Level 2", elevation: units.mm(3600) });
+    const box = [
+      { x1: -100, y1: -100, x2: 6100, y2: -100 }, { x1: 100, y1: 100, x2: 5900, y2: 100 },
+      { x1: -100, y1: 4100, x2: 6100, y2: 4100 }, { x1: 100, y1: 3900, x2: 5900, y2: 3900 },
+      { x1: -100, y1: -100, x2: -100, y2: 4100 }, { x1: 100, y1: 100, x2: 100, y2: 3900 },
+      { x1: 6100, y1: -100, x2: 6100, y2: 4100 }, { x1: 5900, y1: 100, x2: 5900, y2: 3900 },
+    ];
+    const u1 = documents.linkCad(ctx, { name: "A-101.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l1 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const u2 = documents.linkCad(ctx, { name: "A-102.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l2 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const set = documents.readPlanSet(ctx, {
+      plans: [{ level: l1, underlayId: u1 }, { level: l2, underlayId: u2 }],
+      crop: { minX: -200, minY: -200, maxX: 6200, maxY: 4200 },
+      controls: [
+        { sheet: { x: 0, y: 0 }, modelMm: { x: 0, y: 0 } },
+        { sheet: { x: 6000, y: 0 }, modelMm: { x: 6000, y: 0 } },
+        { sheet: { x: 0, y: 4000 }, modelMm: { x: 0, y: 4000 } },
+      ],
+      maxResidualMm: 2,
+      stackToleranceMm: 150,
+    });
+    ctx.report("Multi-level plan read", { summary: set.summary, residuals: set.levels.map((lv) => [lv.levelName, lv.gridResidual]), alignment: set.verticalAlignment });`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["multi-level plan", "plan set", "readPlanSet", "several sheets", "one plan per level", "residual per level", "grid residual", "vertical alignment", "stacked walls", "shifted sheet", "misaligned floor", "multi-storey plan", "multi-story plan", "DWG plan set", "DXF plan set", "PDF plan set"],
+  },
+  {
     name: "documents.pcfLinework",
     summary: "Reads the straight PIPE records in a PCF (piping component file) the script supplies as text: end points as reference linework in model millimetres, nominal bore as written and in mm, pipeline reference and source line. Places nothing. The file's coordinate and bore units are reported separately and never assumed. Elbows, tees, valves, supports and straight pipes it can't read are counted in skipped by keyword and listed in notRead with their line and reason. A file it can't trust (no units, units after the pipeline, a control character, past the size, line or pipe limits) is refused with the line. With underlay, the pipes are placed through that calibrated linked drawing's frame (its calibration source origin, in mm, lands on its model origin; elevation follows its normal). documents.placePcfLinework puts the same read on a sheet as a live table.",
     signature: "pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead",
@@ -9617,6 +9645,20 @@ export default defineScript({
     signature: "detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult",
     example: kitExampleSource("civil-detention-closure"),
     topics: ["civil", "detention", "pond", "chamber", "tr-55", "curve number", "modified puls", "routing", "stormwater"],
+  },
+  {
+    name: "civil.bioretentionBasin",
+    summary: "Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin (`civil.bioretention_basin`, v1.0.0) per CWP / Maryland & Virginia Stormwater Design Manuals and FHWA HEC-22. Computes Simple Method Water Quality Volume (WQv = P·Rv·A/12), multi-layer surface ponding / engineered soil media / stone reservoir storage (with automatic bottom-area sizing when omitted), Modified Darcy required media filter area Af, surface and full-basin exfiltration draindown times, automatic underdrain requirement flag (fd < 0.50 in/h), perforated underdrain Manning capacity, optional sharp-crested emergency overflow weir capacity (Q = 3.33·L·H^1.5), and seasonal high groundwater separation (>= 2.0 ft). Read-only.",
+    signature: "bioretentionBasin(ctx: ScriptContext, spec: CivilBioretentionBasinSpec): CivilBioretentionBasinCheckResult",
+    example: layout(`    const res = civil.bioretentionBasin(ctx, { mark: "BIO-1", facility_mode: "bioretention_full_infiltration", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });\n    ctx.report("Bioretention basin", { status: res.status, wqvFt3: res.detail.requiredWqvFt3, providedFt3: res.detail.totalProvidedStorageFt3, drainHr: res.detail.totalDraindownHr });`, "{}"),
+    topics: ["civil", "bioretention", "rain garden", "infiltration basin", "water quality volume", "wqv", "darcy", "darcy filter", "exfiltration", "subsoil infiltration", "draindown", "underdrain", "perforated underdrain", "overflow weir", "groundwater separation", "stormwater bmp", "low impact development", "lid", "bioswale", "planting media", "civil.bioretention_basin"],
+  },
+  {
+    name: "civil.bioretentionBasinBlock",
+    summary: "Validates stormwater bioretention / rain garden / infiltration basin inputs and returns flat live calculation sheet block options (`template: \"civil.bioretention_basin\"`, `title`, `options`) ready for `documents.placeCalcBlock`.",
+    signature: "bioretentionBasinBlock(spec: CivilBioretentionBasinBlockSpec): CivilBioretentionBasinBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-501", name: "BIORETENTION BASIN SIZING", discipline: "civil" });\n    const block = civil.bioretentionBasinBlock({ mark: "BIO-1", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(22) }, { title: block.title, options: block.options });\n    ctx.report("Placed bioretention block", { template: block.template, title: block.title });`, "{}"),
+    topics: ["civil", "bioretention", "rain garden", "infiltration basin", "wqv", "calc block", "sheet block", "stormwater bmp", "civil.bioretention_basin", "documents.placeCalcBlock"],
   },
   {
     name: "civil.stormNetwork",

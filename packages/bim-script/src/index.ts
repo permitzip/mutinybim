@@ -232,6 +232,32 @@ export type {
   ProposedLegendSection,
   ProposedScheduleHeading,
   ProposedScheduleSection,
+  PlanAdjacentLevelAlignment,
+  PlanControl,
+  PlanCrop,
+  PlanDoorEvidence,
+  PlanFrame,
+  PlanGridResidual,
+  PlanLevelCounts,
+  PlanOpeningConfidence,
+  PlanRead,
+  PlanReadDoor,
+  PlanReadNote,
+  PlanReadPoint,
+  PlanReadWall,
+  PlanReadWindow,
+  PlanSetEntrySpec,
+  PlanSetLevelRead,
+  PlanSetRead,
+  PlanSetSpec,
+  PlanSetSummary,
+  PlanVerticalAlignmentReport,
+  PlanWallConfidence,
+  PlanWallStackComparison,
+  PlanWallStackStatus,
+  PlanWindowEvidence,
+  RegisteredLevelPlan,
+  RegisteredPlan,
 } from "@permitzip/bim-kernel";
 export type {
   ApplyStarterRuleTableResult,
@@ -479,6 +505,15 @@ export * from "./kit-automation";
 export * from "./kit-thermal";
 export * from "./kit-use";
 export * from "./kit-civil";
+export type {
+  CivilBioretentionBasinBlockResult,
+  CivilBioretentionBasinBlockSpec,
+  CivilBioretentionBasinCheckResult,
+  CivilBioretentionBasinResult,
+  CivilBioretentionBasinSpec,
+  CivilBioretentionFacilityMode,
+  CivilBioretentionStatus,
+} from "./kit-bioretention-basin";
 export type { CivilPlantList, CivilPlantListSpec } from "./civil-plant-list";
 export type {
   CivilCoverageControl,
