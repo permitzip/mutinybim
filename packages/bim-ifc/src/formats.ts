@@ -382,7 +382,7 @@ function writeForTarget(input: ExportTargetInput, reportOnly = false) {
   const fourD = ws ? workScheduleWords(ws) : null;
   const warnings = fourD ? [...report.warnings, ...fourD.warnings] : report.warnings;
   return {
-    bytes: "bytes" in result ? result.bytes : undefined,
+    bytes: "bytes" in result && ArrayBuffer.isView(result.bytes) ? new Uint8Array(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength) : undefined,
     report,
     skipped: skippedKinds(report.skipped),
     summary: `${summary}${fourD ? `; ${fourD.summary}` : ""}${warnings.length > 0 ? `; ${warnings.length} things to look at` : ""}`,
