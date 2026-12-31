@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Host only. Generate every case locally. Never load a caller's OpenFOAM dictionary.
+import { DENSITY_KG_M3, SPECIFIC_HEAT_J_KG_K } from "./reference-air.mjs";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -75,8 +76,8 @@ const properties = (initialK, centre, rans, angled, {outerLoops,extraPasses}) =>
     thermoType { type heRhoThermo; mixture pureMixture; transport const; thermo eConst;
       equationOfState Boussinesq; specie specie; energy sensibleInternalEnergy; }
     mixture { specie { molWeight 28.96; }
-      equationOfState { rho0 1.2; T0 ${initialK}; beta 0.00333333333333333; }
-      thermodynamics { Cv 1005; hf 0; }
+      equationOfState { rho0 ${DENSITY_KG_M3}; T0 ${initialK}; beta 0.00333333333333333; }
+      thermodynamics { Cv ${SPECIFIC_HEAT_J_KG_K}; hf 0; }
       transport { mu 1.8e-5; Pr 0.71; } }`,
   "system/fvSchemes": header("fvSchemes")+`
     ddtSchemes { default Euler; }
@@ -308,7 +309,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
     }
     await write("0/U",field("U","velocity","(0 0 0)",boundaries(walls,(_,i) => slip(i) ? "type slip;" : "type noSlip;",ports,portVelocity)));
     // The fluid module derives p_rgh from p at startup. Balance gravity at each cell centre.
-    const hydrostatic = grid.centres.map(z => -1.2*9.81*z);
+    const hydrostatic = grid.centres.map(z => -DENSITY_KG_M3*9.81*z);
     await write("0/p",header("p","volScalarField")+"dimensions [pressure];\n"+
       `internalField nonuniform List<scalar> ${grid.volumes.length} ( ${hydrostatic.join(" ")} );\n`+
       boundaries(walls,() => "type calculated; value uniform 0;",ports));
@@ -411,7 +412,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
       const transport = turbulence && turbulenceSummary(grid.volumes,velocities,
         await positiveField("k"),await positiveField("epsilon"),wallYPlus);
       const samples = probes && sampleOccupied(probes,temperatures,velocities);
-      const storageJ = (grid.airVolumeM3 ?? product(dims))*1.2*1005*(meanK-airK);
+      const storageJ = (grid.airVolumeM3 ?? product(dims))*DENSITY_KG_M3*SPECIFIC_HEAT_J_KG_K*(meanK-airK);
       const residualJ = storageJ-(internalW+(solar?.windowW ?? 0))*durationS-(ventilation?.netJ ?? 0)-Object.values(energyJ).reduce((a,b) => a+b,0);
       const endpoint = domain || turbulence ? await readFile(join(cwd,String(end),"endpointCo"),"utf8") : undefined;
       const maxCo = peakCourant(log,steps,endpoint,grid.volumes.length);

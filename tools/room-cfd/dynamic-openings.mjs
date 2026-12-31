@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Operator boundary inputs only. Effective opening is a fraction of gross
 // clear area. Outside/adjacent pressure at room-floor datum may include wind.
+import { DENSITY_KG_M3 } from "./reference-air.mjs";
 import { z } from "zod";
 import { roomOpeningGeometry } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { patches,faceAxis } from "./room-faces.mjs";
@@ -113,7 +114,7 @@ export function fittedCore(openings,terminals,axis,lo,hi,count,maxCellM) {
 // flow enters the room. Prescribed mechanical ports already balance.
 export function apertureFlow(openings,index,airK) {
   if (!(airK>=260 && airK<=340)) throw Error("Check room air temperature.");
-  const rho = 1.2;
+  const rho = DENSITY_KG_M3;
   const strips = apertureBands(openings).map((band,i)=>{
     const {schedule,dischargeCoefficient} = openings[Math.floor(i/2)];
     const state = schedule[index];

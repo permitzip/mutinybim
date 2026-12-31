@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Internal worker. Only the trusted job host may supply a thermal export or EPW.
+import { referenceFlowM3s } from "./reference-air.mjs";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -221,7 +222,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
           if (humidityLoads) checkMoistureResponse(predictor,envelope,
             model.Zone[liveHVAC.zone].volume ?? dimensionsM.reduce((v,n)=>v*n,1));
           // Even a converged replay can lie just beyond the measured bracket.
-          if (liveHVAC && jets && envelope.hvac.massFlowKgS>0) jetAtFlow(jets,envelope.hvac.massFlowKgS/1.2);
+          if (liveHVAC && jets && envelope.hvac.massFlowKgS>0) jetAtFlow(jets,referenceFlowM3s(envelope.hvac.massFlowKgS));
           if (imposed && !(Math.abs((mixed ? envelope.openingW : envelope.terminalW)-terminalW)<=1e-6)) throw Error("Terminal heat was not applied.");
           if (Math.abs(envelope.internalW-gains) > 1e-5) throw Error("Internal gains depend on the candidate. Use a fixed sensible split.");
           return {stepId,advanced:false,surfaces:names.map(p => {

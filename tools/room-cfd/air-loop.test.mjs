@@ -5,8 +5,8 @@ import { SITE_ID } from "@permitzip/bim-kernel";
 import { airLoopFixture, parallelFixture } from "./air-loop-fixture.mjs";
 import { roomSnapshot } from "./reviewed-exchange.mjs";
 import { checkHVAC, checkLiveCase, hvacBalance } from "./live-hvac.mjs";
-import { loopDifferences } from "./air-loop-report.mjs";
-import { operatingPorts } from "./terminal-ports.mjs";
+import { loopDifferences, returnTransfers } from "./air-loop-report.mjs";
+import { operatingPorts, portVelocity } from "./terminal-ports.mjs";
 import { projectPlayback } from "./project-playback.mjs";
 import { replay, solveWindow } from "./coupled-window.mjs";
 
@@ -68,6 +68,29 @@ test("split operating mass exactly once on both sides, including off states and 
   data.frames[0].terminals.forEach((p,i)=>assert.ok(Math.abs(p.flowM3s-expected[i])<1e-12));
   assert.equal(data.frames[0].outdoorFlowKgS,0.009);
   assert.ok(!JSON.stringify(data).includes("AHU"));
+});
+
+test("the solver receives the handler mass and its return ledger uses the same reference air",()=>{
+  const review = snapshot(airLoopFixture());
+  const hvac = point(review,[0.036],[-108]);
+  const ports = review.terminals.map(t=>({...t,velocityMps:[0,0,0]}));
+  let supplied = 0, returned = 0;
+  const records = operatingPorts(ports,hvac).map(p=>{
+    const boundary = portVelocity(p);
+    assert.match(boundary,/rho(?:Inlet|Outlet) 1\.2;/);
+    const kgS = Number(boundary.match(/massFlowRate ([^;]+);/)[1]);
+    if (p.kind==="supply") {
+      supplied += kgS;
+      return {id:p.id,kind:p.kind};
+    }
+    returned += kgS;
+    // 295.15 K is 2 K above the heat datum, or 2010 J/kg outward.
+    return {id:p.id,kind:p.kind,massKg:kgS*60,temperatureK:295.15,advectiveJ:-2010*kgS*60};
+  });
+  assert.ok(Math.abs(supplied-0.036)<1e-12 && Math.abs(returned-0.036)<1e-12);
+  const {watts} = returnTransfers(hvac,{records},60);
+  // The 293 K handler return is 2.15 K cooler than the measured air.
+  assert.ok(Math.abs(watts+0.036*1005*2.15)<1e-9);
 });
 
 test("opposing handler errors cannot cancel in convergence, refinement or heat balances",()=>{

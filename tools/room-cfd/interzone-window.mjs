@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Internal numerical worker. Only the trusted group host may construct inputs.
+import { SPECIFIC_HEAT_J_KG_K } from "./reference-air.mjs";
 import { roomBoxesSeparated } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { isDeepStrictEqual } from "node:util";
 import { checkAir, checkPrefix, replay } from "./coupled-window.mjs";
@@ -47,7 +48,7 @@ export function transferLinks(rooms,air,durationS) {
     const inlet = air[j].ventilation.records.find(p => p.kind==="supply");
     const massResidualKg = inlet.massKg+outlet.massKg;
     const residualJ = inlet.heatJ+outlet.heatJ;
-    const correctionK = residualJ/(-inlet.massKg*1005);
+    const correctionK = residualJ/(-inlet.massKg*SPECIFIC_HEAT_J_KG_K);
     const nextK = inlet.temperatureK-correctionK;
     if (!(inlet.massKg<0 && outlet.massKg>0 && Math.abs(massResidualKg)<=durationS*1e-8 &&
         outlet.id===terminals.find(t=>t.kind==="return").id &&

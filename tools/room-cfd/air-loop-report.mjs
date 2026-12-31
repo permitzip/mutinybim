@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { referenceFlowM3s, sensibleHeatJ } from "./reference-air.mjs";
 import { z } from "zod";
 
 const id = z.string().min(1).max(128).refine(s=>s===s.trim() && !/\p{C}/u.test(s));
@@ -83,10 +84,10 @@ export function loopDifferences(a,b,trial=false) {
 
 export function branchConditions(reading,p) {
   if (!reading) return {flowM3s:p.flowM3s,temperatureK:p.temperatureK};
-  if (!reading.airLoops) return {flowM3s:reading.massFlowKgS/1.2,temperatureK:reading.temperatureK};
+  if (!reading.airLoops) return {flowM3s:referenceFlowM3s(reading.massFlowKgS),temperatureK:reading.temperatureK};
   for (const b of reading.airLoops) {
     const port = b.ports.find(t=>t.id===p.id && t.kind===p.kind);
-    if (port) return {flowM3s:b.massFlowKgS*port.share/1.2,temperatureK:b.temperatureK};
+    if (port) return {flowM3s:referenceFlowM3s(b.massFlowKgS*port.share),temperatureK:b.temperatureK};
   }
   throw Error("Terminal is outside the reviewed air loop.");
 }
@@ -108,11 +109,11 @@ function returnTransferJ(branch,index) {
   return sum(branch.ports,p=>{
     if (p.kind!=="return") return 0;
     const r = index.get(p.id);
-    const transfer = r.advectiveJ+1005*r.massKg*(branch.returnK-293.15);
+    const transfer = r.advectiveJ+sensibleHeatJ(r.massKg,branch.returnK);
     if (!Number.isFinite(transfer) || !(r.massKg>=0) ||
         (r.massKg===0 ? r.advectiveJ!==0 || r.temperatureK!==null :
           !(r.temperatureK>=260 && r.temperatureK<=340 &&
-            Math.abs(r.advectiveJ+1005*r.massKg*(r.temperatureK-293.15))<=1e-5))) {
+            Math.abs(r.advectiveJ+sensibleHeatJ(r.massKg,r.temperatureK))<=1e-5))) {
       throw Error("Invalid return heat transport.");
     }
     return transfer;
@@ -153,7 +154,7 @@ export function branchBalances(measured,applied,ventilation,durationS,withReturn
             (expected===0 && (massKg!==0 || advectiveJ!==0 || diffusiveJ!==0 || temperatureK!==null)) ||
             (expected!==0 && p.kind==="supply" && !(massKg<0 &&
               Math.abs(temperatureK-source.temperatureK)<=1e-5 &&
-              Math.abs(advectiveJ+1005*massKg*(temperatureK-293.15))<=1e-5))) {
+              Math.abs(advectiveJ+sensibleHeatJ(massKg,temperatureK))<=1e-5))) {
           throw Error("Check the measured supply and return heat components.");
         }
       }

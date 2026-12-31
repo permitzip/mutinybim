@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The EnergyPlus zone is the moisture control volume. The dry OpenFOAM
 // solver supplies measured aperture masses, never a synthetic RH field.
+import { DENSITY_KG_M3 } from "./reference-air.mjs";
 import { z } from "zod";
 import { psychrometricState } from "../../packages/bim-pack-mechanical/src/calc/psychrometrics/engine.ts";
 
@@ -70,7 +71,7 @@ export function openingLatentW(air,envelope,durationS) {
   let dryKg = 0, waterKg = 0;
   for (const [i,p] of ports.entries()) {
     const r = records[i];
-    const expected = -p.intoRoomM3s*1.2*durationS;
+    const expected = -p.intoRoomM3s*DENSITY_KG_M3*durationS;
     if (r.id!==p.id || !(Math.abs(r.massKg-expected)<=Math.max(1e-9*durationS,1e-4*Math.abs(expected)))) {
       throw Error("Opening moisture must follow each measured band.");
     }
