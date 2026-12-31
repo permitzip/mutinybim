@@ -6598,6 +6598,7 @@ export interface QuantityHandoffReport {
   };
   readonly modelQuantities: readonly unknown[];
   readonly pdfMeasurements: readonly unknown[];
+}
 export interface ReferenceTransform2D {
   readonly a: number; readonly b: number; readonly c: number; readonly d: number; readonly tx: number; readonly ty: number;
 }
