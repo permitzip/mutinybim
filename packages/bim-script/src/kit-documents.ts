@@ -443,7 +443,27 @@ import { recordEvidenceRows, type RecordEvidenceList } from "@permitzip/bim-kern
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
-import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
+import {
+  openingReviewSchedule,
+  planPreparedOpeningReview,
+  prepareOpeningReviewPlan,
+  type OpeningInterfaceCenterMm,
+  type OpeningInterfaceCenterSpec,
+  type OpeningInterfaceRequestSpec,
+  type OpeningReviewSchedule,
+  type OpeningReviewSpec,
+  type ReviewedOpeningInterfaceRequest,
+  type ReviewedOpeningRow,
+} from "./opening-review";
+export type {
+  OpeningInterfaceCenterMm,
+  OpeningInterfaceCenterSpec,
+  OpeningInterfaceRequestSpec,
+  OpeningReviewSchedule,
+  OpeningReviewSpec,
+  ReviewedOpeningInterfaceRequest,
+  ReviewedOpeningRow,
+};
 import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
 import { asMeasure, planOpeningFromCad, type OpeningFromCadResult, type OpeningFromCadSpec } from "./underlay-opening";
@@ -6721,8 +6741,9 @@ export const documents = {
   },
   /** Stages a Storybook opening review using the normal model approval path. Does not cut or resize the opening. */
   recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string {
-    const id = spec.id ?? ctx.id("opening-review");
-    const command = onWorking(ctx, "documents.recordOpeningReview", (model) => planOpeningReview(model, id, spec));
+    const { id: requestedId, kernelSpec } = prepareOpeningReviewPlan(spec);
+    const id = requestedId ?? ctx.id("opening-review");
+    const command = onWorking(ctx, "documents.recordOpeningReview", (model) => planPreparedOpeningReview(model, id, kernelSpec));
     ctx.edit(command);
     return id;
   },

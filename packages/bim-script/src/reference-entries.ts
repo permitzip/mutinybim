@@ -7431,17 +7431,17 @@ export default defineScript({
   },
   {
     name: "documents.recordOpeningReview",
-    summary: "Stages a proposed or accepted Storybook review of an existing opening. Pins its wall, level and any supplied drawing and related elements. Applying uses normal approval. No host cut or permit approval.",
+    summary: "Stages a proposed or accepted Storybook review of an existing opening. Pins its wall, level, any supplied drawing and related elements, and optionally records an interfaceRequest (passing equipment/run ids, requested centre, width/height or diameter, and explicit tolerance) plus sleeveOwner and firestopOwner. Passing elements are pinned for staleness so moving them marks the review stale. Applying uses normal approval. No host cut or permit approval.",
     signature: "recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string",
-    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const walls = building.walls(ctx, { level, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(0) }], thickness: units.mm(150), height: units.mm(2600) });\n    const door = building.door(ctx, { wall: walls.element(1), along: units.mm(1700), width: units.mm(900), mark: "D-101" });\n    ctx.report("Opening review", documents.recordOpeningReview(ctx, { openingId: door, owner: "Architecture", decidedBy: "Sample reviewer", reason: "Opening position reviewed on the native wall.", disposition: "proposed" }));`, '{ levels: true, kinds: ["opening", "wall", "determination"] }'),
-    topics: ["opening", "review", "coordination", "approval", "evidence"],
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const walls = building.walls(ctx, { level, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(0) }], thickness: units.mm(150), height: units.mm(2600) });\n    const opening = building.wallOpening(ctx, { wall: walls.element(1), along: units.mm(1700), width: units.mm(900), height: units.mm(900), sill: units.mm(300), mark: "OP-101" });\n    const duct = routes.along(ctx, { level, domain: "duct", system: { id: "sys-supply", kind: "supply_air", name: "Supply" }, size: routes.rect(units.mm(700), units.mm(700)), height: units.mm(750), points: [{ x: units.mm(1700), y: units.mm(-500) }, { x: units.mm(1700), y: units.mm(500) }] });\n    ctx.report("Opening review", documents.recordOpeningReview(ctx, { openingId: opening, owner: "Architecture", decidedBy: "Sample reviewer", reason: "Opening position reviewed for supply duct penetration.", disposition: "proposed", interfaceRequest: { runId: duct.segment(1), center: { x: units.mm(1700), y: units.mm(0), z: units.mm(750) }, width: units.mm(900), height: units.mm(900), tolerance: units.mm(25) }, sleeveOwner: "Mechanical contractor", firestopOwner: "Firestop subcontractor" }));`, '{ levels: true, kinds: ["opening", "wall", "run_segment", "determination"] }'),
+    topics: ["opening", "review", "coordination", "approval", "evidence", "sleeve", "sleeve owner", "firestop", "firestop owner", "interface request", "penetration", "passing run", "passing equipment", "tolerance"],
   },
   {
     name: "documents.reviewedOpenings",
-    summary: "Reads the accepted opening schedule from the saved input slice. Withholds draft, stale, competing and unchecked reviews. Explicitly supply the reviewed active drawing IDs for drawing-dependent rows.",
+    summary: "Reads the accepted opening schedule from the saved input slice, including any recorded sleeveOwner, firestopOwner, and interfaceRequest (passing elements, centre, size, tolerance). Withholds draft, stale (including when a passing run or equipment moves), competing and unchecked reviews. Explicitly supply the reviewed active drawing IDs for drawing-dependent rows.",
     signature: "reviewedOpenings(ctx: ScriptContext, activeDrawingIds?: readonly string[]): OpeningReviewSchedule",
-    example: layout(`    ctx.report("Accepted opening reviews", documents.reviewedOpenings(ctx));`, '{ levels: true, kinds: ["determination", "opening", "wall", "drawing_underlay"] }'),
-    topics: ["opening", "schedule", "review", "coordination", "evidence"],
+    example: layout(`    ctx.report("Accepted opening reviews", documents.reviewedOpenings(ctx));`, '{ levels: true, kinds: ["determination", "opening", "wall", "drawing_underlay", "run_segment", "part"] }'),
+    topics: ["opening", "schedule", "review", "coordination", "evidence", "sleeve", "sleeve owner", "firestop", "firestop owner", "interface request", "penetration"],
   },
   {
     name: "documents.reviewClarificationEvidence",

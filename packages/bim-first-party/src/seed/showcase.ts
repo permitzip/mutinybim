@@ -9653,9 +9653,9 @@ function buildShowcase(modelId: string): ModelState {
       return err instanceof Error ? err.message : String(err);
     }
   }));
-  // A-1263: a wall opening placed from one line of a linked DXF, with two lines it refuses.
+  // A-1263: a wall opening placed from one line of a linked DXF, with its recorded opening review, interface request and sleeve/firestop owners.
   m = runCmds(m, showcaseCadOpeningSetup());
-  m = runCmds(m, showcaseCadOpeningSheet(m));
+  m = runCmds(m, showcaseCadOpeningSheet(m, runCmds));
   // A-1105: the wall over an opening, in a ceiling plan beside the floor plan and elevation of the same wall.
   m = runCmds(m, showcaseCeilingPlanHeaders());
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.

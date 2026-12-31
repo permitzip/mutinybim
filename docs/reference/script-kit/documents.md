@@ -231,7 +231,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.attachQuestionExchangeResponse`](#documentsattachquestionexchangeresponse): Preview a native thread reply from the packet, response and separately retained packet digest.
 - [`documents.recordIssuedArtifact`](#documentsrecordissuedartifact): Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.
 - [`documents.recordOpeningReview`](#documentsrecordopeningreview): Stages a proposed or accepted Storybook review of an existing opening.
-- [`documents.reviewedOpenings`](#documentsreviewedopenings): Reads the accepted opening schedule from the saved input slice.
+- [`documents.reviewedOpenings`](#documentsreviewedopenings): Reads the accepted opening schedule from the saved input slice, including any recorded sleeveOwner, firestopOwner, and interfaceRequest (passing elements, centre, size, tolerance).
 - [`documents.reviewClarificationEvidence`](#documentsreviewclarificationevidence): Read a saved question’s explicitly selected clarification stages and linked decisions.
 - [`documents.recordEvidence`](#documentsrecordevidence): List every document anchor one record cites (a decision's inputs in order, then its own evidence; or a question, submittal or other record's evidence), each beside the value it supports (`key = value unit`), with its digest and the place in words (`Page 2`, `Clearances!B3`).
 - [`documents.recordValidity`](#documentsrecordvalidity): Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
@@ -10455,13 +10455,13 @@ export default defineScript({
 
 ## documents.recordOpeningReview
 
-Stages a proposed or accepted Storybook review of an existing opening. Pins its wall, level and any supplied drawing and related elements. Applying uses normal approval. No host cut or permit approval.
+Stages a proposed or accepted Storybook review of an existing opening. Pins its wall, level, any supplied drawing and related elements, and optionally records an interfaceRequest (passing equipment/run ids, requested centre, width/height or diameter, and explicit tolerance) plus sleeveOwner and firestopOwner. Passing elements are pinned for staleness so moving them marks the review stale. Applying uses normal approval. No host cut or permit approval.
 
 ```ts
 recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string
 ```
 
-Topics: opening, review, coordination, approval, evidence
+Topics: opening, review, coordination, approval, evidence, sleeve, sleeve owner, firestop, firestop owner, interface request, penetration, passing run, passing equipment, tolerance
 
 <details><summary>Example script</summary>
 
@@ -10469,13 +10469,14 @@ Topics: opening, review, coordination, approval, evidence
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["opening", "wall", "determination"] },
+  reads: { levels: true, kinds: ["opening", "wall", "run_segment", "determination"] },
   parameters: {},
   run(ctx) {
     const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
     const walls = building.walls(ctx, { level, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(0) }], thickness: units.mm(150), height: units.mm(2600) });
-    const door = building.door(ctx, { wall: walls.element(1), along: units.mm(1700), width: units.mm(900), mark: "D-101" });
-    ctx.report("Opening review", documents.recordOpeningReview(ctx, { openingId: door, owner: "Architecture", decidedBy: "Sample reviewer", reason: "Opening position reviewed on the native wall.", disposition: "proposed" }));
+    const opening = building.wallOpening(ctx, { wall: walls.element(1), along: units.mm(1700), width: units.mm(900), height: units.mm(900), sill: units.mm(300), mark: "OP-101" });
+    const duct = routes.along(ctx, { level, domain: "duct", system: { id: "sys-supply", kind: "supply_air", name: "Supply" }, size: routes.rect(units.mm(700), units.mm(700)), height: units.mm(750), points: [{ x: units.mm(1700), y: units.mm(-500) }, { x: units.mm(1700), y: units.mm(500) }] });
+    ctx.report("Opening review", documents.recordOpeningReview(ctx, { openingId: opening, owner: "Architecture", decidedBy: "Sample reviewer", reason: "Opening position reviewed for supply duct penetration.", disposition: "proposed", interfaceRequest: { runId: duct.segment(1), center: { x: units.mm(1700), y: units.mm(0), z: units.mm(750) }, width: units.mm(900), height: units.mm(900), tolerance: units.mm(25) }, sleeveOwner: "Mechanical contractor", firestopOwner: "Firestop subcontractor" }));
   },
 });
 ```
@@ -10484,13 +10485,13 @@ export default defineScript({
 
 ## documents.reviewedOpenings
 
-Reads the accepted opening schedule from the saved input slice. Withholds draft, stale, competing and unchecked reviews. Explicitly supply the reviewed active drawing IDs for drawing-dependent rows.
+Reads the accepted opening schedule from the saved input slice, including any recorded sleeveOwner, firestopOwner, and interfaceRequest (passing elements, centre, size, tolerance). Withholds draft, stale (including when a passing run or equipment moves), competing and unchecked reviews. Explicitly supply the reviewed active drawing IDs for drawing-dependent rows.
 
 ```ts
 reviewedOpenings(ctx: ScriptContext, activeDrawingIds?: readonly string[]): OpeningReviewSchedule
 ```
 
-Topics: opening, schedule, review, coordination, evidence
+Topics: opening, schedule, review, coordination, evidence, sleeve, sleeve owner, firestop, firestop owner, interface request, penetration
 
 <details><summary>Example script</summary>
 
@@ -10498,7 +10499,7 @@ Topics: opening, schedule, review, coordination, evidence
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["determination", "opening", "wall", "drawing_underlay"] },
+  reads: { levels: true, kinds: ["determination", "opening", "wall", "drawing_underlay", "run_segment", "part"] },
   parameters: {},
   run(ctx) {
     ctx.report("Accepted opening reviews", documents.reviewedOpenings(ctx));
