@@ -813,6 +813,12 @@ function readPartOrSectionNum(
   return undefined;
 }
 
+/** A boiler efficiency as a fraction: from 0.01 to 1 it is one, above 10 up to 100 it is a percent (AFUE 81). Anything else can't be told apart or isn't an efficiency. */
+function boilerEfficiencyFraction(stated: number): number | undefined {
+  if (stated >= 0.01 && stated <= 1) return stated;
+  return stated > 10 && stated <= 100 ? stated / 100 : undefined;
+}
+
 function findSectionByRole(sections: readonly PartSection[], pattern: RegExp): PartSection | undefined {
   return sections.find((s) => pattern.test(`${s.role} ${s.name}`.toLowerCase()));
 }
@@ -4101,7 +4107,12 @@ export function compileHvacTopologyToEpJson(
         const boilerName = makeUnique(`Boiler_${equipTag}`, usedNames);
         const hwIn = `${boilerName}_HWInNode`;
         const hwOut = `${boilerName}_HWOutNode`;
-        const eff = sp ? (readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue"]) ?? 0.85) : 0.85;
+        const stated = sp && readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue"]);
+        const usable = stated === undefined ? undefined : boilerEfficiencyFraction(stated);
+        const eff = usable ?? 0.85;
+        if (sp && stated !== undefined && usable === undefined) {
+          warnings.push(`${sp.part.mark || sp.part.id}: boiler efficiency ${stated} can't be used, so the simulation assumes 0.85. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
+        }
         const effCurve = resolveAndCompileCurve(ctx, `${boilerName}_EffCurve`, ["efficiency_fplr", "boiler_eff_fplr", "eir_fplr"], sp, undefined, DEFAULT_BOILER_EFF);
 
         putObj(objects, "Boiler:HotWater", boilerName, {

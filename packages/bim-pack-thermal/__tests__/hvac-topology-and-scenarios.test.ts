@@ -462,6 +462,13 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     expect(Object.keys(resA.objects["Chiller:Electric:EIR"] ?? {}).length).toBe(1);
     expect(Object.keys(resA.objects["ThermalStorage:ChilledWater:Stratified"] ?? {}).length).toBe(1);
     expect(Object.keys(resA.objects["Boiler:HotWater"] ?? {}).length).toBe(1);
+    // AFUE is a percent; a fraction stays as stated. A number that can't be used is left out, and said.
+    const boiler = (values: Record<string, number>) => {
+      const { objects, warnings } = compileHvacTopologyToEpJson(withAddedElements(model, [makePart("eq-blr-1", "pt-boiler", levelId, "B-1", { x: -2000, y: 2000 }, values)]), zones);
+      return [one(objects, "Boiler:HotWater")[1].nominal_thermal_efficiency, warnings.filter((w) => w.includes("boiler efficiency")).length];
+    };
+    const stated: Record<string, number>[] = [{ afue: 95 }, { thermal_efficiency: 95 }, { efficiency: 88 }, { afue: 0.95 }, { afue: 1 }, { afue: 100 }, {}, { afue: 8 }, { afue: 0 }, { afue: 950 }, { afue: 0.0001 }, { thermal_efficiency: 90, afue: 81 }];
+    expect(stated.map(boiler)).toEqual([[0.95, 0], [0.95, 0], [0.88, 0], [0.95, 0], [1, 0], [1, 0], [0.85, 0], [0.85, 1], [0.85, 1], [0.85, 1], [0.85, 1], [0.9, 0]]);
     expect(Object.keys(resA.objects["CoolingTower:SingleSpeed"] ?? {}).length).toBe(1);
     expect(Object.keys(resA.objects["Pump:VariableSpeed"] ?? {}).length).toBe(3);
 
