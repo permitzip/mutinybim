@@ -5231,11 +5231,48 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                 void sessionRef.current?.clearSelection()
                 toast.info(`Hidden category "${catInfo.label}" in this view.`)
               }
+              const currentGreyed = openView?.props?.halftoneElementIds ?? []
+              const allSelectedGreyed = authoredIds.length > 0 && authoredIds.every((id) => currentGreyed.includes(id))
+              const greyBlocked =
+                authoredIds.length === 0
+                  ? 'Select a model element to grey it.'
+                  : !openView
+                    ? 'Open a saved view to set greyed (halftone) elements.'
+                    : !canEdit
+                      ? blockedReason
+                      : null
+              const greyElementRun = () => {
+                if (authoredIds.length === 0 || !openView) return
+                const next = allSelectedGreyed
+                  ? currentGreyed.filter((id) => !authoredIds.includes(id))
+                  : [...currentGreyed, ...authoredIds.filter((id) => !currentGreyed.includes(id))]
+                const verb = allSelectedGreyed ? 'restore' : 'grey'
+                const refusal = submitWithUndo(
+                  { type: 'set_view_properties', viewId: openView.id, props: { halftoneElementIds: next } },
+                  `${verb} ${authoredIds.length === 1 ? 'element' : `${authoredIds.length} elements`} in ${openView.name}`,
+                )
+                if (refusal) {
+                  toast.error(refusal)
+                  return
+                }
+                toast.info(
+                  allSelectedGreyed
+                    ? (authoredIds.length === 1 ? 'Restored to ink in this view.' : `Restored ${authoredIds.length} elements to ink in this view.`)
+                    : (authoredIds.length === 1 ? 'Greyed (halftone) in this view.' : `Greyed ${authoredIds.length} elements in this view.`),
+                )
+              }
               return {
                 hideElement: {
                   label: authoredIds.length > 1 ? `Hide ${authoredIds.length} elements in this view` : 'Hide in this view',
                   blocked: hideBlocked,
                   run: hideElementRun,
+                },
+                greyElement: {
+                  label: allSelectedGreyed
+                    ? (authoredIds.length > 1 ? `Restore ${authoredIds.length} greyed elements` : 'Restore from greyed (ink)')
+                    : (authoredIds.length > 1 ? `Grey ${authoredIds.length} elements in this view` : 'Grey in this view (halftone)'),
+                  blocked: greyBlocked,
+                  run: greyElementRun,
                 },
                 hideCategory: {
                   label: catInfo ? `Hide category (${catInfo.label}) in this view` : 'Hide category in this view',
@@ -5601,6 +5638,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                         phaseFields={viewPhaseFields(view)}
                         onOpenTextStyles={() => setTextStylesOpen(true)}
                         elements={shownModel.elements}
+                        selectedElementIds={selectedIds}
                         onSelectElement={(id) => modelEdit?.select(id)}
                         schedule={extra}
                         diagram={
@@ -5643,6 +5681,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                       phaseFields={viewPhaseFields(inspectedView)}
                       onOpenTextStyles={() => setTextStylesOpen(true)}
                       elements={shownModel.elements}
+                      selectedElementIds={selectedIds}
                       onSelectElement={(id) => modelEdit?.select(id)}
                       schedule={workflows.viewProperties(inspectedView)}
                       diagram={
@@ -6297,6 +6336,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                     phaseFields={viewPhaseFields(inspectedView)}
                     crop3d={inspectedView.viewType === 'three_d' ? crop3dControls : undefined}
                     elements={model?.elements}
+                    selectedElementIds={selectedIds}
                     onSelectElement={(id) => void sessionRef.current?.selectElement(id)}
                     schedule={workflows.viewProperties(inspectedView)}
                   />

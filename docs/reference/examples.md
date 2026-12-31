@@ -13647,7 +13647,7 @@ export default defineScript({
 
 ## Schedule cells from a pasted CSV
 
-Fills run lengths and notes on a schedule from a supplier's CSV pasted as text, matched by mark. Two chosen lines write (one in inches, stored in metres); the third is reported as not chosen. Every line gets a status, a length needs a unit, a blank cell is left alone and the text is never run as a formula. On Showcase it fills sheet G-467's schedule; on a new model it places four markers first.
+Fills run lengths and notes on a schedule from a supplier's CSV pasted as text, matched by mark and pinned to the reviewed copy's `csvHash` via `expectedCsvHash`. Two chosen lines write (one in inches, stored in metres); the third is reported as not chosen. Every line gets a status, a length needs a unit, a blank cell is left alone and the text is never run as a formula. On Showcase it fills sheet G-467's schedule; on a new model it places four markers first.
 
 Run it: `npm run example -- schedule-csv-handoff`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-csv-handoff.ts`](../../packages/bim-script/examples/schedule-csv-handoff.ts).
 
@@ -13666,7 +13666,11 @@ Run it: `npm run example -- schedule-csv-handoff`, or paste it to an assistant c
  *   is refused, never assumed.
  * - `apply`: the lines to write, by line number in the file (the heading is
  *   line 1). Every other line is only reported.
+ * - `expectedCsvHash`: optional `sha384:<hex>` (or `sha512:<hex>`) digest from
+ *   `documents.previewScheduleCsv` (`csvHash`) that refuses the CSV if even
+ *   one byte changed since review.
  *
+ * `result.csv.csvHash` records the exact UTF-8 SHA-384 digest, and
  * `result.csv.lines` says what each line did: applied, not_selected,
  * blank_key, duplicate_key, no_row, several_rows, invalid or
  * nothing_to_apply. The text is read strictly and never run as a formula.
@@ -13688,12 +13692,15 @@ const csv = [
   "CSV-1,9,m,Not chosen",
 ].join("\n");
 
+const match = { csv: "Mark", column: "mark" };
+const columns = [{ csv: "Length", column: "run_length", unitFrom: "Unit" }, { csv: "Note", column: "supplier_note" }];
+
 export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Fill run lengths and notes from the supplier's CSV, matched by mark. Values are supplied, not measured." });
+    ctx.note({ publicNote: "Fill run lengths and notes from the supplier's CSV, matched by mark and pinned to the reviewed copy's hash. Values are supplied, not measured." });
     let schedule = SHOWCASE_SCHEDULE;
     if (!ctx.model.find(SHOWCASE_SCHEDULE)) {
       // A new model: four proof markers with a run length and a note, listed by mark.
@@ -13714,12 +13721,16 @@ export default defineScript({
         filters: [{ path: "type_name", op: "equals", value: "CSV equipment marker" }],
       });
     }
+    // Pin the fill to the reviewed copy's exact SHA-384 digest so an altered CSV is refused.
+    const reviewed = documents.previewScheduleCsv(ctx, schedule, { csv, match, columns });
     const result = documents.editScheduleCells(ctx, schedule, {
       csv,
-      match: { csv: "Mark", column: "mark" },
-      columns: [{ csv: "Length", column: "run_length", unitFrom: "Unit" }, { csv: "Note", column: "supplier_note" }],
+      expectedCsvHash: reviewed.csvHash,
+      match,
+      columns,
       apply: [2, 3],
     });
+    ctx.report("CSV hash", result.csv?.csvHash);
     ctx.report("Lines", result.csv?.lines.map((l) => `${l.line} ${l.key}: ${l.status}`));
     ctx.report("Counts", result.csv?.counts);
     ctx.label(`${result.edited} CSV lines filled from the supplier's list`);
@@ -13729,7 +13740,7 @@ export default defineScript({
 
 ## Check a pasted CSV before choosing lines
 
-Checks a supplier's CSV against a schedule with documents.previewScheduleCsv, which writes nothing: each line gets a status (ready, invalid, no_row and so on) and `ready` lists the lines that would write. It then fills only those lines with documents.editScheduleCells. A length with no unit and a mark with no row are reported and never chosen. On Showcase it uses sheet G-467's schedule; on a new model it places four markers first.
+Checks a supplier's CSV against a schedule with documents.previewScheduleCsv, which writes nothing: each line gets a status (ready, invalid, no_row and so on), `csvHash` pins the reviewed copy, and `ready` lists the lines that would write. It then fills only those lines with documents.editScheduleCells passing `expectedCsvHash: check.csvHash`. A length with no unit and a mark with no row are reported and never chosen. On Showcase it uses sheet G-467's schedule; on a new model it places four markers first.
 
 Run it: `npm run example -- schedule-csv-dry-run`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-csv-dry-run.ts`](../../packages/bim-script/examples/schedule-csv-dry-run.ts).
 
@@ -13794,14 +13805,15 @@ export default defineScript({
         filters: [{ path: "type_name", op: "equals", value: "CSV equipment marker" }],
       });
     }
-    // The dry run: every line's status, nothing written.
+    // The dry run: every line's status and csvHash, nothing written.
     const check = documents.previewScheduleCsv(ctx, schedule, { csv, match, columns });
     // An unreadable line says why on the cell that failed: here, the length with no unit.
     const why = (l: (typeof check.lines)[number]) => l.cells.find((c) => c.reason)?.reason ?? l.reason;
     ctx.report("Dry run", check.lines.map((l) => `${l.line} ${l.key || "(no mark)"}: ${l.status}${why(l) ? ` (${why(l)})` : ""}`));
     ctx.report("Ready lines", check.ready);
-    // Choose from the ready lines. Here: all of them.
-    const result = documents.editScheduleCells(ctx, schedule, { csv, match, columns, apply: check.ready });
+    ctx.report("CSV hash", check.csvHash);
+    // Choose from the ready lines and pin to the reviewed copy's csvHash.
+    const result = documents.editScheduleCells(ctx, schedule, { csv, expectedCsvHash: check.csvHash, match, columns, apply: check.ready });
     ctx.report("Counts", result.csv?.counts);
     ctx.label(`${result.edited} of ${check.lines.length} CSV lines filled after a dry run`);
   },
@@ -13878,9 +13890,9 @@ export default defineScript({
     ctx.report("CSV", file.text);
     if (file.protectedCells.length) ctx.report("Formula text made inert", file.protectedCells);
 
-    // Read the file straight back, matched by mark: nothing should change.
+    // Read the file straight back, matched by mark and pinned to file.csvHash: nothing should change.
     if (!file.fill) throw new Error("documents.scheduleCsv gives fill when a key is named.");
-    const check = documents.previewScheduleCsv(ctx, schedule, { csv: file.text, ...file.fill });
+    const check = documents.previewScheduleCsv(ctx, schedule, { csv: file.text, expectedCsvHash: file.csvHash, ...file.fill });
     const changed = check.lines.flatMap((line) => line.cells
       .filter((c) => c.status === "applies" && (typeof c.priorValue === "number" && typeof c.value === "number" ? Math.abs(c.value - c.priorValue) > 1e-9 * Math.max(1, Math.abs(c.priorValue)) : c.value !== c.priorValue))
       .map((c) => `line ${line.line} ${line.key}: ${c.column}`));
@@ -27225,7 +27237,7 @@ export default defineScript({
 
 ## Install sheet for one assembly
 
-Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.
+Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, proposes a connection-based starter order with documents.proposeInstallSequence (surfacing disconnected items without guessing), creates a #2286 inspection checklist schedule linked to step checkpoints, reads the reviewed steps with documents.installSequence (parts lists, live checkpoint status, unassigned trap) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.
 
 Run it: `npm run example -- install-sheet`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/install-sheet.ts`](../../packages/bim-script/examples/install-sheet.ts).
 
@@ -27235,32 +27247,32 @@ Run it: `npm run example -- install-sheet`, or paste it to an assistant connecte
  * A step-by-step install sheet for one assembly (#2288, Showcase M-730).
  *
  * The script places a rooftop unit on its curb with a supply duct dropping
- * out of it, a disconnect beside it and a condensate trap, then writes the
- * order a crew follows: three steps, each naming the elements it installs and
- * a short instruction. The order is the person's: nothing proposes it.
+ * out of it, a disconnect beside it and a condensate trap, then:
  *
- * - `documents.installSequence` reads the steps against the model: each
- *   step's parts list (parts by type with a count, duct by size with its
- *   length, fittings by name) and what doesn't add up.
- * - `documents.installSheet` puts it on one new sheet: a live block with
- *   each step's parts list and instruction, and one isometric per step
- *   showing the assembly once that step is done: what earlier steps put in
- *   is greyed, the step's own elements are in ink and hatched (so the step
- *   reads on a black and white print) and later steps are hidden.
- *   `documents.viewSettings` reads each picture's greyed and hatched lists
- *   back (`halftoneElementIds`, `hatchedElementIds`);
- *   `documents.setView(ctx, view, { halftoneElements, hatchedElements })`
- *   greys or hatches elements the same way in any view.
+ * 1. Calls `documents.proposeInstallSequence` to propose a deterministic
+ *    connection-based starter order for human review (never auto-applied;
+ *    disconnected items like the curb, disconnect and trap are surfaced
+ *    explicitly in `disconnected` rather than guessed).
+ * 2. Creates a live `#2286` inspection checklist schedule
+ *    (`documents.checklistSchedule`) and links inspection checkpoints to
+ *    install steps, reading live element inspection status honestly
+ *    (`inspected` / `installed` / `open` / `missing`).
+ * 3. Reads the reviewed sequence with `documents.installSequence` and draws
+ *    one new sheet with `documents.installSheet`: a live block with each
+ *    step's parts list, instruction and live checkpoint status, plus one
+ *    isometric per step showing earlier steps greyed (`halftoneElementIds`),
+ *    the current step in ink and hatched (`hatchedElementIds`), and later
+ *    steps hidden.
  *
  * The trap is a member of the assembly that no step names, on purpose: the
  * read lists it as unassigned and the sheet's CHECK rows print it. Add it to
  * a step and the row goes. The block stores the steps only, so resizing the
- * duct or retyping the unit changes the printed parts list.
+ * duct, retyping the unit, or recording an inspection status updates the print.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- install-sheet`.
  */
-import { building, defineScript, documents, equipment, parts, routes, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, equipment, parts, routes, schedule, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Clear of the Showcase campus.
@@ -27271,7 +27283,7 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: a rooftop unit's install steps as data, read against the model and put on a live install sheet." },
+  notes: { publicNote: "Worked example: propose a connection-based install order, link #2286 inspection checkpoints, and put a rooftop unit's install steps on a live install sheet." },
   run(ctx) {
     const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
@@ -27305,20 +27317,61 @@ export default defineScript({
     const duct = [1, 2].map((n) => supply.segment(n)).filter((id) => ctx.model.find(id) !== undefined);
     const elbow = ctx.model.find(`${supply.prefix}-f1`) !== undefined ? [`${supply.prefix}-f1`] : [];
 
+    const members = [curb.id, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
+
+    // 1. Starter proposal from connections for human review (writes nothing; disconnected items stay unassigned).
+    const proposal = documents.proposeInstallSequence(ctx, { assembly: "RTU-1", members });
+
+    // 2. Live #2286 inspection checklist schedule linked to step 1 and step 2 checkpoints.
+    const checklistViewId = documents.checklistSchedule(ctx, {
+      name: "RTU-1 pre-startup inspection checklist",
+      filter: { classes: ["mep.mechanical_equipment"] },
+      items: ["Curb level and flashed", "Gasket seated", "Duct joints sealed"],
+    });
+    // Record the curb installed and inspected so step 1 reads "inspected" while step 2 reads "open".
+    schedule.setInstallStatus(ctx, [curb.id], { status: "installed", on: "2026-12-10", by: "Crew A" });
+    schedule.setInstallStatus(ctx, [curb.id], { status: "inspected", on: "2026-12-11", by: "QA-1" });
+
+    // 3. Human-reviewed sequence with linked inspection checkpoints.
     const sequence = {
       assembly: "RTU-1",
-      members: [curb.id, unit.id, ...duct, ...elbow, disconnect.id, trap.id],
+      members,
       steps: [
-        { title: "Set and fix the curb", elements: [curb.id], note: "Level the curb and fix it to the deck at each corner." },
-        { title: "Set the unit, connect the supply", elements: [unit.id, ...duct, ...elbow], note: "Lift the unit onto the curb and check the gasket. Seal the supply joint and support the duct at the elbow." },
-        { title: "Mount the disconnect", elements: [disconnect.id], note: "Within sight of the unit. Keep 3 ft clear in front." },
+        {
+          title: "Set and fix the curb",
+          elements: [curb.id],
+          note: "Level the curb and fix it to the deck at each corner.",
+          checkpoint: { label: "Curb level & flashing sign-off" },
+        },
+        {
+          title: "Set the unit, connect the supply",
+          elements: [unit.id, ...duct, ...elbow],
+          note: "Lift the unit onto the curb and check the gasket. Seal the supply joint and support the duct at the elbow.",
+          checkpoint: { checklistViewId, label: "Unit & duct seal check" },
+        },
+        {
+          title: "Mount the disconnect",
+          elements: [disconnect.id],
+          note: "Within sight of the unit. Keep 3 ft clear in front.",
+        },
       ],
     };
     const read = documents.installSequence(ctx, sequence);
     const sheet = documents.installSheet(ctx, { ...sequence, number: "M-731", name: "INSTALL SHEET: RTU-1 ON CURB (EXAMPLE)" });
 
+    ctx.report("Proposed install order (for review)", {
+      reviewRequired: proposal.reviewRequired,
+      steps: proposal.steps.map((s) => ({ step: s.number, title: s.title, elements: s.elements, role: s.role })),
+      disconnected: proposal.disconnected,
+      edges: proposal.edges.length,
+    });
     ctx.report("Install sequence", {
-      steps: read.steps.map((s) => ({ step: s.number, title: s.title, parts: s.parts.map((p) => `${p.item}${p.size ? ` ${p.size}` : ""}: ${p.quantity}`) })),
+      steps: read.steps.map((s) => ({
+        step: s.number,
+        title: s.title,
+        parts: s.parts.map((p) => `${p.item}${p.size ? ` ${p.size}` : ""}: ${p.quantity}`),
+        checkpoint: s.checkpoint ? { label: s.checkpoint.label, status: s.checkpoint.status, counts: s.checkpoint.counts } : null,
+      })),
       unassigned: read.unassigned,
       unknown: read.unknown,
       missing: read.missing,
@@ -31481,6 +31534,155 @@ export default defineScript({
       detailScale: detail.scale,
       detailBraceM: Math.round(units.in_(brace.quantity, "m") * 1000) / 1000,
       review: slab.review,
+    });
+  },
+});
+```
+
+## Align PDF sheet revisions and check adjacent sheet match lines
+
+Aligns two revisions of a linked PDF sheet from landmark pairs via documents.alignReferenceRevision (detecting shift and 2% vertical stretch while projecting an existing Rev A measurement outline onto Rev B without mutating it), then verifies both a flush and a shifted match line between adjacent calibrated plan sheets via documents.checkReferenceMatchLine.
+
+Run it: `npm run example -- reference-revision-matchline`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reference-revision-matchline.ts`](../../packages/bim-script/examples/reference-revision-matchline.ts).
+
+```ts
+/**
+ * Align two revisions of a linked PDF sheet using landmarks (detecting shift, scale drift, and anisotropic stretch
+ * while projecting existing reference measurements without mutating them), then verify the world-space match line
+ * between two adjacent registered plan sheets (both a clean seam and a shifted seam with gap and tie-point residuals).
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const digestA = "sha256:" + "1a2b".repeat(16);
+    const digestB = "sha256:" + "3c4d".repeat(16);
+    const digestWest = "sha256:" + "5e6f".repeat(16);
+    const digestEast = "sha256:" + "7081".repeat(16);
+    const pageSize = { x: 400, y: 300 };
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    // 1. Place and calibrate Rev A and Rev B of a reference PDF sheet (50 mm per page point).
+    const revA = ctx.id("plan-rev-a");
+    const revB = ctx.id("plan-rev-b");
+    ctx.edit({
+      type: "place_underlay", underlayId: revA, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "plan-rev-a", name: "Plan Sheet Rev A", page: 1, sourceDigest: digestA },
+    });
+    ctx.edit({
+      type: "place_underlay", underlayId: revB, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "plan-rev-b", name: "Plan Sheet Rev B", page: 1, sourceDigest: digestB },
+    });
+    documents.calibrateUnderlay(ctx, {
+      underlayId: revA, expectedDigest: digestA,
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, distanceMm: 5000 },
+    });
+    documents.calibrateUnderlay(ctx, {
+      underlayId: revB, expectedDigest: digestB,
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, distanceMm: 5000 },
+    });
+
+    // Record a pending reference measurement on Rev A (never altered by alignment).
+    const measId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: revA, expectedDigest: digestA, expectedMmPerUnit: 50, pageSize,
+      kind: "area", label: "Zone 1 slab on Rev A",
+      points: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 100 }, { x: 20, y: 100 }],
+    });
+
+    // Rev B shifted by (+12, +8) page points and stretched 2% vertically (scaleY = 1.02).
+    const revisionAlign = documents.alignReferenceRevision(ctx, {
+      baseUnderlayId: revA,
+      revisedUnderlayId: revB,
+      mode: "affine",
+      tolerance: units.mm(25),
+      landmarks: [
+        { label: "A-1", base: { x: 0, y: 0 }, revised: { x: 12, y: 8 } },
+        { label: "B-1", base: { x: 200, y: 0 }, revised: { x: 212, y: 8 } },
+        { label: "B-2", base: { x: 200, y: 150 }, revised: { x: 212, y: 161 } },
+        { label: "A-2", base: { x: 0, y: 150 }, revised: { x: 12, y: 161 } },
+      ],
+      measurementIds: [measId],
+    });
+
+    // 2. Place two adjacent registered sheets (West and East) meeting at world x = 10,000 mm.
+    const west = ctx.id("sheet-west");
+    const eastClean = ctx.id("sheet-east-clean");
+    const eastShifted = ctx.id("sheet-east-shifted");
+    ctx.edit({
+      type: "place_underlay", underlayId: west, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "sheet-west", name: "Plan West", page: 1, sourceDigest: digestWest },
+    });
+    ctx.edit({
+      type: "place_underlay", underlayId: eastClean, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "sheet-east-clean", name: "Plan East (Aligned)", page: 1, sourceDigest: digestEast },
+    });
+    ctx.edit({
+      type: "place_underlay", underlayId: eastShifted, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "sheet-east-shifted", name: "Plan East (Shifted)", page: 1, sourceDigest: digestEast },
+    });
+
+    // West covers x = [0..10,000 mm] via 200 page units at 50 mm/unit.
+    documents.calibrateUnderlay(ctx, {
+      underlayId: west, expectedDigest: digestWest, modelAt: { x: 0, y: 0 },
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 200, y: 0 }, distanceMm: 10_000 },
+    });
+    // Clean East starts flush at world x = 10,000 mm.
+    documents.calibrateUnderlay(ctx, {
+      underlayId: eastClean, expectedDigest: digestEast, modelAt: { x: 10_000, y: 0 },
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 200, y: 0 }, distanceMm: 10_000 },
+    });
+    // Shifted East starts at world x = 10,060 mm (60 mm gap) and y = 15 mm (15 mm longitudinal shift).
+    documents.calibrateUnderlay(ctx, {
+      underlayId: eastShifted, expectedDigest: digestEast, modelAt: { x: 10_060, y: 15 },
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 200, y: 0 }, distanceMm: 10_000 },
+    });
+
+    const matchLineA = { start: { x: 200, y: 0 }, end: { x: 200, y: 160 } };
+    const matchLineB = { start: { x: 0, y: 0 }, end: { x: 0, y: 160 } };
+    const tiePoints = [
+      { label: "Grid 1", sheetA: { x: 200, y: 40 }, sheetB: { x: 0, y: 40 } },
+      { label: "Grid 2", sheetA: { x: 200, y: 120 }, sheetB: { x: 0, y: 120 } },
+    ];
+
+    const cleanMatch = documents.checkReferenceMatchLine(ctx, {
+      sheetAId: west, sheetBId: eastClean,
+      matchLineA, matchLineB,
+      sheetAInterior: { x: 100, y: 80 }, sheetBInterior: { x: 100, y: 80 },
+      tiePoints,
+      gapOverlapTolerance: units.mm(25), angleToleranceDeg: 0.5, tiePointTolerance: units.mm(25),
+    });
+
+    const shiftedMatch = documents.checkReferenceMatchLine(ctx, {
+      sheetAId: west, sheetBId: eastShifted,
+      matchLineA, matchLineB,
+      sheetAInterior: { x: 100, y: 80 }, sheetBInterior: { x: 100, y: 80 },
+      tiePoints,
+      gapOverlapTolerance: units.mm(25), angleToleranceDeg: 0.5, tiePointTolerance: units.mm(25),
+    });
+
+    ctx.label("Align PDF revisions and check adjacent sheet match lines");
+    ctx.note({ publicNote: "Aligned two PDF sheet revisions with affine landmarks and checked adjacent sheet match lines." });
+
+    ctx.report("Revision alignment", {
+      status: revisionAlign.status,
+      scaleX: revisionAlign.scaleX,
+      scaleY: revisionAlign.scaleY,
+      stretchPct: revisionAlign.stretchPct,
+      anisotropicStretch: revisionAlign.anisotropicStretch,
+      maxResidualMm: revisionAlign.maxResidualMm,
+      mappedMeasurementCount: revisionAlign.mappedMeasurements.length,
+    });
+    ctx.report("Match-line checks", {
+      cleanStatus: cleanMatch.status,
+      cleanSeamKind: cleanMatch.metrics?.seamKind ?? null,
+      cleanBandMm: cleanMatch.metrics?.bandMm ?? null,
+      shiftedStatus: shiftedMatch.status,
+      shiftedSeamKind: shiftedMatch.metrics?.seamKind ?? null,
+      shiftedGapMm: shiftedMatch.metrics?.gapMm ?? null,
+      shiftedLongitudinalMm: shiftedMatch.metrics?.longitudinalShiftMm ?? null,
     });
   },
 });
@@ -35882,26 +36084,37 @@ Run it: `npm run example -- design-options-side-by-side`, or paste it to an assi
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Design options side by side: one small office unit as it stands (double
- * glazing) against triple glazing, and against a window type the price book
- * has no rate for.
+ * glazing) against triple glazing, and against a window type the price book,
+ * carbon factor set and maintenance rate book have no entries for.
  *
  * `checks.compareOptions` reads every column from the same model revision:
  * energy is `thermal.compareScenarios` (the analytical annual estimate), the
- * quantity changes come from the model, and first cost prices the baseline
- * and each option's forked model with this script's own book. The book is
- * made up and stays in the script; it is never stored. An option the book
- * can't price reads "not compared" with the reason, never $0. Carbon and
- * maintenance read "not compared" until there is data for them. Ranking is
- * per metric; there is no blended score.
+ * quantity changes come from the model, first cost prices the baseline and
+ * each option's forked model with this script's own book, embodied carbon
+ * applies caller-supplied attributed factors, and annual maintenance applies
+ * caller-supplied maintenance rates (and handover care when present). Prices,
+ * carbon factors and maintenance rates stay in this script; none are stored.
+ * An option missing a rate or factor reads "not compared" with the reason,
+ * never $0 or 0 kgCO2e. Ranking is per metric; there is no blended score.
  *
  * `documents.placeOptionComparison` puts the same comparison on a sheet as a
  * live block: it is drawn from the model each time, so an edit to a window
- * reprints it. First cost reads "not compared" there, since a shared sheet
- * has no reader for a private book.
+ * reprints it. Private first cost, carbon factors and maintenance rates read
+ * "not compared" there, since a shared sheet has no reader for private data.
  *
  * Run it: `npm run example -- design-options-side-by-side`.
  */
-import { building, checks, defineScript, documents, units, type CostSourceDef, type ScenarioOverlay } from "@permitzip/bim-script";
+import {
+  building,
+  checks,
+  defineScript,
+  documents,
+  units,
+  type CostSourceDef,
+  type DesignOptionCarbonSource,
+  type DesignOptionMaintenanceRate,
+  type ScenarioOverlay,
+} from "@permitzip/bim-script";
 
 const { mm } = units;
 // Clear of the building in the Showcase demo.
@@ -35929,6 +36142,24 @@ const book: CostSourceDef = {
     })),
 };
 
+/** Illustrative caller-supplied embodied carbon factors (A1-A3, kgCO2e per window). No factor for the special window. */
+const carbonSource: DesignOptionCarbonSource = {
+  id: "dso-carbon-illustrative",
+  label: "Illustrative synthetic glazing factors",
+  effectiveDate: "2026-12-01",
+  module: "A1-A3",
+  factors: [
+    { id: "epd-double", typeId: DOUBLE, measure: "qto.count", per: "ea", kgCo2ePerUnit: 140, source: "Illustrative synthetic EPD (double glazing)" },
+    { id: "epd-triple", typeId: TRIPLE, measure: "qto.count", per: "ea", kgCo2ePerUnit: 210, source: "Illustrative synthetic EPD (triple glazing)" },
+  ],
+};
+
+/** Illustrative caller-supplied annual maintenance rates per window (minor units/yr). No rate for the special window. */
+const maintenanceRates: readonly DesignOptionMaintenanceRate[] = [
+  { typeId: DOUBLE, annualCostMinor: 6_500, source: "Illustrative synthetic FM schedule (double glazing)" },
+  { typeId: TRIPLE, annualCostMinor: 4_500, source: "Illustrative synthetic FM schedule (triple glazing)" },
+];
+
 const options: ScenarioOverlay[] = [
   { scenario: { id: "triple", label: "Triple glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] },
   { scenario: { id: "special", label: "Special window", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] },
@@ -35939,7 +36170,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Compare a synthetic office unit's double glazing with two window options on energy, quantities and first cost." });
+    ctx.note({ publicNote: "Compare a synthetic office unit's double glazing with two window options on energy, quantities, first cost, embodied carbon and annual maintenance." });
     // Only seed an unlocated model. Station references and coordinates may
     // already determine the climate even without a typed climate zone.
     const site = building.siteLocation(ctx);
@@ -35954,7 +36185,12 @@ export default defineScript({
     for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), typeId: DOUBLE });
     building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
 
-    const table = checks.compareOptions(ctx, { options, cost: { source: book } });
+    const table = checks.compareOptions(ctx, {
+      options,
+      cost: { source: book },
+      carbon: { source: carbonSource },
+      maintenance: { currency: "USD", sourceId: "dso-fm-illustrative", rates: maintenanceRates },
+    });
     const usd = (minor: number) => `$${(minor / 100).toLocaleString("en-US")}`;
     ctx.report("Design options side by side", {
       basis: table.basis,
@@ -35964,6 +36200,10 @@ export default defineScript({
         annualEnergyCost: r.energy ? `$${Math.round(r.energy.annualEnergyCostUsd)}` : "not compared",
         firstCost: r.cost ? usd(r.cost.totalMinor) : "not compared",
         costDelta: r.cost ? usd(r.cost.deltaMinor) : "not compared",
+        embodiedCarbonKg: r.carbon ? r.carbon.totalKgCo2e : "not compared",
+        carbonDeltaKg: r.carbon ? r.carbon.deltaKgCo2e : "not compared",
+        annualMaintenance: r.maintenance?.annualCost ? `${usd(r.maintenance.annualCost.totalMinorPerYr)}/yr` : "not compared",
+        maintenanceDelta: r.maintenance?.annualCost ? `${usd(r.maintenance.annualCost.deltaMinorPerYr)}/yr` : "not compared",
         changed: r.changedIds.length,
         notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
       })),
@@ -35972,7 +36212,7 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "M-262", name: "Design options side by side" });
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
     const triple = table.rows.find((r) => r.option === "triple");
-    ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost; special window: cost ${table.rows.find((r) => r.option === "special")?.cost ? "compared" : "not compared"}`);
+    ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost, ${triple?.carbon ? `+${triple.carbon.deltaKgCo2e} kgCO2e` : "carbon not compared"}, ${triple?.maintenance?.annualCost ? `${usd(triple.maintenance.annualCost.deltaMinorPerYr)}/yr` : "maintenance not compared"}; special window: cost not compared`);
   },
 });
 ```
@@ -57895,7 +58135,7 @@ export default defineScript({
 
 ## Find every copy of a PDF symbol on the page or in a room
 
-Searches Showcase G-959's linked E-602 PDF page, or room 102 of it, for every copy of exemplar mark A. Lists each copy's segments, transform and centre in page points and model millimetres, and counts what it compared and left out; tick a box to count turned, scaled or mirrored copies. Counts and places nothing.
+Searches Showcase G-959's linked E-602 PDF page, or room 102 of it, for every copy of exemplar mark A. Lists each copy's segments, transform and centre in page points and model millimetres, and counts what it compared and left out; tick boxes to include copies touching a leader or other linework, or to count turned, scaled or mirrored copies. Counts and places nothing.
 
 Run it: `npm run example -- count-vector-mark-copies --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/count-vector-mark-copies.ts`](../../packages/bim-script/examples/count-vector-mark-copies.ts).
 
@@ -57918,6 +58158,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["drawing_underlay"] },
   parameters: {
     room_102_only: { type: "boolean", label: "Search room 102 only", default: false },
+    include_attached: { type: "boolean", label: "Also find copies touching other linework (such as a leader)", default: false },
     allow_turn: { type: "boolean", label: "Count a mark turned a quarter turn", default: false },
     allow_scale: { type: "boolean", label: "Count a mark scaled uniformly (0.5x to 2x)", default: false },
     allow_mirror: { type: "boolean", label: "Count a mirrored mark", default: false },
@@ -57933,14 +58174,18 @@ export default defineScript({
       ...(values.allow_mirror ? ["mirror" as const] : []),
     ];
     const found = documents.findUnderlayVectorMarks(ctx, {
-      underlayId: UNDERLAY, exemplar: [0, 1, 2, 3, 4], allow, ...(values.room_102_only ? { region: ROOM_102 } : {}),
+      underlayId: UNDERLAY,
+      exemplar: [0, 1, 2, 3, 4],
+      allow,
+      ...(values.room_102_only ? { region: ROOM_102 } : {}),
+      ...(values.include_attached ? { includeAttached: true } : {}),
     });
     if (found.status !== "searched") {
       ctx.report("Vector mark copies", found.reason);
       return;
     }
     const place = (c: (typeof found.copies)[number]) => ({
-      segments: c.segments, transform: c.transform, pageAt: c.at,
+      segments: c.segments, transform: c.transform, ...(c.attached ? { attached: true } : {}), pageAt: c.at,
       modelAtMm: c.modelAt ? { x: Math.round(c.modelAt.x), y: Math.round(c.modelAt.y) } : null,
     });
     ctx.report("Copies of mark A", {
