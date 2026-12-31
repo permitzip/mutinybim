@@ -252,6 +252,9 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
   ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
   ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
+  ["ErvPsychrometricSizingSpec", "Same<Parameters<typeof K.mechanical.ervPsychrometricSizing>[1], R.ErvPsychrometricSizingSpec>"],
+  ["ErvPsychrometricSizingResult", 'Same<Omit<K.ErvPsychrometricSizingResult, "calculation">, Omit<R.ErvPsychrometricSizingResult, "calculation">>'],
+  ["ErvPsychrometricBlockResult", "Same<ReturnType<typeof K.mechanical.ervPsychrometricBlock>, R.ErvPsychrometricBlockResult>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

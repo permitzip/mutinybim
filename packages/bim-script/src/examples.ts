@@ -4616,6 +4616,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "erv-psychrometric-sizing",
+    title: "ASHRAE 90.1 / AHRI 1060 ERV psychrometric sizing and sheet block",
+    builds: "Sizes a 3,000 cfm desiccant enthalpy wheel (ERV-1) across summer and winter design conditions in Climate Zone 4A, checks ASHRAE 90.1-2022 §6.5.6.1 mandatory recovery and minimum ERR, verifies winter frost threshold and preheat, balances core airway static fan penalty against recovered capacity, and places a live calculation block on sheet M-507.",
+    topics: ["erv", "hrv", "energy recovery", "enthalpy wheel", "AHRI 1060", "ASHRAE 90.1", "psychrometrics", "frost control", "preheat", "airway resistance", "core static loss", "ervPsychrometricSizing", "ervPsychrometricBlock", "M-507"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

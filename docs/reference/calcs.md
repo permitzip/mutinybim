@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **31/134 calcs** (82 cases, 24 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 7 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
-| `mechanical` | 4 / 24 | 9 | 6 |
+| `mechanical` | 5 / 25 | 13 | 7 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **30 / 133** | **78** | **23** |
+| **Total** | **31 / 134** | **82** | **24** |
 
 ## Calculations
 
@@ -48,6 +48,7 @@ Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civi
 | `mech.duct_system_pressure` | Duct system static pressure (fan ESP) | mechanical | The duct pressure report for one system on the plugin interface: friction for every stretch, each fitting's C x VP with its coefficient source, the pressure drop entered for each inline part (damper, attenuator, filter, coil) and terminal (diffuser, grille, register, louver) on a path, the critical path, and the external static pressure a connected fan needs. Without a fan, estimate path loss from the sole open end and warn if the starting point is ambiguous. Parts with no pressure drop entered add nothing and are named in a warning. Identical numbers to bim_pressure_report. | none yet |
 | `mech.dwelling_ventilation` | Whole-dwelling ventilation airflow (ASHRAE 62.2-2022) | mechanical | The continuous outdoor airflow for one dwelling unit from its floor area and bedrooms, by ASHRAE 62.2-2022 Section 4.1.1, before any credit. Give the floor area, or list the spaces that make up the dwelling: a room inside another listed space is counted once. Give the bedrooms, 0 for a studio. They are never read from room names. More occupants than the rate assumes raise it. Infiltration and filtration credits, intermittent operation and energy recovery adjustments aren't supported, and asking for one stops the calculation. Kitchen and bathroom exhaust are separate. Not a compliance check, and not for spaces that ASHRAE 62.1 or the mechanical code covers. The rule was cross-checked with ASHRAE's published addenda and interpretations, not read in the 2022 text. | none yet |
 | `mech.energy_code_check` | HVAC equipment energy code check | mechanical | Checks each fan cooling unit's published capacity, efficiency, airflows, fans, dampers and controls against the project's energy code of record, or a code you name. Codes are data: IECC 2021 C403 is supplied, and a script saves another edition or a place's amendments. Each answer is required, not required or unknown, with the section, the input used, whether the product provides it, and any local change it rests on. A missing input is unknown, never a pass. Also gives the values to type into COMcheck; nothing is sent there. Check the result against the locally adopted, amended code. | none yet |
+| `mech.erv_psychrometric_sizing` | ERV/HRV psychrometric sizing, ASHRAE 90.1 effectiveness & frost control | mechanical | Sizes and checks an energy recovery ventilator (enthalpy wheel, enthalpy core, sensible plate, heat pipe, or runaround loop) per ASHRAE Fundamentals Ch. 1, AHRI 1060, ASHRAE 90.1-2022 §6.5.6.1, and ASHRAE HVAC Systems & Equipment Ch. 26: altitude-corrected psychrometrics, unbalanced flow, EATR/OACF, cooling and heating recovery loads, code ERR check, winter frost/preheat threshold, and core static fan penalty. | 4 (4 hand; 1 edge) |
 | `mech.fabric_duct_airflow` | Fabric duct airflow, static pressure and throw | mechanical | A fabric (textile) duct, or any round duct that delivers air along its length through orifices, nozzles, micro-perforation or porous cloth. Solves the airflow and velocity of every outlet and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow. Reports the static pressure needed, how uneven the outlets are, throw, and the air speed at a height for room-temperature, cool and warm air. Coefficients are inputs with a source; assumed ones are named in the result. | none yet |
 | `mech.fabric_duct_outlets` | Fabric duct outlets for a static pressure | mechanical | The reverse of mech.fabric_duct_airflow: the fewest equal outlets of one size, or the size for a given count, that pass the airflow at the static pressure available at the inlet. Rounds a count up, so the duct needs no more than that pressure. | none yet |
 | `mech.heat_pump_electrical` | Heat pump electrical demand at one duty | mechanical | Gross heating watts divided by operating COP, plus supply fan watts. Reports real power only. Excludes auxiliary heating and does not size electrical feeders. | 2 (2 hand; 1 edge) |

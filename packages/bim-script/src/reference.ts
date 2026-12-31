@@ -18620,6 +18620,87 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type ErvDeviceType = "enthalpy_wheel" | "enthalpy_core" | "sensible_plate" | "heat_pipe" | "runaround_loop";
+export type AshraeClimateZone =
+  | "0A" | "0B" | "1A" | "1B" | "2A" | "2B"
+  | "3A" | "3B" | "3C" | "4A" | "4B" | "4C"
+  | "5A" | "5B" | "5C" | "6A" | "6B" | "7" | "8";
+export type ErvCodeComplianceStatus = "PASS" | "FAIL" | "NOT_REQUIRED" | "NOT_EVALUATED";
+export type ErvOverallStatus = "PASS" | "FAIL";
+export interface ErvSeasonConditionSpec {
+  readonly oa_db_f: number; readonly oa_wb_f?: number; readonly oa_rh_pct?: number;
+  readonly ea_db_f: number; readonly ea_wb_f?: number; readonly ea_rh_pct?: number;
+}
+export interface ErvPsychrometricSizingSpec {
+  readonly mark?: string; readonly device_type: ErvDeviceType;
+  readonly oa_cfm: number; readonly ea_cfm?: number; readonly supply_cfm?: number;
+  readonly elevation_ft?: number;
+  readonly sensible_effectiveness: number; readonly latent_effectiveness?: number;
+  readonly eatr_pct?: number; readonly oacf?: number;
+  readonly cooling?: ErvSeasonConditionSpec; readonly heating?: ErvSeasonConditionSpec;
+  readonly climate_zone?: AshraeClimateZone; readonly operating_hours_per_year?: number;
+  readonly min_err_override?: number; readonly frost_threshold_f?: number;
+  readonly oa_pd_inwg?: number; readonly ea_pd_inwg?: number;
+  readonly fan_efficiency?: number; readonly motor_efficiency?: number;
+}
+export interface ErvAirStateIp {
+  readonly db_f: number; readonly wb_f: number; readonly dp_f: number; readonly rh_pct: number;
+  readonly w_lb_lb: number; readonly w_gr_lb: number; readonly h_btu_lb: number;
+  readonly rho_da_lb_ft3: number; readonly rho_moist_lb_ft3: number; readonly v_ft3_lb: number;
+}
+export interface ErvSeasonResult {
+  readonly season: "cooling" | "heating";
+  readonly oa: ErvAirStateIp; readonly ea: ErvAirStateIp; readonly sa: ErvAirStateIp; readonly la: ErvAirStateIp;
+  readonly oa_mass_lb_hr: number; readonly ea_mass_lb_hr: number; readonly mass_flow_ratio_cmin_cmax: number;
+  readonly sensible_factor_ip: number; readonly total_factor_ip: number;
+  readonly err_apparent: number; readonly err_net: number;
+  readonly sensible_mbh: number; readonly latent_mbh: number; readonly total_mbh: number;
+  readonly total_tons: number; readonly total_kw_th: number;
+  readonly unrecovered_oa_mbh: number; readonly coil_load_reduction_pct: number; readonly exhaust_condensate_lb_hr: number;
+}
+export interface ErvFrostResult {
+  readonly evaluated: boolean; readonly frost_threshold_f: number;
+  readonly la_db_f: number | null; readonly ea_dp_f: number | null;
+  readonly exhaust_condensation: boolean; readonly frost_risk: boolean;
+  readonly frost_free_oa_db_f: number | null; readonly preheat_mbh: number;
+  readonly mitigation_options: readonly string[];
+}
+export interface ErvCodeCheckResult {
+  readonly evaluated: boolean; readonly climate_zone: AshraeClimateZone | null;
+  readonly operating_hours_per_year: number; readonly table: "Table 6.5.6.1-1" | "Table 6.5.6.1-2" | null;
+  readonly oa_fraction_pct: number; readonly oa_band_label: string | null;
+  readonly threshold_cfm: number | null; readonly recovery_required: boolean;
+  readonly required_min_err: number | null; readonly governing_err: number;
+  readonly governing_season: "cooling" | "heating"; readonly status: ErvCodeComplianceStatus;
+}
+export interface ErvFanBalanceResult {
+  readonly oa_pd_inwg: number; readonly ea_pd_inwg: number;
+  readonly fan_efficiency: number; readonly motor_efficiency: number;
+  readonly oa_fan_penalty_kw: number; readonly ea_fan_penalty_kw: number; readonly fan_penalty_kw: number;
+  readonly peak_recovered_kw_th: number; readonly peak_recovered_tons: number; readonly recovery_cop: number;
+}
+export interface ErvPsychrometricSizingDetail {
+  readonly mark: string | null; readonly device_type: ErvDeviceType; readonly device_label: string;
+  readonly oa_cfm: number; readonly ea_cfm: number; readonly supply_cfm: number;
+  readonly oa_fraction_pct: number; readonly net_oa_cfm: number; readonly intake_oa_cfm: number;
+  readonly elevation_ft: number; readonly barometric_pressure_psia: number; readonly barometric_pressure_pa: number;
+  readonly sensible_effectiveness: number; readonly latent_effectiveness: number;
+  readonly eatr_pct: number; readonly oacf: number;
+  readonly cooling: ErvSeasonResult | null; readonly heating: ErvSeasonResult | null;
+  readonly frost: ErvFrostResult; readonly code_check: ErvCodeCheckResult; readonly fan_balance: ErvFanBalanceResult;
+  readonly status: ErvOverallStatus; readonly failed_checks: readonly string[];
+}
+export interface ErvPsychrometricSizingResult {
+  readonly calc: "mech.erv_psychrometric_sizing";
+  readonly status: ErvOverallStatus;
+  readonly detail: ErvPsychrometricSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface ErvPsychrometricBlockResult {
+  readonly template: "mech.erv_psychrometric_sizing";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
 
 /** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */

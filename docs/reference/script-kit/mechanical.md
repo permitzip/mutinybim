@@ -35,6 +35,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.fabricDuct`](#mechanicalfabricduct): Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow.
 - [`mechanical.fabricDuctOutlets`](#mechanicalfabricductoutlets): The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down).
 - [`mechanical.dwellingVentilation`](#mechanicaldwellingventilation): The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s.
+- [`mechanical.ervPsychrometricSizing`](#mechanicalervpsychrometricsizing): Size and check an Energy Recovery Ventilator (ERV/HRV) per ASHRAE Fundamentals Ch. 1, AHRI 1060, ASHRAE 90.1-2022 §6.5.6.1, and ASHRAE HVAC Systems & Equipment Ch. 26 (`mech.erv_psychrometric_sizing`).
+- [`mechanical.ervPsychrometricBlock`](#mechanicalervpsychrometricblock): Build a live `mech.erv_psychrometric_sizing` ERV/HRV psychrometric sizing calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
@@ -2343,6 +2345,194 @@ export default defineScript({
     check("Bedrooms not given", { edition: "2022", unitSystem: "ip", spaces: [home] });
     check("Infiltration credit asked for", { ...twoBedroom, spaces: [home], adjustments: ["infiltration_credit"] });
     ctx.label("Apartment ventilation airflow");
+  },
+});
+```
+
+</details>
+
+## mechanical.ervPsychrometricSizing
+
+Size and check an Energy Recovery Ventilator (ERV/HRV) per ASHRAE Fundamentals Ch. 1, AHRI 1060, ASHRAE 90.1-2022 §6.5.6.1, and ASHRAE HVAC Systems & Equipment Ch. 26 (`mech.erv_psychrometric_sizing`). Evaluates altitude-corrected moist-air psychrometrics, unbalanced flow capacity ratio (C_min/C_max), EATR and OACF across five device types (`enthalpy_wheel`, `enthalpy_core`, `sensible_plate`, `heat_pipe`, `runaround_loop`), single- or dual-season cooling and heating recovered MBH/tons and OA coil load reduction, ASHRAE 90.1-2022 Tables 6.5.6.1-1 (< 8,000 hrs/yr) and 6.5.6.1-2 (>= 8,000 hrs/yr) applicability and minimum ERR, winter exhaust frost threshold and OA preheat capacity, and core static airway resistance fan power penalty vs recovered thermal demand. Read-only. Put `mech.erv_psychrometric_sizing` in `reads.calc`.
+
+```ts
+ervPsychrometricSizing(ctx: ScriptContext, spec: ErvPsychrometricSizingSpec): ErvPsychrometricSizingResult
+```
+
+Topics: mechanical, hvac, erv, hrv, energy recovery, enthalpy wheel, enthalpy core, sensible plate, heat pipe, runaround loop, AHRI 1060, ASHRAE 90.1, 6.5.6.1, enthalpy recovery ratio, EATR, OACF, frost control, preheat, airway resistance, core static loss, psychrometrics, mech.erv_psychrometric_sizing
+
+Search phrases: size an ERV energy recovery ventilator, check ASHRAE 90.1 energy recovery effectiveness and frost preheat
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE 90.1-2022 §6.5.6.1 / AHRI 1060 ERV psychrometric sizing and live
+ * calculation sheet block on sheet M-507.
+ *
+ * Evaluates a 3,000 cfm 100% outdoor-air desiccant enthalpy wheel (ERV-1)
+ * under dual-season summer and winter design conditions in Climate Zone 4A,
+ * checks mandatory ASHRAE 90.1-2022 Table 6.5.6.1-1 applicability and minimum
+ * enthalpy recovery ratio, verifies winter exhaust frost threshold and preheat
+ * requirements, balances core static fan power penalty against recovered
+ * cooling capacity, and places a live calculation block on sheet M-507.
+ *
+ * Run it: `npm run example -- erv-psychrometric-sizing`.
+ */
+import { defineScript, documents, mechanical, units, type ErvPsychrometricSizingSpec } from "@permitzip/bim-script";
+
+const ERV_SPEC: ErvPsychrometricSizingSpec = {
+  mark: "ERV-1",
+  device_type: "enthalpy_wheel",
+  oa_cfm: 3000,
+  ea_cfm: 3000,
+  supply_cfm: 3000,
+  elevation_ft: 0,
+  sensible_effectiveness: 0.75,
+  latent_effectiveness: 0.7,
+  eatr_pct: 2,
+  oacf: 1.02,
+  climate_zone: "4A",
+  operating_hours_per_year: 3500,
+  cooling: { oa_db_f: 95, oa_wb_f: 75, ea_db_f: 75, ea_rh_pct: 50 },
+  heating: { oa_db_f: 10, oa_rh_pct: 70, ea_db_f: 70, ea_rh_pct: 35 },
+  oa_pd_inwg: 0.75,
+  ea_pd_inwg: 0.75,
+  fan_efficiency: 0.65,
+  motor_efficiency: 0.9,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.erv_psychrometric_sizing"], kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  notes: {
+    publicNote: "Size ERV-1 across summer and winter design conditions and place its live ASHRAE 90.1 / AHRI 1060 calculation sheet block on M-507.",
+  },
+  run(ctx) {
+    const sized = mechanical.ervPsychrometricSizing(ctx, ERV_SPEC);
+    const block = mechanical.ervPsychrometricBlock(ERV_SPEC);
+
+    const sheet = documents.sheet(ctx, {
+      number: "M-507",
+      name: "ERV PSYCHROMETRIC SIZING & RECOVERY",
+      discipline: "mechanical",
+    });
+
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      { options: block.options },
+    );
+
+    ctx.report("ERV-1 psychrometric sizing", {
+      sheet: "M-507",
+      status: sized.status,
+      coolingRecoveredTons: sized.detail.cooling ? Number(sized.detail.cooling.total_tons.toFixed(2)) : null,
+      coolingErrNetPct: sized.detail.cooling ? Number((sized.detail.cooling.err_net * 100).toFixed(1)) : null,
+      heatingRecoveredMbh: sized.detail.heating ? Number(sized.detail.heating.total_mbh.toFixed(2)) : null,
+      frostRisk: sized.detail.frost.frost_risk,
+      preheatMbh: Number(sized.detail.frost.preheat_mbh.toFixed(2)),
+      fanPenaltyKw: Number(sized.detail.fan_balance.fan_penalty_kw.toFixed(3)),
+      recoveryCop: Number(sized.detail.fan_balance.recovery_cop.toFixed(1)),
+      codeCompliance: sized.detail.code_check.status,
+    });
+  },
+});
+```
+
+</details>
+
+## mechanical.ervPsychrometricBlock
+
+Build a live `mech.erv_psychrometric_sizing` ERV/HRV psychrometric sizing calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates device type, airflows, altitude, effectiveness, EATR/OACF, cooling and heating air states, climate zone, frost threshold, and core airway resistance upfront before placing on a mechanical sheet.
+
+```ts
+ervPsychrometricBlock(spec: ErvPsychrometricSizingSpec): ErvPsychrometricBlockResult
+```
+
+Topics: mechanical, hvac, erv, hrv, energy recovery, calc block, calculation sheet, ASHRAE 90.1, AHRI 1060, frost control, core static loss, mech.erv_psychrometric_sizing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE 90.1-2022 §6.5.6.1 / AHRI 1060 ERV psychrometric sizing and live
+ * calculation sheet block on sheet M-507.
+ *
+ * Evaluates a 3,000 cfm 100% outdoor-air desiccant enthalpy wheel (ERV-1)
+ * under dual-season summer and winter design conditions in Climate Zone 4A,
+ * checks mandatory ASHRAE 90.1-2022 Table 6.5.6.1-1 applicability and minimum
+ * enthalpy recovery ratio, verifies winter exhaust frost threshold and preheat
+ * requirements, balances core static fan power penalty against recovered
+ * cooling capacity, and places a live calculation block on sheet M-507.
+ *
+ * Run it: `npm run example -- erv-psychrometric-sizing`.
+ */
+import { defineScript, documents, mechanical, units, type ErvPsychrometricSizingSpec } from "@permitzip/bim-script";
+
+const ERV_SPEC: ErvPsychrometricSizingSpec = {
+  mark: "ERV-1",
+  device_type: "enthalpy_wheel",
+  oa_cfm: 3000,
+  ea_cfm: 3000,
+  supply_cfm: 3000,
+  elevation_ft: 0,
+  sensible_effectiveness: 0.75,
+  latent_effectiveness: 0.7,
+  eatr_pct: 2,
+  oacf: 1.02,
+  climate_zone: "4A",
+  operating_hours_per_year: 3500,
+  cooling: { oa_db_f: 95, oa_wb_f: 75, ea_db_f: 75, ea_rh_pct: 50 },
+  heating: { oa_db_f: 10, oa_rh_pct: 70, ea_db_f: 70, ea_rh_pct: 35 },
+  oa_pd_inwg: 0.75,
+  ea_pd_inwg: 0.75,
+  fan_efficiency: 0.65,
+  motor_efficiency: 0.9,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.erv_psychrometric_sizing"], kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  notes: {
+    publicNote: "Size ERV-1 across summer and winter design conditions and place its live ASHRAE 90.1 / AHRI 1060 calculation sheet block on M-507.",
+  },
+  run(ctx) {
+    const sized = mechanical.ervPsychrometricSizing(ctx, ERV_SPEC);
+    const block = mechanical.ervPsychrometricBlock(ERV_SPEC);
+
+    const sheet = documents.sheet(ctx, {
+      number: "M-507",
+      name: "ERV PSYCHROMETRIC SIZING & RECOVERY",
+      discipline: "mechanical",
+    });
+
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      { options: block.options },
+    );
+
+    ctx.report("ERV-1 psychrometric sizing", {
+      sheet: "M-507",
+      status: sized.status,
+      coolingRecoveredTons: sized.detail.cooling ? Number(sized.detail.cooling.total_tons.toFixed(2)) : null,
+      coolingErrNetPct: sized.detail.cooling ? Number((sized.detail.cooling.err_net * 100).toFixed(1)) : null,
+      heatingRecoveredMbh: sized.detail.heating ? Number(sized.detail.heating.total_mbh.toFixed(2)) : null,
+      frostRisk: sized.detail.frost.frost_risk,
+      preheatMbh: Number(sized.detail.frost.preheat_mbh.toFixed(2)),
+      fanPenaltyKw: Number(sized.detail.fan_balance.fan_penalty_kw.toFixed(3)),
+      recoveryCop: Number(sized.detail.fan_balance.recovery_cop.toFixed(1)),
+      codeCompliance: sized.detail.code_check.status,
+    });
   },
 });
 ```

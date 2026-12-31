@@ -142,6 +142,7 @@ describe("the catalogue", () => {
       "mech.duct_system_pressure",
       "mech.dwelling_ventilation",
       "mech.energy_code_check",
+      "mech.erv_psychrometric_sizing",
       "mech.fabric_duct_airflow",
       "mech.fabric_duct_outlets",
       "mech.heat_pump_electrical",

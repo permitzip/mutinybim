@@ -9186,6 +9186,21 @@ export default defineScript({
     searchPhrases: ["how much fresh air does an apartment need", "whole-house ventilation rate"],
   },
   {
+    name: "mechanical.ervPsychrometricSizing",
+    summary: "Size and check an Energy Recovery Ventilator (ERV/HRV) per ASHRAE Fundamentals Ch. 1, AHRI 1060, ASHRAE 90.1-2022 §6.5.6.1, and ASHRAE HVAC Systems & Equipment Ch. 26 (`mech.erv_psychrometric_sizing`). Evaluates altitude-corrected moist-air psychrometrics, unbalanced flow capacity ratio (C_min/C_max), EATR and OACF across five device types (`enthalpy_wheel`, `enthalpy_core`, `sensible_plate`, `heat_pipe`, `runaround_loop`), single- or dual-season cooling and heating recovered MBH/tons and OA coil load reduction, ASHRAE 90.1-2022 Tables 6.5.6.1-1 (< 8,000 hrs/yr) and 6.5.6.1-2 (>= 8,000 hrs/yr) applicability and minimum ERR, winter exhaust frost threshold and OA preheat capacity, and core static airway resistance fan power penalty vs recovered thermal demand. Read-only. Put `mech.erv_psychrometric_sizing` in `reads.calc`.",
+    signature: "ervPsychrometricSizing(ctx: ScriptContext, spec: ErvPsychrometricSizingSpec): ErvPsychrometricSizingResult",
+    example: kitExampleSource("erv-psychrometric-sizing"),
+    topics: ["mechanical", "hvac", "erv", "hrv", "energy recovery", "enthalpy wheel", "enthalpy core", "sensible plate", "heat pipe", "runaround loop", "AHRI 1060", "ASHRAE 90.1", "6.5.6.1", "enthalpy recovery ratio", "EATR", "OACF", "frost control", "preheat", "airway resistance", "core static loss", "psychrometrics", "mech.erv_psychrometric_sizing"],
+    searchPhrases: ["size an ERV energy recovery ventilator", "check ASHRAE 90.1 energy recovery effectiveness and frost preheat"],
+  },
+  {
+    name: "mechanical.ervPsychrometricBlock",
+    summary: "Build a live `mech.erv_psychrometric_sizing` ERV/HRV psychrometric sizing calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates device type, airflows, altitude, effectiveness, EATR/OACF, cooling and heating air states, climate zone, frost threshold, and core airway resistance upfront before placing on a mechanical sheet.",
+    signature: "ervPsychrometricBlock(spec: ErvPsychrometricSizingSpec): ErvPsychrometricBlockResult",
+    example: kitExampleSource("erv-psychrometric-sizing"),
+    topics: ["mechanical", "hvac", "erv", "hrv", "energy recovery", "calc block", "calculation sheet", "ASHRAE 90.1", "AHRI 1060", "frost control", "core static loss", "mech.erv_psychrometric_sizing"],
+  },
+  {
     name: "mechanical.dryerExhaustLength",
     summary: "Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions. Name the route's two ends, the dryer (or the first duct after its transition duct) and the outlet terminal, or give the duct as `pieces`. You give the allowed length, the diameter it is for and each elbow's allowance with their source: none is built in, because they differ. Straight duct is measured between fitting faces, and an elbow's allowance stands for the whole elbow. On ok, run.values has straight_ft, elbows, fitting_allowance_ft, transition_duct_ft, developed_ft, allowable_ft, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. An open joint, a branch, a size change, a fan the basis isn't for, an elbow with no allowance or anything left unsaid gives `Not verified` with the reason in run.issues. Say 0 for no transition duct and no duct inside the terminal. Compared before rounding. Edits nothing, never looks for dryers, and doesn't check material, joints, where the duct ends, makeup air or airflow. Put `mech.dryer_exhaust_length` in reads.calc.",
     signature: "dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult",
