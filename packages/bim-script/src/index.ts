@@ -604,6 +604,13 @@ export type {
   NdsTimberColumnResult,
   NdsTimberColumnStatus,
 } from "./kit-nds-timber-column";
+export type {
+  ElectricalSelectiveCoordinationBlock,
+  ElectricalSelectiveCoordinationBlockSpec,
+  ElectricalSelectiveCoordinationSpec,
+  ElectricalSelectiveDeviceType,
+  ElectricalSelectiveSystemClass,
+} from "./kit-selective-coordination";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

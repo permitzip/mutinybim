@@ -136,6 +136,7 @@ describe("the catalogue", () => {
       "electrical.photometrics_egress",
       "electrical.photometrics_normal",
       "electrical.photometrics_site",
+      "electrical.selective_coordination",
       "mech.building_envelope_summary",
       "mech.condensation_risk",
       "mech.dryer_exhaust_length",

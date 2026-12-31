@@ -50,6 +50,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
 - [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
 - [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+- [`electrical.selectiveCoordination`](#electricalselectivecoordination): Runs `electrical.selective_coordination` (NEC 2023 §§700.32 Emergency, 701.32 Legally Required Standby, 708.54 COPS, 517.31(G) Health Care 0.10 s threshold, and IEEE Std 242 Buff Book) for an upstream/downstream OCPD pair in series at a given bolted fault current `availableFaultKa`.
+- [`electrical.selectiveCoordinationBlock`](#electricalselectivecoordinationblock): Builds a live NEC 700/701/708/517 & IEEE Std 242 OCPD selective coordination calculation sheet block payload (`{ template: "electrical.selective_coordination", options }`) for `documents.placeCalcBlock`.
 
 ## electrical.placeConduitBox
 
@@ -1936,6 +1938,83 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     electrical.setSupplyStandard(ctx, "iec_400_230");
+  },
+});
+```
+
+</details>
+
+## electrical.selectiveCoordination
+
+Runs `electrical.selective_coordination` (NEC 2023 §§700.32 Emergency, 701.32 Legally Required Standby, 708.54 COPS, 517.31(G) Health Care 0.10 s threshold, and IEEE Std 242 Buff Book) for an upstream/downstream OCPD pair in series at a given bolted fault current `availableFaultKa`. Checks published generic fuse selectivity ratios (2:1 Class J/RK1/L, 4:1 Class RK5), breaker magnetic instantaneous pickup overlap versus fault current, and time-current clearing margins at overload (6x), intermediate, and maximum bolted fault currents against the required coordinating time interval (CTI), returning pass/fail status and corrective actions. Read-only. Put `electrical.selective_coordination` in `reads.calc`.
+
+```ts
+selectiveCoordination(ctx: ScriptContext, spec: ElectricalSelectiveCoordinationSpec): RunResult
+```
+
+Topics: electrical, selective coordination, OCPD, NEC 700.32, NEC 701.32, NEC 708.54, NEC 517.31, IEEE 242, Buff Book, fuse selectivity ratio, Class J fuse, Class RK1, Class L, Class RK5, MCCB, LSIG, ICCB, instantaneous overlap, short-time delay, CTI, clearing margin, emergency system, healthcare essential, electrical.selective_coordination
+
+Search phrases: selective coordination study NEC 700.32, OCPD selective coordination fuse ratio and breaker instantaneous overlap, check NEC 517.31 health care selective coordination 0.1 second, IEEE 242 Buff Book breaker clearing margin CTI, emergency generator feeder selective coordination
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.selective_coordination"] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.selectiveCoordination(ctx, {
+      systemClass: "emergency_700",
+      availableFaultKa: 35,
+      systemVoltageV: 480,
+      upstreamDeviceType: "fuse_class_j",
+      upstreamRatingA: 400,
+      downstreamDeviceType: "fuse_class_j",
+      downstreamRatingA: 200,
+      mark: "SC-EM-01",
+    });
+    if (res.ok) ctx.report("Selective coordination", res.run.values);
+  },
+});
+```
+
+</details>
+
+## electrical.selectiveCoordinationBlock
+
+Builds a live NEC 700/701/708/517 & IEEE Std 242 OCPD selective coordination calculation sheet block payload (`{ template: "electrical.selective_coordination", options }`) for `documents.placeCalcBlock`. Validates system class, fault current, fuse/breaker pair types, and trip settings upfront so sheet output matches `electrical.selectiveCoordination` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+selectiveCoordinationBlock(spec: ElectricalSelectiveCoordinationBlockSpec): ElectricalSelectiveCoordinationBlock
+```
+
+Topics: electrical, selective coordination, calc block, live block, sheet, placeCalcBlock, NEC 700.32, IEEE 242, electrical.selective_coordination
+
+Search phrases: place selective coordination calc block on sheet, selective coordination calculation sheet block NEC 700
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-711", name: "SELECTIVE COORDINATION STUDY", discipline: "electrical" });
+    const block = electrical.selectiveCoordinationBlock({
+      systemClass: "emergency_700",
+      availableFaultKa: 35,
+      upstreamDeviceType: "fuse_class_j",
+      upstreamRatingA: 400,
+      downstreamDeviceType: "fuse_class_j",
+      downstreamRatingA: 200,
+      mark: "SC-EM-01",
+    });
+    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+    ctx.report("Selective coordination block", { itemId, template: block.template });
   },
 });
 ```

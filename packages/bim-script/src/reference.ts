@@ -10498,6 +10498,34 @@ export type TransformerCandidatesResult = { readonly refused: string } | {
 export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
 
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
+export type ElectricalSelectiveSystemClass = "emergency_700" | "standby_701" | "cops_708" | "healthcare_517" | "general_industrial";
+export type ElectricalSelectiveDeviceType = "fuse_class_j" | "fuse_class_rk1" | "fuse_class_l" | "fuse_class_rk5" | "mccb_thermal_magnetic" | "mccb_electronic_lsig" | "iccb_power_breaker";
+export interface ElectricalSelectiveCoordinationSpec {
+  readonly systemClass: ElectricalSelectiveSystemClass;
+  readonly availableFaultKa: number;
+  readonly systemVoltageV?: number;
+  readonly upstreamDeviceType: ElectricalSelectiveDeviceType;
+  readonly upstreamRatingA: number;
+  readonly downstreamDeviceType: ElectricalSelectiveDeviceType;
+  readonly downstreamRatingA: number;
+  readonly upstreamInstantaneousEnabled?: boolean;
+  readonly upstreamInstantaneousPickupMult?: number;
+  readonly upstreamShortTimePickupMult?: number;
+  readonly upstreamShortTimeDelayS?: number;
+  readonly downstreamInstantaneousPickupMult?: number;
+  readonly downstreamClearingTimeS?: number;
+  readonly requiredCtiS?: number;
+  readonly targetCoordinationTimeS?: number;
+  readonly upstreamMark?: string;
+  readonly downstreamMark?: string;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+export type ElectricalSelectiveCoordinationBlockSpec = ElectricalSelectiveCoordinationSpec;
+export interface ElectricalSelectiveCoordinationBlock {
+  readonly template: "electrical.selective_coordination";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;

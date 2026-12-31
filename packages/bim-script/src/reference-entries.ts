@@ -6097,6 +6097,22 @@ export default defineScript({
     topics: ["supply standard", "set supply standard", "voltage standard", "400/230 V", "400Y/230", "230V single-pole", "400V three-phase", "IEC", "European", "network-400-230v"],
   },
   {
+    name: "electrical.selectiveCoordination",
+    summary: "Runs `electrical.selective_coordination` (NEC 2023 §§700.32 Emergency, 701.32 Legally Required Standby, 708.54 COPS, 517.31(G) Health Care 0.10 s threshold, and IEEE Std 242 Buff Book) for an upstream/downstream OCPD pair in series at a given bolted fault current `availableFaultKa`. Checks published generic fuse selectivity ratios (2:1 Class J/RK1/L, 4:1 Class RK5), breaker magnetic instantaneous pickup overlap versus fault current, and time-current clearing margins at overload (6x), intermediate, and maximum bolted fault currents against the required coordinating time interval (CTI), returning pass/fail status and corrective actions. Read-only. Put `electrical.selective_coordination` in `reads.calc`.",
+    signature: "selectiveCoordination(ctx: ScriptContext, spec: ElectricalSelectiveCoordinationSpec): RunResult",
+    example: layout(`    const res = electrical.selectiveCoordination(ctx, {\n      systemClass: "emergency_700",\n      availableFaultKa: 35,\n      systemVoltageV: 480,\n      upstreamDeviceType: "fuse_class_j",\n      upstreamRatingA: 400,\n      downstreamDeviceType: "fuse_class_j",\n      downstreamRatingA: 200,\n      mark: "SC-EM-01",\n    });\n    if (res.ok) ctx.report("Selective coordination", res.run.values);`, '{ calc: ["electrical.selective_coordination"] }'),
+    searchPhrases: ["selective coordination study NEC 700.32", "OCPD selective coordination fuse ratio and breaker instantaneous overlap", "check NEC 517.31 health care selective coordination 0.1 second", "IEEE 242 Buff Book breaker clearing margin CTI", "emergency generator feeder selective coordination"],
+    topics: ["electrical", "selective coordination", "OCPD", "NEC 700.32", "NEC 701.32", "NEC 708.54", "NEC 517.31", "IEEE 242", "Buff Book", "fuse selectivity ratio", "Class J fuse", "Class RK1", "Class L", "Class RK5", "MCCB", "LSIG", "ICCB", "instantaneous overlap", "short-time delay", "CTI", "clearing margin", "emergency system", "healthcare essential", "electrical.selective_coordination"],
+  },
+  {
+    name: "electrical.selectiveCoordinationBlock",
+    summary: "Builds a live NEC 700/701/708/517 & IEEE Std 242 OCPD selective coordination calculation sheet block payload (`{ template: \"electrical.selective_coordination\", options }`) for `documents.placeCalcBlock`. Validates system class, fault current, fuse/breaker pair types, and trip settings upfront so sheet output matches `electrical.selectiveCoordination` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "selectiveCoordinationBlock(spec: ElectricalSelectiveCoordinationBlockSpec): ElectricalSelectiveCoordinationBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "E-711", name: "SELECTIVE COORDINATION STUDY", discipline: "electrical" });\n    const block = electrical.selectiveCoordinationBlock({\n      systemClass: "emergency_700",\n      availableFaultKa: 35,\n      upstreamDeviceType: "fuse_class_j",\n      upstreamRatingA: 400,\n      downstreamDeviceType: "fuse_class_j",\n      downstreamRatingA: 200,\n      mark: "SC-EM-01",\n    });\n    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });\n    ctx.report("Selective coordination block", { itemId, template: block.template });`, '{ kinds: ["sheet"] }'),
+    searchPhrases: ["place selective coordination calc block on sheet", "selective coordination calculation sheet block NEC 700"],
+    topics: ["electrical", "selective coordination", "calc block", "live block", "sheet", "placeCalcBlock", "NEC 700.32", "IEEE 242", "electrical.selective_coordination"],
+  },
+  {
     name: "documents.keynote",
     summary: "Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key (\"P1\", \"M1\"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views. A section or elevation counts what it draws: an element wholly behind others is left off the list, unless a keynote tag on that view points to it.",
     signature: "keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void",

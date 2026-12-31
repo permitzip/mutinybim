@@ -993,6 +993,8 @@ electrical.runExteriorPhotometrics :: runExteriorPhotometrics(ctx: ScriptContext
 electrical.runPhotometrics :: runPhotometrics<T = unknown>(ctx: ScriptContext, spec?: PhotometricsRunSpec): T
 electrical.saveDemandProfile :: saveDemandProfile(ctx: ScriptContext, spec: DemandProfileSaveSpec): string
 electrical.schoolLightingMinimum2020 :: schoolLightingMinimum2020(area: Measure): SchoolLightingMinimum
+electrical.selectiveCoordination :: selectiveCoordination(ctx: ScriptContext, spec: ElectricalSelectiveCoordinationSpec): RunResult
+electrical.selectiveCoordinationBlock :: selectiveCoordinationBlock(spec: ElectricalSelectiveCoordinationBlockSpec): ElectricalSelectiveCoordinationBlock
 electrical.setBranchWire :: setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult
 electrical.setBranchWireSettings :: setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void
 electrical.setDemandProfile :: setDemandProfile(ctx: ScriptContext, node: string | PlacedPart, spec: NodeDemandProfileSpec): void

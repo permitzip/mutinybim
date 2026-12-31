@@ -20,6 +20,7 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import { selectiveCoordination, selectiveCoordinationBlock } from "./kit-selective-coordination";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -29,6 +30,13 @@ export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, P
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 export type { TransformerCandidateCheck, TransformerCandidatesResult, TransformerCandidatesSpec } from "./kit-transformer-candidates";
+export type {
+  ElectricalSelectiveCoordinationBlock,
+  ElectricalSelectiveCoordinationBlockSpec,
+  ElectricalSelectiveCoordinationSpec,
+  ElectricalSelectiveDeviceType,
+  ElectricalSelectiveSystemClass,
+} from "./kit-selective-coordination";
 export type {
   AnnualDaylightNoteCode,
   AnnualDaylightOccupiedHoursSpec,
@@ -1529,4 +1537,17 @@ export const electrical = {
     });
     return standard;
   },
+
+  /**
+   * Evaluates OCPD selective coordination for an upstream/downstream fuse or
+   * breaker pair at a given bolted fault current per NEC 2023 §§700.32, 701.32,
+   * 708.54, 517.31(G), and IEEE Std 242 (Buff Book). Read-only.
+   */
+  selectiveCoordination,
+
+  /**
+   * Builds a live calculation sheet block payload (`{ template: "electrical.selective_coordination", options }`)
+   * ready for `documents.placeCalcBlock`.
+   */
+  selectiveCoordinationBlock,
 };
