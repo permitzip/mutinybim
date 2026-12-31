@@ -126,6 +126,14 @@ describe("civil.irrigationPlan", () => {
     await expect(plan({ zones: [{ ...LAWN, valveId: "irr-h1", heads: [{ ids: ["irr-h2"], source: SOURCE }] }] })).rejects.toThrow(/irr-h1 has fewer than two pipe connectors/);
   });
 
+  it("does not count a head as the water source or feed a valve backwards through its outlet", async () => {
+    await expect(plan({ zones: [BED], supply: { partId: "irr-h1", source: SOURCE } })).rejects.toThrow(/no pipe outlet/);
+    // The only path from the breaker to V1 is downstream through the breaker's outlet.
+    const backwards = await plan({ zones: [{ ...LAWN, valveId: "irr-pvb" }], supply: { partId: "irr-v1", source: SOURCE } });
+    expect(zone(backwards).supply).toBe("not_reached");
+    await expect(plan({ zones: [{ ...LAWN, heads: [{ ids: ["irr-v1"], source: SOURCE }] }] })).rejects.toThrow(/also be a valve/);
+  });
+
   it("puts no head on a valve's supply side under that valve", async () => {
     // H2 moves from the lateral to the branch that feeds the other valve, upstream of V1.
     const edits = [{ type: "disconnect_run", elementId: "irr-arm-s2", port: "end" }, { type: "disconnect_run", elementId: "irr-feed-s2", port: "end" }, { type: "move_elements", ids: ["irr-h2"], delta: { x: -4500, y: -7750 } }, { type: "connect_runs", a: { elementId: "irr-feed-s2", port: "end" }, b: { elementId: "irr-h2", port: "in" } }];

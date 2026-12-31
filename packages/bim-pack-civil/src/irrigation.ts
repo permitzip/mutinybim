@@ -116,13 +116,13 @@ const pipeRun = (el: BimElement | undefined): el is RunSegment => el?.kind === "
 
 function pipePorts(elements: Elements, p: PartInstance): string[] {
   const type = elements[p.typeId];
-  return type?.kind === "part_type" ? type.definition.connectors.filter((c) => c.domain === "pipe").map((c) => partNode(p.id, c.id)) : [];
+  return type?.kind === "part_type" && isLiveElement(type) ? [...new Set(type.definition.connectors.filter((c) => c.domain === "pipe").map((c) => partNode(p.id, c.id)))] : [];
 }
 
-/** Whether a connector's node is one the part declares as its way in. */
-function isInlet(elements: Elements, node: string): boolean {
+/** Keep the declared inlet and outlet distinct when tracing either side of a valve. */
+function direction(elements: Elements, node: string) {
   const [id = node] = node.split("#"), p = part(elements, id), type = p ? elements[p.typeId] : undefined;
-  return p !== null && type?.kind === "part_type" && type.definition.connectors.some((c) => c.flowDirection === "in" && partNode(p.id, c.id) === node);
+  return p && type?.kind === "part_type" ? type.definition.connectors.find((c) => c.domain === "pipe" && partNode(p.id, c.id) === node)?.flowDirection : undefined;
 }
 
 /** Everything joined to `starts`, not going through a part in `stops`. `ports` are where it came to one of those. */
@@ -130,8 +130,10 @@ function follow(elements: Elements, starts: readonly string[], stops: ReadonlySe
   const nodes = new Set(starts), stack = [...starts], met = new Set<string>(), ports = new Set<string>();
   for (let n = stack.pop(); n !== undefined; n = stack.pop()) for (const next of runNeighbours(elements, n)) {
     const id = next.split("#")[0] ?? next;
+    const el = elements[id];
+    if (!isLiveElement(el) || (el.kind === "part" && el.planned)) continue;
     if (stops.has(id)) { met.add(id); ports.add(next); continue; }
-    if (!nodes.has(next) && elements[id]) { nodes.add(next); stack.push(next); }
+    if (!nodes.has(next)) { nodes.add(next); stack.push(next); }
   }
   return { met, nodes, ports };
 }
@@ -173,10 +175,17 @@ export function irrigationPlan(model: ModelState, input: IrrigationPlanInput): I
   for (const id of named) {
     const el = elements[id];
     if (el?.kind === "run_fitting") return { refused: `${id} sits on a pipe that stays one piece, so nothing shows which side it closes. Place the valve as a part and join a pipe to each end.` };
-    if (!part(elements, id)) return { refused: `${id} isn't a placed part in this model.` };
-    if (valves.has(id)) return { refused: `${id} is named twice. Give each zone its own valve.` };
     const placed = part(elements, id);
-    if (input.zones.some((z) => z.valveId === id) && placed && pipePorts(elements, placed).length < 2) return { refused: `${id} has fewer than two pipe connectors, so it can't shut off a zone. A valve needs a pipe in and a pipe out.` };
+    if (!placed) return { refused: `${id} isn't a placed part in this model.` };
+    if (valves.has(id)) return { refused: `${id} is named twice. Give each zone its own valve.` };
+    const ports = pipePorts(elements, placed);
+    if (id === input.supply?.partId) {
+      if (!ports.some((n) => direction(elements, n) !== "in")) return { refused: `${id} has no pipe outlet to supply water.` };
+    } else {
+      if (ports.length < 2) return { refused: `${id} has fewer than two pipe connectors, so it can't shut off a zone. A valve needs a pipe in and a pipe out.` };
+      if (!ports.some((n) => direction(elements, n) !== "out" && ports.some((m) => n !== m && direction(elements, m) !== "in"))) return { refused: `${id} needs a distinct pipe inlet and outlet to shut off a zone.` };
+    }
+    used.add(id);
     valves.add(id);
   }
   const supplyId = input.supply?.partId ?? null;
@@ -198,12 +207,12 @@ export function irrigationPlan(model: ModelState, input: IrrigationPlanInput): I
     if (spec.runMinutes !== undefined && !spec.runSource) return { refused: `Say where the run time of ${spec.zoneId} comes from, as runSource.` };
     const devices: IrrigationDevice[] = [], throws: { readonly index: number; readonly t: Throw }[] = [], reached = new Set<string>();
     let allThrown = true, heads = 0;
-    const claim = (id: string): string | null => (used.has(id) ? `${id} is in two zones or named twice.` : (used.add(id), null));
+    const claim = (id: string): string | null => (used.has(id) ? `${id} is in two zones or named twice. A head cannot also be a valve or supply.` : (used.add(id), null));
     const feedOf = (starts: readonly string[]): Pick<IrrigationDevice, "feed" | "valveIds"> => {
       const { met, nodes, ports } = follow(elements, starts, valves);
       for (const n of nodes) reached.add(n);
       // A valve met only at its way in shuts off nothing here: this is on its supply side.
-      const shuts = new Set([...ports].filter((n) => !isInlet(elements, n)).map((n) => n.split("#")[0] ?? n));
+      const shuts = new Set([...ports].filter((n) => direction(elements, n) !== "in").map((n) => n.split("#")[0] ?? n));
       const others = [...shuts].filter((id) => id !== spec.valveId && id !== supplyId).sort();
       if (starts.length === 0 || (met.size === 0 && nodes.size === starts.length && !starts.some((s) => pipeRun(elements[s])))) return { feed: "loose", valveIds: [] };
       if (supplyId !== null && met.has(supplyId)) return { feed: "no_valve", valveIds: others };
@@ -269,8 +278,9 @@ export function irrigationPlan(model: ModelState, input: IrrigationPlanInput): I
 
     let supply: IrrigationZone["supply"] = "not_checked";
     if (spec.valveId && supplyId) {
-      const valve = part(elements, spec.valveId), ways = valve ? pipePorts(elements, valve).map((n) => follow(elements, [n], valves).met) : [];
-      supply = ways.some((m) => m.has(supplyId)) ? "connected" : ways.some((m) => [...m].some((id) => id !== spec.valveId)) ? "behind_valve" : "not_reached";
+      const valve = part(elements, spec.valveId);
+      const ways = valve ? pipePorts(elements, valve).filter((n) => direction(elements, n) !== "out").map((n) => follow(elements, [n], valves)) : [];
+      supply = ways.some(({ ports }) => [...ports].some((n) => n.split("#")[0] === supplyId && direction(elements, n) !== "in")) ? "connected" : ways.some(({ met }) => [...met].some((id) => id !== spec.valveId && id !== supplyId)) ? "behind_valve" : "not_reached";
     }
 
     for (const n of [...reached].sort()) {
