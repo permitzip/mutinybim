@@ -15450,7 +15450,8 @@ Run it: `npm run example -- roof-drainage-review`, or paste it to an assistant c
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Run with npm run example -- roof-drainage-review
- * Reviews a roof's drains before and after they are finished, then prints the review on a sheet as a live block.
+ * Reviews a roof's drains before and after they are finished, adds a parapet scupper to see how deep water would stand
+ * behind it with every drain blocked, then prints the review on a sheet as a live block.
  * The rainfall is an example. Use the 100-year, 1-hour rate for your site from approved local weather data.
  */
 import { building, defineScript, documents, equipment, plumbing, routes, units } from "@permitzip/bim-script";
@@ -15489,12 +15490,14 @@ export default defineScript({
       plumbing.setSystemDesign(ctx, system.id, { rainfallInPerHr: RAIN_IN_PER_HR });
       return part.id;
     };
-    const tell = (title: string) => {
-      const r = plumbing.reviewRoofDrainage(ctx, { roof });
+    const tell = (title: string, scuppers: string[] = []) => {
+      const r = plumbing.reviewRoofDrainage(ctx, { roof, scuppers });
       ctx.report(title, {
         roofSqFt: Math.round(units.in_(r.area, "ft2")),
         drains: r.drains.map((d) => ({ mark: d.mark, role: d.role, gpm: d.flow === null ? null : units.in_(d.flow, "gpm") })),
         waterBeforeOverflowIn: r.overflows.map((o) => (o.standsAtDrain === null ? null : Math.round(units.in_(o.standsAtDrain, "in") * 100) / 100)),
+        // With every drain blocked. Whether the roof can carry it is a structural question.
+        drainsBlocked: r.standingWater.unknown ?? { depthIn: Math.round(units.in_(r.standingWater.depth!, "in") * 100) / 100, psf: Math.round(units.in_(r.standingWater.load!, "psf") * 10) / 10 },
         problems: r.problems.map((p) => p.problem),
       });
     };
@@ -15507,8 +15510,14 @@ export default defineScript({
     drain("ORD-1", "builtin:plumbing-overflow-roof-drain@1", 23, { id: "study-overflow", name: "Overflow" }, 1200);
     tell("Area entered and an overflow added");
 
+    // The roof's edge is 3 3/4 in. above its low point, and the scupper's sill is 2 in. above that.
+    const parapet = building.wall(ctx, { level, from: nw, to: ne, thickness: inch(8), height: inch(42) });
+    const scupper = plumbing.placeRoofScupper(ctx, { level, wall: parapet, along: ft(20), outside: at(20, 40), height: inch(8 + 3.75 + 2), mark: "OS-1" });
+    const openings = scupper.opening === null ? [] : [scupper.opening];
+    tell("A scupper through the parapet", openings);
+
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "ROOF DRAINAGE" });
-    documents.placeCalcBlock(ctx, sheet, "plumbing.roof_drainage", { x: mm(20), y: mm(20) }, { subjectId: roof, title: "ROOF DRAINAGE" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.roof_drainage", { x: mm(20), y: mm(20) }, { subjectId: roof, title: "ROOF DRAINAGE", options: { scuppers: openings.join(",") } });
     ctx.label("Roof drains reviewed against the roof");
   },
 });
@@ -38848,9 +38857,11 @@ Run it: `npm run example -- discipline-plan-labels`, or paste it to an assistant
  * - a framing plan (structure), which prints each beam's size.
  *
  * A discipline plan prints another discipline's members (beams, columns,
- * walls, slabs, footings) without their automatic labels. To show them, list
- * the discipline in `showReferenceDisciplines` (`["structure"]`, or `["all"]`)
- * or give the members a category override that sets their tone.
+ * walls, slabs, footings) without their automatic labels. To print them, set
+ * `referenceLabels` (`["structure"]`, or `["all"]` for every discipline).
+ * `showReferenceDisciplines: ["all"]` brings in the other trades' work above the
+ * cut and every section mark, and prints none of their labels. The coordination
+ * plan asks for the beam sizes back.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- discipline-plan-labels`.
@@ -38890,6 +38901,12 @@ export default defineScript({
     const mechanical = documents.planView(ctx, { level, name: "Level 2 - Mechanical", scale: 96, discipline: "mechanical", crop });
     // Framing plan: the structural engineer's own plan prints every size.
     const framing = documents.planView(ctx, { level, name: "Level 2 - Framing", scale: 96, discipline: "structure", crop });
+
+    // Every trade's work for reference, and none of its labels until they are asked for.
+    const coordination = documents.planView(ctx, { level, name: "Level 2 - Coordination", scale: 96, discipline: "mechanical", showReferenceDisciplines: ["all"], crop });
+    documents.setView(ctx, coordination, { referenceLabels: ["structure"] });
+    const { showReferenceDisciplines, referenceLabels } = documents.viewSettings(ctx, coordination);
+    ctx.report("Coordination plan", { showReferenceDisciplines, referenceLabels });
 
     const sheet = documents.sheet(ctx, { number: "E-901", name: "Electrical room plans" });
     documents.place(ctx, sheet, power, { x: units.mm(150), y: units.mm(200) });
@@ -55290,6 +55307,104 @@ export default defineScript({
     documents.placeCalcBlock(ctx, sheet, "struct.asce7_seismic_vertical_distribution", { x: units.mm(25), y: units.mm(20) }, {
       title: "SEISMIC VERTICAL DISTRIBUTION & OVERTURNING (SYNTHETIC CASE)",
       options: flat,
+    });
+  },
+});
+```
+
+## Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)
+
+Runs struct.asce7_seismic_drift via structural.seismicDriftCheck on a synthetic 3-story frame: amplified deflection δ_x = C_d·δ_xe/I_e (Eq. 12.8-15), story drift Δ_x and drift ratio Δ_x/h_sx against Table 12.12-1 allowable drift, and §12.8.7 P-Delta stability coefficient θ (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (not_required / amplify / potentially_unstable), and a_d = 1/(1-θ) amplification. Shows null + 'Not checked' warnings when allowable_drift_ratio or P_x/V_x are omitted, then places the live calculation block via structural.seismicDriftBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- seismic-drift-pdelta`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/seismic-drift-pdelta.ts`](../../packages/bim-script/examples/seismic-drift-pdelta.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 §12.8.6 story drift, Table 12.12-1 allowable drift check, and
+ * §12.8.7 P-Delta stability coefficient (`struct.asce7_seismic_drift`) via
+ * `structural.seismicDriftCheck` and `structural.seismicDriftBlock`, plus a
+ * live calculation block placed on a new sheet.
+ *
+ * Every code/table coefficient (`cd`, `ie`, optional `allowable_drift_ratio`,
+ * optional `beta`) goes in with its explicit `{ value, source }`; none are
+ * hardcoded from tables silently. Omitting `allowable_drift_ratio` or per-story
+ * `gravity_load_px_kip` / `story_shear_vx_kip` returns `null` / `"not_checked"`
+ * with explicit `"Not checked"` warnings, never silent zero.
+ *
+ * Run it: `npm run example -- seismic-drift-pdelta`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame basis (use project structural analysis and ASCE 7-22 tables)";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Seismic story drift and P-Delta stability on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 §12.8.6 story drift and §12.8.7 P-Delta stability checks via structural.seismicDriftCheck on synthetic 3-story inputs, demonstrate amplify and drift-only (Not checked) cases, and place the live calculation block on a new sheet.",
+    });
+
+    const passingInputs = {
+      cd: { value: 4.0, source: "ASCE 7-22 Table 12.2-1 (example C_d = 4.0)" },
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II (example value)" },
+      allowable_drift_ratio: { value: 0.02, source: "ASCE 7-22 Table 12.12-1, Risk Category II other structures (0.020 h_sx)" },
+      stories: [
+        { name: "Story 1", story_height_ft: 15, elastic_displacement_in: 0.45, gravity_load_px_kip: 1500, story_shear_vx_kip: 300 },
+        { name: "Story 2", story_height_ft: 12, elastic_displacement_in: 0.9, gravity_load_px_kip: 1000, story_shear_vx_kip: 240 },
+        { name: "Story 3 (Roof)", story_height_ft: 12, elastic_displacement_in: 1.26, gravity_load_px_kip: 500, story_shear_vx_kip: 120 },
+      ],
+    };
+
+    const passing = structural.seismicDriftCheck(ctx, passingInputs);
+    const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_drift")?.references.count ?? 0;
+
+    ctx.report("Seismic drift & P-Delta (ASCE 7-22 §12.8.6 & §12.8.7)", {
+      passes: passing.passes,
+      governing_pdelta_status: passing.governingPDeltaStatus,
+      theta_max: passing.detail.thetaMax,
+      max_drift_ratio: passing.detail.maxDriftRatio,
+      max_drift_utilization: passing.detail.maxDriftUtilization,
+      max_theta: passing.detail.maxTheta,
+      stories: passing.detail.stories.map((st) => ({
+        name: st.name,
+        delta_x_in: st.amplifiedDisplacementIn,
+        drift_in: st.driftIn,
+        drift_ratio: st.driftRatio,
+        theta: st.theta,
+        pdelta_status: st.pdeltaStatus,
+        drift_pass: st.driftPass,
+      })),
+      reference_cases: checked,
+    });
+
+    // Drift-only run omitting allowable_drift_ratio and P_x/V_x: honest "Not checked" warnings, zero fabricated values.
+    const driftOnly = structural.seismicDriftCheck(ctx, {
+      cd: { value: 5.5, source: `${BASIS}: ASCE 7-22 Table 12.2-1` },
+      ie: { value: 1.0, source: `${BASIS}: ASCE 7-22 Table 1.5-2` },
+      stories: [
+        { name: "Level 2", story_height_ft: 14, elastic_displacement_in: 0.35 },
+        { name: "Roof", story_height_ft: 12, elastic_displacement_in: 0.65 },
+      ],
+    });
+    ctx.report("Drift-only (unchecked allowable & P-Delta)", {
+      passes: driftOnly.passes,
+      governing_pdelta_status: driftOnly.governingPDeltaStatus,
+      max_drift_ratio: driftOnly.detail.maxDriftRatio,
+      max_theta: driftOnly.detail.maxTheta,
+      warnings: driftOnly.calculation.ok ? driftOnly.calculation.run.issues.filter((i) => i.severity === "warning").map((i) => i.message) : [],
+    });
+
+    // Place the live calculation sheet block via structural.seismicDriftBlock + documents.placeCalcBlock.
+    const block = structural.seismicDriftBlock({ ...passingInputs, mark: "Synthetic 3-story frame" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC DRIFT & P-DELTA (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
     });
   },
 });

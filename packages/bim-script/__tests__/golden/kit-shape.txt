@@ -421,6 +421,7 @@ checks.uses :: uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<
 checks.validateFloorFinishCoverage :: validateFloorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageValidationSpec): FloorFinishCoverageValidation
 checks.vehicleSteer :: vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>
 checks.verificationCoverage :: verificationCoverage(ctx: ScriptContext, spec?: VerificationCoverageSpec): VerificationCoverageReport
+checks.wallSlabContact :: wallSlabContact(ctx: ScriptContext, spec: WallSlabContactSpec): WallSlabContactReport
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
 civil.addCadSurveyPipe :: addCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyNewPipeSpec): CivilCadSurveyNewPipe
 civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
@@ -461,6 +462,8 @@ civil.placeFeatureLineExchange :: placeFeatureLineExchange(ctx: ScriptContext, s
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
 civil.placeMassingComparison :: placeMassingComparison(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: Omit<CompareMassingSpec, "proForma">, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeMassingFit :: placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
+civil.placeNarrativeBlock :: placeNarrativeBlock(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, narrativeId: string, options?: CivilPlaceNarrativeBlockOptions): CivilPlacedNarrativeBlock
+civil.placeStandardDetail :: placeStandardDetail(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, detailId: string, options?: CivilPlaceStandardDetailOptions): CivilPlacedStandardDetail
 civil.placeStreetReference :: placeStreetReference(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, referenceId: string, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
@@ -497,6 +500,8 @@ civil.siteUtilities :: siteUtilities(ctx: ScriptContext, options?: CivilSiteUtil
 civil.siteZone :: siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string
 civil.slopeTieIn :: slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn
 civil.spotElevation :: spotElevation(ctx: ScriptContext, spec: CivilSpotElevationSpec): string
+civil.standardDetails :: standardDetails(spec?: CivilStandardDetailsFilter): readonly CivilStandardDetailSummary[]
+civil.standardNarratives :: standardNarratives(spec?: CivilStandardNarrativesFilter): readonly CivilStandardNarrativeSummary[]
 civil.stormHydraulics :: stormHydraulics(ctx: ScriptContext, options?: CivilStormHydraulicsSpec): unknown
 civil.stormNetwork :: stormNetwork(ctx: ScriptContext, options?: { readonly elementId?: string }): unknown
 civil.streetReferences :: streetReferences(ctx: ScriptContext): readonly CivilStreetReference[]
@@ -935,6 +940,7 @@ drafting.view :: view(ctx: ScriptContext, spec: DetailViewSpec): string
 effects.feeds :: feeds(ctx: ScriptContext, from: EffectHandleRef): readonly EffectPart[]
 effects.handles :: handles(ctx: ScriptContext, part?: string | PlacedPart): readonly EffectHandleInfo[]
 effects.simulate :: simulate(ctx: ScriptContext, steps: readonly EffectStep[]): EffectOutcome
+electrical.annualDaylightStudy :: annualDaylightStudy(ctx: ScriptContext, spec: AnnualDaylightStudySpec): AnnualDaylightStudyResult
 electrical.applyLibraryDemandProfile :: applyLibraryDemandProfile(ctx: ScriptContext, item: DemandProfileItem, spec?: { edition?: string; description?: string }): string
 electrical.boxFill :: boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult
 electrical.branchWireSettings :: branchWireSettings(ctx: ScriptContext): BranchWireSettings
@@ -1411,6 +1417,8 @@ structural.saveSteelFloor :: saveSteelFloor(ctx: ScriptContext, idOrFloor: strin
 structural.saveSteelRoof :: saveSteelRoof(ctx: ScriptContext, idOrRoof: string): { parts: string[]; replaced: number }
 structural.saveWallFraming :: saveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveWoodDesign :: saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo | SlopedMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string
+structural.seismicDriftBlock :: seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOptions
+structural.seismicDriftCheck :: seismicDriftCheck(ctx: ScriptContext, spec: SeismicDriftCheckSpec): SeismicDriftCheckResult
 structural.serviceContacts :: serviceContacts(ctx: ScriptContext, options?: ServiceContactsOptions): ServiceContactsInfo
 structural.serviceability :: serviceability(ctx: ScriptContext, spec?: StructuralServiceabilityInput): StructuralServiceabilityReadResult
 structural.setStudPacks :: setStudPacks(ctx: ScriptContext, framing: string, packs: readonly { readonly id: string; readonly at: Measure; readonly plies: number }[]): void

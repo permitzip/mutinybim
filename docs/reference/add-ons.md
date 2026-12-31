@@ -45,7 +45,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 34 |
+| Pack reads | 35 |
 | Parameter sets | 9 |
 | Position policies | 1 |
 | Preview calculations | 1 |
@@ -244,8 +244,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Bodies by class | 26 |
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
-| Calculation sheets | 44 |
-| Calculations | 62 |
+| Calculation sheets | 45 |
+| Calculations | 63 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
