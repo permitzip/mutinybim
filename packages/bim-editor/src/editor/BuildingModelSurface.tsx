@@ -217,7 +217,7 @@ import { MM_PER_FT, describeElement, feetInches, newElementId } from './placemen
 import { routeChoicesForPartConnector, routeChoicesLike } from './route-like'
 import { isVerticalDirection, verticalStubElevationMm } from './plus-tee'
 import { templateHolds, templateKeepsCategory } from './views-sheets/template-lock'
-import { isElementPinnedInModel, resolve3dPinCommands } from './views-sheets/pin-commands'
+import { resolve3dPinCommands } from './views-sheets/pin-commands'
 import { ANGLE_SNAP_OPTIONS, angleSnapLabel, setAngleSnap, setSnapGridMm, useAngleSnap, useSnapGridMm } from './snap-grid'
 import { getSelectionLocks, setSelectionLocks } from './selection-locks'
 import { readLastOpenItem, readOpenTabs, writeLastOpenItem, writeOpenTabs } from './views-sheets/last-open-view'
@@ -6667,7 +6667,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                 hide3dRenderControls={!showDrawing && !planOpen}
                 userId={userId}
                 hasSelection={selectedIds.length > 0}
-                selectionLocked={model !== null && selectedIds.length > 0 && selectedIds.every((id) => isElementPinnedInModel(model, id))}
+                selectionLocked={selectionModel !== null && resolve3dPinCommands(selectionModel, selectedIds).pinned}
                 canEdit={canEdit}
                 lockedCategories={model ? organizationOf(model).lockedCategories : undefined}
                 onLockCategory={(category, locked) => {
@@ -6676,11 +6676,12 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                   else toast.success(`${locked ? 'Locked' : 'Unlocked'} ${category.replace(/_/g, ' ')}.`)
                 }}
                 onTogglePin={() => {
-                  if (!model || selectedIds.length === 0) return
-                  const plan = resolve3dPinCommands(model, selectedIds)
+                  if (!selectionModel || selectedIds.length === 0) return
+                  const plan = resolve3dPinCommands(selectionModel, selectedIds)
                   const actionLabel = plan.nextLocked ? 'Pin selection' : 'Unpin selection'
                   for (const cmd of plan.commands) {
-                    submitWithUndo(cmd, actionLabel)
+                    const refusal = submitWithUndo(cmd, actionLabel)
+                    if (refusal) toast.error(refusal)
                   }
                 }}
               />

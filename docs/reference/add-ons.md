@@ -188,7 +188,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 | --- | --- |
 | Built-in part types | 3 |
 | Disciplines | 3 |
-| Form schedules | 1 |
+| Form schedules | 3 |
 | Linked model categories in plans | 1 |
 | Pack reads | 4 |
 | Service inline codes | 2 |
@@ -292,8 +292,8 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Add-on library rows | 11 |
 | Block dependencies | 1 |
 | Built-in part types | 17 |
-| Calculation sheets | 14 |
-| Calculations | 19 |
+| Calculation sheets | 23 |
+| Calculations | 28 |
 | Commands | 15 |
 | Element classes | 57 |
 | Element kinds | 10 |
