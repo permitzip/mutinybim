@@ -6267,6 +6267,68 @@ export interface FitWallsSpec {
   readonly faceTolerance?: Measure;
   readonly gap?: Measure;
 }
+export type HorizontalPlaneRole = "floor" | "ceiling" | "horizontal";
+export interface FitHorizontalPlanesSpec {
+  readonly link: string;
+  readonly minElevation?: Measure;
+  readonly maxElevation?: Measure;
+  readonly binHeight?: Measure;
+  readonly minPoints?: number;
+  readonly minArea?: Measure | number;
+  readonly gridCell?: Measure;
+  readonly level?: string;
+}
+/** A horizontal plane building.fitHorizontalPlanes proposes: outline goes straight into building.floor or building.ceiling. */
+export interface HorizontalPlaneCandidate {
+  readonly elevation: Measure;
+  readonly elevationMm: number;
+  readonly residualMm: number;
+  readonly pointCount: number;
+  readonly bounds: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+  readonly outline: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly outlineMm: readonly { readonly x: number; readonly y: number }[];
+  readonly areaMm2: number;
+  readonly confidence: number;
+  readonly role: HorizontalPlaneRole;
+}
+export type WallOpeningKind = "door" | "window" | "opening";
+export interface FitWallOpeningsWallInput {
+  readonly from: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly to: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly thicknessMm?: number;
+  readonly baseElevationMm?: number;
+  readonly heightMm?: number;
+}
+export interface FitWallOpeningsSpec {
+  readonly link: string;
+  readonly wall: string | FitWallOpeningsWallInput;
+  readonly band?: Measure;
+  readonly minWidth?: Measure;
+  readonly minHeight?: Measure;
+  readonly gridStep?: Measure;
+  readonly maxDensityRatio?: number;
+}
+export interface WallOpeningCandidate {
+  readonly alongMm: number;
+  readonly widthMm: number;
+  readonly sillMm: number;
+  readonly heightMm: number;
+  readonly headMm: number;
+  readonly confidence: number;
+  readonly kind: WallOpeningKind;
+  readonly surroundingPoints: number;
+  readonly gapPoints: number;
+}
+export interface WallOpeningsReport {
+  readonly link: string;
+  readonly wallId: string | null;
+  readonly wallLengthMm: number;
+  readonly wallHeightMm: number;
+  readonly pointCount: number;
+  readonly coverage: number;
+  readonly unmeasuredSpans: readonly { readonly fromMm: number; readonly toMm: number }[];
+  readonly openings: readonly WallOpeningCandidate[];
+}
 export interface ScanDeviationSpec {
   readonly link: string;
   readonly walls: readonly string[];

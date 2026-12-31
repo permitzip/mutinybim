@@ -3056,6 +3056,27 @@ export default defineScript({
     searchPhrases: ["walls from a point cloud", "trace walls over a scan", "model existing walls from a scan", "scan to BIM"],
   },
   {
+    name: "building.fitHorizontalPlanes",
+    summary: "Candidate floor, ceiling and horizontal slab planes fitted from a linked point cloud, sorted by `elevationMm` ascending. Clusters horizontal point bands (default `binHeight` 40 mm), filters vertical wall scanlines using 2D horizontal grid coverage (`gridCell`, default 250 mm), and returns each plane's fitted `elevation` and `elevationMm`, vertical RMS `residualMm`, `pointCount`, `bounds`, `outline` polygon points ready for `building.floor` or `building.ceiling`, `outlineMm`, `areaMm2`, 0 to 1 `confidence`, and suggested `role` (`\"floor\"` when points sit predominantly above, `\"ceiling\"` when predominantly below, or `\"horizontal\"` when ambiguous — never silently guessed). Optional `minElevation` and `maxElevation` measure above `level` when given, else model zero. Read-only: proposes only, never mutates the model.",
+    signature: "fitHorizontalPlanes(ctx: ScriptContext, spec: FitHorizontalPlanesSpec): readonly HorizontalPlaneCandidate[]",
+    example: layout(`    const planes = building.fitHorizontalPlanes(ctx, { link: "showcase-scan", level: "Level 1" });
+    ctx.report("Horizontal planes", planes.map((p) => ({ role: p.role, elevationMm: p.elevationMm, areaM2: Math.round(p.areaMm2 / 1e4) / 100, residualMm: p.residualMm, confidence: p.confidence })));`, '{ levels: true, pointClouds: true }'),
+    topics: ["point cloud", "scan to model", "horizontal planes", "floor plane", "ceiling plane", "fit floors", "fit ceilings", "slab from scan", "as-built"],
+    searchPhrases: ["floors from a point cloud", "ceilings from a point cloud", "find floor and ceiling elevation from scan", "fit horizontal planes to scan"],
+  },
+  {
+    name: "building.fitWallOpenings",
+    summary: "Candidate door, window and cased openings fitted from gaps in a wall's scan points. Accepts a placed wall id or an inline `{ from, to, thicknessMm?, baseElevationMm?, heightMm? }` definition, projects points within `band` (default 150 mm) of the wall faces into local `(s, z)` coordinates, builds a 2D occupancy grid (`gridStep`, default 100 mm), and finds contiguous low-density rectangles (`maxDensityRatio`, default 0.15) bounded on both sides by solid wall points. Reports `coverage` and `unmeasuredSpans` explicitly so unmeasured wall ends outside the scan's horizontal extent are never mistaken for openings. Each opening returns `{ alongMm, widthMm, sillMm, heightMm, headMm, confidence, kind, surroundingPoints, gapPoints }`: `kind` is `\"door\"` when the sill reaches within 100 mm of the wall base with wall above, `\"window\"` when clear wall points sit both below the sill and above the head, and `\"opening\"` otherwise. Read-only: never mutates the model.",
+    signature: "fitWallOpenings(ctx: ScriptContext, spec: FitWallOpeningsSpec): WallOpeningsReport",
+    example: layout(`    const found = building.fitWallOpenings(ctx, {
+      link: "showcase-scan",
+      wall: { from: { x: units.m(-56.5), y: units.m(92) }, to: { x: units.m(-56.5), y: units.m(96) }, thicknessMm: 100, heightMm: 2700 },
+    });
+    ctx.report("Wall openings", { coverage: found.coverage, unmeasured: found.unmeasuredSpans, openings: found.openings });`, '{ levels: true, pointClouds: true }'),
+    topics: ["point cloud", "scan to model", "wall openings", "doors from scan", "windows from scan", "fit openings", "gap detection", "as-built"],
+    searchPhrases: ["doors and windows from a point cloud", "detect wall openings from scan", "find openings in a scanned wall", "fit doors from point cloud"],
+  },
+  {
     name: "building.scanDeviation",
     summary: "How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points. The status covers only what the scan measured, so each wall also gives `measuredMm`, `unmeasured` (each length from its start, over `gap`, default 250 mm, with no point at any height on either face) and `facesSeen` (1 when the scan saw one side). `partlyMeasured` counts walls with an unmeasured length. The points can't say why a length is unmeasured: it can be hidden, out of reach, an opening or not there. Reads walls as they stand in the run, so walls the script just placed count. A read: nothing is stored.",
     signature: "scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport",
