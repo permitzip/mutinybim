@@ -50,6 +50,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
 - [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
 - [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+- [`electrical.evseEmsNec625`](#electricalevseemsnec625): Run the NFPA 70 (NEC 2023) Article 625 & Article 750 EVSE load management (EMS), Level 2 AC and DC Fast Charger branch/feeder sizing, voltage drop, and existing service headroom calculation (`electrical.evse_ems_nec625`).
+- [`electrical.evseEmsNec625Block`](#electricalevseemsnec625block): Build a live `electrical.evse_ems_nec625` calculation sheet block specification (`{ template, title, options }`) for `documents.placeCalcBlock`, printing NEC 625 / 750 EVSE branch sizing, unmanaged vs EMS managed feeder comparison, service headroom, Chapter 9 Table 9 voltage drop, and dwell-time charging performance on an electrical sheet.
 
 ## electrical.placeConduitBox
 
@@ -1936,6 +1938,84 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     electrical.setSupplyStandard(ctx, "iec_400_230");
+  },
+});
+```
+
+</details>
+
+## electrical.evseEmsNec625
+
+Run the NFPA 70 (NEC 2023) Article 625 & Article 750 EVSE load management (EMS), Level 2 AC and DC Fast Charger branch/feeder sizing, voltage drop, and existing service headroom calculation (`electrical.evse_ems_nec625`). Sizes 125% continuous branch circuits and feeders (625.41, 240.6(A), Table 310.16, Table 250.122), checks NEC 625.43 disconnecting means (> 60 A or > 150 V to ground), compares NEC 220.57 unmanaged demand against NEC 625.42(A)/750.30 static or dynamic EMS setpoints, verifies SAE J1772 6 A floor and project minimum per-charger current, checks Chapter 9 Table 9 voltage drop (<= 3% feeder, <= 5% total), and reports dwell-time charging performance. Read-only.
+
+```ts
+evseEmsNec625(ctx: ScriptContext, spec: EvseEmsNec625Spec): EvseEmsNec625CheckResult
+```
+
+Topics: evse, ev charger, ev charging, ems, load management, energy management system, nec 625, nec 750, nec 220.57, level 2 charger, dc fast charger, dcfc, service headroom, sae j1772, power sharing, electrical.evse_ems_nec625, evseEmsNec625
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, electrical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.evseEmsNec625(ctx, {
+      mark: "EV-L2",
+      service_voltage_v: 208,
+      phase: 3,
+      level: "level_2_ac",
+      charger_count: 24,
+      charger_output_amps: 48,
+      ems_mode: "static_setpoint",
+      ems_setpoint_amps: 320,
+      min_guaranteed_amps: 16,
+      feeder_length_ft: 80,
+    });
+    ctx.report("EVSE EMS check", { status: res.status, managedOcpdA: res.detail.managedOcpdA, savingsPct: res.detail.feederCapacitySavingsPct, minAmpsPerCharger: res.detail.minAmpsPerCharger });
+  },
+});
+```
+
+</details>
+
+## electrical.evseEmsNec625Block
+
+Build a live `electrical.evse_ems_nec625` calculation sheet block specification (`{ template, title, options }`) for `documents.placeCalcBlock`, printing NEC 625 / 750 EVSE branch sizing, unmanaged vs EMS managed feeder comparison, service headroom, Chapter 9 Table 9 voltage drop, and dwell-time charging performance on an electrical sheet.
+
+```ts
+evseEmsNec625Block(spec: EvseEmsNec625BlockSpec): EvseEmsNec625BlockResult
+```
+
+Topics: evse, ev charger, ems, load management, nec 625, nec 750, calc block, calculation sheet, level 2 charger, dc fast charger, dcfc, electrical.evse_ems_nec625, evseEmsNec625Block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = electrical.evseEmsNec625Block({
+      mark: "EV-L2",
+      service_voltage_v: 208,
+      phase: 3,
+      level: "level_2_ac",
+      charger_count: 24,
+      charger_output_amps: 48,
+      ems_mode: "static_setpoint",
+      ems_setpoint_amps: 320,
+      min_guaranteed_amps: 16,
+      feeder_length_ft: 80,
+    });
+    const sheet = documents.sheet(ctx, { number: "E-710", name: "EVSE LOAD MANAGEMENT (NEC 625 / 750)", discipline: "electrical" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(24), y: units.mm(22) }, { title: block.title, options: block.options });
+    ctx.report("EVSE block placed", { template: block.template, title: block.title });
   },
 });
 ```

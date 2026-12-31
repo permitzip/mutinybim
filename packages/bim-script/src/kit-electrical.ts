@@ -20,6 +20,7 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import { evseEmsNec625, evseEmsNec625Block } from "./kit-evse-ems-nec625";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -42,6 +43,20 @@ export type {
   AnnualDaylightWeatherSummary,
   HourlySkyPoint,
 } from "./kit-annual-daylight";
+export type {
+  EvseChargerLevel,
+  EvseComplianceStatus,
+  EvseConductorSelection,
+  EvseConduitType,
+  EvseEmsMode,
+  EvseEmsNec625BlockResult,
+  EvseEmsNec625BlockSpec,
+  EvseEmsNec625CheckResult,
+  EvseEmsNec625Result,
+  EvseEmsNec625Spec,
+  EvsePhase,
+  EvseServiceVoltage,
+} from "./kit-evse-ems-nec625";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -1529,4 +1544,7 @@ export const electrical = {
     });
     return standard;
   },
+
+  evseEmsNec625,
+  evseEmsNec625Block,
 };

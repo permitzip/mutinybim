@@ -4649,6 +4649,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "evse-ems-load-management",
+    title: "EVSE load management (EMS), Level 2 & DCFC feeder sizing (NEC 625 / 750)",
+    builds: "Runs electrical.evse_ems_nec625 via electrical.evseEmsNec625 across a commercial Level 2 static EMS garage (24 x 48 A @ 208 V 3-ph saving 51.9% feeder demand), a 480 V DC Fast Charging hub (4 x 150 kW DCFC with NEC 625.43 disconnect), an unmanaged parking deck service-headroom failure recommending an EMS setpoint, and an over-subscribed SAE J1772 floor edge failure, then places two side-by-side live calculation blocks (EV-L2 and EV-DC) on sheet E-710.",
+    topics: ["evse", "ev charger", "ev charging", "ems", "load management", "energy management system", "nec 625", "nec 750", "nec 220.57", "level 2 charger", "dc fast charger", "dcfc", "service headroom", "sae j1772", "electrical.evseEmsNec625", "electrical.evseEmsNec625Block", "electrical.evse_ems_nec625", "E-710"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));
