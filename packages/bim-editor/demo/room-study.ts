@@ -207,7 +207,12 @@ export class RoomStudy {
         throw Error("No qualified result.");
       }
       const field = readRoomField(JSON.parse(outcome.field),f=>roomFieldBinding(latest.model,f));
-      if (field.spaceId!==job.intent.spaceId) throw Error("Wrong room.");
+      // The field binding checks the model and room geometry. Compare the
+      // solver case separately because the same room can have several cases.
+      const reviewed = job.summary?.spec;
+      if (!record(reviewed) || field.spaceId!==job.intent.spaceId || field.caseId!==reviewed.caseId) {
+        throw Error("Wrong room or study case.");
+      }
       job.field = outcome.field;
       job.status = "qualified";
       this.expire(job,"qualified",600_000);

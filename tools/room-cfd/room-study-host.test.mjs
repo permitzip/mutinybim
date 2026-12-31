@@ -129,6 +129,20 @@ test("reviewed schedules cannot change on the way to approval or publication",as
   assert.equal(await releasedRoomField(model,model.modelId,root),null);
 });
 
+test("a qualified field from another case in the same room cannot be published",async t=>{
+  let outcome;
+  const {invoke,prepare,key,field,model,root} = await fixture(t,()=>outcome);
+  const other = JSON.parse(field);
+  other.playback.caseId = "different-case";
+  outcome = {field:JSON.stringify(other)};
+  const {jobId,fingerprint} = (await invoke(prepare)).body;
+  assert.equal((await invoke({action:"approve",jobId,fingerprint},key)).code,200);
+  await tick();
+  assert.equal((await invoke({action:"status",jobId})).body.status,"failed");
+  assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
+  assert.equal(await releasedRoomField(model,model.modelId,root),null);
+});
+
 test("a failed, one-way or malformed result cannot be published",async t=>{
   for (const outcome of [{failed:true},{mode:"one-way"},{field:"{}"}]) {
     const {invoke,prepare,key} = await fixture(t,()=>outcome);
