@@ -263,6 +263,14 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
   ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
   ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
+  ["CivilDeepFoundationType", "SameUnion<K.CivilDeepFoundationType, R.CivilDeepFoundationType>"],
+  ["CivilSoilLayerType", "SameUnion<K.CivilSoilLayerType, R.CivilSoilLayerType>"],
+  ["CivilFoundationDesignMethod", "SameUnion<K.CivilFoundationDesignMethod, R.CivilFoundationDesignMethod>"],
+  ["CivilSoilLayerSpec", "Same<K.CivilSoilLayerSpec, R.CivilSoilLayerSpec>"],
+  ["CivilPileGroupSpec", "Same<K.CivilPileGroupSpec, R.CivilPileGroupSpec>"],
+  ["CivilDeepFoundationPileSpec", "Same<K.CivilDeepFoundationPileSpec, R.CivilDeepFoundationPileSpec>"],
+  ["CivilDeepFoundationPileBlockSpec", "Same<K.CivilDeepFoundationPileBlockSpec, R.CivilDeepFoundationPileBlockSpec>"],
+  ["CivilDeepFoundationPileBlock", "Same<K.CivilDeepFoundationPileBlock, R.CivilDeepFoundationPileBlock>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

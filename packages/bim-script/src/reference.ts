@@ -19500,6 +19500,49 @@ export interface CivilDesignStormSpec {
   readonly returnPeriodYr?: number;
   readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
 }
+export type CivilDeepFoundationType = "drilled_shaft" | "driven_pipe_closed" | "driven_concrete_square" | "driven_h_pile";
+export type CivilSoilLayerType = "clay" | "sand" | "rock_socket";
+export type CivilFoundationDesignMethod = "LRFD" | "ASD";
+export interface CivilSoilLayerSpec {
+  readonly name?: string;
+  readonly thickness: Measure | number;
+  readonly soilType: CivilSoilLayerType;
+  readonly gammaPcf: number;
+  readonly suPsf?: number;
+  readonly phiDeg?: number;
+  readonly n60?: number;
+  readonly quPsi?: number;
+  readonly downdrag?: boolean;
+}
+export interface CivilPileGroupSpec {
+  readonly rows: number;
+  readonly cols: number;
+  readonly spacingDiameters: number;
+}
+export interface CivilDeepFoundationPileSpec {
+  readonly foundationName?: string;
+  readonly basis?: string;
+  readonly foundationType: CivilDeepFoundationType;
+  readonly diameterOrWidth: Measure | number;
+  readonly embedment: Measure | number;
+  readonly groundwaterDepth?: Measure | number;
+  readonly topExclusion?: Measure | number;
+  readonly layers: readonly CivilSoilLayerSpec[];
+  readonly designMethod?: CivilFoundationDesignMethod;
+  readonly factoredCompressionKips: number;
+  readonly factoredUpliftKips?: number;
+  readonly structuralLimitKips?: number;
+  readonly group?: CivilPileGroupSpec;
+  readonly fsCompression?: number;
+  readonly fsUplift?: number;
+}
+export interface CivilDeepFoundationPileBlockSpec extends CivilDeepFoundationPileSpec {
+  readonly mark?: string;
+}
+export interface CivilDeepFoundationPileBlock {
+  readonly template: "civil.deep_foundation_pile";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilDetentionRoutingSpec {
   readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
   readonly tcMin: number; readonly dtMin?: number;

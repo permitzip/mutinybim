@@ -97,6 +97,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.placeStandardDetail`](#civilplacestandarddetail): Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`.
 - [`civil.standardNarratives`](#civilstandardnarratives): Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings.
 - [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
+- [`civil.deepFoundationPile`](#civildeepfoundationpile): Runs FHWA GEC-10 (Drilled Shafts) / FHWA GEC-12 (Driven Piles) & AASHTO LRFD §10.7–10.8 axial compression, uplift, negative skin friction (downdrag), and pile group capacity (`civil.deep_foundation_pile`).
+- [`civil.deepFoundationPileBlock`](#civildeepfoundationpileblock): Builds a live FHWA GEC-10/12 & AASHTO LRFD deep foundation axial capacity calculation sheet block payload (`{ template: "civil.deep_foundation_pile", options }`) ready to pass to `documents.placeCalcBlock`.
 
 ## civil.importLandXml
 
@@ -4346,6 +4348,89 @@ export default defineScript({
     const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });
     const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");
     ctx.report("Placed civil narratives", { seq, seed });
+  },
+});
+```
+
+</details>
+
+## civil.deepFoundationPile
+
+Runs FHWA GEC-10 (Drilled Shafts) / FHWA GEC-12 (Driven Piles) & AASHTO LRFD §10.7–10.8 axial compression, uplift, negative skin friction (downdrag), and pile group capacity (`civil.deep_foundation_pile`). Integrates effective overburden stress across 1–10 clay, sand, and rock-socket strata with groundwater table splitting, computes alpha/beta/Horvath-Kenney side resistance and tip bearing, applies AASHTO LRFD resistance factors or ASD safety factors, checks buoyant self-weight in uplift and optional structural limits, and evaluates Converse-Labarre efficiency versus Terzaghi-Peck block failure for pile groups. Edits nothing.
+
+```ts
+deepFoundationPile(ctx: ScriptContext, spec: CivilDeepFoundationPileSpec): RunResult
+```
+
+Topics: civil, geotechnical, deep foundation, drilled shaft, caisson, driven pile, h-pile, pipe pile, precast pile, axial capacity, uplift, downdrag, negative skin friction, pile group, Converse-Labarre, block failure, rock socket, FHWA GEC-10, FHWA GEC-12, AASHTO LRFD, alpha method, beta method, end bearing
+
+Search phrases: drilled shaft axial capacity, driven pile axial capacity, deep foundation pile capacity, pile group efficiency Converse-Labarre, negative skin friction downdrag pile, FHWA GEC-10 drilled shaft, FHWA GEC-12 driven pile, AASHTO LRFD pile resistance, rock socket drilled shaft capacity, pile uplift capacity buoyant weight, Terzaghi-Peck pile block failure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.deep_foundation_pile"] },
+  parameters: {},
+  run(ctx) {
+    const res = civil.deepFoundationPile(ctx, {
+      foundationName: "DS-1 Bridge Pier Shaft",
+      foundationType: "drilled_shaft",
+      diameterOrWidth: units.in(36),
+      embedment: units.ft(45),
+      groundwaterDepth: units.ft(15),
+      designMethod: "LRFD",
+      factoredCompressionKips: 360,
+      factoredUpliftKips: 120,
+      layers: [
+        { name: "Stiff Clay", thickness: units.ft(25), soilType: "clay", gammaPcf: 120, suPsf: 2000 },
+        { name: "Dense Sand", thickness: units.ft(30), soilType: "sand", gammaPcf: 125, phiDeg: 36, n60: 35 },
+      ],
+    });
+    ctx.report("Drilled shaft axial capacity", res);
+  },
+});
+```
+
+</details>
+
+## civil.deepFoundationPileBlock
+
+Builds a live FHWA GEC-10/12 & AASHTO LRFD deep foundation axial capacity calculation sheet block payload (`{ template: "civil.deep_foundation_pile", options }`) ready to pass to `documents.placeCalcBlock`. Automatically chunks `layers_json` when longer than `CALC_OPTION_LENGTH` and validates all scalar, stratum, and pile group options against the same solver as `civil.deepFoundationPile`.
+
+```ts
+deepFoundationPileBlock(spec: CivilDeepFoundationPileBlockSpec): CivilDeepFoundationPileBlock
+```
+
+Topics: civil, geotechnical, deep foundation, drilled shaft, driven pile, calc block, calculation sheet, FHWA GEC-10, FHWA GEC-12, AASHTO LRFD
+
+Search phrases: deep foundation calculation sheet block, place drilled shaft calc block on sheet, place driven pile capacity block, civil.deep_foundation_pile sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["civil.deep_foundation_pile"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-507", name: "Deep Foundation Axial Capacity", discipline: "civil" });
+    const block = civil.deepFoundationPileBlock({
+      mark: "DS-1",
+      foundationType: "drilled_shaft",
+      diameterOrWidth: units.in(36),
+      embedment: units.ft(45),
+      groundwaterDepth: units.ft(15),
+      factoredCompressionKips: 360,
+      layers: [
+        { name: "Stiff Clay", thickness: units.ft(25), soilType: "clay", gammaPcf: 120, suPsf: 2000 },
+        { name: "Dense Sand", thickness: units.ft(30), soilType: "sand", gammaPcf: 125, phiDeg: 36, n60: 35 },
+      ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
 });
 ```

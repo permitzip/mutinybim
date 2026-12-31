@@ -87,4 +87,8 @@ export * from "./street-reference";
 export * from "./pack";
 export * from "./bucket-cut";
 export * from "./bucket-replay";
+export * from "./deep-foundation-pile-id";
+export * from "./deep-foundation-pile";
+export * from "./deep-foundation-pile-references";
+export * from "./deep-foundation-pile-sheet";
 export { SITE_SAFETY_ZONE_SERIES_FORM, SITE_SAFETY_ZONES_FORM } from "./site-safety-form";

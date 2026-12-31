@@ -546,6 +546,16 @@ export type {
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
 export type {
+  CivilDeepFoundationPileBlock,
+  CivilDeepFoundationPileBlockSpec,
+  CivilDeepFoundationPileSpec,
+  CivilDeepFoundationType,
+  CivilFoundationDesignMethod,
+  CivilPileGroupSpec,
+  CivilSoilLayerSpec,
+  CivilSoilLayerType,
+} from "./kit-deep-foundation-pile";
+export type {
   RcBeamAsMinStatus,
   RcBeamBarSize,
   RcBeamBlockResult,

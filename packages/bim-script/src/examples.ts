@@ -4636,6 +4636,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "deep-foundation-pile",
+    title: "Drilled shaft and driven pile axial capacity on a live sheet",
+    builds: "Evaluates a 36-in x 45-ft bridge pier drilled shaft through stiff clay into dense sand and a 3x3 driven precast concrete pile group under FHWA GEC-10/12 & AASHTO LRFD, then places a live civil.deep_foundation_pile calculation block on sheet C-507.",
+    topics: ["deep foundation", "drilled shaft", "driven pile", "pile group", "downdrag", "negative skin friction", "FHWA GEC-10", "FHWA GEC-12", "AASHTO LRFD", "rock socket", "Converse-Labarre"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

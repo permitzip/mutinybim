@@ -55,6 +55,13 @@ import {
   type CivilStandardNarrativeSummary,
   type CivilStandardNarrativesFilter,
 } from "./kit-civil-library";
+import {
+  deepFoundationPile,
+  deepFoundationPileBlock,
+  type CivilDeepFoundationPileBlock,
+  type CivilDeepFoundationPileBlockSpec,
+  type CivilDeepFoundationPileSpec,
+} from "./kit-deep-foundation-pile";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -3733,5 +3740,23 @@ export const civil = {
     options?: CivilPlaceNarrativeBlockOptions,
   ): CivilPlacedNarrativeBlock {
     return placeNarrativeBlock(ctx, sheet, at, narrativeId, options);
+  },
+
+  /**
+   * FHWA GEC-10 (Drilled Shafts) / FHWA GEC-12 (Driven Piles) & AASHTO LRFD
+   * §10.7–10.8 axial compression, uplift, negative skin friction (downdrag),
+   * and pile group capacity across 1–10 soil or rock strata. Edits nothing.
+   * Needs `civil.deep_foundation_pile` in `reads.calc`.
+   */
+  deepFoundationPile(ctx: ScriptContext, spec: CivilDeepFoundationPileSpec): RunResult {
+    return deepFoundationPile(ctx, spec);
+  },
+
+  /**
+   * Live FHWA GEC-10/12 deep foundation axial capacity calculation sheet block
+   * (`civil.deep_foundation_pile`) ready to hand to `documents.placeCalcBlock`.
+   */
+  deepFoundationPileBlock(spec: CivilDeepFoundationPileBlockSpec): CivilDeepFoundationPileBlock {
+    return deepFoundationPileBlock(spec);
   },
 };

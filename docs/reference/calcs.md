@@ -6,21 +6,22 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **31/134 calcs** (82 cases, 25 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **32/135 calcs** (86 cases, 27 edge-of-range) — `civil`: 5/18 (12 cases, 6 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
-| `civil` | 4 / 17 | 8 | 4 |
+| `civil` | 5 / 18 | 12 | 6 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **31 / 134** | **82** | **25** |
+| **Total** | **32 / 135** | **86** | **27** |
 
 ## Calculations
 
 | Calc | Title | Domain | What it does | Checked against |
 | --- | --- | --- | --- | --- |
+| `civil.deep_foundation_pile` | Drilled shaft & driven pile axial capacity (FHWA GEC-10/12 & AASHTO LRFD) | civil | Static axial compression, uplift, negative skin friction (downdrag), and pile group capacity for drilled shafts and driven piles across 1–10 soil or rock strata using FHWA GEC-10/12 alpha/beta/rock-socket methods, AASHTO LRFD resistance factors or ASD safety factors, Converse-Labarre group efficiency, and Terzaghi-Peck block failure. | 4 (4 hand; 2 edge) |
 | `civil.design_storm` | Alternating-block design storm | civil | Builds a design storm hyetograph from rainfall depths by duration, so each shorter duration inside the storm holds its published depth. | none yet |
 | `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented. | none yet |
 | `civil.earthwork_balance` | Earthwork balance and subgrade takeoff | civil | Construction-grade earthwork balance between existing and proposed grading TINs: topsoil stripping, polygonal subgrade stratum deductions (pavement, sidewalk, slab), cut shrink and fill swell conversion, cut/fill depth bands, and per-zone summaries in cubic yards and cubic metres. | none yet |
