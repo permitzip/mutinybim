@@ -534,6 +534,21 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  RoadwayDsdManeuver,
+  RoadwayHorizontalCurveResult,
+  RoadwayHorizontalCurveSpec,
+  RoadwaySightDistanceBlockResult,
+  RoadwaySightDistanceCheckResult,
+  RoadwaySightDistanceDetail,
+  RoadwaySightDistanceSpec,
+  RoadwaySightDistanceStatus,
+  RoadwayVerticalControllingCriterion,
+  RoadwayVerticalCurveKind,
+  RoadwayVerticalCurveRegime,
+  RoadwayVerticalCurveResult,
+  RoadwayVerticalCurveSpec,
+} from "./kit-roadway-sight-distance";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

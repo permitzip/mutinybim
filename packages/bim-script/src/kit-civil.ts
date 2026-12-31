@@ -55,6 +55,22 @@ import {
   type CivilStandardNarrativeSummary,
   type CivilStandardNarrativesFilter,
 } from "./kit-civil-library";
+import { roadwaySightDistanceKit } from "./kit-roadway-sight-distance";
+export type {
+  RoadwayDsdManeuver,
+  RoadwayHorizontalCurveResult,
+  RoadwayHorizontalCurveSpec,
+  RoadwaySightDistanceBlockResult,
+  RoadwaySightDistanceCheckResult,
+  RoadwaySightDistanceDetail,
+  RoadwaySightDistanceSpec,
+  RoadwaySightDistanceStatus,
+  RoadwayVerticalControllingCriterion,
+  RoadwayVerticalCurveKind,
+  RoadwayVerticalCurveRegime,
+  RoadwayVerticalCurveResult,
+  RoadwayVerticalCurveSpec,
+} from "./kit-roadway-sight-distance";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -3386,4 +3402,6 @@ export const civil = {
   ): CivilPlacedNarrativeBlock {
     return placeNarrativeBlock(ctx, sheet, at, narrativeId, options);
   },
+
+  ...roadwaySightDistanceKit,
 };

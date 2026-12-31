@@ -96,6 +96,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.placeStandardDetail`](#civilplacestandarddetail): Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`.
 - [`civil.standardNarratives`](#civilstandardnarratives): Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings.
 - [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
+- [`civil.roadwaySightDistance`](#civilroadwaysightdistance): Evaluates AASHTO Green Book (7th Ed., Chapter 3) roadway Stopping Sight Distance (SSD) on level and sloped grades, crest and sag vertical curve minimum lengths and K-values (both L >= S and L < S regimes, sag rider comfort, K <= 167 curbed drainage advisory), horizontal curve minimum radius R_min (Table 3-7 side friction) and sightline offset HSO (Eq. 3-38), Decision Sight Distance (Table 3-3 Maneuvers A-E), and two-lane Passing Sight Distance (Table 3-4) via `civil.roadway_sight_distance`.
+- [`civil.roadwaySightDistanceBlock`](#civilroadwaysightdistanceblock): Builds flat scalar sheet block options (`{ template: "civil.roadway_sight_distance", options }`) for a live AASHTO Green Book roadway sight distance calculation block to pass directly into `documents.placeCalcBlock`.
 
 ## civil.importLandXml
 
@@ -4249,6 +4251,77 @@ export default defineScript({
     const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });
     const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");
     ctx.report("Placed civil narratives", { seq, seed });
+  },
+});
+```
+
+</details>
+
+## civil.roadwaySightDistance
+
+Evaluates AASHTO Green Book (7th Ed., Chapter 3) roadway Stopping Sight Distance (SSD) on level and sloped grades, crest and sag vertical curve minimum lengths and K-values (both L >= S and L < S regimes, sag rider comfort, K <= 167 curbed drainage advisory), horizontal curve minimum radius R_min (Table 3-7 side friction) and sightline offset HSO (Eq. 3-38), Decision Sight Distance (Table 3-3 Maneuvers A-E), and two-lane Passing Sight Distance (Table 3-4) via `civil.roadway_sight_distance`. Read-only.
+
+```ts
+roadwaySightDistance(ctx: ScriptContext, spec: RoadwaySightDistanceSpec): RoadwaySightDistanceCheckResult
+```
+
+Topics: civil, roadway, sight distance, stopping sight distance, SSD, AASHTO, Green Book, vertical curve, crest curve, sag curve, K-value, horizontal curve, HSO, sightline offset, decision sight distance, DSD, passing sight distance, PSD, superelevation, drainage K 167
+
+Search phrases: AASHTO stopping sight distance, vertical curve K value crest sag, horizontal sightline offset HSO, decision sight distance maneuver, passing sight distance two lane highway, minimum horizontal curve radius superelevation
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const check = civil.roadwaySightDistance(ctx, {
+      mark: "STA 14+50 CREST VC-1",
+      design_speed_mph: 55,
+      grade_pct: -4,
+      vertical_curve: { kind: "crest", g1_pct: 3, g2_pct: -4, provided_length_ft: 950 },
+      dsd_maneuver: "A",
+      include_passing_sight: true,
+    });
+    ctx.report("AASHTO sight distance", { status: check.status, ssdDesignFt: check.detail.ssdDesignFt, kMin: check.detail.verticalCurve?.kMin });
+  },
+});
+```
+
+</details>
+
+## civil.roadwaySightDistanceBlock
+
+Builds flat scalar sheet block options (`{ template: "civil.roadway_sight_distance", options }`) for a live AASHTO Green Book roadway sight distance calculation block to pass directly into `documents.placeCalcBlock`.
+
+```ts
+roadwaySightDistanceBlock(spec: RoadwaySightDistanceSpec): RoadwaySightDistanceBlockResult
+```
+
+Topics: civil, roadway, sight distance, calc block, sheet block, AASHTO, Green Book, SSD, vertical curve, horizontal curve, HSO
+
+Search phrases: roadway sight distance calc block, place AASHTO sight distance on sheet, vertical curve sheet calculation block, HSO sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-505", name: "Roadway Sight Distance", discipline: "civil" });
+    const block = civil.roadwaySightDistanceBlock({
+      mark: "STA 14+50 CREST VC-1",
+      design_speed_mph: 55,
+      grade_pct: -4,
+      vertical_curve: { kind: "crest", g1_pct: 3, g2_pct: -4, provided_length_ft: 950 },
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
 });
 ```

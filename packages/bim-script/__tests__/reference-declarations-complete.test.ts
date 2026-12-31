@@ -252,6 +252,12 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
   ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
   ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
+  ["RoadwaySightDistanceSpec", "Same<K.RoadwaySightDistanceSpec, R.RoadwaySightDistanceSpec>"],
+  ["RoadwayVerticalCurveSpec", "Same<K.RoadwayVerticalCurveSpec, R.RoadwayVerticalCurveSpec>"],
+  ["RoadwayHorizontalCurveSpec", "Same<K.RoadwayHorizontalCurveSpec, R.RoadwayHorizontalCurveSpec>"],
+  ["RoadwaySightDistanceDetail", "Same<K.RoadwaySightDistanceDetail, R.RoadwaySightDistanceDetail>"],
+  ["RoadwaySightDistanceCheckResult", 'Same<Omit<K.RoadwaySightDistanceCheckResult, "calculation">, Omit<R.RoadwaySightDistanceCheckResult, "calculation">>'],
+  ["RoadwaySightDistanceBlockResult", "Same<K.RoadwaySightDistanceBlockResult, R.RoadwaySightDistanceBlockResult>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

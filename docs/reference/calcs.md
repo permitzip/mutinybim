@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **31/134 calcs** (82 cases, 25 edge-of-range) — `civil`: 5/18 (12 cases, 6 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
-| `civil` | 4 / 17 | 8 | 4 |
+| `civil` | 5 / 18 | 12 | 6 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **30 / 133** | **78** | **23** |
+| **Total** | **31 / 134** | **82** | **25** |
 
 ## Calculations
 
@@ -32,6 +32,7 @@ Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civi
 | `civil.manning_full_capacity` | Storm pipe capacity flowing full (Manning) | civil | Capacity and velocity of a round pipe flowing full from its diameter (in), slope (%) and Manning's n or material; optionally compares a flow in cfs. | 2 (2 hand; 1 edge) |
 | `civil.pressure_hydraulics` | Pressure-pipe hydraulics and thrust restraint (Hazen-Williams / AWWA M41) | civil | Computes Hazen-Williams head loss (ft & psi), velocity (fps), friction slope (psi/100 ft), elevation head, outlet residual pressure, and optional thrust block bearing area and AWWA M41 restrained-joint length. | none yet |
 | `civil.rational_runoff` | Rational-method peak runoff | civil | Peak runoff Q = C·i·A in cfs from an area (acres or ft²), a runoff coefficient or surface type, and a design intensity in in/h. No time of concentration: the intensity is the one given. | 2 (2 hand; 1 edge) |
+| `civil.roadway_sight_distance` | Roadway sight distance and curve geometry (AASHTO Green Book) | civil | AASHTO Green Book (7th Ed., Ch. 3) stopping sight distance on level and longitudinal grades, crest and sag vertical curve minimum lengths and K-values (L >= S and L < S regimes, sag rider comfort, K <= 167 drainage check), horizontal curve minimum radius and sightline offset HSO, decision sight distance (Maneuvers A-E), and two-lane passing sight distance. | 4 (4 hand; 2 edge) |
 | `civil.sanitary_hydraulics` | Gravity sanitary sewer hydraulics (Ten States / Manning) | civil | Checks gravity sanitary sewer slope against Ten States Standards minimums, computes Manning full and partial-flow capacity, normal depth (d/D <= 0.50 for <=15 in., <= 0.75 for >=18 in.), and 2.0 ft/s self-cleansing velocity. | none yet |
 | `civil.site_statistics` | Live site statistics, zoning compliance, open space, parking/ADA & ITE trip generation | civil | Computes parcel area & metes-and-bounds, building footprint/GFA, FAR, impervious coverage breakdown, open-space vs. non-open-space %, parking & 2010 ADA §208.2 compliance, LOD acreage, setback/easement checks, and ITE 11th Ed. weekday/peak trip generation live from model geometry. A slab counts as floor area when a room, a space or a storey of wall stands on it, or walls surround it. A roof deck, or a pad at a door, does not. Preliminary: check it against the local ordinance. | none yet |
 | `civil.surface_cut_fill` | TIN cut and fill | civil | Cut, fill and net between an existing TIN and a proposed TIN over the ground both cover. Prismoidal volume on the composite triangles: plan area times the mean of the three corner height differences. Reports cubic yards and cubic metres. | none yet |

@@ -20879,6 +20879,62 @@ export type CivilPlacedNarrativeBlock =
       readonly atMm: { readonly x: number; readonly y: number };
       readonly paperWidthMm: number; readonly paperHeightMm: number; readonly boundQuantities: readonly CivilBoundQuantityRow[];
     };
+export type RoadwayDsdManeuver = "A" | "B" | "C" | "D" | "E";
+export type RoadwayVerticalCurveKind = "crest" | "sag";
+export type RoadwaySightDistanceStatus = "PASS" | "FAIL";
+export type RoadwayVerticalCurveRegime = "L>=S" | "L<S";
+export type RoadwayVerticalControllingCriterion = "stopping_sight_distance" | "headlight_sight_distance" | "rider_comfort";
+export interface RoadwayVerticalCurveSpec {
+  readonly kind: RoadwayVerticalCurveKind; readonly g1_pct: number; readonly g2_pct: number;
+  readonly provided_length_ft?: number; readonly h1_eye_ft?: number; readonly h2_object_ft?: number;
+  readonly headlight_height_ft?: number; readonly headlight_angle_deg?: number;
+}
+export interface RoadwayHorizontalCurveSpec {
+  readonly radius_ft: number; readonly provided_offset_ft?: number; readonly lane_width_ft?: number;
+  readonly superelevation_pct?: number; readonly max_side_friction_f?: number;
+}
+export interface RoadwaySightDistanceSpec {
+  readonly mark?: string; readonly design_speed_mph: number; readonly grade_pct?: number;
+  readonly reaction_time_s?: number; readonly deceleration_ft_s2?: number;
+  readonly vertical_curve?: RoadwayVerticalCurveSpec; readonly horizontal_curve?: RoadwayHorizontalCurveSpec;
+  readonly dsd_maneuver?: RoadwayDsdManeuver; readonly include_passing_sight?: boolean;
+}
+export interface RoadwayVerticalCurveResult {
+  readonly kind: RoadwayVerticalCurveKind; readonly g1Pct: number; readonly g2Pct: number;
+  readonly algebraicDiffPct: number; readonly controllingSsdFt: number;
+  readonly h1EyeFt: number | null; readonly h2ObjectFt: number | null;
+  readonly headlightHeightFt: number | null; readonly headlightAngleDeg: number | null;
+  readonly lMinLGeSFt: number; readonly lMinLLtSRawFt: number; readonly lMinLLtSFt: number;
+  readonly governingRegime: RoadwayVerticalCurveRegime; readonly lMinSightFt: number;
+  readonly lComfortFt: number | null; readonly controllingCriterion: RoadwayVerticalControllingCriterion;
+  readonly lMinFt: number; readonly kMin: number; readonly providedLengthFt: number | null;
+  readonly kProvided: number | null; readonly passesLength: boolean | null; readonly drainageAdvisory: boolean;
+}
+export interface RoadwayHorizontalCurveResult {
+  readonly radiusFt: number; readonly laneWidthFt: number; readonly superelevationPct: number;
+  readonly superelevationSource: "input" | "default_6pct"; readonly fMax: number;
+  readonly fMaxSource: "input" | "aashto_table_3_7"; readonly controllingSsdFt: number;
+  readonly rMinFt: number; readonly passesRadius: boolean; readonly hsoFt: number;
+  readonly hsoHalfAngleDeg: number; readonly providedOffsetFt: number | null; readonly passesHso: boolean | null;
+}
+export interface RoadwaySightDistanceDetail {
+  readonly mark: string | null; readonly status: RoadwaySightDistanceStatus; readonly failedChecks: readonly string[];
+  readonly designSpeedMph: number; readonly gradePct: number; readonly reactionTimeS: number; readonly decelerationFtS2: number;
+  readonly brakeReactionDistanceFt: number; readonly brakingDistanceLevelFt: number;
+  readonly ssdLevelFt: number; readonly ssdLevelDesignFt: number;
+  readonly brakingDistanceFt: number; readonly ssdFt: number; readonly ssdDesignFt: number;
+  readonly verticalCurve: RoadwayVerticalCurveResult | null; readonly horizontalCurve: RoadwayHorizontalCurveResult | null;
+  readonly dsdManeuver: RoadwayDsdManeuver | null; readonly dsdFt: number | null; readonly dsdBelowTableMin: boolean;
+  readonly psdFt: number | null; readonly psdBelowTableMin: boolean;
+}
+export interface RoadwaySightDistanceCheckResult {
+  readonly calc: "civil.roadway_sight_distance"; readonly status: RoadwaySightDistanceStatus;
+  readonly detail: RoadwaySightDistanceDetail; readonly calculation: RunResult;
+}
+export interface RoadwaySightDistanceBlockResult {
+  readonly template: "civil.roadway_sight_distance";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
 export interface StageSegment { readonly start: string; readonly finish: string; readonly label?: string; }

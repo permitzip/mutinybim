@@ -9965,6 +9965,22 @@ export default defineScript({
     topics: ["civil", "narrative", "esc", "erosion control", "seeding", "seeding table", "stabilization", "general notes", "utility notes", "certification", "approval block", "model quantities", "disturbed area", "pipe length"],
   },
   {
+    name: "civil.roadwaySightDistance",
+    summary: "Evaluates AASHTO Green Book (7th Ed., Chapter 3) roadway Stopping Sight Distance (SSD) on level and sloped grades, crest and sag vertical curve minimum lengths and K-values (both L >= S and L < S regimes, sag rider comfort, K <= 167 curbed drainage advisory), horizontal curve minimum radius R_min (Table 3-7 side friction) and sightline offset HSO (Eq. 3-38), Decision Sight Distance (Table 3-3 Maneuvers A-E), and two-lane Passing Sight Distance (Table 3-4) via `civil.roadway_sight_distance`. Read-only.",
+    signature: "roadwaySightDistance(ctx: ScriptContext, spec: RoadwaySightDistanceSpec): RoadwaySightDistanceCheckResult",
+    example: layout(`    const check = civil.roadwaySightDistance(ctx, {\n      mark: "STA 14+50 CREST VC-1",\n      design_speed_mph: 55,\n      grade_pct: -4,\n      vertical_curve: { kind: "crest", g1_pct: 3, g2_pct: -4, provided_length_ft: 950 },\n      dsd_maneuver: "A",\n      include_passing_sight: true,\n    });\n    ctx.report("AASHTO sight distance", { status: check.status, ssdDesignFt: check.detail.ssdDesignFt, kMin: check.detail.verticalCurve?.kMin });`, "{ ids: [] }"),
+    searchPhrases: ["AASHTO stopping sight distance", "vertical curve K value crest sag", "horizontal sightline offset HSO", "decision sight distance maneuver", "passing sight distance two lane highway", "minimum horizontal curve radius superelevation"],
+    topics: ["civil", "roadway", "sight distance", "stopping sight distance", "SSD", "AASHTO", "Green Book", "vertical curve", "crest curve", "sag curve", "K-value", "horizontal curve", "HSO", "sightline offset", "decision sight distance", "DSD", "passing sight distance", "PSD", "superelevation", "drainage K 167"],
+  },
+  {
+    name: "civil.roadwaySightDistanceBlock",
+    summary: "Builds flat scalar sheet block options (`{ template: \"civil.roadway_sight_distance\", options }`) for a live AASHTO Green Book roadway sight distance calculation block to pass directly into `documents.placeCalcBlock`.",
+    signature: "roadwaySightDistanceBlock(spec: RoadwaySightDistanceSpec): RoadwaySightDistanceBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-505", name: "Roadway Sight Distance", discipline: "civil" });\n    const block = civil.roadwaySightDistanceBlock({\n      mark: "STA 14+50 CREST VC-1",\n      design_speed_mph: 55,\n      grade_pct: -4,\n      vertical_curve: { kind: "crest", g1_pct: 3, g2_pct: -4, provided_length_ft: 950 },\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet", "drawing_item"] }'),
+    searchPhrases: ["roadway sight distance calc block", "place AASHTO sight distance on sheet", "vertical curve sheet calculation block", "HSO sheet block"],
+    topics: ["civil", "roadway", "sight distance", "calc block", "sheet block", "AASHTO", "Green Book", "SSD", "vertical curve", "horizontal curve", "HSO"],
+  },
+  {
     name: "branches.current",
     summary: "Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.",
     signature: "current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null",

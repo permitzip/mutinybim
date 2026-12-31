@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "roadway-sight-distance", title: "AASHTO Green Book roadway sight distance and curve geometry",
+    builds: "Evaluates AASHTO Green Book (7th Ed., Ch. 3) stopping sight distance on level and sloped roadways, crest and sag vertical curve K-values (L >= S and L < S regimes, rider comfort, K <= 167 drainage control), horizontal curve minimum radius and sightline offset HSO, decision sight distance (Maneuvers A-E), and two-lane passing sight distance via `civil.roadwaySightDistance`, then places live `civil.roadway_sight_distance` calculation blocks onto sheet C-505 via `civil.roadwaySightDistanceBlock`.",
+    topics: ["AASHTO", "Green Book", "roadway sight distance", "stopping sight distance", "SSD", "passing sight distance", "PSD", "decision sight distance", "DSD", "vertical curve", "crest curve", "sag curve", "K-value", "horizontal curve", "HSO", "sightline offset", "superelevation", "civil.roadwaySightDistance", "civil.roadwaySightDistanceBlock", "C-505"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },
