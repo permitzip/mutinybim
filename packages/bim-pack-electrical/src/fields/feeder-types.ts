@@ -89,10 +89,15 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
     const key = catalogKey(mark);
     const row = used.get(key) ?? { mark, ids: [] };
     row.ids.push(el.id);
-    const set = electrical?.conductors;
-    if (set && !row.conflict) {
-      if (row.conductors && !sameConductors(row.conductors, set)) row.conflict = true;
-      else row.conductors = set;
+    // Missing on one link is not evidence that another link's inventory
+    // applies to both. All missing is still an ordinary unspecified row.
+    const inventory = electrical?.conductors ?? undefined;
+    if (row.ids.length === 1) {
+      if (inventory) row.conductors = inventory;
+    } else if (!row.conflict) {
+      row.conflict = row.conductors && inventory
+        ? !sameConductors(row.conductors, inventory)
+        : row.conductors !== inventory;
     }
     used.set(key, row);
   }

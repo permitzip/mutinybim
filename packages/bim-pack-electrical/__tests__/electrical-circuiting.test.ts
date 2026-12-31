@@ -814,3 +814,13 @@ it("does not print one feeder's conductors as the common set of a conflicting un
   expect(read("conductors")).toBe("4#4/0, #4 G");
   expect(read("material")).toBe("CU");
 });
+
+it.each(["f-h1", "f-t1"])("does not fill in a missing conductor set on %s from another feeder", (missingId) => {
+  const b = referenceDistribution();
+  for (const linkId of ["f-h1", "f-t1"]) b.ok({ type: "edit_service_link", linkId, electrical: { feederType: "TEMP" } });
+  expect(feederTypeByMark(b.head.elements, "TEMP")?.conflictingConductors).toBeUndefined();
+  const specifiedId = missingId === "f-h1" ? "f-t1" : "f-h1";
+  b.ok({ type: "edit_service_link", linkId: specifiedId, electrical: { conductors: F225.conductors } });
+  expect(feederTypeField(b.head.elements, "TEMP", "conductors").text).toBe("Check feeder conductors");
+  expect(feederTypeByMark(b.head.elements, "TEMP")?.conductors).toBeUndefined();
+});
