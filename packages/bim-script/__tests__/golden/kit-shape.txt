@@ -1381,6 +1381,8 @@ structural.connectorRecordsCsv :: connectorRecordsCsv(ctx: ScriptContext, id: st
 structural.connectorSets :: connectorSets(ctx: ScriptContext): ConnectorSetInfo[]
 structural.connectors :: connectors(ctx: ScriptContext, spec: ConnectorSetSpec): string
 structural.connectorsOf :: connectorsOf(ctx: ScriptContext, id: string): ConnectorSetInfo
+structural.deepBeamStm :: deepBeamStm(ctx: ScriptContext, spec: DeepBeamStmSpec): DeepBeamStmCheckResult
+structural.deepBeamStmBlock :: deepBeamStmBlock(spec: DeepBeamStmBlockSpec): DeepBeamStmBlockResult
 structural.designFloorMember :: designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo
 structural.designPathMember :: designPathMember(ctx: ScriptContext, spec: PathMemberDesignSpec): PathMemberDesignInfo
 structural.designRafterTies :: designRafterTies(ctx: ScriptContext, spec: RafterTieDesignSpec): RafterTieDesignInfo

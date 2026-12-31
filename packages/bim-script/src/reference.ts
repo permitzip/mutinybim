@@ -3880,6 +3880,62 @@ export interface NdsTimberColumnResult {
 }
 export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
 export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type DeepBeamStmBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type DeepBeamStmLoadConfiguration = "single_point" | "twin_symmetric";
+export type DeepBeamStmStatus = "PASS" | "FAIL";
+export type DeepBeamStmCheckName = "shear_cap" | "strut_angle" | "ccc_node" | "cct_node" | "diagonal_strut" | "tension_tie" | "crack_control_grid";
+export type DeepBeamStmAnchorageMode = "straight_ok" | "hooks_required_ok" | "headed_bars_or_overhang_required";
+export type DeepBeamStmControllingEnd = "top_ccc" | "bottom_cct" | "equal";
+export type DeepBeamStmGoverningEnd = "left" | "right" | "symmetric";
+export interface DeepBeamStmSpec {
+  readonly mark?: string; readonly width_in: number; readonly depth_in: number; readonly clear_span_in?: number; readonly center_span_in?: number;
+  readonly load_configuration?: DeepBeamStmLoadConfiguration; readonly shear_span_in?: number; readonly left_shear_span_in?: number; readonly right_shear_span_in?: number;
+  readonly load_bearing_length_in: number; readonly support_bearing_length_in: number; readonly tie_centroid_from_bottom_in: number; readonly top_node_height_in?: number;
+  readonly fc_psi: number; readonly fy_psi?: number; readonly lambda_concrete?: number; readonly beta_c?: number;
+  readonly factored_point_load_kips: number; readonly include_self_weight?: boolean; readonly concrete_unit_weight_pcf?: number;
+  readonly vertical_bar_size?: DeepBeamStmBarSize; readonly vertical_legs?: number; readonly vertical_spacing_in?: number; readonly vertical_steel_area_in2?: number;
+  readonly horizontal_bar_size?: DeepBeamStmBarSize; readonly horizontal_legs?: number; readonly horizontal_spacing_in?: number; readonly horizontal_steel_area_in2?: number;
+  readonly provided_tie_area_in2?: number; readonly tie_bar_count?: number; readonly tie_bar_size?: DeepBeamStmBarSize;
+  readonly support_overhang_in?: number; readonly end_cover_in?: number;
+}
+export interface DeepBeamStmBlockSpec extends DeepBeamStmSpec { readonly title?: string }
+export interface DeepBeamStmNodeFaceSummary {
+  readonly bearingCapacityKips: number; readonly bearingDc: number; readonly backCapacityKips: number; readonly backDc: number;
+  readonly strutWidthIn: number; readonly strutCapacityKips: number; readonly strutDc: number; readonly governingDc: number; readonly ok: boolean;
+}
+export interface DeepBeamStmResult {
+  readonly status: DeepBeamStmStatus; readonly overallPass: boolean; readonly governingCheck: DeepBeamStmCheckName; readonly governingDc: number;
+  readonly failedChecks: readonly DeepBeamStmCheckName[]; readonly mark: string | null; readonly loadConfiguration: DeepBeamStmLoadConfiguration; readonly governingEnd: DeepBeamStmGoverningEnd;
+  readonly widthIn: number; readonly depthIn: number; readonly clearSpanIn: number; readonly centerSpanIn: number;
+  readonly leftShearSpanIn: number; readonly rightShearSpanIn: number; readonly governingShearSpanIn: number; readonly clearShearSpanIn: number;
+  readonly clearSpanToDepthRatio: number; readonly shearSpanToDepthRatio: number; readonly isDeepBeam: boolean;
+  readonly loadBearingLengthIn: number; readonly effectiveLoadBearingLengthIn: number; readonly supportBearingLengthIn: number;
+  readonly tieCentroidFromBottomIn: number; readonly tieWidthIn: number; readonly effectiveDepthIn: number;
+  readonly topNodeHeightIn: number; readonly topNodeHeightSource: "explicit" | "equilibrium"; readonly equilibriumAchievable: boolean;
+  readonly leverArmIn: number; readonly strutAngleDeg: number; readonly strutAngleDc: number; readonly strutAngleOk: boolean;
+  readonly fcPsi: number; readonly fyPsi: number; readonly lambdaConcrete: number; readonly betaC: number; readonly phi: number;
+  readonly factoredPointLoadKips: number; readonly selfWeightShearKips: number; readonly leftReactionKips: number; readonly rightReactionKips: number;
+  readonly designShearKips: number; readonly maxShearCapacityKips: number; readonly shearCapDc: number; readonly shearCapOk: boolean;
+  readonly diagonalStrutForceKips: number; readonly tensionTieForceKips: number; readonly topStrutForceKips: number;
+  readonly verticalSteelAreaIn2: number; readonly verticalSpacingIn: number | null; readonly verticalSteelRatio: number;
+  readonly horizontalSteelAreaIn2: number; readonly horizontalSpacingIn: number | null; readonly horizontalSteelRatio: number;
+  readonly maxGridSpacingIn: number; readonly crackControlOk: boolean; readonly crackControlDc: number | null; readonly betaS: number;
+  readonly cccFcePsi: number; readonly cctFcePsi: number; readonly strutFcePsi: number;
+  readonly cccNode: DeepBeamStmNodeFaceSummary; readonly cctNode: DeepBeamStmNodeFaceSummary;
+  readonly controllingStrutWidthIn: number; readonly controllingStrutEnd: DeepBeamStmControllingEnd;
+  readonly diagonalStrutCapacityKips: number; readonly diagonalStrutDc: number; readonly diagonalStrutOk: boolean;
+  readonly requiredTieAreaIn2: number; readonly providedTieAreaIn2: number; readonly tieSteelBasis: "provided" | "auto_suggested";
+  readonly tieBarSize: DeepBeamStmBarSize; readonly suggestedTieLayout: string; readonly tieCapacityKips: number; readonly tensionTieDc: number; readonly tensionTieOk: boolean;
+  readonly supportOverhangIn: number; readonly endCoverIn: number; readonly anchorageAvailableIn: number;
+  readonly straightDevelopmentIn: number; readonly hookDevelopmentIn: number; readonly hookPsiC: number;
+  readonly hooksRequired: boolean; readonly hookAnchorageOk: boolean; readonly hookAnchorageDc: number | null; readonly anchorageMode: DeepBeamStmAnchorageMode;
+  readonly checks: {
+    readonly shear_cap: number; readonly strut_angle: number; readonly ccc_node: number; readonly cct_node: number;
+    readonly diagonal_strut: number; readonly tension_tie: number; readonly crack_control_grid: number | null;
+  };
+}
+export interface DeepBeamStmCheckResult { readonly calc: "struct.deep_beam_stm"; readonly status: DeepBeamStmStatus; readonly overallPass: boolean; readonly detail: DeepBeamStmResult; readonly calculation: RunResult }
+export interface DeepBeamStmBlockResult { readonly template: "struct.deep_beam_stm"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }

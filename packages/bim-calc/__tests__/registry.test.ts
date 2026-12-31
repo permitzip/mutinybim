@@ -208,6 +208,7 @@ describe("the catalogue", () => {
       "struct.cfs_strap_wall",
       "struct.cfs_track",
       "struct.cfs_uplift",
+      "struct.deep_beam_stm",
       "struct.diaphragm_shear",
       // Geotechnical bearing capacity and settlement (#2318).
       "struct.geo_bearing_capacity_general",

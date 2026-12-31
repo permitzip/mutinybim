@@ -3236,6 +3236,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "timber column", "wood column", "glulam column", "sawn lumber", "column buckling", "column stability", "CP", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "ASD", "LRFD", "structural.ndsTimberColumnCheck", "structural.ndsTimberColumnBlock", "struct.nds_timber_column", "calc block"],
   },
   {
+    name: "deep-beam-stm",
+    title: "ACI 318-19 Chapter 23 deep beam and transfer girder strut-and-tie (STM)",
+    builds: "Runs struct.deep_beam_stm via structural.deepBeamStm for a commercial transfer girder (TG-1), short-span twin-load deep beam (DB-2), a beam omitting §23.5 crack-control reinforcement (beta_s dropping from 0.75 to 0.40), and a heavy girder exceeding the §9.9.2.1 maximum shear cap, then places TG-1 and DB-2 side by side as live calculation sheet blocks on sheet S-797 via structural.deepBeamStmBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "deep beam", "transfer girder", "strut and tie", "strut-and-tie", "STM", "ACI 318-19", "Chapter 23", "CCC node", "CCT node", "bottle-shaped strut", "beta_s", "crack-control steel", "tension tie", "hook anchorage", "ldh", "structural.deepBeamStm", "structural.deepBeamStmBlock", "struct.deep_beam_stm", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

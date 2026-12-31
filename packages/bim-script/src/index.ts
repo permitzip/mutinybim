@@ -597,6 +597,21 @@ export type {
   NdsTimberColumnResult,
   NdsTimberColumnStatus,
 } from "./kit-nds-timber-column";
+export type {
+  DeepBeamStmAnchorageMode,
+  DeepBeamStmBarSize,
+  DeepBeamStmBlockResult,
+  DeepBeamStmBlockSpec,
+  DeepBeamStmCheckName,
+  DeepBeamStmCheckResult,
+  DeepBeamStmControllingEnd,
+  DeepBeamStmGoverningEnd,
+  DeepBeamStmLoadConfiguration,
+  DeepBeamStmNodeFaceSummary,
+  DeepBeamStmResult,
+  DeepBeamStmSpec,
+  DeepBeamStmStatus,
+} from "./kit-deep-beam-stm";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

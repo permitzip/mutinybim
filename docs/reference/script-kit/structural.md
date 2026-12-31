@@ -12,6 +12,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.ndsTimberColumnCheck`](#structuralndstimbercolumncheck): Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda).
 - [`structural.ndsTimberColumnBlock`](#structuralndstimbercolumnblock): Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.deepBeamStm`](#structuraldeepbeamstm): Check a reinforced concrete deep beam or transfer girder per ACI 318-19 Chapter 23 Strut-and-Tie Method and §9.9: deep-beam classification (§9.9.1.1), maximum shear cap phi*10*sqrt(f'c)*bw*d (§9.9.2.1), diagonal strut angle >= 25 deg (§23.2.7), CCC and CCT nodal zone face checks (Table 23.9.2), bottle-shaped diagonal strut strength with beta_s = 0.75 vs 0.40 driven by §23.5 distributed crack-control steel, bottom tension tie reinforcement (§23.7), and support anchorage vs §25.4.3 standard 90-degree hook development length ldh.
+- [`structural.deepBeamStmBlock`](#structuraldeepbeamstmblock): Build a live `struct.deep_beam_stm` ACI 318-19 Chapter 23 deep-beam and transfer girder strut-and-tie calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
@@ -408,6 +410,100 @@ export default defineScript({
     });
     const sheet = documents.sheet(ctx, { number: "S-795", name: "NDS-2024 TIMBER COLUMN CHECK" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.deepBeamStm
+
+Check a reinforced concrete deep beam or transfer girder per ACI 318-19 Chapter 23 Strut-and-Tie Method and §9.9: deep-beam classification (§9.9.1.1), maximum shear cap phi*10*sqrt(f'c)*bw*d (§9.9.2.1), diagonal strut angle >= 25 deg (§23.2.7), CCC and CCT nodal zone face checks (Table 23.9.2), bottle-shaped diagonal strut strength with beta_s = 0.75 vs 0.40 driven by §23.5 distributed crack-control steel, bottom tension tie reinforcement (§23.7), and support anchorage vs §25.4.3 standard 90-degree hook development length ldh. Read-only.
+
+```ts
+deepBeamStm(ctx: ScriptContext, spec: DeepBeamStmSpec): DeepBeamStmCheckResult
+```
+
+Topics: structural, deep beam, transfer girder, strut and tie, strut-and-tie, STM, ACI 318-19, Chapter 23, CCC node, CCT node, nodal zone, bottle-shaped strut, beta_s, tension tie, crack control, hook anchorage, ldh, struct.deep_beam_stm
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.deepBeamStm(ctx, {
+      mark: "TG-1",
+      width_in: 24,
+      depth_in: 72,
+      clear_span_in: 102,
+      center_span_in: 120,
+      shear_span_in: 60,
+      load_bearing_length_in: 24,
+      support_bearing_length_in: 18,
+      tie_centroid_from_bottom_in: 6,
+      top_node_height_in: 12,
+      fc_psi: 5000,
+      factored_point_load_kips: 600,
+      vertical_bar_size: "#5",
+      vertical_spacing_in: 10,
+      horizontal_bar_size: "#5",
+      horizontal_spacing_in: 10,
+      provided_tie_area_in2: 12,
+      support_overhang_in: 6,
+    });
+    ctx.report("Deep beam STM", { status: res.status, thetaDeg: res.detail.strutAngleDeg, betaS: res.detail.betaS, governingDc: res.detail.governingDc });
+  },
+});
+```
+
+</details>
+
+## structural.deepBeamStmBlock
+
+Build a live `struct.deep_beam_stm` ACI 318-19 Chapter 23 deep-beam and transfer girder strut-and-tie calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates beam geometry, bearing lengths, loads, crack-control grid, and tie anchorage inputs upfront.
+
+```ts
+deepBeamStmBlock(spec: DeepBeamStmBlockSpec): DeepBeamStmBlockResult
+```
+
+Topics: structural, deep beam, transfer girder, strut and tie, strut-and-tie, STM, ACI 318-19, Chapter 23, calc block, live block, sheet, placeCalcBlock, struct.deep_beam_stm
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.deepBeamStmBlock({
+      mark: "TG-1",
+      width_in: 24,
+      depth_in: 72,
+      clear_span_in: 102,
+      center_span_in: 120,
+      shear_span_in: 60,
+      load_bearing_length_in: 24,
+      support_bearing_length_in: 18,
+      tie_centroid_from_bottom_in: 6,
+      top_node_height_in: 12,
+      fc_psi: 5000,
+      factored_point_load_kips: 600,
+      vertical_bar_size: "#5",
+      vertical_spacing_in: 10,
+      horizontal_bar_size: "#5",
+      horizontal_spacing_in: 10,
+      provided_tie_area_in2: 12,
+      support_overhang_in: 6,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-797", name: "DEEP BEAM STM (ACI 318-19)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(20) }, { title: block.title, options: block.options });
+    ctx.report("Deep beam STM block", { template: block.template, title: block.title });
   },
 });
 ```

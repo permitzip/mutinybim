@@ -367,6 +367,39 @@ export {
   ndsTimberColumnSheetSpec,
 } from "./nds-timber-column-sheet";
 export {
+  DEEP_BEAM_LOAD_CONFIGURATIONS,
+  DEEP_BEAM_STM_CALC,
+  DEEP_BEAM_STM_CALC_ID,
+  DEEP_BEAM_STM_CALC_VERSION,
+  DEEP_BEAM_STM_EXAMPLE,
+  DEEP_BEAM_STM_INPUTS_NOTE,
+  DEEP_BEAM_STM_SCOPE_NOTE,
+  deepBeamStmInputSchema,
+  evaluateDeepBeamStm,
+  runDeepBeamStm,
+  type DeepBeamLoadConfiguration,
+  type DeepBeamStmAnchorageMode,
+  type DeepBeamStmCheckName,
+  type DeepBeamStmControllingEnd,
+  type DeepBeamStmGoverningEnd,
+  type DeepBeamStmInput,
+  type DeepBeamStmNodeFaceSummary,
+  type DeepBeamStmParsed,
+  type DeepBeamStmResult,
+  type DeepBeamStmStatus,
+} from "./deep-beam-stm";
+export { DEEP_BEAM_STM_REFERENCES } from "./deep-beam-stm-references";
+export {
+  DEEP_BEAM_STM_BOOL_KEYS,
+  DEEP_BEAM_STM_NUMBER_KEYS,
+  DEEP_BEAM_STM_SHEET,
+  DEEP_BEAM_STM_SHEET_ID,
+  DEEP_BEAM_STM_STRING_KEYS,
+  deepBeamStmInputsFromOptions,
+  deepBeamStmSheetOptions,
+  deepBeamStmSheetSpec,
+} from "./deep-beam-stm-sheet";
+export {
   prestressedMember,
   prestressedMemberInputSchema,
   concreteModulusKsi,
