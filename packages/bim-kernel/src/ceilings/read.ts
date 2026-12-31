@@ -126,7 +126,7 @@ export function ceilingRoleId(c: Ceiling): string {
   return typeof c.role === "string" && c.role.length > 0 ? c.role : defaultRoleForForm(ceilingForm(c));
 }
 
-/** The ceiling's coverage for enclosure checks. Plan markers have no panel and partial panels do not seal the plenum. */
+/** The ceiling's coverage for enclosure checks. Markers have no geometry and a partial cover does not enclose the space. */
 export function ceilingCoverageKind(ceiling: Ceiling): "open_to_structure" | "cloud" | "soffit" | "solid" {
   if (isOpenToStructure(ceiling)) return "open_to_structure";
   const role = ceilingRoleId(ceiling);
