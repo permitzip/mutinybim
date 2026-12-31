@@ -12,6 +12,7 @@ import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, 
 import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
 import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
+import { lineFromShape, roundTubeOf, TUBE_WALL_MM } from "./round-tube";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3, unit3 } from "../routing/geometry";
 import { FLEX_DOMAIN, FLEX_LENGTH_LIMIT_MM } from "../routing/flex";
 import { hasSides, onItsSide } from "../routing/orientation";
@@ -33,7 +34,7 @@ import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
 import { catalogueSectionOf } from "../elements/member-catalogue";
 import { classSolidsOf } from "../kinds/class-solids-point";
 import { rectangularBeamPrism, rolledBeamLoft, roundBeamEndCutDeg } from "../elements/beam-prism";
-import { tiltedZ } from "../geometry";
+import { tiltedZ, pointSegmentDistanceSquared3 } from "../geometry";
 import type { ConvexLoft, KindSolidContext } from "../registry/kind-row-faces";
 import { MESH_SEVERAL_PIECES, checkMesh, meshFileBodyOf, meshFileOf, meshFilePartModel, type MeshFileInfo } from "../part-model/mesh-file";
 import { elementSolid, meshAabbCorners } from "../drawing/solids";
@@ -51,6 +52,7 @@ import { KERNEL_LINK_IMPORT_RULES } from "./links";
 import { drawnWidth } from "../routing/pipe/geometry";
 import { importedPipeSize } from "./pipe-size";
 import { pipeMaterialRow } from "../routing/pipe/material-rows";
+import { writtenAsSize } from "../routing/pipe/nominal-size";
 import { pipeProductTable } from "../registry/pipe-product-point";
 import { groupOf, systemGroup } from "./system-group";
 import { importProfileBendRow, importProfileRow, profileAxis, profileBend, profileComponentFits, profileGroup, PROFILE_MATE_MM } from "./route-profile";
@@ -323,8 +325,13 @@ const wall: ImportRuleDef = {
   },
 };
 
+/** Why a body whose outline was read only as its outside size (`outerBound`) stays linked: solid and square-cornered would not be the file's. */
+export const OUTSIDE_EDGE_ONLY = "only the outside size of its hollow, rounded or rolled profile was read from the file";
+export const outsideEdgeOnly = (p: ImportProduct): boolean => p.geometry.extrusions.some((x) => x.outerBound);
+
 /** Resolve both edges before deciding how much material a wall can lose. */
 function straightWallFrom(p: ImportProduct, ctx: ImportRuleContext, level: Level): ImportRuleResult {
+  if (outsideEdgeOnly(p)) return fail(OUTSIDE_EDGE_ONLY);
   // Planes cutting its top or its foot off: read as the solid without them, its top and foot then taken from them.
   const uncut = p.geometry.unread === TOP_CUTS || p.geometry.unread === FOOT_CUTS ? withoutTopCuts(p.geometry) : null;
   const cuts = uncut && uncut.cuts.length > 0 ? uncut.cuts : null;
@@ -904,13 +911,28 @@ function gapsAreOpenings(run: PieceRun, record: Wall, openings: readonly ImportP
 
 const SLAB_LAYERS = "it is made of several solids that aren't layers of one footprint stacked one on the next";
 
-/** The same loop of corners, from any corner and either way round, within 1 mm. */
-function sameLoop(a: readonly Vec2[], b: readonly Vec2[]): boolean {
-  const near = (p: Vec2, q: Vec2): boolean => Math.hypot(p.x - q.x, p.y - q.y) <= 1;
+/** The same loop of corners, from any corner and either way round, each within `withinMm`. */
+export function sameLoop(a: readonly Vec2[], b: readonly Vec2[], withinMm = 1): boolean {
+  if (a.length < 3 || a.length !== b.length) return false;
+  const near = (p: Vec2, q: Vec2): boolean => Math.hypot(p.x - q.x, p.y - q.y) <= withinMm;
   const start = b.findIndex((q) => near(a[0] as Vec2, q));
-  if (a.length !== b.length || start < 0) return false;
+  if (start < 0) return false;
   const at = (i: number, step: number) => b[(((start + i * step) % b.length) + b.length) % b.length] as Vec2;
   return [1, -1].some((step) => a.every((p, i) => near(p, at(i, step))));
+}
+
+/**
+ * An IFC profile and separate cuts can describe the very same hole. Match each profile hole
+ * at most once. Repeated cuts remain visible to the caller's overlap check.
+ */
+export function unmatchedProfileCuts<T extends readonly Vec2[]>(profile: readonly (readonly Vec2[])[], cuts: readonly T[], withinMm = 1): T[] {
+  const unclaimed = [...profile];
+  return cuts.filter((cut) => {
+    const i = unclaimed.findIndex((hole) => sameLoop(hole, cut, withinMm));
+    if (i < 0) return true;
+    unclaimed.splice(i, 1);
+    return false;
+  });
 }
 
 /**
@@ -932,7 +954,7 @@ function slabPrism(geometry: ImportProduct["geometry"]): HoledPrism | string {
   const stack = (layers as HoledPrism[]).sort((a, b) => a.bottom - b.bottom);
   const [first] = stack as [HoledPrism, ...HoledPrism[]];
   const alike = (l: HoledPrism): boolean => sameLoop(l.outline, first.outline) && l.holes.length === first.holes.length
-    && l.holes.every((h) => first.holes.some((g) => sameLoop(h, g)));
+    && unmatchedProfileCuts(first.holes, l.holes).length === 0;
   const touching = stack.every((l, i) => i === 0 || Math.abs(l.bottom - (stack[i - 1] as HoledPrism).top) <= 1);
   if (!touching || !stack.every(alike)) return SLAB_LAYERS;
   return { ...first, top: (stack[stack.length - 1] as HoledPrism).top };
@@ -954,17 +976,18 @@ const slab: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
+    if (outsideEdgeOnly(p)) return fail(OUTSIDE_EDGE_ONLY);
     const prism = slabPrism(p.geometry);
     // IfcRelVoidsElement can remove material even when the slab's own profile is complete: each opening must be a
     // hole the slab can keep, or it stays linked.
-    const cut = (p.openings ?? 0) > 0 ? slabOpeningHoles(p, typeof prism === "string" ? null : prism) : [];
+    const cut = (p.openings ?? 0) > 0 ? throughOpeningHoles(p, typeof prism === "string" ? null : prism) : [];
     if (typeof cut === "string") return fail(cut);
     if (typeof prism === "string") return fail(prism);
     const outline = prism.outline.map(roundPlan);
     // Holes cut right through it (a stair or a shaft) are the area placement's holes, clockwise, as the slab commands keep them.
     const own = prism.holes.map((h) => clockwise(h.map(roundPlan)));
     // An opening the file also draws as a hole in the slab's own outline is that hole, once.
-    const holes = [...own, ...cut.filter((h) => !own.some((g) => sameLoop(h, g)))];
+    const holes = [...own, ...unmatchedProfileCuts(own, cut)];
     const problem = areaHolesProblem(outline, holes);
     if (problem) return fail(cut.length > 0 ? `the holes its openings cut can't be kept (${problem})` : `its holes can't be kept (${problem})`);
     // Native slabs are placed by their top face. The IFC extrusion may start on
@@ -978,41 +1001,54 @@ const slab: ImportRuleDef = {
   },
 };
 
-/** Why a slab whose file cuts openings separately stays linked, when they aren't all holes it can keep. */
-export const SLAB_OPENINGS_NOT_EMPTY = "the file cuts openings separately, and not all of them are openings with nothing in them, so importing the slab outline alone would fill them in";
-export const SLAB_OPENING_NOT_PRISM = "an opening the file cuts through it isn't one upright solid of straight edges, which is the only hole a slab here keeps";
-export const SLAB_OPENING_ROUND = "an opening the file cuts through it is round, and a slab here keeps only holes of straight edges";
-export const SLAB_OPENING_TINY = "an opening the file cuts through it is under 1 mm across, too small for a slab here to keep as a hole";
-export const SLAB_OPENING_PART_WAY = "an opening the file cuts into it stops part way through it, and a slab here only keeps holes right through it";
+/** The geometry test is independent of the kind of flat element it cuts. */
+function openingIssues(host: string) {
+  return {
+    filled: `the file cuts openings separately, and not all of them are openings with nothing in them, so importing the ${host} outline alone would fill them in`,
+    notPrism: `an opening the file cuts through it isn't one upright solid of straight edges, which is the only hole a ${host} here keeps`,
+    round: `an opening the file cuts through it is round, and a ${host} here keeps only holes of straight edges`,
+    tooSmall: `an opening the file cuts through it is under 1 mm across, too small for a ${host} here to keep as a hole`,
+    partial: `an opening the file cuts into it stops part way through it, and a ${host} here only keeps holes right through it`,
+  };
+}
+
+const slabOpeningIssues = openingIssues("slab");
+export const SLAB_OPENINGS_NOT_EMPTY = slabOpeningIssues.filled;
+export const SLAB_OPENING_NOT_PRISM = slabOpeningIssues.notPrism;
+export const SLAB_OPENING_ROUND = slabOpeningIssues.round;
+export const SLAB_OPENING_TINY = slabOpeningIssues.tooSmall;
+export const SLAB_OPENING_PART_WAY = slabOpeningIssues.partial;
 
 /**
  * The holes the file's openings cut right through a flat slab, as the slab keeps its holes (plan corners, rounded,
  * clockwise): each opening one upright extrusion of straight edges (a box, an L, any polygon) reaching from the
  * slab's underside to its top or past them, so its plan outline is exactly the hole. Else, in words, why the slab
- * stays linked: an opening something fills, a recess, a round or sloped opening, or one that stops part way.
+ * stays linked: an opening something fills, a recess, a round or sloped opening, or one that stops part way. A flat
+ * roof reads its openings here too.
  */
-function slabOpeningHoles(p: ImportProduct, prism: HoledPrism | null): Vec2[][] | string {
+export function throughOpeningHoles(p: ImportProduct, prism: { readonly bottom: number; readonly top: number } | null, host = "slab"): Vec2[][] | string {
+  const issue = host === "slab" ? slabOpeningIssues : openingIssues(host);
   const empties = (p.features ?? []).filter((f) => f.kind === "empty");
-  if (empties.length !== p.openings) return SLAB_OPENINGS_NOT_EMPTY;
+  if (empties.length !== p.openings) return issue.filled;
   const holes: Vec2[][] = [];
   for (const f of empties) {
     const [solid] = f.extrusions ?? [];
-    if (!solid || f.extrusions?.length !== 1) return SLAB_OPENING_NOT_PRISM;
-    if (solid.circle) return SLAB_OPENING_ROUND;
+    if (!solid || f.extrusions?.length !== 1) return issue.notPrism;
+    if (solid.circle) return issue.round;
     const first = solid.base[0], last = solid.base.at(-1);
-    if (!first || !last || solid.base.length < 3) return SLAB_OPENING_NOT_PRISM;
+    if (!first || !last || solid.base.length < 3) return issue.notPrism;
     const up = solid.along;
     const rise = Math.abs(up.z);
     // Upright: straight up or down, its corners all on one level; within 1 mm over its height, as a wall is read.
-    if (solid.outerBound || solid.holes?.length || !(rise > 0) || Math.hypot(up.x, up.y) > CUT_MATCH_MM || solid.base.some((q) => Math.abs(q.z - first.z) > CUT_MATCH_MM)) return SLAB_OPENING_NOT_PRISM;
+    if (solid.outerBound || solid.holes?.length || !(rise > 0) || Math.hypot(up.x, up.y) > CUT_MATCH_MM || solid.base.some((q) => Math.abs(q.z - first.z) > CUT_MATCH_MM)) return issue.notPrism;
     if (prism) {
       const z0 = Math.min(first.z, first.z + up.z), z1 = Math.max(first.z, first.z + up.z);
-      if (z0 > prism.bottom + CUT_MATCH_MM || z1 < prism.top - CUT_MATCH_MM) return SLAB_OPENING_PART_WAY;
+      if (z0 > prism.bottom + CUT_MATCH_MM || z1 < prism.top - CUT_MATCH_MM) return issue.partial;
     }
     const ring = Math.hypot(first.x - last.x, first.y - last.y) < 1e-6 ? solid.base.slice(0, -1) : solid.base;
     // Under 1 mm across, as a wall's hole is too small to bring in; a slab has no allowance to leave it out by.
     const xs = ring.map((q) => q.x), ys = ring.map((q) => q.y);
-    if (Math.max(...xs) - Math.min(...xs) < 1 || Math.max(...ys) - Math.min(...ys) < 1) return SLAB_OPENING_TINY;
+    if (Math.max(...xs) - Math.min(...xs) < 1 || Math.max(...ys) - Math.min(...ys) < 1) return issue.tooSmall;
     holes.push(clockwise(ring.map((q) => roundPlan({ x: q.x, y: q.y }))));
   }
   return holes;
@@ -1051,7 +1087,7 @@ const ceiling: ImportRuleDef = {
     const [shape] = p.geometry.extrusions;
     // A ceiling is its plan outline, so a footprint read only as a size or as a sampled circle isn't one to take.
     if (shape?.circle) return fail("its outline is a circle, and a ceiling here has straight edges");
-    if (shape?.outerBound) return fail("its shape is a hollow or rolled section, and only the outside edge of those is read from the file");
+    if (shape?.outerBound) return fail(OUTSIDE_EDGE_ONLY);
     // An opening cut as its own element leaves the outline whole, so the outline alone would bring the ceiling in filled.
     if ((p.openings ?? 0) > 0) return fail("it has openings cut through it, and those aren't read from the file yet");
     const drawn = prism.outline.map(roundPlan);
@@ -1090,6 +1126,7 @@ const room: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
+    if (outsideEdgeOnly(p)) return fail(OUTSIDE_EDGE_ONLY);
     // #61: a room's shafts come back with it, as the area placement's holes, so its floor area stays net.
     const prism = holedPrism(p.geometry);
     if (!prism) {
@@ -1798,26 +1835,55 @@ function isRunDomain(v: unknown): v is RunDomain {
 
 type ServiceRow = ReturnType<typeof activeServiceRegistry>["rows"][number];
 
+/** The longest label of one word that other words can hold by chance. */
+const SHORT_LABEL = 4;
+
+/** Whether a word is one of a text's own, or its plural is. A capital can start one inside a longer word. */
+function hasWord(text: string, word: string): boolean {
+  const words = text.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll}{2})/gu, "$1 $2").toLowerCase().split(/[^\p{L}\p{M}]+/u);
+  return words.includes(word) || words.includes(`${word}s`);
+}
+
+/**
+ * Whether a text says a service's label: every word of it, anywhere in the letters. Two kinds of label have to be words
+ * of their own: a pipe service's that is one short word, unless the file's IFC type is that service's (`typed`), or the
+ * catch-all's; and one with a comma, unless the text writes the comma too. The examples are in
+ * `import-system-names.test.ts` in bim-ifc.
+ */
+function saysLabel(text: string, row: ServiceRow, typed = false): boolean {
+  const label = row.label.toLowerCase(), words = label.split(/\s+/);
+  if (row.connector === "pipe" && words.length === 1 && ((label.length <= SHORT_LABEL && !typed) || row.id === UNKNOWN_SYSTEM_KIND)) return hasWord(text, label);
+  if (words.every((word) => text.toLowerCase().includes(word))) return true;
+  return label.includes(",") && label.split(/[\s,]+/).every((word) => hasWord(text, word));
+}
+
 /**
  * The registered system kind a file group reads as: the one the file names, when this model has it; else the one
- * whose IFC home and words match it best (two kinds can share one IFC home). `connector`: only among the kinds that
- * connector carries.
+ * whose IFC home and words match it best (two kinds can share one IFC home). Of two that match alike it is the first,
+ * unless the other's label says the first's and more; a routing profile's never does, since it describes a path. A
+ * service's own IFC object type says more than a name. USERDEFINED says only that no IFC type fits, so it counts for a
+ * service that something else matches and matches none by itself: such a group is of the catch-all kind
+ * (`UNKNOWN_SYSTEM_KIND`). `connector`: only among the kinds that connector carries.
  */
 function systemRowOf(group: ImportGroup, connector: string | null): ServiceRow | null {
-  const words = `${group.name ?? ""} ${group.objectType ?? ""}`.toLowerCase();
-  const fits = (row: ServiceRow): boolean => row.asSystem && (connector === null || row.connector === connector);
-  const named = group.stated?.systemKind ? activeServiceRegistry().rows.find((row) => row.id === group.stated?.systemKind && fits(row)) : undefined;
+  const text = `${group.name ?? ""} ${group.objectType ?? ""}`;
+  const rows = activeServiceRegistry().rows.filter((row) => row.asSystem && (connector === null || row.connector === connector));
+  const kind = (id: string | null | undefined): ServiceRow | undefined => rows.find((row) => row.id === id);
+  const named = group.stated?.systemKind ? kind(group.stated.systemKind) : undefined;
   if (named) return named;
-  let best: { row: ServiceRow; score: number } | null = null;
-  for (const row of activeServiceRegistry().rows) {
-    if (!fits(row)) continue;
-    let score = 0;
-    if (group.predefinedType && row.ifc.predefinedType === group.predefinedType) score += 2;
-    if (group.objectType && row.ifc.objectType && row.ifc.objectType.toLowerCase() === group.objectType.toLowerCase()) score += 2;
-    if (row.label.toLowerCase().split(/\s+/).every((w) => words.includes(w))) score += 3;
-    if (score > 0 && (!best || score > best.score)) best = { row, score };
+  const userDefined = group.predefinedType === "USERDEFINED";
+  let best: { row: ServiceRow; score: number; said: boolean } | null = null;
+  for (const row of rows) {
+    const typed = Boolean(group.predefinedType) && row.ifc.predefinedType === group.predefinedType;
+    const said = saysLabel(text, row, typed && !userDefined);
+    let score = said ? 3 : 0;
+    if (group.objectType && row.ifc.objectType && row.ifc.objectType.toLowerCase() === group.objectType.toLowerCase()) score += 4;
+    if (typed && (!userDefined || score > 0)) score += 2;
+    if (score === 0) continue;
+    const saysMore = best !== null && score === best.score && said && best.said && !row.routeProfile && saysLabel(row.label, best.row) && !saysLabel(best.row.label, row);
+    if (!best || score > best.score || saysMore) best = { row, score, said };
   }
-  return best?.row ?? null;
+  return best?.row ?? (userDefined ? kind(UNKNOWN_SYSTEM_KIND) : undefined) ?? null;
 }
 
 /** The name of the one system made for the runs of a kind the file puts in no system, when nothing they join is in one. */
@@ -1989,6 +2055,8 @@ function trimmedRunEnd(ctx: ImportRuleContext, p: ImportProduct, face: ImportPoi
   return Math.hypot(v.x - along * axis.x, v.y - along * axis.y, v.z - along * axis.z) <= MEET_MM ? at : face;
 }
 
+const FLEX_TYPE = "FLEXIBLESEGMENT";
+
 /** The native writer gives each axis station one circular ring. Check in world coordinates
  * so a rotated placement can turn the ring's seam without changing its centre or radius.
  * A vertex rounded to 0.01 mm in the file can move by up to sqrt(3) * 0.005 mm.
@@ -2022,7 +2090,57 @@ function matchesFlexTube(p: ImportProduct, axis: readonly ImportPoint[], radius:
   return true;
 }
 
-/** Read explicit flex only. A curved mesh or a chord is not an editable centreline. */
+/** Whether a stated line starts and ends where the proven one does, either way round, and stays in the tube between. */
+function runsInside(stated: readonly ImportPoint[], line: readonly ImportPoint[], radius: number): boolean {
+  const [a, b, start, end] = [stated[0], stated.at(-1), line[0], line.at(-1)];
+  if (!a || !b || !start || !end) return false;
+  const ends = Math.min(Math.max(dist3(a, start), dist3(b, end)), Math.max(dist3(a, end), dist3(b, start)));
+  return ends <= MEET_MM && stated.every((p) => line.slice(1).some((to, i) => {
+    const from = line[i] ?? to;
+    return pointSegmentDistanceSquared3([p.x, p.y, p.z], [from.x, from.y, from.z], [to.x, to.y, to.z]) <= radius * radius;
+  }));
+}
+
+/** How far the length of a proven centre line may be from the length the file states: straight pieces that turn 30° at each joint are about 1% shorter than the curve they stand for. */
+const FLEX_LENGTH_SHARE = 0.02;
+
+/**
+ * A flexible run whose line its shape has to give. A curved mesh or a chord on its own is no centre line to edit: the whole
+ * wall has to prove to be a round tube round one (`roundTubeOf`), and whatever else the file says of the run (its two
+ * connection points, its diameter, its length, an Axis) has to agree.
+ */
+function flexTube(p: ImportProduct): { readonly points: readonly ImportPoint[]; readonly diameter: number } | string {
+  const [a, b] = p.ports;
+  if (p.ports.length !== 2 || !a || !b || [a, b].some((port) => (port.domain ?? FLEX_DOMAIN) !== FLEX_DOMAIN || (!port.position && port.connectedTo.length === 0))) return "its flexible shape needs two connection points of the right kind, each placed or joined to something";
+  if (p.geometry.axisUnread) return "the file gives its flexible shape a centre line that can't be read";
+  const tube = roundTubeOf(p.geometry);
+  if (typeof tube === "string") return tube;
+  const { points } = tube;
+  const diameter = unitPart(tube.diameter);
+  const length = points.reduce((sum, point, i) => sum + dist3(point, points[i - 1] ?? point), 0);
+  if (length > FLEX_LENGTH_LIMIT_MM) return "its flexible shape is longer than a flex connection can be";
+  const [start, end] = [points[0], points.at(-1)];
+  if (!start || !end || dist3(start, end) <= MEET_MM) return "its flexible shape does not have two distinct ends";
+  if (p.geometry.axis && !runsInside(p.geometry.axis, points, diameter / 2)) return "the centre line the file states does not run through its flexible shape";
+  const meets = (port: ImportPort, at: ImportPoint) => !port.position || dist3(port.position, at) <= MEET_MM;
+  if (!(meets(a, start) && meets(b, end)) && !(meets(b, start) && meets(a, end))) return "its connection points are not at the ends of its flexible shape";
+  // Two diameters stated, or an opening that isn't round, agree with no one tube.
+  const stated = [p.statedDiameter, ...[a, b].map((port) => (port.size ? (port.size.shape === "round" ? port.size.diameter : null) : undefined))];
+  if (stated.some((d) => d !== undefined && !(d !== null && Math.abs(d - diameter) <= 2 * TUBE_WALL_MM))) return "the diameter the file states is not the diameter of its flexible shape";
+  if (p.runLength !== undefined && Math.abs(length - p.runLength) > FLEX_LENGTH_SHARE * p.runLength) return "the length the file states is not the length of its flexible shape";
+  return { points, diameter };
+}
+
+/** A run whose predefined type is flexible: its explicit Axis, or without one the tube its shape proves. */
+function flexCurve(p: ImportProduct): ReturnType<typeof flexAxis> {
+  if (p.predefinedType !== FLEX_TYPE) return flexTube(p);
+  const stated = flexAxis(p);
+  if (typeof stated !== "string" || !lineFromShape(p) || p.geometry.axisUnread) return stated;
+  const proven = flexTube(p);
+  return typeof proven === "string" ? stated : proven;
+}
+
+/** Read an explicit Axis. */
 function flexAxis(p: ImportProduct): { readonly points: readonly ImportPoint[]; readonly diameter: number } | string {
   const { axis, bounds } = p.geometry;
   if (!axis || axis.length < 3 || axis.length > 64 || !bounds) return "its flexible shape has no readable three-dimensional axis and body";
@@ -2048,9 +2166,9 @@ function flexAxis(p: ImportProduct): { readonly points: readonly ImportPoint[]; 
   return { points: axis, diameter: a.size.diameter };
 }
 
-/** A flexible run read from its explicit Axis: the axis ends are the run's ends, the samples between are its curve. */
+/** A flexible run read from its Axis or its proven tube: the ends of that line are the run's ends, the samples between are its curve. */
 function flexRun(ctx: ImportRuleContext, p: ImportProduct, level: Level, domain: RunDomain): ImportRuleResult {
-  const curve = flexAxis(p);
+  const curve = flexCurve(p);
   if (typeof curve === "string") return fail(curve);
   const size: RunSize = { shape: "round", diameter: curve.diameter };
   if (!sizeFitsDomain(size, domain)) return fail("its size needs the add-on that owns these runs' sizes (nominal size and material) to come in");
@@ -2082,7 +2200,7 @@ function flexRun(ctx: ImportRuleContext, p: ImportProduct, level: Level, domain:
 /** A straight run segment of the class's run domain, in the system the file puts it in. */
 const runSegment: ImportRuleDef = {
   id: "kernel.run_segment",
-  label: "Straight run segments and explicit flexible axes",
+  label: "Straight run segments, and flexible ones with a stated or proven centre line",
   forKinds: ["run_segment"],
   convert(p, ctx) {
     if (p.conflictingSystemLabels) return fail("its system properties disagree");
@@ -2092,7 +2210,7 @@ const runSegment: ImportRuleDef = {
     // A utility class can serve several run domains. Its explicit trade size disambiguates a round raceway.
     const domain = ctx.fields.domain ?? (pipeEntity ? "pipe" : p.runSizing?.tradeSize?.shape);
     if (!isRunDomain(domain)) return fail(`${ctx.cls.label} doesn't say what kind of run it is`);
-    if (domain === FLEX_DOMAIN && p.predefinedType === "FLEXIBLESEGMENT") return flexRun(ctx, p, level, domain);
+    if (domain === FLEX_DOMAIN && p.predefinedType === FLEX_TYPE) return flexRun(ctx, p, level, domain);
     if (domain === "profile") {
       const row = importProfileRow(ctx);
       const group = row && profileGroup(p, ctx, row);
@@ -2147,6 +2265,23 @@ const runSegment: ImportRuleDef = {
       ...(p.runSizing?.pumped ? { values: { ...baseRec.values, [PUMPED_SEGMENT_KEY]: true } } : {}),
     };
     return { ok: true, records: [record] };
+  },
+};
+
+/** `runSegment`, and a run only the file's words call flexible: those words add a way in and take none away. */
+const runOrFlexible: ImportRuleDef = {
+  ...runSegment,
+  convert(p, ctx) {
+    if (!p.calledFlexible || ctx.fields.domain !== FLEX_DOMAIN || p.conflictingSystemLabels) return runSegment.convert(p, ctx);
+    // The file's words only add a way in: a shape that is no flexible tube is read as any other run's, as it would be without them.
+    const level = needLevel(ctx, p);
+    if (typeof level === "string") return fail(level);
+    const flexible = flexRun(ctx, p, level, FLEX_DOMAIN);
+    if (flexible.ok) return flexible;
+    const rigid = runSegment.convert(p, ctx);
+    // What kept it linked: its tube, when it is drawn as one mesh, and otherwise what keeps any run linked.
+    const { meshes, extrusions, unread } = p.geometry;
+    return rigid.ok || meshes?.length !== 1 || extrusions.length > 0 || (unread && unread !== MESH_GEOMETRY) ? rigid : flexible;
   },
 };
 
@@ -2365,6 +2500,16 @@ function pitchedTransition(
   return ends.map((end, i) => i === partIndex ? { ...end, away: againstRun } : end);
 }
 
+/** Two sizes written the same, mm: a length read in the file's unit rounds. */
+const SAME_WRITTEN_MM = 0.01;
+
+/** Whether a size written on a fitting fits the run it joins: written the same on that run, or its nominal or DN size, or a round run's diameter. */
+function fitsRun(mm: number, size: RunSize, written: readonly number[]): boolean {
+  if (written.some((own) => Math.abs(own - mm) <= SAME_WRITTEN_MM)) return true;
+  if (size.shape === "pipe") return writtenAsSize(mm, size);
+  return size.shape !== "round" || Math.abs(size.diameter - mm) <= MEET_MM;
+}
+
 /** A bend, a transition or an end cap, read from what its openings join: the ends, directions and sizes of straight pieces, and a part's connection points. */
 function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, shape: FittingType): ImportRuleResult {
   const ends: FittingOpening[] = [];
@@ -2415,6 +2560,9 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
     if (shape === BEND_SHAPE) {
       if (180 - between < 0.5) return fail("it is written as a bend, but the runs it joins run straight through");
       if (!same && !sameSize(onItsSide(a.size), b.size)) return fail("it is written as a bend, but the runs it joins differ in size");
+      // Its runs are one size by now, so a size written on either of them is written for both.
+      const written = ctx.arcSizesMm ? p.ports.flatMap((port) => ctx.joinedTo(port).flatMap((join) => join.product.writtenSizesMm ?? [])) : [];
+      if (ctx.arcSizesMm?.some((mm) => !fitsRun(mm, a.size, written))) return fail("the size the file writes on it doesn't match the size written on the runs it joins, or their nominal size");
       if (a.run && b.run && turnedFromEachOther(a.run.segment, b.run.segment)) return fail(TURNED_APART);
       const turn = 180 - between;
       // A fitting made for set angles (a quarter or an eighth bend) keeps the angle it is made for; laid to a pitch it turns a little off that.
@@ -3755,7 +3903,7 @@ function standingCategoryNamed(p: ImportProduct, classCategory: unknown): string
   return named && keepsOwnHeight(named) ? named : undefined;
 }
 
-export const KERNEL_IMPORT_RULES: readonly ImportRuleDef[] = [wall, slab, ceiling, room, column, beam, opening, runSegment, runFitting, part, component, ...KERNEL_LINK_IMPORT_RULES];
+export const KERNEL_IMPORT_RULES: readonly ImportRuleDef[] = [wall, slab, ceiling, room, column, beam, opening, runOrFlexible, runFitting, part, component, ...KERNEL_LINK_IMPORT_RULES];
 
 /** A GlobalId in an element or feature id. A dash is outside the IFC alphabet. */
 function importIdPart(sourceId: string): string {

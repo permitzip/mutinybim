@@ -72,6 +72,15 @@ describe("a deck note on a slab", () => {
     expect(record(await edit(base, deck("ROOF", { as: "roof_deck", gauge: "20" })), "ROOF").values!["struct.deck_gauge"]).toBe("20");
   });
 
+  it("checks concrete before accepting even a matching floor deck class", async () => {
+    const older = apply(base, [{ type: "set_element_class", elementIds: ["CONC"], classId: "struct.floor_deck" } as Command]);
+    expect(await failure(older, deck("CONC", { as: "floor_deck", gauge: "20" }))).toMatch(/can't be bare steel deck/);
+    const noted = await edit(older, deck("CONC", { as: "slab_on_deck", profile: "1.5VL", gauge: "20" }));
+    expect(record(noted, "CONC").classId).toBe("struct.floor_deck");
+    expect(printed(noted)).toContain("ON 1.5VL 20 GA MTL DECK");
+    expect(await failure(noted, deck("CONC", { as: "floor_deck" }))).toMatch(/can't be bare steel deck/);
+  });
+
   it("saves, reopens and undoes in one step", async () => {
     const said = await edit(base, deck("CONC", { as: "slab_on_deck", profile: "1.5VL" }));
     expect(printed(JSON.parse(JSON.stringify(said)) as ModelState)).toBe(printed(said));

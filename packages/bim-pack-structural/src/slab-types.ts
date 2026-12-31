@@ -250,11 +250,13 @@ export function deckStatement(els: Elements, el: BimElement | undefined, as: Dec
     return { command: { type: "set_element_values", elementIds: [el.id], values: { [SLAB_TYPE_KEYS.onDeck]: "yes" } } };
   }
   const classId = `struct.${as}`;
-  if (el.classId === classId) return { command: null };
   if (concrete) return { refused: `can't be bare steel deck: ${concrete}. For concrete on metal deck, say it is a slab on deck` };
   if (text(value(els, el, "material.layer_set"))) return { refused: "is a layered assembly, not bare steel deck" };
   const material = text(constructionMaterialId(els, el));
   if (material !== null && !/steel|metal/i.test(material)) return { refused: `can't be bare steel deck: its material is ${material}` };
+  // Existing floor/roof deck classes can carry concrete. A matching class
+  // makes the edit a no-op only after confirming the bare deck statement.
+  if (el.classId === classId) return { command: null };
   return { command: { type: "set_element_class", elementIds: [el.id], classId } };
 }
 

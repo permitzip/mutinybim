@@ -880,6 +880,22 @@ describe("extractRoomShell", () => {
       );
     });
 
+    it("warns when a small soffit sets the height but leaves the room open to the plenum", () => {
+      const l1 = makeLevel("L1", "Level 1", 0);
+      const lp = makeLevel("LP", "Plenum", 2900, false);
+      const l2 = makeLevel("L2", "Level 2", 4000);
+      const soffit = makeCeiling("soffit", l1.id, rect(1000, 1000, 3000, 3000), 2900, { role: "soffit" });
+      const room = makeOutlineSpace("room", "101", "Room", l1.id, outline);
+      const plenum = makeOutlineSpace("pl", "101P", "Plenum", lp.id, outline, { values: { [SPACE_ROLE_KEY]: "plenum" } });
+      const result = extractRoomShell(directModel([l1, lp, l2, soffit, room, plenum]), room.id);
+      expect(result.shell?.verticalBounds.ceilingElementId).toBe(soffit.id);
+      expect(result.shell?.verticalBounds.solidCeilingIds).toBeUndefined();
+      expect(result.issues).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: "partial_ceiling_coverage", severity: "warning", elementIds: [room.id, soffit.id] }),
+        expect.objectContaining({ code: "missing_ceiling_below_plenum", severity: "warning", elementIds: [room.id, plenum.id] }),
+      ]));
+    });
+
     it("detects sloped room overlap into a non-story plenum and missing solid ceiling with open_to_structure", () => {
       const l1 = makeLevel("L1", "Level 1", 0);
       const lp = makeLevel("LP", "Plenum", 2900, false);
