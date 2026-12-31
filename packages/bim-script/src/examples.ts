@@ -407,8 +407,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Finds an open hot or cold water branch with one elbow below its own main. Read-only check on the middle main on P-116.",
     topics: ["straight drop", "water drop offset", "drop elbow", "unnecessary elbow", "tee offset", "domestic water", "plumbing", "checks.clashes", "onlyRules", "P-116"] },
   { name: "plumbing-venting-check", title: "Plumbing venting check",
-    builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.",
-    topics: ["plumbing", "venting", "vent", "trap arm", "trap arm length", "trap arm length vent check", "vent distance from trap", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
+    builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses. Set capVent to see a capped vent reported: no air reaches the three traps that rely on it.",
+    topics: ["plumbing", "venting", "vent", "capped vent", "vent capped", "open vent", "trap arm", "trap arm length", "trap arm length vent check", "vent distance from trap", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
   { name: "cleanout-equivalents", title: "Cleanout equivalents",
     builds: "Lays out a water closet, a hand sink and a floor drain on a 4 in. PVC building drain to a sewer manhole, then proposes and places the cleanouts the code asks for (plumbing.proposeCleanouts): the closet and sink have confirmed removable access to the first turn (VPC/IPC 708.1.6, 708.1.5 Exception 1). The 40 ft interval starts at that turn (708.1.4). The floor drain and sewer junction require separate access (708.1.3). The check (cleanout-required-missing) flags exactly the proposed spots and none once they are in. Each cleanout is PVC like its drain and keeps 18 in. clear in front of its plug (708.1.10).",
     topics: ["cleanout", "cleanouts", "cleanout equivalent", "propose cleanouts", "proposeCleanouts", "cleanout-required-missing", "IPC 708", "708.1.4", "708.1.6", "708.1.5", "708.1.3", "708.1.10", "VPC", "Virginia", "removable trap", "p-trap", "slip joint", "integral trap", "water closet", "change of direction", "40 ft", "sewer junction", "building drain", "manhole", "clearance", "PVC cleanout", "base of stack", "upper end", "code edition"] },
@@ -1560,6 +1560,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Stretched scan calibration with independent X and Y scales",
     builds: "Links a synthetic scanned PDF stretched 4% vertically, calibrates X and Y axes separately with an independent diagonal check via documents.calibrateUnderlay, names a stretched detail inset via documents.calibrateReferenceRegion, and records a diagonal length and a floor area with a shaft deduction. Pending evidence only; model quantities are unchanged.",
     topics: ["reference measurement", "PDF takeoff", "stretched scan", "anisotropic scale", "X Y scale", "diagonal check", "mixed scale", "region scale", "calibrateUnderlay"],
+  },
+  {
+    name: "reference-cross-sheet-duplicates",
+    title: "Cross-sheet duplicate detection and decisions across registered PDFs",
+    builds: "Links an overall floor plan PDF and a 4x enlarged plan PDF registered to the same level, records overlapping room areas (with shaft deductions) and wall lengths, flags the cross-sheet duplicates with documents.referenceMeasurementDuplicates, records explicit human decisions with documents.decideReferenceDuplicate (count_primary for area, keep_both for distinct linear scopes), and reads the updated documents.quantityHandoff totals without changing native model quantities.",
+    topics: ["reference measurement", "PDF takeoff", "duplicates", "cross-sheet duplicates", "overlapping sheets", "enlarged plan", "overall plan", "decideReferenceDuplicate", "quantityHandoff"],
   },
   {
     name: "reference-revision-matchline",
@@ -3463,6 +3469,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Computes an agreed metric set on the saved revision (slab plan area, rooms, open questions, a saved RTU-1 analysis value and the site's energy use intensity), each value with its unit, source and state, and the set and result digests both parties can compare; writes the package as a JSON file (G-997 on Showcase). The site EUI has no saved run, so it reads not_available with the reason, never filled in.",
     topics: ["metrics package", "metrics", "kpi", "performance-based contract", "integrated project delivery", "ipd", "shared savings", "agreed metrics", "digest", "sha512", "metrics-json", "documents.metricsPackage", "G-997"],
+  },
+  {
+    name: "metrics-series",
+    title: "Metrics milestone series across saved versions",
+    fixture: "showcase",
+    builds: "Evaluates an agreed metric set across ordered saved versions named Issue 1 and Issue 2 with documents.metricsSeries, computing consecutive deltas and percentChange without filling gaps for unavailable values, and exports the verified series as metrics-series-json. Reports why when the model server keeps no saved versions.",
+    topics: ["metrics series", "milestone series", "saved versions", "milestone comparison", "milestone delta", "metrics package", "performance-based contract", "ipd", "sha512", "metrics-series-json", "documents.metricsSeries"],
   },
   {
     name: "bcf-import",
