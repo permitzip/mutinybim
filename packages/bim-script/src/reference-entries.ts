@@ -4876,6 +4876,64 @@ export default defineScript({
     topics: ["PDF", "takeoff", "review reference measurement", "pending", "accepted", "omitted"],
   },
   {
+    name: "documents.alignReferenceRevision",
+    summary: "Aligns two revisions of a linked reference PDF or underlay from >= 2 corresponding landmark pairs (`{ base, revised, label? }` in page units or mm). Computes a deterministic rigid, similarity (default), or affine (>= 3 non-collinear landmarks) transform with scale X/Y, isotropic scale, rotation, translation, per-landmark residuals and RMS/max residual in mm, scale drift %, anisotropic stretch warnings, and pass/warn/fail status against explicit tolerances. Refuses degenerate, duplicate, zero-length, or collinear affine landmark sets cleanly. Pass `mapPoints`, `measurementIds`, or `includeMeasurements: true` to project points or existing reference measurement outlines onto the other revision without modifying stored measurements. Read-only.",
+    signature: "alignReferenceRevision(ctx: ScriptContext, spec: AlignReferenceRevisionSpec): ReferenceRevisionAlignment",
+    example: layout(`${REFERENCE_PDF}
+    const revBId = ctx.id("pdf-rev-b");
+    ctx.edit({ type: "place_underlay", underlayId: revBId, levelId, source: { format: "pdf", provider: "demo", ref: "sheet-rev-b", name: "Sheet Rev B", page: 1, sourceDigest: digest } });
+    documents.calibrateUnderlay(ctx, { underlayId: revBId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, distanceMm: 5000 } });
+    const report = documents.alignReferenceRevision(ctx, {
+      baseUnderlayId: underlayId,
+      revisedUnderlayId: revBId,
+      mode: "affine",
+      tolerance: units.mm(25),
+      landmarks: [
+        { label: "A-1", base: { x: 0, y: 0 }, revised: { x: 12, y: 8 } },
+        { label: "B-1", base: { x: 100, y: 0 }, revised: { x: 112, y: 8 } },
+        { label: "B-2", base: { x: 100, y: 80 }, revised: { x: 112, y: 88 } },
+        { label: "A-2", base: { x: 0, y: 80 }, revised: { x: 12, y: 88 } },
+      ],
+      includeMeasurements: true,
+    });
+    ctx.report("Revision alignment", { status: report.status, maxResidualMm: report.maxResidualMm, scaleDriftPct: report.scaleDriftPct });`),
+    topics: ["PDF", "underlay", "revision alignment", "align two revisions", "landmark correspondence", "sheet shift", "scale drift", "anisotropic stretch", "project measurements", "reference measurement"],
+    searchPhrases: [
+      "align two revisions of a pdf sheet",
+      "compare shifted pdf sheet revisions with landmarks",
+      "project reference measurements from rev a to rev b",
+      "detect scale drift or stretch between pdf revisions",
+    ],
+  },
+  {
+    name: "documents.checkReferenceMatchLine",
+    summary: "Checks the declared match line between two adjacent registered reference sheets (`sheetAId` and `sheetBId`) in world/model coordinates. Maps each sheet's match-line segment (and optional shared tie points) through its calibration and host plane, reporting lateral offset (mm), longitudinal shift (mm), angular discrepancy (deg), gap/overlap band (mm), per-tie-point residuals, and pass/warn/fail status against explicit tolerances. Returns `status: \"incomplete\"` with explicit reasons if either sheet is uncalibrated or sits on a different host plane. Strictly read-only.",
+    signature: "checkReferenceMatchLine(ctx: ScriptContext, spec: CheckReferenceMatchLineSpec): ReferenceMatchLineReport",
+    example: layout(`${REFERENCE_PDF}
+    const eastId = ctx.id("pdf-east");
+    ctx.edit({ type: "place_underlay", underlayId: eastId, levelId, source: { format: "pdf", provider: "demo", ref: "sheet-east", name: "Sheet East", page: 1, sourceDigest: digest } });
+    documents.calibrateUnderlay(ctx, { underlayId: eastId, expectedDigest: digest, modelAt: { x: 10_000, y: 0 }, calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 200, y: 0 }, distanceMm: 10_000 } });
+    const report = documents.checkReferenceMatchLine(ctx, {
+      sheetAId: underlayId,
+      sheetBId: eastId,
+      matchLineA: { start: { x: 200, y: 0 }, end: { x: 200, y: 120 } },
+      matchLineB: { start: { x: 0, y: 0 }, end: { x: 0, y: 120 } },
+      sheetAInterior: { x: 100, y: 60 },
+      sheetBInterior: { x: 100, y: 60 },
+      tiePoints: [{ label: "Grid 2", sheetA: { x: 200, y: 60 }, sheetB: { x: 0, y: 60 } }],
+      gapOverlapTolerance: units.mm(25),
+      angleToleranceDeg: 0.5,
+    });
+    ctx.report("Match-line check", { status: report.status, seamKind: report.metrics?.seamKind, bandMm: report.metrics?.bandMm });`),
+    topics: ["PDF", "underlay", "match line", "adjacent sheets", "seam check", "gap overlap", "sheet registration", "tie points", "reference measurement"],
+    searchPhrases: [
+      "check match line between adjacent pdf sheets",
+      "measure gap or overlap across a sheet match line",
+      "verify adjacent sheet alignment and tie points",
+      "adjacent drawing match line offset and angle check",
+    ],
+  },
+  {
     name: "documents.tag",
     summary: "For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a section or elevation, the leader of a wall, roof, railing or other body ends at the nearest place the view shows it, and a tag placed on its element draws none. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`\"center\"`, `\"top\"`, `\"bottom\"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.",
     signature: "tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: \"auto\" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string",

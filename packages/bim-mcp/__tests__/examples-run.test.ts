@@ -1123,6 +1123,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-revision-matchline aligns shifted/stretched revisions and verifies clean vs gapped adjacent match lines", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-revision-matchline"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([
+      {
+        label: "Revision alignment",
+        value: {
+          status: "warn",
+          scaleX: 1,
+          scaleY: 1.02,
+          stretchPct: 2,
+          anisotropicStretch: true,
+          maxResidualMm: 0,
+          mappedMeasurementCount: 1,
+        },
+      },
+      {
+        label: "Match-line checks",
+        value: {
+          cleanStatus: "pass",
+          cleanSeamKind: "flush",
+          cleanBandMm: 0,
+          shiftedStatus: "fail",
+          shiftedSeamKind: "gap",
+          shiftedGapMm: 60,
+          shiftedLongitudinalMm: 15,
+        },
+      },
+    ]);
+  }, 120_000);
+
   it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);

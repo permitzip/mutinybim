@@ -6498,6 +6498,155 @@ export interface ReferenceRegionReading {
   readonly scale: string;
   readonly distanceMm: number;
 }
+export interface ReferenceTransform2D {
+  readonly a: number; readonly b: number; readonly c: number; readonly d: number; readonly tx: number; readonly ty: number;
+}
+export type RevisionAlignmentMode = "rigid" | "similarity" | "affine";
+export type RevisionAlignmentCoordinateUnit = "page" | "mm";
+export type RevisionAlignmentStatus = "pass" | "warn" | "fail";
+export type RevisionMappingDirection = "base_to_revised" | "revised_to_base";
+export interface RevisionLandmarkPair {
+  readonly base: { readonly x: number; readonly y: number };
+  readonly revised: { readonly x: number; readonly y: number };
+  readonly label?: string;
+}
+export interface RevisionMapPointInput {
+  readonly x: number; readonly y: number; readonly label?: string;
+}
+export interface AlignReferenceRevisionSpec {
+  readonly baseUnderlayId: string;
+  readonly revisedUnderlayId: string;
+  readonly landmarks: readonly RevisionLandmarkPair[];
+  readonly mode?: RevisionAlignmentMode;
+  readonly coordinateUnit?: RevisionAlignmentCoordinateUnit;
+  readonly tolerance?: Measure;
+  readonly scaleDriftWarningPct?: number;
+  readonly maxScaleDriftPct?: number;
+  readonly stretchWarningPct?: number;
+  readonly shearWarningDeg?: number;
+  readonly maxShearDeg?: number;
+  readonly mapPoints?: readonly RevisionMapPointInput[];
+  readonly mapDirection?: RevisionMappingDirection;
+  readonly measurementIds?: readonly string[];
+  readonly includeMeasurements?: boolean;
+}
+export interface RevisionLandmarkResidual {
+  readonly index: number; readonly label: string;
+  readonly base: { readonly x: number; readonly y: number };
+  readonly revised: { readonly x: number; readonly y: number };
+  readonly predicted: { readonly x: number; readonly y: number };
+  readonly dx: number; readonly dy: number; readonly dxMm: number; readonly dyMm: number;
+  readonly residualMm: number; readonly withinTolerance: boolean;
+}
+export interface MappedReferencePoint {
+  readonly label?: string;
+  readonly source: { readonly x: number; readonly y: number };
+  readonly mapped: { readonly x: number; readonly y: number };
+  readonly shift: { readonly x: number; readonly y: number };
+  readonly shiftMm: number;
+}
+export interface MappedReferenceMeasurement {
+  readonly id: string; readonly label: string; readonly kind: "count" | "length" | "area";
+  readonly direction: RevisionMappingDirection;
+  readonly points: readonly { readonly x: number; readonly y: number }[];
+  readonly otherOutlines?: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  readonly deductions?: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  readonly maxVertexShiftMm: number; readonly meanVertexShiftMm: number;
+  readonly preservedSourceReview: "pending" | "accepted" | "omitted";
+}
+export interface ReferenceRevisionAlignment {
+  readonly modelId: string; readonly modelRevision: number;
+  readonly baseUnderlayId: string; readonly baseUnderlayName: string;
+  readonly revisedUnderlayId: string; readonly revisedUnderlayName: string;
+  readonly mode: RevisionAlignmentMode; readonly coordinateUnit: RevisionAlignmentCoordinateUnit;
+  readonly mmPerUnitSource: "revised" | "base" | "direct_mm";
+  readonly status: RevisionAlignmentStatus;
+  readonly transform: ReferenceTransform2D; readonly inverseTransform: ReferenceTransform2D;
+  readonly scaleX: number; readonly scaleY: number; readonly isotropicScale: number;
+  readonly scaleDriftPct: number; readonly stretchRatio: number; readonly stretchPct: number;
+  readonly anisotropicStretch: boolean; readonly rotationDeg: number; readonly shearDeg: number;
+  readonly translation: { readonly x: number; readonly y: number };
+  readonly toleranceMm: number; readonly rmsResidualMm: number; readonly maxResidualMm: number;
+  readonly degreesOfFreedom: number;
+  readonly landmarks: readonly RevisionLandmarkResidual[];
+  readonly mappedPoints: readonly MappedReferencePoint[];
+  readonly mappedMeasurements: readonly MappedReferenceMeasurement[];
+  readonly warnings: readonly string[];
+  readonly summary: string;
+  readonly readOnly: true;
+}
+export interface MatchLineSegment {
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+}
+export interface MatchLineTiePoint {
+  readonly sheetA: { readonly x: number; readonly y: number };
+  readonly sheetB: { readonly x: number; readonly y: number };
+  readonly label?: string;
+}
+export type MatchLineStatus = "pass" | "warn" | "fail" | "incomplete";
+export type MatchLineSeamKind = "flush" | "gap" | "overlap" | "crossed" | "offset_unknown_side";
+export interface CheckReferenceMatchLineSpec {
+  readonly sheetAId: string; readonly sheetBId: string;
+  readonly matchLineA: MatchLineSegment; readonly matchLineB: MatchLineSegment;
+  readonly sheetAInterior?: { readonly x: number; readonly y: number };
+  readonly sheetBInterior?: { readonly x: number; readonly y: number };
+  readonly pageSizeA?: { readonly x: number; readonly y: number };
+  readonly pageSizeB?: { readonly x: number; readonly y: number };
+  readonly tiePoints?: readonly MatchLineTiePoint[];
+  readonly gapOverlapTolerance?: Measure;
+  readonly longitudinalTolerance?: Measure;
+  readonly angleToleranceDeg?: number;
+  readonly tiePointTolerance?: Measure;
+  readonly planeTolerance?: Measure;
+}
+export interface MatchLineTiePointResidual {
+  readonly index: number; readonly label: string;
+  readonly sheetA: { readonly x: number; readonly y: number };
+  readonly sheetB: { readonly x: number; readonly y: number };
+  readonly worldA: { readonly x: number; readonly y: number; readonly z: number };
+  readonly worldB: { readonly x: number; readonly y: number; readonly z: number };
+  readonly offsetMm: number; readonly lateralOffsetMm: number; readonly longitudinalOffsetMm: number;
+  readonly withinTolerance: boolean;
+}
+export interface MatchLineCheckDetail {
+  readonly passed: boolean; readonly measured: number; readonly tolerance: number;
+}
+export interface MatchLineMetrics {
+  readonly worldLineA: { readonly start: { readonly x: number; readonly y: number; readonly z: number }; readonly end: { readonly x: number; readonly y: number; readonly z: number }; readonly lengthMm: number };
+  readonly worldLineB: { readonly start: { readonly x: number; readonly y: number; readonly z: number }; readonly end: { readonly x: number; readonly y: number; readonly z: number }; readonly lengthMm: number };
+  readonly lateralOffsetMm: number; readonly maxLateralOffsetMm: number; readonly signedLateralOffsetMm: number | null;
+  readonly longitudinalShiftMm: number; readonly maxEndpointLongitudinalShiftMm: number; readonly lengthDiffMm: number;
+  readonly angularDiscrepancyDeg: number; readonly seamKind: MatchLineSeamKind;
+  readonly gapMm: number | null; readonly overlapMm: number | null; readonly bandMm: number;
+  readonly rmsTiePointOffsetMm: number | null; readonly maxTiePointOffsetMm: number | null;
+  readonly checks: {
+    readonly lateral: MatchLineCheckDetail;
+    readonly longitudinal: MatchLineCheckDetail;
+    readonly angle: MatchLineCheckDetail;
+    readonly tiePoints: MatchLineCheckDetail | null;
+  };
+}
+export interface ReferenceMatchLineReport {
+  readonly modelId: string; readonly modelRevision: number;
+  readonly sheetAId: string; readonly sheetAName: string;
+  readonly sheetBId: string; readonly sheetBName: string;
+  readonly status: MatchLineStatus; readonly complete: boolean;
+  readonly sheetACalibrated: boolean; readonly sheetBCalibrated: boolean;
+  readonly planeCompatible: boolean | null;
+  readonly hostLabelA: string | null; readonly hostLabelB: string | null;
+  readonly planeSeparationMm: number | null; readonly planeNormalAngleDeg: number | null;
+  readonly tolerances: {
+    readonly gapOverlapToleranceMm: number; readonly longitudinalToleranceMm: number;
+    readonly angleToleranceDeg: number; readonly tiePointToleranceMm: number; readonly planeToleranceMm: number;
+  };
+  readonly metrics: MatchLineMetrics | null;
+  readonly tiePoints: readonly MatchLineTiePointResidual[];
+  readonly incompleteReasons: readonly string[];
+  readonly warnings: readonly string[];
+  readonly summary: string;
+  readonly readOnly: true;
+}
 export interface AssemblyFireEvidenceItem {
   readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
   readonly assemblyReference: string; readonly performanceKind: FirePerformance["kind"];
