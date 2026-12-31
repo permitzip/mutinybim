@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **31/134 calcs** (82 cases, 25 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **32/135 calcs** (86 cases, 27 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 6/26 (17 cases, 10 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
-| `mechanical` | 5 / 25 | 13 | 8 |
+| `mechanical` | 6 / 26 | 17 | 10 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **31 / 134** | **82** | **25** |
+| **Total** | **32 / 135** | **86** | **27** |
 
 ## Calculations
 
@@ -53,6 +53,7 @@ Reference case coverage: **31/134 calcs** (82 cases, 25 edge-of-range) — `civi
 | `mech.fabric_duct_outlets` | Fabric duct outlets for a static pressure | mechanical | The reverse of mech.fabric_duct_airflow: the fewest equal outlets of one size, or the size for a given count, that pass the airflow at the static pressure available at the inlet. Rounds a count up, so the duct needs no more than that pressure. | none yet |
 | `mech.heat_pump_electrical` | Heat pump electrical demand at one duty | mechanical | Gross heating watts divided by operating COP, plus supply fan watts. Reports real power only. Excludes auxiliary heating and does not size electrical feeders. | 2 (2 hand; 1 edge) |
 | `mech.indoor_air_quality` | Engineered ventilation: contaminant mass balance and tests | mechanical | Steady-state contaminant balance over the zones of one recirculating unit, for any number of contaminants, with outdoor air, recirculated air, exhaust, Ez and air cleaners that have test data. Reports two tests apart: IMC 403.2's exception (no contaminant's highest zone above what the 403.3 outdoor air gives with no cleaning, and the least outdoor air that passes) and the ASHRAE 62.1 Indoor Air Quality Procedure limits and mixtures of a stated edition. Emission rates and outdoor levels are inputs with their sources. A cleaner with no test for a contaminant gets no credit. | none yet |
+| `mech.kitchen_hood_exhaust` | Commercial kitchen exhaust hood, grease duct & makeup air (IMC 2021 / NFPA 96) | mechanical | IMC 2021 §506–§508, NFPA 96, ASHRAE Applications Ch. 34, and ASHRAE 90.1-2022 §6.5.7.1 commercial kitchen hood exhaust airflow, grease duct velocity and welded black-steel duct sizing, makeup air balance, 10 °F tempering compliance, winter heating and summer sensible cooling loads, and > 5,000 cfm DCKV trigger check. | 4 (4 hand; 2 edge) |
 | `mech.load_calculation_report` | Load report (quick estimate) | mechanical | One quick-estimate report of the building's heating and cooling loads: each unit at its own peak hour, every room, what makes up the load, whether the loads saved in the model still agree, and every input that was assumed. The same numbers as the load report sheet table. | none yet |
 | `mech.makeup_air_heat` | Makeup air tempering load (1.08 × cfm × ΔT) | mechanical | Sensible load the unit serving a space carries when makeup air enters untempered or partly tempered: Q (Btu/h) = 1.08 × cfm × (to − from). Heating when the air must be warmed, cooling when cooled. Worked: 2,400 cfm from 80 °F to 92 °F = 31,104 Btu/h. | 3 (3 hand; 2 edge) |
 | `mech.pressurization` | Building pressurization (exhaust, makeup air, outdoor air) | mechanical | Net air per zone and for the building from the model: exhaust fans and hoods out, makeup air units and rooftop-unit outdoor air in; positive, negative or neutral against each design target (kitchen negative to dining, building slightly positive); the untempered makeup air load on the unit that serves it. Any item with no airflow typed is named and no partial total is given. | none yet |

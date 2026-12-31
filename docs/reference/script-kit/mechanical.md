@@ -38,6 +38,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
 - [`mechanical.condensationRisk`](#mechanicalcondensationrisk): ISO 13788 / ASHRAE Handbook—Fundamentals Ch. 25 steady-state Glaser interstitial condensation, interior surface mold risk (`f_Rsi`, `φ_si >= 80%`), and dew-point profile across an ordered multi-layer wall or roof assembly (interior to exterior).
 - [`mechanical.condensationRiskBlock`](#mechanicalcondensationriskblock): Builds a live Glaser condensation & dew-point profile calculation sheet block (`mech.condensation_risk`) for `documents.placeCalcBlock`.
+- [`mechanical.kitchenHoodExhaust`](#mechanicalkitchenhoodexhaust): Sizes commercial kitchen exhaust hoods, checks grease duct transport velocity (>= 500 fpm IMC §506.3.4 floor, 1,500–2,000 fpm ASHRAE Ch. 34 band, <= 2,200 fpm upper bound), recommends welded black-steel rectangular/round grease ducts, evaluates makeup air balance (80–90% MUA negative offset) and IMC §508.1.1 10 °F tempering compliance, computes winter heating MBH and summer sensible cooling tons, and flags ASHRAE 90.1-2022 §6.5.7.1 > 5,000 cfm DCKV triggers.
+- [`mechanical.kitchenHoodBlock`](#mechanicalkitchenhoodblock): Builds a live commercial kitchen hood exhaust, grease duct velocity, and makeup air calculation sheet block (`mech.kitchen_hood_exhaust`) for `documents.placeCalcBlock`.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
 - [`mechanical.outdoorAirDelivery`](#mechanicaloutdoorairdelivery): One modeled room on one site summer day, 08–17 solar time.
@@ -2507,6 +2509,91 @@ export default defineScript({
         { name: "Mineral wool", thickness: units.mm(140), thermalConductivityWMK: 0.035, mu: 1, source: "ISO 10456 Table 4" },
         { name: "OSB sheathing", thickness: units.mm(12), thermalConductivityWMK: 0.13, mu: 50, source: "ISO 10456 Table 3" },
       ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## mechanical.kitchenHoodExhaust
+
+Sizes commercial kitchen exhaust hoods, checks grease duct transport velocity (>= 500 fpm IMC §506.3.4 floor, 1,500–2,000 fpm ASHRAE Ch. 34 band, <= 2,200 fpm upper bound), recommends welded black-steel rectangular/round grease ducts, evaluates makeup air balance (80–90% MUA negative offset) and IMC §508.1.1 10 °F tempering compliance, computes winter heating MBH and summer sensible cooling tons, and flags ASHRAE 90.1-2022 §6.5.7.1 > 5,000 cfm DCKV triggers. Runs `mech.kitchen_hood_exhaust`; edits nothing.
+
+```ts
+kitchenHoodExhaust(ctx: ScriptContext, spec: KitchenHoodExhaustSpec): RunResult
+```
+
+Topics: mechanical, kitchen hood, commercial kitchen, exhaust hood, type I hood, type II hood, grease duct, duct velocity, makeup air, MUA, tempering, IMC 506, IMC 507, IMC 507.12.1, Table 507.12.1, IMC 508, NFPA 96, ASHRAE 34, DCKV, ASHRAE 90.1, mech.kitchen_hood_exhaust
+
+Search phrases: commercial kitchen hood exhaust cfm IMC Table 507.12.1, grease duct minimum 500 fpm velocity NFPA 96, kitchen makeup air balance and tempering load, ASHRAE 90.1 kitchen exhaust DCKV 5000 cfm
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.kitchen_hood_exhaust"] },
+  parameters: {},
+  run(ctx) {
+    const res = mechanical.kitchenHoodExhaust(ctx, {
+      hoodName: "KH-1 Main Cookline",
+      hoodType: "type_i_wall_canopy",
+      dutyCategory: "medium_duty",
+      hoodLength: units.ft(12),
+      hoodDepth: units.ft(4.5),
+      providedDuctWidth: units.in(18),
+      providedDuctHeight: units.in(16),
+      makeupAirPct: 85,
+      kitchenSpaceTemp: 75,
+      muaSupplyTemp: 65,
+      outdoorWinterDb: 15,
+      outdoorSummerDb: 95,
+    });
+    if (res.ok) ctx.report("Kitchen hood", res.run.values);
+  },
+});
+```
+
+</details>
+
+## mechanical.kitchenHoodBlock
+
+Builds a live commercial kitchen hood exhaust, grease duct velocity, and makeup air calculation sheet block (`mech.kitchen_hood_exhaust`) for `documents.placeCalcBlock`. Validates hood geometry, duct dimensions, and MUA options upfront. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+kitchenHoodBlock(spec: KitchenHoodBlockSpec): KitchenHoodBlock
+```
+
+Topics: mechanical, kitchen hood, grease duct, makeup air, IMC 507, NFPA 96, calc block, live block, sheet, placeCalcBlock, mech.kitchen_hood_exhaust
+
+Search phrases: place kitchen hood exhaust calc block on sheet, commercial kitchen hood calculation sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "M-510", name: "Kitchen Hood Exhaust & Makeup Air" });
+    const block = mechanical.kitchenHoodBlock({
+      mark: "KH-1",
+      hoodName: "KH-1 Main Cookline",
+      hoodType: "type_i_wall_canopy",
+      dutyCategory: "medium_duty",
+      hoodLength: units.ft(12),
+      hoodDepth: units.ft(4.5),
+      providedDuctWidth: units.in(18),
+      providedDuctHeight: units.in(16),
+      makeupAirPct: 85,
+      kitchenSpaceTemp: 75,
+      muaSupplyTemp: 65,
+      outdoorWinterDb: 15,
     });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },

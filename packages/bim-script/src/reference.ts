@@ -18755,6 +18755,63 @@ export interface CondensationRiskBlock {
   readonly options: Readonly<Record<string, string | number>>;
 }
 
+export type KitchenHoodType =
+  | "type_i_wall_canopy"
+  | "type_i_single_island"
+  | "type_i_double_island"
+  | "type_i_eyebrow"
+  | "type_i_backshelf"
+  | "type_ii_condensate_heat";
+
+export type KitchenCookingDuty =
+  | "light_duty"
+  | "medium_duty"
+  | "heavy_duty"
+  | "extra_heavy_duty";
+
+/** Inputs for mechanical.kitchenHoodExhaust (IMC 2021 §506–§508 / NFPA 96 / ASHRAE Ch. 34). */
+export interface KitchenHoodExhaustSpec {
+  readonly hoodName?: string;
+  readonly basis?: string;
+  readonly hoodType: KitchenHoodType;
+  readonly dutyCategory: KitchenCookingDuty;
+  /** Length Measure (e.g. units.ft(12)) or finite number in ft. */
+  readonly hoodLength: Measure | number;
+  /** Length Measure (e.g. units.ft(4.5)) or finite number in ft. */
+  readonly hoodDepth: Measure | number;
+  readonly sidePanels?: boolean;
+  readonly listedExhaustCfmPerFt?: number;
+  readonly providedExhaustCfm?: number;
+  /** Length Measure (e.g. units.in(18)) or finite number in inches. */
+  readonly providedDuctWidth?: Measure | number;
+  /** Length Measure (e.g. units.in(16)) or finite number in inches. */
+  readonly providedDuctHeight?: Measure | number;
+  /** Length Measure (e.g. units.in(20)) or finite number in inches. */
+  readonly providedDuctDia?: Measure | number;
+  readonly makeupAirPct?: number;
+  readonly transferAirCfm?: number;
+  readonly directMuaCfm?: number;
+  /** Temperature Measure or finite number in degF. */
+  readonly kitchenSpaceTemp?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly muaSupplyTemp?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly outdoorWinterDb?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly outdoorSummerDb?: Measure | number;
+}
+
+/** Inputs for mechanical.kitchenHoodBlock: same as KitchenHoodExhaustSpec plus optional sheet title mark. */
+export interface KitchenHoodBlockSpec extends KitchenHoodExhaustSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface KitchenHoodBlock {
+  readonly template: "mech.kitchen_hood_exhaust";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

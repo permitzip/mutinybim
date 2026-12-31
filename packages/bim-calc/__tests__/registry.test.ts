@@ -147,6 +147,7 @@ describe("the catalogue", () => {
       "mech.fabric_duct_outlets",
       "mech.heat_pump_electrical",
       "mech.indoor_air_quality",
+      "mech.kitchen_hood_exhaust",
       "mech.load_calculation_report",
       "mech.makeup_air_heat",
       "mech.pressurization",

@@ -4630,6 +4630,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "kitchen-hood-exhaust",
+    title: "Commercial kitchen exhaust hood, grease duct & makeup air",
+    builds: "Sizes a 12-ft Type I wall canopy medium-duty cookline hood and a 14-ft heavy-duty single-island charbroiler hood per IMC 2021 Table 507.12.1 / NFPA 96 / ASHRAE Applications Ch. 34, checks grease duct transport velocity (>= 500 fpm IMC §506.3.4) and 85% tempered makeup air balance, flags the ASHRAE 90.1-2022 §6.5.7.1 > 5,000 cfm DCKV trigger, and places a live mech.kitchen_hood_exhaust block on sheet M-510.",
+    topics: ["kitchen hood", "commercial kitchen", "grease duct", "makeup air", "MUA", "IMC 507", "IMC 508", "NFPA 96", "DCKV", "ASHRAE 90.1", "mech.kitchen_hood_exhaust", "sheet M-510"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

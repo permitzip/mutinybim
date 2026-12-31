@@ -263,6 +263,11 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
   ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
   ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
+  ["KitchenHoodType", "SameUnion<K.KitchenHoodType, R.KitchenHoodType>"],
+  ["KitchenCookingDuty", "SameUnion<K.KitchenCookingDuty, R.KitchenCookingDuty>"],
+  ["KitchenHoodExhaustSpec", "Same<K.KitchenHoodExhaustSpec, R.KitchenHoodExhaustSpec>"],
+  ["KitchenHoodBlockSpec", "Same<K.KitchenHoodBlockSpec, R.KitchenHoodBlockSpec>"],
+  ["KitchenHoodBlock", "Same<K.KitchenHoodBlock, R.KitchenHoodBlock>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

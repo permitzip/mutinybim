@@ -88,6 +88,13 @@ import {
   type CondensationRiskBlockSpec,
   type CondensationRiskSpec,
 } from "./kit-condensation-risk";
+import {
+  kitchenHoodBlock,
+  kitchenHoodExhaust,
+  type KitchenHoodBlock,
+  type KitchenHoodBlockSpec,
+  type KitchenHoodExhaustSpec,
+} from "./kit-kitchen-hood";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
@@ -2779,6 +2786,25 @@ export const mechanical = {
    */
   condensationRiskBlock(spec: CondensationRiskBlockSpec): CondensationRiskBlock {
     return condensationRiskBlock(spec);
+  },
+
+  /**
+   * IMC 2021 §506–§508 / NFPA 96 / ASHRAE Applications Ch. 34 commercial
+   * kitchen exhaust hood, grease duct velocity & welded steel sizing, makeup
+   * air balance, 10 °F tempering compliance, and ASHRAE 90.1-2022 §6.5.7.1
+   * DCKV trigger calculation. Edits nothing. Needs `mech.kitchen_hood_exhaust`
+   * in reads.calc.
+   */
+  kitchenHoodExhaust(ctx: ScriptContext, spec: KitchenHoodExhaustSpec): RunResult {
+    return kitchenHoodExhaust(ctx, spec);
+  },
+
+  /**
+   * Live commercial kitchen hood exhaust & makeup air calculation sheet block
+   * (`mech.kitchen_hood_exhaust`) ready to hand to `documents.placeCalcBlock`.
+   */
+  kitchenHoodBlock(spec: KitchenHoodBlockSpec): KitchenHoodBlock {
+    return kitchenHoodBlock(spec);
   },
 
   /**
