@@ -145,6 +145,7 @@ export default defineScript({
 
     const page = documents.changeSummarySheet(ctx, {
       number: "G-936A",
+      numberingScope: "Revised drawings",
       name: "CHANGE SUMMARY (OPT-IN COST & CARBON)",
       change,
       from,

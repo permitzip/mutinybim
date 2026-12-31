@@ -1895,6 +1895,8 @@ export interface ChangeSummarySheetSpec {
   readonly discipline?: string;
   readonly group?: string;
   readonly sortOrder?: number;
+  /** Use a separate numbering scope for each package that reuses the same sheet number. */
+  readonly numberingScope?: string;
   /** Output of `cost.versionDelta(ctx)` or `cost.quantityChange(ctx, { added })`. */
   readonly change: import("./kit-cost").VersionDelta | import("./kit-cost").QuantityChangeRead;
   /** Override for the earlier version / issue label. Defaults to `change.fromName` (or "Earlier issue"). */
@@ -3138,6 +3140,7 @@ const CHANGE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<ChangeSummarySheetSpec>({
   titleBlock: true,
   discipline: true,
   group: true,
+  numberingScope: true,
   sortOrder: true,
   change: true,
   from: true,
@@ -4534,11 +4537,11 @@ export const documents = {
       throw new ScriptRunError(`${helper}: ${error.message}`);
     }
 
-    ctx.edit({
-      type: "create_sheet",
-      sheetId,
+    documents.sheet(ctx, {
+      id: sheetId,
       number,
       name,
+      ...(spec.numberingScope !== undefined ? { numberingScope: spec.numberingScope } : {}),
       ...(spec.titleBlock ? { titleBlock: spec.titleBlock } : {}),
       discipline: spec.discipline ?? "general",
       group: spec.group ?? "General",

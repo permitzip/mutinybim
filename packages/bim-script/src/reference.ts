@@ -3368,6 +3368,8 @@ export interface ChangeSummarySheetSpec {
   /** Default "CHANGE SUMMARY". */
   readonly name?: string; readonly id?: string; readonly titleBlock?: TitleBlock;
   readonly discipline?: string; readonly group?: string; readonly sortOrder?: number;
+  /** Use a separate numbering scope for each package that reuses the same sheet number. */
+  readonly numberingScope?: string;
   /** Output of cost.versionDelta(ctx) or cost.quantityChange(ctx, { added }). */
   readonly change: VersionDelta | QuantityChangeRead;
   readonly from?: string; readonly to?: string;

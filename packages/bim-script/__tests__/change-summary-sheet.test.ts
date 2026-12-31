@@ -115,6 +115,41 @@ const CARBON: DeltaCarbonFactorSourceDef = {
 };
 
 describe("cost.carbonDelta and documents.changeSummarySheet (#2274)", () => {
+  it("reuses a sheet number across packages while keeping the same-scope refusal", async () => {
+    const packs = PackSet.create([]);
+    const model = baseModel("change-summary-packages");
+    bindModelPacks(model.modelId, packs);
+    const preview = (numberingScope: string) => {
+      const script = defineScript({
+        kind: "layout",
+        reads: { all: true },
+        parameters: {},
+        run(ctx) {
+          const change = cost.quantityChange(ctx, { added: ["w-2"] });
+          documents.sheet(ctx, { number: "G-936", name: "Overview", numberingScope: "East" });
+          documents.changeSummarySheet(ctx, {
+            id: "west-summary", number: "G-936", numberingScope, change, sheetSet: "Permit Set",
+          });
+        },
+      });
+      return runScript(script, {
+        slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features),
+        scriptHash: "change-summary-packages",
+        values: {},
+        packs,
+      });
+    };
+
+    const result = await preview("West");
+    if (result.kind !== "edits") throw new Error(`Expected edits, got ${result.kind}`);
+    const updated = applyAll(model, result.batches.flatMap((batch) => batch.commands));
+    expect(updated.elements["west-summary"]).toMatchObject({
+      number: "G-936", props: { numberingScope: "West" },
+    });
+    expect(updated.elements["set-permit"]).toMatchObject({ sheetIds: ["sheet-a101", "west-summary"] });
+    await expect(preview("East")).rejects.toThrow(/Sheet G-936 already exists/i);
+  });
+
   it("withholds prices by default, computes carbon A1-A3, attaches to a saved sheet set, and passes Print Proof", async () => {
     const packs = PackSet.create([]);
     const model = baseModel("chg-summary-default");

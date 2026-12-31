@@ -3366,7 +3366,7 @@ export default defineScript({
     expect(summary.value.attachedSheetSet.name).toBe("Issue 2 Revised Set");
     expect(summary.value.proofCounts).toMatchObject({ collision: 0, note_overhang: 0 });
     const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936A");
-    expect(sheet).toBeDefined();
+    expect(sheet).toMatchObject({ props: { numberingScope: "Revised drawings" } });
   }, 120_000);
 
   it("bid-packages with showcase splits Building B into five packages, finds CRAH-1 in none, and places the live check on G-991 (#2284)", async () => {
