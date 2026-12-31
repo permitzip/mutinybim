@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { MAX_TYPICAL_COPIES, arrayCopies, sameCanonicalJson, type GroupEntry, type Resolved, type TypicalCapStatus, type TypicalCopy } from '@permitzip/bim-kernel'
+import { MAX_TYPICAL_COPIES, arrayCopies, sameCanonicalJson, typicalCopyMark, type GroupEntry, type Resolved, type TypicalCapStatus, type TypicalCopy } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription } from '../../ui/alert'
 import { Button } from '../../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog'
@@ -75,9 +75,10 @@ export function TypicalDialog({ group, elementCount, capStatus, canEdit, blocked
   const newMark = mark.trim() !== opened.mark
   const places = (copies: readonly TypicalCopy[]) => JSON.stringify(copies.map((c) => [c.offset.x, c.offset.y, c.rotationDeg, c.mirror]))
   // Copies still on the plain grid can be renumbered by laying the same grid out again.
-  const onGrid = spec !== undefined && sx !== null && spacingY !== null && cols <= 100 && places(arrayCopies(group.id, '1', spec.copies.length + 1, cols, { x: sx, y: spacingY })) === places(spec.copies)
+  const onGrid = newMark && sameLayout && sx !== null && spacingY !== null && cols <= 100 && places(arrayCopies(group.id, '1', spec.copies.length + 1, cols, { x: sx, y: spacingY })) === places(spec.copies)
   const kept = sameLayout && !(newMark && onGrid) ? spec.copies : null
-  const marks = arrayCopies(group.id, mark.trim(), n <= MAX_TYPICAL_COPIES ? n : 1, 1, { x: 0, y: 0 }).map((c) => c.mark)
+  // Copy marks only grow as the count increases. Check the last one before building a grid.
+  const lastMark = Number.isInteger(n) && n > 1 && n <= MAX_TYPICAL_COPIES ? typicalCopyMark(mark.trim(), n - 1) : mark.trim()
   const reason = stale ? 'This typical was changed while this was open. Close this and open it again.' : !canEdit
     ? blockedReason
     : elementCount === 0
@@ -90,8 +91,8 @@ export function TypicalDialog({ group, elementCount, capStatus, canEdit, blocked
             ? 'Type the spacing as a length, like 40\' or 12.5\'.'
             : mark.trim() === ''
               ? 'Give this unit a mark, like 001.'
-              : (kept ? newMark : mirror) && marks.some((m) => m.length > 20)
-                ? `Shorten the mark. The copies count on from it, and ${marks.at(-1)} is over 20 characters.`
+              : (kept ? newMark : mirror) && lastMark.length > 20
+                ? `Shorten the mark. The copies count on from it, and ${lastMark} is over 20 characters.`
                 : null
 
   const finish = (refusal: string | null) => {
@@ -109,8 +110,8 @@ export function TypicalDialog({ group, elementCount, capStatus, canEdit, blocked
     }
     if (kept) {
       // A new mark renumbers the copies; each stays where it is, turned and mirrored as it was.
-      const copies = kept.map(({ offset, rotationDeg, mirror: flip }, i) => ({ mark: marks[i] ?? '', offset, rotationDeg, ...(flip ? { mirror: flip } : {}) }))
-      return finish(submit({ ...base, ...(newMark ? { copies } : {}) }, `update the typical ${group.entry.name}`))
+      const copies = newMark ? kept.map(({ offset, rotationDeg, mirror: flip }, i) => ({ mark: typicalCopyMark(mark.trim(), i + 1), offset, rotationDeg, ...(flip ? { mirror: flip } : {}) })) : undefined
+      return finish(submit({ ...base, ...(copies ? { copies } : {}) }, `update the typical ${group.entry.name}`))
     }
     if (sx === null || spacingY === null) return
     const laidOut = mirror

@@ -132,3 +132,9 @@ it('a new count lays the copies out again at the exact spacing', () => {
   const row = run(group, { type: 'set_group_typical', groupId: 'grp-a', array: { count: 3, columns: 3, spacingMm: { x: 10000, y: 0 } } })
   expect(save(row, ['How many in all', '4'], ['Across', '4']).copies.map((c) => c.offset)).toEqual([10000, 20000, 30000].map((x) => ({ x, y: expect.closeTo(0) })))
 })
+
+it('keeps all 20 characters of a numeric mark when renumbering turned copies', () => {
+  const after = save(custom, ['This one’s mark', 'B-009007199254740992'])
+  expect(after.copies.map((copy) => copy.mark)).toEqual(['B-009007199254740993', 'B-009007199254740994'])
+  expect(after.copies.map((copy) => copy.offset)).toEqual(typicalOf(custom).copies.map((copy) => copy.offset))
+})
