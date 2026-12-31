@@ -24273,6 +24273,56 @@ export default defineScript({
 });
 ```
 
+## Put openings right at a wall's ends
+
+A wall turned 30 degrees that meets another at a corner. One 3 ft opening starts right at the corner and one is moved right up to the free end. The wall is cut for both, and the wall it meets isn't. What carries the wall above an opening at its end isn't checked.
+
+Run it: `npm run example -- openings-at-wall-ends`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/openings-at-wall-ends.ts`](../../packages/bim-script/examples/openings-at-wall-ends.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Put openings right at a wall's ends.
+ *
+ * Draws a turned wall that meets another at a corner. One opening starts right
+ * at the corner. The other is placed short of the free end, then moved to it.
+ * `along` is to the opening's center, so a jamb lies on the wall's start when
+ * `along` is half the width. A wall's ends are stored rounded, so a jamb that
+ * misses one by up to 0.5 mm is brought onto it. Past that the opening runs
+ * beyond its wall and is refused. The other wall at the corner isn't cut.
+ * Nothing here checks what carries the wall above an opening at its end.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- openings-at-wall-ends`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Two openings right at a turned wall's ends. What carries the wall above them isn't checked." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const [long, wide] = [20, 3];
+    // 30 degrees from east.
+    const way = { x: Math.cos(Math.PI / 6), y: Math.sin(Math.PI / 6) };
+    const from = { x: ft(0), y: ft(0) };
+    const size = { thickness: units.in(8), height: ft(10) };
+    const wall = building.wall(ctx, { level, from, to: { x: ft(long * way.x), y: ft(long * way.y) }, ...size });
+    building.wall(ctx, { level, from, to: { x: ft(0), y: ft(12) }, ...size });
+    const hole = { wall, width: ft(wide), height: ft(3), sill: ft(3) };
+    const start = building.wallOpening(ctx, { ...hole, along: ft(wide / 2) });
+    const end = building.wallOpening(ctx, { ...hole, along: ft(long - wide / 2 - 4) });
+    building.moveOpening(ctx, end, { x: ft(4 * way.x), y: ft(4 * way.y) });
+    ctx.report("Openings at the wall's ends", { start, end });
+    ctx.label("Openings at both ends of a wall");
+  },
+});
+```
+
 ## Hangers with rods up to the slab, and a pull box in a conduit run
 
 A 4 in. pipe hung from the slab above by three clevis hangers and a trapeze whose rods reach the slab, and a 2 in. EMT feeder with a pull box part way, so a fifth 90° bend is allowed past it. Hanger capacity, spacing and anchors, and box fill and angle pulls, aren't checked.

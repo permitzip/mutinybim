@@ -936,6 +936,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["roof drain", "storm outlet", "add connector", "missing connector", "water heater connections", "scupper", "overflow drain", "downspout nozzle", "conductor head", "parapet", "roof drainage"],
   },
   {
+    name: "openings-at-wall-ends",
+    title: "Put openings right at a wall's ends",
+    builds: "A wall turned 30 degrees that meets another at a corner. One 3 ft opening starts right at the corner and one is moved right up to the free end. The wall is cut for both, and the wall it meets isn't. What carries the wall above an opening at its end isn't checked.",
+    topics: ["opening at wall end", "opening at a corner", "jamb at wall end", "wall opening", "end of wall", "opening touches the end", "doesn't fit there", "rotated wall", "corner opening"],
+  },
+  {
     name: "hangers-and-pull-box",
     title: "Hangers with rods up to the slab, and a pull box in a conduit run",
     builds: "A 4 in. pipe hung from the slab above by three clevis hangers and a trapeze whose rods reach the slab, and a 2 in. EMT feeder with a pull box part way, so a fifth 90° bend is allowed past it. Hanger capacity, spacing and anchors, and box fill and angle pulls, aren't checked.",
