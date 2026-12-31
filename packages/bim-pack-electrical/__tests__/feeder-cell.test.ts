@@ -146,3 +146,16 @@ it("keeps switchboard conductors consistent with feeder types across edits and o
   expect(wire()).toBe("3#4/0, #1 N, #2 G");
   expect(field("material")).toBe("CU");
 });
+
+it("does not add a fourth conductor when the catalog leaves the neutral unrecorded", () => {
+  const { b } = fixture({ ...type, conductors: { sets: 2, phaseSize: "250", groundSize: "4", material: "al" } });
+  const wire = () => fieldText(b.head.elements, "f-h1", "wire", { rules: "nec-2023" });
+  const typeWire = () => feederTypeField(b.head.elements, type.mark, "conductors").text;
+  expect(wire()).toBe("2 sets of 3#250, #4 G");
+  expect(wire()).toBe(typeWire());
+  expect(fieldText(b.head.elements, "h1", "supply.conductors")).toBe("(2) SETS 3#250 AL, 1#4 G");
+  expect(feederTypeOf(b.head.elements, type.mark)?.conductors.neutralCount).toBeUndefined();
+  b.ok({ type: "save_catalog_entry", entry: type });
+  expect(wire()).toBe("2 sets of 4#4/0, #4 G");
+  expect(wire()).toBe(typeWire());
+});
