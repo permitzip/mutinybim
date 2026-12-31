@@ -11288,7 +11288,7 @@ export default defineScript({
 
 ## structural.steelPurlins
 
-Lay cold-formed Z purlins on a roof's planes, or Z girts on a wall, over the frames, walls or columns named under them, and check them to AISI S100-16. on is the roof or wall. layout states supports (ids), sections (name, depthIn, topFlangeIn, bottomFlangeIn, lipIn, lipAngleDeg, thicknessIn, radiusIn, source), spacingMm or atMm, and optionally spanSections, lowEdgeMm, highEdgeMm, planes, directionDeg (a flat roof needs it), outerFlange and joints: through, meet, or a lap { leftFt, rightFt, bolt, boltsEachEnd, flangeBolts, nested, source }. design states method, steel, support (on the flange or by the web, bearingIn, connection strengths, heldBy), loads (deadPsf on the surface; roofLivePsf and snowPsf on plan; windPressurePsf and windSuctionPsf, both positive; strips, points, notActing), restraint, panelScrews and service limits. Nothing holds a flange unless restraint says what does and where that is shown: panel, bridging, throughFastened (the S100 I6.2.1 roof), tested or inflection. Only rectangular planes, square crossings and laps of the kind in the published tests are worked out; anything else is refused or left open with its reason. Every lapped line stays open and PROVISIONAL: it is worked out with the lap at its stiffest and at its least stiff, no test shows this lap lies between them, and its bolt holes are not worked out. State holes: none on support and bridging that take no bolt through the Z. No frame moves, and frames, columns and footings are not checked. Returns the set's id.
+Lay cold-formed Z purlins on a roof's planes, or Z girts on a wall, over the frames, walls or columns named under them, and check them to AISI S100-16. on is the roof or wall. layout states supports (ids), sections (name, depthIn, topFlangeIn, bottomFlangeIn, lipIn, lipAngleDeg, thicknessIn, radiusIn, source), spacingMm or atMm, and optionally spanSections, lowEdgeMm, highEdgeMm, planes, directionDeg (a flat roof needs it), outerFlange and joints: through, meet, or a lap { leftFt, rightFt, bolt, boltsEachEnd, flangeBolts, nested, source }. design states method, steel, support (on the flange or by the web, bearingIn, connection strengths, heldBy), loads (deadPsf on the surface; roofLivePsf and snowPsf on plan; windPressurePsf and windSuctionPsf, both positive; strips, points, notActing), restraint, panelScrews and service limits. Nothing holds a flange unless restraint says what does and where that is shown: panel, bridging, throughFastened (the S100 I6.2.1 roof), tested or inflection. Only rectangular planes, square crossings and laps of the kind in the published tests are worked out; anything else is refused or left open with its reason. Every lapped line stays open and PROVISIONAL: it is worked out with the lap at its stiffest and at its least stiff, no test shows this lap lies between them, and its bolt holes are not worked out. Roof live load, snow and wind are tried on every mix of joined spans; a check that passes only with the wind on every span is left open, and so is a beam with too many spans to try. State holes: none on support and bridging that take no bolt through the Z. No frame moves, and frames, columns and footings are not checked. Returns the set's id.
 
 ```ts
 steelPurlins(ctx: ScriptContext, spec: SteelPurlinsSpec): string
@@ -11313,7 +11313,8 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    panel, the bridging, the clips at the frames. A lap the published tests
  *    don't stand for stops the line, with the reason. Any other lap is worked
  *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
- *    between the two, and its bolt holes are not worked out.
+ *    between the two, and its bolt holes are not worked out. No reason accepts it.
+ *    Wind and live load are tried on every mix of joined spans.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
  *    holds for another choice only if carries says why. A lapped one is never
@@ -11447,7 +11448,8 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    panel, the bridging, the clips at the frames. A lap the published tests
  *    don't stand for stops the line, with the reason. Any other lap is worked
  *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
- *    between the two, and its bolt holes are not worked out.
+ *    between the two, and its bolt holes are not worked out. No reason accepts it.
+ *    Wind and live load are tried on every mix of joined spans.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
  *    holds for another choice only if carries says why. A lapped one is never
@@ -11581,7 +11583,8 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    panel, the bridging, the clips at the frames. A lap the published tests
  *    don't stand for stops the line, with the reason. Any other lap is worked
  *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
- *    between the two, and its bolt holes are not worked out.
+ *    between the two, and its bolt holes are not worked out. No reason accepts it.
+ *    Wind and live load are tried on every mix of joined spans.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
  *    holds for another choice only if carries says why. A lapped one is never
@@ -11690,7 +11693,7 @@ export default defineScript({
 
 ## structural.acceptSteelPurlins
 
-Record that purlins or girts are accepted for their loads, evidence and geometry as they are now. Refused while anything is open unless despite gives the engineer's reason. A later change makes the acceptance stale.
+Record that purlins or girts are accepted for their loads, evidence and geometry as they are now. Refused while anything is open unless despite gives the engineer's reason. A set with laps is provisional and is refused with a reason or without, since no test shows how stiff its laps are. A later change makes the acceptance stale.
 
 ```ts
 acceptSteelPurlins(ctx: ScriptContext, idOrHost: string, options?: { despite?: string }): void
@@ -11715,7 +11718,8 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    panel, the bridging, the clips at the frames. A lap the published tests
  *    don't stand for stops the line, with the reason. Any other lap is worked
  *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
- *    between the two, and its bolt holes are not worked out.
+ *    between the two, and its bolt holes are not worked out. No reason accepts it.
+ *    Wind and live load are tried on every mix of joined spans.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
  *    holds for another choice only if carries says why. A lapped one is never
@@ -11849,7 +11853,8 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    panel, the bridging, the clips at the frames. A lap the published tests
  *    don't stand for stops the line, with the reason. Any other lap is worked
  *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
- *    between the two, and its bolt holes are not worked out.
+ *    between the two, and its bolt holes are not worked out. No reason accepts it.
+ *    Wind and live load are tried on every mix of joined spans.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
  *    holds for another choice only if carries says why. A lapped one is never
@@ -11983,7 +11988,8 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    panel, the bridging, the clips at the frames. A lap the published tests
  *    don't stand for stops the line, with the reason. Any other lap is worked
  *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
- *    between the two, and its bolt holes are not worked out.
+ *    between the two, and its bolt holes are not worked out. No reason accepts it.
+ *    Wind and live load are tried on every mix of joined spans.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
  *    holds for another choice only if carries says why. A lapped one is never

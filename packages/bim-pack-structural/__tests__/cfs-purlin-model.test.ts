@@ -9,6 +9,7 @@ import { building, structural, type SteelPurlinsSpec } from "@permitzip/bim-scri
 import { gravityTransferOf } from "../src";
 import { checkCfsPurlin } from "../src/cfs/cfs-purlin";
 import { cfsPurlinCutList, purlinInput } from "../src/cfs/cfs-purlin-from-model";
+import { cfsPurlinDesignValues } from "../src/cfs/cfs-purlin-settings";
 import { pieceLofts, purlinStations, zeePlates } from "../src/cfs/cfs-purlin-layout";
 import { CFS_PURLIN_BODY, CFS_PURLIN_PLAN_GRAPHICS, cfsPurlinSheet } from "../src/cfs/cfs-purlin-views";
 import { zeeGross } from "../src/cfs/cfs-zee";
@@ -180,10 +181,28 @@ describe("acceptance", () => {
   it("is refused while anything is open, unless a reason is given", async () => {
     const { source: _s, upLb: _u, ...support } = DESIGN.support;
     const m = await purlinRoof({ layout: SIMPLE, design: { ...DESIGN, support } });
-    expect(await failure(await purlinRoof(), (ctx) => structural.acceptSteelPurlins(ctx, "ZP"))).toMatch(/PROVISIONAL/);
     expect(await failure(m, (ctx) => structural.acceptSteelPurlins(ctx, "ZP"))).toMatch(/Pull off the support/);
     const forced = await edit(m, (ctx) => structural.acceptSteelPurlins(ctx, "ZP", { despite: "Synthetic reason, stated here" }));
     expect(codes(read(forced))).toContain("accepted-open"); expect(read(forced).engineering).toBe("open");
+  });
+  it("can't be had for a lap by any reason, or by a record written past the kit", async () => {
+    const why = { despite: "The engineer has looked at these laps and is satisfied" };
+    const short = { ...LAP, leftFt: 0.75 };
+    // A lap that is worked out, one that is refused, and a girt's.
+    for (const m of [await purlinRoof(), await purlinRoof({ layout: { joints: ["meet", short] } })]) for (const o of [undefined, why]) expect(await failure(m, (ctx) => structural.acceptSteelPurlins(ctx, "ZP", o))).toMatch(/provisional and can't be accepted, with a reason or without/);
+    expect(await failure(await girtWall(), (ctx) => structural.acceptSteelPurlins(ctx, "ZG", why))).toMatch(/provisional/);
+    // With no record of S100 there are no checks at all, and it is no more acceptable.
+    const m = await purlinRoof();
+    const uncoded = { ...m, elements: Object.fromEntries(Object.entries(m.elements).filter(([, e]) => e.kind !== "determination")) };
+    expect(read(uncoded).rows[0]?.result).toBeNull(); expect(await failure(uncoded, (ctx) => structural.acceptSteelPurlins(ctx, "ZP", why))).toMatch(/provisional/);
+    // The same record the kit would write for simple spans, written straight onto the laps.
+    const design = read(m).settings.design;
+    if (!design) throw new Error("no design");
+    const out = cfsPurlinDesignValues({ ...design, acceptedFor: read(m).digest, acceptedDespite: why.despite });
+    if ("refused" in out) throw new Error(out.refused);
+    const written = read(await edit(m, (ctx) => ctx.edit({ type: "set_element_values", elementIds: ["ZP"], values: out.values })));
+    expect(written.digest).toBe(read(m).digest); expect(written.choice).toBe("none"); expect(written.engineering).toBe("open"); expect(written.provisional).toBe(true);
+    expect(codes(written)).toContain("accepted-provisional"); expect(codes(written)).not.toContain("accepted-open");
   });
 });
 const layoutOf = (m: ModelState): SteelPurlinsSpec["layout"] => { const l = read(m).settings.layout; if (!l) throw new Error("no layout"); return l; };
@@ -197,6 +216,19 @@ describe("the lightest that passes", () => {
     expect(bare.recommended).toBeNull(); expect(bare.candidates[0]?.standing).toBe("incomplete"); expect(bare.candidates[0]?.reasons.join()).toMatch(/carries\.support/);
     const backed = await compare(m, { sections: [LIGHT], carries });
     expect(backed.outcome).toBe("change"); expect(backed.candidates[0]?.weight.totalLb).toBeLessThan(backed.current.weight.totalLb);
+  });
+  it("never recommends one that passes only with the wind on every span, or puts it on", async () => {
+    // One piece over all four frames, and no bridging to hold the bottom flange where suction on the next span presses it.
+    const { bridging: _b, inflection: _i, ...restraint } = DESIGN.restraint;
+    const design = { ...DESIGN, support: { ...DESIGN.support, holes: "none" }, restraint, loads: { ...DESIGN.loads, roofLivePsf: 2, windSuctionPsf: 30 } } as const;
+    const m = await purlinRoof({ layout: { ...SIMPLE, sections: [{ ...ZEE, name: "8Z2.75x105", thicknessIn: 0.105 }] }, design });
+    const through = await purlinRoof({ layout: { ...SIMPLE, joints: "through" }, design });
+    expect(read(through).engineering).toBe("open"); expect(read(through).provisional).toBe(false); expect(read(through).unresolved.join()).toMatch(/INCOMPLETE: wind on some spans and not others/);
+    const choices = { sections: [ZEE], joints: ["through" as const], carries };
+    const r = await compare(m, choices);
+    const c = r.candidates.find((x) => x.label === `${ZEE.name}, one piece through`);
+    expect(c?.standing).toBe("incomplete"); expect(c!.weight.totalLb).toBeLessThan(r.current.weight.totalLb); expect(r.recommended).not.toBe(c!.id);
+    expect(await failure(m, (ctx) => void structural.useSteelPurlins(ctx, "ZP", choices, { id: c!.id, basis: r.basis }))).toMatch(/incomplete.*wind on some spans/);
   });
   it("never recommends a lapped one, however light, and says why", async () => {
     const m = await purlinRoof({ layout: SIMPLE });

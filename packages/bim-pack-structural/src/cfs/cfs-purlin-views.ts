@@ -148,9 +148,8 @@ export function cfsPurlinSheet(model: ModelState, request: CalcSheetBuildRequest
   const word = read.role === "girt" ? "Girts" : "Purlins";
   const CASE = { ...CASE_WORDS, ...(read.role === "girt" ? { Wu: "Wind pulling" } : {}) };
   const { layout: l, design: d } = read.settings;
-  const lapped = read.rows.some((x) => x.result?.checks.some((c) => c.key === "lap_stiffness"));
-  const state = !read.complete ? "INCOMPLETE" : lapped ? `${read.engineering === "over" ? "OVER STRENGTH, " : ""}PROVISIONAL, laps not proven` : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every check worked out" : read.engineering === "none" ? "strength not checked" : "strength not fully checked";
-  const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS, GEOMETRY OR EDITIONS" : "not accepted";
+  const state = !read.complete ? "INCOMPLETE" : read.provisional ? `${read.engineering === "over" ? "OVER STRENGTH, " : ""}PROVISIONAL, laps not proven` : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every check worked out" : read.engineering === "none" ? "strength not checked" : "strength not fully checked";
+  const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS, GEOMETRY OR EDITIONS" : read.provisional ? "not accepted, and can't be while its laps are provisional" : "not accepted";
   const slope = Math.max(0, ...read.lines.map((x) => x.slope));
   const framing: string[][] = !l ? [["-", "NOT STATED"]] : [
     ...l.sections.map((s, k) => [`Section ${k + 1}`, `${print(s.name)}: ${s.depthIn} x ${s.topFlangeIn}${s.bottomFlangeIn === s.topFlangeIn ? "" : ` / ${s.bottomFlangeIn}`} x ${s.thicknessIn} in, lips ${s.lipIn} in at ${s.lipAngleDeg} deg. ${print(s.source)}`]),

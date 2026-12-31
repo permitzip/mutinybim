@@ -47,6 +47,8 @@ export const leastLapStiffness = (lengthOverDepth: number, holes: keyof typeof L
 /** Steps each length between breakpoints is read in: at least this many. */
 const STEPS = 12;
 const MOST_RUN = 8;
+/** Mixes of loaded spans tried for one combination at most: 8 joined spans with wind alone, 5 with live load or snow as well, an overhang counted as a span. */
+const MOST_MIXES = 1024;
 const CASE_WORDS: Readonly<Record<CfsPurlinCase, string>> = { D: "dead load", Lr: "roof live load", S: "snow", W: "wind pressing", Wu: "wind suction" };
 
 export interface CfsPurlinCheck extends CfsCheck { /** The combination that governs. */ readonly combination?: string }
@@ -87,10 +89,27 @@ class Governing {
     const was = this.by.get(key);
     if (!was || ratio > was.ratio) this.by.set(key, { ratio, put, combination: this.combination.name });
   }
-  into(list: CheckList): Map<string, string> {
+  /**
+   * Puts each check on the list. `uneven` holds the same checks with the wind off some spans. Where one is worse and still
+   * passes, it is the one shown. Where only it fails, it is shown and left open: nothing here says that it has to be carried.
+   */
+  into(list: CheckList, uneven: Governing): { readonly said: Map<string, string>; readonly open: string[] } {
     const said = new Map<string, string>();
-    for (const [key, g] of this.by) { g.put(list); said.set(key, g.combination); }
-    return said;
+    const open: string[] = [];
+    for (const key of new Set([...this.by.keys(), ...uneven.by.keys()])) {
+      const [even, other] = [this.by.get(key), uneven.by.get(key)];
+      const worse = other && other.ratio > (even?.ratio ?? 0) * (1 + 1e-9) ? other : undefined;
+      const g = worse && (even?.ratio ?? 0) <= 1 ? worse : even;
+      if (!g) continue;
+      const at = list.checks.length;
+      g.put(list);
+      said.set(key, [g.combination, g === worse ? "wind off some spans" : ""].filter(Boolean).join(", "));
+      if (g !== worse || g.ratio <= 1) continue;
+      const c = pick(list.checks, at);
+      list.checks[at] = { ...c, status: c.status === "over" ? "not_checked" : c.status, how: `${even ? `At ${even.ratio.toFixed(2)} with the wind on every span` : "None with the wind on every span"}, and not settled with it off some, as here. ${c.how}` };
+      open.push(key);
+    }
+    return { said, open };
   }
 }
 
@@ -181,6 +200,13 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
   if (!held) list.open("support_held", "Supports held sideways", "State what keeps both flanges from moving sideways, and the section from rolling, at each support (heldBy).", "C2.2");
   const restraint = i.restraint;
   const governing = new Governing();
+  /** The same with the wind on some spans and not on others, which is kept apart: ASCE 7 has rules like it for live load and snow, and none was found for wind. */
+  const partial = new Governing();
+  let into = governing;
+  const windy = present.some((c) => c === "W" || c === "Wu");
+  /** Supports of joined spans too many for every mix of wind and live load. */
+  const untried: string[] = [];
+  const pulls = Array.from({ length: n + 1 }, () => ({ most: 0, least: 0 }));
   const ends = Array.from({ length: n + 1 }, () => ({ most: 0, least: 0, cases: {} as Partial<Record<CfsPurlinCase, number>> }));
   const peak = { outer: 0, inner: 0 };
   /** The largest moments of the lapped beams, first with the laps at their stiffest and then at their least. */
@@ -188,7 +214,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
   const lapLength = (support: number, j: CfsLap): number => ((j.leftFt + j.rightFt) * 12) / section(pick(which, support)).depthIn;
   const leastOf = (support: number, j: CfsLap): number => leastLapStiffness(lapLength(support, j), j.bolt.holes);
   let placings = 0;
-  const deflect = new Map<string, { name: string; spanFt: number; sagIn: number; limitIn: number; ratio: number; source: string }>();
+  const deflect = new Map<string, { name: string; spanFt: number; sagIn: number; limitIn: number; ratio: number }>();
 
   // The sideways force of a held Z: its own lean toward its strong axis, less what the slope pulls down.
   const lean = i.outerFlange === "upslope" ? 1 : -1;
@@ -235,7 +261,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
     for (const c of present) {
       const points = gathered(pointsOf(c));
       const w = middles.map((x) => wOf(c, x));
-      if (c !== "Lr" && c !== "S") cases.push({ c, bay: null, load: { w, points } });
+      if (c === "D") cases.push({ c, bay: null, load: { w, points } });
       else run.bays.forEach((_, k) => cases.push({ c, bay: k, load: { w: w.map((v, q) => (bayAt(pick(middles, q)) === k ? v : 0)), points: points.filter((p) => bayAt(p.at) === k) } }));
     }
     const stiffness = (x: number, most: boolean): number => {
@@ -328,7 +354,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
     };
 
     const noted = (s: CfsStrength, ...notes: readonly string[]): CfsStrength => (s.ok ? { ...s, notes: [...s.notes, ...notes] } : s);
-    const bending = (moment: number, s: CfsStrength, key: string, label: string) => governing.take(key, s.ok ? Math.abs(moment) / able(s) : Infinity, (out) => out.strength(key, label, "lbf.ft", Math.abs(moment), s));
+    const bending = (moment: number, s: CfsStrength, key: string, label: string) => into.take(key, s.ok ? Math.abs(moment) / able(s) : Infinity, (out) => out.strength(key, label, "lbf.ft", Math.abs(moment), s));
 
     const evaluate = (): void => {
       for (const seg of segments) {
@@ -393,8 +419,8 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
           const h = Math.hypot(mq / (mq >= 0 ? ma : mb), vq / va);
           if (h > both) both = h;
         }
-        governing.take(`shear_${word}`, shear / va, (out) => out.strength(`shear_${word}`, `Shear, ${word}`, "lbf", shear, shearOf(k)));
-        governing.take(`bending_shear_${word}`, both, (out) => out.sum(`bending_shear_${word}`, `Bending with shear, ${word}`, both, 1, "H2", "the worst place where one section stands alone, a lap's end among them"));
+        into.take(`shear_${word}`, shear / va, (out) => out.strength(`shear_${word}`, `Shear, ${word}`, "lbf", shear, shearOf(k)));
+        into.take(`bending_shear_${word}`, both, (out) => out.sum(`bending_shear_${word}`, `Bending with shear, ${word}`, both, 1, "H2", "the worst place where one section stands alone, a lap's end among them"));
       }
       run.supports.forEach((x, q) => {
         const no = pick(run.at, q);
@@ -415,10 +441,10 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
           const webs = each.map((k) => once(`web|${k}|${N}|${at}|${support.fastened}`, () => zeeCrippling(section(k), m, N, at, support.fastened)));
           const bad = webs.find((w) => !w.ok);
           const [w0] = webs;
-          if (bad || !w0?.ok) { governing.take(`web_${no}`, Infinity, (out) => out.strength(`web_${no}`, `Reaction on the web, ${label}`, "lbf", P, bad ?? pick(webs, 0))); return; }
+          if (bad || !w0?.ok) { into.take(`web_${no}`, Infinity, (out) => out.strength(`web_${no}`, `Reaction on the web, ${label}`, "lbf", P, bad ?? pick(webs, 0))); return; }
           const nominal = webs.reduce((sum, w) => sum + (w.ok ? w.nominal : 0), 0);
           const web: CfsStrength = { ...w0, nominal, notes: [...w0.notes, ...(lap ? ["both webs in the lap"] : [])] };
-          governing.take(`web_${no}`, P / able(web), (out) => out.strength(`web_${no}`, `Reaction on the web, ${label}`, "lbf", P, web));
+          into.take(`web_${no}`, P / able(web), (out) => out.strength(`web_${no}`, `Reaction on the web, ${label}`, "lbf", P, web));
           const locals = each.map((k) => localOf(k, f));
           if (Math.abs(here) < 1e-6 || locals.some((s) => !s.ok)) return;
           const strong = locals.reduce((sum, s) => sum + (s.ok ? s.nominal : 0), 0);
@@ -426,7 +452,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
           const [share, limit] = nested ? [0.86, 1.65] : [0.91, 1.33];
           const sum = (share * P) / nominal + Math.abs(here) / strong;
           const cap = i.method === "ASD" ? limit / 1.7 : limit * 0.9;
-          governing.take(`web_bending_${no}`, sum / cap, (out) => out.sum(`web_bending_${no}`, `Bending with web crippling, ${label}`, sum, cap, "H3", nested ? "two nested Zs, H3(c)" : "one web, H3(a)"));
+          into.take(`web_bending_${no}`, sum / cap, (out) => out.sum(`web_bending_${no}`, `Bending with web crippling, ${label}`, sum, cap, "H3", nested ? "two nested Zs, H3(c)" : "one web, H3(a)"));
         }
       });
     };
@@ -453,30 +479,40 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
         const word = section(p.k).name;
         const [local, web] = [localOf(p.k, f), shearOf(p.k)];
         const key = `${no}_${p.side}`;
-        governing.take(`lap_bending_${key}`, mine / able(local), (out) => out.strength(`lap_bending_${key}`, `Bending in the lap, ${label}, ${word} from the ${p.side === "right" ? "left" : "right"}`, "lbf.ft", mine, local.ok ? { ...local, notes: [`${Math.round(p.share * 100)}% of the moment, by stiffness`] } : local));
+        into.take(`lap_bending_${key}`, mine / able(local), (out) => out.strength(`lap_bending_${key}`, `Bending in the lap, ${label}, ${word} from the ${p.side === "right" ? "left" : "right"}`, "lbf.ft", mine, local.ok ? { ...local, notes: [`${Math.round(p.share * 100)}% of the moment, by stiffness`] } : local));
         const h = Math.hypot(mine / able(local), shear / able(web));
-        governing.take(`lap_shear_${key}`, h, (out) => out.sum(`lap_shear_${key}`, `Bending with shear in the lap, ${label}, ${word} from the ${p.side === "right" ? "left" : "right"}`, h, 1, "H2", `one section by itself, ${Math.round(shear * 1000)} lb of shear`));
+        into.take(`lap_shear_${key}`, h, (out) => out.sum(`lap_shear_${key}`, `Bending with shear in the lap, ${label}, ${word} from the ${p.side === "right" ? "left" : "right"}`, h, 1, "H2", `one section by itself, ${Math.round(shear * 1000)} lb of shear`));
         const per = pull / lap.boltsEachEnd;
-        governing.take(`lap_bolt_${key}`, per / able(boltShear(lap.bolt)), (out) => out.strength(`lap_bolt_${key}`, `Bolt shear at the lap's ${p.side} end, ${label}`, "lbf", per, boltShear(lap.bolt)));
+        into.take(`lap_bolt_${key}`, per / able(boltShear(lap.bolt)), (out) => out.strength(`lap_bolt_${key}`, `Bolt shear at the lap's ${p.side} end, ${label}`, "lbf", per, boltShear(lap.bolt)));
         const bears = boltBearing(lap.bolt, { thicknessIn: Math.min(section(before).thicknessIn, section(after).thicknessIn), fuKsi: m.fuKsi });
-        governing.take(`lap_bearing_${key}`, bears.ok ? per / able(bears) : Infinity, (out) => out.strength(`lap_bearing_${key}`, `Bolt bearing at the lap's ${p.side} end, ${label}`, "lbf", per, bears));
+        into.take(`lap_bearing_${key}`, bears.ok ? per / able(bears) : Infinity, (out) => out.strength(`lap_bearing_${key}`, `Bolt bearing at the lap's ${p.side} end, ${label}`, "lbf", per, bears));
       }
     }
 
-    const [most, fewest] = [new Float64Array(run.supports.length).fill(-Infinity), new Float64Array(run.supports.length).fill(Infinity)];
+    /** The most and least at each support: with the wind on every span, and with it anywhere. */
+    const reach = [0, 1].map(() => ({ most: new Float64Array(run.supports.length).fill(-Infinity), least: new Float64Array(run.supports.length).fill(Infinity) }));
+    const all = 2 ** run.bays.length - 1;
+    const isWind = (c: CfsPurlinCase) => c === "W" || c === "Wu";
+    /** Every mix of spans with and without wind, by every mix for live load and snow. Past MOST_MIXES of them the wind stays on every span. */
+    const mixes = (windOn: boolean, liveOn: boolean): readonly { readonly live: number; readonly wind: number }[] => {
+      const lives = liveOn ? all + 1 : 1;
+      const tried = windOn && run.bays.length > 1 && lives * (all + 1) <= MOST_MIXES;
+      if (windOn && run.bays.length > 1 && !tried) { const name = `supports ${pick(run.at, 0) + 1} to ${pick(run.at, run.at.length - 1) + 1}`; if (!untried.includes(name)) untried.push(name); }
+      return Array.from({ length: lives }, (_, live) => (tried ? Array.from({ length: all + 1 }, (_w, wind) => ({ live, wind })) : [{ live, wind: all }])).flat();
+    };
+    /** How much of a case is on with one mix. ASCE 7 7.5 leaves half of the snow on the spans that don't have it all. */
+    const share = (q: { readonly c: CfsPurlinCase; readonly bay: number | null }, mix: { readonly live: number; readonly wind: number }): number =>
+      q.bay === null || ((isWind(q.c) ? mix.wind : mix.live) >> q.bay) & 1 ? 1 : q.c === "S" ? 0.5 : 0;
     asArrays.forEach((parts, model) => {
       const mine = run.laps.size ? pick(lapPeaks, model) : null;
       for (const combo of combos) {
         const factor = (c: CfsPurlinCase): number => combo.factors[c] ?? 0;
-        governing.combination.name = combo.name;
-        const mays = run.bays.map((_, k) => k).filter(() => factor("Lr") || factor("S"));
-        const bits = mays.length ? 2 ** run.bays.length : 1;
-        for (let bit = 0; bit < bits; bit++) {
+        governing.combination.name = partial.combination.name = combo.name;
+        for (const mix of mixes(!!(factor("W") || factor("Wu")), !!(factor("Lr") || factor("S")))) {
+          into = mix.wind === all ? governing : partial;
           M.fill(0); V.fill(0); R.fill(0); net.fill(0);
           cases.forEach((q, k) => {
-            const f = factor(q.c);
-            // ASCE 7 7.5 leaves half of the snow on the spans that don't have it all.
-            const part = q.bay === null || (bit >> q.bay) & 1 ? f : q.c === "S" ? f / 2 : 0;
+            const part = factor(q.c) * share(q, mix);
             if (!part) return;
             const p = pick(parts, k);
             pick(heaviest, k).forEach((v, b) => { net[b] = pick(net, b) + part * v; });
@@ -486,7 +522,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
           });
           placings++;
           for (let z = 0; z < size; z++) { const v = crest(z); if (v > peak.outer) peak.outer = v; else if (-v > peak.inner) peak.inner = -v; if (mine) { if (v > mine.outer) mine.outer = v; else if (-v > mine.inner) mine.inner = -v; } }
-          R.forEach((v, z) => { if (v > pick(most, z)) most[z] = v; if (v < pick(fewest, z)) fewest[z] = v; });
+          for (const r of mix.wind === all ? reach : reach.slice(1)) R.forEach((v, z) => { if (v > pick(r.most, z)) r.most[z] = v; if (v < pick(r.least, z)) r.least[z] = v; });
           evaluate();
         }
       }
@@ -495,10 +531,9 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
       for (const s of i.service) {
         const y = new Float64Array(size);
         const mo = new Float64Array(size);
-        const bits = s.factors.Lr || s.factors.S ? 2 ** run.bays.length : 1;
-        for (let bit = 0; bit < bits; bit++) {
+        for (const mix of mixes(!!(s.factors.W || s.factors.Wu), !!(s.factors.Lr || s.factors.S))) {
           y.fill(0); mo.fill(0);
-          cases.forEach((q, k) => { const f = s.factors[q.c] ?? 0; const part = q.bay === null || (bit >> q.bay) & 1 ? f : q.c === "S" ? f / 2 : 0; if (part) { const p = pick(parts, k); for (let z = 0; z < size; z++) { y[z] = (y[z] ?? NaN) + part * (p.y[z] ?? NaN); mo[z] = (mo[z] ?? NaN) + part * (p.m[z] ?? NaN); } } });
+          cases.forEach((q, k) => { const part = (s.factors[q.c] ?? 0) * share(q, mix); if (part) { const p = pick(parts, k); for (let z = 0; z < size; z++) { y[z] = (y[z] ?? NaN) + part * (p.y[z] ?? NaN); mo[z] = (mo[z] ?? NaN) + part * (p.m[z] ?? NaN); } } });
           run.bays.forEach((b, k) => {
             let [sag, big] = [0, 0];
             for (let z = 0; z < size; z++) if (pick(X, z) >= b.from - 1e-6 && pick(X, z) <= b.to + 1e-6) { sag = Math.max(sag, Math.abs(pick(y, z))); big = Math.max(big, Math.abs(pick(mo, z))); }
@@ -509,14 +544,18 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
             // Between two stations the curve rises over the higher one by no more than its curvature allows.
             const step = Math.max(...breaks.slice(1).map((x, q) => (x > b.from + 1e-6 && x <= b.to + 1e-6 ? x - pick(breaks, q) : 0))) / STEPS;
             const sagIn = (sag + (step * step * big) / (8 * CFS_E * gross(b.section).ixIn4)) * grown;
+            into = mix.wind === all ? governing : partial;
+            into.combination.name = "";
+            const how = `length over ${s.spanOver}, ${s.source}, ${name(k)}`;
+            into.take(`deflection_${s.name}`, sagIn / limitIn, (out) => out.sum(`deflection_${s.name}`, `Deflection, ${s.name}`, sagIn, limitIn, "L2", how, "in"));
             const was = deflect.get(s.name);
-            if (!was || sagIn / limitIn > was.ratio) deflect.set(s.name, { name: s.name, spanFt, sagIn, limitIn, ratio: sagIn / limitIn, source: `length over ${s.spanOver}, ${s.source}, ${name(k)}` });
+            if (!was || sagIn / limitIn > was.ratio) deflect.set(s.name, { name: s.name, spanFt, sagIn, limitIn, ratio: sagIn / limitIn });
           });
         }
       }
     });
     // Where two runs meet, the support takes both.
-    run.at.forEach((no, z) => { const e = pick(ends, no); e.most += pick(most, z) * 1000; e.least += pick(fewest, z) * 1000; });
+    [pulls, ends].forEach((to, k) => run.at.forEach((no, z) => { const e = pick(to, no); const r = pick(reach, k); e.most += pick(r.most, z) * 1000; e.least += pick(r.least, z) * 1000; }));
   }
 
   // What holds the line on its axis, and the force that takes.
@@ -555,12 +594,14 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
     const s = pick(supportsOf, no);
     const label = `support ${no + 1}`;
     if (s.on === "flange" && s.bearingIn === undefined && r.most > 0.5) list.open(`web_${no}`, `Reaction on the web, ${label}`, "State how long the flange bears on the support (bearingIn).", "G5", r.most);
-    if (s.on === "web" && r.most > 0.5) stated(`down_${no}`, `Connection to the web, ${label}`, r.most, s.downLb, "downLb", s.source);
-    if (r.least < -0.5) stated(`up_${no}`, `Pull off the support, ${label}`, -r.least, s.upLb, "upLb", s.source);
+    const even = pick(pulls, no);
+    if (s.on === "web" && r.most > 0.5) stated(`down_${no}`, `Connection to the web, ${label}`, even.most, r.most, s.downLb, "downLb", s.source);
+    if (r.least < -0.5) stated(`up_${no}`, `Pull off the support, ${label}`, -even.least, -r.least, s.upLb, "upLb", s.source);
   });
-  function stated(key: string, label: string, demand: number, strength: number | undefined, field: string, source: string | undefined): void {
-    if (strength !== undefined && source) list.sum(key, label, demand, strength, "J3, J4", `strength as stated in ${source}`, "lbf");
-    else list.open(key, label, `State the connection's strength and where it is given (supports ${field} and source).`, "J3, J4", demand);
+  function stated(key: string, label: string, even: number, demand: number, strength: number | undefined, field: string, source: string | undefined): void {
+    if (strength !== undefined && source) {
+      for (const [g, lb] of [[governing, even], [partial, demand]] as const) if (lb > 0.5) { g.combination.name = ""; g.take(key, lb / strength, (out) => out.sum(key, label, lb, strength, "J3, J4", `strength as stated in ${source}`, "lbf")); }
+    } else list.open(key, label, `State the connection's strength and where it is given (supports ${field} and source).`, "J3, J4", demand);
   }
 
   // The panel's own screws, against suction.
@@ -575,7 +616,6 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
     list.strength("panel_screws", "A panel screw, pulled by suction", "lbf", pull, worst);
   } else if (suck > 0) list.open("panel_screws", "The panel's screws, pulled by suction", "State the screws and the panel (panelScrews), or where they are checked (panelScrews.elsewhere).", "J4.4", null, "lbf");
 
-  for (const d of deflect.values()) list.sum(`deflection_${d.name}`, `Deflection, ${d.name}`, d.sagIn, d.limitIn, "L2", d.source, "in");
   if (!i.service.length) list.open("deflection", "Deflection", "State a service load and its limit.", "L2", null, "in");
   const laps = joints.flatMap((j, k) => (typeof j === "object" ? [{ j, no: k + 1 }] : []));
   if (laps.length) {
@@ -597,10 +637,19 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
   if (bored.length) list.open("support_holes", `Bolt holes at ${bored.length > 1 ? "supports" : "support"} ${bored.map((no) => no + 1).join(", ")}`, "The section bends here, and its net section, rupture (J6) and effective widths with holes are not worked out. State supports.holes as none if it is welded or clamped.", "J6", null, "1");
   if (bridging && bridging.holes !== "none") list.open("bridging_holes", "Holes for the bridging", "Bending, shear and effective widths of a section with holes for its braces are not worked out. State bridging.holes as none if they are clamped, welded or clipped to it.", "J6", null, "1");
   if (restraint.inflection) external.push(`Assumed: the compressed flange is braced where the moment changes sign, and all along a lap. That is a customary method, not an S100 rule, and nothing here shows it holds: ${restraint.inflection.source}.`);
-  if (present.some((c) => c === "W" || c === "Wu")) external.push("Wind is put on every span at once, at the pressures stated. Less of it on some spans is not tried, and can press the inner flange harder. A zone with its own pressure goes in loads.strips.");
+  if (windy && runs.some((r) => r.bays.length > 1)) external.push(`Wind is put on joined spans at the pressures stated, all of it or none on each${untried.length ? ", but not for the spans left open here" : ", in every mix"}. No ASCE 7 rule was found that asks for this or excuses it. A share between all and none is not tried. A zone with its own pressure goes in loads.strips.`);
   external.push("The frames, walls or beams this line bears on, and the roof or wall as a diaphragm.");
 
-  const said = governing.into(list);
+  const rows = new CheckList(i.method);
+  const { said, open: unsettled } = governing.into(rows, partial);
+  if (unsettled.length || untried.length) {
+    const worst = unsettled.flatMap((key) => rows.checks.filter((c) => c.key === key)).reduce<CfsCheck | null>((a, b) => ((b.ratio ?? Infinity) > (a?.ratio ?? 0) ? b : a), null);
+    list.open("wind_spans", "INCOMPLETE: wind on some spans and not others", [
+      ...(worst ? [`${unsettled.length} check${unsettled.length > 1 ? "s pass" : " passes"} only with the wind on every span. The worst without: ${worst.label}${worst.ratio === null ? "" : ` at ${worst.ratio.toFixed(2)}`}.`] : []),
+      ...(untried.length ? [`Not tried from ${untried.join(", ")}: over ${MOST_MIXES.toLocaleString("en-US")} mixes of loaded spans.`] : []),
+    ].join(" "), "A4", null, "1");
+  }
+  list.checks.push(...rows.checks);
   const checks = list.checks.map((c): CfsPurlinCheck => { const by = said.get(c.key) ?? (c.key === "panel_sideways" ? sideways.name : c.key === "bridging" ? braced : undefined); return by ? { ...c, combination: by } : c; });
   return {
     checks, passes: list.passes, complete: list.complete, worst: list.worst,

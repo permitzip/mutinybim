@@ -58,6 +58,8 @@ export interface CfsPurlinsRead {
   /** What the checks lean on and don't work out. */
   readonly external: readonly string[];
   readonly unresolved: readonly string[];
+  /** It leans on laps whose stiffness isn't shown, so it can be studied and not accepted. */
+  readonly provisional: boolean;
   readonly choice: "none" | "current" | "stale";
   readonly despite: string | null;
   /** What it was checked for: geometry, loads, evidence and editions. */
@@ -106,7 +108,7 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
   const { hostId } = settings;
   const base = {
     id: el.id, hostId, role: "purlin" as const, settings, lines: [], rows: [], engineering: "none" as const, worst: null, supportLoads: [], weight: NOTHING, external: [], unresolved: ["nothing is framed"],
-    choice: "none" as const, despite: null, digest: "", code, editions, duplicateOf: null,
+    provisional: false, choice: "none" as const, despite: null, digest: "", code, editions, duplicateOf: null,
   };
   const fail = (all: readonly FramingFinding[], more: readonly string[] = [], extra: Partial<CfsPurlinsRead> = {}) =>
     ({ read: { ...base, findings: all, complete: false, signature: inputDigest(all.map((f) => f.message)), dependsOn: [...new Set([...(hostId ? [hostId] : []), ...more, ...records])].filter((x) => x !== el.id), ...extra } });
@@ -134,7 +136,10 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
 
   const rows = d ? designRows(settings, d, laid, code.ok ? null : code.reason) : [];
   const digest = inputDigest([laid.signature, settings.layout, { ...d, acceptedFor: undefined, acceptedDespite: undefined }, code.ok ? code.record.edition : code.state, ...editionMarks(editions), ...unavailable]);
-  const choice = !d?.acceptedFor ? "none" : d.acceptedFor === digest ? "current" : "stale";
+  // A lap nobody has shown to be this stiff is not a design to accept, whoever says so and however the record got here.
+  const provisional = !!d && lines.some((x) => x.spansMm.length > 1) && (Array.isArray(joints) ? joints : [joints]).some((j) => typeof j === "object");
+  if (provisional && d?.acceptedFor) findings.push({ code: "accepted-provisional", severity: "warning", message: `The acceptance on these ${word} doesn't count: their laps are provisional, and a reason doesn't show how stiff they are.` });
+  const choice = !d?.acceptedFor || provisional ? "none" : d.acceptedFor === digest ? "current" : "stale";
   if (choice === "stale") findings.push({ code: "choice-stale", severity: "warning", message: `These ${word} were accepted for other loads, geometry or editions. Check them again.` });
   for (const r of rows) {
     if (r.status === "over") findings.push({ code: "design-over", severity: "error", subject: r.lines[0] ?? "", message: `${names(r.lines)}: over strength. ${r.why}` });
@@ -152,7 +157,7 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
   return {
     laid,
     read: {
-      ...base, role, lines, rows, findings, complete, unresolved, choice, despite, digest, signature: laid.signature,
+      ...base, role, lines, rows, findings, complete, unresolved, provisional, choice, despite, digest, signature: laid.signature,
       engineering: !d ? "none" : rows.some((r) => r.status === "over") ? "over" : unresolved.length ? "open" : "complete",
       worst: ratios.length ? Math.max(...ratios) : null,
       supportLoads: supportLoads(settings, lines, rows), weight: weightOf(settings, laid),

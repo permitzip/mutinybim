@@ -37,6 +37,8 @@ export interface SteelPurlinInfo {
   readonly complete: boolean;
   /** none: no loads stated. open: something is unchecked. over: something fails. complete: every check is worked out. */
   readonly engineering: "none" | "open" | "over" | "complete";
+  /** It has laps, whose stiffness no test shows: a study, not a design that can be accepted or recommended. */
+  readonly provisional: boolean;
   readonly code: string;
   readonly lines: readonly SteelPurlinLine[];
   /** One row for lines that are the same in every way that counts. */
@@ -67,7 +69,7 @@ function info(ctx: ScriptContext, call: string, el: BimElement): SteelPurlinInfo
   const round = (v: number) => Math.round(v * 1000) / 1000;
   const sections = r.settings.layout?.sections ?? [];
   return {
-    id: r.id, on: r.hostId, role: r.role, complete: r.complete, engineering: r.engineering, code: r.code.ok ? `AISI S100-${r.code.record.edition}` : r.code.reason,
+    id: r.id, on: r.hostId, role: r.role, complete: r.complete, engineering: r.engineering, provisional: r.provisional, code: r.code.ok ? `AISI S100-${r.code.record.edition}` : r.code.reason,
     lines: r.lines.map((x) => {
       const at = (d: number) => ({ x: round(x.start.x + x.axes.along.x * d), y: round(x.start.y + x.axes.along.y * d), z: round(x.start.z + x.axes.along.z * d) });
       return {
@@ -116,7 +118,7 @@ export const steelPurlins = {
   steelPurlinsOf(ctx: ScriptContext, idOrHost: string): SteelPurlinInfo { return info(ctx, "structural.steelPurlinsOf", setOf(ctx, "structural.steelPurlinsOf", idOrHost)); },
   /** Every set of steel purlins and girts in the model. */
   steelPurlinSets(ctx: ScriptContext): SteelPurlinInfo[] { return Object.values(elementsOf(ctx)).filter((el) => isCfsPurlins(el)).sort((a, b) => (a.id < b.id ? -1 : 1)).map((el) => info(ctx, "structural.steelPurlinSets", el)); },
-  /** Record that the sizes are accepted for the loads and geometry as they are now. Refused while anything is open, unless despite gives the reason. */
+  /** Record that the sizes are accepted for the loads and geometry as they are now. Refused while anything is open, unless despite gives the reason. Laps are provisional, and no reason accepts them. */
   acceptSteelPurlins(ctx: ScriptContext, idOrHost: string, options?: { readonly despite?: string }): void {
     const call = "structural.acceptSteelPurlins";
     if (options) assertKnownOptions(options, knownOptionKeys<NonNullable<typeof options>>({ despite: true }), call);
@@ -126,6 +128,7 @@ export const steelPurlins = {
     if (problems.length) fail(call, `${idOrHost} can't be read: ${problems.join("; ")}.`);
     if (!settings.design) return fail(call, `${idOrHost} states no loads.`);
     if (!r.lines.length) return fail(call, `${idOrHost} frames nothing: ${r.findings.find((f) => f.severity === "error")?.message ?? "see its findings"}`);
+    if (r.provisional) return fail(call, `${idOrHost} has laps whose stiffness no test shows, so it is provisional and can't be accepted, with a reason or without. Use simple spans, or pieces that run through. ${r.unresolved[0] ?? ""}`.trim());
     const despite = options?.despite?.trim();
     if (r.unresolved.length && !(despite && despite.length > 9)) {
       const more = r.unresolved.length > 4 ? ` And ${r.unresolved.length - 4} more.` : "";

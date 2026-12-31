@@ -261,24 +261,22 @@ describe("the placing of loads", () => {
     r.reactions.forEach((x, k) => expect(x.leastLb).toBeCloseTo(Math.min(e.least[k]!, beam(L, L.map(() => 15)).reaction(k)), 1));
   });
   /** The same loads put on span by span as separate lines, one for each pattern, and the worst of each check over them. */
-  const byHand = (kind: "D" | "Wu", all: number, more: number, o: Partial<CfsPurlinInput>, dead = 0) => {
+  const byHand = (all: number, more: number, o: Partial<CfsPurlinInput>) => {
     const worst = new Map<string, number>();
-    const each: Map<string, number>[] = [];
     for (let bit = 0; bit < 2 ** L.length; bit++) {
       let at = 0;
-      const strips = L.flatMap((l, k) => { const fromFt = at; at += l; return (bit >> k) & 1 ? [{ case: kind, fromFt, toFt: at, psf: more }] : []; });
-      const r = run(kind === "D" ? { deadPsf: all, strips } : { deadPsf: dead, windSuctionPsf: all, strips }, o);
-      each.push(new Map(r.checks.map((c) => [c.key, c.ratio ?? 0])));
+      const strips = L.flatMap((l, k) => { const fromFt = at; at += l; return (bit >> k) & 1 ? [{ case: "D" as const, fromFt, toFt: at, psf: more }] : []; });
+      const r = run({ deadPsf: all, strips }, o);
       for (const c of r.checks) worst.set(c.key, Math.max(worst.get(c.key) ?? 0, c.ratio ?? 0));
     }
-    return { worst, each };
+    return { worst };
   };
   // With forces that act at once, and lengths and Cb that change with each pattern, no sum over spans will do: every pattern is run by itself.
   const ways = [["a panel", { restraint: { panel: PANEL } }], ["nothing but changes of sign", { restraint: { inflection: { source: "Synthetic" } } }], ["laps", { joints: LAP, restraint: { panel: PANEL } }]] as const;
   it.each(ways)("never gives a check less than any one pattern would, roof live load or snow, with %s", (_what, o) => {
     for (const [l, all, more] of [[{ roofLivePsf: 20 }, 3, 20], [{ snowPsf: 30, edition: "2016" }, 18, 15]] as const) {
       const r = run(l, o);
-      const { worst } = byHand("D", all, more, o);
+      const { worst } = byHand(all, more, o);
       for (const c of r.checks.filter((x) => x.ratio !== null && !x.key.startsWith("panel_"))) {
         // Equal where the full load governs. A lighter combination can only add to it.
         expect([c.key, (c.ratio ?? 0) - (worst.get(c.key) ?? 0) > -1e-6]).toEqual([c.key, true]);
@@ -286,17 +284,64 @@ describe("the placing of loads", () => {
       }
     }
   });
-  it("puts suction on every span at once, as stated, and says that is all it tries", () => {
-    for (const [, o] of ways) {
-      const r = run({ windSuctionPsf: 30 }, o);
-      const { worst, each } = byHand("Wu", 0, 30, o, 3);
-      const all = each[each.length - 1]!;
-      for (const c of r.checks.filter((x) => x.ratio !== null)) expect([c.key, c.ratio]).toEqual([c.key, expect.closeTo(all.get(c.key) ?? NaN, 6)]);
-      // Suction on some spans and none on others, the severest placing there is, raises some checks a lot. It is not tried, so it has to be said.
-      const rise = Math.max(...r.checks.filter((c) => c.key.startsWith("inner_")).map((c) => (worst.get(c.key) ?? 0) / (c.ratio ?? 1)));
-      expect(rise).toBeGreaterThan(2);
-      expect(r.external.join()).toMatch(/every span at once/);
+  it("finds the worst moments and pulls of suction by each span's own influence", () => {
+    const r = run({ windSuctionPsf: 30, deadPsf: 3 });
+    // 0.6D + 0.6W is the worst for lift, and dead load alone can only be the worst the other way.
+    const [some, dead] = [envelope(0.6 * 15, -0.6 * 150), beam(L, L.map(() => 15))];
+    expect(r.momentsLbFt.inner / some.inner).toBeCloseTo(1, 4); expect(r.momentsLbFt.outer / some.outer).toBeCloseTo(1, 4);
+    r.reactions.forEach((x, k) => { expect(x.leastLb / some.least[k]!).toBeCloseTo(1, 5); expect(x.mostLb).toBeGreaterThanOrEqual(dead.reaction(k) - 0.01); });
+    const even = beam(L, L.map(() => 0.6 * (15 - 150)));
+    expect(Math.min(...r.reactions.map((x, k) => x.leastLb / even.reaction(k)))).toBeGreaterThan(1);
+  });
+  it.each(ways)("tries wind on every mix of spans, shows the worst, and leaves open what passes only with it on them all, with %s", (what, o) => {
+    // The lift is at the middle of each span. Beside it, each mix as a line of its own whose lift is part of the dead load, which is never moved about.
+    const middle = L.map((l, k) => L.slice(0, k).reduce((t, v) => t + v, 0) + l / 2);
+    const lift = (of: "D" | "Wu", lb: number, on: number) => middle.flatMap((atFt, k) => ((on >> k) & 1 ? [{ case: of, atFt, loadLb: -lb, what: "Synthetic lift" }] : []));
+    const all = 2 ** L.length - 1;
+    const r = run({ deadPsf: 3, points: lift("Wu", 1800, all) }, o);
+    const each = Array.from({ length: all + 1 }, (_, on) => new Map(run({ deadPsf: 0.6 * 3, points: lift("D", 0.6 * 1800, on) }, o).checks.map((c) => [c.key, c.ratio ?? 0])));
+    const unsettled: string[] = [];
+    let compared = 0;
+    for (const c of r.checks.filter((x) => x.ratio !== null && /^0\.6D \+ 0\.6W/.test(x.combination ?? ""))) {
+      const [even, some] = [each[all]!.get(c.key) ?? 0, Math.max(...each.map((m) => m.get(c.key) ?? 0))];
+      // Over with the wind on every span is over. Otherwise the worst mix is shown.
+      expect([c.key, c.ratio]).toEqual([c.key, expect.closeTo(even > 1 ? even : some, 5)]);
+      const status = even > 1 ? "over" : some > 1 ? "not_checked" : "ok";
+      expect([c.key, c.status]).toEqual([c.key, status]);
+      compared++;
+      if (status === "not_checked") { unsettled.push(c.key); expect(c.how).toMatch(/not settled with it off some/); expect(c.combination).toMatch(/, wind off some spans$/); }
     }
+    expect(compared).toBeGreaterThan(8); expect(unsettled.length).toBeGreaterThan(0);
+    expect(open(r)).toEqual(expect.arrayContaining(["wind_spans", ...unsettled])); expect(check(r, "wind_spans").how).toMatch(/only with the wind on every span/);
+    expect(r.passes).toBe(false); expect(r.complete).toBe(false);
+    expect(what === "laps").toBe(open(r).includes("lap_stiffness"));
+  });
+  it("reproduces the mix that governs: suction on every other span bends an unloaded one the wrong way, with no wind on it", () => {
+    // Three equal spans, w up on the outer two: each inner support has w L^2/20, all along the middle span, pressing its outer flange. By moment distribution.
+    // On the middle span alone it is w L^2/20 again, pressing the inner flange of the outer spans' ends, and w L^2 (1/8 - 1/20) in the middle.
+    const [w, l] = [0.6 * 30 * 5, 20];
+    const r = solve({ joints: "through", spansFt: [l, l, l], supports: { on: "flange", bearingIn: 4, fastened: true, holes: "none", upLb: 5000, source: "Synthetic", heldBy: "Synthetic" }, loads: loads({ deadPsf: 0, windSuctionPsf: 30 }), service: [{ name: "dead", factors: { D: 1 }, spanOver: 60, source: "Synthetic" }], panelScrews: { elsewhere: "Synthetic" } });
+    expect(check(r, "inner_span 2").demand! / (0.075 * w * l * l)).toBeCloseTo(1, 3);
+    // With the wind on them all, the middle span has a third of that: w L^2/40.
+    expect(check(r, "inner_span 2").how).toMatch(/^At \d\.\d\d with the wind on every span, and not settled/);
+    expect(check(r, "inner_span 2").ratio).toBeGreaterThan(1); expect(check(r, "inner_span 2").status).toBe("not_checked");
+    expect(check(r, "outer_span 2").demand! / (w * l * l * (7 / 60))).toBeCloseTo(1, 3); // On two neighbours: 7/60 w L^2 at the support between.
+    // The pull on an inner support with both its spans loaded: 1.2 w L, against 1.1 with all three.
+    expect(check(r, "up_1").demand! / (1.2 * w * l)).toBeCloseTo(1, 3); expect(-r.reactions[1]!.leastLb / (1.2 * w * l)).toBeCloseTo(1, 3);
+  });
+  it("closes the wind where every mix passes, has nothing to try on simple spans, and leaves open what is too long to try", () => {
+    const support = { on: "flange", bearingIn: 4, fastened: true, holes: "none", upLb: 5000, source: "Synthetic", heldBy: "Synthetic" } as const;
+    const light = (o: Partial<CfsPurlinInput>, more: Partial<Loads> = {}) => solve({ joints: "through", supports: support, panelScrews: { elsewhere: "Synthetic" }, loads: loads({ windSuctionPsf: 8, ...more }), service: [{ name: "wind", factors: { Wu: 0.42 }, spanOver: 60, source: "Synthetic" }], ...o });
+    const fine = light({ spansFt: [15, 15, 15] });
+    expect(open(fine)).toEqual([]); expect(fine.passes).toBe(true); expect(fine.external.join()).toMatch(/in every mix.*A share between all and none is not tried/);
+    const simple = light({ spansFt: [15, 15, 15], joints: "meet" });
+    expect(open(simple)).toEqual([]); expect(simple.external.join()).not.toMatch(/joined spans/);
+    // An overhang is joined to its span as much as another span is.
+    expect(light({ spansFt: [15], leftOverhangFt: 3, restraint: { panel: PANEL, freeEnds: "Synthetic" } }).external.join()).toMatch(/in every mix/);
+    // Eight spans have 256 mixes of wind. Six have 4,096 of wind and live load.
+    expect(open(light({ spansFt: Array<number>(8).fill(12) }))).toEqual([]);
+    const six = light({ spansFt: Array<number>(6).fill(12) }, { roofLivePsf: 5 });
+    expect(open(six)).toEqual(["wind_spans"]); expect(check(six, "wind_spans").how).toMatch(/Not tried from supports 1 to 7: over 1,024 mixes/); expect(six.complete).toBe(false);
   });
 });
 

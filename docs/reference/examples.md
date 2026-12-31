@@ -46175,7 +46175,8 @@ Run it: `npm run example -- steel-purlins-and-girts`, or paste it to an assistan
  *    panel, the bridging, the clips at the frames. A lap the published tests
  *    don't stand for stops the line, with the reason. Any other lap is worked
  *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
- *    between the two, and its bolt holes are not worked out.
+ *    between the two, and its bolt holes are not worked out. No reason accepts it.
+ *    Wind and live load are tried on every mix of joined spans.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
  *    holds for another choice only if carries says why. A lapped one is never

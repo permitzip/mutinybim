@@ -18,7 +18,7 @@ foundations, diaphragms and the roof's anchorage are named as somebody else's in
 | Gross properties of a Z, with bends, sloped lips and unequal flanges | Complete (`struct.cfs_section`) | The same engine, unchanged |
 | Effective sections, plate and distortional buckling, shear, web crippling | For lipped C-sections and track only | A Z's own module. The pieces S100 states for any stiffened flange, web or bearing are now shared functions. No C-section result moved |
 | Beams over several supports | One stiffness along the beam | Stiffness by length, for laps. One stiffness gives the same digits as before |
-| ASCE 7 combinations and live load by span | For joists and wall members | The same combinations, with suction, and every placing of roof live load and snow |
+| ASCE 7 combinations and live load by span | For joists and wall members | The same combinations, with suction, and every placing of roof live load, snow and wind |
 | Strength of a Z | Missing | Bending about the axis square to the web, for a line something holds |
 | Laps, bolts in laps | Missing | The laps in the table below |
 | Purlins from a roof, girts from a wall | Missing | `structural.steelPurlins`, `struct.cfs_purlins` |
@@ -87,8 +87,9 @@ so a lap takes less moment to the support than two joined sections would, by an 
 3. Each section's far end is held by the bolts there. Statics gives their force, and the shear it puts in the webs.
 4. At a lap's end one section is left with all of the moment and shear, and is checked for both.
 
-5. The result still says PROVISIONAL and stays open. It isn't recommended by the comparison, and it can be accepted
-   only with a stated reason. Both analyses' moments are in the open item, for study.
+5. The result still says PROVISIONAL and stays open. The comparison never recommends it or puts it on, and
+   `acceptSteelPurlins` refuses it **with a reason or without**. An acceptance written into the model some other way doesn't
+   count, and the model check says so. Both analyses' moments are in the open item, for study.
 
 Basis for the method: AISI's tests and design guide for lapped Z purlins (CF97-1, D111-09), Murray and Elhouar (1994)
 and CCFSS Technical Bulletin of August 1992.
@@ -189,32 +190,59 @@ on the next span takes away from this one's moment. What counts is the worst ove
 
 Roof live load is full or absent. Snow is full or half. Both agree to 1 part in 10,000 or better.
 
-**Suction isn't placed that way.** It is on every span at once, at the pressures stated. Suction left off some spans raises
-bending that presses the inner flange, by 2.5 to 4.4 times in the spans of the line tried with a panel, and lifts supports up to
-1.4 times as hard. That test leaves it off completely, the extreme case. Each result says it isn't tried. A zone
-with its own pressure goes in `loads.strips`.
+## Where wind goes
+
+Wind, pressing or lifting, is tried on every mix of joined spans too: all of it or none on each, by every mix of live load
+and snow. Spans that meet over a support don't affect each other, so they have nothing to try.
+
+**This is a check on the result, not a code rule.** ASCE 7 asks for loading by span for live load and snow. No rule was
+found that asks for it for wind, or that says it isn't needed. A search of the open literature on 2026-12-31 found none
+either. ASCE 7's wind chapters were not read in full for this. So the two results are kept apart:
+
+| With the wind on every span | With it off some | What the line says |
+| --- | --- | --- |
+| Over | Either | Over |
+| Passes | Passes | Passes, at the worse of the two. The combination says "wind off some spans" |
+| Passes | Over | **Open.** The check shows both ratios, and the line stays INCOMPLETE and is never recommended |
+| Passes | Too many mixes to try | **Open**, saying which supports |
+
+At most 1,024 mixes are tried for one combination. That covers 8 joined spans with wind alone and 5 with live load or
+snow in the same combination, an overhang counted as a span.
+
+The case that governs: three equal spans, wind lifting the outer two. The middle span has no wind on it, and its free inner
+flange is pressed from end to end by `wL²/20`, where wind on all three gives `wL²/40` at its middle. The test works this by
+hand. On the line of 18, 25, 22 and 15 ft tried with a panel, bending that presses the inner flange rises 2.5 to 4.4 times,
+and supports are pulled up to 1.4 times as hard. Checked against:
+
+- the separate three-moment solution, each span's influence added where it hurts;
+- all 16 mixes run by hand as lines of their own, with a panel, with only a change of sign to hold it, and with laps.
+
+What it doesn't do: a share of the wind between all and none isn't tried, though a free length can change with it. The panel's
+sideways force, its screws and the bridging's force use the wind on every span. A zone with its own pressure goes in `loads.strips`.
 
 ## Speed
 
-Measured 2026-12-31 on a shared 4-core cloud machine, one process, medians of 3 (the last row, once), with
+Measured 2026-12-31 on a shared 4-core cloud machine, one process, medians of 3, with
 `node --expose-gc --import tsx scripts/perf/mutinybim/cfs-purlins.ts --roofs=20 --spans=3`. Each roof is 30 ft deep with
 7 lapped lines on 25 ft spans, and has its own live load, so no roof's checks serve another. Milliseconds:
 
 | Roofs | Spans | Lines | Layout | First read | Read again | Something else added | One roof's load changed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 5 | 3 | 35 | 6 | 117 | 0.04 | 0.6 | 24 |
-| 20 | 3 | 140 | 19 | 372 | 0.08 | 1.4 | 21 |
-| 60 | 3 | 420 | 49 | 1,134 | 0.16 | 3.3 | 22 |
-| 20 | 1 | 140 | 15 | 57 | 0.05 | 1.4 | 4 |
-| 1 | 5 | 7 | 2 | 117 | 0.04 | 0.5 | 118 |
-| 1 | 8 | 7 | 4 | 1,371 | 0.05 | 0.9 | 1,341 |
+| 5 | 3 | 35 | 5 | 196 | 0.03 | 0.4 | 40 |
+| 20 | 3 | 140 | 17 | 757 | 0.06 | 1.9 | 41 |
+| 60 | 3 | 420 | 41 | 2,465 | 0.14 | 2.7 | 42 |
+| 20 | 1 | 140 | 10 | 50 | 0.04 | 1.1 | 4 |
+| 1 | 5 | 7 | 2 | 631 | 0.04 | 0.5 | 606 |
+| 1 | 8 | 7 | 3 | 1,851 | 0.03 | 0.5 | 1,833 |
 
 - After one roof's load changes, that roof alone is worked out again: 1 set of 60.
-- 60 roofs keep 12 MB of heap. The process stays under 760 MB, most of it the program itself.
-- A search of 47 choices on one roof took 0.2 s at 3 spans (8 checked, 9 heavier than one that passed, 30 the same
-  framing as another) and 6.9 s at 8 spans.
-- **Eight joined spans are the slow case.** Every combination of loaded spans is tried, which doubles the work with each
-  span. That is why 8 is the most one beam may reach over. Pieces that meet over a support start a new beam.
+- Trying wind by span took the first read of three-span roofs to about twice what it was, and of five-span roofs to about 5 times.
+- 60 roofs keep 12 MB of heap. The process stays under 760 MB, most of it the program itself. With 8 spans a search took it to 1.7 GB.
+- A search of 47 choices on one roof took 0.7 s at 3 spans, 7.7 s at 5 and 20 s at 8 (17 checked, 30 the same framing as
+  another). No lapped choice passes, so none cuts the search short.
+- **Many joined spans are the slow case.** Every combination of loaded spans is tried, which doubles the work with each
+  span, or takes four times as much with wind and live load together. That is why 8 is the most one beam may reach over, and
+  why wind stops being tried by span past 1,024 mixes. Pieces that meet over a support start a new beam.
 - Two things found by measuring cut the first read of 6 roofs from 4.2 s to under 0.2 s. A Z's gross properties were worked
   out again for every line, and the innermost loops checked every array read. The results didn't change by a digit.
 
@@ -225,4 +253,5 @@ Measured 2026-12-31 on a shared 4-core cloud machine, one process, medians of 3 
   frames differs a little from the set's own reactions, and it gives the roof's edge to the outer line even where `edges` gives it to something else.
 - The building search (CFS-P6-05) doesn't take purlin sets. Each set is compared alone.
 - Standing seam roofs count only with a test's own factor. No maker's roof, clip or lap ships.
+- Wind is tried by span only up to 1,024 mixes, and only all or none of it on each. No rule was found to settle a check that passes only with it on every span.
 - Roof live load is placed on every mix of spans, which the code may not ask of a small one. That reads high.

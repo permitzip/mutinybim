@@ -21,6 +21,10 @@ describe("Showcase S-662", () => {
     for (const [id, lines, spans] of [[shed.purlins, 7, 3], [canopy.purlins, 5, 1], [shed.girts, 3, 3]] as const) {
       const r = read(id);
       const lapped = id !== canopy.purlins;
+      expect([id, r.provisional]).toEqual([id, lapped]);
+      // Suction off some spans governs the girts, and roof live load the purlins.
+      const governs = r.rows.map((x) => x.result!.checks.reduce((a, b) => ((b.ratio ?? 0) > (a.ratio ?? 0) ? b : a)).combination);
+      for (const c of governs) expect([id, c]).toEqual([id, id === shed.girts ? expect.stringMatching(/Wu, wind off some spans$/) : "D + Lr"]);
       expect([id, r.complete, r.engineering, r.unresolved.length > 0]).toEqual([id, true, lapped ? "open" : "complete", lapped]);
       for (const x of r.rows) expect(x.result?.checks.filter((c) => c.status !== "ok").map((c) => c.key)).toEqual(lapped ? ["lap_stiffness", "lap_holes"] : []);
       expect(r.lines).toHaveLength(lines); expect(r.lines.every((x) => x.spansMm.length === spans)).toBe(true);
@@ -42,7 +46,7 @@ describe("Showcase S-662", () => {
     expect(blocksOver(model, STEEL_PURLIN_SHEET)).toEqual([]);
     const drawn = JSON.stringify(withModelStatePacks(model, () => buildSheetSceneFor(model, STEEL_PURLIN_SHEET, { projectName: "Showcase" }))).toUpperCase();
     const words = [...drawn.matchAll(/"TEXT":"([^"]*)"/g)].map((m) => m[1]).join(" ");
-    for (const said of ["PROVISIONAL, LAPS NOT PROVEN", "EVERY CHECK WORKED OUT", "PROVISIONAL: HOW STIFF THE LAPS ARE", "BOLT HOLES AT THE LAPS", "LAPPED, 2'-0", "SIMPLE SPANS", "8Z2.75X085", "CHECKED ELSEWHERE", "I6.4.1", "WIND LIFTING", "CUT LIST"]) expect(words).toContain(said);
+    for (const said of ["PROVISIONAL, LAPS NOT PROVEN", "EVERY CHECK WORKED OUT", "PROVISIONAL: HOW STIFF THE LAPS ARE", "BOLT HOLES AT THE LAPS", "WIND OFF SOME SPANS", "CAN'T BE WHILE ITS LAPS ARE PROVISIONAL", "IN EVERY MIX", "LAPPED, 2'-0", "SIMPLE SPANS", "8Z2.75X085", "CHECKED ELSEWHERE", "I6.4.1", "WIND LIFTING", "CUT LIST"]) expect(words).toContain(said);
     // Other buildings' levels have no place in this shed's section.
     expect(words).toContain("LEVEL 1"); expect(words).not.toMatch(/LEVEL 2|L1 CEILING/);
   });
