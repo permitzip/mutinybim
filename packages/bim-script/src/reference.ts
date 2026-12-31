@@ -22161,6 +22161,121 @@ export interface SubmittalRevisionComparison {
   readonly totals: { readonly added: number; readonly removed: number; readonly changed: number; readonly unchanged: number; readonly improves: number; readonly worsens: number; readonly nowBilled: number; readonly noLongerBilled: number; readonly documentsNotValid: number };
   readonly limits: readonly string[];
 }
+export type SpecRequirementDirection = "min" | "max" | "exact" | "tolerance" | "enum" | "connection";
+export type SpecRequirementSource = "type" | "instance" | "requirement_record" | "explicit" | "unstated";
+export type SpecRequirementCategory = "performance" | "dimension" | "rating" | "connection" | "classification" | "general";
+/** Service connection profile captured in a brand-neutral specification draft. */
+export interface SpecConnectionProfile {
+  readonly portId: string; readonly label: string; readonly domain: string; readonly systemKind: string;
+  readonly shape: "rect" | "round" | "none";
+  readonly widthMm?: number; readonly heightMm?: number; readonly diameterMm?: number;
+  readonly flow?: number; readonly flowDirection?: "in" | "out" | "bidirectional";
+  readonly role?: "source" | "load" | "passthrough"; readonly endType?: string;
+  readonly poles?: number; readonly continuous?: boolean; readonly loadClass?: string;
+  readonly attributes?: Readonly<Record<string, number | string | boolean>>;
+}
+export interface SpecTolerance { readonly plusMinus?: number; readonly percent?: number; }
+export interface SpecExplicitRequirement {
+  readonly key: string; readonly label?: string; readonly category?: SpecRequirementCategory;
+  readonly direction: SpecRequirementDirection; readonly value?: number | string | boolean; readonly unit?: string;
+  readonly allowedValues?: readonly (number | string | boolean)[]; readonly tolerance?: SpecTolerance;
+  readonly connection?: SpecConnectionProfile; readonly notes?: string;
+}
+export interface SpecExpectedField {
+  readonly key: string; readonly label?: string; readonly category?: SpecRequirementCategory;
+  readonly direction?: SpecRequirementDirection; readonly unit?: string;
+}
+/** documents.specDraft input (#2346). Select elementIds and/or typeIds; optional explicit requirements, expectedFields, directions, tolerances, requirementRefs and basisOfDesignNotes. */
+export interface BrandNeutralSpecDraftInput {
+  readonly elementIds?: readonly string[]; readonly typeIds?: readonly string[]; readonly title?: string;
+  readonly requirements?: readonly SpecExplicitRequirement[];
+  readonly expectedFields?: readonly (string | SpecExpectedField)[];
+  readonly directions?: Readonly<Record<string, SpecRequirementDirection>>;
+  readonly tolerances?: Readonly<Record<string, SpecTolerance>>;
+  readonly requirementRefs?: readonly string[]; readonly basisOfDesignNotes?: string; readonly revision?: number;
+}
+export interface StrippedProprietaryField { readonly field: string; readonly canonicalKey: string; readonly sourceId: string; readonly sourceKind: "type" | "instance"; }
+export interface SpecClassification { readonly system: string; readonly code: string; readonly source: "type" | "instance"; }
+export interface BrandNeutralRequirement {
+  readonly key: string; readonly label: string; readonly category: SpecRequirementCategory; readonly direction: SpecRequirementDirection;
+  readonly value: number | string | boolean | null; readonly unit: string | null;
+  readonly allowedValues?: readonly (number | string | boolean)[]; readonly tolerance?: SpecTolerance;
+  readonly connection?: SpecConnectionProfile; readonly source: SpecRequirementSource; readonly sourceRef: string | null;
+  readonly notes: readonly string[];
+}
+export interface SpecDraftGap { readonly key: string; readonly label: string; readonly category: SpecRequirementCategory; readonly reason: string; }
+export interface BasisOfDesignItem { readonly id: string; readonly kind: string; readonly typeId: string | null; readonly label: string; readonly familyName?: string; readonly typeName?: string; }
+export interface BrandNeutralBasisOfDesign {
+  readonly elementIds: readonly string[]; readonly typeIds: readonly string[]; readonly requirementRefs: readonly string[];
+  readonly items: readonly BasisOfDesignItem[]; readonly revision: number | null; readonly contentDigest: string; readonly notes: string | null;
+}
+/** documents.specDraft result (#2346): brand-neutral technical specification with stripped proprietary fields, gaps and isolated basisOfDesign audit trace. Reads only. */
+export interface BrandNeutralSpecDraft {
+  readonly title: string; readonly classifications: readonly SpecClassification[];
+  readonly requirements: readonly BrandNeutralRequirement[]; readonly strippedFields: readonly StrippedProprietaryField[];
+  readonly gaps: readonly SpecDraftGap[]; readonly basisOfDesign: BrandNeutralBasisOfDesign; readonly neutralText: string;
+  readonly totals: { readonly requirements: number; readonly stated: number; readonly unstated: number; readonly connections: number; readonly strippedFields: number; readonly gaps: number };
+  readonly limits: readonly string[];
+}
+export type SubstitutionItemStatus = "meets" | "exceeds" | "shortfall" | "incompatible" | "unverified";
+export type SubstitutionOverallStatus = "equivalent" | "shortfalls" | "unverified" | "incompatible";
+export interface ProposedQuantityValue { readonly value: number; readonly unit?: string; }
+export type ProposedScalarOrQuantity = number | string | boolean | ProposedQuantityValue;
+export interface ProposedConnectionInput {
+  readonly portId?: string; readonly label?: string; readonly domain?: string; readonly systemKind?: string;
+  readonly shape?: "rect" | "round" | "none";
+  readonly widthMm?: number; readonly heightMm?: number; readonly diameterMm?: number;
+  readonly width?: ProposedQuantityValue; readonly height?: ProposedQuantityValue; readonly diameter?: ProposedQuantityValue;
+  readonly flow?: number | ProposedQuantityValue; readonly flowDirection?: "in" | "out" | "bidirectional";
+  readonly role?: "source" | "load" | "passthrough"; readonly endType?: string;
+  readonly poles?: number; readonly continuous?: boolean; readonly loadClass?: string;
+  readonly attributes?: Readonly<Record<string, ProposedScalarOrQuantity>>;
+}
+export interface ProposedSubstituteInput {
+  readonly label: string; readonly submittalId?: string; readonly itemId?: string;
+  readonly values?: Readonly<Record<string, ProposedScalarOrQuantity>>;
+  readonly connections?: readonly ProposedConnectionInput[];
+  readonly catalog?: PinnedComponentCatalog; readonly variantId?: string; readonly condition?: ComponentConditions;
+  readonly notes?: string;
+}
+/** documents.checkSubstitution input (#2346). Provide specDraft or elementIds/typeIds, plus the proposed substitute. */
+export interface SubstitutionCheckInput {
+  readonly specDraft?: BrandNeutralSpecDraft;
+  readonly elementIds?: readonly string[]; readonly typeIds?: readonly string[]; readonly title?: string;
+  readonly requirements?: readonly SpecExplicitRequirement[];
+  readonly expectedFields?: readonly (string | SpecExpectedField)[];
+  readonly directions?: Readonly<Record<string, SpecRequirementDirection>>;
+  readonly tolerances?: Readonly<Record<string, SpecTolerance>>;
+  readonly requirementRefs?: readonly string[]; readonly basisOfDesignNotes?: string; readonly revision?: number;
+  readonly proposed: ProposedSubstituteInput;
+}
+export interface SubstitutionEvaluationItem {
+  readonly key: string; readonly label: string; readonly category: SpecRequirementCategory; readonly direction: SpecRequirementDirection;
+  readonly status: SubstitutionItemStatus; readonly required: string; readonly proposed: string | null;
+  readonly unit: string | null; readonly delta: number | null; readonly words: string;
+}
+export interface SubstitutionDivergenceException {
+  readonly key: string; readonly label: string; readonly status: "shortfall" | "incompatible" | "unverified"; readonly words: string;
+}
+export interface SubstitutionDivergenceDraft {
+  readonly requiresHumanApproval: true; readonly overallStatus: SubstitutionOverallStatus;
+  readonly designBasis: { readonly elementIds: readonly string[]; readonly typeIds: readonly string[]; readonly requirementRefs: readonly string[]; readonly specContentDigest: string };
+  readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string };
+  readonly notes: string; readonly exceptions: readonly SubstitutionDivergenceException[];
+  readonly recordDivergenceSpec: {
+    readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[];
+    readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string };
+    readonly notes: string;
+  } | null;
+}
+/** documents.checkSubstitution result (#2346): directional equivalence check and human-review divergenceDraft. Reads only. */
+export interface SubstitutionCheckResult {
+  readonly overallStatus: SubstitutionOverallStatus; readonly proposedLabel: string; readonly specTitle: string; readonly specContentDigest: string;
+  readonly items: readonly SubstitutionEvaluationItem[];
+  readonly totals: { readonly evaluated: number; readonly meets: number; readonly exceeds: number; readonly shortfall: number; readonly incompatible: number; readonly unverified: number };
+  readonly divergenceDraft: SubstitutionDivergenceDraft; readonly specDraft: BrandNeutralSpecDraft;
+  readonly limits: readonly string[];
+}
 /** A question or determination a finding links to: \`cited\` in its decision's reason, \`linked\` by a typed link, or a determination that \`answers\` a cited question. */
 export interface FindingRecordLink { readonly kind: "question" | "determination"; readonly id: string; readonly label: string; readonly status: string; readonly how: "cited" | "linked" | "answers"; }
 export interface FindingTraceDecision {

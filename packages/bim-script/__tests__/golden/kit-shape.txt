@@ -636,6 +636,7 @@ documents.censusSpecReferences :: censusSpecReferences(spec: SpecSheetTableSpec,
 documents.changeSummarySheet :: changeSummarySheet(ctx: ScriptContext, spec: ChangeSummarySheetSpec): ChangeSummarySheet
 documents.checkKeynoteConsistency :: checkKeynoteConsistency(ctx: ScriptContext, input: KeynoteConsistencyOptions): KeynoteConsistencyReport
 documents.checkReferenceMatchLine :: checkReferenceMatchLine(ctx: ScriptContext, spec: CheckReferenceMatchLineSpec): ReferenceMatchLineReport
+documents.checkSubstitution :: checkSubstitution(ctx: ScriptContext, spec: SubstitutionCheckInput): SubstitutionCheckResult
 documents.checkUnderlayAlignment :: checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport
 documents.checklist :: checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist
 documents.checklistRollup :: checklistRollup(ctx: ScriptContext, template: ChecklistTemplate, options?: ChecklistRollupOptions): ChecklistRollup
@@ -839,6 +840,7 @@ documents.sheets :: sheets(ctx: ScriptContext, options?: { readonly order?: "rep
 documents.sheetsForElements :: sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]): readonly SheetElementMatch[]
 documents.showLinkedElements :: showLinkedElements(ctx: ScriptContext, viewRef: string, spec: { link: string; globalIds?: readonly string[] }): readonly string[]
 documents.siteSummarySheet :: siteSummarySheet(ctx: ScriptContext, spec: SiteSummarySheetSpec): SiteSummarySheet
+documents.specDraft :: specDraft(ctx: ScriptContext, spec: BrandNeutralSpecDraftInput): BrandNeutralSpecDraft
 documents.spoolInstallSequence :: spoolInstallSequence(ctx: ScriptContext, spec: SpoolInstallSequenceSpec): InstallSequenceInput
 documents.spoolSheets :: spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets
 documents.spotElevation :: spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure

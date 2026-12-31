@@ -7608,6 +7608,22 @@ export default defineScript({
     topics: ["submittal", "resubmittal", "revision", "bill of materials", "supplier", "validity date", "page digests", "byte-identical pages", "deduplicate pages", "catalog variant", "construction admin", "M-157"],
   },
   {
+    name: "documents.specDraft",
+    summary: "Draft a brand-neutral technical specification from selected model elements and/or part/element types (#2346). Reads model-stored performance parameters, envelope dimensions, service connections/ports, classifications and referenced project requirements. Strips proprietary brand/vendor/model/catalog/SKU/cut-sheet fields into strippedFields without leaking proprietary values into neutral requirement lines or neutralText. Preserves honest source provenance (type, instance, requirement_record, explicit, unstated), flags missing or expected performance fields in gaps, and isolates source ids, revision and contentDigest in basisOfDesign. Never invents ratings or code requirements. Reads only; set reads: { all: true }.",
+    signature: "specDraft(ctx: ScriptContext, spec: BrandNeutralSpecDraftInput): BrandNeutralSpecDraft",
+    example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);\n    const draft = documents.specDraft(ctx, { elementIds: ids, expectedFields: [{ key: "cooling_output", direction: "min", unit: "kW" }] });\n    ctx.report("Brand-neutral spec", { title: draft.title, totals: draft.totals, stripped: draft.strippedFields, gaps: draft.gaps });`, "{ all: true }"),
+    searchPhrases: ["brand-neutral specification draft", "strip manufacturer and model from specification", "draft vendor-neutral spec from model equipment", "basis of design neutral specification", "unstated performance fields in spec draft"],
+    topics: ["brand-neutral specification", "spec draft", "vendor-neutral", "basis of design", "strip manufacturer", "or equal", "procurement spec"],
+  },
+  {
+    name: "documents.checkSubstitution",
+    summary: "Evaluate a proposed substitute against a brand-neutral specification draft or directly against selected model elements/types (#2346). Performs strict directional comparison (min, max, exact, tolerance, enum, connection) with physical unit conversion and optional pinned component catalog lookup. Classifies each requirement as meets, exceeds, shortfall, incompatible or unverified (omitted ratings, unstated spec fields or incompatible units never guess equivalence). Computes overallStatus (equivalent, shortfalls, unverified, incompatible) and a ready-to-review divergenceDraft (with recordDivergenceSpec compatible with documents.recordDivergence) for human review. Reads only; never auto-approves or modifies the model. Set reads: { all: true } when checking model elements/types.",
+    signature: "checkSubstitution(ctx: ScriptContext, spec: SubstitutionCheckInput): SubstitutionCheckResult",
+    example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);\n    const draft = documents.specDraft(ctx, { elementIds: ids, requirements: [{ key: "cooling_output", direction: "min", value: 150, unit: "kW" }] });\n    const check = documents.checkSubstitution(ctx, { specDraft: draft, proposed: { label: "Alternate Unit B", values: { cooling_output: { value: 155, unit: "kW" } } } });\n    ctx.report("Substitution check", { overallStatus: check.overallStatus, totals: check.totals, divergenceDraft: check.divergenceDraft });`, "{ all: true }"),
+    searchPhrases: ["check substitution equivalence", "compare proposed substitute against specification", "or-equal substitution check", "evaluate product substitution shortfalls", "substitution divergence draft"],
+    topics: ["substitution", "substitution check", "equivalence", "or equal", "alternate product", "shortfall", "divergence draft", "submittal"],
+  },
+  {
     name: "documents.recordDivergence",
     summary: "Record a divergence between an approved submittal product / cut sheet and the contract design basis.",
     signature: "recordDivergence(ctx: ScriptContext, spec: { readonly id?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string }; readonly notes: string; readonly responsibleParty?: { readonly label: string; readonly ref?: string }; readonly responsibilityNote?: string }): string",

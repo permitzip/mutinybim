@@ -205,6 +205,12 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["BrandNeutralSpecDraftInput", "Same<K.BrandNeutralSpecDraftInput, G.BrandNeutralSpecDraftInput>"],
+  ["BrandNeutralSpecDraft", "Same<K.BrandNeutralSpecDraft, G.BrandNeutralSpecDraft>"],
+  ["SubstitutionCheckInput", 'Same<Omit<K.SubstitutionCheckInput, "proposed">, Omit<G.SubstitutionCheckInput, "proposed">>'],
+  ["ProposedSubstituteInput", 'Same<Omit<K.ProposedSubstituteInput, "catalog">, Omit<G.ProposedSubstituteInput, "catalog">>'],
+  ["ProposedConnectionInput", "Same<K.ProposedConnectionInput, G.ProposedConnectionInput>"],
+  ["SubstitutionCheckResult", "Same<K.SubstitutionCheckResult, G.SubstitutionCheckResult>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {
