@@ -205,6 +205,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["SiteSummaryRiskBucket", "Same<K.SiteSummaryRiskBucket, R.SiteSummaryRiskBucket>"],
+  ["SiteSummaryRiskRead", "Same<K.SiteSummaryRiskRead, R.SiteSummaryRiskRead>"],
+  ["SiteSummaryRiskOption", 'Same<Pick<K.SiteSummarySheetSpec, "number" | "name" | "id" | "parcelId" | "showAmounts" | "units" | "refresh" | "risk">, Pick<R.SiteSummarySheetSpec, "number" | "name" | "id" | "parcelId" | "showAmounts" | "units" | "refresh" | "risk">>'],
+  ["SiteSummarySheet", "Same<K.SiteSummarySheet, R.SiteSummarySheet>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

@@ -2,7 +2,7 @@ import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
-import { runClashCheck } from "./kit-checks";
+import { checks, runClashCheck, type RiskReport, type RiskReportSpec } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
@@ -480,6 +480,7 @@ import {
   type SiteSummaryCarbonRead,
   type SiteSummaryControl,
   type SiteSummaryOptionsRead,
+  type SiteSummaryRiskRead,
   type SiteSummarySource,
   type SiteSummaryUnits,
   type SiteSummaryZoningRead,
@@ -493,6 +494,8 @@ export type {
   SiteSummaryControl,
   SiteSummaryOptionRow,
   SiteSummaryOptionsRead,
+  SiteSummaryRiskBucket,
+  SiteSummaryRiskRead,
   SiteSummarySource,
   SiteSummaryUnits,
 } from "@permitzip/bim-pack-development";
@@ -2096,6 +2099,9 @@ export type SiteSummaryCarbonSpec =
 /** Side-by-side options input for `documents.siteSummarySheet`: either a `checks.compareOptions` report or its inputs (1 to 3 options beside baseline). */
 export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec;
 
+/** Optional design risk input for `documents.siteSummarySheet`: `true` (default `checks.riskReport`), `checks.riskReport` options, or a pre-computed `RiskReport`. Omitted or `false`: risk block is not included. */
+export type SiteSummaryRiskSpec = boolean | RiskReportSpec | RiskReport;
+
 /** `documents.siteSummarySheet`'s input. The pro forma and carbon assumptions are the script's own and are never stored. */
 export interface SiteSummarySheetSpec {
   /** The sheet's number, like "G-011". */
@@ -2115,6 +2121,8 @@ export interface SiteSummarySheetSpec {
   readonly carbon?: SiteSummaryCarbonSpec;
   /** Optional side-by-side design option comparison (1 to 3 options beside baseline). */
   readonly options?: SiteSummaryOptionsSpec;
+  /** Optional design risk block from `checks.riskReport` (`true`, `checks.riskReport` options, or a pre-computed `RiskReport`). Counts and densities side by side; no composite score. */
+  readonly risk?: SiteSummaryRiskSpec;
   /** Display unit system (`"imperial"` default, or `"metric"`). */
   readonly units?: SiteSummaryUnits;
   /** When true, refresh an existing sheet with this id or number in place without duplicating the sheet or leaving orphaned notes. Default false. */
@@ -3422,8 +3430,19 @@ const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({
   showAmounts: true,
   carbon: true,
   options: true,
+  risk: true,
   units: true,
   refresh: true,
+});
+const SITE_SUMMARY_RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({
+  sources: true,
+  clashes: true,
+  bucket: true,
+  levels: true,
+  rooms: true,
+  units: true,
+  maxBuckets: true,
+  changes: true,
 });
 const CHANGE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<ChangeSummarySheetSpec>({
   number: true,
@@ -4673,16 +4692,18 @@ export const documents = {
   },
 
   /**
-   * Print a one-page site summary: zoning fit, yield, cost, embodied carbon (A1 to A3) and optional side-by-side
-   * design options, each figure with its source and state. Zoning and yield come from the civil site statistics of the
-   * parcel; cost from `cost.proForma` when the script gives its own assumptions, with amounts withheld unless
-   * `showAmounts` is true; carbon from caller-supplied A1–A3 factors (never stored in the model) or `"Not estimated"`
-   * (never zero); options from `checks.compareOptions` (1 to 3 options beside baseline, no verdict or score). Set
+   * Print a one-page site summary: zoning fit, yield, cost, embodied carbon (A1 to A3), optional side-by-side
+   * design options and an optional design risk block, each figure with its source and state. Zoning and yield come
+   * from the civil site statistics of the parcel; cost from `cost.proForma` when the script gives its own assumptions,
+   * with amounts withheld unless `showAmounts` is true; carbon from caller-supplied A1–A3 factors (never stored in the
+   * model) or `"Not estimated"` (never zero); options from `checks.compareOptions` (1 to 3 options beside baseline,
+   * no verdict or score); risk from `checks.riskReport` (`true`, options, or a pre-computed `RiskReport`, showing
+   * counts by source, unlocated count, and highest-density rooms/levels side by side with no composite score). Set
    * `units: "metric"` for metric display and `refresh: true` to update an existing sheet in place. Needs `reads: { all: true }`.
    */
   siteSummarySheet(ctx: ScriptContext, spec: SiteSummarySheetSpec): SiteSummarySheet {
     if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
-      throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts?, carbon?, options?, units?, refresh? }.');
+      throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts?, carbon?, options?, risk?, units?, refresh? }.');
     }
     assertKnownOptions(spec, SITE_SUMMARY_SHEET_OPTIONS, "documents.siteSummarySheet");
     const number = typeof spec.number === "string" ? spec.number.trim() : "";
@@ -4786,6 +4807,44 @@ export const documents = {
       }
     }
 
+    // Validate optional design risk spec up front before running reads.
+    let precomputedRisk: SiteSummaryRiskRead | null = null;
+    let riskEvalSpec: RiskReportSpec | null = null;
+    if (spec.risk !== undefined && spec.risk !== false) {
+      const rawRisk: unknown = spec.risk;
+      if (rawRisk === true) {
+        riskEvalSpec = { units: summaryUnits };
+      } else if (!rawRisk || typeof rawRisk !== "object" || Array.isArray(rawRisk)) {
+        throw new ScriptRunError("documents.siteSummarySheet: risk must be true, false, checks.riskReport options, or a checks.riskReport result.");
+      } else if ("buckets" in rawRisk || "totals" in rawRisk || "unlocated" in rawRisk) {
+        const r = rawRisk as Record<string, unknown>;
+        const unloc = r.unlocated as Record<string, unknown> | null | undefined;
+        const valid =
+          (r.bucket === "room" || r.bucket === "level") &&
+          (r.units === "imperial" || r.units === "metric") &&
+          (r.areaUnit === "sf" || r.areaUnit === "m²") &&
+          (r.densityPer === "1,000 sf" || r.densityPer === "100 m²") &&
+          Array.isArray(r.sources) &&
+          r.totals !== null && typeof r.totals === "object" && !Array.isArray(r.totals) &&
+          Array.isArray(r.buckets) &&
+          typeof r.omittedBuckets === "number" &&
+          unloc !== null && typeof unloc === "object" && !Array.isArray(unloc) &&
+          typeof unloc.total === "number" &&
+          unloc.counts !== null && typeof unloc.counts === "object" && !Array.isArray(unloc.counts) &&
+          typeof r.outside === "number" &&
+          typeof r.repeated === "number" &&
+          typeof r.notChecked === "number";
+        if (!valid) {
+          throw new ScriptRunError("documents.siteSummarySheet: risk must be true, false, checks.riskReport options, or a checks.riskReport result.");
+        }
+        precomputedRisk = rawRisk as SiteSummaryRiskRead;
+      } else {
+        assertKnownOptions(rawRisk, SITE_SUMMARY_RISK_OPTIONS, "documents.siteSummarySheet risk");
+        const opts = rawRisk as RiskReportSpec;
+        riskEvalSpec = { ...opts, units: opts.units ?? summaryUnits };
+      }
+    }
+
     const working = onCompleteWorking(
       ctx,
       "documents.siteSummarySheet",
@@ -4885,6 +4944,8 @@ export const documents = {
       }
     }
 
+    const riskRead: SiteSummaryRiskRead | null = riskEvalSpec ? checks.riskReport(ctx, riskEvalSpec) : precomputedRisk;
+
     let summary: SiteSummary;
     try {
       summary = siteSummary({
@@ -4894,6 +4955,7 @@ export const documents = {
         proForma,
         carbon: working.carbonRead,
         options: optionsRead,
+        risk: riskRead,
         units: summaryUnits,
         ...(spec.showAmounts !== undefined ? { showAmounts: spec.showAmounts } : {}),
       });
