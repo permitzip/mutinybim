@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { hostVoidsOf, lengthText, measureElement, openingSillMm, unitSystemOf, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { hostVoidsOf, measureElement, openingSillMm, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { showcaseTable } from "./showcase-table";
 
 /**
@@ -37,7 +37,7 @@ export function showcaseCombinedOpeningsRaise(model: ModelState): readonly Comma
 }
 
 /** Each wall's plain openings (mark, width, sill and height, mm), and the area of wall it is short of, m². */
-export function showcaseCombinedOpeningsRows(model: ModelState): { readonly openings: readonly string[]; readonly cut: number }[] {
+export function showcaseCombinedOpeningsRows(model: ModelState): { readonly heightMm: number; readonly openings: readonly string[]; readonly cut: number }[] {
   return ([first, raised] as const).map((id) => {
     const wall = model.elements[id];
     const net = wall && measureElement(model.elements, wall)?.values["qto.area_net"];
@@ -46,14 +46,13 @@ export function showcaseCombinedOpeningsRows(model: ModelState): { readonly open
       const o = model.elements[v.elementId];
       return o?.kind === "opening" && o.openingType === "opening" && o.values?.["opening.shape"] !== "round" ? [`${o.mark} ${o.width} x ${o.height} at ${openingSillMm(o, model.elements)}`] : [];
     }).sort();
-    return { openings, cut: Math.round((longMm * wall.height / 1e6 - net) * 1000) / 1000 };
+    return { heightMm: wall.height, openings, cut: Math.round((longMm * wall.height / 1e6 - net) * 1000) / 1000 };
   });
 }
 
 export function showcaseCombinedOpeningsSheet(model: ModelState): readonly Command[] {
   const [a, b] = showcaseCombinedOpeningsRows(model);
   if (!a || !b) throw new Error("Showcase A-1196 needs both walls");
-  const units = unitSystemOf(model);
   const elevation = (id: WallId, name: string, y: number): readonly Command[] => [
     {
       type: "create_view", viewId: `view-${id}`, name, viewType: "elevation", crop: { min: { x: 0, y: -300 }, max: { x: 6_000, y: 3_900 } },
@@ -66,9 +65,10 @@ export function showcaseCombinedOpeningsSheet(model: ModelState): readonly Comma
     { type: "assign_elements_to_group", ids: [...pieces(first), ...pieces(raised), duct], groupId },
     { type: "create_sheet", sheetId, number: "A-1196", name: "COMBINE OPENINGS IN A RAISED WALL", discipline: "architecture", group: "Architectural", sortOrder: 1196, titleBlock: "ansi_b_mutinybim" },
     ...elevation(first, "A, as first drawn", 95),
-    ...elevation(raised, `B, raised to ${lengthText(highMm, units)}`, 95),
+    ...elevation(raised, "B, after raising the wall", 95),
     showcaseTable(sheetId, "note-a1196-read", 2.4, 30, 165, 170, "READ BACK FROM THE MODEL", [
       "Reading | A | B",
+      `Wall height, mm | ${a.heightMm} | ${b.heightMm}`,
       ...[0, 1].map((i) => `${i ? "Second" : "First"} opening, mm | ${a.openings[i] ?? "none"} | ${b.openings[i] ?? "none"}`),
       `Cut from the wall, sq m | ${a.cut} | ${b.cut}`,
     ]),
