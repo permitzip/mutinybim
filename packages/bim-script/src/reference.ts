@@ -10498,6 +10498,158 @@ export type TransformerCandidatesResult = { readonly refused: string } | {
 export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
 
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
+export type CableTrayType = "ladder" | "ventilated_trough" | "solid_bottom" | "ventilated_channel";
+export type CableTrayCategory =
+  | "multiconductor_4_0_and_larger"
+  | "multiconductor_smaller_than_4_0"
+  | "control_signal"
+  | "single_conductor_1_0_to_4_0"
+  | "single_conductor_250_to_900_kcmil"
+  | "single_conductor_1000_kcmil_and_larger";
+export type CableVoltageClass = "power_600v" | "mv_over_2000v" | "control_signal";
+export type NemaLoadClass =
+  | "8A" | "8B" | "8C"
+  | "12A" | "12B" | "12C"
+  | "16A" | "16B" | "16C"
+  | "20A" | "20B" | "20C";
+export interface CableTrayCableEntrySpec {
+  readonly label: string;
+  readonly cable_category: CableTrayCategory;
+  readonly count: number;
+  readonly outer_diameter_in?: number;
+  readonly cross_section_in2?: number;
+  readonly weight_lb_per_ft: number;
+  readonly voltage_class?: CableVoltageClass;
+}
+export interface CableTrayNec392Spec {
+  readonly mark?: string;
+  readonly tray_type: CableTrayType;
+  readonly tray_width_in?: number;
+  readonly tray_depth_in?: number;
+  readonly covered_unventilated?: boolean;
+  readonly maintained_spacing?: boolean;
+  readonly barrier_installed?: boolean;
+  readonly future_spare_pct?: number;
+  readonly support_span_ft?: number;
+  readonly specified_nema_load_class?: NemaLoadClass;
+  readonly cables: readonly CableTrayCableEntrySpec[];
+}
+export interface CableTrayCableOutput {
+  readonly label: string;
+  readonly cableCategory: CableTrayCategory;
+  readonly categoryLabel: string;
+  readonly voltageClass: CableVoltageClass;
+  readonly count: number;
+  readonly outerDiameterIn: number;
+  readonly areaPerCableIn2: number;
+  readonly totalDiameterIn: number;
+  readonly totalAreaIn2: number;
+  readonly weightPerCableLbPerFt: number;
+  readonly totalWeightLbPerFt: number;
+}
+export interface CableTrayFillOutput {
+  readonly trayWidthIn: number;
+  readonly ruleId: string;
+  readonly ruleLabel: string;
+  readonly ruleClause: string;
+  readonly formulaSummary: string;
+  readonly trayTypePermitted: boolean;
+  readonly sumLargeDiametersIn: number;
+  readonly allowableDiameterLimitIn: number | null;
+  readonly sumSmallAreaIn2: number;
+  readonly totalCableAreaIn2: number;
+  readonly allowableAreaIn2: number | null;
+  readonly remainingAllowableAreaIn2: number | null;
+  readonly effectiveCombinedAreaIn2: number | null;
+  readonly diameterDeductionFactor: number | null;
+  readonly diameterFillRatio: number;
+  readonly areaFillRatio: number;
+  readonly fillRatio: number;
+  readonly fillUtilizationPct: number;
+  readonly spareCapacityPct: number;
+  readonly fillOk: boolean;
+  readonly spareCapacityOk: boolean;
+}
+export interface CableTrayAmpacityOutput {
+  readonly baseFactor: number;
+  readonly coverDeratingFactor: number;
+  readonly adjustmentFactor: number;
+  readonly coveredUnventilated: boolean;
+  readonly maintainedSpacing: boolean;
+  readonly basis: string;
+  readonly clause: string;
+}
+export interface CableTrayVoltageSeparationOutput {
+  readonly voltageClassesPresent: readonly CableVoltageClass[];
+  readonly barrierRequired: boolean;
+  readonly barrierInstalled: boolean | null;
+  readonly voltageSeparationOk: boolean;
+  readonly advisory: string;
+  readonly clause: string;
+}
+export interface CableTrayStructuralOutput {
+  readonly supportSpanFt: number;
+  readonly totalCableWeightLbPerFt: number;
+  readonly requiredSpanClassFt: number | null;
+  readonly requiredNemaLoadClass: NemaLoadClass | null;
+  readonly requiredWorkingLoadLbPerFt: number | null;
+  readonly requiredDestructionLoadLbPerFt: number | null;
+  readonly specifiedNemaLoadClass: NemaLoadClass | null;
+  readonly specifiedWorkingLoadLbPerFt: number | null;
+  readonly safetyFactor: number;
+  readonly loadUtilizationPct: number | null;
+  readonly structuralLoadOk: boolean;
+  readonly advisory: string;
+}
+export interface CableTrayNec392Result {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly mark: string | null;
+  readonly trayType: CableTrayType;
+  readonly trayTypeLabel: string;
+  readonly trayWidthIn: number;
+  readonly trayWidthAutoSized: boolean;
+  readonly trayDepthIn: number;
+  readonly effectiveDepthIn: number;
+  readonly futureSparePct: number;
+  readonly totalCableCount: number;
+  readonly recommendedTrayWidthIn: number | null;
+  readonly fillUtilizationPct: number;
+  readonly spareCapacityPct: number;
+  readonly ampacityAdjustmentFactor: number;
+  readonly totalCableWeightLbPerFt: number;
+  readonly requiredNemaLoadClass: NemaLoadClass | null;
+  readonly barrierRequired: boolean;
+  readonly compliance: {
+    readonly fillOk: boolean;
+    readonly spareCapacityOk: boolean;
+    readonly voltageSeparationOk: boolean;
+    readonly structuralLoadOk: boolean;
+    readonly overallPass: boolean;
+  };
+  readonly cables: readonly CableTrayCableOutput[];
+  readonly fill: CableTrayFillOutput;
+  readonly ampacity: CableTrayAmpacityOutput;
+  readonly voltageSeparation: CableTrayVoltageSeparationOutput;
+  readonly structural: CableTrayStructuralOutput;
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface CableTrayNec392BlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CableTrayNec392Spec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface CableTrayNec392BlockResult {
+  readonly itemId: string;
+  readonly template: "electrical.cable_tray_nec392";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: CableTrayNec392Result;
+}
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;

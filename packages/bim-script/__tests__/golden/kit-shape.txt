@@ -965,6 +965,8 @@ electrical.annualDaylightStudy :: annualDaylightStudy(ctx: ScriptContext, spec: 
 electrical.applyLibraryDemandProfile :: applyLibraryDemandProfile(ctx: ScriptContext, item: DemandProfileItem, spec?: { edition?: string; description?: string }): string
 electrical.boxFill :: boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult
 electrical.branchWireSettings :: branchWireSettings(ctx: ScriptContext): BranchWireSettings
+electrical.cableTrayNec392 :: cableTrayNec392(ctx: ScriptContext, spec: CableTrayNec392Spec): CableTrayNec392Result
+electrical.cableTrayNec392Block :: cableTrayNec392Block(ctx: ScriptContext, spec: CableTrayNec392BlockSpec): CableTrayNec392BlockResult
 electrical.comparePowerVariants :: comparePowerVariants(ctx: ScriptContext, input: PowerVariantComparisonSpec): PowerVariantComparison
 electrical.compareRacewayCosts :: compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison
 electrical.conduitReview :: conduitReview(ctx: ScriptContext, segmentId: string, thermal?: ConduitThermal): ConduitReview

@@ -20,6 +20,14 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import {
+  cableTrayNec392,
+  cableTrayNec392Block,
+  type CableTrayNec392BlockResult,
+  type CableTrayNec392BlockSpec,
+  type CableTrayNec392Result,
+  type CableTrayNec392Spec,
+} from "./kit-cable-tray-nec392";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -29,6 +37,22 @@ export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, P
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 export type { TransformerCandidateCheck, TransformerCandidatesResult, TransformerCandidatesSpec } from "./kit-transformer-candidates";
+export type {
+  CableTrayAmpacityOutput,
+  CableTrayCableEntrySpec,
+  CableTrayCableOutput,
+  CableTrayCategory,
+  CableTrayFillOutput,
+  CableTrayNec392BlockResult,
+  CableTrayNec392BlockSpec,
+  CableTrayNec392Result,
+  CableTrayNec392Spec,
+  CableTrayStructuralOutput,
+  CableTrayType,
+  CableTrayVoltageSeparationOutput,
+  CableVoltageClass,
+  NemaLoadClass,
+} from "./kit-cable-tray-nec392";
 export type {
   AnnualDaylightNoteCode,
   AnnualDaylightOccupiedHoursSpec,
@@ -1528,5 +1552,23 @@ export const electrical = {
       },
     });
     return standard;
+  },
+
+  /**
+   * NFPA 70 (NEC 2023) Article 392 cable tray fill, Table 392.22(A)/(B) multi-conductor
+   * and single-conductor sizing, §392.20 voltage separation barrier check, §392.80
+   * ampacity adjustment (including 0.95 solid-cover derating), future spare reserve,
+   * and NEMA VE 1 structural working load class (`8A`–`20C`). Read-only.
+   */
+  cableTrayNec392(ctx: ScriptContext, spec: CableTrayNec392Spec): CableTrayNec392Result {
+    return cableTrayNec392(ctx, spec);
+  },
+
+  /**
+   * Validates and places a live NFPA 70 (NEC 2023) Article 392 cable tray fill &
+   * NEMA VE 1 load class calculation block (`electrical.cable_tray_nec392`) on a sheet.
+   */
+  cableTrayNec392Block(ctx: ScriptContext, spec: CableTrayNec392BlockSpec): CableTrayNec392BlockResult {
+    return cableTrayNec392Block(ctx, spec);
   },
 };

@@ -50,6 +50,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
 - [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
 - [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+- [`electrical.cableTrayNec392`](#electricalcabletraynec392): Sizes and checks a cable tray under NFPA 70 (NEC 2023) Article 392 and NEMA VE 1 (`electrical.cable_tray_nec392`): evaluates Table 392.22(A) multiconductor fill (including Column 2 / Column 4 mixed 4/0+ and <4/0 formulas and 50%/40% control/signal-only rules), Table 392.22(B) single-conductor fill (1/0 AWG and larger, including Column 2 mixed 1000+ & 250-900 kcmil), §392.20 voltage separation barriers, §392.80 ampacity adjustment with 0.95 solid unventilated cover derating, future spare capacity sizing, and NEMA VE 1 working load class (`8A`–`20C`).
+- [`electrical.cableTrayNec392Block`](#electricalcabletraynec392block): Validates and places a live NFPA 70 (NEC 2023) Article 392 cable tray fill & NEMA VE 1 load class calculation sheet block (`electrical.cable_tray_nec392`) on a sheet via `documents.placeCalcBlock`.
 
 ## electrical.placeConduitBox
 
@@ -1936,6 +1938,87 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     electrical.setSupplyStandard(ctx, "iec_400_230");
+  },
+});
+```
+
+</details>
+
+## electrical.cableTrayNec392
+
+Sizes and checks a cable tray under NFPA 70 (NEC 2023) Article 392 and NEMA VE 1 (`electrical.cable_tray_nec392`): evaluates Table 392.22(A) multiconductor fill (including Column 2 / Column 4 mixed 4/0+ and <4/0 formulas and 50%/40% control/signal-only rules), Table 392.22(B) single-conductor fill (1/0 AWG and larger, including Column 2 mixed 1000+ & 250-900 kcmil), §392.20 voltage separation barriers, §392.80 ampacity adjustment with 0.95 solid unventilated cover derating, future spare capacity sizing, and NEMA VE 1 working load class (`8A`–`20C`). Read-only.
+
+```ts
+cableTrayNec392(ctx: ScriptContext, spec: CableTrayNec392Spec): CableTrayNec392Result
+```
+
+Topics: electrical, cable tray, cable tray fill, NEC 392, Article 392, Table 392.22(A), Table 392.22(B), 392.80, 392.20, voltage separation barrier, ampacity adjustment, NEMA VE 1, load class, ladder tray, solid bottom tray, ventilated trough, ventilated channel, electrical.cable_tray_nec392
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.cable_tray_nec392"] },
+  parameters: {},
+  run(ctx) {
+    const tray = electrical.cableTrayNec392(ctx, {
+      mark: "CT-1",
+      tray_type: "ladder",
+      tray_width_in: 18,
+      tray_depth_in: 4,
+      future_spare_pct: 20,
+      support_span_ft: 12,
+      cables: [
+        { label: "3/C 250 kcmil Cu TC", cable_category: "multiconductor_4_0_and_larger", count: 4, outer_diameter_in: 1.65, weight_lb_per_ft: 2.95, voltage_class: "power_600v" },
+        { label: "4/C #10 AWG Cu TC", cable_category: "multiconductor_smaller_than_4_0", count: 24, outer_diameter_in: 0.56, weight_lb_per_ft: 0.25, voltage_class: "power_600v" },
+      ],
+    });
+    ctx.report("NEC 392 cable tray", { status: tray.status, fillPct: tray.fillUtilizationPct, sparePct: tray.spareCapacityPct, ampacityFactor: tray.ampacityAdjustmentFactor, nemaClass: tray.requiredNemaLoadClass, recommendedWidthIn: tray.recommendedTrayWidthIn });
+  },
+});
+```
+
+</details>
+
+## electrical.cableTrayNec392Block
+
+Validates and places a live NFPA 70 (NEC 2023) Article 392 cable tray fill & NEMA VE 1 load class calculation sheet block (`electrical.cable_tray_nec392`) on a sheet via `documents.placeCalcBlock`. Prints the tray design basis, cable schedule, NEC 392.22 / 392.20 / 392.80 compliance summary, and NEMA VE 1 load class.
+
+```ts
+cableTrayNec392Block(ctx: ScriptContext, spec: CableTrayNec392BlockSpec): CableTrayNec392BlockResult
+```
+
+Topics: electrical, cable tray, cable tray fill, NEC 392, Article 392, NEMA VE 1, calc block, live block, sheet, placeCalcBlock, electrical.cable_tray_nec392
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["electrical.cable_tray_nec392"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-710", name: "CABLE TRAY CALCULATIONS", discipline: "electrical" });
+    const placed = electrical.cableTrayNec392Block(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "CT-1",
+      inputs: {
+        tray_type: "ladder",
+        tray_width_in: 18,
+        tray_depth_in: 4,
+        future_spare_pct: 20,
+        support_span_ft: 12,
+        cables: [
+          { label: "3/C 250 kcmil Cu TC", cable_category: "multiconductor_4_0_and_larger", count: 4, outer_diameter_in: 1.65, weight_lb_per_ft: 2.95, voltage_class: "power_600v" },
+          { label: "4/C #10 AWG Cu TC", cable_category: "multiconductor_smaller_than_4_0", count: 24, outer_diameter_in: 0.56, weight_lb_per_ft: 0.25, voltage_class: "power_600v" },
+        ],
+      },
+    });
+    ctx.report("Placed NEC 392 block", { itemId: placed.itemId, status: placed.result.status, fillPct: placed.result.fillUtilizationPct, nemaClass: placed.result.requiredNemaLoadClass });
   },
 });
 ```
