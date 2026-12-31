@@ -117,6 +117,13 @@ describe("plumbing.boosterPumpSizing & plumbing.boosterPumpSizingBlock script ki
     expect(svg).toContain("PRV REQUIRED");
   });
 
+  it("uses the registered sheet encoder for pressure limits and the arrangement default", () => {
+    const { arrangement: _arrangement, ...spec } = TOWER_SPEC;
+    expect(plumbing.boosterPumpSizingBlock(spec).options.arrangement).toBe("duplex_50_50");
+    expect(() => plumbing.boosterPumpSizingBlock({ ...spec, max_suction_psi: 20 })).toThrow(/max_suction_psi/);
+    expect(() => plumbing.boosterPumpSizingBlock({ ...spec, total_wsfu: 80 })).toThrow(/total_wsfu/);
+  });
+
   it("refuses unknown options on both boosterPumpSizing and boosterPumpSizingBlock", async () => {
     const script = defineScript({
       kind: "layout",

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { calcSheetTemplate } from "@permitzip/bim-kernel/calc-sheets";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
@@ -6,7 +7,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * Pack-decoupled script-kit wrapper for `plumbing.booster_pump_sizing`
  * (ASPE Vol. 2 Ch. 5; IPC 604.3 & 604.8). Imports nothing from
  * `@permitzip/bim-pack-plumbing`; invokes the registered calc through
- * `ctx.calc` and encodes flat scalar sheet options directly.
+ * `ctx.calc` and delegates block encoding to the active template.
  */
 
 const BOOSTER_PUMP_SIZING_CALC_ID = "plumbing.booster_pump_sizing" as const;
@@ -163,45 +164,6 @@ const ALLOWED_OPTIONS = knownOptionKeys<BoosterPumpSizingSpec>({
   precharge_psi: true,
 });
 
-const STRING_OPTION_KEYS = ["mark", "system_type", "arrangement"] as const;
-const NUMBER_OPTION_KEYS = [
-  "design_flow_gpm",
-  "total_wsfu",
-  "min_suction_psi",
-  "max_suction_psi",
-  "pump_elevation_ft",
-  "suction_friction_loss_psi",
-  "highest_fixture_elevation_ft",
-  "min_fixture_residual_psi",
-  "meter_loss_psi",
-  "rpz_loss_psi",
-  "piping_friction_loss_psi",
-  "safety_margin_psi",
-  "lowest_fixture_elevation_ft",
-  "max_allowed_pressure_psi",
-  "pump_efficiency",
-  "motor_efficiency",
-  "service_factor_margin",
-  "site_elevation_ft",
-  "water_temp_f",
-  "npshr_ft",
-  "npsh_margin_ft",
-  "min_cycle_minutes",
-  "low_flow_shutdown_gpm",
-  "cut_in_psi",
-  "cut_out_psi",
-  "precharge_psi",
-] as const;
-
-const VALID_SYSTEM_TYPES = new Set<string>(["flush_valve", "flush_tank"]);
-const VALID_ARRANGEMENTS = new Set<string>([
-  "simplex",
-  "duplex_50_50",
-  "duplex_100_100",
-  "triplex_50_50_50",
-  "triplex_33_33_33",
-]);
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -233,46 +195,13 @@ function boosterPumpSizing(ctx: ScriptContext, spec: BoosterPumpSizingSpec): Boo
  */
 function boosterPumpSizingBlock(spec: BoosterPumpSizingSpec): BoosterPumpSizingBlockResult {
   assertBoosterSpec(spec, "plumbing.boosterPumpSizingBlock");
-  const hasFlow = spec.design_flow_gpm !== undefined;
-  const hasWsfu = spec.total_wsfu !== undefined;
-  if (!hasFlow && !hasWsfu) {
-    throw new ScriptRunError("plumbing.boosterPumpSizingBlock: provide either design_flow_gpm or total_wsfu (with system_type).");
+  const template = calcSheetTemplate(BOOSTER_PUMP_SIZING_SHEET_ID);
+  if (!template?.optionsFromInputs) {
+    throw new ScriptRunError("plumbing.boosterPumpSizingBlock requires the plumbing calculation sheet add-on.");
   }
-  if (hasFlow && hasWsfu) {
-    throw new ScriptRunError("plumbing.boosterPumpSizingBlock: provide either design_flow_gpm or total_wsfu, not both.");
-  }
-  if (hasWsfu && spec.system_type === undefined) {
-    throw new ScriptRunError("plumbing.boosterPumpSizingBlock: system_type ('flush_valve' or 'flush_tank') is required when sizing from total_wsfu.");
-  }
-  if (spec.system_type !== undefined && !VALID_SYSTEM_TYPES.has(spec.system_type)) {
-    throw new ScriptRunError(`plumbing.boosterPumpSizingBlock: unknown system_type "${String(spec.system_type)}".`);
-  }
-  if (spec.arrangement !== undefined && !VALID_ARRANGEMENTS.has(spec.arrangement)) {
-    throw new ScriptRunError(`plumbing.boosterPumpSizingBlock: unknown arrangement "${String(spec.arrangement)}".`);
-  }
-  if (typeof spec.min_suction_psi !== "number" || !Number.isFinite(spec.min_suction_psi) || spec.min_suction_psi < 0) {
-    throw new ScriptRunError("plumbing.boosterPumpSizingBlock: min_suction_psi must be a non-negative finite number.");
-  }
-  if (typeof spec.highest_fixture_elevation_ft !== "number" || !Number.isFinite(spec.highest_fixture_elevation_ft) || spec.highest_fixture_elevation_ft < 0) {
-    throw new ScriptRunError("plumbing.boosterPumpSizingBlock: highest_fixture_elevation_ft must be a non-negative finite number.");
-  }
-  const options: Record<string, string | number> = {};
-  const raw = spec as unknown as Record<string, unknown>;
-  for (const key of STRING_OPTION_KEYS) {
-    const v = raw[key];
-    if (typeof v === "string" && v.trim().length > 0) options[key] = v.trim();
-  }
-  for (const key of NUMBER_OPTION_KEYS) {
-    const v = raw[key];
-    if (v !== undefined) {
-      if (typeof v !== "number" || !Number.isFinite(v)) {
-        throw new ScriptRunError(`plumbing.boosterPumpSizingBlock: ${key} must be a finite number.`);
-      }
-      options[key] = v;
-    }
-  }
-  if (options.arrangement === undefined) options.arrangement = "duplex_50_50";
-  return { template: BOOSTER_PUMP_SIZING_SHEET_ID, options };
+  const built = template.optionsFromInputs(spec);
+  if ("refused" in built) throw new ScriptRunError(`plumbing.boosterPumpSizingBlock: ${built.refused}`);
+  return { template: BOOSTER_PUMP_SIZING_SHEET_ID, options: built.options };
 }
 
 export const boosterPump = Object.freeze({ boosterPumpSizing, boosterPumpSizingBlock });

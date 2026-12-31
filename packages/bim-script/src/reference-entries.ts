@@ -9053,7 +9053,7 @@ export default defineScript({
     name: "plumbing.reviewCombustionAir",
     summary: "Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read level, space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.",
     signature: "reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview",
-    topics: ["combustion air opening", "confined space", "louver free area", "mechanical room louver", "gas appliance room", "ifgc 304", "room volume", "P-135"],
+    topics: ["combustion air opening", "confined space", "louver free area", "gas water heater", "mechanical room louver", "gas appliance room", "ifgc 304", "room volume", "P-135"],
     example: kitExampleSource("combustion-air-review"),
   },
   {

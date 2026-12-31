@@ -7,7 +7,6 @@ import {
   BOOSTER_SCOPE_NOTE,
   boosterPumpSizingInputSchema,
   runBoosterPumpSizing,
-  type BoosterPumpSizingInput,
 } from "../calc/plumbing/booster-pump-sizing";
 
 /**
@@ -58,7 +57,7 @@ const cleanText = (s: string) => s.replace(/\|/g, "/").replace(/≥/g, ">=").rep
 
 /** Convert typed `BoosterPumpSizingInput` into flat scalar block options for `documents.placeCalcBlock`. */
 export function boosterPumpSizingSheetOptions(
-  input: BoosterPumpSizingInput,
+  input: unknown,
 ): { readonly options: Record<string, string | number> } | { readonly refused: string } {
   const parsed = boosterPumpSizingInputSchema.safeParse(input);
   if (!parsed.success) {
@@ -258,6 +257,7 @@ export const BOOSTER_PUMP_SIZING_TEMPLATE: CalcSheetTemplateRow = {
   id: BOOSTER_PUMP_SIZING_SHEET_ID,
   label: "Domestic water booster pump sizing (ASPE / IPC)",
   discipline: "plumbing",
+  optionsFromInputs: boosterPumpSizingSheetOptions,
   build: (_model, request) => boosterPumpSizingSheetSpec(request),
   additionalReads: () => () => false,
 };

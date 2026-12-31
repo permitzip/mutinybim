@@ -1607,7 +1607,7 @@ Check whether a room gives its gas appliances enough air to burn. It finds every
 reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview
 ```
 
-Topics: combustion air opening, confined space, louver free area, mechanical room louver, gas appliance room, ifgc 304, room volume, P-135
+Topics: combustion air opening, confined space, louver free area, gas water heater, mechanical room louver, gas appliance room, ifgc 304, room volume, P-135
 
 <details><summary>Example script</summary>
 

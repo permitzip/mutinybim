@@ -16,6 +16,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import { deflateRawSync } from "node:zlib";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
@@ -283,11 +284,11 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
     // Local names and whitespace count against every child's heap. Keep class and function
     // names via keepNames above, and preserve property names used by scripts and DXF readers.
-    const program = async (entry: string, extra: Common): Promise<string> => {
+    const program = async (entry: string, extra: Common, prelude = ""): Promise<string> => {
       const bundled = await build({
         ...childCommon, ...extra, entryPoints: [entry], outfile: child + ".bundle",
         minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false,
-        banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
+        banner: { js: "(function(exports, require, module, __filename, __dirname) {" + prelude },
         footer: { js: "})" },
       });
       const text = bundled.outputFiles[0]?.text;
@@ -306,7 +307,12 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}`);
     const catalog = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n").findLast((line) => line.startsWith(CATALOG_LINE));
     if (!catalog) throw new Error("The script machine didn't write its lookup catalog.");
-    const lookups = await program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [prebuiltReferencePlugin], define: { ...childCommon.define, LOOKUP_CATALOG: catalog.slice(CATALOG_LINE.length) } });
+    // The lookup keeps both V8's program text and the parsed catalog. Embed
+    // the facts as compressed data rather than compiling thousands of object
+    // literals. Both readers share one decoded catalog from this exact build.
+    const packed = deflateRawSync(catalog.slice(CATALOG_LINE.length)).toString("base64");
+    const prelude = `const LOOKUP_CATALOG=JSON.parse(require("node:zlib").inflateRawSync(Buffer.from(${JSON.stringify(packed)},"base64")).toString("utf8"));`;
+    const lookups = await program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [prebuiltReferencePlugin] }, prelude);
     writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}${lookups}`);
     // Each with its own heap cap: on some Node versions the cap decides whether V8 takes the code.
     writeFileSync(child + ".cache", Buffer.concat([await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"), await ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery")]));
