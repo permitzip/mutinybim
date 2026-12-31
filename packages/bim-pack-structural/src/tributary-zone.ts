@@ -92,6 +92,11 @@ function deckStripPair(frame: Frame, deck: FrameDeck): DeckStripPair {
     const activeInMoment = compatibleEntries.filter((e) => moment.stands(e.chain));
     if (activeInMoment.length === 0) continue;
     const momentGroups = [...new Set(activeInMoment.map((e) => e.chain.group).filter(Boolean))];
+    if (momentGroups.length > 1) {
+      // An ungrouped deck cannot simultaneously transfer into multiple distinct separation groups in the same phase without doubling load.
+      for (const { beam } of activeInMoment) conflicting.add(beam.id);
+      continue;
+    }
     const groups = momentGroups.length > 0 ? momentGroups : [""];
     for (const g of groups) {
       const subset = activeInMoment.filter((e) => !e.chain.group || !g || e.chain.group === g);

@@ -12,7 +12,7 @@ import { deckOverhangs } from "./deck-check";
 import { frameElementsOf, frameOf, frameSupportElementsOf, frameSupportsOf, linkedBeamOf, type BeamBody, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameFooting, type FrameSupportColumn, type FrameSupports, type LinkedBeam } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { referencesProjectMaterial } from "./member-material";
-import { beamCrossSectionReachMm, beamsUnderFrameColumn, columnPlanPolygonsOf, DEFAULT_POST_SEAT_TOLERANCES } from "./post-seat";
+import { beamCrossSectionReachMm, beamsUnderFrameColumn, clipPolygonByMaxLinear, columnPlanPolygonsOf, DEFAULT_POST_SEAT_TOLERANCES } from "./post-seat";
 import { sectionKey } from "./sections-precast";
 import type { StatedWideFlangeSection } from "./sections-stated";
 import { simpleBeam, simpleBeamWithShear, SimpleBeamInputError, type PointLoad } from "./simple-beam";
@@ -563,23 +563,27 @@ function landsOn(
   const lineAt = (s: number) => under.startZMm + (under.endZMm - under.startZMm) * (Math.min(length, Math.max(0, s)) / length);
   const underPoly = beamBodyPlanPolygon(elements, under);
   if (upperPoly && underPoly) {
-    const patch = clipPolygonToConvex(upperPoly, underPoly);
-    if (patch.length < 3 || signedPolygonArea(patch) <= POLY_AREA_EPS_MM2) return null;
+    const rawPatch = clipPolygonToConvex(upperPoly, underPoly);
+    if (rawPatch.length < 3 || signedPolygonArea(rawPatch) <= POLY_AREA_EPS_MM2) return null;
+    let patch: readonly Vec2[] = rawPatch;
     if (lengthMm > 0) {
       let minDistFromEnd = Infinity;
-      for (const p of patch) {
+      for (const p of rawPatch) {
         const alongEnd = (p.x - at.x) * run.x + (p.y - at.y) * run.y;
         if (alongEnd < minDistFromEnd) minDistFromEnd = alongEnd;
       }
       if (minDistFromEnd > BEARING_SLACK_MM + HEIGHT_ROUNDOFF_MM) return null;
+      const localReachMm = Math.max(minDistFromEnd, 0) + Math.max((under.widthMm ?? 0) * 2, BEARING_SLACK_MM * 2);
+      const clipped = clipPolygonByMaxLinear(rawPatch, (p) => (p.x - at.x) * run.x + (p.y - at.y) * run.y, localReachMm);
+      if (clipped.length >= 3 && signedPolygonArea(clipped) > POLY_AREA_EPS_MM2) patch = clipped;
     }
     let gapMm = Infinity;
-    let sumX = 0;
-    let sumY = 0;
+    let minS = Infinity;
+    let maxS = -Infinity;
     for (const p of patch) {
-      sumX += p.x;
-      sumY += p.y;
       const s = ((p.x - under.start.x) * d.x + (p.y - under.start.y) * d.y) / length;
+      if (s < minS) minS = s;
+      if (s > maxS) maxS = s;
       const distAlongUpper = lengthMm > 0 ? Math.min(lengthMm, Math.max(0, (p.x - at.x) * run.x + (p.y - at.y) * run.y)) : 0;
       const line = lineAt(s);
       const underside = undersideMm(distAlongUpper);
@@ -588,10 +592,11 @@ function landsOn(
       if (bottom < underside - HEIGHT_ROUNDOFF_MM) gapMm = Math.min(gapMm, Math.max(0, underside - top));
     }
     if (gapMm > BEARING_SLACK_MM) return null;
-    const cx = sumX / patch.length;
-    const cy = sumY / patch.length;
-    const stationC = ((cx - under.start.x) * d.x + (cy - under.start.y) * d.y) / length;
-    const t = Math.min(length, Math.max(0, stationC)) / length;
+    const queryStation = ((at.x - under.start.x) * d.x + (at.y - under.start.y) * d.y) / length;
+    const loS = Math.max(0, minS);
+    const hiS = Math.min(length, maxS);
+    const stationC = loS <= hiS ? Math.min(hiS, Math.max(loS, queryStation)) : Math.min(length, Math.max(0, (minS + maxS) / 2));
+    const t = stationC / length;
     return { gapMm, at: { x: under.start.x + d.x * t, y: under.start.y + d.y * t }, z: lineAt(stationC) };
   }
   const q = sub(at, under.start);
@@ -634,6 +639,10 @@ function addChainFor(map: Map<string, SupportChain[]>, colId: string, chain: Sup
     return;
   }
   if (!list.some((c) => c.key === chain.key)) list.push(chain);
+}
+
+function isColumnShareList(cols: PlateShares["columns"]): cols is readonly ColumnShare[] {
+  return cols !== null && cols !== "differs" && cols !== "ambiguous";
 }
 
 function mergeChainMaps(
@@ -721,7 +730,7 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
   // Keep the end-gap diagnostic for near misses, but do not reach past the
   // nearest physically-present member in a phase to the next plate just because the first is in another group.
   const upperPoly = beamBodyPlanPolygon(model.elements, beam);
-  const landings: { under: BeamBody; landing: Landing; phaseChain: SupportChain }[] = [];
+  const rawLandings: { under: BeamBody; landing: Landing; phaseChain: SupportChain }[] = [];
   const beamPhaseRoot = extendPhaseOnlyChain(model, beam.id);
   if (!beamPhaseRoot) return { columns: [], through, steady };
   for (const under of beamsNear(at)) {
@@ -729,8 +738,28 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
     const phaseChain = extendPhaseOnlyChain(model, under.id, beamPhaseRoot);
     if (!phaseChain) continue;
     const landing = landsOn(model.elements, under, upperPoly, at, run, lengthMm, (distance) => z + (otherZ - z) * (distance / lengthMm) - dropMm);
-    if (landing) landings.push({ under, landing, phaseChain });
+    if (landing) rawLandings.push({ under, landing, phaseChain });
   }
+  // A lower course of a compatible stacked plate assembly is reached through its upper plate, never jumped to across a missing upper course.
+  const landings = rawLandings.filter((lo) => {
+    if (lo.under.dropMm === null || lo.under.verticalDepthMm === null) return true;
+    const loTop = lo.landing.z - lo.under.dropMm + lo.under.verticalDepthMm;
+    const loPoly = beamBodyPlanPolygon(model.elements, lo.under);
+    return !rawLandings.some((hi) => {
+      if (hi.under.id === lo.under.id || hi.under.dropMm === null) return false;
+      if (hi.landing.gapMm + CONTACT_MM >= lo.landing.gapMm) return false;
+      const hiBottom = hi.landing.z - hi.under.dropMm;
+      if (loTop > hiBottom + CONTACT_MM) return false;
+      const hiChain = extendChain(model, hi.under.id, root);
+      if (!hiChain || !extendChain(model, lo.under.id, hiChain)) return false;
+      const hiPoly = beamBodyPlanPolygon(model.elements, hi.under);
+      if (loPoly && hiPoly) {
+        const overlap = clipPolygonToConvex(loPoly, hiPoly);
+        return overlap.length >= 3 && signedPolygonArea(overlap) > POLY_AREA_EPS_MM2;
+      }
+      return true;
+    });
+  });
   const phaseMoments = landings.length > 0 ? momentsOf(model, beamPhaseRoot, landings.map((l) => l.phaseChain)) : [];
   const unrestrictedNearest = new Set<string>();
   const nearestPhasesByUnder = new Map<string, string[]>();
@@ -785,7 +814,7 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
       if (allowedPhases) {
         const blockedOpen = allRootPhases.filter((ph) => !allowedPhases.includes(ph));
         const mergedOpen = [...new Set([...rawShares.open, ...blockedOpen])];
-        if (Array.isArray(rawShares.columns) && rawShares.chains) {
+        if (isColumnShareList(rawShares.columns) && rawShares.chains) {
           const restrictedMap = new Map<string, SupportChain[]>();
           for (const [colId, chList] of rawShares.chains) {
             for (const ch of chList) {
@@ -840,9 +869,9 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
 /** Whether two plates give the end to different studs or different lever-rule shares. */
 const SHARE_EPS = 1e-6;
 const otherStuds = (a: PlateShares["columns"], b: PlateShares["columns"]): boolean =>
-  b === "differs" || (Array.isArray(a) && Array.isArray(b) && (a.length !== b.length || a.some((x: ColumnShare) => !b.some((y: ColumnShare) => y.id === x.id && Math.abs(y.share - x.share) <= SHARE_EPS))));
+  b === "differs" || (isColumnShareList(a) && isColumnShareList(b) && (a.length !== b.length || a.some((x) => !b.some((y) => y.id === x.id && Math.abs(y.share - x.share) <= SHARE_EPS))));
 
-/** Whether a physical member (such as a wood top plate) occupies the bearing gap between `beam`'s underside and `col`. */
+/** Whether a physical member (such as an incompatible or demolished wood top plate) blocks direct bearing between `beam`'s underside and `col`. */
 function hasMemberInGap(model: StructureModel, beam: BeamBody, end: "start" | "end", col: FrameSupportColumn, beamsNear: (p: Vec2) => readonly BeamBody[]): boolean {
   const { dropMm } = beam;
   if (dropMm === null) return false;
@@ -851,12 +880,20 @@ function hasMemberInGap(model: StructureModel, beam: BeamBody, end: "start" | "e
   const [at, other, z, otherZ] = end === "start" ? [beam.start, beam.end, beam.startZMm, beam.endZMm] : [beam.end, beam.start, beam.endZMm, beam.startZMm];
   const beamUnderside = z - dropMm;
   if (col.topZMm >= beamUnderside - CONTACT_MM) return false;
+  const beamPhase = extendPhaseOnlyChain(model, beam.id);
+  const pairPhase = beamPhase ? extendPhaseOnlyChain(model, col.id, beamPhase) : null;
+  if (!pairPhase) return false;
+  const beamChain = extendChain(model, beam.id);
+  const directChain = beamChain ? extendChain(model, col.id, beamChain) : null;
+  if (!directChain) return false;
   const run = { x: (other.x - at.x) / lengthMm, y: (other.y - at.y) / lengthMm };
   const upperPoly = beamBodyPlanPolygon(model.elements, beam);
   const colPolys = columnPlanPolygonsOf(model.elements, col);
   for (const under of beamsNear(at)) {
     if (under.id === beam.id || under.dropMm === null || under.verticalDepthMm === null) continue;
-    if (!phasesOverlap(model, beam.id, under.id)) continue;
+    if (extendPhaseOnlyChain(model, under.id, pairPhase) === null) continue;
+    const throughUnder = extendChain(model, under.id, directChain);
+    if (throughUnder && throughUnder.key === directChain.key) continue;
     const underPoly = beamBodyPlanPolygon(model.elements, under);
     const landing = landsOn(model.elements, under, upperPoly, at, run, lengthMm, (d) => z + (otherZ - z) * (d / lengthMm) - dropMm);
     const overlapsCol = underPoly !== null && colPolys.some((cp) => {
@@ -1595,6 +1632,13 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
       const activeInMoment = cachedCarriers.entries.filter((e) => moment.stands(e.chain));
       if (activeInMoment.length === 0) continue;
       const momentGroups = [...new Set(activeInMoment.map((e) => e.chain.group).filter(Boolean))];
+      if (momentGroups.length > 1) {
+        const { shares, cantilever } = deckPointShares(deck, activeInMoment.map((e) => e.beam), eq.position);
+        if (shares.length > 0) anyShares = true;
+        if (cantilever) anyCantilever = true;
+        for (const { beam } of activeInMoment) conflictingEqBeams.add(beam.id);
+        continue;
+      }
       const groups = momentGroups.length > 0 ? momentGroups : [""];
       for (const g of groups) {
         const subset = activeInMoment.filter((e) => !e.chain.group || !g || e.chain.group === g);

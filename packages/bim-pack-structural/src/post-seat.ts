@@ -92,7 +92,8 @@ export function hasResolvedBeamDimensions(
   beam: Extract<BimElement, { kind: "beam" }>,
 ): boolean {
   if (memberSectionOutline(beam)) return true;
-  if (memberSectionOf(elements, beam) !== null) return true;
+  const sec = memberSectionOf(elements, beam);
+  if (sec !== null && (!isPrecastSection(sec) || sec.member === "beam")) return true;
   if (beam.classId === "struct.beam_steel" || beam.classId === "struct.beam_precast") return false;
   const { widthMm, depthMm } = beamSizeComponents(elements, beam);
   return typeof widthMm === "number" && widthMm > 0 && typeof depthMm === "number" && depthMm > 0;
@@ -126,7 +127,7 @@ function pointToConvexPolygonDistMm(p: Vec2, poly: readonly Vec2[]): number {
  * On a slope the gap varies linearly, so its extrema occur at corners of the
  * actual contact patch, never on an extension past a plumb beam end.
  */
-function clipPolygonByMaxLinear(poly: readonly Vec2[], valueAt: (p: Vec2) => number, maxVal: number): readonly Vec2[] {
+export function clipPolygonByMaxLinear(poly: readonly Vec2[], valueAt: (p: Vec2) => number, maxVal: number): readonly Vec2[] {
   if (poly.length < 3) return [];
   const out: Vec2[] = [];
   let prev = poly[poly.length - 1];
@@ -248,12 +249,47 @@ export function seatTouchesSimpleSpan(
   });
 }
 
-interface BeamTopShape {
+export interface BeamTopShape {
   readonly pieces: readonly Convex[];
   readonly frame: MemberFrame;
   readonly layer: string | null;
   readonly minZ: number;
   readonly maxZ: number;
+}
+
+/**
+ * Resolves the physical 3D top-seat pieces and member frame for `el`, mapping plain `struct.beam` / uncladded beams
+ * that explicitly name a catalogue `struct.section` onto their true steel/precast section geometry locally for post-seat
+ * checks without altering global `CLASS_SOLIDS_POINT` registrations on `struct.beam`.
+ */
+export function beamSeatShapeOf(
+  elements: ModelState["elements"],
+  el: Extract<BimElement, { kind: "beam" }>,
+  levelByName: (name: string) => number | null = () => null,
+): BeamTopShape | null {
+  if (isAnalyticalStandIn(el)) return null;
+  const rawSec = (!el.classId || el.classId === "struct.beam") && !memberSectionOutline(el) && !hasBeamEndCuts(el)
+    ? memberSectionOf(elements, el)
+    : null;
+  const plainNamedSec = rawSec && (!isPrecastSection(rawSec) || rawSec.member === "beam") ? rawSec : null;
+  const effectiveEl = plainNamedSec
+    ? { ...el, classId: isPrecastSection(plainNamedSec) ? "struct.beam_precast" : "struct.beam_steel" }
+    : el;
+  const shape = elementShape(elements, effectiveEl, levelByName);
+  if (!shape) return null;
+  const pieces = shape.pieces();
+  if (pieces.length === 0) return null;
+  const p = el.placement?.kind === "line" ? el.placement : null;
+  const rise = p ? p.endOffsetMm - p.startOffsetMm : 0;
+  const frame = memberFrame(pieces, { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: rise }, undefined, (p?.rollDeg ?? 0) % 360 !== 0 ? "rolled" : "plumb");
+  if (!frame) return null;
+  return {
+    pieces,
+    frame,
+    layer: shape.layer ?? null,
+    minZ: shape.box.min.z,
+    maxZ: shape.box.max.z,
+  };
 }
 
 interface PostBodyCache {
@@ -289,34 +325,7 @@ function beamShapeOf(elements: ModelState["elements"], cache: PostBodyCache, id:
   const known = cache.beams.get(id);
   if (known !== undefined) return known;
   const el = elements[id];
-  if (el?.kind !== "beam" || isAnalyticalStandIn(el)) {
-    cache.beams.set(id, null);
-    return null;
-  }
-  const shape = elementShape(elements, el, cache.levelByName);
-  if (!shape) {
-    cache.beams.set(id, null);
-    return null;
-  }
-  const pieces = shape.pieces();
-  if (pieces.length === 0) {
-    cache.beams.set(id, null);
-    return null;
-  }
-  const p = el.placement?.kind === "line" ? el.placement : null;
-  const rise = p ? p.endOffsetMm - p.startOffsetMm : 0;
-  const frame = memberFrame(pieces, { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: rise }, undefined, (p?.rollDeg ?? 0) % 360 !== 0 ? "rolled" : "plumb");
-  if (!frame) {
-    cache.beams.set(id, null);
-    return null;
-  }
-  const built: BeamTopShape = {
-    pieces,
-    frame,
-    layer: shape.layer ?? null,
-    minZ: shape.box.min.z,
-    maxZ: shape.box.max.z,
-  };
+  const built = el?.kind === "beam" ? beamSeatShapeOf(elements, el, cache.levelByName) : null;
   cache.beams.set(id, built);
   return built;
 }

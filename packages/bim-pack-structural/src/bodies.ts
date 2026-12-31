@@ -1,10 +1,10 @@
 import { rectangularTube } from "./hss-designation";
-import { beamDepthScale, beamTopZ, columnVerticalSpan, convexSections as kernelConvexSections, extrudeSection, hasBeamEndCuts, memberSectionOutline, sweptSectionPieces, type BimElement, type CatalogueProfile, type ClassSolidPart, type ClassSolidsRow, type ConvexLoft, type Vec2 } from "@permitzip/bim-kernel";
+import { beamDepthScale, beamTopZ, columnVerticalSpan, convexSections as kernelConvexSections, extrudeSection, memberSectionOutline, sweptSectionPieces, type BimElement, type CatalogueProfile, type ClassSolidPart, type ClassSolidsRow, type ConvexLoft, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { memberSectionOf, pedestalHeightMm, pedestalIsRound, sectionNameOf, steelSectionOf as sectionOf, STRUCT_KEYS } from "./frame";
+import { pedestalHeightMm, pedestalIsRound, sectionNameOf, steelSectionOf as sectionOf, STRUCT_KEYS } from "./frame";
 import { STRUCTURAL_MATERIAL } from "./materials";
-import { isPrecastSection, steelSectionNamed } from "./sections";
+import { steelSectionNamed } from "./sections";
 import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
 import { computeButt, readFootingButts, type ButtResult } from "./footing-butt";
 import { polygonArea, readFootingOutline, readFootingSteps, stepsVolumeMm3, toWorld, unionRegion } from "./footing-outline";
@@ -586,22 +586,6 @@ const REBAR_BODY: ClassSolidsRow = {
   },
 };
 
-/**
- * Plain `struct.beam` members that explicitly name a catalogue section (`struct.section` on the member or its type)
- * use that catalogue profile's true 3D solid and clash/bearing convex pieces, without registering a default
- * `sectionCatalogue` on plain rectangular beams (so free `sectionName` labels on unclassified beams stay excluded).
- */
-export const NAMED_SECTION_BEAM_BODY: ClassSolidsRow = {
-  classId: "struct.beam",
-  label: "Beam naming a catalogue section",
-  solids(el, ctx) {
-    if (el.kind !== "beam" || memberSectionOutline(el) || hasBeamEndCuts(el)) return null;
-    const sec = memberSectionOf(ctx.elements, el);
-    if (!sec) return null;
-    return isPrecastSection(sec) ? PRECAST_BEAM_BODY.solids(el, ctx) : STEEL_BEAM_BODY.solids(el, ctx);
-  },
-};
-
-export const STRUCTURAL_BODIES: readonly ClassSolidsRow[] = [STEEL_BEAM_BODY, STEEL_COLUMN_BODY, PRECAST_BEAM_BODY, NAMED_SECTION_BEAM_BODY, PAD_FOOTING_BODY, FOOTING_BODY, PILE_CAP_BODY, PILE_BODY, REBAR_BODY, PEDESTAL_BODY];
+export const STRUCTURAL_BODIES: readonly ClassSolidsRow[] = [STEEL_BEAM_BODY, STEEL_COLUMN_BODY, PRECAST_BEAM_BODY, PAD_FOOTING_BODY, FOOTING_BODY, PILE_CAP_BODY, PILE_BODY, REBAR_BODY, PEDESTAL_BODY];
 
 export { beamTopZ };

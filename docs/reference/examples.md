@@ -43681,7 +43681,7 @@ const inches = (mm: number | undefined) => (mm === undefined ? null : Math.round
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "service_catalog"] },
   run(ctx) {
     const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
     const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -47935,7 +47935,7 @@ const COLUMN = { column_x_in: 34, column_y_in: 34 };
 export default defineScript({
   kind: "layout",
   // S-101 filters out the separate precast study by its model group.
-  reads: { levels: true, kinds: ["view", "organization", "component", "column", "beam", "slab", "part", "part_type", "element_type"] },
+  reads: { levels: true, kinds: ["view", "organization", "component", "column", "beam", "slab", "part", "part_type", "element_type", "service_catalog"] },
   parameters: { showcase: { type: "boolean", label: "Check Showcase footing F2B from its load path", default: false } },
   run(ctx, { showcase }) {
     // One calc run, summed up: pass or fail, what governs, and the numbers a reviewer looks at first.
@@ -69344,7 +69344,7 @@ const lbf = (newtons: number) => Math.round(units.in_(units.of("force", newtons,
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab", "part", "part_type", "element_type", "organization"] },
+  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab", "part", "part_type", "element_type", "organization", "service_catalog"] },
   parameters: {
     loadPathStudy: { type: "boolean", label: "Give U-5 a W8x31 section and read struct.load_path", default: false },
   },

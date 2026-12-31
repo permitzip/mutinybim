@@ -58,7 +58,7 @@ const lbf = (newtons: number) => Math.round(units.in_(units.of("force", newtons,
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab", "part", "part_type", "element_type", "organization"] },
+  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab", "part", "part_type", "element_type", "organization", "service_catalog"] },
   parameters: {
     loadPathStudy: { type: "boolean", label: "Give U-5 a W8x31 section and read struct.load_path", default: false },
   },

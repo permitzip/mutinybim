@@ -1165,5 +1165,50 @@ describe("a counted post needs a unique beam top in the same structure", () => {
     expect(loadPathRead.run(multiCreatedModel, {}, { holdsAll: (k) => k !== "organization" })).toMatchObject({
       refused: expect.stringContaining('"organization"'),
     });
+
+    // 17) Ungrouped deck + slab-hosted equipment with simultaneous carriers in distinct separation groups withholds ambiguous doubling.
+    const simGroupACarrier: Beam = {
+      ...beam("RB-SIM-A", at(0, 0), at(0, 10), ROOF), phaseCreated: "phase-existing",
+      values: { mark: "RB-SIM-A", "struct.section": "W16X26", "struct.separation_group": "A" },
+    };
+    const simGroupBCarrier: Beam = {
+      ...beam("RB-SIM-B", at(20, 0), at(20, 10), ROOF), phaseCreated: "phase-existing",
+      values: { mark: "RB-SIM-B", "struct.section": "W16X26", "struct.separation_group": "B" },
+    };
+    const simMultiGroupDeckPath = solve(modelOf(simGroupACarrier, simGroupBCarrier, permRoofDeck, rtuFixtures["type-rtu"]!, slabRtu));
+    expect(simMultiGroupDeckPath.beams.map((b) => b.id)).toEqual([]);
+    for (const bid of ["RB-SIM-A", "RB-SIM-B"]) {
+      expect(simMultiGroupDeckPath.problems).toContainEqual(expect.stringContaining(`${bid}'s tributary load on D-PERM changes across phases or separation groups`));
+      expect(simMultiGroupDeckPath.problems).toContainEqual(expect.stringContaining(`${bid}'s share of RTU-1 on D-PERM changes across phases or separation groups`));
+    }
+
+    // 18) Parallel beam lying over a full-length top plate keeps intermediate landings local to each queried beam end.
+    const parallelTopPlate: Beam = {
+      ...base("PL-PAR"), kind: "beam", start: west, end: east, sectionName: "", widthMm: 140, depthMm: plateH,
+      values: { mark: "PL-PAR", "material.id": "wood" },
+      placement: { kind: "line", levelId: GROUND, start: west, end: east, startOffsetMm: 12 * FT, endOffsetMm: 12 * FT, lateral: "center", vertical: "top" },
+    };
+    const parallelBeamOnPlate = solve(modelOf(
+      ...makeStud("S-PAR-W", west), ...makeStud("S-PAR-E", east),
+      parallelTopPlate, girderOnPlates, newPostOnGirder,
+    ));
+    expect(byId(parallelBeamOnPlate.beams, "TG-PL").startSupport).toEqual({ kind: "column", id: "S-PAR-W" });
+    expect(byId(parallelBeamOnPlate.beams, "TG-PL").endSupport).toEqual({ kind: "column", id: "S-PAR-E" });
+    expectLoads(byId(parallelBeamOnPlate.footings, "F-S-PAR-W").load, 825 + 220);
+    expectLoads(byId(parallelBeamOnPlate.footings, "F-S-PAR-E").load, 825 + 110);
+
+    // 19) Demolished old plate never vetoes direct bearing onto a newly built column that never coexisted with the old plate.
+    const newCol20Below = makeStud("S-NEW-20", west).map((el) => ({
+      ...el,
+      phaseCreated: "phase-new",
+      ...(el.kind === "column" ? { height: 12 * FT - 20 } : {}),
+    }));
+    const demoPlate20: Beam = {
+      ...plateOld, id: id("PL-DEMO-20"), depthMm: 20,
+      values: { mark: "PL-DEMO-20", "material.id": "wood", "struct.separation_group": "B" },
+    };
+    const demoPlateNewColPath = solve(modelOf(...newCol20Below, demoPlate20, ...eastColAndPad, girderOnPlates, newPostOnGirder));
+    expect(byId(demoPlateNewColPath.beams, "TG-PL").startSupport).toEqual({ kind: "column", id: "S-NEW-20" });
+    expectLoads(byId(demoPlateNewColPath.footings, "F-S-NEW-20").load, 825 + 220);
   });
 });
