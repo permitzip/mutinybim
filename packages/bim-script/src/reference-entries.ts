@@ -6036,6 +6036,20 @@ export default defineScript({
     topics: ["supply standard", "set supply standard", "voltage standard", "400/230 V", "400Y/230", "230V single-pole", "400V three-phase", "IEC", "European", "network-400-230v"],
   },
   {
+    name: "electrical.batteryUpsIeee485",
+    summary: "Sizes or verifies a stationary DC battery bank (IEEE Std 485-2020 VLA flooded or VRLA AGM, IEEE Std 1115 Ni-Cd) or commercial AC UPS battery system (including LiFePO4). Computes voltage-window cell bounds (n_cells_min..n_cells_max, flagging conflicts), Peukert C8 rate-adjusted multi-section duty-cycle capacity (IEEE 485 Sec. 6.2), temperature correction Kt (32-120 F), design margin and aging derating (Sec. 6.3), parallel-string advisory (>4 strings), IEEE 946 battery charger sizing with recharge heat rejection (BTU/h), and NEC 480 / IEEE 1635 hydrogen dilution ventilation advisory. Read-only.",
+    signature: "batteryUpsIeee485(ctx: ScriptContext, spec: BatteryUpsIeee485Spec): BatteryUpsIeee485CheckResult",
+    example: kitExampleSource("battery-ups-ieee485"),
+    topics: ["IEEE 485", "IEEE 485-2020", "IEEE 1115", "IEEE 946", "NEC 480", "IEEE 1635", "stationary battery", "battery bank sizing", "UPS autonomy", "UPS battery", "VRLA AGM", "VLA flooded", "Ni-Cd", "LiFePO4", "Peukert", "duty cycle", "battery charger sizing", "hydrogen ventilation", "electrical.battery_ups_ieee485"],
+  },
+  {
+    name: "electrical.batteryUpsIeee485Block",
+    summary: "Builds flat scalar options `{ template: \"electrical.battery_ups_ieee485\", options }` for placing a live IEEE 485-2020 battery bank & commercial UPS calculation block onto a drawing sheet via `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "batteryUpsIeee485Block(spec: BatteryUpsIeee485Spec): BatteryUpsIeee485BlockResult",
+    example: kitExampleSource("battery-ups-ieee485"),
+    topics: ["IEEE 485", "battery bank sheet block", "UPS calculation block", "electrical.battery_ups_ieee485", "placeCalcBlock", "battery charger schedule"],
+  },
+  {
     name: "documents.keynote",
     summary: "Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key (\"P1\", \"M1\"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views. A section or elevation counts what it draws: an element wholly behind others is left off the list, unless a keynote tag on that view points to it.",
     signature: "keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void",

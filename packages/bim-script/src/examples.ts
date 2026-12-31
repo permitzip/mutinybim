@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "battery-ups-ieee485", title: "IEEE 485-2020 stationary battery bank and commercial UPS sizing",
+    builds: "Sizes a 125 V DC switchgear substation VLA flooded battery bank (3-period IEEE 485 duty cycle at 65 F) and a 150 kW AC data-center VRLA AGM UPS bank with IEEE 946 charger sizing and NEC 480 hydrogen ventilation advisory via `electrical.batteryUpsIeee485`, then places both live `electrical.battery_ups_ieee485` calculation blocks on sheet E-706 via `electrical.batteryUpsIeee485Block`.",
+    topics: ["IEEE 485", "IEEE 485-2020", "IEEE 1115", "IEEE 946", "NEC 480", "stationary battery", "battery bank sizing", "UPS autonomy", "UPS battery", "VLA flooded", "VRLA AGM", "LiFePO4", "Peukert", "duty cycle", "charger sizing", "hydrogen ventilation", "electrical.batteryUpsIeee485", "electrical.batteryUpsIeee485Block", "electrical.battery_ups_ieee485", "E-706"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

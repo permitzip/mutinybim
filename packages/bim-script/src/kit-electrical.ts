@@ -20,9 +20,22 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import { batteryUpsIeee485Kit } from "./kit-battery-ups";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
+
+export type {
+  BatteryChemistry,
+  BatteryDutyPeriodSpec,
+  BatteryDutySectionResult,
+  BatterySystemMode,
+  BatteryUpsIeee485BlockResult,
+  BatteryUpsIeee485CheckResult,
+  BatteryUpsIeee485Result,
+  BatteryUpsIeee485Spec,
+  BatteryUpsStatus,
+} from "./kit-battery-ups";
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
@@ -1529,4 +1542,6 @@ export const electrical = {
     });
     return standard;
   },
+
+  ...batteryUpsIeee485Kit,
 };

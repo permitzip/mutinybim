@@ -534,6 +534,17 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  BatteryChemistry,
+  BatteryDutyPeriodSpec,
+  BatteryDutySectionResult,
+  BatterySystemMode,
+  BatteryUpsIeee485BlockResult,
+  BatteryUpsIeee485CheckResult,
+  BatteryUpsIeee485Result,
+  BatteryUpsIeee485Spec,
+  BatteryUpsStatus,
+} from "./kit-battery-ups";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

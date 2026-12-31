@@ -24,6 +24,10 @@ export { LOAD_SCENARIO_SHEET, LOAD_SCENARIO_SHEET_ID, loadScenarioBlockOptions, 
 export * from "./annotation/electrical-symbols";
 export * from "./annotation/circuit-graphics";
 export * from "./calc/aggregation-rules";
+export * from "./calc/battery-ups-id";
+export * from "./calc/battery-ups";
+export * from "./calc/battery-ups-references";
+export * from "./calc/battery-ups-sheet";
 export * from "./calc/box-fill";
 export * from "./calc/demand";
 export * from "./calc/equipment-list";
