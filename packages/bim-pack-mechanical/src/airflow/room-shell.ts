@@ -6,7 +6,7 @@ import {
   asRevision,
   ceilingHeightAtPoint,
   ceilingPlanPieces,
-  ceilingRoleId,
+  ceilingCoverageKind,
   ceilingsAlong,
   clipConvexHalfPlane,
   clipPolygonToConvex,
@@ -15,7 +15,6 @@ import {
   extractSpaceAnalyticalBoundaries,
   isBuildingStoryLevel,
   isLiveElement,
-  isOpenToStructure,
   isUnfilledOpening,
   outlineAreaMm2,
   resolveSpaceVerticalBounds,
@@ -302,14 +301,6 @@ function boxOfPoints(pts: readonly PlanPoint[]): Box2 | null {
 
 function boxesOverlap(a: Box2, b: Box2): boolean {
   return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
-}
-
-function effectiveCeilingKind(ceiling: Ceiling): "open_to_structure" | "cloud" | "soffit" | "solid" {
-  if (isOpenToStructure(ceiling)) return "open_to_structure";
-  const role = ceilingRoleId(ceiling);
-  if (role === "cloud") return "cloud";
-  if (role === "soffit") return "soffit";
-  return "solid";
 }
 
 function uncoveredAreaMm2(
@@ -772,7 +763,7 @@ function checkCeilingAgainstBounds(
   issues: RoomShellIssue[],
 ): boolean {
   const ids = uniqueElementIds([spaceId, ceiling.id]);
-  const kind = effectiveCeilingKind(ceiling);
+  const kind = ceilingCoverageKind(ceiling);
   if (kind === "open_to_structure") {
     if (governsHeight) {
       issues.push({

@@ -126,6 +126,15 @@ export function ceilingRoleId(c: Ceiling): string {
   return typeof c.role === "string" && c.role.length > 0 ? c.role : defaultRoleForForm(ceilingForm(c));
 }
 
+/** The ceiling's coverage for enclosure checks. Plan markers have no panel and partial panels do not seal the plenum. */
+export function ceilingCoverageKind(ceiling: Ceiling): "open_to_structure" | "cloud" | "soffit" | "solid" {
+  if (isOpenToStructure(ceiling)) return "open_to_structure";
+  const role = ceilingRoleId(ceiling);
+  if (role === "cloud") return "cloud";
+  if (role === "soffit") return "soffit";
+  return "solid";
+}
+
 /** Exact imperial tile pitch constants (2 ft = 609.6 mm, 4 ft = 1219.2 mm). */
 export const TILE_2FT_MM = 609.6;
 export const TILE_4FT_MM = 1219.2;

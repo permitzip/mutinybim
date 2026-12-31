@@ -6,7 +6,7 @@ import { cleanPolygon, clipPolygonToConvex, uncoveredPolygonPieces } from "../dr
 import { readFirstValue } from "../elements/suffix-value";
 import { elementTypeValue } from "../elements/types";
 import { ceilingsOnLevel } from "../ceilings/ceiling-index";
-import { ceilingForm, ceilingRoleId, ceilingSlope, isOpenToStructure } from "../ceilings/read";
+import { ceilingCoverageKind, ceilingForm, ceilingSlope, isOpenToStructure } from "../ceilings/read";
 import type { Ceiling } from "../ceilings/types";
 import { distanceToOutline } from "../geometry";
 import { hostLineOf, OPENING_SILL_KEY, openingBore } from "../hosting/rows";
@@ -1741,7 +1741,7 @@ function horizontalOverlapAreaM2(outlineA: readonly Vec2[], outlinesB: ReadonlyA
 
 /** Only a continuous flat ceiling can cap the full room under a gable. */
 function flatCeilingCapMm(ceiling: BimElement | undefined, bounds: SpaceVerticalBounds, outline: readonly Vec2[]): number {
-  if (ceiling?.kind !== "ceiling" || isOpenToStructure(ceiling) || ceilingForm(ceiling) !== "flat" || ceilingSlope(ceiling) ||
+  if (ceiling?.kind !== "ceiling" || ceilingCoverageKind(ceiling) !== "solid" || ceilingForm(ceiling) !== "flat" || ceilingSlope(ceiling) ||
       Math.abs(ceiling.heightMm - bounds.heightMm) > LEN_EPS_MM) return Infinity;
   const area = outlineAreaMm2(outline);
   const tolerance = LEN_EPS_MM * Math.sqrt(area);
@@ -1855,8 +1855,8 @@ function openTopFacets(
     return { facet, plan, pieces: convexPiecesOf(plan) };
   });
   const covers = ceilings.map(ceiling => {
-    const role = ceilingRoleId(ceiling);
-    return { ceiling, pieces: convexPiecesOf(ceiling.outline), partial: role === "cloud" || role === "soffit" };
+    const kind = ceilingCoverageKind(ceiling);
+    return { ceiling, pieces: convexPiecesOf(ceiling.outline), partial: kind === "cloud" || kind === "soffit" };
   });
   const { projected: covered, affected } = projectRoofOpenings(elements, planes, roofHoles, visible, covers);
   if (!affected.size) return facets.map(f => covered.get(f.id) ?? f);
