@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { findImpactedSheets, kindRowOf, partDefinition, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { findImpactedSheets, kindRowOf, OutlineGrid, partDefinition, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checkRoomLayout, proposeRoomLayout, ROOM_LAYOUT_SHEET, ROOM_LAYOUT_SHEET_ID, type LayoutPiece, type RoomLayoutCheck } from "../src";
 import { readRoomLayout } from "../src/room-layout";
@@ -59,6 +59,24 @@ describe("proposeRoomLayout", () => {
       }
     } finally {
       solid.mockRestore();
+    }
+  });
+
+  it("compares each place only with bodies near it, not with every body on the level", () => {
+    const far = Array.from({ length: 12 }, (_, i) => wall(`far${i}`, 40_000 + i * 2000, 0, 40_000 + i * 2000, 4000));
+    const near = jest.spyOn(OutlineGrid.prototype, "nearBox");
+    try {
+      const out = proposeRoomLayout(office(...far), { spaceId: "R", name: "near", stepMm: 500, items: [
+        { key: "desk", label: "Desk", count: 1, widthMm: 1600, depthMm: 800, heightMm: 740, baseMm: 0, place: "open", clearFrontMm: 800, clearSideMm: 0 },
+      ] });
+      if ("refused" in out) throw new Error(out.refused);
+      const looked = near.mock.results.map((r) => (r.value as readonly { id: string }[]).map((o) => o.id));
+      // Each place looks up its body and its clear floor. Only the first lookup scans the whole level.
+      expect(looked.length).toBeGreaterThan(10);
+      expect(looked.flat()).toContain("S");
+      expect(looked.flat().filter((id) => id.startsWith("far"))).toEqual([]);
+    } finally {
+      near.mockRestore();
     }
   });
 

@@ -227,25 +227,14 @@ export function readRoomLayout(model: ModelState, query: Omit<RoomLayoutQuery, "
   // Fall back to the full list if the grid could skip a damaged outline.
   let examined = false;
   let grid: OutlineGrid<(typeof obstacles)[number]> | null | undefined;
-  let standingIds: Set<string> | undefined;
   const unreadBoxes = new Map<string, ReturnType<typeof kindBodyBox>>();
-  // With no extra clear floor the zone can repeat the body's exact footprint.
-  // Only reuse the area, since heights and inset cores can still differ.
-  let last: { footprint: readonly Vec2[]; covered: number | string } | undefined;
-  const coveredArea = (footprint: readonly Vec2[]): number | string => {
-    const previous = last;
-    if (previous && previous.footprint.length === footprint.length && footprint.every((p, i) =>
-      p.x === previous.footprint[i]?.x && p.y === previous.footprint[i]?.y)) return previous.covered;
-    last = { footprint, covered: insideRooms(outlines, footprint) };
-    return last.covered;
-  };
   const examine = (checked: readonly LayoutBody[], pieces: readonly LayoutBody[]): Examined | Refused => {
     if (examined && grid === undefined) {
-      grid = obstacles.length > 0 && obstacles.every((o) => o.box && o.outline.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)))
+      grid = obstacles.every((o) => o.outline.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)))
         ? new OutlineGrid(REFERENCE_GRID_MM, () => false, obstacles) : null;
     }
     examined = true;
-    const pieceIds = pieces === standing ? (standingIds ??= new Set(standing.map((p) => p.id))) : new Set(pieces.map((p) => p.id));
+    const pieceIds = new Set(pieces.map((p) => p.id));
     // Not `room.unread`: that also lists bodies whose floor area couldn't be worked out, and those are read here.
     // A proposal may hide a survey in the display. Its whole body can still
     // prove it is below the band or away from every piece. Keep missing bounds.
@@ -265,7 +254,7 @@ export function readRoomLayout(model: ModelState, query: Omit<RoomLayoutQuery, "
 
     const overhangs = new Map<string, number>();
     for (const piece of checked) {
-      const covered = coveredArea(piece.footprint);
+      const covered = insideRooms(outlines, piece.footprint);
       if (typeof covered === "string") return { refused: `${piece.label}: the room's floor can't be compared with it. ${covered}` };
       const outside = outlineAreaMm2(piece.footprint) - covered;
       if (outside <= 1) continue;
