@@ -1,5 +1,6 @@
+import { isLiveElement } from "../store";
 import { withoutOpenEndMark } from "../connections/open-end-keys";
-import { partToWorld, resolveConnectors, type ResolvedConnector } from "../parts";
+import { livePartType, partToWorld, resolveConnectors, type ResolvedConnector } from "../parts";
 import { mountPoint } from "../part-mount";
 import type { BimElement, ElementId, PartInstance, PartTypeElement } from "../types";
 import type { HostedOn, PortRef, RunFitting, RunPoint, RunPort, RunSegment, RunSize } from "./types";
@@ -54,11 +55,30 @@ export function angleBetween(a: RunPoint, b: RunPoint): number {
 
 export const isVertical = (d: RunPoint): boolean => Math.abs(d.x) < 1e-6 && Math.abs(d.y) < 1e-6 && Math.abs(d.z) > 0;
 
+/** Orientation tolerance for carrying a cross-section through a near-vertical
+ * run or fitting. Use isPlumbLeg for physical plan displacement in mm. */
+export const isRiserDirection = (direction: RunPoint): boolean => Math.abs(unit3(direction).z) >= 0.999;
+
 /** Test an unnormalized leg in millimetres. The plan residual allowed for a
  * plumb piece is independent of the tolerance between mating connectors. */
 export function isPlumbLeg(delta: RunPoint): boolean {
   return Math.hypot(delta.x, delta.y) < 0.01 && Math.abs(delta.z) >= 0.01;
 }
+
+/** The least an air run drawn on a slope leans off level or upright. Under it a height or a point is off by mistake, and a plan draws
+ * the run as upright. 1/8 in. per foot is 0.6°. */
+export const MIN_LEAN_DEG = 0.5;
+/** Points are kept to 0.001 mm, so a run drawn at the limit can read a hair under it. */
+export const MIN_LEAN_SLACK_DEG = 1e-3;
+
+/** How far a leg is from level or from upright, whichever is nearer, degrees. */
+export function leanDeg(v: RunPoint): number {
+  const slope = (Math.atan2(Math.abs(v.z), Math.hypot(v.x, v.y)) * 180) / Math.PI;
+  return Math.min(slope, 90 - slope);
+}
+
+/** Whether a leg that is neither level nor upright leans less than a run may; one drawn exactly at the limit doesn't, at any elevation. */
+export const leansTooLittle = (v: RunPoint): boolean => leanDeg(v) < MIN_LEAN_DEG - MIN_LEAN_SLACK_DEG;
 
 const PLUMB_PLAN_TOLERANCE = 1e-6;
 
@@ -115,7 +135,7 @@ export interface WorldConnector {
 
 export function partConnector(part: PartInstance, type: PartTypeElement, connectorId: string): WorldConnector | null {
   // An omitted filter resolves every connector. A failed ID lookup must never select the first one.
-  if (typeof connectorId !== "string" || !connectorId) return null;
+  if (!isLiveElement(type) || typeof connectorId !== "string" || !connectorId) return null;
   const c = resolveConnectors(type.definition, part.values, connectorId)[0];
   if (!c) return null;
   return worldConnector(part, c);
@@ -211,8 +231,8 @@ export function portInfo(elements: Elements, ref: PortRef): PortInfo | null {
       return p ? { position: p.position, direction: p.direction, size: p.size, link: p.link } : null;
     }
     case "part": {
-      const type = elements[el.typeId];
-      if (!type || type.kind !== "part_type") return null;
+      const type = livePartType(elements, el);
+      if (!type) return null;
       const w = partConnector(el, type, ref.port);
       if (!w) return null;
       return { position: w.position, direction: w.direction, size: null, link: el.links?.[ref.port] };

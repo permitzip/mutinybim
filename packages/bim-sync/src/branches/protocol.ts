@@ -13,6 +13,8 @@ import {
   type BranchApprovals,
   type BranchBase,
   type BranchRef,
+  type BranchRevisionStatus,
+  type BranchReviewRules,
   type Changeset,
   type CoordinationAssignment,
   type CoordinationDependency,
@@ -181,6 +183,8 @@ export const branchClientMessageSchemas = [
     requestId,
     limit: z.number().int().min(1).max(200).optional(),
     includeBranches: z.boolean().optional(),
+    /** Read current heads for explicit lanes and their immediate parents, independent of history pagination. */
+    includeStatus: z.boolean().optional(),
     /** A page narrows the caller's readable branches. Omit for legacy all-branch clients. */
     lanes: z.array(z.object({ branchId: z.string().min(1).max(64), before: revision.optional() })).max(16).optional(),
     mainBefore: revision.optional(),
@@ -359,6 +363,11 @@ export type BranchServerMessage =
        * `set_branch_approvals`). Only for people to read: every save reads the rule again. Absent when it couldn't be read, and from older servers.
        */
       readonly approvals?: BranchApprovals;
+      /**
+       * Independent rule on Main for which open development branches may submit and update reviews automatically (`set_branch_review_rules`, #4417).
+       * Only for people to read: every submission reads Main's rule again. Absent when it couldn't be read, and from older servers.
+       */
+      readonly reviewRules?: BranchReviewRules;
     }
   | { readonly type: "branch_saved"; readonly requestId: string; readonly branch: BranchRef }
   | {
@@ -394,6 +403,8 @@ export type BranchServerMessage =
       readonly requestId: string;
       readonly mainHead: number;
       readonly hasOlder?: boolean;
+      readonly branchStatus?: readonly BranchRevisionStatus[];
+      readonly rebaseReparents?: true;
       readonly mainCommits: readonly HistoryCommitSummary[];
       readonly branchCommits: Readonly<Record<string, readonly HistoryCommitSummary[]>>;
     }

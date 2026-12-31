@@ -113,18 +113,23 @@ export function isHomedPartParameter(homed: HomedPartParameter | null, p: Pick<P
   return homed !== null && homed.name === p.name && homed.label === p.label && homed.kind === p.kind && paramUnitBinding(parameterUnit(homed))?.unit === paramUnitBinding(parameterUnit(p))?.unit;
 }
 
+/** IFC text-backed scalar types supported on `IfcPropertySingleValue`. */
+export type TextMeasure = "IFCLABEL" | "IFCTEXT" | "IFCIDENTIFIER" | "IFCDATE" | "IFCDURATION";
+
 /** One value on its way to a property or quantity set. */
 export type PropertyInput =
   | {
       readonly kind: "number";
       readonly name: string;
+      /** IfcPhysicalQuantity.Description, including any assumption behind the value. */
+      readonly description?: string;
       readonly value: number;
       readonly unit?: string;
       readonly measure?: "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" | "IFCRATIOMEASURE" | "IFCNORMALISEDRATIOMEASURE" | "IFCPOSITIVERATIOMEASURE" | "IFCCOUNTMEASURE";
       /** Written as an IfcPropertyBoundedValue with this value as its set point and no bounds, where the standard set defines a bounded value. */
       readonly bounded?: boolean;
     }
-  | { readonly kind: "text"; readonly name: string; readonly value: string }
+  | { readonly kind: "text"; readonly name: string; readonly value: string; readonly measure?: TextMeasure }
   | { readonly kind: "bool"; readonly name: string; readonly value: boolean }
   /** Written as an IfcPropertyEnumeratedValue: the values a standard set's enumeration names (`ConductorFunction`), as labels. */
   | { readonly kind: "enum"; readonly name: string; readonly values: readonly string[] };
@@ -231,6 +236,12 @@ function nominal(units: UnitSet, input: Exclude<PropertyInput, { readonly kind: 
     case "bool":
       return typed("IFCBOOLEAN", { bool: input.value });
     case "text":
+      if (input.measure === "IFCTEXT" || input.measure === "IFCDATE" || input.measure === "IFCDURATION") {
+        return typed(input.measure, str(input.value));
+      }
+      if (input.measure === "IFCIDENTIFIER") {
+        return input.value.length <= LABEL_MAX ? typed("IFCIDENTIFIER", str(input.value)) : typed("IFCTEXT", str(input.value));
+      }
       return input.value.length <= LABEL_MAX ? typed("IFCLABEL", str(input.value)) : typed("IFCTEXT", str(input.value));
   }
 }
@@ -248,13 +259,13 @@ function quantityEntity(g: StepGraph, units: UnitSet, q: PropertyInput & { reado
   const m = measureOf(q.value, q.unit);
   const known = QUANTITY_OF_MEASURE[m.measure];
   units.note(m.unitType);
-  if (known && m.measure !== COUNT_MEASURE) return g.add(known.entity, [str(q.name), $, $, real(m.value), $]);
+  if (known && m.measure !== COUNT_MEASURE) return g.add(known.entity, [str(q.name), opt(q.description), $, real(m.value), $]);
   // IfcQuantityCount's value is an integer, and not below zero; a count that isn't whole is written as a number below
   // instead of being rounded, and so is a negative one.
   const whole = known ? wholeCount(m.value) : null;
-  if (known && whole !== null && whole >= 0) return g.add(known.entity, [str(q.name), $, $, int(whole), $]);
+  if (known && whole !== null && whole >= 0) return g.add(known.entity, [str(q.name), opt(q.description), $, int(whole), $]);
   // IfcQuantityNumber (new in 4.3): a code's own units (fixture units) and any other number, in the project unit of its type.
-  return g.add("IFCQUANTITYNUMBER", [str(q.name), $, $, real(m.value), $]);
+  return g.add("IFCQUANTITYNUMBER", [str(q.name), opt(q.description), $, real(m.value), $]);
 }
 
 export interface WrittenSet {

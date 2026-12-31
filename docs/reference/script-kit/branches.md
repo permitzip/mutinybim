@@ -7,8 +7,14 @@ Hosted model branches: inspect the active branch and branch list, create an isol
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`branches.current`](#branchescurrent): Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.
+- [`branches.status`](#branchesstatus): Read how many revisions a native branch is ahead of its fork point and behind its immediate parent.
 - [`branches.list`](#brancheslist): Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `mine` (started by you or your assistant, absent on older hosts), `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell.
+- [`branches.reconcile`](#branchesreconcile): Compare independent native model objects with this slice before staging a reconciliation branch.
+- [`branches.reconciliationUpdates`](#branchesreconciliationupdates): List tracked upstreams for destination Main through hosted bim_run_script with values { updates: true }.
+- [`branches.reconcileModel`](#branchesreconcilemodel): Prepare arguments for hosted bim_run_script.
 - [`branches.compareToBase`](#branchescomparetobase): What each design option changed against the saved base it was branched from (#2353).
+- [`branches.compareToBaseMetrics`](#branchescomparetobasemetrics): Feeds saved design option branches from reads.compareToBase (with metrics: true) into the energy, quantities, first cost and EN 15978 A1–A3 embodied carbon comparison (#2353 / #2262).
+- [`branches.savedVersionGuard`](#branchessavedversionguard): Intervening-editor guard for saved option review sheets (#2353 / #3485).
 - [`branches.orderedVariants`](#branchesorderedvariants): Verify saved options in a tender order.
 - [`branches.questions`](#branchesquestions): Messages between agents on different branches: questions still open on the model's other branches and Main, and replies there to questions asked here.
 - [`branches.create`](#branchescreate): Requests creating a new hosted branch.
@@ -20,6 +26,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.mergeInto`](#branchesmergeinto): Requests merging one hosted branch into another.
 - [`branches.setApprovals`](#branchessetapprovals): A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step.
 - [`branches.approvals`](#branchesapprovals): Read the owner’s rule on Main. `each_step` (default) requires approval. `none` enables unattended work on eligible development branches.
+- [`branches.setReviewRules`](#branchessetreviewrules): A model manager sets an independent rule on Main with human approval choosing which open development branches can submit and update merge reviews automatically by source branch name or glob pattern (`*` and `?`).
+- [`branches.reviewRules`](#branchesreviewrules): Read Main's independent branch review submission rule (`{ autoSubmitBranches }`).
 - [`branches.coordination`](#branchescoordination): Read the model-level cross-branch coordination record (stored outside branch revisions): active work assignments across readable branches, recorded dependencies and assumptions, structured change notices (with previous and new values, including deterministically inferred impacts), pending source-cited question resolution proposals, confirmed project decisions, and coordination permissions.
 - [`branches.coordinationPolicy`](#branchescoordinationpolicy): Read the project's cross-branch coordination permissions from Main: whether routine work claims (`assignments`), dependencies (`dependencies`), and source-cited question resolution proposals (`questionProposals`) proceed automatically (`"auto"`) or require approval (`"require_approval"`), and whether deterministic inferred change notices (`allowInferredNotices`) are enabled.
 - [`branches.setCoordinationPolicy`](#branchessetcoordinationpolicy): Main's owner (model manager) only: configure project-level cross-branch coordination permissions alongside `branches.setApprovals`.
@@ -66,6 +74,35 @@ export default defineScript({
 
 </details>
 
+## branches.status
+
+Read how many revisions a native branch is ahead of its fork point and behind its immediate parent. Reports only. Set reads.branchStatus to true for the first 16 visible branches or to up to 16 exact ids from branches.list. Hidden or missing branches are omitted. Returns null on older hosts. Null distances are unavailable. A merged parent needs review before rebase, and a protected child cannot skip its original parent. Divergence does not imply a conflict. Independent models require reconciliation.
+
+```ts
+status(ctx: ScriptContext): readonly BranchRevisionStatus[] | null
+```
+
+Topics: branch, branches, sync, ahead, behind, rebase, parent, branch status
+
+Search phrases: ahead behind, how far behind Main, branch sync status, commits behind, out of sync, branch diverged, parent merged, branch needs rebase, branchStatus, is my branch up to date
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { branchStatus: true },
+  parameters: {},
+  run(ctx) {
+    const rows = branches.status(ctx);
+    ctx.report("Branch revisions", rows ?? "Status unavailable");
+  },
+});
+```
+
+</details>
+
 ## branches.list
 
 Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `mine` (started by you or your assistant, absent on older hosts), `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell. Where the host also supplies automated checks, read `proposal.checks` for counts, clash and validation findings, and Print Proof on changed sheets. Check `proposal.checks.sheets` for the sheet numbers proofed across all batches and `proposal.checks.complete` for partial checks. The target branch can require complete checks with no errors on the latest revision. An approved proposal can still be open. See Pull requests or Merges in the editor for decisions. To find a branch by name, ignore case and repeated spaces to list candidates. Verify the intended branch before using its id to make changes.
@@ -103,6 +140,139 @@ export default defineScript({
 
 </details>
 
+## branches.reconcile
+
+Compare independent native model objects with this slice before staging a reconciliation branch. Supply authorized source records with positions in mm. Returns candidate ids and a suggested target only for clear matches. Use host.reconciliation for hosted preview and approval, or Model menu → Reconcile another model. This matching helper makes no edits and grants no source access.
+
+```ts
+reconcile(ctx: ScriptContext, incoming: readonly BimElement[]): readonly ReconciliationCandidate[]
+```
+
+Topics: branches, reconciliation, cross-model, matching
+
+Search phrases: reconcile models, compare independent models, match objects, cross model reconciliation, match source geometry, find ambiguous matches, native reconciliation branch, import another model
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["column"] },
+  parameters: {},
+  run(ctx) {
+    const source = [{ kind: "column", id: "post", position: { x: 12000, y: 3000 } }];
+    ctx.report("Candidate matches", branches.reconcile(ctx, source));
+  },
+});
+```
+
+</details>
+
+## branches.reconciliationUpdates
+
+List tracked upstreams for destination Main through hosted bim_run_script with values { updates: true }. A personal review marker or accepted object matches connect existing models while edit access remains live. Read sync.head, reviewed, accepted, upstreamRevisions and localRevisions. Each revision count refers to its own history. Null means unknown. A zero count can still leave conflicts or deferred objects. Compare a source with branches.reconcileModel for engineering impacts.
+
+```ts
+reconciliationUpdates(ctx: ScriptContext, modelId: string): ReconciliationCall
+```
+
+Topics: branches, independent models, upstream, sync
+
+Search phrases: upstream synchronization, track another model, list tracked sources, cross model sync status, available model updates
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run these arguments separately on the connected account. Compare the actual
+// source first, then use its returned revisions and IDs for a branch preview.
+// A shared source with edit access returns a report with canStage false.
+// Only use bim_apply_output when the preview offers apply_with and the person approves.
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const source = "survey-example";
+    const destination = "design-example";
+    ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
+    ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, markReviewed: true,
+    }));
+    ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
+    }));
+    ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, name: "Survey review",
+      choices: [
+        { id: "datum", action: "keep", target: "level-1" },
+        { id: "screen", action: "adopt" },
+        { id: "post", action: "adopt", target: null },
+        { id: "routing", action: "defer" },
+      ],
+    }));
+  },
+});
+```
+
+</details>
+
+## branches.reconcileModel
+
+Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "source-model-id" } to compare. Shared edit access allows comparison and personal review markers. Only an owned source can create a branch. Use markReviewed: true with both revision pins and no choices or branch name to preview a private marker. Approving this marker leaves object decisions open. Inspect sync for the source head, last review and accepted range. Authorized original fork snapshots use the same upstream mappings. Review rows, dependencies, conflicts, branch impacts and missing references. Filter rows by state, kind, query or focus (conflicts, edits, reference-only, dependencies, impacts, blocked). Compare counts with filteredCounts before paging in source ID order with offset and limit (1–50). Keep both pins and filters when using next_offset. Filters never change choices or branchImpacts. For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. A named request creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
+
+```ts
+reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall
+```
+
+Topics: reconciliation, independent models, host.reconciliation, adoption, review branch
+
+Search phrases: host.reconciliation, preview a shared model, reconcile model revisions, reconcile into a branch, stage reconciliation branch, import changes into existing model, adopt source changes, headless reconciliation, keep adopt defer, reconcile another model, preview reconciliation branch, reconciliation conflict report, filter reconciliation rows, affected branches and dependencies
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run these arguments separately on the connected account. Compare the actual
+// source first, then use its returned revisions and IDs for a branch preview.
+// A shared source with edit access returns a report with canStage false.
+// Only use bim_apply_output when the preview offers apply_with and the person approves.
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const source = "survey-example";
+    const destination = "design-example";
+    ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
+    ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, markReviewed: true,
+    }));
+    ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
+    }));
+    ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, name: "Survey review",
+      choices: [
+        { id: "datum", action: "keep", target: "level-1" },
+        { id: "screen", action: "adopt" },
+        { id: "post", action: "adopt", target: null },
+        { id: "routing", action: "defer" },
+      ],
+    }));
+  },
+});
+```
+
+</details>
+
 ## branches.compareToBase
 
 What each design option changed against the saved base it was branched from (#2353). Declare reads.compareToBase with the base pin ({ lineageId: "main" or a branch id, versionId, revision }), one to six options ({ id, saved: pin on the option's own branch }), the element ids to review and optional interface groups ({ id, label, elementIds }). The host reads each branch as you. Per option: added, removed, changed (field groups geometry, placement, type, parameters, services, other), unchanged and unresolved ids, and each interface group changed, unchanged or unresolved. An option made from another revision is not_comparable (lineage); one you can't read, unavailable; one saved again since, saved_head. Ids and group names only, never values or private notes. Pass options to list titles, requirements, open assumptions and reviewer roles as given (a role is a label, not a permission). Reports only; creates, merges and publishes nothing.
@@ -126,6 +296,68 @@ export default defineScript({
   run(ctx) {
     const review = branches.compareToBase(ctx, { options: [{ id: "west", title: "West service layout", openAssumptions: [{ id: "A-1", statement: "Door clearances need review" }], reviewRoles: [{ id: "arch", role: "Architecture reviewer", forInterfaceIds: ["route"] }] }] });
     ctx.report("Options against the saved base", review);
+  },
+});
+```
+
+</details>
+
+## branches.compareToBaseMetrics
+
+Feeds saved design option branches from reads.compareToBase (with metrics: true) into the energy, quantities, first cost and EN 15978 A1–A3 embodied carbon comparison (#2353 / #2262). The host reads each branch through its own authorized reader, verifies direct lineage and saved head, and strips all private notes before passing sanitized snapshots. Options that fail lineage, saved_head or access checks remain not_comparable and are never evaluated. Metrics that cannot run report notCompared with the exact reason, never zero. Supply your own in-memory cost book (cost: { source }) and A1–A3 factor dataset (carbon: { source }). Ranked per metric with no blended score. Read-only: reports only; creates, merges and publishes nothing.
+
+```ts
+compareToBaseMetrics(ctx: ScriptContext, spec?: CompareToBaseMetricsSpec): CompareToBaseMetricsResult
+```
+
+Topics: design options, compare to base, energy, cost, embodied carbon, quantities, metrics
+
+Search phrases: compare options energy cost carbon, compareToBase metrics, saved option energy cost carbon, compareToBase energy cost carbon, design option cost and carbon, embodied carbon on design options, energy comparison across options
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { compareToBase: { base: { lineageId: "main", versionId: "design-base", revision: 14 }, options: [{ id: "west", saved: { lineageId: "west-layout", versionId: "west-review", revision: 20 } }], elementIds: ["room-11", "wall-7", "door-3"], metrics: true } },
+  parameters: {},
+  run(ctx) {
+    const comparison = branches.compareToBaseMetrics(ctx, { metrics: ["energy", "quantities", "cost", "carbon"], options: [{ id: "west", title: "West layout" }] });
+    ctx.report("Option branches energy, cost and carbon", comparison);
+  },
+});
+```
+
+</details>
+
+## branches.savedVersionGuard
+
+Intervening-editor guard for saved option review sheets (#2353 / #3485). Declare reads.savedVersionGuard: { version, previousVersion? } with the target saved version on the option branch (and optional earlier saved version; defaults to the immediately preceding saved version on this branch, or the branch fork base). Returns status: "clean" only when on an option branch at that saved head and every revision between the two boundaries was authored by the same actor who saved the version(s), with complete contiguous history. Returns status: "refused" with reason (intervening_edits, boundary_actor_mismatch, history_incomplete, not_at_saved_head, not_a_branch, unknown_version) otherwise. Pass { requireClean: true } to fail immediately when not clean.
+
+```ts
+savedVersionGuard(ctx: ScriptContext, spec?: SavedVersionGuardSpec): SliceSavedVersionGuard
+```
+
+Topics: design options, option review sheet, saved versions, intervening edits, branch history, guard
+
+Search phrases: intervening editor guard, someone else edited branch between saves, refuse option review sheet, check branch edits between saved versions, saved version edit guard, option review sheet guard, did someone else edit this branch
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { savedVersionGuard: { version: "West layout for review" } },
+  parameters: {},
+  run(ctx) {
+    const guard = branches.savedVersionGuard(ctx);
+    if (guard.status === "refused" && (guard.reason === "intervening_edits" || guard.reason === "boundary_actor_mismatch" || guard.reason === "history_incomplete")) {
+      ctx.report("Option sheet refused", guard);
+      return;
+    }
+    ctx.report("Saved version edit guard", guard);
   },
 });
 ```
@@ -247,7 +479,7 @@ export default defineScript({
 
 ## branches.proposeMerge
 
-Request a merge proposal for the whole current hosted branch. Accepts optional `summary` and optional `target` (another open sibling working branch from the same parent, by id or exact name; defaults to the branch's parent or Main). Filters such as `onlyIds` are refused. Check its parent before proposing. A nested branch targets its parent branch by default, a top-level branch targets Main, and naming an open sibling branch from the same parent pins that sibling as the destination while leaving Main untouched when landing on a working copy. Once a nested branch's parent has merged into Main, a parent-targeted branch targets Main (re-parent on merge), compared from where the branch started on that parent: the parent's work is already on Main, so only this branch's own edits are proposed and Main changing a field it changed is listed in `conflicts`. After some approved parts have merged, an open branch compares those records with what merged, so a later change or deletion is proposed and only a separate edit on the target conflicts. The same goes for work that reached the target through another branch: deleting it here proposes deleting it there. Where the history can't prove the target got a record from this branch, nothing is deleted and `proposal.not_deleted` lists it (`check_cut_short`: too many branches to follow). Read those before saying the target has everything. The preview submits nothing: on hosted MutinyBIM it shows the proposal the editor's Propose merge would save (`proposal`: target, both heads, parts, conflicts). Inspect `proposal.check_results` for the checked revision, scope, severity counts, completeness and top findings before applying. Missing or null means unavailable. The person approves every apply; the branch approval rule never covers it. The apply then saves that proposal for the person, naming the assistant, or refuses it as stale. For a stale open pull request, the author or owner can submit the latest revisions with the same operation. The same operation asks for the checks again when none of them ran (`complete: false`, and `ran: false` for each). The preview names the discussion (`proposal.refreshes`) and version (`proposal.pull_version`). A refresh keeps the title, body, reviewers and threads, and adds the summary to the activity log. If the discussion changes during approval, preview again. It needs edit access to the branch and its target. A proposal does not approve or apply changes. The saved `proposal.checks` in `branches.list` or `branches.current` may cover an older revision. For a hosted pull request, use `pullRequests.get` for current checks. These run on the source branch only. When available, checks.scope identifies the comparison revisions. Rebase before refreshing to include target changes. The target branch can require complete checks with no errors on the latest revision. On a model server that doesn't review merges (no approval provider), it is refused at the preview and no proposal is made. Run in its own script without model edits.
+Request a merge proposal for the whole current hosted branch. Accepts optional `summary`, optional `target` (another open sibling working branch from the same parent, by id or exact name; defaults to the branch's parent or Main), and optional `confirm: true` to force an explicit human confirmation prompt even when the branch matches Main's automatic review submission rule. Filters such as `onlyIds` are refused. Check its parent before proposing. A nested branch targets its parent branch by default, a top-level branch targets Main, and naming an open sibling branch from the same parent pins that sibling as the destination while leaving Main untouched when landing on a working copy. Once a nested branch's parent has merged into Main, a parent-targeted branch targets Main (re-parent on merge), compared from where the branch started on that parent: the parent's work is already on Main, so only this branch's own edits are proposed and Main changing a field it changed is listed in `conflicts`. After some approved parts have merged, an open branch compares those records with what merged, so a later change or deletion is proposed and only a separate edit on the target conflicts. The same goes for work that reached the target through another branch: deleting it here proposes deleting it there. Where the history can't prove the target got a record from this branch, nothing is deleted and `proposal.not_deleted` lists it (`check_cut_short`: too many branches to follow). Read those before saying the target has everything. The preview submits nothing: on hosted MutinyBIM it shows the proposal the editor's Propose merge would save (`proposal`: target, both heads, parts, conflicts). Inspect `proposal.check_results` for the checked revision, scope, severity counts, completeness and top findings before applying. Missing or null means unavailable. By default a person approves every apply; `branches.setApprovals` never covers it. When a manager configures Main's independent `branches.setReviewRules` and this verified open development branch matches `autoSubmitBranches` (with edit access to both branches and without `confirm: true` or `ask_first: true`), the submission or update lands without a separate confirmation while keeping the same discussion, expiring outdated decisions and refreshing checks — and never approving or landing the merge. For a stale open pull request, the author or owner can submit the latest revisions with the same operation. The same operation asks for the checks again when none of them ran (`complete: false`, and `ran: false` for each). The preview names the discussion (`proposal.refreshes`) and version (`proposal.pull_version`). A refresh keeps the title, body, reviewers and threads, and adds the summary to the activity log. If the discussion changes during approval, preview again. It needs edit access to the branch and its target. A proposal does not approve or apply changes. The saved `proposal.checks` in `branches.list` or `branches.current` may cover an older revision. For a hosted pull request, use `pullRequests.get` for current checks. These run on the source branch only. When available, checks.scope identifies the comparison revisions. Rebase before refreshing to include target changes. The target branch can require complete checks with no errors on the latest revision. On a model server that doesn't review merges (no approval provider), it is refused at the preview and no proposal is made. Run in its own script without model edits.
 
 ```ts
 proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void
@@ -465,6 +697,64 @@ export default defineScript({
 
 </details>
 
+## branches.setReviewRules
+
+A model manager sets an independent rule on Main with human approval choosing which open development branches can submit and update merge reviews automatically by source branch name or glob pattern (`*` and `?`). Pass `{ autoSubmitBranches: ["agent/*", "Design Option A"] }` to allow matching branches, or `{ autoSubmitBranches: [] }` to restore asking every time (the default on unconfigured models). Completely independent of `branches.setApprovals` (unattended edits): neither implies the other. When a matching branch moves with later commits, its open review updates automatically — keeping the same discussion, expiring outdated approval decisions and refreshing checks — while preserving access checks on both branches, private-copy restrictions, explicit confirmation prompts (`confirm: true` or `ask_first: true`), and the separate human decision to approve or land a merge. Read Main's rule with `branches.reviewRules(ctx)`.
+
+```ts
+setReviewRules(ctx: ScriptContext, spec: BranchReviewRulesSpec): void
+```
+
+Topics: review rules, auto submit, auto update, pull request, merge proposal, pattern, owner, settings
+
+Search phrases: auto submit review, auto submit branch review, automatic review submission, update review automatically, branch review rules, branch review rule, set branch review rules, auto update pull request, auto update branch review, submit review without confirmation, branch pattern review submission, allow branches to submit reviews automatically
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // On Main, as the model's owner: allow matching branches to submit and update reviews automatically.
+    branches.setReviewRules(ctx, { autoSubmitBranches: ["agent/*", "option-*"] });
+    ctx.label("Allow automatic review submissions for matching branches");
+  },
+});
+```
+
+</details>
+
+## branches.reviewRules
+
+Read Main's independent branch review submission rule (`{ autoSubmitBranches }`). Empty on unconfigured models (every review submission asks). Lists the source branch names or glob patterns (`*`, `?`) allowed to submit and update merge reviews automatically without a separate confirmation. A branch may hold an older copy of the rule; inspect Main for the live setting.
+
+```ts
+reviewRules(ctx: ScriptContext): BranchReviewRules
+```
+
+Topics: review rules, auto submit, pull request, settings
+
+Search phrases: read branch review rules, which branches auto submit reviews, check branch review rule, auto submit branches
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Branch review submission rules", branches.reviewRules(ctx));
+  },
+});
+```
+
+</details>
+
 ## branches.coordination
 
 Read the model-level cross-branch coordination record (stored outside branch revisions): active work assignments across readable branches, recorded dependencies and assumptions, structured change notices (with previous and new values, including deterministically inferred impacts), pending source-cited question resolution proposals, confirmed project decisions, and coordination permissions. Declare `reads: { coordination: true }`. Reading creates no assignments or notifications, and restricted branches or restricted source documents are never disclosed to unauthorized callers.
@@ -612,7 +902,7 @@ export default defineScript({
 
 ## branches.dependOn
 
-Record an explicit assumption and model-element dependency (optional specific fields such as `["values.weight"]`, optional `dependentElementIds`, and plain-language `assumption`). When that element changes on another branch or Main, MutinyBIM deterministically emits a structured change notice with previous value, new value, and your recorded assumption—even if you disconnect and return later.
+Record an explicit assumption and model-element dependency (optional specific fields such as `["values.weight"]`, optional `dependentElementIds`, and plain-language `assumption`). Read `branches.coordination(ctx).dependencies` to compare watched values with readable open branches and Main, even if a notice was missed. Each stale dependency lists `differences` by source with previous and current values. Check `unchecked` before relying on a comparison. Preview the edit again if an assumption changes before saving.
 
 ```ts
 dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void
@@ -954,15 +1244,15 @@ export default defineScript({
 
 ## branches.modelAccess
 
-Prepare arguments for a separate hosted bim_run_script call. The helper itself reads no account data and changes nothing. Send { model_id: "new", script: { key: "host.model-access", version: "1" }, values: { action: "status" } } to list organizations. To create, use "new" with { action: "create", requestId: freshUUID, name, start: "blank" | "sample" }. Reuse the same UUID and values on retry. Leave the model private or add both organization (UUID) and grant ("view" or "edit"). As owner, use the Main model id for status to see current grants, then { action: "share", organization, previous, grant } with previous from status and grant "none" to remove access. Review each change and apply only with approval. Check status again. Sharing with a company is separate from publishing a showcase.
+Prepare arguments for a separate hosted bim_run_script call. The helper itself reads no account data and changes nothing. Send { model_id: "new", script: { key: "host.model-access", version: "1" }, values: { action: "status" } } to list organizations. To create, use "new" with { action: "create", requestId: freshUUID, name, start: "blank" | "sample" }. Leave the model private or add both organization (UUID) and grant ("view" or "edit"). As owner, use the Main model id for status to see current grants, then { action: "share", organization, previous, grant } with previous from status and grant "none" to remove access. To invite one person, use the owned Main id and { action: "invite", email, role: "view" | "edit" }. Read { action: "outgoing" } and use { action: "cancelInvite", invitationId } for a pending invitation. The confirmed invited account uses model_id "new" with { action: "inbox" } and { action: "answerInvite", invitationId, answer: "accept" | "decline" }. Choose invitationId from modelAccess.invitations. Never supply an invitation token. For an independent copy, use the source Main id and { action: "forkStatus" }. The owner chooses an existing direct share from modelAccess.shares and sends { action: "allowFork", recipientId, grantId, revision } for the current Main revision. The recipient reads modelAccess.permission on their own connection and sends { action: "fork", name, requestId: freshUUID, revision, permissionId }. Only the owner can omit permissionId. To stop future forks use { action: "stopFork", recipientId, grantId, revision, permissionId } with the saved permission revision. Existing copies remain independent. Run forkStatus on your copy to check modelAccess.upstream. A live direct share exposes the source modelId, name, pinned revision, current Main head and revisionsSinceFork. This counts revisions since the fork, including changes already reconciled. Reuse the same UUID and values on creation or fork retries. Personal invitations, replies, changes to fork permission and making a copy always need your approval. On hosted Connect choose standing permissions per assistant for model creation and company access. When standingApproval is true apply the preview unchanged without asking again. Check status again. Sharing with a company is separate from publishing a showcase.
 
 ```ts
 modelAccess(ctx: ScriptContext, request: ModelAccessRequest, modelId?: string): ModelAccessCall
 ```
 
-Topics: model-access, host.model-access, model access, company, organizations, sharing
+Topics: model-access, host.model-access, model access, company, organizations, sharing, forkStatus, allowFork, stopFork, model invitations, invite, outgoing, inbox, answerInvite, cancelInvite
 
-Search phrases: create hosted model, create model, new model, list organizations, share with company, remove company access, grant edit access, create sample project, unshare model, share model, create blank model, list companies
+Search phrases: create hosted model, create model, new model, list organizations, share with company, remove company access, grant edit access, create sample project, unshare model, share model, create blank model, list companies, fork shared model, fork model, allow fork, stop fork, fork status, upstream status, upstream changes, upstream revision, fork origin, fork updates, revisions since fork, independent copy, invite by email, invite a person, share a model with someone, sent invitations, pending model invitations, my invitations, accept invitation, decline invitation, cancel invitation
 
 <details><summary>Example script</summary>
 

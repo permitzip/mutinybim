@@ -103,6 +103,12 @@ test("a partial solve cannot reuse turbulence evidence from a previous timestep"
   verifyRans(log);
   assert.throws(() => verifyRans(log+"\nTime = 2s\n"));
   assert.throws(() => verifyRans(log.replace("0.002","NaN")));
+  const correction = log.slice(log.indexOf("Solving for k"));
+  verifyRans(log+"\n"+correction);
+  assert.throws(() => verifyRans(log+"\n"+correction.replace("0.001","NaN")));
+  assert.throws(() => verifyRans(log+"\n"+correction.replace("0.002","-1")));
+  assert.throws(() => verifyRans(log+"\nSolving for k, Initial residual = 0.1, Final residual = "));
+  assert.throws(() => verifyRans(log.replace("realizableKE","realizableKEOther")));
 });
 
 test("one connector may split over distinct ports with opposite transverse momentum",() => {

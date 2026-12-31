@@ -1,8 +1,13 @@
 import {
   activeClassRegistry,
-  beamDimensions,
-  beamVerticalDepthMm,
+  componentBoxSpanMm,
+  componentPlanOutline,
+  isLiveElement,
+  kindBodyBox,
+  levelOf,
+  sightBodyOf,
   beamSectionPieces,
+  rectangularBeamPrism,
   rolledBeamLoft,
   columnSectionPieces,
   classMissingBodyOf,
@@ -89,11 +94,12 @@ import {
   type Vec3,
   partTypeIsFabric,
 } from "@permitzip/bim-kernel";
+import { UniformGrid } from "./spatial/grid";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
 import { storedDuct, storedEquipment, storedMark } from "./stored-mechanical";
 import { PAST_SEAM_MM, recessedWallAsItIs, recessedWallPieces } from "./geometry/recessed-wall";
 import { profiledWallOutlines, profiledWallPieces } from "./geometry/wall-pieces";
-import { aabbOfPoints, boxConvex, growAabb, hullConvex, lessCut, loftConvex, p3, planarHull, prismConvex, type Aabb, type Convex, type ConvexCorners, type P3 } from "./geometry/convex";
+import { aabbOfPoints, boxConvex, growAabb, hullConvex, lessCut, loftConvex, p3, penetration, planarHull, prismConvex, type Aabb, type Convex, type ConvexCorners, type P3 } from "./geometry/convex";
 
 type Elements = ModelState["elements"];
 
@@ -1476,36 +1482,14 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         const piece = loftConvex(rolled.r0, rolled.r1);
         return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(piece.points), pieces: () => [piece] };
       }
-      const { widthMm, depthMm } = beamDimensions(elements, el);
-      const depth = beamVerticalDepthMm(el, depthMm);
-      const halfW = widthMm / 2;
-      const vAlign = p?.vertical ?? "top";
-      const zShift = vAlign === "bottom" ? depth : vAlign === "center" ? depth / 2 : 0;
-      const zTopStart = floor + (p?.startOffsetMm ?? 0) + zShift;
-      const zTopEnd = floor + (p?.endOffsetMm ?? 0) + zShift;
-      const nx = (-dy / l) * halfW;
-      const ny = (dx / l) * halfW;
-      const startLeft = { x: el.start.x + nx, y: el.start.y + ny };
-      const endLeft = { x: el.end.x + nx, y: el.end.y + ny };
-      const endRight = { x: el.end.x - nx, y: el.end.y - ny };
-      const startRight = { x: el.start.x - nx, y: el.start.y - ny };
-      const piece =
-        Math.abs(zTopEnd - zTopStart) > 1e-6
-          ? loftConvex(
-              [
-                p3(startLeft.x, startLeft.y, zTopStart - depth),
-                p3(endLeft.x, endLeft.y, zTopEnd - depth),
-                p3(endRight.x, endRight.y, zTopEnd - depth),
-                p3(startRight.x, startRight.y, zTopStart - depth),
-              ],
-              [
-                p3(startLeft.x, startLeft.y, zTopStart),
-                p3(endLeft.x, endLeft.y, zTopEnd),
-                p3(endRight.x, endRight.y, zTopEnd),
-                p3(startRight.x, startRight.y, zTopStart),
-              ],
-            )
-          : prismConvex([startLeft, endLeft, endRight, startRight], zTopStart - depth, zTopStart);
+      const prism = rectangularBeamPrism(el, { elements, floorMm: floor });
+      if (!prism) return null;
+      const piece = prism.tilt0 || prism.tilt1
+        ? loftConvex(
+            prism.outline.map((q) => p3(q.x, q.y, tiltedZAt(prism.z0, prism.tilt0, q))),
+            prism.outline.map((q) => p3(q.x, q.y, tiltedZAt(prism.z1, prism.tilt1, q))),
+          )
+        : prismConvex(prism.outline, prism.z0, prism.z1);
       return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(piece.points), pieces: () => [piece] };
     }
     case "slab": {
@@ -1629,6 +1613,111 @@ function levelLookupFor(elements: Elements): (name: string) => number | null {
 export function componentMissingClassBody(elements: Elements, el: BimElement): string | null {
   if (el.kind !== "component") return null;
   return classMissingBodyOf(el, elements, activeClassRegistry());
+}
+
+/** How far two bodies must share space to count as meeting, mm: a stair only rests on its floor. */
+const MEETS_MM = 1;
+
+interface ObstacleBody {
+  readonly box: Aabb;
+  readonly pieces: () => readonly Convex[];
+}
+
+/** A stair or a cabinet as it is drawn, or null when the model doesn't say enough to bound it. */
+function drawnObstacle(model: ModelState, el: BimElement): ObstacleBody | null {
+  const floor = levelOf(model.elements, el)?.elevationMm;
+  if (el.kind === "component") {
+    const outline = componentPlanOutline(el);
+    if (outline.length < 3) return null;
+    const span = floor === undefined ? null : componentBoxSpanMm(el, floor);
+    const box = aabbOfPoints(outline.map(({ x, y }) => p3(x, y, 0)));
+    return {
+      box: { min: { ...box.min, z: span?.bottomMm ?? -Infinity }, max: { ...box.max, z: span?.topMm ?? Infinity } },
+      pieces: () => span ? [prismConvex(outline, span.bottomMm, span.topMm)] : [],
+    };
+  }
+  const box = kindBodyBox(model.elements, el, floor ?? 0);
+  return box && {
+    box,
+    // Step by step, so what passes under a stair is not in it.
+    pieces: () => {
+      const body = sightBodyOf(model, el.id);
+      if (!body || body.triangles.length > 0) return [boxConvex(box)];
+      return body.prisms.map(({ outline, bottomAt, topAt }) => loftConvex(outline.map((q) => p3(q.x, q.y, bottomAt(q))), outline.map((q) => p3(q.x, q.y, topAt(q)))));
+    },
+  };
+}
+
+/** What a stair or a cabinet can run into: the element's clash solid, or its drawn body when it is a stair or a cabinet itself. */
+function obstacleSubject(model: ModelState, el: BimElement): ObstacleBody | null {
+  return elementShape(model.elements, el, levelLookupFor(model.elements), () => undefined)
+    ?? (withoutClashSolid(model.elements, el) ? drawnObstacle(model, el) : null);
+}
+
+/** Where an element's body is, to tell whether an edit moved or reshaped it. */
+function obstacleBodyKey(model: ModelState, el: BimElement): string {
+  const body = obstacleSubject(model, el);
+  if (!body) return "";
+  try {
+    return JSON.stringify([body.box, body.pieces().map((piece) => piece.points)]);
+  } catch {
+    return JSON.stringify(body.box); // not skipped: the clash rule reports a body it can't read
+  }
+}
+
+/** A record may be unchanged while its body follows a level or type edit. */
+export function obstacleBodyChanged(baseline: ModelState, candidate: ModelState, id: string): boolean {
+  const before = baseline.elements[id], after = candidate.elements[id];
+  return isLiveElement(after) && (!isLiveElement(before) || obstacleBodyKey(baseline, before) !== obstacleBodyKey(candidate, after));
+}
+
+/**
+ * A scoped report must also name uncheckable obstacles in the path of a checked body.
+ * Use drawn bodies solely to narrow the warning, never as a collision or clearance.
+ * Keep separate query boxes for scattered edits and construct the index only on demand.
+ */
+export function clashObstaclesNear(model: ModelState, ids: ReadonlySet<string>, radiusMm: number): (el: BimElement) => boolean {
+  let grid: UniformGrid | undefined;
+  const subjects: { readonly id: string; readonly body: ObstacleBody; pieces?: readonly Convex[] }[] = [];
+  const least = MEETS_MM - radiusMm;
+  const piecesOf = (subject: (typeof subjects)[number]): readonly Convex[] => {
+    if (subject.pieces) return subject.pieces;
+    try {
+      subject.pieces = subject.body.pieces();
+    } catch {
+      subject.pieces = [boxConvex(subject.body.box)]; // not skipped: its whole box stands for it
+    }
+    return subject.pieces;
+  };
+  return (el) => {
+    if (!grid) {
+      grid = new UniformGrid();
+      for (const id of ids) {
+        const subject = model.elements[id];
+        const body = isLiveElement(subject) ? obstacleSubject(model, subject) : null;
+        if (body) grid.insert(subjects.push({ id, body }) - 1, growAabb(body.box, radiusMm));
+      }
+    }
+    if (!subjects.some(({ id }) => id !== el.id)) return false;
+    // An add-on may display its stair without providing any check solid. Unknown
+    // display bounds cannot rule it out, so retain the warning in that case.
+    const obstacle = drawnObstacle(model, el);
+    if (!obstacle) return true;
+    const near = grid.query(obstacle.box).flatMap((slot) => subjects[slot] ?? []).filter(({ id }) => id !== el.id);
+    if (near.length === 0) return false;
+    const own = obstacle.pieces();
+    return own.length === 0 || near.some((subject) => piecesOf(subject).some((a) => own.some((b) => penetration(a, b, "intersection", least) > least)));
+  };
+}
+
+/**
+ * "stair" or "cabinet" for one the clash check has no solid for; null for one it can measure, and for anything else.
+ * A cabinet whose class only lacks a dimension is left to `componentMissingClassBody`, which says what to set.
+ */
+export function withoutClashSolid(elements: Elements, el: BimElement): "stair" | "cabinet" | null {
+  const noun = el.kind === "architecture.stair" ? "stair" : el.kind === "component" && el.category === "casework" ? "cabinet" : null;
+  if (noun === null || componentMissingClassBody(elements, el) !== null) return null;
+  return elementShape(elements, el, levelLookupFor(elements)) === null ? noun : null;
 }
 
 /** Plain-words assumed-dimension basis when a structural component's clash body used a default dimension; null otherwise. */
