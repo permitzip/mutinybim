@@ -180,6 +180,26 @@ export function reconciliationRefs(el: BimElement, model: ModelState) {
   return [...ids];
 }
 
+/** Only resolve sources already visible to the caller. No mapping grants access.
+ * Baselines belong to individual objects and may span many upstream revisions. */
+export function reconciliationBaselines(local: ModelState, accessible: readonly string[]) {
+  const names = new Map<string, string>(accessible.map(id => [hash([local.modelId, id]), id]));
+  const result = new Map<string, { earliest: number; latest: number; objects: number }>();
+  for (const el of elementValues(local.elements)) {
+    if (!isLiveElement(el)) continue;
+    for (const m of (el as Tracked).reconciliation ?? []) {
+      const name = names.get(m.source);
+      if (!name) continue;
+      const pin = result.get(name) ?? { earliest: m.revision, latest: m.revision, objects: 0 };
+      pin.earliest = Math.min(pin.earliest, m.revision);
+      pin.latest = Math.max(pin.latest, m.revision);
+      pin.objects++;
+      result.set(name, pin);
+    }
+  }
+  return result;
+}
+
 /** The host may attest the immutable snapshot that created an independent copy.
  * This selects a correspondence namespace, never a branch parent or a permission. */
 export interface ReconciliationOrigin {
