@@ -27,14 +27,14 @@ export const BUILDING = `projects/${HOSTED_PROJECT_ID}/building-model`;
 /** A model file store's disk folder, linked as the app links it. */
 export const onDisk = (root: string) => ({ store: diskObjectStore(root), localFileUrl: (key: string) => valueOrThrow(diskFileUrl(root, key)) });
 
-export async function start(bucket?: ObjectStore, hosted?: Parameters<typeof createLocalWebStorage>[2], scripts?: HostedScripts): Promise<App> {
+export async function start(bucket?: ObjectStore, hosted?: Parameters<typeof createLocalWebStorage>[2], scripts: HostedScripts | boolean = false): Promise<App> {
   const config = (port: number): WebConfig => ({ ...(scripts ? { scripts: { mode: "local" as const } } : {}), port, host: "127.0.0.1", origin: `http://127.0.0.1:${port}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false });
   const storage = (context: WebStorageContext) => createLocalWebStorage(context, bucket, hosted);
   const probe = createApp(config(0), { editor: false, storage });
   await probe.listen();
   const port = (probe.server.address() as AddressInfo).port;
   await probe.close();
-  app = createApp(config(port), { editor: false, approvalWaitMs: 4_000, storage, ...(scripts ? { scripts } : {}) });
+  app = createApp(config(port), { editor: false, approvalWaitMs: 4_000, storage, ...(typeof scripts === "object" ? { scripts } : {}) });
   await app.listen();
   base = `http://127.0.0.1:${port}`;
   return app;
