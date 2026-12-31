@@ -267,6 +267,7 @@
     "./editor/GroupProperties": "./src/editor/GroupProperties.tsx",
     "./editor/accessibility/ax-tree-checker": "./src/editor/accessibility/ax-tree-checker.ts",
     "./editor/idle": "./src/editor/idle.ts",
+    "./editor/idle-wait": "./src/editor/idle-wait.ts",
     "./editor/ifc-export/ifc-export-client": "./src/editor/ifc-export/ifc-export-client.ts",
     "./editor/ifc-export/IfcExportDialog": "./src/editor/ifc-export/IfcExportDialog.tsx",
     "./editor/ifc-import/propose-api": "./src/editor/ifc-import/propose-api.ts",
