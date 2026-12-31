@@ -6404,6 +6404,102 @@ export interface ScanDeviationReport {
   readonly gapMm: number;
   readonly partlyMeasured: number;
 }
+export type ScanCompareElementKind = "wall" | "slab" | "ceiling";
+export type ScanCompareStatus = "matches" | "out_of_tolerance" | "unverified";
+export type ScanCompareReasonStatus = "recorded" | "no recorded reason" | "not_applicable" | "not_checked";
+export interface CompareScanToModelSpec {
+  readonly scan: string;
+  readonly level?: string;
+  readonly elementIds?: readonly string[];
+  readonly include?: readonly ScanCompareElementKind[];
+  readonly tolerance?: Measure;
+  readonly maxTolerance?: Measure;
+  readonly searchBand?: Measure;
+  readonly minPoints?: number;
+  readonly includeUnmodeled?: boolean;
+  readonly includeReasons?: boolean;
+}
+export interface CompareScanToModelElement {
+  readonly elementId: string;
+  readonly kind: ScanCompareElementKind;
+  readonly label: string;
+  readonly levelId: string | null;
+  readonly status: ScanCompareStatus;
+  readonly pointCount: number;
+  readonly coverage: number;
+  readonly signedOffset: Measure | null;
+  readonly signedOffsetMm: number | null;
+  readonly rmsDeviation: Measure | null;
+  readonly rmsDeviationMm: number | null;
+  readonly maxDeviation: Measure | null;
+  readonly maxDeviationMm: number | null;
+  readonly outOfPlumb: Measure | null;
+  readonly outOfPlumbMm: number | null;
+  readonly measuredThickness: Measure | null;
+  readonly measuredThicknessMm: number | null;
+  readonly thicknessDelta: Measure | null;
+  readonly thicknessDeltaMm: number | null;
+  readonly facesSeen: 0 | 1 | 2 | null;
+  readonly elevationOffset: Measure | null;
+  readonly elevationOffsetMm: number | null;
+  readonly reasons: readonly AsBuiltReason[];
+  readonly hasRecordedReason: boolean;
+  readonly reasonStatus: ScanCompareReasonStatus;
+  readonly reasonSummary: string | null;
+}
+export type CompareScanUnmodeledPlane =
+  | {
+      readonly orientation: "vertical";
+      readonly cutElevation: Measure;
+      readonly cutElevationMm: number;
+      readonly from: { readonly x: Measure; readonly y: Measure };
+      readonly to: { readonly x: Measure; readonly y: Measure };
+      readonly length: Measure;
+      readonly lengthMm: number;
+      readonly thickness: Measure | null;
+      readonly thicknessMm: number | null;
+      readonly faces: 1 | 2;
+      readonly residualMm: number;
+      readonly confidence: number;
+      readonly pointCount: number;
+    }
+  | {
+      readonly orientation: "horizontal";
+      readonly role: HorizontalPlaneRole;
+      readonly elevation: Measure;
+      readonly elevationMm: number;
+      readonly residualMm: number;
+      readonly pointCount: number;
+      readonly bounds: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+      readonly outline: readonly { readonly x: Measure; readonly y: Measure }[];
+      readonly outlineMm: readonly { readonly x: number; readonly y: number }[];
+      readonly areaMm2: number;
+      readonly confidence: number;
+    };
+export interface CompareScanToModelCounts {
+  readonly total: number;
+  readonly matches: number;
+  readonly outOfTolerance: number;
+  readonly unverified: number;
+  readonly unmodeled: number;
+  readonly withRecordedReason: number;
+  readonly withoutRecordedReason: number;
+}
+export interface CompareScanToModelReport {
+  readonly scan: string;
+  readonly tolerance: Measure;
+  readonly toleranceMm: number;
+  readonly maxTolerance: Measure | null;
+  readonly maxToleranceMm: number | null;
+  readonly searchBand: Measure;
+  readonly searchBandMm: number;
+  readonly minPoints: number;
+  readonly include: readonly ScanCompareElementKind[];
+  readonly counts: CompareScanToModelCounts;
+  readonly elements: readonly CompareScanToModelElement[];
+  readonly unmodeledPlanes: readonly CompareScanUnmodeledPlane[];
+  readonly notes: readonly string[];
+}
 export interface AlignWallSpec {
   readonly wall: string;
   readonly align?: "center" | "left" | "right";

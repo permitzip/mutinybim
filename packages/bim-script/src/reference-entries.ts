@@ -3108,6 +3108,21 @@ export default defineScript({
     searchPhrases: ["compare walls to the scan", "how far is the wall from the point cloud", "scan deviation report", "which parts of the wall did the scan miss"],
   },
   {
+    name: "building.compareScanToModel",
+    summary: "Compare a linked as-built point cloud (`scan`) against modeled building elements (`wall`, `slab`, `ceiling`, filtered by `include`, `level`, or `elementIds`). Classifies each element honestly as `\"matches\"` (`pointCount >= minPoints`, `|signedOffsetMm| <= tolerance`, `rmsDeviationMm <= tolerance`, and `maxDeviationMm <= maxTolerance` when given), `\"out_of_tolerance\"` (reporting signed normal or elevation offset, RMS/max deviation, wall out-of-plumb, measured thickness and thickness delta), or `\"unverified\"` when fewer than `minPoints` (default 10) points fall within `searchBand` (default 250 mm, must be `>= tolerance`, default 15 mm) — never falsely reporting an occluded element as missing or demolished. When `includeUnmodeled` is true (default), surfaces strong fitted vertical/horizontal scan planes that match no modeled element in `unmodeledPlanes`. When `includeReasons` is true (default, feeding #2261), joins linked questions, field-verify records, divergences, finding decisions, and determinations onto every `out_of_tolerance` element, or emits `reasonStatus: \"no recorded reason\"` when none exist. Strictly read-only: never mutates the model.",
+    signature: "compareScanToModel(ctx: ScriptContext, spec: CompareScanToModelSpec): CompareScanToModelReport",
+    example: layout(`    const report = building.compareScanToModel(ctx, {
+      scan: "showcase-scan",
+      level: "Level 1",
+      include: ["wall", "slab", "ceiling"],
+      tolerance: units.mm(15),
+      searchBand: units.mm(250),
+    });
+    ctx.report("As-built scan comparison", { counts: report.counts, outOfTolerance: report.elements.filter((e) => e.status === "out_of_tolerance"), unmodeled: report.unmodeledPlanes.length, notes: report.notes });`, '{ all: true, pointClouds: true }'),
+    topics: ["point cloud", "as-built", "scan to model", "deviation", "out of tolerance", "unverified", "out of plumb", "unmodeled planes", "recorded reason", "slab elevation", "ceiling elevation", "wall verification"],
+    searchPhrases: ["compare as-built scan with model", "compare point cloud against design model", "check walls and slabs against scan", "as-built scan differences with recorded reasons", "unmodeled walls in point cloud", "out of plumb wall from scan"],
+  },
+  {
     name: "building.wallSupport",
     summary: "Reads where a structural wall stands: `state` is one of unlinked, ok, moved (a fixed wall whose footing top is no longer at its base), stale, off_footing, broken (the footing is no longer in the model) or incompatible, with `footingId`, `mode` and a plain-words `message`. A broken or moved wall is reported and left where it is, never silently moved.",
     signature: "wallSupport(ctx: ScriptContext, wallId: string): SupportStatus",

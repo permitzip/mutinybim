@@ -57,12 +57,15 @@ export type {
 } from "./kit-member-joint";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import {
+  compareScanToModel as compareScanToModelImpl,
   fitHorizontalPlanes as fitHorizontalPlanesImpl,
   fitWallOpenings as fitWallOpeningsImpl,
   fitWalls as fitWallsImpl,
   scanDeviation as scanDeviationImpl,
   scanLinks as scanLinksImpl,
   scanSlice as scanSliceImpl,
+  type CompareScanToModelReport,
+  type CompareScanToModelSpec,
   type FitHorizontalPlanesSpec,
   type FitWallOpeningsSpec,
   type FitWallsSpec,
@@ -3074,6 +3077,14 @@ export const building = {
   /** Mean, 95th percentile and largest distance of each wall's faces from the linked scan, against a tolerance. */
   scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport {
     return scanDeviationImpl(ctx, spec);
+  },
+  /**
+   * Compare a linked as-built point cloud against modeled walls, slabs, and ceilings: classifies each element as
+   * `"matches"`, `"out_of_tolerance"`, or `"unverified"` (never falsely `"missing"`), surfaces strong unmodeled scan
+   * planes, and attaches #2261 recorded reasons (or `"no recorded reason"`) onto out-of-tolerance elements. Read-only.
+   */
+  compareScanToModel(ctx: ScriptContext, spec: CompareScanToModelSpec): CompareScanToModelReport {
+    return compareScanToModelImpl(ctx, spec);
   },
   /** How a structural wall stands against its footing: ok, moved, stale, off_footing, broken (footing deleted), incompatible or unlinked, with the reason. */
   wallSupport(ctx: ScriptContext, wallId: string): SupportStatus {

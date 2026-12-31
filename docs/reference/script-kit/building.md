@@ -73,6 +73,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.fitHorizontalPlanes`](#buildingfithorizontalplanes): Candidate floor, ceiling and horizontal slab planes fitted from a linked point cloud, sorted by `elevationMm` ascending.
 - [`building.fitWallOpenings`](#buildingfitwallopenings): Candidate door, window and cased openings fitted from voids in a wall's scan points.
 - [`building.scanDeviation`](#buildingscandeviation): How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points.
+- [`building.compareScanToModel`](#buildingcomparescantomodel): Compare a linked as-built point cloud (`scan`) against modeled building elements (`wall`, `slab`, `ceiling`, filtered by `include`, `level`, or `elementIds`).
 - [`building.wallSupport`](#buildingwallsupport): Reads where a structural wall stands: `state` is one of unlinked, ok, moved (a fixed wall whose footing top is no longer at its base), stale, off_footing, broken (the footing is no longer in the model) or incompatible, with `footingId`, `mode` and a plain-words `message`.
 - [`building.setBeamBlockouts`](#buildingsetbeamblockouts): Replace a precast beam's blockouts, or clear them with `[]` or null.
 - [`building.beamBlockouts`](#buildingbeamblockouts): Read a precast beam's blockouts as `building.setBeamBlockouts` takes them, `[]` when it has none.
@@ -3215,6 +3216,41 @@ export default defineScript({
     const cut = building.scanSlice(ctx, { link: "showcase-scan", level: "Level 1", at: units.m(1.2), thickness: units.mm(100) });
     const walls = building.fitWalls(ctx, cut).filter((c) => c.thickness).map((c, i) => building.wall(ctx, { id: "scan-wall-" + (i + 1), level: "Level 1", from: c.from, to: c.to, thickness: c.thickness!, height: units.m(2.7) }));
     ctx.report("Deviation", building.scanDeviation(ctx, { link: "showcase-scan", walls, tolerance: units.mm(10), gap: units.mm(300) }).walls);
+  },
+});
+```
+
+</details>
+
+## building.compareScanToModel
+
+Compare a linked as-built point cloud (`scan`) against modeled building elements (`wall`, `slab`, `ceiling`, filtered by `include`, `level`, or `elementIds`). Classifies each element honestly as `"matches"` (`pointCount >= minPoints`, `|signedOffsetMm| <= tolerance`, `rmsDeviationMm <= tolerance`, and `maxDeviationMm <= maxTolerance` when given), `"out_of_tolerance"` (reporting signed normal or elevation offset, RMS/max deviation, wall out-of-plumb, measured thickness and thickness delta), or `"unverified"` when fewer than `minPoints` (default 10) points fall within `searchBand` (default 250 mm, must be `>= tolerance`, default 15 mm) — never falsely reporting an occluded element as missing or demolished. When `includeUnmodeled` is true (default), surfaces strong fitted vertical/horizontal scan planes that match no modeled element in `unmodeledPlanes`. When `includeReasons` is true (default, feeding #2261), joins linked questions, field-verify records, divergences, finding decisions, and determinations onto every `out_of_tolerance` element, or emits `reasonStatus: "no recorded reason"` when none exist. Strictly read-only: never mutates the model.
+
+```ts
+compareScanToModel(ctx: ScriptContext, spec: CompareScanToModelSpec): CompareScanToModelReport
+```
+
+Topics: point cloud, as-built, scan to model, deviation, out of tolerance, unverified, out of plumb, unmodeled planes, recorded reason, slab elevation, ceiling elevation, wall verification
+
+Search phrases: compare as-built scan with model, compare point cloud against design model, check walls and slabs against scan, as-built scan differences with recorded reasons, unmodeled walls in point cloud, out of plumb wall from scan
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, pointClouds: true },
+  parameters: {},
+  run(ctx) {
+    const report = building.compareScanToModel(ctx, {
+      scan: "showcase-scan",
+      level: "Level 1",
+      include: ["wall", "slab", "ceiling"],
+      tolerance: units.mm(15),
+      searchBand: units.mm(250),
+    });
+    ctx.report("As-built scan comparison", { counts: report.counts, outOfTolerance: report.elements.filter((e) => e.status === "out_of_tolerance"), unmodeled: report.unmodeledPlanes.length, notes: report.notes });
   },
 });
 ```

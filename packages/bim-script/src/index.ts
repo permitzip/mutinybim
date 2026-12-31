@@ -85,12 +85,20 @@ export type {
 export * from "./kit-building";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
+  CompareScanToModelCounts,
+  CompareScanToModelElement,
+  CompareScanToModelReport,
+  CompareScanToModelSpec,
+  CompareScanUnmodeledPlane,
   FitHorizontalPlanesSpec,
   FitWallOpeningsSpec,
   FitWallOpeningsWallInput,
   FitWallsSpec,
   HorizontalPlaneCandidate,
   HorizontalPlaneRole,
+  ScanCompareElementKind,
+  ScanCompareReasonStatus,
+  ScanCompareStatus,
   ScanDeviationReport,
   ScanDeviationSpec,
   ScanLinkRead,
