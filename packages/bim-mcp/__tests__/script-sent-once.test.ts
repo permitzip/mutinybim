@@ -66,12 +66,22 @@ describe("script-sent-once", () => {
 
   const localHost = (options: Partial<LocalHostOptions> = {}) => createLocalHost({ server: models, repoRoot: REPO_ROOT, runner: fixedRunner, approve: "auto", ...options });
 
-  async function connect(host: BimToolHost) {
+  async function connect(host: BimToolHost, rejectRefresh?: () => void) {
     const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS });
     const c = new Client({ name: "sent-once", version: "1.0.0" });
     let refreshes = 0;
     c.setNotificationHandler(ToolListChangedNotificationSchema, async () => { refreshes++; });
     const [a, b] = InMemoryTransport.createLinkedPair();
+    if (rejectRefresh) {
+      const send = b.send.bind(b);
+      b.send = async (message, ...options) => {
+        if ("method" in message && message.method === "notifications/tools/list_changed") {
+          rejectRefresh();
+          throw new Error("This connector cannot receive notifications.");
+        }
+        return send(message, ...options);
+      };
+    }
     await Promise.all([server.connect(b), c.connect(a)]);
     return {
       refreshes: () => refreshes,
@@ -228,6 +238,20 @@ describe("script-sent-once", () => {
     }
   });
 
+  it("keeps a preview usable when neither notification channel can send", async () => {
+    const rejected = jest.fn();
+    const c = await connect(localHost(), rejected);
+    try {
+      const preview = await c.call("bim_run_script", { model_id: "demo", script: { source: SOURCE, reads: READS } });
+      expect(preview.status).toBe("previewed");
+      expect(rejected).toHaveBeenCalledTimes(2);
+      expect(await c.call("bim_apply_output", argsOf(preview))).toMatchObject({ status: "saved" });
+      expect(rejected).toHaveBeenCalledTimes(2);
+    } finally {
+      await c.close();
+    }
+  });
+
   it("advertises the kept script from a preview on all four script tools", async () => {
     const c = await connect(localHost());
     try {
@@ -278,6 +302,7 @@ describe("script-sent-once", () => {
     expect(await c.call("bim_apply_output", argsOf(preview))).toMatchObject({ status: "saved" });
     const byId = await c.call("bim_run_script", { model_id: "other", script: { id: `scr_${"0".repeat(32)}` } });
     expect(byId).toMatchObject({ status: "refused", message: expect.stringContaining("keeps no scripts") });
+    expect(c.refreshes()).toBe(0);
     await c.close();
   });
 

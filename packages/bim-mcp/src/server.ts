@@ -284,7 +284,14 @@ async function notifyToolListChangedOnce(rawServer: McpServer, extra: unknown): 
       // Fall back to server-level broadcast when the request context cannot send notifications.
     }
   }
-  rawServer.sendToolListChanged();
+  // McpServer.sendToolListChanged() drops the transport's promise. Await
+  // the SDK server directly so a disconnected stream can't crash the host.
+  if (!rawServer.isConnected()) return;
+  try {
+    await rawServer.server.sendToolListChanged();
+  } catch {
+    // A connector with no notification channel must explicitly list tools.
+  }
 }
 
 function registerPackControlTool(server: McpServer, rawServer: McpServer, tools: ReadonlyMap<string, FamilyTool>, here: readonly FamilyHere[]): void {
@@ -374,12 +381,7 @@ export function createBimToolServer(options: BimToolServerOptions): McpServer {
     return async (...args: never[]) => {
       if (needsList) {
         needsList = false;
-        // Notification support varies. Never change the request or its approval policy.
-        try {
-          await notifyToolListChangedOnce(server, args[args.length - 1]);
-        } catch {
-          // A static connector must refresh its tool definitions separately.
-        }
+        await notifyToolListChangedOnce(server, args[args.length - 1]);
       }
       return next(...args);
     };
