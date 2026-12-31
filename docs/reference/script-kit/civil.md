@@ -132,7 +132,7 @@ Site safety zones for a worker or equipment tracking system: every zone, space o
 safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[]; fallHazards?: SafetyZoneFallHazardsSpec }): SafetyZoneSet
 ```
 
-Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone, hazard lines, fall hazard lines, linestring, muster point, assembly point, level boundary, floor boundary, worker tracking, equipment tracking, geofence, geojson, site-zones-geojson, site logistics, crane swing, survey basis, C-120
+Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone, hazard lines, fall hazard lines, linestring, muster point, assembly point, level boundary, floor boundary, worker tracking, equipment tracking, geofence, geojson, site-zones-geojson, kml, kml-zones, ogc kml 2.2, google earth, wgs84, site logistics, crane swing, survey basis, C-120
 
 Search phrases: export site safety zones KML, export safety zones to KML 2.2, Google Earth safety zones, export fall hazard lines as GeoJSON, fall hazard edges in site safety zones, site safety zones hazard lines, unguarded edges GeoJSON, site-zones-geojson hazard lines
 
@@ -147,7 +147,7 @@ export default defineScript({
   run(ctx) {
     const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
     ctx.report("Site safety zones", zones.items.map((z) => ({ zone: z.name, kind: z.kind, level: z.levelName, ...(z.site?.centre ?? {}) })));
-    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", "kml", "kml-zones", "ogc kml 2.2", "google earth", "wgs84", zones, fileName: "site-zones.geojson" });
+    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });
   },
 });
 ```

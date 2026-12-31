@@ -9106,8 +9106,8 @@ export default defineScript({
     signature: "safetyZones(ctx: ScriptContext, spec?: { include?: readonly (\"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\")[]; levels?: readonly string[]; fallHazards?: SafetyZoneFallHazardsSpec }): SafetyZoneSet",
     example: layout(`    const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
     ctx.report("Site safety zones", zones.items.map((z) => ({ zone: z.name, kind: z.kind, level: z.levelName, ...(z.site?.centre ?? {}) })));
-    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", "kml", "kml-zones", "ogc kml 2.2", "google earth", "wgs84", zones, fileName: "site-zones.geojson" });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] }'),
-    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard zone", "hazard lines", "fall hazard lines", "linestring", "muster point", "assembly point", "level boundary", "floor boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "site logistics", "crane swing", "survey basis", "C-120"],
+    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] }'),
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard zone", "hazard lines", "fall hazard lines", "linestring", "muster point", "assembly point", "level boundary", "floor boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "kml", "kml-zones", "ogc kml 2.2", "google earth", "wgs84", "site logistics", "crane swing", "survey basis", "C-120"],
   },
   {
     name: "civil.safetyZoneSeries",
