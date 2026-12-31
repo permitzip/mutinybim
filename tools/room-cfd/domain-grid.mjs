@@ -2,9 +2,9 @@
 // OpenFOAM Foundation 14 User Guide §5.1, polyMesh. Remove non-air
 // cells before assembling owner/neighbour faces. Numbering is the compact
 // subsequence of x-fastest grid indices used by probes and released fields.
-import { activeCellIds } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
+import { activeCellIds, angledFootprint, domainColumns } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { domainCounts, domainSpans, roomExchangeGrid } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
-import { patches, faceAxis } from "./room-faces.mjs";
+import { patches } from "./room-faces.mjs";
 import { compilePorts } from "./terminal-ports.mjs";
 
 function plateEdges(terminals,fit) {
@@ -40,27 +40,54 @@ function list(name,kind,values) {
     values.length+"\n(\n"+values.join("\n")+"\n)\n";
 }
 
-const sides = [[0,4,7,3],[1,2,6,5],[0,1,5,4],[3,7,6,2],[0,3,2,1],[4,5,6,7]];
-const offsets = [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]];
+// Identity tolerance in metres for an intersection computed from opposite
+// sides of a grid line. Keep physical coordinates in the point table.
+const pointKey = p => p.map(v=>Math.round(v*1e9)).join(",");
 
-function meshWriter(edges,names) {
+// Two clipped columns can meet at a single vertex of the room. Only a
+// complete, oppositely wound edge can carry flux between adjacent prisms.
+function columnSides(columns) {
+  const byEdge = new Map();
+  return columns.map((column,index)=>{
+    if (!column) return [];
+    const {polygonM} = column;
+    return polygonM.map((a,i)=>{
+      const b = polygonM[(i+1)%polygonM.length];
+      const dx = b[0]-a[0], dy = b[1]-a[1];
+      const side = Math.abs(dx)<1e-9 ? Number(dy>0) : Math.abs(dy)<1e-9 ? 2+Number(dx<0) : 6;
+      const length = Math.hypot(dx,dy);
+      const p = pointKey(a), q = pointKey(b);
+      if (length<1e-9 || p===q || byEdge.has(p+"/"+q)) throw Error("Check degenerate cells near a wall edge.");
+      const face = {edge:[a,b],side,length,mid:[a[0]+dx/2,a[1]+dy/2]};
+      const other = byEdge.get(q+"/"+p);
+      if (other) {
+        face.adjacent = other.index;
+        other.face.adjacent = index;
+      }
+      byEdge.set(p+"/"+q,{face,index});
+      return face;
+    });
+  });
+}
+
+function meshWriter(names) {
   const points = [], lookup = new Map(), internal = [];
   const boundary = new Map(names.map(name=>[name,[]]));
-  function add(cell,side,own,other) {
-    const vertices = sides[side].map(v=>{
-      const ijk = cell.map((i,d)=>i+offsets[v][d]);
-      const key = ijk.join(",");
+  function add(corners,own,other) {
+    const vertices = corners.map(p=>{
+      const key = pointKey(p);
       if (!lookup.has(key)) {
         lookup.set(key,points.length);
-        points.push("("+ijk.map((i,d)=>edges[d][i]).join(" ")+")");
+        points.push("("+p.join(" ")+")");
       }
       return lookup.get(key);
     });
-    const face = {text:"4("+vertices.join(" ")+")",own,other};
+    const face = {text:vertices.length+"("+vertices.join(" ")+")",own,other};
     if (typeof other==="number") internal.push(face);
     else boundary.get(other).push(face);
   }
   function finish() {
+    internal.sort((a,b)=>a.own-b.own || a.other-b.other);
     const descriptors = [], neighbours = internal.map(f=>f.other);
     for (const [name,group] of boundary) {
       if (!group.length) continue;
@@ -88,8 +115,10 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
     return xs;
   });
   const ports = compilePorts(terminals,dimensionsM,widths);
-  const activeCells = activeCellIds(domain,widths);
-  const full = domain.obstructions.length ? activeCellIds({...domain,obstructions:[]},widths) : activeCells;
+  const columns = domainColumns(domain,widths);
+  const sides = columnSides(columns);
+  const activeCells = activeCellIds(domain,widths,columns);
+  const full = domain.obstructions.length ? activeCellIds({...domain,obstructions:[]},widths,columns) : activeCells;
   if (activeCells.length<2) throw Error("No connected air volume.");
   const labels = new Int32Array(cells).fill(-2); // -2 outside, -1 insulated solid
   for (const i of full) labels[i] = -1;
@@ -98,48 +127,53 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
   const areas = Object.fromEntries(names.map(k=>[k,mapping.faces[k].areaM2]));
   const gross = Object.fromEntries(names.map(k=>[k,0]));
   const solidAreas = {...gross}, portAreas = ports.map(()=>0);
-  const writer = write && meshWriter(edges,[...names,"obstacle",...ports.map(p=>p.name)]);
-  const [nx,ny] = counts, strides = [1,nx,nx*ny];
+  const writer = write && meshWriter([...names,"obstacle",...ports.map(p=>p.name)]);
+  const layer = counts[0]*counts[1];
   const volumes = [], centres = [];
   let obstacleArea = 0;
   for (const id of full) {
     const owner = labels[id];
-    const cell = [id%nx,Math.floor(id/nx)%ny,Math.floor(id/(nx*ny))];
-    const size = cell.map((i,d)=>widths[d][i]);
-    const centre = cell.map((i,d)=>edges[d][i]+size[d]/2);
-    const volume = size[0]*size[1]*size[2];
+    const index = id%layer, k = Math.floor(id/layer);
+    const {centreM,areaM2,polygonM} = columns[index];
+    const z0 = edges[2][k], z1 = edges[2][k+1], z = (z0+z1)/2;
     if (owner>=0) {
-      volumes.push(volume);
-      centres.push(centre[2]);
+      volumes.push(areaM2*widths[2][k]);
+      centres.push(z);
     }
-    for (const [side,patch] of patches.entries()) {
-      const axis = faceAxis(side), sign = side%2 ? 1 : -1;
-      const next = cell[axis]+sign;
-      const neighbour = next<0 || next===counts[axis] ? -2 : labels[id+sign*strides[axis]];
+    function face(side,neighbour,area,centre,edge) {
+      let target = neighbour;
       if (neighbour>=0) {
-        // Faces with increasing neighbour IDs, once per adjacent pair.
-        if (writer && owner>=0 && owner<neighbour) writer.add(cell,side,owner,neighbour);
-        continue;
-      }
-      const area = volume/size[axis];
-      if (neighbour===-1) {
-        if (owner>=0) {
-          obstacleArea += area;
-          if (writer) writer.add(cell,side,owner,"obstacle");
+        if (owner<0 || owner>=neighbour) return;
+      } else if (neighbour===-1) {
+        if (owner<0) return;
+        obstacleArea += area;
+        target = "obstacle";
+      } else {
+        const wall = mapping.locate(centre,side,edge);
+        if (!Object.hasOwn(gross,wall)) throw Error("Unmatched envelope face.");
+        gross[wall] += area;
+        if (owner<0) return;
+        const port = ports.findIndex(p=>p.patch===patches[side] && centre.every((v,d)=>v>p.lo[d] && v<p.hi[d]));
+        if (port<0) {
+          solidAreas[wall] += area;
+          target = wall;
+        } else {
+          portAreas[port] += area;
+          target = ports[port].name;
         }
-        continue;
       }
-      const face = [...centre];
-      face[axis] += sign*size[axis]/2;
-      const wall = mapping.locate(face,side);
-      if (!Object.hasOwn(gross,wall)) throw Error("Unmatched envelope face.");
-      gross[wall] += area;
-      if (owner<0) continue;
-      const port = ports.findIndex(p=>p.patch===patch && face.every((v,d)=>v>p.lo[d] && v<p.hi[d]));
-      if (port<0) solidAreas[wall] += area;
-      else portAreas[port] += area;
-      if (writer) writer.add(cell,side,owner,port<0 ? wall : ports[port].name);
+      if (!writer) return;
+      // CCW base points face up. Wind bottom and vertical faces outwards.
+      const corners = edge
+        ? [[...edge[0],z0],[...edge[1],z0],[...edge[1],z1],[...edge[0],z1]]
+        : polygonM.map(p=>[...p,centre[2]]);
+      writer.add(side===4 ? corners.reverse() : corners,owner,target);
     }
+    for (const {side,length,mid,edge,adjacent} of sides[index]) {
+      face(side,adjacent===undefined ? -2 : labels[k*layer+adjacent],length*widths[2][k],[...mid,z],edge);
+    }
+    face(4,labels[id-layer] ?? -2,areaM2,[...centreM,z0]);
+    face(5,labels[id+layer] ?? -2,areaM2,[...centreM,z1]);
   }
   if (ports.some((p,i)=>Math.abs(portAreas[i]-p.areaM2)>1e-7*p.areaM2)) {
     throw Error("A terminal is outside the room or covered by an obstruction.");
@@ -148,6 +182,7 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
     throw Error("Check covered surfaces and align every wall edge with the mesh.");
   }
   if (obstacleArea) solidAreas.obstacle = obstacleArea;
-  return {widths,counts,ports,activeCells,volumes,centres,areas,solidAreas,
+  return {widths,counts,ports,activeCells,volumes,centres,areas,solidAreas,columns,
+    ...(angledFootprint(domain) && {footprintM:domain.footprintM}),
     airVolumeM3:volumes.reduce((a,b)=>a+b,0),...(writer && {files:writer.finish()})};
 }

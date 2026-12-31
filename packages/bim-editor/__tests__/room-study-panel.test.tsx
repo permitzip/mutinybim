@@ -123,12 +123,14 @@ it('reopens a running study and permits cancellation without exposing a result',
 it('shows the air volume and excluded solids before approval', async () => {
   http.mockResolvedValueOnce(answer({ ...review, summary: { ...summary,
     domainReview: { airVolumeM3: 17.25, fluidCells: 138, omittedGridPoints: 10 },
-    domain: { obstructions: [{ elementId: 'counter' }] },
+    domain: { footprintM: [[0,0],[4,0],[3,2],[0,2]], obstructions: [{ elementId: 'counter' }] },
   } }))
   render(panel())
   click('Prepare study')
   expect(await screen.findByText(/17.25 m³ of air · 138 fluid cells/)).toBeInTheDocument()
   expect(screen.getByText('counter')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('Room outline · 4 corners'))
+  expect(screen.getByText(/3\.000, 2\.000/)).toBeVisible()
   expect(http).toHaveBeenCalledTimes(1)
 })
 

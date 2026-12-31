@@ -10,7 +10,7 @@ export function velocityPlans(): Command[] {
     { type: "create_text_note", itemId: "note-thermostat-sites", ownerId: sheetId, at: { x: 536, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Thermostat sites    thermostat-sites tests hot and cold bias at proposed mounts." }] }] },
     { type: "create_text_note", itemId: "note-room-mesh", ownerId: sheetId, at: { x: 58, y: 26 }, width: 228, textSize: 2.8,
-      paragraphs: [{ runs: [{ text: "Room mesh    Check solids in room-mesh and review door and window travel in room-exchange." }] }] },
+      paragraphs: [{ runs: [{ text: "Room mesh    Inspect diagonal walls, furniture and cell cuts with room-mesh before a CFD study." }] }] },
     { type: "create_text_note", itemId: "note-diffuser-jets", ownerId: sheetId, at: { x: 536, y: 26 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Air loops    Run room-terminals for sp-104. Check AHU and VAV paths before room-exchange withAirLoops." }] }] },
     { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,

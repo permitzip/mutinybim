@@ -27,7 +27,7 @@ Run `node --import tsx --test tools/room-cfd/reviewed-exchange.test.mjs` for the
 
 ## Irregular rooms and fixed obstructions
 
-For a supported orthogonal footprint or a room with solid obstructions,
+For a supported polygonal footprint or a room with solid obstructions,
 inspect the derived `domain` and `domainReview` in the approval receipt.
 Check element IDs, footprint, solid extents, thermal surface IDs and
 exposed areas in m². The reported `cells` bounds storage. The number of

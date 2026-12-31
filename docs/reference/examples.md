@@ -949,9 +949,9 @@ export default defineScript({
 });
 ```
 
-## Inspect a room mesh with furniture, obstructions and irregular boundaries
+## Inspect a room mesh with angled walls, furniture and irregular boundaries
 
-Inspect an orthogonal room footprint, furniture and internal obstructions from the analytical shell. Check element IDs and grid cuts before a study. Only unobstructed boxes provide a benchmark blockMeshDict.
+Inspect a room footprint with diagonal walls, furniture and internal obstructions from the analytical shell. Check element IDs and grid cuts before a study. Only unobstructed boxes provide a benchmark blockMeshDict.
 
 Run it: `npm run example -- room-mesh --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-mesh.ts`](../../packages/bim-script/examples/room-mesh.ts).
 
@@ -966,10 +966,10 @@ export default defineScript({
   parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-217" } },
   run(ctx, { spaceId }) {
     if (!ctx.model.find(spaceId)) {
-      ctx.report("Input", "Select a sealed orthogonal space or open Showcase and use sp-217.");
+      ctx.report("Input", "Select a sealed space with vertical walls or open Showcase and use sp-217.");
       return;
     }
-    ctx.report("Review the air volume and obstruction IDs", thermal.roomMesh(ctx, {
+    ctx.report("Review wall vertices, air volume and obstruction IDs", thermal.roomMesh(ctx, {
       spaceId, maxCellM: 0.25, maxCells: 120000,
     }));
   },

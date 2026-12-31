@@ -1,7 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
+// Shared by the probe resolver and standalone report. A wall itself is not
+// a solved air point, even when it cuts a cell containing a valid sample.
+export function insideFootprint([x,y],polygon) {
+  let inside = false;
+  for (let i=0;i<polygon.length;i++) {
+    const [ax,ay] = polygon[i], [bx,by] = polygon[(i+1)%polygon.length];
+    const dx = bx-ax, dy = by-ay;
+    if (Math.abs((x-ax)*dy-(y-ay)*dx)<=1e-9*Math.hypot(dx,dy) &&
+        x>=Math.min(ax,bx)-1e-9 && x<=Math.max(ax,bx)+1e-9 &&
+        y>=Math.min(ay,by)-1e-9 && y<=Math.max(ay,by)+1e-9) return false;
+    if ((ay>y)!==(by>y) && x<ax+dx*(y-ay)/dy) inside = !inside;
+  }
+  return inside;
+}
+
 // Shared between numerical tests and the offline report. Time in seconds,
 // distance in metres. One graded block, X fastest, then Y, then Z.
-export function fieldMesh({widths,originM,frames,activeCells}) {
+export function fieldMesh({widths,originM,frames,activeCells,footprintM}) {
   const stride = [1,widths[0].length,widths[0].length*widths[1].length];
   const centres = [], edges = [], span = [];
   for (const axis of widths) {
@@ -28,6 +43,7 @@ export function fieldMesh({widths,originM,frames,activeCells}) {
   const cell = (axis,m) => Math.min(centres[axis].length-1,Math.max(0,upper(edges[axis],m+1e-12)-1));
   const ids = activeCells && new Map(activeCells.map((key,i)=>[key,i]));
   const index = point => {
+    if (footprintM && !insideFootprint(point,footprintM)) return -1;
     const key = point.reduce((i,m,d) => i+stride[d]*cell(d,m),0);
     return ids ? ids.get(key) ?? -1 : key;
   };
@@ -51,16 +67,35 @@ export function fieldMesh({widths,originM,frames,activeCells}) {
   // Bracket the physical point with neighbouring cell centres. Clamp the
   // half-cells at the walls rather than inventing values beyond the data.
   function bracket(axis,x) {
-    if (ids) return [cell(axis,x),0,0];
+    if (ids) return [cell(axis,x),0,0,x];
     const list = centres[axis], j = upper(list,x);
     if (!j || j===list.length) return [j ? j-1 : 0,0,0];
     return [j-1,stride[axis],(x-list[j-1])/(list[j]-list[j-1])];
   }
 
-  function section(normal,layer) {
+  function section(normal,layer,offsetM) {
     const [u,v] = [0,1,2].filter(d => d!==normal);
     const w = span[u], h = span[v], base = layer*stride[normal];
-    const sliceM = centres[normal][layer];
+    const sliceM = offsetM ?? centres[normal][layer];
+    // A vertical section through a recess may touch several separate air regions.
+    // Pair crossing coordinates in increasing order using half-open edges.
+    function outlines() {
+      if (!footprintM) return [[[0,0],[w,0],[w,h],[0,h]]];
+      if (normal===2) return [footprintM];
+      const hits = [];
+      for (const [i,p] of footprintM.entries()) {
+        const q = footprintM[(i+1)%footprintM.length];
+        if ((p[normal]>sliceM)===(q[normal]>sliceM)) continue;
+        hits.push(p[u]+(sliceM-p[normal])*(q[u]-p[u])/(q[normal]-p[normal]));
+      }
+      hits.sort((a,b)=>a-b);
+      const paths = [];
+      for (let i=1;i<hits.length;i+=2) {
+        const a = hits[i-1], b = hits[i];
+        if (b>a) paths.push([[a,0],[b,0],[b,h],[a,h]]);
+      }
+      return paths;
+    }
     const point = (x,y) => {
       const p = [];
       p[u] = x; p[v] = y; p[normal] = sliceM;
@@ -68,7 +103,8 @@ export function fieldMesh({widths,originM,frames,activeCells}) {
     };
     const inside = (x,y) => x>=0 && y>=0 && x<w && y<h;
     const across = x => bracket(u,x), up = y => bracket(v,y);
-    function bilinear([i,dx,s],[j,dy,t],sample) {
+    function bilinear([i,dx,s,x],[j,dy,t,y],sample) {
+      if (footprintM && !insideFootprint(point(x,y),footprintM)) return NaN;
       const k = base+i*stride[u]+j*stride[v];
       if (ids) return ids.has(k) ? sample(ids.get(k)) : NaN;
       return (1-t)*((1-s)*sample(k)+s*sample(k+dx)) + t*((1-s)*sample(k+dy)+s*sample(k+dy+dx));
@@ -98,7 +134,7 @@ export function fieldMesh({widths,originM,frames,activeCells}) {
       const line = values => axis===u ? [plane,values[1-k]] : [values[1-k],plane];
       return [line(port.fromM),line(port.toM)];
     }
-    return {u,v,w,h,sliceM,point,across,up,bilinear,advance,intersection};
+    return {u,v,w,h,sliceM,outlines,point,across,up,bilinear,advance,intersection};
   }
 
   return {span,centres,edges,times,index,cell,local,absolute,section,at};

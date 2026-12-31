@@ -97,3 +97,20 @@ it("uses actual cell edges and skips the exterior of a concave room", () => {
   expect(() => new TemperatureCloud({...field,activeCells:[2,2]})).toThrow(/cell order/);
   view.dispose();
 });
+
+it("clips the diagonal fragments and weights the reference by true air volume", () => {
+  const ring = [[0,0],[2,0],[1,1],[0,1]] as const;
+  const field = { ...series, widths:[[1,1],[1],[1]], activeCells:[0,1], footprintM:ring };
+  const view = new TemperatureCloud(field);
+  view.seek(4);
+  const mesh = view.scene.children[0] as THREE.Mesh<THREE.BoxGeometry,THREE.ShaderMaterial>;
+  const cells = mesh.material.uniforms.voxels?.value as THREE.Data3DTexture;
+  expect(mesh.material.defines.WALL_COUNT).toBe(4);
+  expect(mesh.material.uniforms.outline?.value).toContainEqual(new THREE.Vector2(.5,1));
+  expect(mesh.material.uniforms.reference?.value).toBeCloseTo(2/9);
+  expect(cells.image.data?.[3]).toBe(0);
+  expect(cells.image.data?.[7]).toBe(255);
+  view.seek(12);
+  expect(cells.image.data?.[7]).toBe(255);
+  view.dispose();
+});

@@ -1184,7 +1184,7 @@ function planExchange(ctx: ScriptContext, spec: RoomExchangeSpec, interzone: boo
   return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(adaptiveTimeStep && { adaptiveTimeStep }), ...(withTerminals && { withTerminals }), ...(withModelTerminals && { withModelTerminals }), ...(withModelHVAC && { withModelHVAC }), ...(withAirLoops && { withAirLoops }), ...(withRadiation && { withRadiation }), ...(withOutdoorAir && { withOutdoorAir }), ...(withOpenings && { withOpenings }), ...(playbackFrames && { playbackFrames }), ...(withLiveJets && { withLiveJets }) },
     revision: ctx.model.revision, ...(modelId && { modelId }), originM, dimensionsM, counts, cells,
     review: [mesh.domain
-      ? "Review the orthogonal footprint and " + mesh.domain.obstructions.length + " fixed insulated obstructions. Counts bound the grid before removing solids and exterior cells. Compare four and six outer wall layers and twice the air steps."
+      ? "Review the room footprint and " + mesh.domain.obstructions.length + " fixed insulated obstructions. Counts bound the grid before removing solids and exterior cells. Compare four and six outer wall layers and twice the air steps."
       : "Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
       ...(adaptiveTimeStep ? ["Review adaptive air steps and retries. Keep the EnergyPlus clock and playback times. Reject any run exceeding the Courant limit or approved budget."] : []),
       withOpenings
@@ -1342,7 +1342,7 @@ export const thermal = {
     return planExchange(ctx, spec, false);
   },
 
-  /** Inspect an orthogonal room CFD mesh including L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict. */
+  /** Inspect a room CFD mesh with angled walls, L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict. */
   roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
     assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
     return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);

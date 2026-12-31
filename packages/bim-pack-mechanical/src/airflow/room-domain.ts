@@ -2,10 +2,11 @@
 import {
   activeClassRegistry, areaConvexPieces, classSolidsOf, convexIntersectionArea, elementsOfKind,
   hostedIds, isLiveElement, keepsOwnHeight,
-  planObstaclesInBand, planOutlineProblem, pointInPolygon2D, reachesPlanBox, signedPolygonArea,
+  planObstaclesInBand, planOutlineProblem, reachesPlanBox, signedPolygonArea,
   type ElementId, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
 import { convert, qty } from "@permitzip/bim-units";
+import { angledFootprint, domainColumns, fittedEdges, shareColumnFace, type RoomColumn } from "./room-columns";
 import type { Point2M, Point3M, RoomShell } from "./room-shell";
 
 /** A vertical extrusion minus the union of the listed solid boxes, relative to
@@ -93,9 +94,10 @@ export function roomDomain(model: ModelState, shell: RoomShell, origin: number[]
     [[0,0],[0,depth],[width,depth],[width,0]].map(([a=0,b=0]) => [length(a),length(b)]) :
     (floor[0]?.verticesM ?? []).map(([a,b]) => [length(a + (shell.originM[0]-x)),length(b + (shell.originM[1]-y))]);
   const outlineMm = footprintM.map(([a,b]) => ({x:convert(a+x,"m","mm"),y:convert(b+y,"m","mm")}));
-  if ((!rectangular && floor.length !== 1) || planOutlineProblem(outlineMm) || !orthogonal(outlineMm) ||
+  if (footprintM.length > 64 && angledFootprint({footprintM})) throw Error("Use an angled footprint with at most 64 corners.");
+  if ((!rectangular && floor.length !== 1) || planOutlineProblem(outlineMm) ||
       Math.abs(Math.abs(signedPolygonArea(footprintM.map(([a,b]) => ({x:a,y:b})))) * height - shell.volumeM3) > 1e-8 * shell.volumeM3) {
-    throw Error("Select a single axis-aligned floor outline with vertical walls and a flat top.");
+    throw Error("Select a single simple floor outline with vertical walls and a flat top.");
   }
   const obstructions = obstacles(model,shell,outlineMm,origin,span);
   if (rectangular && !obstructions.length) return undefined;
@@ -117,47 +119,37 @@ export function axisBreaks(domain: RoomDomain, axis: number): readonly number[] 
   return cuts;
 }
 
-/** Return x-fast indices in the full grid. Require a plane at every change of
- * section so testing the cell centre classifies the entire cell exactly. */
-export function activeCellIds(domain: RoomDomain, widths: readonly (readonly number[])[]): number[] {
-  if (widths.length !== 3 || widths.some(ws => !ws.length) || widths.reduce((n,ws) => n*ws.length,1) > 50000) {
-    throw Error("Check the fitted grid and the 50,000 cell limit.");
-  }
-  const [xs,ys,zs] = widths.map((row,d) => {
-    const edges = [0];
-    let next = 0;
-    const centres = row.map(w => {
-      if (!Number.isFinite(w) || w <= 0) throw Error("Use positive cell widths.");
-      next += w;
-      edges.push(next);
-      return next - w/2;
-    });
-    const cuts = axisBreaks(domain,d);
-    if (Math.abs(next-(cuts.at(-1) ?? NaN)) > toleranceM ||
-        !cuts.every(cut => edges.some(e => Math.abs(e-cut) <= toleranceM))) {
-      throw Error("Fit all room and obstruction edges to grid planes.");
-    }
-    return centres;
-  });
+/** Every cell has a fixed solid membership along its full height. A
+ * diagonal wall can leave air even when the grid centre is outside. */
+export function activeCellIds(domain: RoomDomain, widths: readonly (readonly number[])[],
+  columns?: readonly (RoomColumn | null)[]): number[] {
+  const [xs,ys,zs] = fittedEdges(domain,widths).map(row =>
+    row.slice(1).map((v,i) => (v+(row[i] ?? NaN))/2));
   if (!xs || !ys || !zs) throw Error("Check the three mesh axes.");
-  const outline = domain.footprintM.map(([x,y]) => ({x,y}));
+  const nx = xs.length, layer = nx*ys.length;
+  const clipped = columns ?? domainColumns(domain,widths);
   const active: number[] = [];
   let index = 0;
   for (const z of zs) for (const y of ys) for (const x of xs) {
-    if (pointInPolygon2D(x,y,outline) && !domain.obstructions.some(({fromM:a,toM:b}) =>
+    if (clipped[index%layer] && !domain.obstructions.some(({fromM:a,toM:b}) =>
       a[0] < x && x < b[0] && a[1] < y && y < b[1] && a[2] < z && z < b[2])) active.push(index);
     index++;
   }
   const first = active[0];
   if (first === undefined) throw Error("No air remains after subtracting the room obstructions.");
-  const nx = xs.length, layer = nx*ys.length;
   const unseen = new Set(active);
   const stack = [first];
   unseen.delete(first);
   while (stack.length) {
     const i = stack.pop();
     if (i === undefined) break;
-    const take = (n: number) => { if (unseen.delete(n)) stack.push(n); };
+    const take = (n: number) => {
+      if (!unseen.has(n)) return;
+      const a = clipped[i%layer], b = clipped[n%layer];
+      if (a && b && a !== b && !shareColumnFace(a,b)) return;
+      unseen.delete(n);
+      stack.push(n);
+    };
     if (i % nx) take(i-1);
     if ((i+1) % nx) take(i+1);
     if (i % layer >= nx) take(i-nx);

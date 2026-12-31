@@ -32,7 +32,7 @@ Review the adaptive limits before approval. Both wall grids can use up to
 1,000 steps per interval and the refined run up to 2,000. The worker
 withholds results if it cannot meet the Courant and convergence checks
 within the approved limits. Review the net air volume, excluded probe count and obstruction IDs
-when the room has an orthogonal outline or solid furniture. The
+when the room has a polygonal outline or solid furniture. The
 terminal and equipment restrictions in [room review](room-review.md)
 still apply. A configured workstation needs no user-prepared solver file
 for a complete supported model. A room with doors or windows also needs

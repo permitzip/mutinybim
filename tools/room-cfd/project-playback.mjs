@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { angledFootprint } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { branchConditions } from "./air-loop-report.mjs";
 
 // Publish a fixed projection after the reference, sensitivity and heat checks.
@@ -29,5 +30,6 @@ export function projectPlayback(input,fields,steps) {
       frames.push({endS,temperaturesK,velocitiesMps,terminals:ports,...(outdoor!==undefined && {outdoorFlowKgS:outdoor})});
     }
   }
-  return {modelId,revision,spaceId,caseId,originM,widths:fields.widths,...(fields.activeCells && {activeCells:fields.activeCells}),occupied,frames};
+  return {modelId,revision,spaceId,caseId,originM,widths:fields.widths,...(fields.activeCells && {activeCells:fields.activeCells}),
+    ...(input.domain && angledFootprint(input.domain) && {footprintM:input.domain.footprintM}),occupied,frames};
 }

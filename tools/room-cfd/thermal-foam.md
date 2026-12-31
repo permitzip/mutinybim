@@ -15,13 +15,30 @@ For wall sensitivity set layers to 4 or 6. Each side has a graded band up to 0.1
 
 ## Fitted room grid
 
-The host fits the Cartesian grid to the orthogonal room perimeter, solid
+The host fits the Cartesian grid to each room vertex, solid
 boxes and automatic terminal edges. Each interval between consecutive
 planes uses enough cells to meet the requested maximum width. Four or six
 graded layers split each outermost end cell along each axis. The cell and
 playback budgets include the entire indexing grid before clipping. Internal
 cuts have the core spacing. Repeat at a smaller requested width to check
 sensitivity near partitions, furniture edges and reentrant corners.
+
+A diagonal room uses up to 64 plan vertices and vertical walls between
+a level floor and lid. The kernel intersects each horizontal cell with
+the footprint. Extrude its counterclockwise polygon through the layer.
+For a prism of area A and height h the volume is Ah. A wall edge of
+length L contributes Lh, measured along the edge. Only opposite, matching
+edges join columns. Refuse split cells or disconnected rooms. A partially
+covered terminal fails the free-area check. Keep terminals on supported
+axis-aligned faces and verify furniture boxes.
+
+For these clipped prisms use corrected surface-normal gradients, corrected
+Laplacians and two PIMPLE non-orthogonal correctors. See the Foundation 14
+[finite volume schemes](https://doc.cfd.direct/openfoam/user-guide-v14/fvschemes).
+Grading remains on the outer Cartesian planes. Thin prisms near a corner
+can force shorter timesteps or fail mesh quality checks. Review core and
+wall sensitivity before relying on any result. Never enlarge the approved
+step budget automatically.
 
 Following the [OpenFOAM Foundation 14 mesh description](https://doc.cfd.direct/openfoam/user-guide-v14/mesh-description),
 write each shared face once, oriented from its lower-numbered owner to its
@@ -43,3 +60,8 @@ worked L-shaped room has 7 m² of floor at 2.5 m height and a 0.25 m³
 cabinet. Its core grid has 138 active cells of 0.125 m³ each, for 17.25 m³.
 The native test checks a short two-way window, separate from the complete
 reference, refinement and publication protocol.
+
+The bevel regression cuts a 1 m by 1 m triangle off a 3 m square and
+retains the same cabinet. Its 8.5 m² floor leaves 21 m³ of air. Two
+triangular prisms per layer each hold half a regular cell. The diagonal
+wall contributes 2.5√2 m² to the thermal envelope.
