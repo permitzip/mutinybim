@@ -289,7 +289,37 @@ export type { Checklist, ChecklistElement, ChecklistFilter, ChecklistLevelRollup
 export type { CommissioningApplies, CommissioningChecklist, CommissioningChecklistBlock, CommissioningChecklistBlockSpec, CommissioningChecklistProblem, CommissioningChecklistReadOptions, CommissioningChecklistRow, CommissioningCondition, CommissioningSkippedStep, CommissioningStep, CommissioningTarget, CommissioningTargetStatus, CommissioningTargetValue, CommissioningTemplate } from "./kit-commissioning";
 export type { CreateSafetyZoneSpec, CreatedSafetyZone, MarkSafetyZoneSpec, SafetyZone, SafetyZoneCircleSpec, SafetyZonePeriod, SafetyZoneSeries, SafetyZoneSeriesSpec, SafetyZoneSet, SafetyZonesSpec } from "./kit-site-zones";
 export { INSTALL_STATUS_HATCHES } from "./kit-install-status";
-export type { InstallFilterClass, InstallFilterGroup, InstallProgress, InstallProgressProblem, InstallStatusFilter, InstallStatusHatchSpec, InstallStatusViewMode, InstallQuantity, InstallStatus, InstallStatusRead, InstallStatusRow, ProgressBlock, ScheduleProgressOptions, SetInstallStatusSpec, StageInstallProgress, ViewInstallStatusFilter } from "./kit-install-status";
+export type {
+  ChecklistAlreadyAtStatusElement,
+  ChecklistBlockedElement,
+  ChecklistCheckRef,
+  ChecklistCheckResult,
+  ChecklistEligibleElement,
+  ChecklistInstallStatusOptions,
+  ChecklistInstallStatusPlan,
+  ChecklistOutcome,
+  ChecklistStatusProblem,
+  ChecklistStatusProblemKind,
+  ChecklistTargetStatus,
+  InstallFilterClass,
+  InstallFilterGroup,
+  InstallProgress,
+  InstallProgressProblem,
+  InstallStatusFilter,
+  InstallStatusHatchSpec,
+  InstallStatusViewMode,
+  InstallQuantity,
+  InstallStatus,
+  InstallStatusRead,
+  InstallStatusRow,
+  ProgressBlock,
+  ScheduleProgressOptions,
+  SetInstallStatusFromChecklistResult,
+  SetInstallStatusFromChecklistSpec,
+  SetInstallStatusSpec,
+  StageInstallProgress,
+  ViewInstallStatusFilter,
+} from "./kit-install-status";
 export type { EarnedValueOptions, EarnedValueReport, EarnedValueTotals, StageEarnedValue } from "./kit-cost";
 export type { InstallCheckpointProblem, InstallCheckpointStatus, InstallOrderEdge, InstallOrderEdgeReason, InstallPartLine, InstallSequence, InstallSequenceAmbiguity, InstallSequenceInput, InstallSequenceProposal, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStep, InstallStepCheckpoint, InstallStepCheckpointInput, InstallStepInput, InstallUnreadable, ProposeInstallSequenceInput, ProposeInstallSequenceSpec, ProposedInstallStep, ProposedInstallStepRole } from "./kit-install-sheet";
 export type { DesignValueMetricsExportSpec, MetricDefinition, MetricReadId, MetricSet, MetricValue, MetricsPackage, MetricsPackageSection, MetricsPackageSpec, MetricsSectionRequest } from "./kit-metrics-package";

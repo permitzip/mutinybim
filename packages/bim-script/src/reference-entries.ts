@@ -217,10 +217,18 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   },
   {
     name: "schedule.setInstallStatus",
-    summary: "Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it), through the normal edit spine: synced, merged, in history, one undo step per 500 elements. Each step keeps its own day, so recording the inspection keeps the install. A step already recorded with another day or name is refused unless replace: true; an inspection needs the install and can't predate it; status not_started (no on, no by) is a correction and needs replace: true. Refused while a peer doesn't read installed status. Not a design value: no geometry or quantity changes.",
+    summary: "Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it, optional note), through the normal edit spine: synced, merged, in history, one undo step per 500 elements. Each step keeps its own day, so recording the inspection keeps the install. A step already recorded with another day or name is refused unless replace: true; an inspection needs the install and can't predate it; status not_started (no on, no by, no note) is a correction and needs replace: true. Refused while a peer doesn't read installed status. Not a design value: no geometry or quantity changes.",
     signature: "setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void",
     topics: ["installed", "install status", "progress", "4d", "site", "inspected", "construction", "percent complete", "schedule"],
     example: kitExampleSource("install-progress"),
+  },
+  {
+    name: "schedule.setInstallStatusFromChecklist",
+    summary: "Set installed or inspected status from an inspection checklist and per-check outcomes (#2291 / #2286). Pass checklist (an expanded Checklist from documents.checklist or a ChecklistTemplate), results ({ elementId, checkId, outcome: \"pass\" | \"fail\" | \"not_inspected\", on?, by?, note? } where checkId is \"check_1\", \"1\", or the check text), on (YYYY-MM-DD), and optional by, note, dryRun, targetStatus (\"inspected\" default, or \"installed\"), and replace. Fail-closed: only elements whose required checklist items ALL pass with no conflicts, invalid dates, or status transition refusals advance via batched set_install_status edits (previewed before apply, never bypassing approval) with a concise provenance note; elements already at targetStatus on or before on go to alreadyAtStatus with zero redundant edits; failed, missing, uninspected, conflicting, or not-yet-installed elements stay blocked with exact failedChecks and pendingChecks ids; unknown element/check ids and conflicts are reported in problems. Pass dryRun: true for a read-only audit with zero emitted commands.",
+    signature: "setInstallStatusFromChecklist(ctx: ScriptContext, spec: SetInstallStatusFromChecklistSpec): SetInstallStatusFromChecklistResult",
+    searchPhrases: ["set install status from checklist", "mark inspected from inspection checklist", "checklist pass fail status"],
+    topics: ["checklist", "inspection", "install status", "inspected", "installed", "pass", "fail", "not_inspected", "blocked", "dryRun", "qa/qc", "field verification", "provenance", "4d", "progress"],
+    example: kitExampleSource("inspection-checklist"),
   },
   {
     name: "schedule.installStatus",

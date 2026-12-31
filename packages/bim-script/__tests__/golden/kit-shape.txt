@@ -1280,6 +1280,7 @@ schedule.progress :: progress(ctx: ScriptContext, options: ScheduleProgressOptio
 schedule.progressBlock :: progressBlock(options: ScheduleProgressOptions): ProgressBlock
 schedule.reorderStages :: reorderStages(ctx: ScriptContext, stageIds: readonly string[]): void
 schedule.setInstallStatus :: setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void
+schedule.setInstallStatusFromChecklist :: setInstallStatusFromChecklist(ctx: ScriptContext, spec: SetInstallStatusFromChecklistSpec): SetInstallStatusFromChecklistResult
 schedule.shiftStage :: shiftStage(ctx: ScriptContext, stageId: string, deltaDays: number, options?: { readonly cascade?: boolean }): CascadeShiftPreview
 schedule.stageAt :: stageAt(ctx: ScriptContext, spec: StageAtSpec): StageAtResult
 schedule.stageBlock :: stageBlock(ids: readonly string[]): { template: string; options: Record<string, string> }

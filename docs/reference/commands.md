@@ -2033,6 +2033,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - status: "not_started"|"installed"|"inspected"
 - on?: string
 - by?: string
+- note?: string
 - replace?: boolean
 
 ## set_level_linked_storey

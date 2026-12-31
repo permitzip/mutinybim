@@ -205,6 +205,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["SetInstallStatusFromChecklistSpec", "Same<K.SetInstallStatusFromChecklistSpec, R.SetInstallStatusFromChecklistSpec>"],
+  ["SetInstallStatusFromChecklistResult", "Same<K.SetInstallStatusFromChecklistResult, R.SetInstallStatusFromChecklistResult>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {
