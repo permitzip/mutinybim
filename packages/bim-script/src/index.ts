@@ -534,6 +534,22 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  AstmB819NominalIn,
+  MedgasPipeSizingBlockResult,
+  MedgasPipeSizingDetail,
+  MedgasPipeSizingResult,
+  MedgasPipeSizingSpec,
+  MedgasSegmentRole,
+  MedgasServiceId,
+  MedgasServiceMode,
+  MedgasSpaceType,
+  MedgasStatus,
+  MedgasTubeCandidate,
+  MedgasTubeType,
+  MedgasZoneSpec,
+  MedgasZoneSummary,
+} from "./kit-medgas-sizing";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

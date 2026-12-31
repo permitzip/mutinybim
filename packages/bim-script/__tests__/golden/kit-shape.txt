@@ -1157,6 +1157,8 @@ plumbing.manageStack :: manageStack(ctx: ScriptContext, spec: ManageStackSpec): 
 plumbing.markOpenEnd :: markOpenEnd(ctx: ScriptContext, spec: MarkOpenEndSpec): { segment: string; end: "start" | "end"; marked: boolean }
 plumbing.markWetSupply :: markWetSupply(ctx: ScriptContext, spec: WetSupplyStudy): string
 plumbing.markWetTee :: markWetTee(ctx: ScriptContext, spec: WetTeeStudy): string
+plumbing.medgasPipeSizing :: medgasPipeSizing(ctx: ScriptContext, spec: MedgasPipeSizingSpec): MedgasPipeSizingResult
+plumbing.medgasPipeSizingBlock :: medgasPipeSizingBlock(spec: MedgasPipeSizingSpec): MedgasPipeSizingBlockResult
 plumbing.moveStack :: moveStack(ctx: ScriptContext, spec: MoveStackSpec): MovedRiser
 plumbing.outfallReport :: outfallReport(ctx: ScriptContext, outfallOrOpts?: string | OutfallReportOptions, opts?: OutfallReportOptions): OutfallReport
 plumbing.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult

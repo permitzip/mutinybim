@@ -8924,6 +8924,20 @@ export default defineScript({
     topics: ["plumbing", "outfall", "sewer", "sewer audit", "outfall report", "drainage audit", "backwater valve", "ipc 715", "ipc 712", "flood rim", "drainage", "manhole", "gravity"],
   },
   {
+    name: "plumbing.medgasPipeSizing",
+    summary: "Size or verify NFPA 99-2024 medical gas (O2, MA, N2O, CO2, N2, IA) and vacuum (MedVac, WAGD) ASTM B819 Type L / Type K copper tube piping (`plumbing.medgas_pipe_sizing`): ASPE clinical zone simultaneous-use diversity, LPM/SCFM to ACFM line conversion, isothermal compressible Darcy-Weisbach friction loss and vacuum loss, advisory line velocity cap (4,000 fpm for 50-55 psig gases; 5,000 fpm for N2/IA/vacuum), and NFPA 99 5.1.10.11.1 minimum tube size floors (1/2 in positive pressure, 3/4 in vacuum mains/branches). Read-only.",
+    signature: "medgasPipeSizing(ctx: ScriptContext, spec: MedgasPipeSizingSpec): MedgasPipeSizingResult",
+    example: `import { defineScript, plumbing } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { calc: ["plumbing.medgas_pipe_sizing"] },\n  parameters: {},\n  run(ctx) {\n    const res = plumbing.medgasPipeSizing(ctx, {\n      mark: "O2-MAIN-1",\n      service: "oxygen",\n      tube_type: "type_l",\n      zones: [\n        { label: "OR Suite", space_type: "operating_room", outlet_count: 4, flow_per_outlet_lpm: 50 },\n        { label: "ICU Wing", space_type: "icu_ccu", outlet_count: 12, flow_per_outlet_lpm: 30 },\n      ],\n      actual_length_ft: 300,\n      provided_nominal_in: 1,\n    });\n    ctx.report("O2 riser", { status: res.status, recommended: res.detail.recommendedNominalLabel, lossPsi: res.detail.lossPsi });\n  },\n});\n`,
+    topics: ["plumbing", "medical gas", "medgas", "NFPA 99", "NFPA 99-2024", "oxygen", "medical air", "nitrous oxide", "carbon dioxide", "nitrogen", "instrument air", "medical vacuum", "WAGD", "ASTM B819", "Type L copper", "Type K copper", "ASPE diversity", "simultaneous use", "friction loss", "vacuum loss", "line loss", "SCFM", "ACFM", "healthcare piping", "plumbing.medgas_pipe_sizing"],
+  },
+  {
+    name: "plumbing.medgasPipeSizingBlock",
+    summary: "Build a live `plumbing.medgas_pipe_sizing` NFPA 99-2024 medical gas & vacuum calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates service, clinical zones, equivalent length, and ASTM B819 tube options upfront before placing on a sheet.",
+    signature: "medgasPipeSizingBlock(spec: MedgasPipeSizingSpec): MedgasPipeSizingBlockResult",
+    example: `import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const block = plumbing.medgasPipeSizingBlock({\n      mark: "VAC-EAST-3F",\n      service: "medical_vacuum",\n      tube_type: "type_l",\n      zones: [{ label: "3F Patient Rooms", space_type: "patient_room", outlet_count: 40, flow_per_outlet_scfm: 1 }],\n      actual_length_ft: 250,\n    });\n    const sheet = documents.sheet(ctx, { number: "P-506", name: "MEDICAL GAS & VACUUM SIZING", discipline: "plumbing" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "MEDICAL VACUUM BRANCH", options: block.options });\n  },\n});\n`,
+    topics: ["plumbing", "medical gas", "medgas", "NFPA 99", "medical vacuum", "WAGD", "ASTM B819", "calc block", "calculation sheet", "friction loss", "vacuum loss", "line loss", "plumbing.medgas_pipe_sizing"],
+  },
+  {
     name: "plumbing.requiredFixtures",
     summary: "Required plumbing fixtures for an occupant load, from a table the person supplies with its source, against the fixtures modelled. Unknown, never zero, when a load or group can't be read.",
     signature: "requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult",

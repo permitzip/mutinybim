@@ -173,6 +173,7 @@ describe("the catalogue", () => {
       "plumbing.gas_system",
       "plumbing.grease_interceptor",
       "plumbing.hunter_demand",
+      "plumbing.medgas_pipe_sizing",
       "plumbing.outfall_audit",
       "plumbing.pipe_system",
       "plumbing.pressure_report",

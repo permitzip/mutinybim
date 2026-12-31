@@ -4616,6 +4616,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "medgas-pipe-sizing",
+    title: "Size NFPA 99-2024 medical gas and vacuum copper tube piping",
+    builds: "Evaluates four healthcare medical gas and vacuum distribution cases (O2 main riser with ASPE clinical zone diversity, high-pressure N2 Type K surgical boom feeder, Medical Vacuum branch with SCFM-to-ACFM expansion, and an undersized 1/2 in O2 branch refusal) and places live plumbing.medgas_pipe_sizing calculation blocks on sheet P-506.",
+    topics: ["NFPA 99", "NFPA 99-2024", "medical gas", "medgas", "medical vacuum", "WAGD", "oxygen pipe sizing", "nitrogen pipe sizing", "ASTM B819", "Type L copper", "Type K copper", "ASPE diversity", "friction loss", "vacuum loss", "line loss", "P-506"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

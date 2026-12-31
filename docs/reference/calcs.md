@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **31/134 calcs** (82 cases, 24 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 5/17 (12 cases, 5 edge), `struct`: 13/63 (44 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
-| `plumbing` | 4 / 16 | 8 | 4 |
+| `plumbing` | 5 / 17 | 12 | 5 |
 | `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **30 / 133** | **78** | **23** |
+| **Total** | **31 / 134** | **82** | **24** |
 
 ## Calculations
 
@@ -79,6 +79,7 @@ Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civi
 | `plumbing.gas_system` | Gas system sizing by pressure zone (IFGC 402.4) | plumbing | Sizes a drawn gas system zone by zone (each regulator starts a zone at its outlet pressure and allowable drop) from the Table 402.4(n) for the gas, material and pressure, by longest or branch length. Returns each pipe's needed size against the drawn size, findings (undersized pipe, regulator missing between zones, appliance below its minimum inlet), the gas equipment schedule, each outlet's developed length and sizing basis, and total input. Proposes only; bim_size_pipes applies it. | none yet |
 | `plumbing.grease_interceptor` | Grease interceptor flow and retention | plumbing | Required flow rating by the PDI G101 fixture-volume method (volume × fill factor / drain-down time) and the grease retention capacity from Table 1003.3.5.1 (twice the rating over 100 gpm); checks a rated unit. Given an interceptor in the model, sizes from its drain loads. A sink can use the live sheet’s numeric bowl_length_in, bowl_width_in, bowl_depth_in and bowl_count for one load covering all bowls. Never names a product. | 2 (2 hand; 1 edge) |
 | `plumbing.hunter_demand` | Water demand from fixture units (Hunter curve) | plumbing | Design flow (gpm) from water supply fixture units on a chosen curve: ASHRAE modified Curves A–D (default by building type) or the firm's IPC Appendix E import. Returns the chart points and operating point for the printed curve, and how far the old built-in fit was off. | none yet |
+| `plumbing.medgas_pipe_sizing` | Medical gas & vacuum pipe sizing (NFPA 99-2024) | plumbing | Sizes ASTM B819 Type L and Type K copper medical gas (O2, MA, N2O, CO2, N2, IA) and vacuum (MedVac, WAGD) distribution piping per NFPA 99-2024 and ASPE PEDH Vol. 3: clinical room simultaneous-use diversity, LPM/SCFM to ACFM line conversion, isothermal compressible Darcy-Weisbach friction loss and vacuum loss, advisory velocity cap, and minimum tube size checks. | 4 (4 hand; 1 edge) |
 | `plumbing.outfall_audit` | Gravity outfall multi-branch audit (slope, invert, flood-level rim & IPC 715.1 backwater) | plumbing | Audits every fixture and open-ended gravity drainage branch reaching each sewer connection / gravity outfall: verifies slope toward outfall, invert clearance (IPC 712.1), per-branch flood-level rim vs. upstream manhole cover, and IPC 715.1 backwater valve protection (including rejecting above-rim branches routed through a shared valve). Excludes vent piping and non-fixture terminals (cleanouts, VTRs). | none yet |
 | `plumbing.pipe_system` | Pipe system hydraulics (water, drainage, gas) | plumbing | The kernel's pipe hydraulics report for one system on the plugin interface: water pressures to the critical fixture, drainage capacity at slope and stacks, or gas drop over the longest run. Identical numbers to bim_pipe_report. | none yet |
 | `plumbing.pressure_report` | Domestic water pressure loss report | plumbing | Starts at the design minimum (or flow test / hydrant N^1.85 curve) pressure and deducts meter, backflow preventer, tap, PRV, static head (height × 0.433) and the highest fixture pressure from Table 604.3, giving the pressure left to overcome pipe friction (and the allowable loss per 100 ft when the developed length is given). | 2 (2 hand; 1 edge) |
