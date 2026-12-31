@@ -213,6 +213,8 @@ export interface PackReadScope {
   readonly complete?: boolean;
   /** True when every element of `kind` in the model is in the model the read was given, so a missing one is absent. */
   holdsAll(kind: string): boolean;
+  /** True when the run itself made or changed this element, so no saved revision holds it yet. Left out where every element is saved. */
+  unsaved?(id: string): boolean;
 }
 
 /** The scope of a whole model: nothing was left out. */

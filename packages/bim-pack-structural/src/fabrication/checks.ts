@@ -196,7 +196,7 @@ export function checkDxf(source: string, e: ExpectedPiece, mark: string, label: 
   return { check: `Cutting file ${mark}: outline and every hole, read back from the file, within 0.01 mm`, problems };
 }
 
-interface SheetText { readonly text: string; readonly x: number; readonly y: number; readonly turned: boolean }
+export interface SheetText { readonly text: string; readonly x: number; readonly y: number; readonly turned: boolean }
 /** The words on a sheet with their places, from the PDF's own bytes. */
 export function readSheet(pdf: Uint8Array): readonly SheetText[] {
   const source = Array.from(pdf, (b) => String.fromCharCode(b)).join("");
@@ -246,13 +246,13 @@ function rows(items: readonly SheetText[], by: "x" | "y", turned: boolean, inche
   return [...lines.values()].map((line) => [...line].sort((a, b) => a[along] - b[along]).map((t) => t.text));
 }
 
-export function checkSheet(pdf: Uint8Array, nc1: string, e: ExpectedPiece, words: readonly string[], name: string, inches: boolean): Check {
-  const items = readSheet(pdf), problems: string[] = [], left = items.map((t) => t.text);
+export function checkSheet(items: readonly SheetText[], nc1: string, e: ExpectedPiece, words: readonly string[], name: string, inches: boolean, also: readonly number[] = []): Check {
+  const problems: string[] = [], left = items.map((t) => t.text);
   for (const w of words) { const i = left.indexOf(w); if (i < 0) problems.push(`does not print "${w}"`); else left.splice(i, 1); }
   // The sheet is drawn the way the machine file lies, so its rows are read against that file's own holes, already checked.
   const holes = readNc1(nc1).holes, step = printStep(inches ? "feet_inches" : "millimeters"), whole = (v: number) => Math.abs(v - Math.round(v / step) * step) < 1e-3;
   const places = (vals: readonly number[], end: number) => [0, ...vals, end].sort((a, b) => a - b).filter((v, i, a) => i === 0 || v - (a[i - 1] ?? 0) > 0.5);
-  const spans: number[] = [0, e.lengthMm, e.heightMm, e.flangeMm];
+  const spans: number[] = [...also, 0, e.lengthMm, e.heightMm, e.flangeMm, ...(e.profile === "B" ? [e.thicknessMm] : []), ...(e.copes ?? []).flatMap((c) => [c.length, c.depth])];
   for (const [up, at, what] of [[false, places(holes.map((h) => h.x), e.lengthMm), "along"], [true, places(holes.map((h) => h.y), e.heightMm), "up"]] as const) {
     spans.push(...at.flatMap((v, i) => at.slice(0, i).map((u) => v - u)));
     // Spaces stand in one row beside the piece. Where one has no room, the running positions from the corner stand across that row.
@@ -270,9 +270,9 @@ export function checkSheet(pdf: Uint8Array, nc1: string, e: ExpectedPiece, words
   return { check: `${name}: labels, marks, sizes and every hole dimension, read back from the PDF`, problems };
 }
 
-/** An exact number of sixteenths, as the sheets write it: 5 5/8", and from a foot up 1'-2". The request was refused earlier if it was not one. */
-export function inchText(mm: number): string {
-  const n = Math.round((mm / 25.4) * 16), feet = Math.floor(n / 192), left = n - feet * 192, rest = left % 16, whole = Math.floor(left / 16);
+/** An exact number of sixteenths, as the sheets write it: 5 5/8", and from a foot up 1'-2". What is laid out in inches alone takes its feet from eight feet up. The request was refused earlier if it was not one. */
+export function inchText(mm: number, feetFrom = 12): string {
+  const n = Math.round((mm / 25.4) * 16), feet = n < feetFrom * 16 ? 0 : Math.floor(n / 192), left = n - feet * 192, rest = left % 16, whole = Math.floor(left / 16);
   let top = rest, under = 16;
   while (top && top % 2 === 0) { top /= 2; under /= 2; }
   return `${feet ? `${feet}'-` : ""}${[whole || feet || !rest ? String(whole) : "", rest ? `${top}/${under}` : ""].filter(Boolean).join(" ")}"`;

@@ -82,7 +82,7 @@ export const OPERATION_FAMILIES: Readonly<Record<string, OperationFamily>> = {
   "record_determination": "create", "record_divergence": "create", "record_reference_measurement": "create",
   "save_catalog_entry": "create", "save_connection_type": "create", "save_part_types": "create",
   "split_load": "create", "split_load_point": "create", "split_space": "create",
-  "struct.create_column_head_contact": "create", "struct.save_pad_calc": "create", "struct.save_wood_design": "create", "supersede_determination": "create",
+  "struct.create_column_head_contact": "create", "struct.save_pad_calc": "create", "struct.save_fabrication_issue": "create", "struct.save_wood_design": "create", "supersede_determination": "create",
   "upsert_operating_schedule": "create", "upsert_performance_curve": "create",
   // delete
   "clear_sheet_markups": "delete", "delete_catalog_entry": "delete", "delete_ceilings": "delete",

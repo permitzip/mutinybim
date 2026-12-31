@@ -18,6 +18,15 @@ export const PLATE_SIDES = ["left_from_support", "right_from_support"] as const;
 export const OUTPUT_MODES = ["complete_job", "ready_pieces"] as const;
 export type OutputMode = (typeof OUTPUT_MODES)[number];
 
+/** How the bolts of a joint are put in. Every line is the design's to state. What it leaves out is printed as not stated and listed. */
+export interface Fastening {
+  readonly holeType?: "standard" | "oversize" | undefined; readonly nutsPerBolt?: number | undefined; readonly nutGrade?: string | undefined;
+  readonly washersPerBolt?: number | undefined; readonly washerGrade?: string | undefined;
+  /** Where the washer goes, and how the bolt is tightened, in the document's own words. */
+  readonly washerPlace?: string | undefined; readonly installation?: string | undefined;
+}
+/** The nuts on each anchor rod, and how the plate is set and leveled. The plate washers are part of the base itself. */
+export interface RodHardware { readonly nutsPerRod?: number | undefined; /** Of these, how many go under the plate, to level it. */ readonly nutsUnderPlate?: number | undefined; readonly nutGrade?: string | undefined; readonly setting?: string | undefined }
 /** Who the sizes come from. A document and its revision, never a person. */
 export interface DesignSource { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string }
 export interface PlateSpecification extends PlateSizes {
@@ -26,6 +35,7 @@ export interface PlateSpecification extends PlateSizes {
   readonly copeLength?: number; readonly copeDepth?: number; readonly copeRadius?: number;
   /** From the face the plate is welded to, to the bolts. */
   readonly boltLineFromSupport: number;
+  readonly fastening?: Fastening | undefined;
 }
 export const MODEL_FEET = ["plate_underside", "plate_top"] as const;
 /** A base plate under a column, with four rods set in concrete by others. */
@@ -44,6 +54,7 @@ export interface BaseSpecification {
   /** A square plate washer on each rod, shipped loose. */
   readonly washerSize: number; readonly washerThickness: number; readonly washerHole: number;
   readonly weldType: "fillet_all_around"; readonly weldSize: number;
+  readonly rodHardware?: RodHardware | undefined;
 }
 export interface JobIssue { readonly revision: string; readonly date: string; readonly note: string }
 export interface FabricatorPreferences {
@@ -53,6 +64,8 @@ export interface FabricatorPreferences {
   readonly plateSide: (typeof PLATE_SIDES)[number];
   readonly drawingUnits: ShearPlateUnits; readonly paper: (typeof SHEAR_PLATE_PAPERS)[number];
 }
+/** What the title blocks say that no model or file knows. Left out, a cell reads NOT STATED. */
+export interface TitleBlock { readonly project?: string | undefined; readonly job?: string | undefined; readonly drawnBy?: string | undefined }
 /** A named design, as far as it can be used: complete, short of some inputs, or of a kind that is not covered. */
 export type SpecificationState = { readonly name: string; readonly support?: JointPosition | undefined } & (
   | { readonly status: "ready"; readonly support: JointPosition; readonly value: PlateSpecification }
@@ -71,7 +84,10 @@ export interface FrameJob {
   readonly bases: ReadonlyMap<string, string> | null;
   /** The revision these files are given out as, and the record that came with the last ones. */
   readonly issue: JobIssue | null; readonly previous: JobRecord | null;
+  /** The name the model keeps this job's issues under, or null when the caller keeps the record. */
+  readonly keepAs: string | null;
   readonly fabricator: FabricatorPreferences | null;
+  readonly titleBlock: TitleBlock;
   readonly beamGrade: string | undefined; readonly columnGrade: string | undefined;
   readonly output: OutputMode | null;
   /** Inputs the whole job still needs. */
@@ -85,29 +101,39 @@ export const baseKey = (column: string): string => `${column}:base`;
 const id = z.string().min(1).max(200), size = z.number().finite().positive();
 const sentence = z.string().trim().min(1).max(200);
 const DESIGN = z.strictObject({ basis: z.enum(["external_design", "synthetic_example"]), document: FABRICATION_TEXT, revision: FABRICATION_TEXT });
-const SPECIFICATION = z.strictObject({ kind: z.literal("single_plate"), support: z.enum(JOINT_POSITIONS), cope: z.enum(["none", "top", "coped"]), design: DESIGN, boltLineFromSupport: size, ...PLATE_SIZES });
+const FASTENING = z.strictObject({ holeType: z.enum(["standard", "oversize"]).optional(), nutsPerBolt: z.number().int().min(1).max(2).optional(), nutGrade: FABRICATION_TEXT.optional(), washersPerBolt: z.number().int().min(0).max(2).optional(), washerGrade: FABRICATION_TEXT.optional(), washerPlace: FABRICATION_TEXT.optional(), installation: FABRICATION_TEXT.optional() });
+const ROD_HARDWARE = z.strictObject({ nutsPerRod: z.number().int().min(1).max(4).optional(), nutsUnderPlate: z.number().int().min(0).max(2).optional(), nutGrade: FABRICATION_TEXT.optional(), setting: FABRICATION_TEXT.optional() })
+  .refine((h) => h.nutsUnderPlate === undefined || (h.nutsPerRod ?? 0) > h.nutsUnderPlate, "at least one of nutsPerRod goes over the plate, so nutsUnderPlate is smaller than nutsPerRod");
+const SPECIFICATION = z.strictObject({ kind: z.literal("single_plate"), support: z.enum(JOINT_POSITIONS), cope: z.enum(["none", "top", "coped"]), design: DESIGN, boltLineFromSupport: size, ...PLATE_SIZES, fastening: FASTENING.optional() });
 const COPE = { copeLength: size, copeDepth: size, copeRadius: size };
 const ANY_SPECIFICATION = SPECIFICATION.extend(COPE).partial();
 const BASE = z.strictObject({
   kind: z.literal("base_plate"), design: DESIGN, modelFoot: z.enum(MODEL_FEET), plateThickness: size, plateLength: size, plateWidth: size, plateGrade: FABRICATION_TEXT, holeDiameter: size,
   rodDiameter: size, rodGrade: FABRICATION_TEXT, rodSpacingAlongDepth: size, rodSpacingAcross: size, rodProjection: size, rodEmbedment: size, groutThickness: z.number().finite().nonnegative(),
-  washerSize: size, washerThickness: size, washerHole: size, weldType: z.literal("fillet_all_around", "only a fillet weld all around the column is covered"), weldSize: size,
+  washerSize: size, washerThickness: size, washerHole: size, weldType: z.literal("fillet_all_around", "only a fillet weld all around the column is covered"), weldSize: size, rodHardware: ROD_HARDWARE.optional(),
 });
 const ISSUE = z.strictObject({ revision: z.string().regex(/^[A-Z0-9]{1,3}$/, "a revision is one to three capital letters or digits, like A or 0"), date: z.iso.date(), note: z.string().trim().min(1).max(60).regex(/^[\x20-\x7e]+$/, "use plain letters, digits and signs") });
 const FABRICATOR = z.strictObject({ source: sentence, plateSide: z.enum(PLATE_SIDES), drawingUnits: z.enum(SHEAR_PLATE_UNITS), paper: z.enum(SHEAR_PLATE_PAPERS) });
+const TITLE_BLOCK = z.strictObject({ project: FABRICATION_TEXT.optional(), job: FABRICATION_TEXT.optional(), drawnBy: FABRICATION_TEXT.optional() });
 const JOB = z.strictObject({
   members: z.array(id).min(1).max(JOB_MEMBER_LIMIT, `a job holds ${JOB_MEMBER_LIMIT} members at most. Split the frame into more jobs`),
   specifications: z.record(FABRICATION_TEXT, z.looseObject({ kind: z.string().min(1) })).optional(),
   bases: z.array(z.strictObject({ column: id, specification: FABRICATION_TEXT })).max(JOB_MEMBER_LIMIT).optional(),
-  issue: ISSUE.optional(), previous: JOB_RECORD.optional(),
+  issue: ISSUE.optional(), previous: JOB_RECORD.optional(), keepAs: FABRICATION_TEXT.optional(),
   joints: z.array(z.strictObject({ beam: id, end: z.enum(["start", "end"]), specification: FABRICATION_TEXT })).max(2 * JOB_MEMBER_LIMIT).optional(),
-  fabricator: FABRICATOR.partial().optional(),
+  fabricator: FABRICATOR.partial().optional(), titleBlock: TITLE_BLOCK.optional(),
   columnBases: z.enum(["in_this_job", "not_in_this_job"]).optional(),
   beamGrade: FABRICATION_TEXT.optional(), columnGrade: FABRICATION_TEXT.optional(),
   output: z.enum(OUTPUT_MODES).optional(),
 });
 
-const absent = (shape: object, got: Readonly<Record<string, unknown>> | undefined): readonly string[] => Object.keys(shape).filter((k) => got?.[k] === undefined);
+const absent = (shape: Readonly<Record<string, z.ZodType>>, got: Readonly<Record<string, unknown>> | undefined): readonly string[] => Object.entries(shape).filter(([k, s]) => got?.[k] === undefined && !s.safeParse(undefined).success).map(([k]) => k);
+/** What a design that can be drawn still leaves to somebody else: listed with the files and printed where it is missing. */
+export function notStated(s: PlateSpecification | BaseSpecification): readonly string[] {
+  const { washersPerBolt } = s.kind === "single_plate" ? s.fastening ?? {} : {};
+  const wants = s.kind === "single_plate" ? ["holeType", "nutsPerBolt", "nutGrade", "washersPerBolt", ...(washersPerBolt === 0 ? [] : ["washerGrade", "washerPlace"]), "installation"] : ["nutsPerRod", "nutsUnderPlate", "nutGrade", "setting"], got: Readonly<Record<string, unknown>> = { ...(s.kind === "single_plate" ? s.fastening : s.rodHardware) };
+  return wants.filter((k) => got[k] === undefined);
+}
 
 /** Each size a sheet has to print, when it cannot be printed exactly in the units the sheets use. */
 function unprintable(sizes: Readonly<Record<string, number | undefined>>, sheet: ShearPlateUnits | undefined, units: UnitSystem): readonly string[] {
@@ -188,7 +214,8 @@ export function readFrameJob(input: unknown, units: UnitSystem): { readonly job:
   }
   if (r.columnBases === "not_in_this_job" && bases.size) problems.push("bases gives columns a base plate, but columnBases says they are not in this job");
   if (r.previous && !r.issue) problems.push("previous is given without issue. Say which revision these files are");
+  if (r.keepAs && !r.issue) problems.push("keepAs is given without issue. Say which revision these files are");
   if (problems.length) return { problems };
   const missing = [...absent(FABRICATOR.shape, r.fabricator).map((k) => `fabricator.${k}`), ...(r.columnBases ? [] : ["columnBases: say \"in_this_job\" and give each column its base plate in bases, or \"not_in_this_job\" to leave every column's base detail out"])];
-  return { job: { members: r.members, specifications, baseSpecifications, assigned, bases: r.columnBases === "in_this_job" ? bases : null, issue: r.issue ?? null, previous: r.previous ?? null, fabricator: fabricator.success ? fabricator.data : null, beamGrade: r.beamGrade, columnGrade: r.columnGrade, output: r.output ?? null, missing } };
+  return { job: { members: r.members, specifications, baseSpecifications, assigned, bases: r.columnBases === "in_this_job" ? bases : null, issue: r.issue ?? null, previous: r.previous ?? null, keepAs: r.keepAs ?? null, fabricator: fabricator.success ? fabricator.data : null, titleBlock: r.titleBlock ?? {}, beamGrade: r.beamGrade, columnGrade: r.columnGrade, output: r.output ?? null, missing } };
 }

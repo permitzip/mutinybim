@@ -45,8 +45,8 @@ describe("shear plate fabrication package", () => {
 
   it("prints the sizes on the drawings, 1 1/2 in as 1 1/2 in", () => {
     const beam = words(made(), "beam"), plate = words(made(), "plate");
-    expect(beam).toEqual(expect.arrayContaining(["NOT FOR FABRICATION", "19'-1 1/4\"", "2 1/2\"", "1'-5 11/16\"", "2 @ 3\" = 6\"", "6 x Ø13/16\" in the web"]));
-    expect(plate).toEqual(expect.arrayContaining(["NOT FOR FABRICATION", "9\"", "5\"", "1 1/2\"", "2 @ 3\" = 6\"", "2\"", "3\"", "Weld: 5/16\" fillet, Both sides of the tab to the column"]));
+    expect(beam).toEqual(expect.arrayContaining(["NOT FOR FABRICATION", "19'-1 1/4\"", "2 1/2\"", "17 11/16\"", "3\"", "3 x Ø13/16\"", "6 x Ø13/16\" IN THE WEB"]));
+    expect(plate).toEqual(expect.arrayContaining(["NOT FOR FABRICATION", "9\"", "5\"", "1 1/2\"", "2\"", "3\"", "WELDED EDGE", "TOP", "WELD: 5/16\" FILLET, BOTH SIDES OF THE PLATE TO ITS SUPPORT"]));
     expect(plate).not.toContain("1 9/16\"");
   });
 
@@ -57,7 +57,7 @@ describe("shear plate fabrication package", () => {
     expect(csv).not.toContain("Assembly");
     expect(p.files.map((f) => f.name).filter((n) => !n.startsWith("NOT-FOR-FABRICATION_"))).toEqual([]);
     for (const f of p.files) expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toContain("NOT FOR FABRICATION");
-    for (const f of p.files.filter((q) => !q.name.endsWith(".nc1"))) expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toContain("Marks are provisional");
+    for (const f of p.files.filter((q) => !q.name.endsWith(".nc1"))) expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(/marks are provisional/i);
     expect(p.report).toMatchObject({ status: "NOT FOR FABRICATION", bolts: { count: 6, grade: "A325" } });
   });
 

@@ -45,7 +45,7 @@ export const JOB = {
   members: ["c00", "c01", "c10", "c11", "c20", "c21", "g0", "g1", "g2", "b00", "b01", "b10", "b11", "f0", "f1"],
   specifications: SPECIFICATIONS,
   joints: [...["g0", "g1", "g2"].flatMap((b) => both(b, "flange")), ...["b00", "b01", "b10", "b11"].flatMap((b) => both(b, "web")), ...["f0", "f1"].flatMap((b) => both(b, "girder"))],
-  fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ANSI-B" },
+  fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" },
   columnBases: "not_in_this_job",
 };
 
@@ -62,9 +62,14 @@ export const BASE = {
 } as const;
 /** A filler flush with its girder, its top flange cut away past the girder's. */
 export const COPED = { ...common, support: "girder_web", cope: "top", copeLength: 3 * IN, copeDepth: 1.5 * IN, copeRadius: 0.5 * IN, plateWidth: 4.5 * IN, plateHeight: 8.5 * IN, boltRows: 3, boltPitch: 3 * IN, boltVerticalEdge: 1.25 * IN, boltLineFromSupport: 3 * IN, plateTopBelowBeamTop: 1.875 * IN, firstBoltBelowBeamTop: 3.125 * IN } as const;
+/** Made-up test specifications for the hardware nobody sized here. They show where the sheets print them, and are no engineer's choice. */
+export const FASTENING = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification" } as const;
+export const ROD_HARDWARE = { nutsPerRod: 2, nutsUnderPlate: 1, nutGrade: "A563 A heavy hex", setting: "leveling nuts, test specification" } as const;
+const withFastening = <T extends object>(s: T) => ({ ...s, fastening: FASTENING });
 /** The whole small building: bases under every column, and one of its two fillers coped. */
 export const BUILDING_JOB = {
-  ...JOB, columnBases: "in_this_job", specifications: { ...SPECIFICATIONS, coped: COPED, base: BASE },
+  ...JOB, columnBases: "in_this_job", specifications: { flange: withFastening(SPECIFICATIONS.flange), web: withFastening(SPECIFICATIONS.web), girder: withFastening(SPECIFICATIONS.girder), coped: withFastening(COPED), base: { ...BASE, rodHardware: ROD_HARDWARE } },
+  titleBlock: { project: "Steel frame test" },
   joints: JOB.joints.map((j) => (j.beam === "f1" ? { ...j, specification: "coped" } : j)), bases: ["c00", "c01", "c10", "c11", "c20", "c21"].map((column) => ({ column, specification: "base" })),
 };
 
@@ -94,3 +99,6 @@ export function gridFrame({ across, up, bayFt, fillers, turnDeg = 0 }: { readonl
   for (const i of range(across)) for (const j of range(up)) fillers.forEach((f, n) => beam(`f${i}${j}${n}`, "W12X26", "girder", [i, j + f], [i + 1, j + f], { "struct.start_support": `g${i}${j}`, "struct.end_support": `g${i + 1}${j}` }));
   return { model: commands.reduce(run, EMPTY), members, joints };
 }
+
+/** True north 30 degrees clockwise from the model's plan north. */
+export const NORTH: Command = { type: "set_true_north", angleDeg: 30 };

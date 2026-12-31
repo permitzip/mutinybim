@@ -88,7 +88,7 @@ export function fieldTypes(state, built, marks) {
     const loc = (p) => { const q = sub(p, o); return [dot(q, R), dot(q, U), dot(q, N)]; };
     const key = c.type === 'bolted' ? alike(seen, c, o) : JSON.stringify([c.type, parts.map((p) => [p.profileName, ...[p.frame.x, p.frame.u].map((v) => [R, U, N].map((e) => round(Math.abs(dot(v, e)), 0.02))), loc(p.frame.o).map((v, i) => (Math.abs(dot(p.frame.x, [R, U, N][i])) > 0.02 ? 0 : round(v)))]),
       plates.map((p) => [p.profileName, p.material, ...worldCorners(p).map((q) => loc(q).map((v) => round(v, 2)).join()).sort()]),
-      bolts.map((b) => [b.d, b.length, b.grade, ...loc(b.head).map((v) => round(v, 2))].join()).sort(), fieldWelds.map((w) => w.size), ...(shopWelds.length ? [shopWelds.map((w) => [w.kind, w.size, w.groove || 0])] : [])]);
+      bolts.map((b) => [b.d, b.length, b.grade, ...loc(b.head).map((v) => round(v, 2))].join()).sort(), fieldWelds.map((w) => w.size), ...(c.says ? [c.says] : []), ...(shopWelds.length ? [shopWelds.map((w) => [w.kind, w.size, w.groove || 0])] : [])]);
     const ab = parts.map((p) => marks.asmMark.get(marks.asmOf.get(p.id)) || marks.partMark.get(p.id) || ''), place = ab.join('|');
     if (!by.has(key)) by.set(key, { type: connKind(c), conn: c, count: 0, at: new Map(), spots: [], beams: [], o, main, parts, plates, bolts, fieldWelds, shopWelds, loc });
     const g = by.get(key);

@@ -38,7 +38,7 @@ import { unroll } from './saddle.js';   // a round tube cut to sit on another
 import { filletLoop, pushNotch, copeIn, copeSloped } from './cope.js';
 import { dimRec } from './dwgout.js';
 import { contentHash, sheetLog } from './issues.js';
-import { lenText, sizeText, tenthText, plateText, unitText, weightText, weightUnit, ftin, scaleSteps, scaleText } from './sheet-units.js';   // detailcraft#46
+import { inInches, lenText, sizeText, tenthText, plateText, unitText, weightText, weightUnit, ftin, scaleSteps, scaleText } from './sheet-units.js';   // detailcraft#46
 import { tessellate, radiusOf, outlineArea, outlinePerimeter } from './plate.js';
 import { sideLoop } from './bend.js';   // a bent plate is drawn flat, with its bend lines and its side
 import { edgeMarks, coneMarks, coneLines, prepBlock, prepBlockHeight, endBevelRows } from './prep-draw.js';   // FX.1153/FX.1154
@@ -78,7 +78,7 @@ function drawPart(part, info) {
   track.using(own);
   let nDim = 0;   // each dimension's pieces carry its number, its line what it measures (dwgout.js)
   const P = (pts, o = {}) => items.push({ k: 'path', pts, w: o.w ?? 0.35, dash: o.dash || null, closed: !!o.closed, fill: !!o.fill, ...(o.dim ? { dim: o.dim } : {}), ...(o.dimRec ? { dimRec: o.dimRec } : {}) });
-  const T = (s, x, y, h = 2.5, o = {}) => items.push({ k: 'text', s: unitText(s), x, y, h, align: o.align || 'left', rot: o.rot || 0, bold: !!o.bold, ...(o.dim ? { dim: o.dim } : {}), ...(o.dimRow ? { dimRow: o.dimRow } : {}) });
+  const T = (s, x, y, h = 2.5, o = {}) => items.push({ k: 'text', s: unitText(s), x, y, h: SHEET.template ? Math.max(h, 2.2) : h, align: o.align || 'left', rot: o.rot || 0, bold: !!o.bold, ...(o.dim ? { dim: o.dim } : {}), ...(o.dimRow ? { dimRow: o.dimRow } : {}) });
   const C = (c, r, o = {}) => items.push({ k: 'circle', c, r, w: o.w ?? 0.3, dash: o.dash || null });
   /** A hole seen face on, at scale s about its middle (the length can have another scale than the depth); returns its half width and height. */
   const hole = (c, h, r, s, st = { w: 0.3 }) => {
@@ -126,12 +126,21 @@ function drawPart(part, info) {
   const flangeHoles = isPlate ? [] : part.holes.filter((h) => h.face === 'top' || h.face === 'bottom');
 
   // scales
-  const X0 = 30, Y0 = SHEET.h - 122 * k;                            // elevation: left end, bottom of part
+  const tpl = SHEET.template;   // MutinyBIM change: with the strip the caller's own, the view takes the drawing's whole width and its section stands under it
+  const X0 = 30; let Y0 = SHEET.h - (tpl && isPlate ? 160 : tpl ? 126 : 122 * k);                            // elevation: left end, bottom of part
+  if (tpl?.plate && isPlate && !part.outline && !part.bends && !part.preps) {   // MutinyBIM change: the caller's own view of a plain plate, with its welded edge and its top
+    tpl.plate(items, part, { top: SHEET.h - 40, low: 15, right: SHEET.w - 14, mark: info.mark, weld: info.weld });
+    const hash = contentHash(items);
+    heading(part, info, { SHEET, T });
+    return { w: SHEET.w + SHEET.strip, h: SHEET.h, paper: SHEET.key, items, dims, hash, groups: track.groups, frames: track.frames, scale: tpl.scaleOf(part) };
+  }
+  const own3 = tpl?.member && p.kind === 'I' && !flangeHoles.length ? tpl : null;   // MutinyBIM change: the caller's own ends, section and notes under the elevation, and that at one scale
   const roomH = SHEET.h - 52 - Y0;                                  // up to the view title, under the sheet heading
-  let nx = pickScale(L, SHEET.w - 30 - 55 * k - 70);
+  let nx = pickScale(L, tpl ? SHEET.w - 30 - 44 : SHEET.w - 30 - 55 * k - 70);
   if (H / nx > roomH) nx = pickScale(H, roomH);                     // a wide plate: its height decides
   let ny = nx;
-  if (H / nx < 30 * Math.min(k, 1)) ny = pickScale(H, Math.min(60 * k, roomH));
+  if (!own3 && H / nx < 30 * Math.min(k, 1)) ny = pickScale(H, Math.min(60 * k, roomH));
+  if (tpl) Y0 = SHEET.h - 54 - H / ny;                                  // MutinyBIM change: the view hangs under its heading, whatever its height
   const sx = 1 / nx, sy = 1 / ny;
   const ex = (x) => X0 + x * sx, ey = (y) => Y0 + (y + H / 2) * sy;
   // a shaped plate (FX.852) is drawn at one scale, to its true outline
@@ -178,6 +187,7 @@ function drawPart(part, info) {
     const r = Math.max(0.6, h.d / 2 * sy);
     const x = hole([ex(h.x), ey(h.y)], h, r, sy, h.wall === 1 ? hidden : { w: 0.3 })[0];
     P([[ex(h.x) - x - 1, ey(h.y)], [ex(h.x) + x + 1, ey(h.y)]], center);
+    if (tpl) P([[ex(h.x), ey(h.y) - r - 1], [ex(h.x), ey(h.y) + r + 1]], center);   // MutinyBIM change: a hole's center is marked both ways
   }
   if (isPlate) { coneMarks({ part, mark: info.mark, ex, ey, rs: sy, C, T }); edgeMarks({ part, mark: info.mark, ex, ey, T, P }); }   // FX.1153 / FX.1154
   for (const h of flangeHoles) {
@@ -195,7 +205,7 @@ function drawPart(part, info) {
   track.using(own);
   if (DS.overall) dimH(ex(0), ex(L), Math.min(low - far(DS.clear ? 5 : 3.5), ey(-h2) - far(9)), stations.length > 2 ? low - 0.5 : ey(-h2) - 1, L);   // its extension lines start under the row, not through it
   // face hole heights on the right, from the underside
-  const ys = DS.heights ? uniq(seenHoles.map((h) => h.y)) : [];
+  const ys = DS.heights && !own3 ? uniq(seenHoles.map((h) => h.y)) : [];
   let right = ex(L) + far(18), after = ex(L) + 1;
   if (ys.length && !part.outline) {
     track.using(holeConns(seenHoles, 'y'));
@@ -204,8 +214,8 @@ function drawPart(part, info) {
     right = Math.max(right, end + far(4)); after = end + 0.5;
     track.using(own);
   }
-  if (DS.overall) dimV(ey(-h2), ey(h2), right, after, H);
-  copes.forEach((c, i) => {
+  if (DS.overall) dimV(ey(-h2), ey(h2), right, after, H, own3 ? own3.inInches(() => fmtLen(H)) : undefined);
+  if (!own3) copes.forEach((c, i) => {
     const x = c.end === 'start' ? ex(c.length / 2) : ex(L - c.length / 2);
     T(t(c.r > 0 ? 'shopdwg.cope-r' : 'shopdwg.cope', { length: fmtLen(c.length), depth: copeSloped(c) ? t('cope.depths', { end: fmtLen(c.depth), corner: fmtLen(copeIn(c)) }) : fmtLen(c.depth), r: fmtLen(c.r || 0) }), x, c.side === 'top' ? ey(h2) + 3 + i * 3 : ey(-h2) - 4 - i * 3, 2.2, { align: 'center' });
   });
@@ -254,17 +264,23 @@ function drawPart(part, info) {
       // on a short sheet the row is down at the title block (to 64 mm): running positions only where a figure has no room
       track.begin('part', 'h', from, 'r' + sigOf(vals));   // the row's name moves with it
       under = rowH(draw('h'), { vals, at: ex, line, from, ord: !SHEET.strip && line < 70 ? 'need' : 'always', ...endsX });
-      if (!same) T(t('shopdwg.row.' + face), ex(0) - 3, line - 4, 1.9, { align: 'right' });
+      if (!same) T(t('shopdwg.row.' + face), ex(0) - 3, line - 4, 2, { align: 'right' });
       track.end();
     }
     track.using(own);
   }
 
+  if (own3) {
+    own3.member(items, part, { top: Math.min(low - far(DS.clear ? 5 : 3.5), ey(-h2) - far(9)) - 12, low: 15, right: SHEET.w - 14, weld: info.weld });
+    const hash = contentHash(items);
+    heading(part, info, { SHEET, T });
+    return { w: SHEET.w + SHEET.strip, h: SHEET.h, paper: SHEET.key, items, dims, hash, groups: track.groups, frames: track.frames, scale: { length: nx, depth: ny } };
+  }
   // section
   {
     const W = isPlate ? p.b : p.width, D = isPlate ? p.t : p.depth;
     const ns = pickScale(Math.max(W, D), 55 * k), ss = 1 / ns;
-    const CX = SHEET.w - 48 * Math.max(k, 1), CY = SHEET.h - 92 * k;
+    const CX = tpl ? SHEET.w - 62 : SHEET.w - 48 * Math.max(k, 1), CY = tpl ? 62 : SHEET.h - 92 * k;
     T(t('shopdwg.view.section', { scale: ratio(ns) }), CX, CY + Math.max(D * ss, 20) / 2 + 12, 3, { bold: true, align: 'center' });
     if (isPlate) {
       // edge view: width across, thickness up
@@ -300,7 +316,7 @@ function drawPart(part, info) {
   // hole schedule
   const groups = new Map();
   for (const h of part.holes) { const k = (isPlate ? 'plate' : h.face === 'web' ? 'web' + (h.wall || '') : h.face) + '|' + holeSize(h); groups.set(k, (groups.get(k) || 0) + 1); }
-  let ly = Math.min(72, Y0 - 103 * k, under - 5);
+  let ly = tpl ? Math.min(Y0 - 42, under - 5) : Math.min(72, Y0 - 103 * k, under - 5);
   T(t('shopdwg.holes'), 30, ly, 2.8, { bold: true });
   if (!groups.size) { ly -= 4.5; T(t('shopdwg.holes.none'), 30, ly, 2.5); }
   for (const [k, n] of groups) { ly -= 4.5; const [where, d] = k.split('|'); const at = p.kind === 'L' ? HOLES_IN_LEG[where] : HOLES_IN_TUBE[where] || HOLES_IN[where]; T(at ? t(at, { n, d: sizeText(d) }) : n + ' x Ø' + sizeText(d) + ' ' + where, 30, ly, 2.5); }
@@ -337,7 +353,7 @@ function drawPart(part, info) {
 
   // hashed before the title block, so the date, the sheet count and the revision never count as a change (issues.js)
   const hash = contentHash(items);
-  titleBlock(part, info, { SHEET, P, T, thin });
+  if (SHEET.template) heading(part, info, { SHEET, T }); else titleBlock(part, info, { SHEET, P, T, thin });   // MutinyBIM change: the caller draws its own title block
   return { w: SHEET.w + SHEET.strip, h: SHEET.h, paper: SHEET.key, items, dims, hash, groups: track.groups, frames: track.frames, scale: { length: nx, depth: ny } };
 }
 
@@ -386,9 +402,13 @@ function titleBlock(part, info, { SHEET, P, T, thin }) {
     const cells = [...rows.slice(0, 4).flatMap(([a, b, c, d]) => [[a, b], [c, d]]).slice(1), rows[4].slice(2), [t('sheet.tb.sheet'), no]];
     sideBlock({ P, T }, SHEET, { office, title: t('shopdwg.title', { mark: info.mark || '' }), project: info.model ? [info.model] : [], sign: '', rows: cells, number: rows[0].slice(0, 2) });
   } else cornerBlock(rows, office, { SHEET, P, T, thin });
-  T(t('shopdwg.title', { mark: info.mark || '' }), 30, SHEET.h - 22, 5, { bold: true });
-  T(t(info.count > 1 ? 'shopdwg.sub.off' : 'shopdwg.sub', { role: part.role, profile: plateText(part.profileName), length: fmtLen(L), count: info.count }), 30, SHEET.h - 29, 3);
+  heading(part, info, { SHEET, T });
   if (!SHEET.strip) T(no, SHEET.w - 12, 12.5, 1.9, { align: 'right' });
+}
+
+function heading(part, info, { SHEET, T }) {
+  T(t('shopdwg.title', { mark: info.mark || '' }), 30, SHEET.h - 22, 5, { bold: true });
+  T(t(info.count > 1 ? 'shopdwg.sub.off' : 'shopdwg.sub', { role: part.role, profile: plateText(part.profileName), length: SHEET.template && part.profile.kind === 'PL' ? inInches(() => fmtLen(part.length)) : fmtLen(part.length), count: info.count }), 30, SHEET.h - 29, 3);
 }
 
 /** The rows in a box in the lower right corner. */

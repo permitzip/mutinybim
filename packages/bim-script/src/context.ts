@@ -1166,6 +1166,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
         complete: input.slice.complete === true && !input.slice.areaOnly,
         holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
+        unsaved: (id) => { const is = working.elements[id], was = initialModel.elements[id]; return is !== was && JSON.stringify(is) !== JSON.stringify(was); },
       }));
       if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`);
       return out as T;

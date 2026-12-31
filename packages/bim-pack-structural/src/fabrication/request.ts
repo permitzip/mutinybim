@@ -11,7 +11,7 @@ const size = z.number().finite().positive();
 export const FABRICATION_TEXT = z.string().trim().min(1).max(40).regex(/^[\x20-\x7e]+$/, "use plain letters, digits and signs");
 const id = z.string().min(1);
 
-export const SHEAR_PLATE_PAPERS = ["A3", "A2", "ANSI-B", "ANSI-C", "ANSI-D"] as const;
+export const SHEAR_PLATE_PAPERS = ["ARCH-D", "ANSI-B", "ANSI-C", "ANSI-D", "A3", "A2"] as const;
 export const SHEAR_PLATE_UNITS = ["feet_inches", "millimeters"] as const;
 
 /** The sizes any single plate connection states. */

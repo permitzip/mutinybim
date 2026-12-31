@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // What `core.js` takes and gives. Millimeters and kilograms.
 import type { KeptMark, SheetIssue } from "./frame-record";
+import type { Fastening, RodHardware } from "./frame-request";
+import type { Bill, TitleBlockText } from "./sheet-template.js";
 export interface CoreSection {
   readonly depth: number; readonly flangeWidth: number; readonly webThickness: number; readonly flangeThickness: number; readonly rootRadius: number; readonly massKgPerM: number;
 }
@@ -19,6 +21,8 @@ export interface CoreGrid { readonly label: string; readonly at: number }
 export interface CoreState {
   /** The model's own name. IDs in the IFC file come from it, so they are the same from one export to the next. */
   readonly name?: string;
+  /** How far to either side of its grid line an elevation shows members. */
+  readonly elevDepth?: number;
   readonly members: readonly CoreMember[]; readonly connections: readonly CoreConnection[];
   readonly footings: readonly never[]; readonly stairs: readonly never[]; readonly bolts: readonly never[]; readonly profiles: readonly never[]; readonly plant: readonly never[]; readonly levels: readonly CoreLevel[];
   readonly grids: { readonly x: readonly CoreGrid[]; readonly y: readonly CoreGrid[] }; readonly phases: readonly { readonly n: 1; readonly name: string }[]; readonly numbering: { readonly perPhase: false }; readonly issues: readonly never[]; readonly seq: 1;
@@ -45,7 +49,7 @@ export interface CoreResult {
 export const SHEAR_PLATE_SETTINGS: readonly string[];
 export const BASE_PLATE_SETTINGS: readonly string[];
 export function coreSection(name: string): CoreSection | null;
-export function runCore(request: { readonly state: CoreState; readonly beamId: string; readonly units: "mm" | "ftin"; readonly paper: string; readonly label: string; readonly note: string; readonly origin: string; readonly date: string | null }): CoreResult;
+export function runCore(request: { readonly state: CoreState; readonly beamId: string; readonly units: "mm" | "ftin"; readonly paper: string; readonly label: string; readonly note: string; readonly origin: string; readonly date: string | null; readonly modelRevision: number }): CoreResult;
 
 export interface FrameCoreRequest {
   readonly state: CoreState;
@@ -61,6 +65,12 @@ export interface FrameCoreRequest {
   readonly date: string | null;
   /** The levels the elevations show. None makes no elevation. */
   readonly erection: readonly CoreLevel[];
+  /** What the request states for the title blocks. */
+  readonly titleBlock: TitleBlockText;
+  /** By connection: what its design states of its bolts or rods beside their size. */
+  readonly hardware: ReadonlyMap<string, Fastening & RodHardware>;
+  /** Degrees clockwise from plan north to true north, or null where the model does not say. */
+  readonly north: number | null;
   readonly issue: { readonly revision: string; readonly date: string; readonly note: string } | null;
   readonly previous: { readonly sheets: readonly SheetIssue[]; readonly marks: readonly KeptMark[] } | null;
 }
@@ -79,7 +89,7 @@ export interface FrameCoreResult extends Pick<CoreResult, "errors" | "warnings" 
   readonly copes: readonly { readonly id: string; readonly end: string; readonly side: string; readonly length: number; readonly depth: number; readonly radius: number }[];
   readonly pieces: readonly ({ readonly mark: string; readonly pdf: Uint8Array; readonly rev: string; readonly nc1: string; readonly dxf?: string; readonly refused?: undefined } | { readonly mark: string; readonly refused: string })[];
   /** Every sheet, the pieces' own too, without its drawing. */
-  readonly drawings: readonly { readonly id: string; readonly kind: "piece" | FrameCoreSheet["kind"]; readonly name: string; readonly number: string; readonly title: string; readonly rev: string; readonly date: string; readonly changed: boolean }[];
+  readonly drawings: readonly { readonly id: string; readonly kind: "piece" | FrameCoreSheet["kind"]; readonly name: string; readonly number: string; readonly title: string; readonly rev: string; readonly date: string; readonly changed: boolean; readonly bill: Bill }[];
   /** Every sheet but the pieces' own. */
   readonly sheets: readonly FrameCoreSheet[];
   /** Sheets that were given out before and are not made any more. */

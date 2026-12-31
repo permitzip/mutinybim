@@ -1359,6 +1359,7 @@ structural.steelConnector :: steelConnector(input: SteelConnectorInput): SteelCo
 structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
 structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]
+structural.steelFrameIssues :: steelFrameIssues(ctx: ScriptContext, keepAs: string): readonly SteelFrameIssue[]
 structural.steelHeader :: steelHeader(input: SteelHeaderInput): SteelHeaderResult
 structural.steelJoist :: steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
 structural.steelMember :: steelMember(input: CfsMemberInput): SteelMemberResult
@@ -1765,6 +1766,7 @@ stretch_to_side (kernel)
 struct.create_column_head_contact (add-on)
 struct.delete_pad_calc (add-on)
 struct.delete_wood_design (add-on)
+struct.save_fabrication_issue (add-on)
 struct.save_pad_calc (add-on)
 struct.save_wood_design (add-on)
 struct.set_w_beam_section (add-on)

@@ -42,5 +42,5 @@ export function coreState(members: readonly MemberState[], expected: ExpectedJob
   });
   // One plan shows the beams whose tops are within a meter of each other.
   const levels = tops.reduce<number[]>((all, z) => (all.length && z - (all[0] ?? 0) <= 1000 ? all : [z, ...all]), []).reverse();
-  return { name, members: steel, connections: [...plates, ...bases], footings: [], stairs: [], bolts: [], profiles: [], plant: [], levels: levels.map((z, i): CoreLevel => ({ name: levels.length > 1 ? `beam tops ${i + 1}` : "beam tops", z })), grids, phases: [{ n: 1, name: "" }], numbering: { perPhase: false }, issues: [], seq: 1 };
+  return { name, elevDepth: shop.drawingUnits === "feet_inches" ? 914.4 : 1000, members: steel, connections: [...plates, ...bases], footings: [], stairs: [], bolts: [], profiles: [], plant: [], levels: levels.map((z, i): CoreLevel => ({ name: levels.length > 1 ? `beam tops ${i + 1}` : "beam tops", z })), grids, phases: [{ n: 1, name: "" }], numbering: { perPhase: false }, issues: [], seq: 1 };
 }

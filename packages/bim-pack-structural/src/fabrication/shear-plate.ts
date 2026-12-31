@@ -4,6 +4,7 @@ import type { ModelState } from "@permitzip/bim-kernel/types";
 import type { PackReadScope } from "@permitzip/bim-pack/runtime";
 import { checkBuilt, checkNc1, checkSheet, csvRows, expectedPieces, inchText, type Check } from "./checks";
 import { coreSection, runCore, SHEAR_PLATE_SETTINGS, type CoreMember, type CoreState } from "./core.js";
+import { drawingWords, lettered, printedColumn, unreadable } from "./frame-page";
 import { readMembers, type FabricationMembers, type MemberSectionMm } from "./members";
 import { requestProblems, schemaProblems, SHEAR_PLATE_REQUEST, type ShearPlateRequest } from "./request";
 
@@ -18,7 +19,7 @@ export const NOT_COVERED = [
   "No connection strength, bolt, weld or erection check was made, by AISC 360 or any other standard.",
   "The columns get no drawing or machine file. Their holes, welds and copes from other connections are not looked at.",
   "Marks come from this one beam alone. They are not compared with any other piece in the model.",
-  "Camber, shop tolerances, finish, bolt holes for erection and weld symbols are not on the drawings.",
+  "Camber, shop tolerances, finish and bolt holes for erection are not on the drawings.",
   "The NC1 files were read back by a checker made for this package. No machine has read them.",
 ] as const;
 
@@ -69,7 +70,7 @@ function coreState(m: FabricationMembers, r: ShearPlateRequest): CoreState {
 }
 
 /** `timeStamp` is printed on the drawings. Leave it out and they state no date. */
-export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings">, input: unknown, options: { readonly timeStamp?: string; readonly scope?: PackReadScope } = {}): ShearPlateResult {
+export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings"> & { readonly revision?: number }, input: unknown, options: { readonly timeStamp?: string; readonly scope?: PackReadScope } = {}): ShearPlateResult {
   const parsed = SHEAR_PLATE_REQUEST.safeParse(input);
   if (!parsed.success) return { problems: schemaProblems(parsed.error) };
   const r = parsed.data, units = unitSystemOf(model), wrong = requestProblems(r, units), read = readMembers(model, r, options.scope);
@@ -87,7 +88,7 @@ export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings
   const inches = r.drawingUnits === "feet_inches", origin = `Mutiny beam ${m.beam.name}, columns ${m.columns[0].name} and ${m.columns[1].name}`;
   let core: ReturnType<typeof runCore>;
   try {
-    core = runCore({ state, beamId: m.beam.id, units: inches ? "ftin" : "mm", paper: r.paper, label: FABRICATION_LABEL, note: FABRICATION_NOTE, origin, date });
+    core = runCore({ state, beamId: m.beam.id, units: inches ? "ftin" : "mm", paper: r.paper, label: FABRICATION_LABEL, note: FABRICATION_NOTE, origin, date, modelRevision: Number(model.revision ?? 0) });
   } catch (error) {
     return { problems: [`the drawing code stopped: ${error instanceof Error ? error.message : String(error)}`] };
   }
@@ -96,12 +97,13 @@ export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings
   if (failed(built).length || !beam || !plate || !("pdf" in beam) || !("pdf" in plate)) {
     return { problems: [...failed(built), ...[beam, plate].flatMap((s) => (s?.refused ? [s.refused] : [])), ...(core.sheets ? [] : ["no drawings were made"])] };
   }
-  const size = (mm: number): string => (inches ? inchText(mm) : String(mm)), bold = [FABRICATION_LABEL, FABRICATION_NOTE, origin];
+  const size = (mm: number): string => (inches ? inchText(mm) : String(mm));
   const checks = [
     ...built,
     checkNc1(beam.nc1, e.beam, beam.mark, FABRICATION_LABEL), checkNc1(plate.nc1, e.plate, plate.mark, FABRICATION_LABEL),
-    checkSheet(beam.pdf, beam.nc1, e.beam, [...bold, beam.mark, e.beam.grade, "1", `${e.beam.holes.length} x Ø${size(r.holeDiameter)} in the web`], "Beam drawing", inches),
-    checkSheet(plate.pdf, plate.nc1, e.plate, [...bold, plate.mark, e.plate.grade, "2", `${r.boltRows} x Ø${size(r.holeDiameter)} in the plate`, `Weld: ${size(r.weldSize)}${inches ? "" : " mm"} fillet, Both sides of the tab to the column`], "Plate drawing", inches),
+    checkSheet(drawingWords(beam.pdf), beam.nc1, e.beam, [`Shop drawing ${beam.mark}`, `${e.beam.holes.length} x Ø${size(r.holeDiameter)} in the web`].map(lettered), "Beam drawing", inches),
+    checkSheet(drawingWords(plate.pdf), plate.nc1, e.plate, [`Shop drawing ${plate.mark}`, `${r.boltRows} x Ø${size(r.holeDiameter)} in the plate`, `Weld: ${size(r.weldSize)}${inches ? "" : " mm"} fillet, both sides of the plate to its support`].map(lettered), "Plate drawing", inches, [r.weldSize]),
+    checkColumn(beam, e.beam.grade, 1, origin), checkColumn(plate, e.plate.grade, 2, origin),
     checkLists(core.lists, [beam.mark, plate.mark], r, size),
   ];
   const problems = failed(checks);
@@ -125,6 +127,15 @@ export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings
     { name: "NOT-FOR-FABRICATION_material-and-bolts.csv", data: core.lists },
     { name: "NOT-FOR-FABRICATION_validation-report.json", data: `${JSON.stringify(report, null, 2)}\n` },
   ] };
+}
+
+/** The label, the piece's own line in the bill and what the drawing was made from, in the column on the right. */
+function checkColumn(sheet: { readonly mark: string; readonly pdf: Uint8Array }, grade: string, quantity: number, origin: string): Check {
+  const c = printedColumn(sheet.pdf, sheet.mark, ""), row = c.rows.find((r) => r[0] === sheet.mark), problems = [...c.problems, ...unreadable(sheet.pdf)];
+  for (const s of [FABRICATION_LABEL, "NOT CHECKED", "NOT APPROVED"]) if (!c.text.includes(s)) problems.push(`does not say "${s}"`);
+  if (!c.text.replace(/\s+/g, " ").includes(lettered(`${FABRICATION_NOTE}. ${origin}`))) problems.push("does not say what it was made from");
+  if (row?.[1] !== String(quantity) || row[4] !== grade) problems.push(`does not bill ${quantity} ${sheet.mark} of ${grade}`);
+  return { check: `Bill of materials and title block of ${sheet.mark}`, problems };
 }
 
 function checkLists(csv: string, marks: readonly [string, string], r: ShearPlateRequest, size: (mm: number) => string): Check {

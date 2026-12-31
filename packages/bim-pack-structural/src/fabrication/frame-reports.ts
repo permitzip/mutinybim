@@ -5,10 +5,10 @@ import type { FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
 import type { FootState, JointState, MemberState } from "./frame-joints";
 import type { JobChanges } from "./frame-record";
-import type { FrameJob } from "./frame-request";
+import { notStated, type FrameJob } from "./frame-request";
 
 /** The job's registers as spreadsheets: pieces, assemblies, field bolts joint by joint, drawings, what is left out, and what was checked. */
-export type ExceptionKind = "missing_input" | "unsupported" | "withheld" | "note" | "not_covered" | "changed";
+export type ExceptionKind = "missing_input" | "not_stated" | "unsupported" | "withheld" | "note" | "not_covered" | "changed";
 /** One thing a person has to know before using these files, and what it is about. */
 export interface FrameException { readonly kind: ExceptionKind; readonly about: string; readonly says: string }
 export interface DrawingRow { readonly number: string; readonly title: string; readonly kind: string; readonly revision: string; readonly date: string; readonly state: "new" | "changed" | "unchanged"; readonly file: string }
@@ -32,12 +32,15 @@ export const pieceRegister = ({ head, members, expected: e, core }: RegisterInpu
   ]);
 };
 
+const NONE = "not stated";
+/** How many and of what grade, or that nobody stated it. */
+const loose = (each: number | undefined, of: number, grade: string | undefined): readonly [Cell, Cell] => (each === 0 ? [0, ""] : [each === undefined ? NONE : each * of, grade ?? NONE]);
 /** Every place a bolt or rod goes, so the field can count them joint by joint. */
 export const boltRegister = ({ head, expected: e, core }: RegisterInput): string => {
   const held = new Map(core.assemblies.flatMap((q) => q.ids.map((id) => [id, q.mark] as const))), plate = new Map(core.marks.flatMap((q) => q.ids.map((id) => [id, q.mark] as const)));
-  return csv(head, ["Joint", "Fastener", "Quantity", "Diameter (mm)", "Length (mm)", "Grip (mm)", "Hole (mm)", "Grade", "Joins", "To", "Plate mark"], [
-    ...e.joints.map((j) => [j.key, "field bolt", j.spec.boltRows, mm(j.spec.boltDiameter), mm(j.spec.boltLength), mm(j.gripMm), mm(j.spec.holeDiameter), j.spec.boltGrade, held.get(j.beam) ?? "", held.get(j.support) ?? "", plate.get(j.plateId) ?? ""]),
-    ...e.bases.map((b) => [b.key, "anchor rod", 4, mm(b.spec.rodDiameter), mm(b.rodLengthMm), "", mm(b.spec.holeDiameter), b.spec.rodGrade, held.get(b.column) ?? "", "concrete, by others", plate.get(b.plateId) ?? ""]),
+  return csv(head, ["Joint", "Fastener", "Quantity", "Diameter (mm)", "Length (mm)", "Grip (mm)", "Hole (mm)", "Grade", "Nuts", "Nut grade", "Washers", "Washer grade", "Installation", "Joins", "To", "Plate mark"], [
+    ...e.joints.map((j) => [j.key, "field bolt", j.spec.boltRows, mm(j.spec.boltDiameter), mm(j.spec.boltLength), mm(j.gripMm), mm(j.spec.holeDiameter), j.spec.boltGrade, ...loose(j.spec.fastening?.nutsPerBolt, j.spec.boltRows, j.spec.fastening?.nutGrade), ...loose(j.spec.fastening?.washersPerBolt, j.spec.boltRows, j.spec.fastening?.washerGrade), j.spec.fastening?.installation ?? NONE, held.get(j.beam) ?? "", held.get(j.support) ?? "", plate.get(j.plateId) ?? ""]),
+    ...e.bases.map((b) => [b.key, "anchor rod", 4, mm(b.spec.rodDiameter), mm(b.rodLengthMm), "", mm(b.spec.holeDiameter), b.spec.rodGrade, ...loose(b.spec.rodHardware?.nutsPerRod, 4, b.spec.rodHardware?.nutGrade), 4, `plate washer, ${b.spec.plateGrade}`, b.spec.rodHardware?.setting ?? NONE, held.get(b.column) ?? "", "concrete, by others", plate.get(b.plateId) ?? ""]),
   ]);
 };
 
@@ -62,12 +65,17 @@ export function checkRegisters(files: { readonly pieces: string; readonly bolts:
 }
 
 /** What a person has to know, from the job's own findings. */
-export function exceptionsOf({ job, members, joints, feet, grids, notes, warnings, notCovered, changes }: {
+export function exceptionsOf({ job, members, joints, feet, grids, notes, warnings, notCovered, changes, north, reused }: {
+  readonly reused: readonly string[];
+  readonly north: number | null;
   readonly job: FrameJob; readonly members: readonly { readonly id: string; readonly state: string; readonly reasons: readonly string[] }[]; readonly joints: readonly JointState[]; readonly feet: readonly FootState[]; readonly grids: boolean;
   readonly notes: readonly string[]; readonly warnings: readonly { readonly ref: string; readonly text: string }[]; readonly notCovered: readonly string[]; readonly changes: JobChanges | null;
 }): readonly FrameException[] {
   const open = [...joints, ...feet].flatMap((j) => (j.status === "ready" ? [] : j.reasons.map((says): FrameException => ({ kind: j.status === "unsupported" ? "unsupported" : "missing_input", about: j.key, says }))));
+  const used = new Set([...joints, ...feet].flatMap((j) => (j.status === "ready" && j.specification ? [j.specification] : []))), left = [...job.specifications.values(), ...job.baseSpecifications.values()].flatMap((s) => (s.status === "ready" && used.has(s.name) ? notStated(s.value).map((k): FrameException => ({ kind: "not_stated", about: s.name, says: `${s.value.kind === "single_plate" ? "fastening" : "rodHardware"}.${k} is not stated, so the drawings and the bolt register say so` })) : []));
   return [
+    ...reused.map((id): FrameException => ({ kind: "changed", about: id, says: "its ID was used again since the last issue. It is another member, so it takes over no mark, revision or other history" })), ...left, ...(north === null ? [{ kind: "not_stated" as const, about: "the plans", says: "the model does not say where true north is, so no plan shows it. Set it with set_true_north, and read \"site\" in the script's reads.kinds" }] : []),
+    ...(["project", "job", "drawnBy"] as const).flatMap((k) => (job.titleBlock[k] ? [] : [{ kind: "not_stated" as const, about: "the title blocks", says: `titleBlock.${k} is not stated` }])),
     ...job.missing.map((says): FrameException => ({ kind: "missing_input", about: "the whole job", says })), ...open,
     ...members.flatMap((m) => (m.state === "withheld" ? [{ kind: "withheld" as const, about: m.id, says: m.reasons.join(". ") || "left out" }] : [])),
     ...(job.bases ? [] : [{ kind: "not_covered" as const, about: "every column's base", says: "the job leaves column bases out, so there is no base plate, anchor rod or anchor rod plan" }]),

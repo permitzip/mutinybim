@@ -19,9 +19,12 @@ export function inchText(inch) {
   while (f && f % 2 === 0) { f /= 2; d /= 2; }
   return (inch < 0 && n ? '-' : '') + (f ? (whole ? whole + ' ' : '') + f + '/' + d : String(whole));
 }
+let feetFrom = 12;   // MutinyBIM change: inches from which a length is written in feet
+/** MutinyBIM change: what `make` writes is in inches alone, up to eight feet: 15", not 1'-3". A plate is ordered, cut and set out so. */
+export function inInches(make) { const was = feetFrom; feetFrom = 96; try { return make(); } finally { feetFrom = was; } }
 const inFeet = (mm) => {
   const n = Math.round(Math.abs(mm) / 25.4 * 16), sg = mm < 0 && n ? '-' : '';
-  if (n < 12 * 16) return sg + inchText(n / 16) + '"';
+  if (n < feetFrom * 16) return sg + inchText(n / 16) + '"';
   const i = n % 192;
   return sg + Math.floor(n / 192) + "'-" + (i && i < 16 ? '0 ' : '') + inchText(i / 16) + '"';   // 1'-0 1/16", not 1'-1/16"
 };
@@ -47,10 +50,15 @@ export const levelText = (mm) => {
 /** A plate's name: PL10x150 → PL3/8"x5 7/8"; any other name, and every name in millimeters, as it is. */
 export function plateText(name) {
   const m = units === 'ftin' && /^PL(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(name));
-  return m ? 'PL' + inFeet(+m[1]) + 'x' + inFeet(+m[2]) : name;
+  return m ? inInches(() => 'PL' + inFeet(+m[1]) + 'x' + inFeet(+m[2])) : name;
 }
 /** A sheet's sentence keeps no " mm" after a length that already carries its inch mark. */
-export const unitText = (s) => (units === 'ftin' ? String(s).replace(/"\s*(?:mm\b|мм|مم|մմ|მმ|ມມ)/g, '"') : String(s));
+export const unitText = (s) => wordsText(units === 'ftin' ? String(s).replace(/"\s*(?:mm\b|мм|مم|մմ|მმ|ມມ)/g, '"') : String(s));
+// MutinyBIM change: a sheet's words in capitals, as US shops letter them. A mark, a size and a grade keep their own letters.
+let caps = false;
+export function setCapitals(on) { caps = on === true; }
+const OWN = /\d|^(?:x|mm|kg|lb|Gr)$/;
+export const wordsText = (s) => (caps ? String(s).split(/(\s+|,|\(|\))/).map((w) => (OWN.test(w) ? w : w.toUpperCase())).join('') : String(s));
 const LB = 2.2046226218;
 /** A weight given in kilograms: kilograms, or pounds. */
 export const weightText = (kg, dec = 1) => (units === 'ftin' ? kg * LB : kg).toFixed(dec);
@@ -63,6 +71,9 @@ export const headText = (s) => (units !== 'ftin' ? s : String(s).replace(/[(（]
 // MutinyBIM change: a sheet in feet and inches is drawn to the scales US shops use, and says so in their words.
 const US_SCALES = [[1, 'Full size'], [2, '6"'], [4, '3"'], [8, '1 1/2"'], [12, '1"'], [16, '3/4"'], [24, '1/2"'], [32, '3/8"'], [48, '1/4"'], [64, '3/16"'], [96, '1/8"'], [128, '3/32"'], [192, '1/16"'], [384, '1/32"'], [768, '1/64"']];
 const US_STEPS = US_SCALES.map(([n]) => n), US_WORDS = new Map(US_SCALES.map(([n, w]) => [n, n === 1 ? w : w + " = 1'-0\""]));
+/** How much larger than laid out the sheet is printed (paper.js `print`): a view laid out at 1:n is printed at 1:n/print, and that is a scale of the list. */
+let print = 1;
+export function setPrintScale(k) { print = k || 1; }
 /** The scales a view may take, largest first: `metric` as it stands, or the US ones. */
-export const scaleSteps = (metric) => (ftin() ? US_STEPS : metric);
-export const scaleText = (n) => (ftin() && US_WORDS.get(n)) || '1:' + n;
+export const scaleSteps = (metric) => (ftin() ? US_STEPS : metric).map((n) => n * print);
+export const scaleText = (n) => { const k = Math.round(n / print * 1e6) / 1e6; return (ftin() && US_WORDS.get(k)) || '1:' + k; };

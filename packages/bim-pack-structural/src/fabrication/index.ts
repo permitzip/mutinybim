@@ -4,6 +4,7 @@ import { ExportTargetError, type ExportTargetDef } from "@permitzip/bim-kernel/f
 import { storedZip } from "@permitzip/bim-kernel/stored-zip";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { FABRICATION_ISSUE, fabricationIssues } from "./issue-record";
 import { framePackage, type FramePackage } from "./frame-package";
 import { FABRICATION_LABEL, shearPlatePackage } from "./shear-plate";
 
@@ -68,6 +69,23 @@ export const FRAME_FABRICATION_READ: PackReadDef = {
     if ("problems" in made) return { refused: said(made.problems) };
     const asked = typeof input === "object" && input !== null && "output" in input && input.output !== undefined ? withheldBecause(made, input.output) : null;
     return asked ? { refused: asked } : { ...made.report, files: made.files.map((f) => f.name) };
+  },
+};
+
+/** The issues of a job that the model keeps, oldest first. */
+export const FRAME_ISSUES_READ: PackReadDef = {
+  id: "struct.steel_frame_issues",
+  label: "Structural: lists the issues of a steel frame's fabrication files that the model keeps, with every drawing, member mark and file digest of each",
+  run(model, input, scope) {
+    const asked = z.strictObject({ keepAs: z.string().min(1) }).safeParse(input);
+    if (!asked.success) return { refused: "Name the job in keepAs." };
+    if (!scope?.holdsAll(FABRICATION_ISSUE)) return { refused: `Add "${FABRICATION_ISSUE}" to the script's reads.kinds.` };
+    const line = fabricationIssues(model, asked.data.keepAs);
+    if ("problems" in line) return { refused: said(line.problems) };
+    return { issues: line.issues.map(({ id, record }) => {
+      const { revision, date, note, modelRevision } = record.revisions.at(-1) ?? { revision: "", date: "", note: "", modelRevision: 0 }, drawings = new Map(record.sheets.map((s) => [s.sheet, { number: s.number, revision: s.rev, date: s.date }]));
+      return { id, revision, date, note, modelRevision, drawings: [...drawings.values()], members: record.members.map((m) => ({ id: m.id, mark: m.mark, assembly: m.assembly })), files: record.files.map((f) => ({ name: f.name, revision: f.rev, sha384: f.sha384 })) };
+    }) };
   },
 };
 

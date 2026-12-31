@@ -7,7 +7,7 @@ import { readNc1, readSheet } from "../src/fabrication/checks";
 import type { FrameCoreResult } from "../src/fabrication/core.js";
 import { checkJobFiles, MANIFEST_NAME } from "../src/fabrication/frame-manifest";
 import { framePackage, type FrameOptions, type FramePackage } from "../src/fabrication/frame-package";
-import { unreadable } from "../src/fabrication/frame-sheets";
+import { unreadable } from "../src/fabrication/frame-page";
 import { gridFrame, JOB, METRIC_JOB, SPECIFICATIONS, steelFrame } from "./steel-frame-kit";
 
 const IN = 25.4, DAY = "2026-12-30T00:00:00Z", model = steelFrame();
@@ -53,12 +53,12 @@ describe("a small steel frame", () => {
     expect(nc1("c1")).toMatchObject({ quantity: 6, holes: [], order: "NOT FOR FABRICATION" });
   });
 
-  it("writes 16 drawings, 7 NC1 files, 3 cutting files, the 3D model, the lists, 5 registers and the manifest, all labeled", () => {
+  it("writes 15 drawings, 7 NC1 files, 3 cutting files, the 3D model, the lists, 5 registers and the manifest, all labeled", () => {
     const names = whole.files.map((f) => f.name);
-    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([16, 7, 3, 1, 6, 1]);
+    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([15, 7, 3, 1, 6, 1]);
     for (const f of whole.files) {
       expect(f.name).toMatch(/^NOT-FOR-FABRICATION_/);
-      expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(f.name.endsWith(".nc1") || f.name.endsWith(".ifc") ? /NOT FOR FABRICATION/ : /NOT FOR FABRICATION[^]*provisional/);
+      expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(f.name.endsWith(".nc1") || f.name.endsWith(".ifc") ? /NOT FOR FABRICATION/ : /NOT FOR FABRICATION[^]*provisional/i);
       if (typeof f.data !== "string") expect(readSheet(f.data).map((t) => t.text)).toContain("COLUMN BASE DETAILS ARE MISSING");
     }
   });
@@ -90,17 +90,18 @@ describe("other frames", () => {
     ["six bays with two fillers each", { across: 3, up: 2, bayFt: [25, 30], fillers: [1 / 3, 2 / 3] }, 41, 1],
     ["fillers near a column and in the middle", { across: 2, up: 1, bayFt: [16, 20], fillers: [0.12, 0.5] }, 17, 1],
     ["four bays turned 30 degrees", { across: 2, up: 2, bayFt: [20, 24], fillers: [1 / 3, 2 / 3], turnDeg: 30 }, 29, 1],
-    ["eight bays", { across: 8, up: 1, bayFt: [16, 20], fillers: [0.35, 0.65] }, 59, 1],
-    ["twelve bays, on two plans", { across: 12, up: 1, bayFt: [16, 20], fillers: [0.35, 0.65] }, 87, 2],
+    ["five bays in a row", { across: 5, up: 1, bayFt: [16, 20], fillers: [0.35, 0.65] }, 38, 1],
+    ["eight bays, on two plans", { across: 8, up: 1, bayFt: [16, 20], fillers: [0.35, 0.65] }, 59, 2],
+    ["twelve bays, on three plans", { across: 12, up: 1, bayFt: [16, 20], fillers: [0.35, 0.65] }, 87, 3],
   ])("draws %s with nothing printed over", (_name, grid, members, plans) => {
     const { model: m, members: ids, joints } = gridFrame(grid), p = made({ ...JOB, members: ids, joints }, m), drawn = p.files.filter((f) => f.name.includes("plan-"));
     expect(ids).toHaveLength(members);
     expect(p.report.complete).toBe(true);
     expect(drawn).toHaveLength(plans);
     const words = drawn.flatMap((f) => (typeof f.data === "string" ? [] : readSheet(f.data).map((t) => t.text)));
-    if (plans > 1) expect(words).toEqual(expect.arrayContaining(["E-1", "E-2", "Plan at beam tops, 2 of 2"]));
+    if (plans > 1) expect(words).toEqual(expect.arrayContaining(["E-1", "E-2", `PLAN AT BEAM TOPS, 2 OF ${plans}`]));
     // Each member once, whichever plan it is on.
-    expect(words.filter((w) => / \w+ W/.test(w))).toHaveLength(members);
+    expect(words.filter((w) => /^[BC]\d+ W\d+x\d+( \[\+12'-0"\])?$/.test(w))).toHaveLength(members);
   });
 });
 
@@ -123,7 +124,7 @@ describe("what a frame still needs", () => {
     for (const f of p.files.filter((q) => q.name !== MANIFEST_NAME)) expect(f.name).toContain("_PARTIAL_");
     expect(String(p.files.find((f) => f.name.includes("_lists_"))?.data)).toMatch(/PARTIAL: 2 of 15 members withheld, 1 of 18 joints not ready[^]*Withheld: c00[^]*Not ready: b00:start/);
     const plan = readSheet(p.files.find((f) => f.name.includes("plan-"))?.data as Uint8Array).map((t) => t.text);
-    expect(plan).toEqual(expect.arrayContaining(["C00 WITHHELD W10x33", "B00 WITHHELD W12x26"]));
+    expect(plan).toEqual(expect.arrayContaining(["C00 WITHHELD W10x33", "B00 WITHHELD W12x26 [+12'-0\"]"]));
     expect(manifest(p).pieces.filter((q: { state: string }) => q.state === "withheld").map((q: { id: string }) => q.id)).toEqual(["c00", "b00"]);
   });
 
@@ -253,7 +254,7 @@ describe("the export", () => {
   const partial = { ...JOB, joints: without("b00", "start") };
 
   it("writes one ZIP for a complete job", () => {
-    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION: 33 pieces, 60 bolts, 16 drawings and 7 NC1 files", counts: { drawings: 16, nc1: 7, withheld: 0 } });
+    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION: 33 pieces, 60 bolts, 15 drawings and 7 NC1 files", counts: { drawings: 15, nc1: 7, withheld: 0 } });
   });
   it("writes a partial job only when asked to, and says so", () => {
     expect(() => write(pieces({ ...partial, output: "complete_job" }))).toThrow(/not complete\. b00:start \(missing_input\).*Nothing was written/);

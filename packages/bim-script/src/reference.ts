@@ -15877,7 +15877,7 @@ export interface ShearPlateFabricationSpec {
   readonly beamGrade?: string;
   readonly columnGrade?: string;
   readonly drawingUnits: "feet_inches" | "millimeters";
-  readonly paper: "A3" | "A2" | "ANSI-B" | "ANSI-C" | "ANSI-D";
+  readonly paper: "ARCH-D" | "ANSI-B" | "ANSI-C" | "ANSI-D" | "A3" | "A2";
   readonly label?: string;
   readonly fileName?: string;
 }
@@ -15931,6 +15931,12 @@ export interface SinglePlateSpecification {
   readonly weldSize?: Measure;
   /** From the support's nearest steel to the beam's end: a column's flange, or the tips of the flanges beside a web. */
   readonly beamEndGap?: Measure;
+  /** What the design says of the fasteners beside their size. Anything left out is printed as not stated and listed. */
+  readonly fastening?: {
+    readonly holeType?: "standard" | "oversize"; readonly nutsPerBolt?: number; readonly nutGrade?: string; readonly washersPerBolt?: number; readonly washerGrade?: string;
+    /** Which side the washer is on, and how the bolts are tightened, in the document's words. */
+    readonly washerPlace?: string; readonly installation?: string;
+  };
 }
 
 /** A base plate under a column, with four rods set in concrete by others. */
@@ -15961,6 +15967,8 @@ export interface BasePlateSpecification {
   readonly washerHole?: Measure;
   readonly weldType?: "fillet_all_around";
   readonly weldSize?: Measure;
+  /** What the design says of the rods beside their size. Anything left out is printed as not stated and listed. */
+  readonly rodHardware?: { readonly nutsPerRod?: number; /** Of these, how many go under the plate, to level it. */ readonly nutsUnderPlate?: number; readonly nutGrade?: string; /** How the plate is set and leveled, in the document's words. */ readonly setting?: string };
 }
 
 /** The \`job-record.json\` of the last ZIP, whole and unchanged. */
@@ -15979,15 +15987,19 @@ export interface SteelFrameJob {
     /** The side of the beam's web the plate is on, for someone at the support looking along the beam. */
     readonly plateSide?: "left_from_support" | "right_from_support";
     readonly drawingUnits?: "feet_inches" | "millimeters";
-    readonly paper?: "A3" | "A2" | "ANSI-B" | "ANSI-C" | "ANSI-D";
+    readonly paper?: "ARCH-D" | "ANSI-B" | "ANSI-C" | "ANSI-D" | "A3" | "A2";
   };
   /** \`in_this_job\` needs a base plate in \`bases\` for every column. \`not_in_this_job\` leaves every column's base detail out and says so. */
   readonly columnBases?: "in_this_job" | "not_in_this_job";
   /** Which base plate goes under which column. */
   readonly bases?: readonly { readonly column: string; readonly specification: string }[];
+  /** What the model does not know, for the title block of every sheet. Left out, a cell reads NOT STATED. Nobody can be named as having checked or approved. */
+  readonly titleBlock?: { readonly project?: string; readonly job?: string; readonly drawnBy?: string };
   /** The revision these files are given out as. Marks are then kept, and the ZIP carries \`job-record.json\` for the next issue. */
   readonly issue?: { readonly revision: string; readonly date: string; readonly note: string };
-  /** The record from the last ZIP. Marks stay with their steel, an unchanged sheet keeps its revision, and the report says what changed. */
+  /** The name the model keeps this job's issues under, such as \`"Frame 1"\`. The export then adds one edit that saves this issue in the model, and goes on from the last one by itself. Needs \`issue\`, \`"struct.fabrication_issue"\` in \`reads.kinds\`, and steel that is already saved. */
+  readonly keepAs?: string;
+  /** Only for a job with no issue in the model yet: the record from the last ZIP. Marks stay with their steel, an unchanged sheet keeps its revision, and the report says what changed. */
   readonly previous?: SteelFrameJobRecord;
   /** Needed only where the model states no grade. One that disagrees with the model is refused. */
   readonly beamGrade?: string;
@@ -16035,6 +16047,16 @@ export interface SteelFrameFabricationReport {
   /** What nobody has checked. Read it to the person before they use the files. */
   readonly notCovered: readonly string[];
   readonly files: readonly string[];
+}
+
+/** The issues of a job that the model keeps, oldest first: what each gave out, and from which model revision. */
+export interface SteelFrameIssue {
+  readonly id: string; readonly revision: string; readonly date: string; readonly note: string; readonly modelRevision: number;
+  /** Every drawing as it stood at that issue, with its own revision. */
+  readonly drawings: readonly { readonly number: string; readonly revision: string; readonly date: string }[];
+  /** Every member with the marks it had. */
+  readonly members: readonly { readonly id: string; readonly mark: string; readonly assembly: string }[];
+  readonly files: readonly { readonly name: string; readonly revision: string; readonly sha384: string }[];
 }
 
 export interface FabricDuctOutletsSpec extends FabricDuctBodySpec {

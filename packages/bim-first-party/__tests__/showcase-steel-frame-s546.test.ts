@@ -36,6 +36,6 @@ describe("Showcase S-546: the steel a frame fabrication job reads", () => {
     const own = (id: string) => `s546-${id}`;
     const job = { ...BUILDING_JOB, output: "complete_job", members: BUILDING_JOB.members.map(own), joints: BUILDING_JOB.joints.map((j) => ({ ...j, beam: own(j.beam) })), bases: BUILDING_JOB.bases.map((b) => ({ ...b, column: own(b.column) })) };
     const made = withModelStatePacks(model, () => exportTo("struct.steel_frame_fabrication", { model, project: { id: "showcase", name: "Showcase" }, timeStamp: "2026-12-30T00:00:00Z", scope: { kind: "elements", ids: job.members.map(asElementId) }, options: { request1: JSON.stringify(job).match(/.{1,200}/g) ?? [] } }));
-    expect(made.row).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", counts: { drawings: 28, nc1: 11, bolts: 60, anchor_rods: 24, withheld: 0 } });
+    expect(made.row).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", counts: { drawings: 26, nc1: 11, bolts: 60, anchor_rods: 24, withheld: 0 } });
   });
 });

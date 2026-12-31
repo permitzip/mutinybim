@@ -15,7 +15,9 @@ const SHEET = z.strictObject({
   says: z.string().max(4000), modelRevision: count, parts: z.record(z.string(), z.string().max(16)).optional(),
 });
 const MARK = z.strictObject({ id: text, m: z.string().max(12), p: count, s: z.string().regex(/^[0-9A-F]{16}$/), ids: z.array(text).max(20_000) });
-const MEMBER = z.strictObject({ id: text, kind: z.enum(["beam", "column"]), section: text, grade: text, at: z.tuple([z.number(), z.number(), z.number()]), to: z.tuple([z.number(), z.number(), z.number()]), turn: z.number(), mark: z.string().max(12), assembly: z.string().max(12), steel: text });
+const MEMBER = z.strictObject({ id: text, kind: z.enum(["beam", "column"]), section: text, grade: text, at: z.tuple([z.number(), z.number(), z.number()]), to: z.tuple([z.number(), z.number(), z.number()]), turn: z.number(), mark: z.string().max(12), assembly: z.string().max(12), steel: text,
+  /** How often the model had changed this member. One made again under the same ID starts over. */
+  version: count.optional() });
 const FILE = z.strictObject({ name: text, sha384: z.string().regex(/^sha384:[0-9a-f]{96}$/), rev: z.string().max(3) });
 export const JOB_RECORD = z.strictObject({
   status: z.literal("NOT FOR FABRICATION"), recordVersion: z.literal(RECORD_VERSION), model: text,
@@ -39,6 +41,15 @@ export interface JobChanges {
 
 const apart = (a: readonly number[], b: readonly number[]): boolean => a.some((v, i) => Math.abs(v - (b[i] ?? Number.NaN)) > 0.01);
 
+type Known = Pick<RecordMember, "id" | "kind" | "version">;
+/** True when a member's ID now belongs to another member: made again after the record, or of another kind. */
+const reused = (was: Known, is: Known | undefined): boolean => is !== undefined && (was.kind !== is.kind || (was.version !== undefined && is.version !== undefined && is.version < was.version));
+/** A record without what it says of members whose IDs were used again, so a new member takes over no mark and no history. */
+export function withoutReused(record: JobRecord, now: readonly Known[]): { readonly record: JobRecord; readonly reused: readonly string[] } {
+  const by = new Map(now.map((m) => [m.id, m])), gone = new Set(record.members.filter((m) => reused(m, by.get(m.id))).map((m) => m.id));
+  return { reused: [...gone], record: gone.size ? { ...record, members: record.members.filter((m) => !gone.has(m.id)), marks: record.marks.map((m) => ({ ...m, ids: m.ids.filter((id) => !gone.has(id)) })) } : record };
+}
+
 /** What is different from the files given out before, member by member, mark by mark and file by file. */
 export function changesFrom(before: JobRecord, now: JobRecord): JobChanges {
   const both = <T>(a: readonly T[], b: readonly T[], key: (t: T) => string): readonly (readonly [string, T | undefined, T | undefined])[] => {
@@ -48,8 +59,8 @@ export function changesFrom(before: JobRecord, now: JobRecord): JobChanges {
   const kind = (was: unknown, is: unknown, what: readonly string[]): Change => (!was ? "new" : !is ? "removed" : what.length ? "changed" : "unchanged");
   const members = both(before.members, now.members, (m) => m.id).map(([id, was, is]) => {
     const what = !was || !is ? [] : [
-      // One ID on another kind of member, or far from where it was, may be an ID used again. A person has to look.
-      ...(was.kind !== is.kind ? [`${id} was a ${was.kind} and is now a ${is.kind}. Its ID may have been used again`] : []),
+      // An edit raises a member's version, so one that differs at the version it had was not edited. A person has to look.
+      ...(was.version && was.version === is.version && (was.section !== is.section || apart(was.at.slice(0, 2), is.at.slice(0, 2)) || apart(was.to.slice(0, 2), is.to.slice(0, 2))) ? [`differs with no edit of ${id} itself, so its type, its grid or its level changed, or its ID was used again`] : []),
       ...(was.section !== is.section ? [`section ${was.section} to ${is.section}`] : []), ...(was.grade !== is.grade ? [`grade ${was.grade} to ${is.grade}`] : []),
       ...(apart(was.at, is.at) || apart(was.to, is.to) || Math.abs(was.turn - is.turn) > 1e-6 ? ["place, length or turn in the model"] : []),
       ...(was.steel !== is.steel ? ["its own cuts, holes or length"] : []), ...(was.mark !== is.mark ? [`piece mark ${was.mark} to ${is.mark}`] : []), ...(was.assembly !== is.assembly ? [`assembly mark ${was.assembly} to ${is.assembly}`] : []),
