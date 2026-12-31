@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
+Reference case coverage: **30/133 calcs** (80 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 6/14 (15 cases, 5 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
-| `electrical` | 5 / 13 | 9 | 4 |
+| `electrical` | 6 / 14 | 15 | 5 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 12 / 62 | 40 | 4 |
-| **Total** | **29 / 132** | **74** | **22** |
+| **Total** | **30 / 133** | **80** | **23** |
 
 ## Calculations
 
@@ -38,6 +38,7 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `civil.swept_path` | Vehicle swept-path turning envelope & obstacle clearance (AASHTO / NFPA 1901) | civil | Runs a pure-TS kinematic Ackerman / bicycle & articulated-trailer swept-path simulation for fire apparatus, SU-30, refuse truck, WB-50, WB-67, or a project-supplied custom vehicle along a centerline, outputting body envelope, tire tracks, clearance buffer, min turning radius, and obstacle conflicts with curb lines, planting beds, parking bays, building footprints and solids standing above the pavement. The result counts what it compared. Optional terrain checks screen grade, cross slope, break-over and overhangs on a named surface. Preliminary: check it against the project's vehicle and the adopted fire code. | none yet |
 | `civil.time_of_concentration` | Time of concentration (Kirpich / TR-55) | civil | Computes catchment time of concentration (minutes) using Kirpich (1940) or multi-segment USDA NRCS TR-55 (sheet, shallow concentrated, and open-channel flow) with a minimum inlet time floor, optional IDF intensity lookup, and optional composite C. | 2 (2 hand; 1 edge) |
 | `civil.utility_demand` | Site water and sanitary demand (Harmon peaking) | civil | Computes potable water average/peak-day/peak-hour demand and sanitary average/peak flow (GPD, GPM, cfs) using Harmon peaking from explicit use rows and/or live model space elements. | none yet |
+| `electrical.arc_flash_ieee1584` | Arc-flash incident energy and boundary (IEEE Std 1584-2018 / NFPA 70E-2024) | electrical | Three-phase AC arc-flash hazard calculation per IEEE Std 1584-2018 (0.208–15 kV; VCB, VCBB, HCB, VOA, HOA): intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7, Eq. 11–15), incident energy (cal/cm² and J/cm²) and 1.2 cal/cm² arc-flash boundary (Tables 3–5) evaluated at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 PPE category. | 6 (2 published, 4 hand; 1 edge) |
 | `electrical.photometrics_egress` | Modeled egress lighting against configured criteria (NFPA 101 / IBC basis) | electrical | Evaluates emergency/egress floor-plane (Z = 0" AFF) illuminance using strictly emergency-backed luminaires (battery pack, generator circuit, inverter, or emergency circuit) along corridors, stairs, exit discharge pads, and explicit egress paths against NFPA 101 §7.9.2.1 & IBC §1008.3.5 initial (≥1.0 fc avg, ≥0.1 fc min, ≤40:1) and 90-minute end-of-discharge (≥0.6 fc avg, ≥0.06 fc min, ≤40:1) criteria. | none yet |
 | `electrical.photometrics_normal` | Normal room illuminance & LPD photometrics (IES LM-63 / ASHRAE 90.1) | electrical | Point-by-point IES LM-63 photometric illuminance calculation across active spaces/rooms (or custom zones) on a configurable grid with luminaire rotation/aim, 3D wall/slab/column occlusion ray-casting, optional 80/50/20 zonal-cavity diffuse inter-reflectance, uniformity checks, and ASHRAE 90.1 Space-by-Space LPD verification. | none yet |
 | `electrical.photometrics_site` | Exterior site lighting photometrics, uniformity & property-line spill light (IES LM-63 / RP-8) | electrical | Evaluates point-by-point IES LM-63 exterior footcandle grids draped over parking/drive/sidewalk zones (with 3D building shadow occlusion and optional TIN grade), computes IES RP-8/RP-20 uniformity (min/max/avg, max:min, avg:min), checks property-line spill light (≤ 0.5 fc default), and compiles the Exterior Luminaire Schedule. PASS requires a sampled property line and grid points in every calculation zone, with at least one zone. | none yet |

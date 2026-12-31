@@ -1,5 +1,16 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { SUPPLY_STANDARD_NAME, supplyStandardOf, type SupplyStandard } from "@permitzip/bim-pack-electrical";
+import {
+  ARC_FLASH_IEEE1584_CALC_ID,
+  SUPPLY_STANDARD_NAME,
+  arcFlashIeee1584InputSchema,
+  arcFlashIeee1584SheetOptions,
+  supplyStandardOf,
+  type ArcFlashEquipmentClass,
+  type ArcFlashIeee1584Detail,
+  type ElectrodeConfig,
+  type PpeCategory,
+  type SupplyStandard,
+} from "@permitzip/bim-pack-electrical";
 import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type InputRef, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
@@ -23,6 +34,61 @@ import { annualDaylightStudy } from "./kit-annual-daylight";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
+export type {
+  ArcFlashCaseResult,
+  ArcFlashEnclosureDetail,
+  ArcFlashEquipmentClass,
+  ArcFlashIeee1584Detail,
+  ElectrodeConfig,
+  EnclosureType,
+  PpeCategory,
+} from "@permitzip/bim-pack-electrical";
+
+/** Input specification for `electrical.arcFlashIeee1584` (IEEE Std 1584-2018 / NFPA 70E-2024). */
+export interface ArcFlashIeee1584Spec {
+  readonly equipment_label?: string;
+  readonly v_oc_kv: number;
+  readonly i_bf_ka: number;
+  readonly electrode_config: ElectrodeConfig;
+  readonly equipment_class?: ArcFlashEquipmentClass;
+  readonly gap_mm?: number;
+  readonly working_distance_mm?: number;
+  readonly enclosure_height_mm?: number;
+  readonly enclosure_width_mm?: number;
+  readonly enclosure_depth_mm?: number;
+  readonly arc_duration_ms: number;
+  readonly reduced_arc_duration_ms?: number;
+  readonly transformer_kva?: number;
+  readonly max_incident_energy_cal_cm2?: number;
+}
+
+/** Result returned by `electrical.arcFlashIeee1584`. */
+export interface ArcFlashIeee1584Result {
+  readonly calc: "electrical.arc_flash_ieee1584";
+  readonly passes: boolean;
+  readonly exceeds40Cal: boolean;
+  readonly ppeCategory: PpeCategory;
+  readonly governingCase: "nominal" | "reduced";
+  readonly incidentEnergyCalCm2: number;
+  readonly afbMm: number;
+  readonly detail: ArcFlashIeee1584Detail;
+  readonly calculation: RunResult;
+}
+
+/** Input specification for `electrical.arcFlashIeee1584Block` (live `CALC_SHEET_POINT` block). */
+export interface ArcFlashIeee1584BlockSpec extends ArcFlashIeee1584Spec {
+  /** Optional mark appended to the sheet block heading (e.g. "MCC-1"). */
+  readonly mark?: string;
+  /** Optional explicit sheet block title; defaults to an IEEE 1584-2018 / NFPA 70E-2024 heading. */
+  readonly title?: string;
+}
+
+/** Ready-to-place block payload returned by `electrical.arcFlashIeee1584Block`. */
+export interface ArcFlashIeee1584BlockOptions {
+  readonly template: "electrical.arc_flash_ieee1584";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
@@ -772,6 +838,59 @@ const BRANCH_COPPER_KEYS = knownOptionKeys<BranchWireSettings["copper"]>({ 15: t
 const BRANCH_WIRE_DECISION_KEYS = knownOptionKeys<BranchWireDecision>({ decidedBy: true, decidedAt: true, reasoning: true });
 const INSTALLATION_KEYS = knownOptionKeys<RacewayInstallation>({ grade: true, pvcSchedule: true });
 const BRANCH_WIRE_OPTIONS = knownOptionKeys<Parameters<typeof electrical.setBranchWire>[1]>({ linkId: true, phaseSize: true, necEdition: true });
+const ARC_FLASH_OPTIONS = knownOptionKeys<ArcFlashIeee1584Spec>({
+  equipment_label: true,
+  v_oc_kv: true,
+  i_bf_ka: true,
+  electrode_config: true,
+  equipment_class: true,
+  gap_mm: true,
+  working_distance_mm: true,
+  enclosure_height_mm: true,
+  enclosure_width_mm: true,
+  enclosure_depth_mm: true,
+  arc_duration_ms: true,
+  reduced_arc_duration_ms: true,
+  transformer_kva: true,
+  max_incident_energy_cal_cm2: true,
+});
+const ARC_FLASH_BLOCK_OPTIONS = knownOptionKeys<ArcFlashIeee1584BlockSpec>({
+  equipment_label: true,
+  v_oc_kv: true,
+  i_bf_ka: true,
+  electrode_config: true,
+  equipment_class: true,
+  gap_mm: true,
+  working_distance_mm: true,
+  enclosure_height_mm: true,
+  enclosure_width_mm: true,
+  enclosure_depth_mm: true,
+  arc_duration_ms: true,
+  reduced_arc_duration_ms: true,
+  transformer_kva: true,
+  max_incident_energy_cal_cm2: true,
+  mark: true,
+  title: true,
+});
+
+function arcFlashInputPayload(spec: ArcFlashIeee1584Spec): Record<string, unknown> {
+  return {
+    ...(spec.equipment_label !== undefined ? { equipment_label: spec.equipment_label } : {}),
+    v_oc_kv: spec.v_oc_kv,
+    i_bf_ka: spec.i_bf_ka,
+    electrode_config: spec.electrode_config,
+    ...(spec.equipment_class !== undefined ? { equipment_class: spec.equipment_class } : {}),
+    ...(spec.gap_mm !== undefined ? { gap_mm: spec.gap_mm } : {}),
+    ...(spec.working_distance_mm !== undefined ? { working_distance_mm: spec.working_distance_mm } : {}),
+    ...(spec.enclosure_height_mm !== undefined ? { enclosure_height_mm: spec.enclosure_height_mm } : {}),
+    ...(spec.enclosure_width_mm !== undefined ? { enclosure_width_mm: spec.enclosure_width_mm } : {}),
+    ...(spec.enclosure_depth_mm !== undefined ? { enclosure_depth_mm: spec.enclosure_depth_mm } : {}),
+    arc_duration_ms: spec.arc_duration_ms,
+    ...(spec.reduced_arc_duration_ms !== undefined ? { reduced_arc_duration_ms: spec.reduced_arc_duration_ms } : {}),
+    ...(spec.transformer_kva !== undefined ? { transformer_kva: spec.transformer_kva } : {}),
+    ...(spec.max_incident_energy_cal_cm2 !== undefined ? { max_incident_energy_cal_cm2: spec.max_incident_energy_cal_cm2 } : {}),
+  };
+}
 
 export const electrical = {
   /** Compile one documented conduit body or sweep. Saving and placing it are separate edits. */
@@ -882,6 +1001,57 @@ export const electrical = {
         additional_splice_area_in2: measureIn(spec.additionalSpliceArea, "in2"), target_pct: spec.targetPct,
       },
     });
+  },
+
+  /** Runs `electrical.arc_flash_ieee1584` (IEEE Std 1584-2018 / NFPA 70E-2024) for arcing current, reduced-current variation, enclosure CF, incident energy, arc-flash boundary, and PPE category. Read only. */
+  arcFlashIeee1584(ctx: ScriptContext, spec: ArcFlashIeee1584Spec): ArcFlashIeee1584Result {
+    if (typeof spec !== "object" || spec === null) {
+      throw new ScriptRunError("electrical.arcFlashIeee1584: pass an input object with v_oc_kv, i_bf_ka, electrode_config, and arc_duration_ms.");
+    }
+    assertKnownOptions(spec, ARC_FLASH_OPTIONS, "electrical.arcFlashIeee1584");
+    const calculation = ctx.calc({
+      calc: ARC_FLASH_IEEE1584_CALC_ID,
+      inputs: arcFlashInputPayload(spec),
+    });
+    if (!calculation.ok) throw new ScriptRunError(calculation.reason);
+    const detail = calculation.run.detail as ArcFlashIeee1584Detail;
+    return {
+      calc: ARC_FLASH_IEEE1584_CALC_ID,
+      passes: detail.passes,
+      exceeds40Cal: detail.exceeds40Cal,
+      ppeCategory: detail.ppeCategory,
+      governingCase: detail.governingCase,
+      incidentEnergyCalCm2: detail.governing.incidentEnergyCalCm2,
+      afbMm: detail.governing.afbMm,
+      detail,
+      calculation,
+    };
+  },
+
+  /** Validates IEEE 1584-2018 arc-flash inputs and builds flat options for a live `electrical.arc_flash_ieee1584` calculation block (`documents.placeCalcBlock`). */
+  arcFlashIeee1584Block(spec: ArcFlashIeee1584BlockSpec): ArcFlashIeee1584BlockOptions {
+    if (typeof spec !== "object" || spec === null) {
+      throw new ScriptRunError("electrical.arcFlashIeee1584Block: pass an input object with v_oc_kv, i_bf_ka, electrode_config, and arc_duration_ms.");
+    }
+    assertKnownOptions(spec, ARC_FLASH_BLOCK_OPTIONS, "electrical.arcFlashIeee1584Block");
+    const { mark, title, ...rest } = spec;
+    const parsed = arcFlashIeee1584InputSchema.safeParse(arcFlashInputPayload(rest));
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      throw new ScriptRunError(
+        `electrical.arcFlashIeee1584Block: ${first ? `${first.path.join(".") || "inputs"}: ${first.message}` : "invalid inputs"}`,
+      );
+    }
+    const cleanMark = typeof mark === "string" && mark.trim() ? mark.trim() : parsed.data.equipment_label;
+    const blockTitle =
+      typeof title === "string" && title.trim()
+        ? title.trim()
+        : `ARC-FLASH HAZARD ANALYSIS (IEEE 1584-2018)${cleanMark ? ` - ${cleanMark}` : ""}`;
+    return {
+      template: ARC_FLASH_IEEE1584_CALC_ID,
+      title: blockTitle,
+      options: arcFlashIeee1584SheetOptions(parsed.data, cleanMark),
+    };
   },
 
   /** Checks one box's volume against what NEC 314.16(B) asks for its contents (`nec.box_fill`). Reads nothing from the model and edits nothing. */

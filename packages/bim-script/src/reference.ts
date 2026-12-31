@@ -16092,6 +16092,95 @@ export interface WirewayFillSpec {
   readonly targetPct?: number;
 }
 
+export type ElectrodeConfig = "VCB" | "VCBB" | "HCB" | "VOA" | "HOA";
+export type ArcFlashEquipmentClass = "lv_panelboard_shallow" | "lv_panelboard_deep" | "lv_mcc" | "lv_switchgear" | "cable_junction_box" | "mv_switchgear_5kv" | "mv_mcc_5kv" | "mv_switchgear_15kv" | "mv_mcc_15kv" | "open_air";
+export type PpeCategory = "no_ppe_required" | "cat_1" | "cat_2" | "cat_3" | "cat_4" | "dangerous";
+export type EnclosureType = "typical" | "shallow" | "open_air";
+export interface ArcFlashEnclosureDetail {
+  readonly type: EnclosureType;
+  readonly heightMm: number | null;
+  readonly widthMm: number | null;
+  readonly depthMm: number | null;
+  readonly heightCapped: boolean;
+  readonly widthCapped: boolean;
+  readonly height1In: number | null;
+  readonly width1In: number | null;
+  readonly eesIn: number | null;
+  readonly cf: number;
+  readonly source: "explicit" | "table_8_default" | "open_air";
+}
+export interface ArcFlashCaseResult {
+  readonly arcingCurrentKa: number;
+  readonly arcDurationMs: number;
+  readonly incidentEnergyJCm2: number;
+  readonly incidentEnergyCalCm2: number;
+  readonly afbMm: number;
+  readonly afbIn: number;
+  readonly afbFt: number;
+}
+export interface ArcFlashIeee1584Detail {
+  readonly equipmentLabel: string | null;
+  readonly equipmentClass: ArcFlashEquipmentClass | null;
+  readonly vOcKv: number;
+  readonly iBfKa: number;
+  readonly electrodeConfig: ElectrodeConfig;
+  readonly gapMm: number;
+  readonly gapSource: "explicit" | "table_8_default";
+  readonly workingDistanceMm: number;
+  readonly workingDistanceSource: "explicit" | "table_8_default";
+  readonly enclosure: ArcFlashEnclosureDetail;
+  readonly iArc600Ka: number;
+  readonly iArc2700Ka: number | null;
+  readonly iArc14300Ka: number | null;
+  readonly varCf: number;
+  readonly reducedDurationAssumedSame: boolean;
+  readonly nominal: ArcFlashCaseResult;
+  readonly reduced: ArcFlashCaseResult;
+  readonly governingCase: "nominal" | "reduced";
+  readonly governing: ArcFlashCaseResult;
+  readonly ppeCategory: PpeCategory;
+  readonly ppeCategoryLabel: string;
+  readonly exceeds40Cal: boolean;
+  readonly limitCalCm2: number;
+  readonly passes: boolean;
+}
+export interface ArcFlashIeee1584Spec {
+  readonly equipment_label?: string;
+  readonly v_oc_kv: number;
+  readonly i_bf_ka: number;
+  readonly electrode_config: ElectrodeConfig;
+  readonly equipment_class?: ArcFlashEquipmentClass;
+  readonly gap_mm?: number;
+  readonly working_distance_mm?: number;
+  readonly enclosure_height_mm?: number;
+  readonly enclosure_width_mm?: number;
+  readonly enclosure_depth_mm?: number;
+  readonly arc_duration_ms: number;
+  readonly reduced_arc_duration_ms?: number;
+  readonly transformer_kva?: number;
+  readonly max_incident_energy_cal_cm2?: number;
+}
+export interface ArcFlashIeee1584Result {
+  readonly calc: "electrical.arc_flash_ieee1584";
+  readonly passes: boolean;
+  readonly exceeds40Cal: boolean;
+  readonly ppeCategory: PpeCategory;
+  readonly governingCase: "nominal" | "reduced";
+  readonly incidentEnergyCalCm2: number;
+  readonly afbMm: number;
+  readonly detail: ArcFlashIeee1584Detail;
+  readonly calculation: RunResult;
+}
+export interface ArcFlashIeee1584BlockSpec extends ArcFlashIeee1584Spec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ArcFlashIeee1584BlockOptions {
+  readonly template: "electrical.arc_flash_ieee1584";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
 export interface BoxFillSpec {
   readonly box?: string;

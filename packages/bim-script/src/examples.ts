@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "arc-flash-ieee1584", title: "Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)",
+    builds: "Runs IEEE Std 1584-2018 arc-flash calculations (electrical.arcFlashIeee1584) for a 480 V LV MCC (VCB) and a 4.16 kV MV switchgear bus (HCB), checking both 100% nominal I_arc and reduced I_arc_min (VarCf), enclosure size correction factor (CF), arc-flash boundary at 1.2 cal/cm², and NFPA 70E-2024 PPE categories, and places live calculation blocks on sheet E-702 via electrical.arcFlashIeee1584Block.",
+    topics: ["arc flash", "arc-flash", "IEEE 1584", "IEEE 1584-2018", "NFPA 70E", "incident energy", "arc flash boundary", "AFB", "PPE category", "VarCf", "enclosure correction factor", "VCB", "VCBB", "HCB", "VOA", "HOA", "electrical.arcFlashIeee1584", "electrical.arcFlashIeee1584Block", "electrical.arc_flash_ieee1584"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

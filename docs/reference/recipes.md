@@ -839,6 +839,18 @@ The floor, ceiling, roof and structure over a point, to set a run's or a unit's 
 
 Uses: `building.surfacesAt`, `routes.along`
 
+## Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)
+
+Task: arc flash hazard
+
+Compute three-phase AC arc-flash incident energy (cal/cm²), arcing current (I_arc and reduced I_arc_min via VarCf), enclosure size correction factor (CF), 1.2 cal/cm² arc-flash boundary (AFB), and NFPA 70E-2024 PPE category per IEEE Std 1584-2018, and place live calculation blocks on a sheet.
+
+1. Run electrical.arcFlashIeee1584(ctx, spec) with nominal voltage v_oc_kv (0.208–15 kV), bolted fault current i_bf_ka, electrode_config (VCB, VCBB, HCB, VOA, HOA), gap/working-distance/enclosure dimensions (explicit or via equipment_class Table 8 defaults), and clearing times arc_duration_ms and reduced_arc_duration_ms.
+2. Review governingCase (nominal vs reduced I_arc_min), incidentEnergyCalCm2, afbMm, ppeCategory, exceeds40Cal, and any TCC / 2-second cutoff warnings.
+3. Build live block options with electrical.arcFlashIeee1584Block(spec) and place on a drawing sheet with documents.placeCalcBlock.
+
+Uses: `electrical.arcFlashIeee1584`, `electrical.arcFlashIeee1584Block`, `documents.placeCalcBlock`
+
 ## Photometrics, daylight and egress lighting
 
 Task: photometrics

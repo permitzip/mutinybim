@@ -43,6 +43,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.conduitReview`](#electricalconduitreview): Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment.
 - [`electrical.setExtraConductors`](#electricalsetextraconductors): Replace all extra wires on one electrical link, or clear with [].
 - [`electrical.wirewayFill`](#electricalwirewayfill): Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366.
+- [`electrical.arcFlashIeee1584`](#electricalarcflashieee1584): Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations.
+- [`electrical.arcFlashIeee1584Block`](#electricalarcflashieee1584block): Validate IEEE Std 1584-2018 arc-flash inputs and return `{ template: "electrical.arc_flash_ieee1584", title, options }` ready for `documents.placeCalcBlock`.
 - [`electrical.boxFill`](#electricalboxfill): Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition).
 - [`electrical.supplyFromHost`](#electricalsupplyfromhost): Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`).
 - [`electrical.insertDisconnect`](#electricalinsertdisconnect): Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch.
@@ -1671,6 +1673,230 @@ export default defineScript({
       if (!answer.ok) throw new Error(answer.reason);
       ctx.report(enclosure, Object.fromEntries(answer.run.values.map(v => [v.key, v.value])));
     }
+  },
+});
+```
+
+</details>
+
+## electrical.arcFlashIeee1584
+
+Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations. Computes intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7), incident energy (cal/cm² and J/cm²), and 1.2 cal/cm² arc-flash boundary (Tables 3–5) at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 PPE category. Fails closed outside IEEE 1584-2018 §4.2 validity bounds and warns when reduced_arc_duration_ms is omitted. Read only.
+
+```ts
+arcFlashIeee1584(ctx: ScriptContext, spec: ArcFlashIeee1584Spec): ArcFlashIeee1584Result
+```
+
+Topics: arc flash, arc-flash, IEEE 1584, IEEE 1584-2018, NFPA 70E, NFPA 70E-2024, incident energy, cal/cm2, arc flash boundary, AFB, PPE category, arcing current, VarCf, enclosure correction factor, VCB, VCBB, HCB, VOA, HOA, electrical.arc_flash_ieee1584
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
+ * reduced arcing current variation (VarCf), enclosure size correction factor
+ * (CF), arc-flash boundary (AFB), and PPE category (`electrical.arc_flash_ieee1584`)
+ * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
+ * plus live calculation blocks placed on a new electrical sheet.
+ *
+ * Run it: `npm run example -- arc-flash-ieee1584`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-702", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 1584-2018 arc-flash hazard calculations on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate 480 V LV MCC (VCB) and 4.16 kV MV switchgear (HCB) arc-flash incident energy and boundaries per IEEE Std 1584-2018 / NFPA 70E-2024 via electrical.arcFlashIeee1584 and place live calculation blocks on a new sheet.",
+    });
+
+    const lvMccSpec = {
+      equipment_label: "MCC-1",
+      v_oc_kv: 0.48,
+      i_bf_ka: 22,
+      electrode_config: "VCB" as const,
+      gap_mm: 25,
+      working_distance_mm: 455,
+      enclosure_height_mm: 508,
+      enclosure_width_mm: 508,
+      enclosure_depth_mm: 508,
+      arc_duration_ms: 50,
+      reduced_arc_duration_ms: 80,
+    };
+
+    const mvSwgrSpec = {
+      equipment_label: "MV-SWGR-4.16kV",
+      v_oc_kv: 4.16,
+      i_bf_ka: 20,
+      electrode_config: "HCB" as const,
+      gap_mm: 104,
+      working_distance_mm: 910,
+      enclosure_height_mm: 914.4,
+      enclosure_width_mm: 914.4,
+      enclosure_depth_mm: 914.4,
+      arc_duration_ms: 200,
+      reduced_arc_duration_ms: 240,
+    };
+
+    const lvMcc = electrical.arcFlashIeee1584(ctx, lvMccSpec);
+    const mvSwgr = electrical.arcFlashIeee1584(ctx, mvSwgrSpec);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.arc_flash_ieee1584")?.references.count ?? 0;
+
+    ctx.report("Arc-flash study summary (IEEE 1584-2018 / NFPA 70E-2024)", {
+      reference_cases: checked,
+      lv_mcc: {
+        equipment: lvMcc.detail.equipmentLabel,
+        i_arc_ka: Number(lvMcc.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(lvMcc.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
+        governing_case: lvMcc.governingCase,
+        incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.round(lvMcc.afbMm),
+        ppe_category: lvMcc.ppeCategory,
+        passes: lvMcc.passes,
+      },
+      mv_switchgear: {
+        equipment: mvSwgr.detail.equipmentLabel,
+        i_arc_ka: Number(mvSwgr.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(mvSwgr.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
+        governing_case: mvSwgr.governingCase,
+        incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.round(mvSwgr.afbMm),
+        ppe_category: mvSwgr.ppeCategory,
+        passes: mvSwgr.passes,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ARC-FLASH HAZARD ANALYSIS (IEEE 1584-2018)" });
+    const lvBlock = electrical.arcFlashIeee1584Block({ ...lvMccSpec, mark: "MCC-1 (480V VCB)" });
+    const mvBlock = electrical.arcFlashIeee1584Block({ ...mvSwgrSpec, mark: "MV-SWGR (4.16kV HCB)" });
+
+    documents.placeCalcBlock(ctx, sheet, lvBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: lvBlock.title,
+      options: lvBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, mvBlock.template, { x: units.mm(25), y: units.mm(235) }, {
+      title: mvBlock.title,
+      options: mvBlock.options,
+    });
+  },
+});
+```
+
+</details>
+
+## electrical.arcFlashIeee1584Block
+
+Validate IEEE Std 1584-2018 arc-flash inputs and return `{ template: "electrical.arc_flash_ieee1584", title, options }` ready for `documents.placeCalcBlock`. Renders a live calculation sheet block sharing the exact schema and solver with `electrical.arc_flash_ieee1584`.
+
+```ts
+arcFlashIeee1584Block(spec: ArcFlashIeee1584BlockSpec): ArcFlashIeee1584BlockOptions
+```
+
+Topics: arc flash, arc-flash, calc block, sheet block, IEEE 1584, IEEE 1584-2018, NFPA 70E, incident energy, arc flash boundary, electrical.arc_flash_ieee1584, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
+ * reduced arcing current variation (VarCf), enclosure size correction factor
+ * (CF), arc-flash boundary (AFB), and PPE category (`electrical.arc_flash_ieee1584`)
+ * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
+ * plus live calculation blocks placed on a new electrical sheet.
+ *
+ * Run it: `npm run example -- arc-flash-ieee1584`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-702", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 1584-2018 arc-flash hazard calculations on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate 480 V LV MCC (VCB) and 4.16 kV MV switchgear (HCB) arc-flash incident energy and boundaries per IEEE Std 1584-2018 / NFPA 70E-2024 via electrical.arcFlashIeee1584 and place live calculation blocks on a new sheet.",
+    });
+
+    const lvMccSpec = {
+      equipment_label: "MCC-1",
+      v_oc_kv: 0.48,
+      i_bf_ka: 22,
+      electrode_config: "VCB" as const,
+      gap_mm: 25,
+      working_distance_mm: 455,
+      enclosure_height_mm: 508,
+      enclosure_width_mm: 508,
+      enclosure_depth_mm: 508,
+      arc_duration_ms: 50,
+      reduced_arc_duration_ms: 80,
+    };
+
+    const mvSwgrSpec = {
+      equipment_label: "MV-SWGR-4.16kV",
+      v_oc_kv: 4.16,
+      i_bf_ka: 20,
+      electrode_config: "HCB" as const,
+      gap_mm: 104,
+      working_distance_mm: 910,
+      enclosure_height_mm: 914.4,
+      enclosure_width_mm: 914.4,
+      enclosure_depth_mm: 914.4,
+      arc_duration_ms: 200,
+      reduced_arc_duration_ms: 240,
+    };
+
+    const lvMcc = electrical.arcFlashIeee1584(ctx, lvMccSpec);
+    const mvSwgr = electrical.arcFlashIeee1584(ctx, mvSwgrSpec);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.arc_flash_ieee1584")?.references.count ?? 0;
+
+    ctx.report("Arc-flash study summary (IEEE 1584-2018 / NFPA 70E-2024)", {
+      reference_cases: checked,
+      lv_mcc: {
+        equipment: lvMcc.detail.equipmentLabel,
+        i_arc_ka: Number(lvMcc.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(lvMcc.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
+        governing_case: lvMcc.governingCase,
+        incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.round(lvMcc.afbMm),
+        ppe_category: lvMcc.ppeCategory,
+        passes: lvMcc.passes,
+      },
+      mv_switchgear: {
+        equipment: mvSwgr.detail.equipmentLabel,
+        i_arc_ka: Number(mvSwgr.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(mvSwgr.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
+        governing_case: mvSwgr.governingCase,
+        incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.round(mvSwgr.afbMm),
+        ppe_category: mvSwgr.ppeCategory,
+        passes: mvSwgr.passes,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ARC-FLASH HAZARD ANALYSIS (IEEE 1584-2018)" });
+    const lvBlock = electrical.arcFlashIeee1584Block({ ...lvMccSpec, mark: "MCC-1 (480V VCB)" });
+    const mvBlock = electrical.arcFlashIeee1584Block({ ...mvSwgrSpec, mark: "MV-SWGR (4.16kV HCB)" });
+
+    documents.placeCalcBlock(ctx, sheet, lvBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: lvBlock.title,
+      options: lvBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, mvBlock.template, { x: units.mm(25), y: units.mm(235) }, {
+      title: mvBlock.title,
+      options: mvBlock.options,
+    });
   },
 });
 ```

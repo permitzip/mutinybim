@@ -145,6 +145,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["SeismicDriftCheckResult", 'Same<Omit<K.SeismicDriftCheckResult, "calculation">, Omit<R.SeismicDriftCheckResult, "calculation">>'],
   ["SeismicDriftBlockSpec", "Same<Parameters<typeof K.structural.seismicDriftBlock>[0], R.SeismicDriftBlockSpec>"],
   ["SeismicDriftBlockOptions", "Same<ReturnType<typeof K.structural.seismicDriftBlock>, R.SeismicDriftBlockOptions>"],
+  ["ArcFlashIeee1584Spec", "Same<Parameters<typeof K.electrical.arcFlashIeee1584>[1], R.ArcFlashIeee1584Spec>"],
+  ["ArcFlashIeee1584Result", 'Same<Omit<K.ArcFlashIeee1584Result, "calculation">, Omit<R.ArcFlashIeee1584Result, "calculation">>'],
+  ["ArcFlashIeee1584BlockSpec", "Same<Parameters<typeof K.electrical.arcFlashIeee1584Block>[0], R.ArcFlashIeee1584BlockSpec>"],
+  ["ArcFlashIeee1584BlockOptions", "Same<ReturnType<typeof K.electrical.arcFlashIeee1584Block>, R.ArcFlashIeee1584BlockOptions>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],

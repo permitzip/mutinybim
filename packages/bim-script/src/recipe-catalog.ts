@@ -76,6 +76,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Levels from a linked model": { stage: "setup" },
   "Catalogues": { stage: "setup" },
   "Ceiling and floor heights": { stage: "model" },
+  "Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)": { stage: "check", packs: ["electrical"] },
   "Photometrics, daylight and egress lighting": { stage: "check", packs: ["electrical"] },
   "CAD drafting detail views": { stage: "document" },
   "Sheet review markups": { stage: "document" },

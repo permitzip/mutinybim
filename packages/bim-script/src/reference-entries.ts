@@ -5896,6 +5896,20 @@ export default defineScript({
     topics: ["metal wireway", "wire trough fill", "wireway fill", "auxiliary gutter", "splice fill", "trough sizing", "current carrying conductors", "NEC 376.22", "NEC 366.22", "nec.wireway_fill"],
   },
   {
+    name: "electrical.arcFlashIeee1584",
+    summary: "Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations. Computes intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7), incident energy (cal/cm² and J/cm²), and 1.2 cal/cm² arc-flash boundary (Tables 3–5) at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 PPE category. Fails closed outside IEEE 1584-2018 §4.2 validity bounds and warns when reduced_arc_duration_ms is omitted. Read only.",
+    signature: "arcFlashIeee1584(ctx: ScriptContext, spec: ArcFlashIeee1584Spec): ArcFlashIeee1584Result",
+    example: kitExampleSource("arc-flash-ieee1584"),
+    topics: ["arc flash", "arc-flash", "IEEE 1584", "IEEE 1584-2018", "NFPA 70E", "NFPA 70E-2024", "incident energy", "cal/cm2", "arc flash boundary", "AFB", "PPE category", "arcing current", "VarCf", "enclosure correction factor", "VCB", "VCBB", "HCB", "VOA", "HOA", "electrical.arc_flash_ieee1584"],
+  },
+  {
+    name: "electrical.arcFlashIeee1584Block",
+    summary: "Validate IEEE Std 1584-2018 arc-flash inputs and return `{ template: \"electrical.arc_flash_ieee1584\", title, options }` ready for `documents.placeCalcBlock`. Renders a live calculation sheet block sharing the exact schema and solver with `electrical.arc_flash_ieee1584`.",
+    signature: "arcFlashIeee1584Block(spec: ArcFlashIeee1584BlockSpec): ArcFlashIeee1584BlockOptions",
+    example: kitExampleSource("arc-flash-ieee1584"),
+    topics: ["arc flash", "arc-flash", "calc block", "sheet block", "IEEE 1584", "IEEE 1584-2018", "NFPA 70E", "incident energy", "arc flash boundary", "electrical.arc_flash_ieee1584", "documents.placeCalcBlock"],
+  },
+  {
     name: "electrical.boxFill",
     summary: "Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition). You give the box volume and its contents; nothing is read from the model or assumed. Each device strap takes two allowances for each gang by the largest conductor connected to it, all internal clamps take one by the largest conductor in the box, studs and hickeys one for each kind, grounds one for the first four and a quarter for each more, and terminal blocks one each from 2023. On ok, run.values has the volume of each part, required_in3, available_in3, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. Anything left out, a conductor over 6 AWG, or a terminal block under NEC 2020 gives `Not verified` with the reason in run.issues, so say 0 or [] for none. Compared before rounding. Doesn't cover conduit bodies, pull boxes (314.28), box depth (314.24) or the canopy exception, and doesn't choose a box.",
     signature: "boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult",
@@ -11761,6 +11775,19 @@ const authoredRecipes = defineRecipes([
     uses: ["building.surfacesAt", "routes.along"],
     topics: ["ceiling height", "structure above", "floor elevation", "clearance", "surfaces"],
     example: route(`    const over = building.surfacesAt(ctx, { at: { x: units.ft(10), y: units.ft(10) }, level: "L1" });\n    const topMm = over.structureAbove?.aboveFloorMm ?? over.ceiling?.aboveFloorMm ?? 3000;\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(16), units.in(10)), system: { id: "sa-1", kind: "supply_air" }, height: units.mm(Math.max(2400, topMm - 400)), points: [{ x: units.ft(0), y: units.ft(10) }, { x: units.ft(20), y: units.ft(10) }] });`),
+  },
+  {
+    name: "Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)",
+    task: "arc flash hazard",
+    summary: "Compute three-phase AC arc-flash incident energy (cal/cm²), arcing current (I_arc and reduced I_arc_min via VarCf), enclosure size correction factor (CF), 1.2 cal/cm² arc-flash boundary (AFB), and NFPA 70E-2024 PPE category per IEEE Std 1584-2018, and place live calculation blocks on a sheet.",
+    steps: [
+      "Run electrical.arcFlashIeee1584(ctx, spec) with nominal voltage v_oc_kv (0.208–15 kV), bolted fault current i_bf_ka, electrode_config (VCB, VCBB, HCB, VOA, HOA), gap/working-distance/enclosure dimensions (explicit or via equipment_class Table 8 defaults), and clearing times arc_duration_ms and reduced_arc_duration_ms.",
+      "Review governingCase (nominal vs reduced I_arc_min), incidentEnergyCalCm2, afbMm, ppeCategory, exceeds40Cal, and any TCC / 2-second cutoff warnings.",
+      "Build live block options with electrical.arcFlashIeee1584Block(spec) and place on a drawing sheet with documents.placeCalcBlock.",
+    ],
+    uses: ["electrical.arcFlashIeee1584", "electrical.arcFlashIeee1584Block", "documents.placeCalcBlock"],
+    topics: ["arc flash", "arc-flash", "IEEE 1584", "IEEE 1584-2018", "NFPA 70E", "incident energy", "arc flash boundary", "PPE category", "electrical.arc_flash_ieee1584"],
+    example: kitExampleSource("arc-flash-ieee1584"),
   },
   {
     name: "Photometrics, daylight and egress lighting",
