@@ -679,7 +679,8 @@ export function evaluateNdsTimberColumn(i: NdsTimberColumnParsed): NdsTimberColu
   }
 
   // Utilizations and NDS Eq. 3.9-3 interaction
-  const axialUtilization = fcStressPsi / fcPrimePsi;
+  // Use the sheet's P / P_cap. Converting both to stress can turn equality into a failure.
+  const axialUtilization = pKips / axialCapacityKips;
   const axialOk = axialUtilization <= 1.0;
   const bendingXUtilization = hasStrongBending && fb1PrimePsi !== null ? fb1StressPsi / fb1PrimePsi : 0;
   const bendingYUtilization = hasWeakBending && fb2PrimePsi !== null ? fb2StressPsi / fb2PrimePsi : 0;

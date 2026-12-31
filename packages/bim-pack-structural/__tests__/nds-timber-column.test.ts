@@ -115,6 +115,24 @@ describe("struct.nds_timber_column (AWC NDS-2024 §3.7 & §3.9.2)", () => {
     );
   });
 
+  it("agrees with the sheet at the stated axial capacity and on either side of it", () => {
+    const post = { preset: "df_larch_no1", b_in: 3.5, d_in: 3.5, lx_ft: 9, P_kips: 1 };
+    const capacity = evaluateNdsTimberColumn(ndsTimberColumnInputSchema.parse(post)).axialCapacityKips;
+    expect(capacity).toBeCloseTo(5.97978207170301, 12);
+    // Around this capacity, consecutive representable values are 2^-50 kip apart.
+    for (const step of [-1, 0, 1]) {
+      const options = { ...post, P_kips: capacity + step * 2 ** -50 };
+      const result = evaluateNdsTimberColumn(ndsTimberColumnInputSchema.parse(options));
+      const spec = ndsTimberColumnSheetSpec({ options });
+      if ("refused" in spec) throw new Error(spec.refused);
+      const ev = evaluateCalcSheet(emptyModel, spec, { tables: { table: () => null }, limits: {} });
+      if ("refused" in ev) throw new Error(ev.refused);
+      expect(result.axialUtilization).toBe(ev.values.axial_dc);
+      expect(result.status).toBe(step > 0 ? "FAIL" : "PASS");
+      if (step === 0) expect(result.axialUtilization).toBe(1);
+    }
+  });
+
   it("keeps a near-limit axial failure on the same side of unity in the run and sheet", () => {
     const options = { ...NDS_TIMBER_COLUMN_EXAMPLE, lx_ft: 22, ly_ft: 22, CD: 1.6, P_kips: 6.562 };
     const out = runNdsTimberColumn(ndsTimberColumnInputSchema.parse(options));

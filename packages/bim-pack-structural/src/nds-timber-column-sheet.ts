@@ -268,6 +268,7 @@ export function ndsTimberColumnSheetSpec(request: CalcSheetBuildRequest): CalcSh
 
   return {
     template: NDS_TIMBER_COLUMN_SHEET_ID,
+    retainStepPrecision: true,
     title: text(`AWC NDS-2024 timber column check${mark ? ` - ${mark}` : ""}`),
     inputs,
     lookups: [],
