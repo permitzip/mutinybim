@@ -1264,7 +1264,14 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </ul> : <p className="text-(--mutiny-muted)">No invitations waiting.</p>}
         </CardContent>
       </Card>
-      {options.audience ? <WhoCanOpenCard audience={options.audience} /> : null}
+      {options.audience ? (
+        <WhoCanOpenCard
+          audience={options.audience}
+          modelId={model.id}
+          modelName={model.name}
+          pendingTransferRecipientId={options.offer?.recipient_id ?? null}
+        />
+      ) : null}
       </>}
       <Card>
         <CardHeader>
