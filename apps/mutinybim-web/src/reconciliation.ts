@@ -57,27 +57,38 @@ async function prepareReconciliation(models: WebModels, actor: Actor, destinatio
   };
 
   const branches: string[] = [];
-  if (plan.changes.length && !plan.missing.length && models.exportTargets) {
+  const branchImpacts = [];
+  const checkBranches = plan.changes.length > 0 && !plan.missing.length;
+  let branchCheck = checkBranches ? "unavailable" : plan.missing.length ? "missing dependencies" : "no adoption";
+  if (checkBranches && models.exportTargets) {
     const targets = await models.exportTargets(destination, reader);
-    for (const branch of targets.branches.filter(b => b.state === "open").slice(0, 12)) {
+    const open = targets.branches.filter(b => b.state === "open");
+    for (const branch of open.slice(0, 12)) {
       const admitted = () => models.copyAdmission(destination, branch.modelId, reader, true);
       if (!await admitted()) continue;
       const other = await models.headFor(destination, branch.modelId);
       if (!other) continue;
+      const projected = projectModelForAudience(other);
       const counts = new Map<string, number>();
-      for (const hit of reconciliationImpact(projectModelForAudience(other), plan.changes)) {
-        const kind = other.elements[hit.id]?.kind;
-        if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
-      }
+      const affected = reconciliationImpact(projected, plan.changes).map(({ id, nearby }) => {
+        const kind = projected.elements[id]!.kind;
+        counts.set(kind, (counts.get(kind) ?? 0) + 1);
+        return { id, kind, nearby };
+      });
       const impacts = counts.size ? "Check references and objects within 600 mm in plan · " +
         [...counts].map(([kind, n]) => n + " " + kind).join(", ") : "No references or nearby objects found. Check clearances.";
-      if (await admitted()) branches.push(branch.name + " · r" + other.revision + " · " + impacts);
+      if (!await admitted()) continue;
+      branches.push(branch.name + " · r" + other.revision + " · " + impacts);
+      branchImpacts.push({ branchId: branch.branchId, name: branch.name, revision: other.revision,
+        total: affected.length, nearby: affected.filter(hit => hit.nearby).length,
+        byKind: Object.fromEntries(counts), sample: affected.slice(0, 20), truncated: affected.length > 20 });
     }
-    if (targets.branches.filter(b => b.state === "open").length > 12) branches.push("Additional branches have not been checked.");
+    branchCheck = branchImpacts.length === open.length ? "checked" : "partial";
+    if (open.length > 12) branches.push("Additional branches have not been checked.");
   }
   if (await recheck()) throw Error("Access or Main changed. Compare again.");
   const review = { canStage, revision: source.revision, destination: main.revision, rows: plan.rows, problems: plan.problems,
-    missing: plan.missing, removed: plan.removed, branches, records: plan.writes.map(w => w.record) };
+    missing: plan.missing, removed: plan.removed, branches, branchCheck, branchImpacts, records: plan.writes.map(w => w.record) };
   const creates = plan.writes.filter(w => !main.elements[w.elementId]).length;
   return { review, stage, role, connections: plan.add, changes: { creates, edits: plan.writes.length - creates, deletes: 0 } };
 }

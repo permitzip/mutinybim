@@ -403,6 +403,7 @@ checks.openSpaceBoundaries :: openSpaceBoundaries(ctx: ScriptContext, spec: Open
 checks.orphanRuns :: orphanRuns(ctx: ScriptContext, options?: OrphanRunsOptions): OrphanRunsReport
 checks.partInventory :: partInventory(ctx: ScriptContext, spec: PartInventorySpec): PartInventoryReport
 checks.partialApplyPlan :: partialApplyPlan(ctx: ScriptContext, spec: { commands: readonly Record<string, unknown>[]; keep: readonly string[] }): { ok: boolean; same: boolean; changes: readonly { id: string; kind: string; label: string; status: "added" | "modified" | "removed"; kept: boolean }[]; kept: readonly string[]; dropped: readonly string[]; unknown: readonly string[]; missingDependencies: readonly { kept: string; needs: string }[]; problem?: string; writes: readonly { elementId: string; removed: boolean }[] }
+checks.placedPartFit :: placedPartFit(ctx: ScriptContext, spec: PlacedPartFitSpec): Promise<PartPlacementAnswer>
 checks.rebaseCommands :: rebaseCommands(ctx: ScriptContext, spec: { base: Record<string, unknown>; head?: Record<string, unknown>; commands: readonly Record<string, unknown>[]; overrideDeterminationIds?: readonly string[] }): { status: "clean" | "rebased" | "conflict"; baseRevision: number; headRevision: number; conflicts: readonly { stepIndex: number; commandType: string; code: string; message: string; elementIds: readonly string[]; blockingDeterminationIds: readonly string[]; canResolveWithOverride: boolean }[]; canAutoRebaseWithOverrides: boolean; allBlockingDeterminationIds: readonly string[] }
 checks.removeFloorFinishCoverage :: removeFloorFinishCoverage(ctx: ScriptContext, targetId: string): { readonly targetId: string }
 checks.removeOperation :: removeOperation(ctx: ScriptContext, partId: string, operationId: string): void
@@ -1319,6 +1320,7 @@ routes.planLRoute :: planLRoute(from: { x: Measure; y: Measure }, to: { x: Measu
 routes.previewDelete :: previewDelete(ctx: ScriptContext, spec: DeleteRunSpec): RunDeletePreview
 routes.proposeSpools :: proposeSpools(ctx: ScriptContext, segmentIds: readonly string[], options?: ProposeSpoolsOptions): SpoolProposal
 routes.reachableFrom :: reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability
+routes.reconnectBranch :: reconnectBranch(ctx: ScriptContext, spec: { branch: string; into: string; height?: Measure; end?: "start" | "end"; id?: string }): ReconnectedBranch
 routes.rect :: rect(width: Measure, height: Measure): RunSize
 routes.removeBranch :: removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: "disconnect" | "cascade"; openEnds?: "refuse" | "cap" | "leave"; keepTakeoff?: boolean }): { removedIds: readonly string[]; openPorts: readonly { elementId: string; port: string }[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
 routes.resize :: resize(ctx: ScriptContext, opts: ResizeRunsOptions): void

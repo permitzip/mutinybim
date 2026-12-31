@@ -1382,9 +1382,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
@@ -6091,9 +6091,19 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
-/** Values for the hosted script host.model-access. On create, supply both organization and grant or neither. */
+/** Values for host.model-access. On create, supply both organization and grant or neither.
+ * For forks, read forkStatus on Main first. Only the owner can omit permissionId when making a copy. */
 export type ModelAccessRequest =
   | { action: "status" }
+  | { action: "inbox" }
+  | { action: "outgoing" }
+  | { action: "invite"; email: string; role: "view" | "edit" }
+  | { action: "cancelInvite"; invitationId: string }
+  | { action: "answerInvite"; invitationId: string; answer: "accept" | "decline" }
+  | { action: "forkStatus" }
+  | { action: "allowFork"; recipientId: string; grantId: string; revision: number }
+  | { action: "stopFork"; recipientId: string; grantId: string; revision: number; permissionId: string }
+  | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
   | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; organization?: string | undefined; grant?: "view" | "edit" | undefined }
   | { action: "share"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" };
 export interface ModelAccessCall {
@@ -6119,6 +6129,10 @@ export interface ReconciliationRequest {
   readonly destination?: number;
   readonly name?: string;
   readonly choices?: readonly { readonly id: string; readonly action: "adopt" | "keep" | "defer"; readonly target?: string | null }[];
+  readonly state?: "new" | "ambiguous" | "match" | "accepted" | "updated" | "local edits" | "conflict";
+  readonly kind?: string;
+  readonly query?: string;
+  readonly focus?: "edits" | "conflicts" | "reference-only" | "dependencies" | "impacts" | "blocked";
   readonly offset?: number;
   readonly limit?: number;
 }
@@ -13526,6 +13540,16 @@ export interface MoveAnswer {
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
+/** Read-only candidate for one free placed part; no delivery route or edit. */
+export interface PlacedPartFitSpec {
+  readonly partId: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly rotation: Measure; readonly height: Measure; readonly restsOn?: readonly string[];
+}
+export type PartPlacementAnswer =
+  | { readonly state: "not-proven"; readonly reason: string }
+  | { readonly state: MoveAnswer["state"]; readonly staticOnly: true;
+      readonly candidate: { id: string; typeId: string; levelId: string; position: { x: number; y: number }; offsetMm: number; rotationDeg: number; values: Readonly<Record<string, number | string | boolean>> };
+      readonly check: MoveAnswer };
 /** One thing people can use on a placed part, or one of its clear spaces, to be tried where the part stands. */
 export type CordBand = readonly [number, number];
 export type CordTriple = readonly [number, number, number];
@@ -16937,6 +16961,16 @@ export interface PipeGradeChainEnd {
   readonly segmentId: string; readonly end: "start" | "end";
   readonly centreline: { readonly before: Measure; readonly after: Measure };
   readonly invert: { readonly before: Measure; readonly after: Measure } | null;
+}
+/** routes.reconnectBranch: what it changed. */
+export interface ReconnectedBranch {
+  /** How far the branch moved up (more than 0) or down, mm. */
+  readonly by: number;
+  readonly movedIds: readonly string[]; readonly stretchedIds: readonly string[]; readonly removedIds: readonly string[]; readonly addedIds: readonly string[];
+  /** The fitting that joins them now. */
+  readonly takeoffId: string;
+  /** Ends this leaves open that were not open before. */
+  readonly opens: readonly { readonly elementId: string; readonly port: string; readonly label: string }[];
 }
 /** routes.deleteRun and routes.previewDelete: the run by one of prefix, handle, segment or ids. */
 export interface DeleteRunSpec {
@@ -26340,6 +26374,7 @@ export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 export interface RoomExchangeSpec {
   readonly withTerminals?: boolean;
   readonly withRadiation?: boolean;
+  readonly withLiveJets?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
   readonly maxCellM: number;

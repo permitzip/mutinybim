@@ -1948,6 +1948,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-607",
       "FP-609",
       "FP-611",
+      "FP-612",
       "G-011",
       "G-012",
       "G-019",
@@ -2221,6 +2222,7 @@ describe("createShowcaseDemoModel", () => {
       "P-162",
       "P-163",
       "P-164",
+      "P-171",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2399,6 +2401,8 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "FP-611") {
         const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
         for (const mark of ["SP-1", "SP-2", "SP-3", "SP-4"]) expect(labels).toContain(mark);
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-612") {
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-604") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -3287,6 +3291,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-155") {
         // Two short plans and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p155-keep-tags")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-171") {
+        // Three pairs of stacks in section and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p171-reconnect-branch")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-156") {
         // Pumped condensate drain, riser and storm outfall terminal with explanatory note: a sparse sheet on purpose.

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { canonicalJson } from "@permitzip/bim-kernel";
 import { agentActor } from "@permitzip/bim-sync";
 import { approvalIoFromRequest, type ApprovalGate } from "@permitzip/bim-mcp";
-import { reconciliationModelId, reconciliationScriptRef as script, reconciliationValuesSchema } from "@permitzip/bim-script";
+import { reconciliationModelId, reconciliationReport, reconciliationScriptRef as script, reconciliationValuesSchema } from "@permitzip/bim-script";
 import { previewOnly, reconciliationRole, type hostedReconciliation } from "./reconciliation";
 import type { ModelAccess } from "./db";
 import type { modelAccessPreviews } from "./model-access-script";
@@ -55,7 +55,7 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
     const input = reconciliationValuesSchema.safeParse(values);
     if (!input.success || !model || input.data.source === model)
       return refuse("Choose different native models and check the values. A named branch requires revision and destination pins.");
-    const { offset, limit, ...selection } = input.data;
+    const { offset, limit, kind, state, query, focus, ...selection } = input.data;
     const { source, name } = selection;
     const hash = z.looseObject({ output_hash: z.string() }).safeParse(args).data?.output_hash ?? "";
     if (!host.allow(user)) return refuse("Wait a minute before comparing again.");
@@ -69,9 +69,8 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
       const plan = await prepare();
       const { review, changes } = plan;
       const { rows, records, removed, problems, missing, ...details } = review;
-      const page = rows.slice(offset, offset + limit);
-      const reconciliation = { ...details, source, total: rows.length, offset, rows: page,
-        ...(offset + limit < rows.length && { next_offset: offset + limit }),
+      const reconciliation = { ...details, source,
+        ...reconciliationReport(rows, { offset, limit, kind, state, query, focus }),
         removed: removed.slice(0, 100), removedCount: removed.length,
         problems: problems.slice(0, 100), problemCount: problems.length,
         missing: missing.slice(0, 100), missingCount: missing.length,
