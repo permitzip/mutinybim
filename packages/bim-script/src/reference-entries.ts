@@ -321,17 +321,24 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("commissioning-checklist"),
   },
   {
+    name: "documents.proposeInstallSequence",
+    summary: "Propose a deterministic, connection-based step-by-step install order for an assembly (supports and hosts before primary units and main runs, branches and fittings after mains, terminals last) for human review. Writes nothing and never applies automatically (reviewRequired is always true). Disconnected members are listed in disconnected without guessing; dependency cycles are broken by element id and surfaced in ambiguous; missing ids are listed in missing. Returns draft (an InstallSequenceSpec ready to review, edit and pass to documents.installSequence or documents.installSheet). Needs reads: { all: true }.",
+    signature: "proposeInstallSequence(ctx: ScriptContext, spec: ProposeInstallSequenceSpec): InstallSequenceProposal",
+    topics: ["install sheet", "install sequence", "propose install sequence", "install order", "assembly order", "erection sequence", "connections", "supports before runs", "starter", "review"],
+    example: kitExampleSource("install-sheet"),
+  },
+  {
     name: "documents.installSequence",
-    summary: "Read an assembly's install sequence against the model. Pass assembly (its name), members (every element it is made of) and steps ({ title, elements, note }, 1 to 8, in the person's order). Returns each step's parts list (parts by type with a count, duct and pipe by size with their length, fittings by name, with marks) and what doesn't add up: unknown (a step names a non-member), unassigned (a member no step names), repeated (in two steps), missing (no longer in the model) and unreadable (a quantity it can't read). Nothing proposes or changes the order. Needs reads: { all: true }.",
+    summary: "Read an assembly's install sequence against the model. Pass assembly (its name), members (every element it is made of), steps ({ title, elements, note?, checkpoint? }, 1 to 8, in the person's order) and optional on (YYYY-MM-DD cutoff day for checkpoint status). Each step's optional checkpoint ({ checklistViewId?, label? }) links to a live #2286 inspection checklist schedule view and reads live element installed/inspected status honestly (inspected, installed, open, unreadable, or missing; never faked). Returns each step's parts list (parts by type with a count, duct and pipe by size with their length, fittings by name, with marks), live checkpoint status, and what doesn't add up: unknown, unassigned, repeated, missing, unreadable, and checkpointProblems. Needs reads: { all: true }.",
     signature: "installSequence(ctx: ScriptContext, spec: InstallSequenceSpec): InstallSequence",
-    topics: ["install sheet", "install sequence", "installation steps", "assembly", "erection sequence", "parts list", "step by step", "method statement", "unassigned", "rooftop unit"],
+    topics: ["install sheet", "install sequence", "installation steps", "assembly", "erection sequence", "parts list", "step by step", "method statement", "unassigned", "rooftop unit", "checkpoint", "inspection checklist"],
     example: kitExampleSource("install-sheet"),
   },
   {
     name: "documents.installSheet",
-    summary: "One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing and unreadable elements) and, unless pictures: false, one isometric per step showing the assembly once that step is done: what earlier steps put in is greyed (halftone), the step's own elements are in ink and hatched (`hatchedElementIds`, so they read on a black and white print) and later steps are hidden. The block stores the steps only and reads the model each time the sheet draws or prints, so an edit, or its undo, changes the print. A sheet number already in the model is refused, never overwritten. Needs reads: { all: true }.",
+    summary: "One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction, optional live inspection checkpoint status from #2286, and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing, unreadable and broken checkpoint links) and, unless pictures: false, one isometric per step showing the assembly once that step is done: what earlier steps put in is greyed (halftone), the step's own elements are in ink and hatched (`hatchedElementIds`, so they read on a black and white print) and later steps are hidden. The block stores the steps only and reads the model each time the sheet draws or prints, so an edit, inspection status update, or undo changes the print. A sheet number already in the model is refused, never overwritten. Needs reads: { all: true }.",
     signature: "installSheet(ctx: ScriptContext, spec: InstallSheetSpec): InstallSheetResult",
-    topics: ["install sheet", "install sequence", "assembly", "installation steps", "staged view", "greyed", "earlier steps greyed", "halftone", "hatched", "current step hatched", "black and white", "parts list", "live block", "sheet", "M-730", "crew", "prefab"],
+    topics: ["install sheet", "install sequence", "assembly", "installation steps", "staged view", "greyed", "earlier steps greyed", "halftone", "hatched", "current step hatched", "black and white", "parts list", "live block", "sheet", "M-730", "crew", "prefab", "checkpoint", "inspection"],
     example: kitExampleSource("install-sheet"),
   },
   {
@@ -392,10 +399,26 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   },
   {
     name: "documents.spoolSheets",
-    summary: "Draw one shop sheet per prefab pipe spool, numbered up from firstSheet (\"M-601\", \"M-602\", ...), each with a live block printing the spool's cut list (piece marks P1..), fittings (F1..), joints and checks (the {spool_sheet.SP_101} field, or .centre / .fabricator, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Pass cutRule: \"fabricator\" with takeoutTable (or store one first via routes.setSpoolTakeouts) to use explicit fabricator take-outs. Beside each block, an annotated isometric of the spool alone: a locked orthographic 3D view cropped round its pipe and fittings with piece marks, fitting marks and cut-length 3D dimensions, with everything else in that box hidden in the view; it needs reads: { all: true }, isometric: false leaves the block alone, and annotateIsometric: false leaves the isometric bare. Refuses a spool no segment carries and a sheet number already used.",
+    summary: "Draw one shop sheet per prefab pipe spool, numbered up from firstSheet (\"M-601\", \"M-602\", ...), each with a live block printing the spool's cut list (piece marks P1..), fittings (F1..), joints and checks (the {spool_sheet.SP_101} field, or .centre / .fabricator, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Pass cutRule: \"fabricator\" with takeoutTable (or store one first via routes.setSpoolTakeouts) to use explicit fabricator take-outs. Beside each block, an annotated isometric of the spool: a locked orthographic 3D view cropped round its pipe and fittings with piece marks, fitting marks and cut-length 3D dimensions. Pass stagedContext: true to reuse #2288 staged graphics (earlier spools in the list stay visible and greyed halftone in the crop, and the current spool is hatched for B&W paper). Needs reads: { all: true } when isometric is true; isometric: false leaves the block alone. Refuses a spool no segment carries and a sheet number already used.",
     signature: "spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets",
     example: kitExampleSource("spool-sheets"),
-    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "takeout table", "fabricator", "piece mark", "field joint", "shop weld", "spool schedule", "live sheet", "field block", "spool isometric", "isometric", "iso", "3D view", "dimension"],
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "takeout table", "fabricator", "piece mark", "field joint", "shop weld", "spool schedule", "live sheet", "field block", "spool isometric", "isometric", "iso", "3D view", "dimension", "staged", "greyed", "hatched"],
+  },
+  {
+    name: "documents.spoolInstallSequence",
+    summary: "Convert an ordered list of prefabricated pipe spools (#2293) into an #2288 InstallSequenceInput (one step per spool carrying its pipe segments, fittings, joint summary note, and optional #2286 inspection checkpoints) ready to pass to documents.installSequence or documents.installSheet so spool erection sheets reuse the shared install-sequence block and staged greyed/hatched step pictures. Writes nothing.",
+    signature: "spoolInstallSequence(ctx: ScriptContext, spec: SpoolInstallSequenceSpec): InstallSequenceInput",
+    example: layout(`    const run = routes.along(ctx, {
+      id: "spool-seq-chws", level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "steel"), height: units.ft(10),
+      system: { id: "spool-seq-sys", kind: "chilled_water_supply", name: "CHWS (Spool Install)" },
+      points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(16) }],
+    });
+    const proposed = routes.proposeSpools(ctx, [run.segment(1), run.segment(2)], { maxLength: units.ft(22) });
+    const spoolNums = routes.makeSpools(ctx, proposed.spools);
+    const seq = documents.spoolInstallSequence(ctx, { assembly: "CHWS Mains", spools: spoolNums });
+    const sheet = documents.installSheet(ctx, { ...seq, number: "M-690" });
+    ctx.report("Spool install sheet", { sheetId: sheet.sheetId, steps: sheet.sequence.steps.length });`, "{ all: true }"),
+    topics: ["spool", "spools", "prefab", "install sequence", "install sheet", "spool erection", "staged view", "greyed", "hatched"],
   },
   {
     name: "cost.procurementPlanDigest",

@@ -1217,7 +1217,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "install-sheet",
     title: "Install sheet for one assembly",
-    builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
+    builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, proposes a connection-based starter order with documents.proposeInstallSequence (surfacing disconnected items without guessing), creates a #2286 inspection checklist schedule linked to step checkpoints, reads the reviewed steps with documents.installSequence (parts lists, live checkpoint status, unassigned trap) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
     topics: ["install sheet", "install sequence", "installation steps", "assembly", "parts list", "staged view", "rooftop unit", "crew", "unassigned", "live block"],
   },
   {

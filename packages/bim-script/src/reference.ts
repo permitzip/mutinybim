@@ -10113,8 +10113,10 @@ export interface SpoolFitting { readonly mark: string; readonly id: string; read
 export interface SpoolJoint { readonly kind: "shop" | "field" | "open"; readonly at: string; readonly to?: string; readonly toSpool?: string | null; }
 /** routes.spoolTakeoff: one spool read from the model now. A number no segment carries gives no pieces and a not_found problem. */
 export interface SpoolTakeoff { readonly number: string; readonly cutRule: SpoolCutRule; readonly takeoutTableName?: string; readonly systems: readonly { readonly id: string; readonly name: string }[]; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly pieces: readonly SpoolPiece[]; readonly fittings: readonly SpoolFitting[]; readonly joints: { readonly shop: number; readonly field: number; readonly open: number; readonly list: readonly SpoolJoint[] }; readonly totalCutLengthMm: number; readonly problems: readonly SpoolProblem[]; }
-/** documents.spoolSheets: the spools (one sheet each, in order; an empty list draws none), the first sheet number (later ones count up), and optionally a spool schedule sheet number. isometric (default true): a locked 3D view of the spool alone beside each block with piece marks, fitting marks and cut-length dimensions (annotateIsometric, default true); it needs reads: { all: true }, false leaves the block alone. */
-export interface SpoolSheetsSpec { readonly spools: readonly string[]; readonly firstSheet: string; readonly scheduleSheet?: string; readonly cutRule?: SpoolCutRule; readonly takeoutTable?: SpoolTakeoutTableInput; readonly textSize?: Measure; readonly isometric?: boolean; readonly annotateIsometric?: boolean; }
+/** documents.spoolSheets: the spools (one sheet each, in order; an empty list draws none), the first sheet number (later ones count up), and optionally a spool schedule sheet number. isometric (default true): a locked 3D view of the spool alone beside each block with piece marks, fitting marks and cut-length dimensions (annotateIsometric, default true); stagedContext (default false) reuses #2288 staged graphics (earlier spools greyed halftone, current spool hatched). Needs reads: { all: true } when isometric is true. */
+export interface SpoolSheetsSpec { readonly spools: readonly string[]; readonly firstSheet: string; readonly scheduleSheet?: string; readonly cutRule?: SpoolCutRule; readonly takeoutTable?: SpoolTakeoutTableInput; readonly textSize?: Measure; readonly isometric?: boolean; readonly annotateIsometric?: boolean; readonly stagedContext?: boolean; }
+/** documents.spoolInstallSequence input: assembly name, ordered spool numbers, optional per-spool checkpoints and status cutoff day. */
+export interface SpoolInstallSequenceSpec { readonly assembly: string; readonly spools: readonly string[]; readonly checkpoints?: Readonly<Record<string, InstallStepCheckpointInput>>; readonly on?: string; }
 /** Sheet id by spool number, the schedule sheet's id (null when none was asked for), and each isometric's 3D view id by spool number. */
 export interface SpoolSheets { readonly sheets: Readonly<Record<string, string>>; readonly scheduleSheetId: string | null; readonly isometricViews: Readonly<Record<string, string>>; }
 /** checks.orphanRuns: one system (id or name), and the seeds; absent seeds: every part joined to a run of the system, directly or through a fitting port. */
@@ -18479,25 +18481,54 @@ export interface AssetCareInput {
   readonly maintenance?: readonly { readonly task: string; readonly intervalMonths: number; readonly reference?: string }[];
   readonly warrantyStartPerUnit?: boolean;
 }
-/** One install step as a person writes it (documents.installSequence / documents.installSheet). note: the instruction in plain words. */
-export interface InstallStepInput { readonly title: string; readonly elements: readonly string[]; readonly note?: string }
-/** An assembly's install sequence: its name, every member element, and the steps in the person's order (1 to 8). */
-export interface InstallSequenceSpec { readonly assembly: string; readonly members: readonly string[]; readonly steps: readonly InstallStepInput[] }
+/** Optional inspection checkpoint linked to one install step (#2286): checklistViewId (from documents.checklistSchedule), label, or both. */
+export interface InstallStepCheckpointInput { readonly checklistViewId?: string; readonly label?: string }
+/** One install step as a person writes it (documents.installSequence / documents.installSheet). note: the instruction in plain words. checkpoint: optional #2286 inspection checkpoint. */
+export interface InstallStepInput { readonly title: string; readonly elements: readonly string[]; readonly note?: string; readonly checkpoint?: InstallStepCheckpointInput }
+/** An assembly's install sequence: its name, every member element, the steps in the person's order (1 to 8), and optional YYYY-MM-DD status cutoff day (on). */
+export interface InstallSequenceSpec { readonly assembly: string; readonly members: readonly string[]; readonly steps: readonly InstallStepInput[]; readonly on?: string }
+/** Alias matching kernel InstallSequenceInput. */
+export type InstallSequenceInput = InstallSequenceSpec;
+/** documents.proposeInstallSequence input: assembly name and member ids. */
+export interface ProposeInstallSequenceSpec { readonly assembly: string; readonly members: readonly string[] }
+export type InstallOrderEdgeReason = "supports" | "supports_run" | "cast_in" | "hosts" | "mounting_plane" | "anchored_to" | "hosts_fitting" | "feeds_run" | "realizes_service" | "feeds" | "connected_upstream" | "connected_branch" | "connected_terminal";
+export interface InstallOrderEdge { readonly from: string; readonly to: string; readonly reason: InstallOrderEdgeReason }
+export type ProposedInstallStepRole = "supports_and_hosts" | "primary_units" | "main_runs" | "branches_and_fittings" | "terminals" | "connected" | "review_cycle";
+export interface ProposedInstallStep { readonly number: number; readonly title: string; readonly elements: readonly string[]; readonly note: string; readonly role: ProposedInstallStepRole; readonly reasons: readonly string[] }
+export interface InstallSequenceAmbiguity { readonly elementIds: readonly string[]; readonly reason: string }
+/** documents.proposeInstallSequence result: deterministic starter steps for human review (reviewRequired is always true; disconnected and cyclic items are surfaced explicitly). */
+export interface InstallSequenceProposal {
+  readonly assembly: string; readonly members: readonly string[];
+  readonly steps: readonly ProposedInstallStep[]; readonly edges: readonly InstallOrderEdge[];
+  readonly disconnected: readonly string[]; readonly ambiguous: readonly InstallSequenceAmbiguity[];
+  readonly missing: readonly string[]; readonly draft: InstallSequenceInput | null; readonly reviewRequired: true;
+}
 /** documents.installSheet input: the sequence and the new sheet. A sheet number already in the model is refused. pictures: one isometric per step (default true). */
 export interface InstallSheetSpec extends InstallSequenceSpec { readonly number: string; readonly name?: string; readonly pictures?: boolean; readonly titleBlock?: string }
 /** One line of a step's parts list. lengthMm: total for duct and pipe. quantity: as printed ("1 ea", "5'-3\" (2 pc)"). */
 export interface InstallPartLine { readonly item: string; readonly size: string; readonly count: number; readonly lengthMm?: number; readonly quantity: string; readonly elementIds: readonly string[]; readonly marks: readonly string[] }
+/** Live status of an inspection checkpoint linked to an install step (#2286). */
+export type InstallCheckpointStatus = "inspected" | "installed" | "open" | "unreadable" | "missing";
+export interface InstallStepCheckpoint {
+  readonly label: string; readonly checklistViewId: string | null; readonly checklistName: string | null;
+  readonly checks: readonly string[]; readonly status: InstallCheckpointStatus;
+  readonly counts: { readonly total: number; readonly inspected: number; readonly installedOnly: number; readonly notStarted: number; readonly unreadable: number };
+  readonly unreadable: readonly { readonly id: string; readonly reason: string }[]; readonly problem: string | null;
+}
+export interface InstallCheckpointProblem { readonly step: number; readonly label: string; readonly status: "missing" | "unreadable"; readonly reason: string }
 /** One step read against the model. elementIds: its elements in the model, in the order named. */
-export interface InstallStep { readonly number: number; readonly title: string; readonly note: string; readonly elementIds: readonly string[]; readonly parts: readonly InstallPartLine[] }
+export interface InstallStep { readonly number: number; readonly title: string; readonly note: string; readonly elementIds: readonly string[]; readonly parts: readonly InstallPartLine[]; readonly checkpoint: InstallStepCheckpoint | null }
 /** An element whose quantity can't be read (a part whose type is gone, a run with no length): listed, never dropped. */
 export interface InstallUnreadable { readonly id: string; readonly step: number; readonly reason: string }
-/** The sequence as the model stands. unknown: step elements that aren't members. unassigned: members no step names. repeated: in more than one step. missing: not in the model (steps empty for a member). complete: none of these. */
+/** The sequence as the model stands. unknown: step elements that aren't members. unassigned: members no step names. repeated: in more than one step. missing: not in the model (steps empty for a member). checkpointProblems: missing linked checklist views or unreadable inspection records. complete: none of these. */
 export interface InstallSequence {
-  readonly assembly: string; readonly steps: readonly InstallStep[];
+  readonly assembly: string; readonly on: string | null; readonly steps: readonly InstallStep[];
   readonly unknown: readonly { readonly id: string; readonly step: number }[]; readonly unassigned: readonly string[];
   readonly repeated: readonly { readonly id: string; readonly steps: readonly number[] }[];
   readonly missing: readonly { readonly id: string; readonly steps: readonly number[] }[];
-  readonly unreadable: readonly InstallUnreadable[]; readonly complete: boolean;
+  readonly unreadable: readonly InstallUnreadable[];
+  readonly checkpointProblems: readonly InstallCheckpointProblem[];
+  readonly complete: boolean;
 }
 /** What documents.installSheet made. viewIds: one 3D view per step, empty when pictures is false. */
 export interface InstallSheetResult { readonly sheetId: string; readonly blockId: string; readonly viewIds: readonly string[]; readonly viewportIds: readonly string[]; readonly sequence: InstallSequence; readonly unassigned: readonly string[]; readonly unknown: readonly string[] }
