@@ -9,7 +9,19 @@ export { checkOpenSpaceBoundaries, type OpenSpaceBoundariesSpec, type OpenSpaceB
 export { sprinkleredDecision, sprinkleredEvidence, type SprinklerEvidenceState, type SprinkleredReport, type SprinkleredSpec } from "./sprinklered";
 export { evaluateExitWidth, type ExitMeasurement, type ExitWidthSpec, type ExitWidthRow, type ExitWidthReport } from "./exit-width";
 export { checkInsulationPenetration, checkInsulationFit, type InsulationPenetrationSpec, type InsulationPenetrationResult, type InsulationFitSpec, type InsulationFitResult } from "./insulation";
-export { checkStairArrival, type StairArrivalResult } from "./stair-arrival";
+export {
+  checkStairArrival,
+  checkStairContinuity,
+  checkStairEnd,
+  type StairArrivalResult,
+  type StairContinuityOptions,
+  type StairContinuityResult,
+  type StairEnd,
+  type StairEndCause,
+  type StairEndOptions,
+  type StairEndResult,
+  type StairEndStatus,
+} from "./stair-arrival";
 export { STAIR_ARRIVAL_RULE } from "./stair-arrival-rule";
 export { planEaveDrain, type EaveDrainSpec, type EaveDrainResult } from "./eave-drain";
 export { INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "./rafter-insulation";
@@ -114,6 +126,30 @@ export { roomFinishSchedule, type RoomCeilingFinish, type RoomFinish, type RoomF
 export { compartmentReport, type Compartment, type CompartmentBeyond, type CompartmentIssue, type CompartmentOpening, type CompartmentOptions, type CompartmentProblemKind, type CompartmentRating, type CompartmentReport, type CompartmentSide } from "./compartments";
 export { COMPARTMENT_SHEET, COMPARTMENT_SHEET_ID, compartmentSheetSpec } from "./compartments-sheet";
 export { assemblyFireEvidenceReport, assemblyFireInputProblem, ASSEMBLY_FIRE_MAX_EVIDENCE, ASSEMBLY_FIRE_MAX_PARTICIPANTS, ASSEMBLY_FIRE_MAX_ROWS, ASSEMBLY_FIRE_ROLES, type AssemblyFireEvidenceInput, type AssemblyFireEvidenceItem, type AssemblyFireEvidenceReport, type AssemblyFireEvidenceRow, type AssemblyFireParticipant, type AssemblyRole, type FirePerformance, type RecordedFirePerformance } from "./assembly-fire-evidence";
+export {
+  roofInterfaceInputProblem,
+  roofInterfaceReport,
+  ROOF_INTERFACE_MAX_INSTALLATIONS,
+  ROOF_INTERFACE_MAX_OUTLINE_POINTS,
+  ROOF_INTERFACE_MAX_RESERVATIONS,
+  type RoofInterfaceCurbInput,
+  type RoofInterfaceElectricalConnectorReceipt,
+  type RoofInterfaceInput,
+  type RoofInterfaceInstallationInput,
+  type RoofInterfaceInstallationReceipt,
+  type RoofInterfaceModeledEquipment,
+  type RoofInterfacePlanPoint,
+  type RoofInterfacePowerBasisInput,
+  type RoofInterfaceQuantityInput,
+  type RoofInterfaceReport,
+  type RoofInterfaceReservationInput,
+  type RoofInterfaceReservationReceipt,
+  type RoofInterfaceRoofReceipt,
+  type RoofInterfaceSummary,
+  type RoofInterfaceSuppliedQuantity,
+  type RoofInterfaceUntypedWeightParam,
+  type RoofReservationKind,
+} from "./roof-interface";
 export { ARCHITECTURE_RATINGS, FIRE_RESISTANCE_RATING, SMOKE_BARRIER_RATING, ACOUSTIC_RATING, stcClass, scheduleFireRatingText, FIRE_RESISTANCE_KEY, DOOR_FIRE_RATING_KEY, ratingHours } from "./ratings";
 // Plain data for host screens (tab ids, labels, slots); a host imports `ADDON_UI` under its own name.
 export { ARCHITECTURE_FIELD_PROVIDER } from "./fields";

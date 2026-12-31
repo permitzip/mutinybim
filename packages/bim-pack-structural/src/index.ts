@@ -354,3 +354,27 @@ export {
 export { comparedOn, type CatalogSource, type CatalogVerification } from "./catalog-source";
 export { planStructuralSheetSet, STRUCTURAL_SHEET_LIMITS, STRUCTURAL_SHEET_MATERIALS, type StructuralSheetKind, type StructuralSheetMaterial, type StructuralSheetPlanEntry, type StructuralSheetSetInput } from "./sheet-set-order";
 export { structureOnlyCategoryOverrides, structurePlanCategoryOverrides, structuralElementIds, type StructurePlanBackground } from "./structure-only-view";
+export {
+  foundationHandoffInputProblem,
+  foundationHandoffReport,
+  FOUNDATION_HANDOFF_MAX_ANCHORS,
+  FOUNDATION_HANDOFF_MAX_BASIS,
+  FOUNDATION_HANDOFF_MAX_OFFSETS,
+  FOUNDATION_HANDOFF_MAX_PADS,
+  FOUNDATION_HANDOFF_MAX_REACTIONS,
+  type FoundationAnchorRefInput,
+  type FoundationAnchorRefReceipt,
+  type FoundationBasisInput,
+  type FoundationBasisKind,
+  type FoundationBasisReceipt,
+  type FoundationHandoffInput,
+  type FoundationHandoffReport,
+  type FoundationHandoffSummary,
+  type FoundationModeledAnchorAssemblyReceipt,
+  type FoundationOffsetPoint,
+  type FoundationPadReceipt,
+  type FoundationReactionInput,
+  type FoundationReactionReceipt,
+  type FoundationSiteReceipt,
+  type FoundationSupportedMemberReceipt,
+} from "./foundation-handoff";
