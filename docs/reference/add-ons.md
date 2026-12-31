@@ -40,13 +40,13 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
-| Lint rules | 24 |
+| Lint rules | 25 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Pack reads | 34 |
-| Parameter sets | 8 |
+| Parameter sets | 9 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
@@ -153,6 +153,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Load sections | 1 |
 | Materials | 7 |
 | Measure rules | 1 |
+| Metric reads | 1 |
+| Metrics package sections | 1 |
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Occupant density tables | 1 |
@@ -291,7 +293,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Built-in part types | 17 |
 | Calculation sheets | 12 |
 | Calculations | 17 |
-| Commands | 14 |
+| Commands | 15 |
 | Element classes | 56 |
 | Element kinds | 10 |
 | Existing conditions | 2 |
@@ -302,7 +304,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 7 |
 | Network adapters | 1 |
-| Pack reads | 34 |
+| Pack reads | 36 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 3 |
