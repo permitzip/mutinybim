@@ -3837,6 +3837,49 @@ export interface RcBeamResult {
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
 export interface RcBeamBlockResult { readonly template: "struct.rc_beam"; readonly options: Readonly<Record<string, string | number>> }
+export type NdsTimberColumnMemberType = "sawn_lumber" | "glulam" | "scl";
+export type NdsTimberColumnDesignBasis = "ASD" | "LRFD";
+export type NdsTimberColumnPresetId = "df_larch_no1" | "df_larch_no2" | "sp_no1" | "sp_no2" | "hf_no1" | "spf_no1" | "glulam_24f_v4_df" | "glulam_24f_v8_df" | "glulam_24f_v3_sp" | "psl_2_0e";
+export type NdsTimberColumnStatus = "PASS" | "FAIL";
+export type NdsTimberColumnGoverningAxis = "X-X" | "Y-Y" | "equal";
+export type NdsTimberColumnBearingAdvisory = "ok" | "exceeds_fc_perp" | "not_evaluated";
+export interface NdsTimberColumnCheckSpec {
+  readonly mark?: string; readonly design_basis?: NdsTimberColumnDesignBasis; readonly member_type?: NdsTimberColumnMemberType;
+  readonly preset?: NdsTimberColumnPresetId; readonly Fc_psi?: number; readonly Fb_psi?: number; readonly Fb2_psi?: number;
+  readonly E_min_psi?: number; readonly E_min_y_psi?: number; readonly Fv_psi?: number; readonly Fc_perp_psi?: number; readonly design_value_source?: string;
+  readonly b_in: number; readonly d_in: number; readonly lx_ft: number; readonly ly_ft?: number;
+  readonly kx?: number; readonly ky?: number; readonly lu_ft?: number; readonly compression_edge_braced?: boolean;
+  readonly P_kips: number; readonly Mx_kip_ft?: number; readonly My_kip_ft?: number; readonly ex_in?: number; readonly ey_in?: number;
+  readonly CD?: number; readonly lambda?: number; readonly wet_service?: boolean; readonly CM?: number;
+  readonly Ct?: number; readonly Ci?: number; readonly CF?: number; readonly CV?: number; readonly southern_pine?: boolean;
+}
+export interface NdsTimberColumnBlockSpec extends NdsTimberColumnCheckSpec { readonly title?: string }
+export interface NdsTimberColumnResult {
+  readonly status: NdsTimberColumnStatus; readonly failedChecks: readonly string[]; readonly mark: string | null;
+  readonly designBasis: NdsTimberColumnDesignBasis; readonly memberType: NdsTimberColumnMemberType; readonly preset: NdsTimberColumnPresetId | null;
+  readonly materialLabel: string; readonly designValueSource: string; readonly cFactor: number;
+  readonly bIn: number; readonly dIn: number; readonly areaIn2: number; readonly sxIn3: number; readonly syIn3: number; readonly ixIn4: number; readonly iyIn4: number;
+  readonly lxFt: number; readonly lyFt: number; readonly kx: number; readonly ky: number; readonly le1In: number; readonly le2In: number;
+  readonly slendernessX: number; readonly slendernessY: number; readonly maxSlenderness: number; readonly slendernessOk: boolean; readonly governingAxis: NdsTimberColumnGoverningAxis;
+  readonly fcRefPsi: number; readonly fbRefPsi: number | null; readonly fb2RefPsi: number | null; readonly eMinXRefPsi: number; readonly eMinYRefPsi: number; readonly fvRefPsi: number | null; readonly fcPerpRefPsi: number | null;
+  readonly factors: {
+    readonly CD: number | null; readonly lambda: number | null; readonly kfFc: number; readonly kfFb: number; readonly kfEmin: number;
+    readonly phiC: number; readonly phiB: number; readonly phiS: number; readonly cmFc: number; readonly cmFb: number; readonly cmEmin: number; readonly cmFcPerp: number;
+    readonly Ct: number; readonly CiStrength: number; readonly CiEmin: number; readonly CF: number; readonly CV: number; readonly CL: number; readonly CP: number;
+  };
+  readonly eMinXAdjustedPsi: number; readonly eMinYAdjustedPsi: number; readonly fcE1Psi: number; readonly fcE2Psi: number; readonly fcEGoverningPsi: number;
+  readonly fcStarPsi: number; readonly alphaC: number; readonly fcPrimePsi: number; readonly axialCapacityKips: number;
+  readonly pKips: number; readonly mxInputKipFt: number; readonly myInputKipFt: number; readonly exIn: number; readonly eyIn: number; readonly mxTotalKipFt: number; readonly myTotalKipFt: number;
+  readonly fcStressPsi: number; readonly fb1StressPsi: number; readonly fb2StressPsi: number;
+  readonly rb: number | null; readonly rbOk: boolean; readonly fbEPsi: number | null; readonly fb1StarPsi: number | null; readonly fb1PrimePsi: number | null; readonly fb2PrimePsi: number | null;
+  readonly axialUtilization: number; readonly axialOk: boolean; readonly bendingXUtilization: number; readonly bendingYUtilization: number;
+  readonly magnificationDenom1: number; readonly magnificationDenom2: number; readonly eulerBucklingOk: boolean;
+  readonly combinedDcr: number | null; readonly combinedOk: boolean; readonly governingUtilization: number | null;
+  readonly hasBending: boolean; readonly isBiaxial: boolean;
+  readonly fcPerpPrimePsi: number | null; readonly bearingPerpRatio: number | null; readonly bearingPerpAdvisory: NdsTimberColumnBearingAdvisory;
+}
+export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
+export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
@@ -11572,17 +11615,23 @@ export interface FallHazardSheetItem { readonly levelId: string; readonly levelN
 export interface FallHazardSheetsResult { readonly sheets: readonly FallHazardSheetItem[]; readonly skippedLevels: readonly { readonly levelId: string; readonly levelName: string; readonly reason: string }[]; }
 /** The kinds of detail the constructability rule set counts, in this order. */
 export type ConstructabilityCategory = "gap at structure" | "through the shell" | "opening conflict" | "no service clearance" | "blocked door" | "unsupported" | "open end" | "fall hazard";
-/** checks.constructability: levels (names or ids; others counted in outside), categories, minSeverity, maxFindings (0 to 1000, default 200; counts cover every finding), includeLinked, stage ("author" | "review" | "issue" for per-stage severity floors). An empty levels or categories list is refused. */
-export interface ConstructabilitySpec { readonly levels?: readonly string[]; readonly categories?: readonly ConstructabilityCategory[]; readonly minSeverity?: "error" | "warning" | "info"; readonly maxFindings?: number; readonly includeLinked?: boolean; readonly stage?: CheckStage; }
+/** checks.constructability: levels (names or ids; others counted in outside), rooms (room or space ids; others counted in outside), categories, minSeverity, maxFindings (0 to 1000, default 200; counts cover every finding), units ("imperial" | "metric" for areaRisk), includeLinked, stage ("author" | "review" | "issue" for per-stage severity floors). An empty levels, rooms or categories list is refused. */
+export interface ConstructabilitySpec { readonly levels?: readonly string[]; readonly rooms?: readonly string[]; readonly categories?: readonly ConstructabilityCategory[]; readonly minSeverity?: "error" | "warning" | "info"; readonly maxFindings?: number; readonly units?: "imperial" | "metric"; readonly includeLinked?: boolean; readonly stage?: CheckStage; }
 /** One finding: pass an elementIds entry to documents.addQuestion to raise an RFI on it. level is the level's name or "(no level)"; at in feet when the rule measured a point. severityFrom and setBy are present when a firm or project setting changed the severity. */
 export interface ConstructabilityFinding { readonly id: string; readonly rule: string; readonly category: ConstructabilityCategory; readonly severity: "error" | "warning" | "info"; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly elementIds: readonly string[]; readonly level: string; readonly message: string; readonly at?: { readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; }
 export interface ConstructabilityLevelRow { readonly level: string; readonly total: number; readonly byCategory: Readonly<Record<ConstructabilityCategory, number>>; }
+/** One room, space, or level bucket in ConstructabilityReview.areaRisk. density and densityByCategory are per 1,000 sf (imperial) or per 100 m² (metric), or null when floor area is unknown or zero. */
+export interface ConstructabilityAreaBucket { readonly key: string; readonly levelId: string; readonly levelName: string; readonly roomId?: string; readonly roomName?: string; readonly roomNumber?: string; readonly areaM2: number | null; readonly area: number | null; readonly total: number; readonly byCategory: Readonly<Record<ConstructabilityCategory, number>>; readonly density: number | null; readonly densityByCategory: Readonly<Record<ConstructabilityCategory, number>> | null; readonly elementIds: readonly string[]; readonly elementCount: number; readonly findingIds: readonly string[]; }
+/** Findings with no point, no located element, and no level; excluded from every room and level density denominator. */
+export interface ConstructabilityAreaUnlocated { readonly total: number; readonly byCategory: Readonly<Record<ConstructabilityCategory, number>>; readonly elementIds: readonly string[]; readonly elementCount: number; readonly findingIds: readonly string[]; }
+/** Area-weighted constructability risk view: counts and densities side by side per 1,000 sf or per 100 m², with unlocated findings in an explicit bucket and no composite score. */
+export interface ConstructabilityAreaRisk { readonly units: "imperial" | "metric"; readonly areaUnit: "sf" | "m²"; readonly densityPer: "1,000 sf" | "100 m²"; readonly unitBasis: "per 1,000 sf" | "per 100 m²"; readonly byLevel: readonly ConstructabilityAreaBucket[]; readonly byRoom: readonly ConstructabilityAreaBucket[]; readonly unlocated: ConstructabilityAreaUnlocated; readonly locatedBy: Readonly<Record<"point" | "element" | "level", number>>; }
 /** One rule of the set: "ran", "turned off" by a stored firm or project setting, or "not run" (the model has nothing it can check; why says so). */
 export interface ConstructabilityRuleRow { readonly rule: string; readonly category: ConstructabilityCategory; readonly title: string; readonly state: "ran" | "turned off" | "not run"; readonly why?: string; readonly findings: number; }
 /** Elements a rule skipped (the model doesn't say enough), or checks that failed on an element. */
 export interface ConstructabilityNotChecked { readonly rule: string; readonly count: number; readonly message: string; readonly elementIds: readonly string[]; }
-/** byCategory holds every category (zero when none); byLevel the asked levels in elevation order (zero rows kept), else every level with a finding, "(no level)" last. unread: solids no rule could measure. outside: with levels, findings elsewhere. */
-export interface ConstructabilityReview { readonly ruleset: "constructability"; readonly total: number; readonly shown: number; readonly byCategory: Readonly<Record<ConstructabilityCategory, number>>; readonly byLevel: readonly ConstructabilityLevelRow[]; readonly findings: readonly ConstructabilityFinding[]; readonly rules: readonly ConstructabilityRuleRow[]; readonly turnedOff: readonly { readonly rule: string; readonly title: string; readonly setBy: "firm" | "project"; readonly note?: string }[]; readonly notChecked: readonly ConstructabilityNotChecked[]; readonly unread?: { readonly count: number; readonly message: string; readonly elementIds: readonly string[] }; readonly outside?: number; }
+/** byCategory holds every category (zero when none); byLevel the asked levels in elevation order (zero rows kept), else every level with a finding, "(no level)" last; areaRisk gives per-level and per-room counts and densities per 1,000 sf / 100 m² plus unlocated. unread: solids no rule could measure. outside: with levels or rooms, findings elsewhere. */
+export interface ConstructabilityReview { readonly ruleset: "constructability"; readonly total: number; readonly shown: number; readonly byCategory: Readonly<Record<ConstructabilityCategory, number>>; readonly byLevel: readonly ConstructabilityLevelRow[]; readonly areaRisk: ConstructabilityAreaRisk; readonly findings: readonly ConstructabilityFinding[]; readonly rules: readonly ConstructabilityRuleRow[]; readonly turnedOff: readonly { readonly rule: string; readonly title: string; readonly setBy: "firm" | "project"; readonly note?: string }[]; readonly notChecked: readonly ConstructabilityNotChecked[]; readonly unread?: { readonly count: number; readonly message: string; readonly elementIds: readonly string[] }; readonly outside?: number; }
 /** checks.disciplinesInUse: one discipline the model draws. discipline: a class registry discipline id; label: its words. */
 export interface DisciplineInUseRow { readonly discipline: string; readonly label: string; readonly elements: number; }
 /** checks.disciplinesInUse: disciplines in registry order; unclassified: elements no class recognizes, by kind, most first; elements: every element read (removed records left out). */
@@ -19840,6 +19889,35 @@ export interface CivilDesignStormSpec {
   readonly returnPeriodYr?: number;
   readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
 }
+export type CivilSheetPileWallType = "cantilever" | "anchored_free_earth";
+export type CivilSheetPileSection = "PZ22" | "PZ27" | "PZ35" | "PZ40" | "PZC13" | "PZC18" | "PZC26";
+export interface CivilSheetPileWallSpec {
+  readonly wallType: CivilSheetPileWallType;
+  readonly retainedHeight: Measure | number;
+  readonly anchorDepth?: Measure | number;
+  readonly waterTableDepth?: Measure | number;
+  readonly dredgeWaterDepth?: Measure | number;
+  readonly surchargePsf?: number;
+  readonly soilUnitWeightPcf?: number;
+  readonly saturatedUnitWeightPcf?: number;
+  readonly frictionAngleDeg: number;
+  readonly cohesionPsf?: number;
+  readonly wallFrictionDeg?: number;
+  readonly passiveFs?: number;
+  readonly embedmentIncreasePct?: number;
+  readonly steelFyKsi?: number;
+  readonly allowableStressFactor?: number;
+  readonly providedSection?: CivilSheetPileSection;
+  readonly providedSxIn3PerFt?: number;
+  readonly providedEmbedment?: Measure | number;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+export type CivilSheetPileWallBlockSpec = CivilSheetPileWallSpec;
+export interface CivilSheetPileWallBlock {
+  readonly template: "civil.sheet_pile_wall";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilDetentionRoutingSpec {
   readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
   readonly tcMin: number; readonly dtMin?: number;
@@ -21480,6 +21558,12 @@ export interface AssetIntakeReview {
   readonly notChecked: readonly string[];
 }
 
+/** Commissioning completion rollup status on a placed asset (#2287). */
+export type AssetCommissioningStatus = "passed" | "failed" | "in_progress" | "not_tested";
+/** Commissioning step counts and latest test date for one asset (#2287). */
+export interface AssetCommissioningSummary {
+  readonly status: AssetCommissioningStatus; readonly passed: number; readonly failed: number; readonly notTested: number; readonly total: number; readonly lastRecordedOn: string | null;
+}
 /** Ordering urgency for an asset row when includeProcurement is enabled. */
 export type AssetProcurementUrgency = "late" | "order_now" | "at_risk" | "ok" | "scheduled" | "no_need_date" | "no_lead_time";
 /** Opt-in procurement enrichment options for schedule.assetRegister, schedule.assetHandover and documents.assetRegisterSchedule. */
@@ -21507,6 +21591,8 @@ export interface AssetRegisterRow {
   readonly manufacturer: AssetValue<string>; readonly model: AssetValue<string>;
   readonly warrantyStart: AssetValue<string>; readonly warrantyYears: AssetValue<number>; readonly warrantyEnd: AssetValue<string>;
   readonly expectedLifeYears: AssetValue<number>; readonly maintenance: AssetValue<readonly MaintenanceTask[]>;
+  readonly commissioning: AssetCommissioningSummary;
+  readonly commissioningStatus: AssetCommissioningStatus;
   readonly missing: readonly AssetRegisterField[];
   readonly procurement?: AssetRegisterRowProcurement;
 }
@@ -21514,7 +21600,7 @@ export interface AssetRegisterProblem { readonly elementId: string; readonly mes
 /** missing: rows lacking each field (all listed). summary: one sentence per field some rows lack. notPlaced: parts the filter takes that aren't placed yet. procurement: present when includeProcurement is enabled. */
 export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[]; readonly procurement?: AssetRegisterProcurementSummary }
 /** schedule.assetRegister / schedule.assetHandover / documents.assetRegisterSchedule options. Each list: omitted takes all, an empty list none. spaces: space or room ids. includeProcurement: true or { longLeadOverWeeks, statusDate, atRiskWindowDays }. */
-export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[]; readonly includeProcurement?: boolean | AssetRegisterProcurementOptions }
+export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[]; readonly commissioningTemplates?: readonly CommissioningTemplate[]; readonly includeProcurement?: boolean | AssetRegisterProcurementOptions }
 /** schedule.assetHandover cell: text, or a number a spreadsheet can add up. */
 export type AssetHandoverCell = string | number;
 /** One handover workbook sheet: its tab name, column names and rows of cells in column order. */
@@ -21675,35 +21761,73 @@ export interface DesignMetricsChange { readonly from: { readonly modelId: string
 export interface CommissioningCondition { readonly connector?: string; readonly systemKind?: string; readonly section?: string; readonly param?: string; readonly equals?: string | number | boolean }
 /** The design value a step checks against: the first named parameter the part (or its type) has a value for. unit: a unit code to show it in; another unit of the same quantity is converted, another quantity withheld. */
 export interface CommissioningTarget { readonly param: string | readonly string[]; readonly unit?: string }
-/** A checklist step. when: every condition must hold; unless: none may; otherwise the step drops out, with the reason listed. */
-export interface CommissioningStep { readonly key: string; readonly text: string; readonly when?: readonly CommissioningCondition[]; readonly unless?: readonly CommissioningCondition[]; readonly target?: CommissioningTarget }
+/** Allowed deviation from a design target: percent of target magnitude (0..100), or absolute value (with optional unit code). */
+export type CommissioningTolerance = { readonly percent: number } | { readonly absolute: number; readonly unit?: string };
+/** Recorded outcome for one commissioning step. */
+export type CommissioningResultStatus = "pass" | "fail" | "not_tested";
+/** A checklist step. when: every condition must hold; unless: none may; otherwise the step drops out, with the reason listed. tolerance: optional default tolerance for comparing field measurements. */
+export interface CommissioningStep { readonly key: string; readonly text: string; readonly when?: readonly CommissioningCondition[]; readonly unless?: readonly CommissioningCondition[]; readonly target?: CommissioningTarget; readonly tolerance?: CommissioningTolerance }
 /** Which placed parts a template is for. Each list: omitted takes all, empty none; give at least one. families: whole names, case-insensitive. */
 export interface CommissioningApplies { readonly categories?: readonly string[]; readonly families?: readonly string[] }
 /** A supplied commissioning template (never bundled): id, label, the equipment it is for and its steps (at most 40). */
 export interface CommissioningTemplate { readonly id: string; readonly label: string; readonly applies: CommissioningApplies; readonly steps: readonly CommissioningStep[] }
 /** documents.commissioningChecklist options: template or templates (at most 10), and elements (part ids: omitted all, empty none). */
 export interface CommissioningChecklistReadOptions { readonly template?: CommissioningTemplate; readonly templates?: readonly CommissioningTemplate[]; readonly elements?: readonly string[] }
+/** documents.commissioningSummary options: template or templates (at most 10), and optional elements. */
+export type CommissioningSummaryReadOptions = CommissioningChecklistReadOptions;
 /** none: the step names no target. no-unit: read, but the parameter states no unit. withheld: can't be compared with the step's unit. */
 export type CommissioningTargetStatus = "none" | "read" | "no-unit" | "missing" | "withheld";
 /** basis: instance (the part's own value), type, default or formula. unit: null when the parameter states none. */
 export interface CommissioningTargetValue { readonly value: string | number | boolean; readonly unit: string | null; readonly param: string; readonly basis: "instance" | "type" | "default" | "formula" }
+/** Recorded field test result evaluated live against the row's design target and tolerance. passConflictsWithTolerance flags a recorded "pass" whose measurement is outside tolerance. */
+export interface CommissioningRowResult {
+  readonly status: CommissioningResultStatus; readonly measured: number | null; readonly unit: string | null; readonly tolerance: CommissioningTolerance | null;
+  readonly recordedBy: string | null; readonly recordedOn: string | null; readonly note: string | null;
+  readonly deviation: number | null; readonly deviationUnit: string | null; readonly deviationPercent: number | null;
+  readonly withinTolerance: boolean | null; readonly passConflictsWithTolerance: boolean; readonly comparisonNote?: string;
+}
+/** documents.recordCommissioningResult input. element: placed part id or unique mark. */
+export interface CommissioningResultInput {
+  readonly element: string; readonly templateId: string; readonly stepKey: string; readonly status: CommissioningResultStatus;
+  readonly measured?: number; readonly unit?: string; readonly tolerance?: CommissioningTolerance;
+  readonly recordedBy?: string; readonly recordedOn?: string; readonly note?: string;
+}
 export interface CommissioningChecklistRow {
   readonly elementId: string; readonly mark: string | null; readonly type: { readonly id: string; readonly label: string; readonly category: string };
   readonly template: string; readonly step: { readonly key: string; readonly text: string };
   readonly targetStatus: CommissioningTargetStatus; readonly target: CommissioningTargetValue | null; readonly reason?: string;
+  readonly result: CommissioningRowResult | null;
 }
 export interface CommissioningSkippedStep { readonly elementId: string; readonly mark: string | null; readonly template: string; readonly step: string; readonly because: string }
 export interface CommissioningChecklistProblem { readonly elementId: string; readonly message: string }
-/** rows: per part and step that applies. skipped: steps that dropped out and why. counts cover only these rows. problems: parts whose type isn't in the model. unknownElements: named ids not in the model. notCovered: named ids no template takes. */
+/** rows: per part and step that applies. skipped: steps that dropped out and why. counts cover targets/steps; resultCounts cover recorded results. problems: parts whose type isn't in the model or unreadable results. unknownElements: named ids not in the model. notCovered: named ids no template takes. */
 export interface CommissioningChecklist {
   readonly rows: readonly CommissioningChecklistRow[]; readonly skipped: readonly CommissioningSkippedStep[]; readonly equipment: readonly string[];
   readonly counts: { readonly equipment: number; readonly steps: number; readonly targetsRead: number; readonly targetsMissing: number; readonly targetsUnconfirmed: number; readonly targetsWithheld: number; readonly skipped: number };
+  readonly resultCounts: { readonly passed: number; readonly failed: number; readonly notTested: number; readonly outOfTolerance: number; readonly passToleranceConflicts: number };
   readonly problems: readonly CommissioningChecklistProblem[]; readonly notPlaced: readonly string[]; readonly unknownElements: readonly string[]; readonly notCovered: readonly string[];
+}
+/** One system group in documents.commissioningSummary. Unlinked equipment appears in "Unassigned" (systemId: null). completionPercent = (passed + failed) / totalSteps * 100 (pure count, no pass grade). */
+export interface CommissioningSystemGroup {
+  readonly systemId: string | null; readonly systemName: string; readonly via: "run" | "served_from" | "unassigned";
+  readonly equipmentIds: readonly string[]; readonly equipmentCount: number; readonly totalSteps: number;
+  readonly passed: number; readonly failed: number; readonly outOfTolerance: number; readonly passToleranceConflicts: number; readonly notTested: number; readonly completionPercent: number;
+}
+/** Commissioning summary grouped by system (documents.commissioningSummary). */
+export interface CommissioningSystemSummary {
+  readonly systems: readonly CommissioningSystemGroup[];
+  readonly totals: { readonly systems: number; readonly equipmentCount: number; readonly unassignedEquipmentCount: number; readonly totalSteps: number; readonly passed: number; readonly failed: number; readonly outOfTolerance: number; readonly passToleranceConflicts: number; readonly notTested: number; readonly completionPercent: number };
+  readonly checklist: CommissioningChecklist;
+  readonly systemProblems: readonly CommissioningChecklistProblem[];
 }
 /** documents.commissioningChecklistBlock input: one template per block, elements as for the read. */
 export interface CommissioningChecklistBlockSpec { readonly template: CommissioningTemplate; readonly elements?: readonly string[] }
 /** Hand template and options to documents.placeCalcBlock. */
 export interface CommissioningChecklistBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
+/** documents.commissioningSummaryBlock input: one template or templates (at most 10), elements as for the read. */
+export interface CommissioningSummaryBlockSpec { readonly template?: CommissioningTemplate; readonly templates?: readonly CommissioningTemplate[]; readonly elements?: readonly string[] }
+/** Hand template and options to documents.placeCalcBlock. */
+export type CommissioningSummaryBlock = CommissioningChecklistBlock;
 /** parts.setAssetCare input. Fields left out keep what is stored; an empty maintenance list clears it. warrantyYears in whole months (1.5 = 18 months). */
 export interface AssetCareInput {
   readonly warrantyStart?: string; readonly warrantyYears?: number; readonly expectedLifeYears?: number;

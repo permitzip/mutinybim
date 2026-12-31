@@ -494,6 +494,8 @@ civil.sanitaryHydraulics :: sanitaryHydraulics(ctx: ScriptContext, spec: CivilSa
 civil.scaleFigure :: scaleFigure(ctx: ScriptContext, spec: CivilScaleFigureSpec): PlacedPart
 civil.setSitePlanGraphics :: setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string
 civil.setZoningRequirements :: setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void
+civil.sheetPileWall :: sheetPileWall(ctx: ScriptContext, spec: CivilSheetPileWallSpec): RunResult
+civil.sheetPileWallBlock :: sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock
 civil.siteCompliance :: siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown
 civil.siteConstraints :: siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport
 civil.siteDiagnostics :: siteDiagnostics(ctx: ScriptContext, options?: CivilSiteDiagnosticsSpec): unknown
@@ -665,6 +667,8 @@ documents.checklistSchedule :: checklistSchedule(ctx: ScriptContext, input: Chec
 documents.codeReferences :: codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]
 documents.commissioningChecklist :: commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist
 documents.commissioningChecklistBlock :: commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock
+documents.commissioningSummary :: commissioningSummary(ctx: ScriptContext, options: CommissioningSummaryReadOptions): CommissioningSystemSummary
+documents.commissioningSummaryBlock :: commissioningSummaryBlock(spec: CommissioningSummaryBlockSpec): CommissioningSummaryBlock
 documents.compareSubmittalRevisions :: compareSubmittalRevisions(ctx: ScriptContext, spec: SubmittalRevisionCompareInput): SubmittalRevisionComparison
 documents.compareUnderlayLinework :: compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number; readonly sheets?: { readonly before: string; readonly after: string }; readonly pairTolerance?: Measure; readonly includeText?: boolean; readonly textTolerance?: Measure }): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck; readonly textCrossCheck?: UnderlayTextCrossCheck }
 documents.componentCatalogDigest :: componentCatalogDigest(catalog: ComponentCatalog): string
@@ -791,6 +795,7 @@ documents.readDrawingSchedule :: readDrawingSchedule(ctx: ScriptContext, drawing
 documents.readDrawingTags :: readDrawingTags(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingTagsSpec): DrawingTagRead
 documents.readPlan :: readPlan(ctx: ScriptContext, id: string, frame: ReadPlanFrame): RegisteredPlanReport
 documents.readPlanSet :: readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead
+documents.recordCommissioningResult :: recordCommissioningResult(ctx: ScriptContext, input: CommissioningResultInput): { readonly elementId: string }
 documents.recordConflicts :: recordConflicts(ctx: ScriptContext, conflicts: readonly ConflictSpec[]): { readonly recorded: readonly { readonly questionId: string; readonly number: string; readonly about: string }[]; readonly alreadyRecorded: readonly string[] }
 documents.recordDivergence :: recordDivergence(ctx: ScriptContext, spec: { readonly id?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string }; readonly notes: string; readonly responsibleParty?: { readonly label: string; readonly ref?: string }; readonly responsibilityNote?: string }): string
 documents.recordEvidence :: recordEvidence(ctx: ScriptContext, recordId: string): RecordEvidenceList
@@ -1425,6 +1430,8 @@ structural.masonryWallOf :: masonryWallOf(ctx: ScriptContext, id: string): Mason
 structural.masonryWalls :: masonryWalls(ctx: ScriptContext): MasonryWallInfo[]
 structural.metalDeckChecks :: metalDeckChecks(ctx: ScriptContext, deckIds?: string | readonly string[]): MetalDeckCheck[]
 structural.ndsCodeOfRecord :: ndsCodeOfRecord(ctx: ScriptContext): NdsCodeOfRecordInfo
+structural.ndsTimberColumnBlock :: ndsTimberColumnBlock(spec: NdsTimberColumnBlockSpec): NdsTimberColumnBlockResult
+structural.ndsTimberColumnCheck :: ndsTimberColumnCheck(ctx: ScriptContext, spec: NdsTimberColumnCheckSpec): NdsTimberColumnCheckResult
 structural.padFootingAssembly :: padFootingAssembly(ctx: ScriptContext, input: PadFootingAssemblyInputSpec): PadFootingAssemblyResult
 structural.padFootingAssemblyFromModel :: padFootingAssemblyFromModel(ctx: ScriptContext, spec: PadFootingFromModelSpec): PadFootingFromModelResult
 structural.padFootingAssemblyStale :: padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult
@@ -1755,6 +1762,7 @@ place_space_in_walls (kernel)
 place_underlay (kernel)
 place_viewport (kernel)
 plan_part (kernel)
+record_commissioning_result (kernel)
 record_determination (kernel)
 record_divergence (kernel)
 record_finding_disposition (kernel)
