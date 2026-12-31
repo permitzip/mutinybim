@@ -4859,6 +4859,13 @@ export const documents = {
           throw new ScriptRunError("documents.siteSummarySheet: site summary fits at most 3 options side by side alongside the baseline.");
         }
         const cmp = compareOptions(ctx, cmpSpec);
+        const toSiteOptionRow = (
+          row: typeof cmp.baseline,
+          carbon?: SiteSummaryCarbonRead | null,
+        ): SiteSummaryOptionsRead["baseline"] => {
+          const { carbon: _designCarbon, ...rest } = row;
+          return carbon ? { ...rest, carbon } : rest;
+        };
         if (carbonFactorSource) {
           const overlays = readDesignOptions(cmpSpec.options);
           const carbonByOption = new Map<string, SiteSummaryCarbonRead>();
@@ -4868,15 +4875,17 @@ export const documents = {
           }
           optionsRead = {
             basis: cmp.basis,
-            baseline: { ...cmp.baseline, ...(working.carbonRead ? { carbon: working.carbonRead } : {}) },
-            rows: cmp.rows.map((r) => {
-              const optionCarbon = carbonByOption.get(r.option);
-              return optionCarbon ? { ...r, carbon: optionCarbon } : r;
-            }),
+            baseline: toSiteOptionRow(cmp.baseline, working.carbonRead),
+            rows: cmp.rows.map((r) => toSiteOptionRow(r, carbonByOption.get(r.option))),
             warnings: cmp.warnings,
           };
         } else {
-          optionsRead = cmp;
+          optionsRead = {
+            basis: cmp.basis,
+            baseline: toSiteOptionRow(cmp.baseline),
+            rows: cmp.rows.map((r) => toSiteOptionRow(r)),
+            warnings: cmp.warnings,
+          };
         }
       } else if ("baseline" in rawOpt && "rows" in rawOpt && "basis" in rawOpt) {
         const cmp = rawOpt as SiteSummaryOptionsRead;
@@ -5176,7 +5185,7 @@ export const documents = {
   longLeadTimelineSchedule,
   /** Creates a live FF&E schedule: furniture by tag, item, item code and room, with vendor, finish, fabric, the vendor's size and a count. */
   ffeSchedule: ffeScheduleView,
-  /** One sheet per prefab pipe spool, each printing its cut list, fittings and joints live; optionally a spool schedule sheet. */
+  /** One sheet per prefab pipe or duct spool, each printing its cut list, fittings and joints live beside an annotated isometric; optionally a spool schedule sheet. */
   spoolSheets,
   /** Converts an ordered list of prefab spools (#2293) into an `#2288` install sequence ready for `documents.installSequence` or `documents.installSheet`. */
   spoolInstallSequence: spoolInstallSequenceRead,
