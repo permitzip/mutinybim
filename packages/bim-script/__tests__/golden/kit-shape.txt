@@ -840,6 +840,7 @@ documents.storedReviewAssignments :: storedReviewAssignments(ctx: ScriptContext)
 documents.structuralAnnotation :: structuralAnnotation(ctx: ScriptContext, viewId: string, spec: StructuralAnnotationSpec): void
 documents.submittalCoverage :: submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage
 documents.submittalLineReview :: submittalLineReview(ctx: ScriptContext, spec: SubmittalLineReviewInput): SubmittalLineReview
+documents.suggestPdfGanttBands :: suggestPdfGanttBands(ctx: ScriptContext, underlayId: string, options?: SuggestPdfGanttBandsOptions): PdfGanttBandSuggestion
 documents.tag :: tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: "auto" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string
 documents.tagAudit :: tagAudit(ctx: ScriptContext, spec: { schedule: string | readonly string[]; sheets?: readonly string[]; maxRows?: number }): TagAuditReport
 documents.tagFields :: tagFields(ctx: ScriptContext): TagFieldCatalog
@@ -1254,6 +1255,7 @@ routes.trimExtend :: trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions)
 routes.useProposal :: useProposal(ctx: ScriptContext, spec: RouteReviewSpec, chosen: { readonly name: string; readonly basis: string }): RouteProposalResult
 schedule.addStage :: addStage(ctx: ScriptContext, spec: AddScheduleStageSpec): string
 schedule.analyzeGantt :: analyzeGantt(ctx: ScriptContext, options?: { readonly dataDate?: string }): GanttScheduleAnalysis
+schedule.applyPdfGanttStages :: applyPdfGanttStages(ctx: ScriptContext, review: PdfGanttReview, options?: ApplyPdfGanttStagesOptions): ApplyPdfGanttStagesResult
 schedule.assetHandover :: assetHandover(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetHandoverWorkbook
 schedule.assetRegister :: assetRegister(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetRegister
 schedule.assignElements :: assignElements(ctx: ScriptContext, stageId: string | null, elementIds: readonly string[]): void

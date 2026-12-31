@@ -1297,6 +1297,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pdf", "gantt", "programme", "schedule", "construction schedule", "confirm dates", "Showcase"],
   },
   {
+    name: "pdf-gantt-to-stages",
+    title: "Suggest vector PDF Gantt bars and turn confirmed bands into construction stages",
+    fixture: "showcase",
+    builds: "Detects vector bars on G-949's linked programme PDF with all endpoints pending (documents.suggestPdfGanttBands), reviews person-confirmed dates (documents.reviewPdfGantt), and turns only confirmed bands into native 4D construction stages with source citations in one single-undo batch (schedule.applyPdfGanttStages).",
+    topics: ["pdf", "gantt", "suggest bars", "vector bars", "programme", "construction stages", "4d schedule", "applyPdfGanttStages", "suggestPdfGanttBands", "G-949"],
+  },
+  {
     name: "styled-gantt-review",
     title: "Review styled Excel schedule evidence",
     builds: "Two planned bands from a synthetic XLSX, separated by an unknown month, with exact cell citations. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for a read-only report. Neither mode edits a model schedule.",

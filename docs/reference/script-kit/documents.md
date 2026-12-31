@@ -213,6 +213,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.reviewNativeStageDateRebase`](#documentsreviewnativestagedaterebase): Review planned-date candidates for explicitly mapped implementation activities.
 - [`documents.applyNativeStageDateRebase`](#documentsapplynativestagedaterebase): Queue an exact previously reviewed native date mapping for normal human approval.
 - [`documents.reviewPdfGantt`](#documentsreviewpdfgantt): Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF.
+- [`documents.suggestPdfGanttBands`](#documentssuggestpdfganttbands): Read-only vector bar suggestion on a linked PDF Gantt page.
 - [`documents.reviewStyledGantt`](#documentsreviewstyledgantt): Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend.
 - [`documents.addQuestion`](#documentsaddquestion): Record an RFI, assumption, or field-verify question anchored to model elements or a plan point. `documentRefs` names the drawings it is about (`{ kind: "sheet" | "view" | "detail", id, detail? }`: "see detail 4 on S-501"); each must be an existing sheet or view, and a detail needs its mark.
 - [`documents.replyQuestion`](#documentsreplyquestion): Reply to a question, here or on another branch.
@@ -10385,7 +10386,7 @@ export default defineScript({
 
 ## documents.reviewPdfGantt
 
-Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF. Each row is one band: an id, a label, a start and an exclusive end. Each endpoint is `{ state: "confirmed", locator, date }` or `{ state: "pending", locator }`; `locator` is `{ kind: "pdf_page", page, region: { left, top, right, bottom } }` in fractions of the page from its top left, on the page the underlay links. Each row comes back `confirmed` (both dates, end after start), `pending` (names the endpoints still waiting) or `invalid` with the reason: a repeated id, a date that is not a real day, an empty region, a region on another page, or an end not after its start. Repeated labels stay separate bands. Read only: it reads no pixels, opens no file and guesses no dates. Turn confirmed bands into construction stages yourself, with a preview and approval.
+Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF. Each row is one band: an id, a label, a start and an exclusive end. Each endpoint is `{ state: "confirmed", locator, date }` or `{ state: "pending", locator }`; `locator` is `{ kind: "pdf_page", page, region: { left, top, right, bottom } }` in fractions of the page from its top left, on the page the underlay links. Each row comes back `confirmed` (both dates, end after start), `pending` (names the endpoints still waiting) or `invalid` with the reason: a repeated id, a date that is not a real day, an empty region, a region on another page, or an end not after its start. Repeated labels stay separate bands. Read only: it reads no pixels, opens no file and guesses no dates. Pair with documents.suggestPdfGanttBands to suggest bar boxes first and schedule.applyPdfGanttStages to turn confirmed bands into construction stages.
 
 ```ts
 reviewPdfGantt(ctx: ScriptContext, layout: { readonly source: { readonly underlayId: string }; readonly rows: readonly unknown[] }): PdfGanttReview
@@ -10440,6 +10441,103 @@ export default defineScript({
       rows: review.rows.map((row) => ({ id: row.id, label: row.label, status: row.status, start: row.start, endExclusive: row.endExclusive, pending: row.pending, reason: row.reason })),
       summary: review.summary, scope: review.scope,
     });
+  },
+});
+```
+
+</details>
+
+## documents.suggestPdfGanttBands
+
+Read-only vector bar suggestion on a linked PDF Gantt page. Reads extracted vector segments and text (inline or content-addressed underlay_vectors records) to locate horizontal rectangular or paired parallel-edge bars and match left-column row labels. Returns normalized 0..1 top-left PdfGanttPageRegion boxes with both start and endExclusive strictly state: "pending" (never guesses calendar dates). Fails closed (status: "unavailable") on non-PDF underlays, raster/vectorless PDFs, missing vector records or missing page bounds. Optional layers and maxBands filter bar geometry.
+
+```ts
+suggestPdfGanttBands(ctx: ScriptContext, underlayId: string, options?: SuggestPdfGanttBandsOptions): PdfGanttBandSuggestion
+```
+
+Topics: pdf gantt bars, suggest gantt bands, vector gantt, pdf bar chart, detect gantt bars
+
+Search phrases: suggest pdf gantt bars, detect bars in pdf gantt, read vector gantt bars
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Suggest vector Gantt bars on a linked PDF page, apply dates a person confirmed on the page,
+ * review them, and turn the confirmed bands into 4D construction stages in one reviewable,
+ * single-undo batch (#2357).
+ *
+ * On Showcase, sheet G-949 links a synthetic vector programme page (`underlay-g949-programme`).
+ * Step 1: `documents.suggestPdfGanttBands` reads the vector bars — every endpoint stays `pending`.
+ * Step 2: A person confirms the dates on the page (Equipment delivery runs past the last printed
+ * week, so its end stays `pending`).
+ * Step 3: `documents.reviewPdfGantt` validates the person-confirmed dates against the linked page.
+ * Step 4: `schedule.applyPdfGanttStages` stages ONLY the confirmed bands as native construction
+ * stages (`g949-survey`, `g949-slab-pour`) via `schedule.addStage`/`schedule.editStage` with
+ * explicit `onUnconfirmed: "skip"` so the pending band is never silently staged.
+ */
+import { defineScript, documents, schedule } from "@permitzip/bim-script";
+
+const programme = "underlay-g949-programme";
+// Keep the stored digest of the PDF whose dates a person confirmed. Update both together after a reissue.
+const confirmedFile = `sha256:${"6d0a".repeat(16)}`;
+
+// Dates a person read on page 1 of the programme PDF; omitted endpoints remain pending.
+const confirmedDates: Readonly<Record<string, { readonly start?: string; readonly endExclusive?: string }>> = {
+  survey: { start: "2026-02-02", endExclusive: "2026-02-09" },
+  "slab-pour": { start: "2026-02-09", endExclusive: "2026-02-23" },
+  "equipment-delivery": { start: "2026-02-16" },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["underlay-g949-programme"], kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    const suggested = documents.suggestPdfGanttBands(ctx, programme);
+    if (suggested.status !== "ready") {
+      ctx.report("PDF Gantt to stages", { status: suggested.status, note: suggested.reason });
+      return;
+    }
+    if (suggested.source.sourceDigest !== confirmedFile) {
+      ctx.report("PDF Gantt to stages", { note: "The linked PDF changed or has no stored digest. Confirm the dates on the current page before staging." });
+      return;
+    }
+
+    // Every suggested bar comes back with pending endpoints; attach only the dates the person confirmed.
+    const rows = suggested.bands.map((band) => {
+      const dates = confirmedDates[band.id];
+      return {
+        id: band.id,
+        label: band.label ?? band.id,
+        start: dates?.start ? { state: "confirmed" as const, locator: band.start.locator, date: dates.start } : band.start,
+        endExclusive: dates?.endExclusive ? { state: "confirmed" as const, locator: band.endExclusive.locator, date: dates.endExclusive } : band.endExclusive,
+      };
+    });
+
+    const review = documents.reviewPdfGantt(ctx, { source: { underlayId: programme }, rows });
+
+    // Stage only confirmed bands in one reviewable, single-undo batch (pending bands are skipped explicitly).
+    ctx.note({ publicNote: "Stage confirmed PDF Gantt bands from G-949 as 4D construction stages" });
+    const staged = schedule.applyPdfGanttStages(ctx, review, {
+      stagePrefix: "g949-",
+      onUnconfirmed: "skip",
+      linkSequential: true,
+      updateExisting: true,
+    });
+
+    ctx.report("Suggested vector bars", {
+      count: suggested.bands.length,
+      scope: suggested.scope,
+      bands: suggested.bands.map((b) => ({ id: b.id, label: b.label, rowBand: b.rowBand, geometry: b.geometry, bar: b.bar.region, startState: b.start.state, endState: b.endExclusive.state })),
+    });
+    ctx.report("Confirmed review", {
+      confirmed: review.confirmedCount,
+      pending: review.pendingCount,
+      invalid: review.invalidCount,
+      summary: review.summary,
+    });
+    ctx.report("Staged construction stages", staged);
   },
 });
 ```

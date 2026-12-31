@@ -358,6 +358,7 @@ import {
   reviewStyledGantt as reviewWorkbookGantt,
   pdfGanttSourceOf,
   reviewPdfGantt as reviewPdfGanttLayout,
+  suggestPdfGanttBands as suggestPdfGanttBandsLayout,
   SCHEDULE_VARIES_TEXT,
   reviewNativeStageDateRebase,
   scheduleProfile,
@@ -388,7 +389,20 @@ import {
   type ScheduleBaselinePin,
   type ScheduleRebasePreview,
   type StyledGanttReview,
+  type PdfGanttBandSuggestion,
   type PdfGanttReview,
+  type SuggestPdfGanttBandsOptions,
+} from "@permitzip/bim-kernel/schedules";
+export type {
+  PdfGanttBandSuggestion,
+  PdfGanttEndpoint,
+  PdfGanttPageRegion,
+  PdfGanttReview,
+  PdfGanttRowReview,
+  PdfGanttRowStatus,
+  PdfGanttSource,
+  PdfGanttSuggestedBand,
+  SuggestPdfGanttBandsOptions,
 } from "@permitzip/bim-kernel/schedules";
 export type { ScheduleCsvExport, ScheduleCsvExportColumn, ScheduleCsvProtectedCell, ScheduleCsvSkippedColumn } from "@permitzip/bim-kernel/schedules";
 export type { ScheduleCsvCell, ScheduleCsvCheck, ScheduleCsvCheckLine, ScheduleCsvCheckSpec, ScheduleCsvCheckStatus, ScheduleCsvColumnMap, ScheduleCsvFillSpec, ScheduleCsvLine, ScheduleCsvLineStatus, ScheduleCsvReceipt } from "@permitzip/bim-kernel/schedules";
@@ -499,6 +513,7 @@ type DimOf = NonNullable<AddDrawingItem["dim"]>;
 const REVIEW_ASSIGNMENTS_OPTIONS = new Set(["template", "assignments", "deliveries", "evidence", "includeStored"]);
 const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arrivals", "responses"]);
 const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
+const SUGGEST_PDF_GANTT_BANDS_OPTIONS = knownOptionKeys<SuggestPdfGanttBandsOptions>({ layers: true, maxBands: true });
 
 export type {
   AudienceCalendarInput,
@@ -6354,6 +6369,38 @@ export const documents = {
       }
       try { return reviewPdfGanttLayout({ rows: layout.rows }, source); }
       catch (error) { throw new ScriptRunError(`documents.reviewPdfGantt: ${error instanceof Error ? error.message : String(error)}`); }
+    });
+  },
+  /**
+   * Read-only vector bar suggestion on a linked PDF Gantt page (#2357). Inspects extracted vector linework
+   * (inline or content-addressed `underlay_vectors` records) to locate horizontal rectangular or parallel-edge
+   * bars and match left-column row labels. Every suggested bar returns normalized `0..1` top-left page fractions
+   * with BOTH endpoints strictly `state: "pending"` (never guesses calendar dates). Fails closed
+   * (`status: "unavailable"`) on non-PDF underlays, raster/vectorless PDFs, missing vector records or missing
+   * page bounds.
+   */
+  suggestPdfGanttBands(ctx: ScriptContext, underlayId: string, options?: SuggestPdfGanttBandsOptions): PdfGanttBandSuggestion {
+    const helper = "documents.suggestPdfGanttBands";
+    if (options !== undefined) {
+      if (options === null || typeof options !== "object" || Array.isArray(options)) {
+        throw new ScriptRunError(`${helper}: options must be an object ({ layers?, maxBands? }).`);
+      }
+      assertKnownOptions(options, SUGGEST_PDF_GANTT_BANDS_OPTIONS, helper);
+      if (options.layers !== undefined) {
+        if (!Array.isArray(options.layers) || options.layers.length === 0 || options.layers.some((l) => typeof l !== "string" || l.trim() === "")) {
+          throw new ScriptRunError(`${helper}: layers must be a non-empty list of layer names.`);
+        }
+      }
+      if (options.maxBands !== undefined && (typeof options.maxBands !== "number" || !Number.isInteger(options.maxBands) || options.maxBands < 1 || options.maxBands > 1000)) {
+        throw new ScriptRunError(`${helper}: maxBands must be an integer between 1 and 1000.`);
+      }
+    }
+    if (typeof underlayId !== "string" || underlayId.trim() === "") {
+      throw new ScriptRunError(`${helper}: pass the linked PDF underlay id from documents.underlays.`);
+    }
+    return onWorking(ctx, helper, (model) => {
+      try { return suggestPdfGanttBandsLayout(model.elements, model.elements[underlayId], options); }
+      catch (error) { throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`); }
     });
   },
   /** Record a construction RFI, assumption, or field-verify question anchored to model elements or a plan point. */

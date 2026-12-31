@@ -8127,11 +8127,57 @@ export interface StyledGanttReview {
 }
 export interface PdfGanttPageRegion { readonly kind: "pdf_page"; readonly page: number; readonly region: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } }
 export type PdfGanttEndpoint = { readonly state: "confirmed"; readonly locator: PdfGanttPageRegion; readonly date: string } | { readonly state: "pending"; readonly locator: PdfGanttPageRegion };
+export interface PdfGanttSource { readonly underlayId: string; readonly name: string; readonly page: number; readonly sourceDigest: string | null }
 export interface PdfGanttReview {
-  readonly source: { readonly underlayId: string; readonly name: string; readonly page: number; readonly sourceDigest: string | null };
+  readonly source: PdfGanttSource;
   readonly confirmedCount: number; readonly pendingCount: number; readonly invalidCount: number;
   /** One per layout row, in order. A confirmed row has both dates; a pending row names the endpoints still waiting; an invalid row says why. */
   readonly rows: readonly { readonly index: number; readonly id: string | null; readonly label: string | null; readonly status: "confirmed" | "pending" | "invalid"; readonly start?: string; readonly endExclusive?: string; readonly pending?: readonly ("start" | "endExclusive")[]; readonly reason?: string; readonly startAt?: PdfGanttPageRegion; readonly endExclusiveAt?: PdfGanttPageRegion }[];
+  readonly summary: string;
+  readonly scope: "person_confirmed_dates_only";
+}
+export interface SuggestPdfGanttBandsOptions { readonly layers?: readonly string[]; readonly maxBands?: number }
+export interface PdfGanttSuggestedBand {
+  readonly index: number; readonly id: string; readonly label: string | null;
+  readonly bar: PdfGanttPageRegion;
+  readonly start: { readonly state: "pending"; readonly locator: PdfGanttPageRegion };
+  readonly endExclusive: { readonly state: "pending"; readonly locator: PdfGanttPageRegion };
+  readonly geometry: "rectangle" | "parallel_edges";
+  readonly rowBand: number;
+  readonly layer?: string;
+}
+export type PdfGanttBandSuggestion =
+  | { readonly status: "ready"; readonly source: PdfGanttSource; readonly pageBounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }; readonly bands: readonly PdfGanttSuggestedBand[]; readonly truncated: boolean; readonly truncationNote: string | null; readonly summary: string; readonly scope: "unconfirmed_bar_geometry_only" }
+  | { readonly status: "unavailable"; readonly source: PdfGanttSource | null; readonly reason: string; readonly bands: readonly []; readonly summary: string; readonly scope: "unconfirmed_bar_geometry_only" };
+export interface ApplyPdfGanttStagesOptions {
+  readonly stagePrefix?: string;
+  readonly onUnconfirmed?: "refuse" | "skip";
+  readonly updateExisting?: boolean;
+  readonly linkSequential?: boolean;
+  readonly phaseId?: string;
+  readonly startOrder?: number;
+}
+export interface PdfGanttStageCitation {
+  readonly underlayId: string; readonly underlayName: string; readonly page: number; readonly sourceDigest: string | null;
+  readonly startAt?: PdfGanttPageRegion; readonly endExclusiveAt?: PdfGanttPageRegion;
+  readonly note: string;
+}
+export interface AppliedPdfGanttStage {
+  readonly stageId: string; readonly rowId: string; readonly name: string; readonly action: "created" | "updated";
+  readonly order: number; readonly plannedStart: string; readonly plannedFinish: string;
+  readonly predecessorId?: string; readonly citation: PdfGanttStageCitation;
+}
+export interface SkippedPdfGanttRow {
+  readonly index: number; readonly id: string | null; readonly label: string | null; readonly status: "pending" | "invalid";
+  readonly pending?: readonly ("start" | "endExclusive")[]; readonly reason?: string;
+}
+export interface ApplyPdfGanttStagesResult {
+  readonly source: PdfGanttSource;
+  readonly appliedCount: number; readonly createdCount: number; readonly updatedCount: number; readonly skippedCount: number;
+  readonly staged: readonly AppliedPdfGanttStage[];
+  readonly skipped: readonly SkippedPdfGanttRow[];
+  readonly citations: readonly string[];
+  readonly endConvention: "exclusive";
   readonly summary: string;
   readonly scope: "person_confirmed_dates_only";
 }

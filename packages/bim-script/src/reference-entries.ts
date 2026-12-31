@@ -1063,6 +1063,14 @@ export default defineScript({
     example: kitExampleSource("stage-at"),
   },
   {
+    name: "schedule.applyPdfGanttStages",
+    summary: "Turn confirmed bands from documents.reviewPdfGantt into native 4D construction stages in one reviewable, single-undo batch using schedule.addStage and schedule.editStage. Maps each confirmed band's half-open [start, endExclusive) dates to plannedStart and plannedFinish, matching the schedule's [plannedStart, plannedFinish) convention. Refuses pending or invalid bands by default (onUnconfirmed: \"refuse\") unless you explicitly pass onUnconfirmed: \"skip\". Supports stagePrefix, updateExisting, linkSequential (Finish-to-Start), phaseId and startOrder, and returns source PDF citations (file name, page and confirmed regions) for every staged band.",
+    signature: "applyPdfGanttStages(ctx: ScriptContext, review: PdfGanttReview, options?: ApplyPdfGanttStagesOptions): ApplyPdfGanttStagesResult",
+    topics: ["pdf gantt stages", "gantt to stages", "pdf programme stages", "construction stage", "confirmed bands", "4d schedule"],
+    searchPhrases: ["turn pdf gantt into stages", "create construction stages from pdf gantt", "apply pdf gantt stages"],
+    example: kitExampleSource("pdf-gantt-to-stages"),
+  },
+  {
     name: "cost.fundingBasis",
     summary: "Read the saved model ID and revision to retain alongside exact quantity evidence. Do not mix with unsaved edits.",
     signature: "fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }",
@@ -7419,10 +7427,18 @@ export default defineScript({
   },
   {
     name: "documents.reviewPdfGantt",
-    summary: "Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF. Each row is one band: an id, a label, a start and an exclusive end. Each endpoint is `{ state: \"confirmed\", locator, date }` or `{ state: \"pending\", locator }`; `locator` is `{ kind: \"pdf_page\", page, region: { left, top, right, bottom } }` in fractions of the page from its top left, on the page the underlay links. Each row comes back `confirmed` (both dates, end after start), `pending` (names the endpoints still waiting) or `invalid` with the reason: a repeated id, a date that is not a real day, an empty region, a region on another page, or an end not after its start. Repeated labels stay separate bands. Read only: it reads no pixels, opens no file and guesses no dates. Turn confirmed bands into construction stages yourself, with a preview and approval.",
+    summary: "Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF. Each row is one band: an id, a label, a start and an exclusive end. Each endpoint is `{ state: \"confirmed\", locator, date }` or `{ state: \"pending\", locator }`; `locator` is `{ kind: \"pdf_page\", page, region: { left, top, right, bottom } }` in fractions of the page from its top left, on the page the underlay links. Each row comes back `confirmed` (both dates, end after start), `pending` (names the endpoints still waiting) or `invalid` with the reason: a repeated id, a date that is not a real day, an empty region, a region on another page, or an end not after its start. Repeated labels stay separate bands. Read only: it reads no pixels, opens no file and guesses no dates. Pair with documents.suggestPdfGanttBands to suggest bar boxes first and schedule.applyPdfGanttStages to turn confirmed bands into construction stages.",
     signature: "reviewPdfGantt(ctx: ScriptContext, layout: { readonly source: { readonly underlayId: string }; readonly rows: readonly unknown[] }): PdfGanttReview",
     example: kitExampleSource("pdf-gantt-anchors"),
     topics: ["pdf", "gantt", "programme", "construction schedule", "planned dates", "pdf schedule", "bar chart", "confirm dates"],
+  },
+  {
+    name: "documents.suggestPdfGanttBands",
+    summary: "Read-only vector bar suggestion on a linked PDF Gantt page. Reads extracted vector segments and text (inline or content-addressed underlay_vectors records) to locate horizontal rectangular or paired parallel-edge bars and match left-column row labels. Returns normalized 0..1 top-left PdfGanttPageRegion boxes with both start and endExclusive strictly state: \"pending\" (never guesses calendar dates). Fails closed (status: \"unavailable\") on non-PDF underlays, raster/vectorless PDFs, missing vector records or missing page bounds. Optional layers and maxBands filter bar geometry.",
+    signature: "suggestPdfGanttBands(ctx: ScriptContext, underlayId: string, options?: SuggestPdfGanttBandsOptions): PdfGanttBandSuggestion",
+    example: kitExampleSource("pdf-gantt-to-stages"),
+    topics: ["pdf gantt bars", "suggest gantt bands", "vector gantt", "pdf bar chart", "detect gantt bars"],
+    searchPhrases: ["suggest pdf gantt bars", "detect bars in pdf gantt", "read vector gantt bars"],
   },
   {
     name: "documents.reviewStyledGantt",
