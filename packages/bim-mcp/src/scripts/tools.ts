@@ -6240,7 +6240,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const line = runForAttempt.branch ?? MAIN_LINE_ID;
           const expected = branchDependencies(runForAttempt.coordinationState, line);
           if (runForAttempt.coordinationState) {
-            const current = await helpers.withModel(extra, onLine(normArgs, runForAttempt.head.modelId),
+            const current = await helpers.withModel(extra, withoutElements(onLine(normArgs, runForAttempt.head.modelId)),
               session => readCoordinationForSession(session));
             if (!current || expected.some(d => d.unchecked) ||
                 canonicalJson(branchDependencies(current, line)) !== canonicalJson(expected)) {
