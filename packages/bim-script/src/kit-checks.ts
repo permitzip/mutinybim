@@ -131,6 +131,7 @@ import {
 import { readFindingLedger, type FindingLedgerSpec } from "./finding-trace";
 import type { FindingTrace } from "@permitzip/bim-kernel/findings";
 import { servicesIn, servicesInLayoutPoints } from "./services-in";
+import { compareScannedServices } from "./services-scan-compare";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
@@ -217,6 +218,8 @@ export type {
   ServicesInResult,
   ServicesInSpec,
 } from "./services-in";
+export type { CompareScannedServicesResult, CompareScannedServicesSpec, ScannedServiceOffset, ScannedServicePoint3, ScannedServiceResult, UnmodeledScanClusterResult } from "./services-scan-compare";
+export type { ScannedServiceStatus } from "@permitzip/bim-lint";
 export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResult, InsulationPenetrationSpec };
 
 /**
@@ -1212,6 +1215,7 @@ function* scopedClashSteps(
       readIssue: (el: BimElement, end?: string) => arrivalReadIssue(slice, model, el, end),
       // A script may have created and then deleted a note target in the same run.
       readOrEdited: (id: string) => Object.hasOwn(slice.elements, id) || (edited ??= new Set(scoped)).has(id),
+      ...(!slice.areaOnly ? { holdsAllKinds: (kind: string) => sliceHoldsAll(slice, kind) } : {}),
     } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(running ? { onlyRules: running } : {}),
@@ -2502,6 +2506,14 @@ export const checks = {
    * it never says a circuit is off. Needs `reads: { all: true }`.
    */
   servicesIn,
+  /**
+   * Compare a linked point-cloud scan (#2272) against modeled hidden services in a cut or core zone (#2281).
+   * Classifies each modeled service as `confirmed`, `shifted` (with displacement vector and warning that the scanned
+   * service is not where the model says), or `unverified` (never assuming a concealed service with no scan points is
+   * absent), and reports remaining dense scan clusters inside the cut/core zone as possible `unmodeled` services.
+   * Strictly read-only. Needs `reads: { all: true, pointClouds: true }`.
+   */
+  compareScannedServices,
   /**
    * Hidden services in a cut/core zone as field layout points with `#2277` survey site coordinates
    * (`northing`, `easting`, `elevation`), directly accepted by `documents.exportModel` for

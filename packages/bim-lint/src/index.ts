@@ -92,6 +92,12 @@ export {
 export { UNSUPPORTED_RUN_RULE, DEFAULT_MAX_UNSUPPORTED_SPAN_MM } from "./rules/packs/unsupported-run";
 export { CEILING_NO_STRUCTURE_ABOVE_RULE, DEFAULT_MAX_STRUCTURE_REACH_MM } from "./rules/packs/ceiling-structure-above";
 export {
+  FLOOR_OPENING_NO_EDGE_FRAMING_RULE,
+  DEFAULT_MIN_OPENING_SPAN_MM,
+  DEFAULT_EDGE_TOLERANCE_MM,
+  DEFAULT_VERTICAL_REACH_MM,
+} from "./rules/packs/floor-opening-edge-framing";
+export {
   DEFAULT_SAVED_OPERATION_TOLERANCE_MM,
   SAVED_OPERATION_RULE,
   evaluateModelSavedOperations,
@@ -121,6 +127,21 @@ export {
   type ServicesInZoneResult,
   type ServicesInZoneSpec,
 } from "./services-in";
+export {
+  SERVICES_SCAN_COMPARE_NOTE,
+  SERVICES_SCAN_DEFAULT_MIN_POINTS,
+  SERVICES_SCAN_DEFAULT_SEARCH_RADIUS_MM,
+  SERVICES_SCAN_DEFAULT_TOLERANCE_MM,
+  ServicesScanCompareError,
+  compareScannedServicesInZone,
+  type CompareScannedServicesInZoneOptions,
+  type CompareScannedServicesInZoneResult,
+  type CompareScannedServicesInZoneSpec,
+  type ScannedServiceComparison,
+  type ScannedServiceOffsetMm,
+  type ScannedServiceStatus,
+  type UnmodeledScanCluster,
+} from "./services-scan-compare";
 export {
   discoverFeasibilityImpact,
   evaluateCheckpointFeasibility,
