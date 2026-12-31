@@ -67,6 +67,7 @@ import {
   VIEW_MARKER_LEVEL_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
   VIEW_HALFTONE_ELEMENTS_FEATURE,
+  VIEW_FULL_INK_ELEMENTS_FEATURE,
   VIEW_HATCHED_ELEMENTS_FEATURE,
   VIEW_INSTALL_STATUS_FILTER_FEATURE,
   VIEW_PROFILE_FEATURE,
@@ -481,6 +482,7 @@ const viewPropsPatchObject = z
     /** Elements drawn halftone in this view only; [] clears the list. */
     halftoneElementIds: viewVisibilityFields.halftoneElementIds,
     /** Elements whose seen faces this view hatches; [] clears the list. */
+    fullInkElementIds: viewVisibilityFields.fullInkElementIds,
     hatchedElementIds: viewVisibilityFields.hatchedElementIds,
     /** Saved installed-status filter and printed status hatches (#2291); null clears it. */
     installStatusFilter: viewVisibilityFields.installStatusFilter.nullable(),
@@ -686,6 +688,11 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   if (greyed?.length && !peersReadStoredFeature(VIEW_HALFTONE_ELEMENTS_FEATURE)) {
     const previous = (existing as ViewProps | undefined)?.halftoneElementIds;
     if (canonicalJson(greyed) !== canonicalJson(previous ?? [])) return HALFTONE_IDS_UNREAD;
+  }
+  const inked = (restored.props as ViewProps | undefined)?.fullInkElementIds;
+  if (inked?.length && !peersReadStoredFeature(VIEW_FULL_INK_ELEMENTS_FEATURE)) {
+    const previous = (existing as ViewProps | undefined)?.fullInkElementIds;
+    if (canonicalJson(inked) !== canonicalJson(previous ?? [])) return FULL_INK_IDS_UNREAD;
   }
   const hatched = (restored.props as ViewProps | undefined)?.hatchedElementIds;
   if (hatched?.length && !peersReadStoredFeature(VIEW_HATCHED_ELEMENTS_FEATURE)) {
@@ -1584,9 +1591,20 @@ function replacedScheduleKinds(current: ViewProps | undefined, patch: z.infer<ty
   return SCHEDULE_KINDS.filter((k) => k !== set[0] && current?.[k] !== undefined);
 }
 
+/** An element is greyed by id or inked by id in a view, never both: the list this edit set keeps it. */
+function oneInkEach(props: ViewProps, inkSet: boolean): ViewProps {
+  const { halftoneElementIds: greyed, fullInkElementIds: inked, ...rest } = props;
+  if (!greyed || !inked) return props;
+  const kept = new Set(inkSet ? inked : greyed);
+  const left = (inkSet ? greyed : inked).filter((id) => !kept.has(id));
+  const nextGreyed = inkSet ? left : greyed;
+  const nextInked = inkSet ? inked : left;
+  return { ...rest, ...(nextGreyed.length > 0 ? { halftoneElementIds: nextGreyed } : {}), ...(nextInked.length > 0 ? { fullInkElementIds: nextInked } : {}) };
+}
+
 /** Patch fields replace; `discipline: null` clears the discipline (everything prints in ink). `diagramHints` merges into `diagram.hints`. */
 function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPropsPatch>): ViewProps {
-  const { level, markerLevelId, gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, graphicStyleSetId, graphicsProfile, categoryOverrides, cropPolygon, runLabelMoves, hiddenElementIds, halftoneElementIds, hatchedElementIds, installStatusFilter, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, partMarkFilter, ...rest } = patch;
+  const { level, markerLevelId, gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, graphicStyleSetId, graphicsProfile, categoryOverrides, cropPolygon, runLabelMoves, hiddenElementIds, halftoneElementIds, fullInkElementIds, hatchedElementIds, installStatusFilter, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, partMarkFilter, ...rest } = patch;
   let merged: ViewProps = { ...current, ...rest };
   if (level !== undefined) {
     const { level: _old, ...without } = merged;
@@ -1689,6 +1707,14 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     const deduped = [...new Set(halftoneElementIds)];
     merged = deduped.length === 0 ? withoutHalftone : { ...withoutHalftone, halftoneElementIds: deduped };
   }
+  if (fullInkElementIds !== undefined) {
+    const { fullInkElementIds: _oldInked, ...withoutInked } = merged;
+    const deduped = [...new Set(fullInkElementIds)];
+    merged = deduped.length === 0 ? withoutInked : { ...withoutInked, fullInkElementIds: deduped };
+  }
+  const both = fullInkElementIds?.filter((id) => halftoneElementIds?.includes(id)) ?? [];
+  if (both.length > 0) fail("An element can't be both grey and in full ink in one view. Name it in one of the two lists.", both);
+  if (fullInkElementIds !== undefined || halftoneElementIds !== undefined) merged = oneInkEach(merged, fullInkElementIds !== undefined);
   if (hatchedElementIds !== undefined) {
     const { hatchedElementIds: _oldHatched, ...withoutHatched } = merged;
     const deduped = [...new Set(hatchedElementIds)];
@@ -2003,6 +2029,7 @@ function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId:
   if (props.detailSource !== undefined && !peerReads(DETAIL_SOURCE_FEATURE)) fail("Where a placed detail came from can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (props.hiddenElementIds && props.hiddenElementIds.length > 0 && !peerReads(VIEW_HIDDEN_ELEMENTS_FEATURE)) fail("Hiding individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (props.halftoneElementIds && props.halftoneElementIds.length > 0 && !peerReads(VIEW_HALFTONE_ELEMENTS_FEATURE)) fail(HALFTONE_IDS_UNREAD, [viewId]);
+  if (props.fullInkElementIds && props.fullInkElementIds.length > 0 && !peerReads(VIEW_FULL_INK_ELEMENTS_FEATURE)) fail(FULL_INK_IDS_UNREAD, [viewId]);
   if (props.hatchedElementIds && props.hatchedElementIds.length > 0 && !peerReads(VIEW_HATCHED_ELEMENTS_FEATURE)) fail(HATCHED_IDS_UNREAD, [viewId]);
   if (props.installStatusFilter !== undefined) {
     if (viewType === "schedule" || viewType === "chart" || viewType === "detail" || viewType === "profile") {
@@ -3928,5 +3955,6 @@ function refusal(message: string, ids: readonly ElementId[], code: "invalid_valu
 
 const SHEET_SETS_UNREAD = "Sheet sets can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";
 const HALFTONE_IDS_UNREAD = "Greying individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";
+const FULL_INK_IDS_UNREAD = "Full ink for individual elements in a view can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const HATCHED_IDS_UNREAD = "Hatching individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";
 const INSTALL_STATUS_FILTER_UNREAD = "Saving an installed-status filter on a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";

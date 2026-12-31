@@ -174,7 +174,7 @@ import {
   preparePublicationReview,
   projectIssueVariant,
   resolveUnderlayFrame,
-  resolveViewProps,
+  elementInkIn, type ElementInk, resolveViewProps,
   reviewSourceIntake,
   type HideDrafting,
   reviewAudienceDates,
@@ -2373,11 +2373,19 @@ export interface ViewChanges {
   /** Replaces the individual element ids hidden in this view (`[]` shows all). A level's id hides its line and head in a section or elevation. */
   readonly hideElements?: readonly string[];
   /**
-   * Replaces the individual element ids drawn halftone (greyed) in this view only (`[]` puts them back in ink), whatever
+   * Replaces the individual element ids drawn halftone (greyed) in this view only (`[]` ends those greys and no others), whatever
    * their category or discipline says, in the view and where it prints; a hidden element stays hidden. Install sheets
    * grey what earlier steps put in this way.
    */
   readonly halftoneElements?: readonly string[];
+  /**
+   * Replaces the individual element ids drawn in full ink in this view only, over whatever would grey them: the view's
+   * discipline, a category, a group, a phase or `halftoneElements`. A hidden element stays hidden, and its own discipline
+   * doesn't change. Take an id off (`[]` for all) and the view's normal rules decide again. Naming an id here takes it off
+   * `halftoneElements`, and the other way round; naming it in both at once is refused. `documents.elementInk` says which
+   * rule decides.
+   */
+  readonly fullInkElements?: readonly string[];
   /**
    * Replaces the individual element ids whose seen faces this view hatches (`[]` clears them): diagonal lines, as a
    * drafting region draws them, hidden where something nearer covers the face, so the elements read on a black and
@@ -2443,7 +2451,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
-  hideElements: true, halftoneElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
+  hideElements: true, halftoneElements: true, fullInkElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
 });
 
@@ -4096,6 +4104,8 @@ export interface ViewSettingsReport {
   readonly hiddenElementIds: readonly string[];
   /** Elements this view draws halftone by id (`setView`'s `halftoneElements`). */
   readonly halftoneElementIds: readonly string[];
+  /** Elements this view draws in full ink by id (`setView`'s `fullInkElements`). */
+  readonly fullInkElementIds: readonly string[];
   /** Elements whose seen faces this view hatches by id (`setView`'s `hatchedElements`). */
   readonly hatchedElementIds: readonly string[];
   /** Saved installed-status filter on this view (`setView`'s `installStatusFilter`), or null when none is set. */
@@ -6146,6 +6156,7 @@ export const documents = {
         ...(changes.hide !== undefined ? { hiddenCategories: changes.hide } : {}),
         ...(changes.hideElements !== undefined ? { hiddenElementIds: [...changes.hideElements] } : {}),
         ...(changes.halftoneElements !== undefined ? { halftoneElementIds: [...changes.halftoneElements] } : {}),
+        ...(changes.fullInkElements !== undefined ? { fullInkElementIds: [...changes.fullInkElements] } : {}),
         ...(changes.hatchedElements !== undefined ? { hatchedElementIds: [...changes.hatchedElements] } : {}),
         ...(changes.installStatusFilter !== undefined ? { installStatusFilter: changes.installStatusFilter } : {}),
         ...(changes.showClearanceOutlines !== undefined ? { showClearanceOutlines: changes.showClearanceOutlines } : {}),
@@ -6454,10 +6465,23 @@ export const documents = {
         hiddenCategories: props.hiddenCategories ?? [],
         hiddenElementIds: props.hiddenElementIds ?? [],
         halftoneElementIds: props.halftoneElementIds ?? [],
+        fullInkElementIds: props.fullInkElementIds ?? [],
         hatchedElementIds: props.hatchedElementIds ?? [],
         installStatusFilter: props.installStatusFilter ?? null,
         categoryOverrides: props.categoryOverrides ?? {},
       };
+    });
+  },
+  /**
+   * Whether a view draws an element in ink or grey, and the rule that decides: `full_ink` or `halftone_elements` (a list
+   * names it), `group_or_phase`, `category`, `discipline` or `default`; `hidden` with a null tone when the view hides it.
+   * Read it before `documents.setView(ctx, view, { fullInkElements })` to see why something prints grey.
+   */
+  elementInk(ctx: ScriptContext, viewRef: string, elementId: string): ElementInk {
+    return onWorking(ctx, "documents.elementInk", (model) => {
+      const element = model.elements[elementId];
+      if (!element || !isLiveElement(element)) throw new ScriptRunError(`No element has the id "${elementId}".`);
+      return elementInkIn(model, viewIn(model, viewRef, "view"), element);
     });
   },
   /**

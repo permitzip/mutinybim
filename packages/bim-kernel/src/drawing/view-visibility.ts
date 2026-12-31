@@ -15,7 +15,7 @@ import { classesOnOtherLevels, classOnLevels } from "../registry/class-plan-grap
 import { elementKindTable } from "../registry/element-kind-point";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
 import { carriesRiser } from "../routing/run-direction";
-import { classesHiddenAboveCut, elementClass, elementLook } from "../categories/element";
+import { classesHiddenAboveCut, elementClass, elementLook, elementLookBeforeInk, fullInkById, halftoneById } from "../categories/element";
 import { activeCategoryRegistry } from "../categories/registry";
 import { lookTone } from "../categories/resolve";
 import { componentBaseMm, componentHeightMm, keepsOwnHeight } from "../elements/component-box";
@@ -116,6 +116,37 @@ export function viewElementDisplay(model: Pick<ModelState, "elements" | "connect
   };
 }
 
+/**
+ * What gives an element its tone in a view: a list naming it, its group or
+ * phase, its category, or the view's discipline. "default" is ink nothing
+ * asked for.
+ */
+export type ElementInkRule = "full_ink" | "halftone_elements" | "group_or_phase" | "category" | "discipline" | "default";
+
+export interface ElementInk {
+  /** Null: the view hides the element, so it has no tone. */
+  readonly tone: "ink" | "halftone" | null;
+  readonly rule: ElementInkRule | "hidden";
+}
+
+/**
+ * Why a view draws an element in ink or grey, in the order the rules win. It
+ * reads the view's own rules, so it doesn't report what a plan's height range
+ * leaves out or a ceiling plan greys for being below the ceiling.
+ */
+export function elementInkIn(model: ModelState, view: ViewElement, el: BimElement): ElementInk {
+  const shown = { ...view, props: resolveViewProps(model.elements, view).props };
+  const display = viewElementDisplay(model, displayContextOf(shown), shown)(el);
+  if (!display.visible) return { tone: null, rule: "hidden" };
+  const props = shown.props;
+  if (fullInkById(props, el.id)) return { tone: "ink", rule: "full_ink" };
+  if (halftoneById(props, el.id)) return { tone: "halftone", rule: "halftone_elements" };
+  if (organizationDisplay(model, shown)(el).halftone) return { tone: "halftone", rule: "group_or_phase" };
+  const { halftone } = elementLook(model, shown, el);
+  if (halftone !== null) return { tone: halftone ? "halftone" : "ink", rule: "category" };
+  return disciplineTone(model.elements, shown, el) === "halftone" ? { tone: "halftone", rule: "discipline" } : { tone: "ink", rule: "default" };
+}
+
 /** What stands in the view's phase, for the joins and cuts it draws. */
 export function organizationStanding(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): PhaseStanding {
   return phaseStandingOf(model, displayContextOf(view));
@@ -142,7 +173,7 @@ export function leftOutOfDisciplineView(view: Pick<ViewElement, "props">, el: Bi
 
 function screenedRun(elements: ModelState["elements"], view: Pick<ViewElement, "props">, el: BimElement): boolean {
   if (!view.props?.categoryOverrides) return false;
-  const look = elementLook({ elements }, view, el);
+  const look = elementLookBeforeInk({ elements }, view, el);
   return look.visible && look.halftone === true;
 }
 

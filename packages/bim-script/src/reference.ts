@@ -9390,8 +9390,10 @@ export interface ViewChanges {
   hide?: string[];
   /** A loadPointId from documents.planLabels hides its circle and name in this plan, preserving demand. Supply the whole hidden list. */
   hideElements?: readonly string[];
-  /** Replaces the element ids drawn halftone (greyed) in this view only; [] puts them back in ink. A hidden element stays hidden. */
+  /** Replaces the element ids drawn halftone (greyed) in this view only; [] ends those greys and no others. A hidden element stays hidden. */
   halftoneElements?: readonly string[];
+  /** Replaces the element ids drawn in full ink in this view only, over its discipline, category, group and phase greys and halftoneElements; [] goes back to the normal rules. A hidden element stays hidden. */
+  fullInkElements?: readonly string[];
   /** Replaces the element ids whose seen faces this view hatches (3D views, sections, elevations), so they read in black and white print; [] clears them. A hidden element stays hidden. */
   hatchedElements?: readonly string[];
   /** Saved installed-status filter on this view (#2291): filters elements by recorded status on the date (YYYY-MM-DD) in both drawings and the live editor, and prints monochrome hatches by status unless hatch is false. Pass null to clear. */
@@ -14525,13 +14527,18 @@ export interface ViewSettingsReport {
   };
   readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly surfaceColors: "material" | "gray"; readonly cutFill: "solid" | "material"; readonly embeddedBeyond: boolean;
   readonly offsetStackedRuns: boolean; readonly stackedRunSpacingMm: number; readonly stackedRunCallout: boolean;
-  readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[]; readonly halftoneElementIds: readonly string[]; readonly hatchedElementIds: readonly string[];
+  readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[]; readonly halftoneElementIds: readonly string[]; readonly fullInkElementIds: readonly string[]; readonly hatchedElementIds: readonly string[];
   readonly installStatusFilter: ViewInstallStatusFilter | null;
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
 }
 export interface StandardNoteSetSummary {
   readonly id: string; readonly discipline: "electrical" | "mechanical" | "plumbing" | "fire_protection" | "architecture" | "structure";
   readonly title: string; readonly codeBasis: string; readonly noteCount: number; readonly firstNote: string;
+}
+/** What decides an element's tone in a view (documents.elementInk). A null tone with rule "hidden": the view doesn't show it. */
+export interface ElementInk {
+  readonly tone: "ink" | "halftone" | null;
+  readonly rule: "full_ink" | "halftone_elements" | "group_or_phase" | "category" | "discipline" | "default" | "hidden";
 }
 /** excludeNumbers: 1-based numbers of the set's notes to leave out. */
 export interface FormatStandardNoteOptions { readonly title?: string; readonly extraNotes?: readonly string[]; readonly excludeNumbers?: readonly number[] }

@@ -220,6 +220,7 @@ viewsEmbeddedBeyond = views:embedded_beyond
 viewsEquipmentBelowBottom = views:equipment_below_bottom
 viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
+viewsFullInkElements = views:full_ink_elements
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
@@ -451,6 +452,7 @@ views:embedded_beyond
 views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -684,6 +686,7 @@ views:embedded_beyond
 views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks

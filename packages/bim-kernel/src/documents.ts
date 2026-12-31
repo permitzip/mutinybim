@@ -471,6 +471,7 @@ const KERNEL_VIEW_KEYS = [
   "hiddenCategories",
   "hiddenElementIds",
   "halftoneElementIds",
+  "fullInkElementIds",
   "hatchedElementIds",
   "installStatusFilter",
   "detailSource",
@@ -772,6 +773,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly hiddenElementIds?: readonly string[];
   /** Individual element ids drawn halftone (greyed) in this view only, whatever their category or discipline says; a hidden one stays hidden. Stored only when peers advertise `views:halftone_elements`. */
   readonly halftoneElementIds?: readonly string[];
+  /** Individual element ids drawn in full ink in this view only, whatever would grey them (category, discipline, group, phase, or the view's halftone list); a hidden one stays hidden, and colours and pens stay. An id is never in this list and `halftoneElementIds` at once: the later edit wins. Take an id off to go back to the view's own rules. Stored only when peers advertise `views:full_ink_elements`. */
+  readonly fullInkElementIds?: readonly string[];
   /** Individual element ids whose seen faces this view hatches (diagonal lines, as drafting regions draw them) in 3D views, sections and elevations, so they read in black and white print; a hidden one stays hidden. Stored only when peers advertise `views:hatched_elements`. */
   readonly hatchedElementIds?: readonly string[];
   /** Saved installed-status filter and printed monochrome status hatches on this view (#2291). Stored only when peers advertise `views:install_status_filter`. */
@@ -987,6 +990,8 @@ export const VIEW_HIDDEN_ELEMENTS_FEATURE = "views:hidden_elements";
 export const MAX_VIEW_HIDDEN_ELEMENTS = 5000;
 /** Peers that store per-view halftone element lists (`ViewProps.halftoneElementIds`). */
 export const VIEW_HALFTONE_ELEMENTS_FEATURE = "views:halftone_elements";
+/** Peers that store per-view full ink element lists (`ViewProps.fullInkElementIds`). */
+export const VIEW_FULL_INK_ELEMENTS_FEATURE = "views:full_ink_elements";
 /** Peers that store per-view hatched element lists (`ViewProps.hatchedElementIds`). */
 export const VIEW_HATCHED_ELEMENTS_FEATURE = "views:hatched_elements";
 /** Peers that store per-view installed-status filters and printed status hatches (`ViewProps.installStatusFilter`). */
