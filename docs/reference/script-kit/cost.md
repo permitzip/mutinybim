@@ -21,7 +21,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.convertCurrency`](#costconvertcurrency): Preserve an approved native amount beside a pinned currency view.
 - [`cost.fromPricedTakeoff`](#costfrompricedtakeoff): Bridge a live PricedTakeoff (computed in-memory by cost.price() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile().
 - [`cost.fromPricedDelta`](#costfrompriceddelta): Turn the change order lines cost.priceDelta priced into a digest-pinned PinnedCostReport (kind approved_budget or detail_estimate, as you say) for cost.checkReport and cost.reconcile.
-- [`cost.proForma`](#costproforma): A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary.
+- [`cost.proForma`](#costproforma): A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value.
 - [`cost.cashFlow`](#costcashflow): Monthly development cash flow, optional construction loan, and unlevered / levered annualized IRR worked from the model's construction stage planned dates and one party's private pro forma, timing and loan assumptions.
 - [`cost.constructionSummary`](#costconstructionsummary): Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion.
 - [`cost.constructionAllowances`](#costconstructionallowances): Extend private allowances by area or by one for lump sums.
@@ -298,7 +298,7 @@ export default defineScript({
 
 ## cost.auditIntegrity
 
-Compare the model with a pinned price in its original phase or across the whole job. Pricing Integrity Lint flags added, modified, deleted, reclassified, rephased and restaged elements with quantity deltas, optional live cost delta and visualDiff IDs.
+Compare the model with a pinned price in its original phase or across the whole job. Pricing Integrity Lint flags added, modified, deleted, reclassified, rephased and restaged elements with quantity deltas, optional live cost delta and visualDiff IDs. If repriced.costDelta is absent, check repriced.notCompared for missing rates or repriced.notRecorded for an incomplete baseline. See rate-table-pricing.
 
 ```ts
 auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit
@@ -347,7 +347,7 @@ export default defineScript({
 
 ## cost.captureBaseline
 
-Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.
+Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Store the full baseline, including unpriced, pricedBy and covered, outside the model. The audit needs all three to compare prices.
 
 ```ts
 captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline
@@ -912,7 +912,7 @@ export default defineScript({
 
 ## cost.proForma
 
-A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary. Pass groups: [groupId] to read only one massing or site instead of the whole model. The rents, costs, cap rate and land are the script's own and are never written to the model. Needs reads: { all: true }.
+A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. Hard cost covers only what the job builds: floors, units and stalls in the Existing phase or an earlier one count toward area and rent, add no hard cost, and are named in `warnings` and totalled in `existing`. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary. Pass groups: [groupId] to read only one massing or site instead of the whole model. The rents, costs, cap rate and land are the script's own and are never written to the model. Needs reads: { all: true }.
 
 ```ts
 proForma(ctx: ScriptContext, input: ProFormaInput): ProFormaReport
@@ -3582,6 +3582,21 @@ export default defineScript({
       hasBreakdownTotals: priced.breakdownTotals !== undefined,
       total: priced.total,
     });
+
+    // Remove one rate from a private copy of the table without changing any work.
+    // The smaller subtotal cannot be described as a saving.
+    const code = "03 30 00";
+    if (priced.lines.some(line => line.code === code)) {
+      const baseline = cost.captureBaseline(ctx, priced);
+      const rates = imported.source.rates().filter(rate => rate.classification?.code !== code);
+      const current = { ...imported.source, rates: () => rates };
+      const { repriced } = cost.auditIntegrity(ctx, baseline, { sources: [current], reader: READER });
+      ctx.report("Remove the concrete rate", {
+        code, change: repriced?.costDelta ?? "not given",
+        missing: repriced?.notCompared?.map(row => ({ code: row.code, reason: row.reason })),
+        recorded: baseline.covered !== undefined,
+      });
+    }
   },
 });
 ```
