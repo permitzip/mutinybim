@@ -2,6 +2,8 @@
 import { isPlannedDate } from "../construction/stage-dates";
 import { billOfMaterials, type BillOfMaterials, type BillOfMaterialsRow, type BillOfMaterialsRunRow } from "../qto/bill-of-materials";
 import { longLeadTimeline, partStageNeed, type LongLeadTimeline, type LongLeadTimelineRow } from "../qto/long-lead-timeline";
+import { productValues } from "../qto/product-values";
+import { systemProductValuesForSize } from "../qto/run-bill-of-materials";
 import type { BimElement, ModelState } from "../types";
 import { ExportTargetError, registerBuiltinExportTarget, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput, type ExportTargetReportOutput } from "./target-point";
 import { writeStaticWorkbook, type WorkbookCell, type WorkbookSheet } from "./xlsx-workbook";
@@ -235,7 +237,7 @@ export function buildBomWorkbook(model: ModelState, options: BomWorkbookOptions 
       })
     : null;
 
-  // Map stored lead-time problems by typeId/systemId so no_lead_time rows cite the exact reason when present.
+  // Part diagnostics are keyed by their type. Run diagnostics need the product size as well.
   const problemsById = new Map<string, string[]>();
   for (const p of bill.problems) {
     const existing = problemsById.get(p.typeId);
@@ -300,7 +302,17 @@ export function buildBomWorkbook(model: ModelState, options: BomWorkbookOptions 
   for (const row of bill.runs) {
     if (row.leadTime !== null) continue;
     const stage = earliestStageFor(model.elements, row.segmentIds);
-    const problemNote = problemsById.get(row.systemId)?.join("; ");
+    // Bill diagnostics identify a system, which may carry several products. Use the
+    // same per-size record as its bill row to explain only this product's lead time.
+    let problemNote = problemsById.get(row.systemId)?.join("; ");
+    if (problemNote && row.size !== null) {
+      const system = model.elements[row.systemId];
+      const scoped = system?.kind === "mep_system"
+        ? productValues(systemProductValuesForSize(system.values, row.size))
+        : null;
+      const issues = [scoped?.problem, scoped?.stateProblem].filter(Boolean);
+      problemNote = issues.length ? issues.map((issue) => `${row.label}: ${issue}`).join("; ") : undefined;
+    }
     noLeadEntries.push({
       kind: "run",
       itemKey: itemKeyOfRun(row),

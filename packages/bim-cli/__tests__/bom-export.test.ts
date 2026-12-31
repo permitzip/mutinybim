@@ -99,3 +99,17 @@ test("mutiny export bom refuses existing files, non-xlsx targets, and invalid op
   expect(noDateForWindow.code).not.toBe(0);
   expect(noDateForWindow.errors.join("\n")).toMatch(/requires statusDate/);
 });
+
+test.each<[string, string]>([["--long-lead-over", ""], ["--at-risk-days", "   "]])(
+  "Procurement: blank %s is not an explicit zero",
+  async (flag, value) => {
+    const base = ["export", "bom", "model.json", "--out", "test.xlsx", "--on", "2026-06-01", flag];
+    const zero = await cli([...base, "0"]);
+    expect(zero.code).toBe(0);
+    expect(zero.files.has("test.xlsx")).toBe(true);
+    const blank = await cli([...base, value]);
+    expect(blank.code).not.toBe(0);
+    expect(blank.errors.join("\n")).toContain(flag);
+    expect(blank.files.has("test.xlsx")).toBe(false);
+  },
+);

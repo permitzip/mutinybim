@@ -500,4 +500,34 @@ describe("bom-xlsx workbook export (#2285)", () => {
     expect(() => exportTo("bom-xlsx", makeInput(model, {}, { kind: "view", viewId: asElementId("v1") }))).toThrow(/not one view/);
     expect(() => exportTo("bom-xlsx", makeInput(model, {}, { kind: "sheet", sheetId: asElementId("s1") }))).toThrow(/not one sheet/);
   });
+
+  it("Procurement: an unquoted size does not inherit another size's lead-time warning", () => {
+    const model = richModel();
+    const system = model.elements["sys-bus"];
+    if (system?.kind !== "mep_system") throw new Error("Missing two-size fixture");
+    const values = {
+      ...runProductValues({ size: '8"x5"', leadTime: { weeks: 44, source: "Original" } }),
+      ...runProductValues({ size: '10"x5"', selectionState: "allowance" }),
+    };
+    // Represent legacy stored data with weeks but no source for the smaller product only.
+    const sourceKey = Object.keys(values).find((key) => key.endsWith(".lead_time_source"));
+    if (!sourceKey) throw new Error("Missing size-specific source");
+    delete values[sourceKey];
+    const input = makeInput({
+      ...model, elements: { ...model.elements, "sys-bus": el({ ...system, values }) },
+    }, { families: [], runSystemKinds: ["electrical.busway_path"], longLeadOverWeeks: 12 });
+    const artifact = exportTo("bom-xlsx", input);
+    expect(artifact.row.counts).toMatchObject({ product_lines: 0, run_lines: 2, problems: 1, no_lead_time: 2 });
+    const rows = readWorkbook(artifact.bytes).sheets.get("Long-Lead Timeline")!.slice(1);
+    const byKey = new Map(rows.map((r) => [r[1]!.raw, r]));
+    const eight = byKey.get('sys-bus@8"x5"')!;
+    const ten = byKey.get('sys-bus@10"x5"')!;
+    expect(eight[5]).toMatchObject({ kind: "number", raw: "12" });
+    expect(ten[5]).toMatchObject({ kind: "number", raw: "6" });
+    expect(eight[17]!.raw).toContain("44 weeks has no source");
+    expect(ten[17]!.raw).not.toContain("44 weeks");
+    expect(ten[17]!.raw).toContain("No sourced lead time");
+    expect(ten[13]!.raw).toBe("");
+    expect(artifact.row.warnings).toHaveLength(1);
+  });
 });

@@ -18,7 +18,7 @@ export function bomExportOptions(named: ReadonlyMap<string, string>, on: Readonl
   let longLeadOverWeeks: number | undefined;
   if (rawWeeks !== undefined) {
     const parsed = Number(rawWeeks);
-    if (!Number.isFinite(parsed) || parsed < 0) {
+    if (!rawWeeks.trim() || !Number.isFinite(parsed) || parsed < 0) {
       throw new BomExportError(`--long-lead-over must be a number of weeks, 0 or more (got ${rawWeeks}).`);
     }
     longLeadOverWeeks = parsed;
@@ -31,7 +31,7 @@ export function bomExportOptions(named: ReadonlyMap<string, string>, on: Readonl
   let atRiskWindowDays: number | undefined;
   if (rawAtRisk !== undefined) {
     const parsed = Number(rawAtRisk);
-    if (!Number.isInteger(parsed) || parsed < 0) {
+    if (!rawAtRisk.trim() || !Number.isInteger(parsed) || parsed < 0) {
       throw new BomExportError(`--at-risk-days must be a whole number of days, 0 or more (got ${rawAtRisk}).`);
     }
     atRiskWindowDays = parsed;
