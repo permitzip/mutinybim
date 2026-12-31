@@ -2394,12 +2394,13 @@ function readUniqueInputString(inputs: readonly InputRef[], keys: readonly strin
     }
     matched.push(input.value.trim());
   }
-  if (matched.length === 0) return { status: "missing" };
   const unique = [...new Set(matched)];
+  const [onlyValue] = unique;
+  if (onlyValue === undefined) return { status: "missing" };
   if (unique.length > 1) {
     return { status: "conflict", reason: `carries contradictory ${label} inputs (${unique.join(" vs ")})` };
   }
-  return { status: "ok", value: unique[0]! };
+  return { status: "ok", value: onlyValue };
 }
 
 function readUniqueInputNumber(inputs: readonly InputRef[], key: string): ParsedUniqueInput<number> {
@@ -2411,8 +2412,8 @@ function readUniqueInputNumber(inputs: readonly InputRef[], key: string): Parsed
     }
     matched.push(input.value);
   }
-  if (matched.length === 0) return { status: "missing" };
-  const first = matched[0]!;
+  const [first] = matched;
+  if (first === undefined) return { status: "missing" };
   if (matched.some((v) => Math.abs(v - first) > 1e-6)) {
     return { status: "conflict", reason: `carries contradictory ${key} inputs (${matched.join(" vs ")})` };
   }
@@ -2631,12 +2632,13 @@ function auditWithExtractedBase(
     validCount += 1;
   }
 
+  const [soleRecordedStudyCz] = studyCzFromRecords.size === 1 ? [...studyCzFromRecords] : [];
   const effectiveSnapshot =
     baseSnapshot.governingClimateZone === null &&
     !baseSnapshot.hasConflictingClimateDeterminations &&
     baseSnapshot.climateZones.length === 0 &&
-    studyCzFromRecords.size === 1
-      ? snapshotForZone([...studyCzFromRecords][0]!)
+    soleRecordedStudyCz !== undefined
+      ? snapshotForZone(soleRecordedStudyCz)
       : baseSnapshot;
 
   return {
