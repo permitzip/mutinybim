@@ -78,7 +78,7 @@ import { BODY_LIMIT } from "./body-limit";
 import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
 import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalPage, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
 import { ApprovalBook, approvalPicture, approvalTitle, hasReviewPicture, needsReviewAccess } from "./assistant-approvals";
-import { AssistantPermissions, eligibleAssistant } from "./assistant-permissions";
+import { assistantAnchor, AssistantPermissions, eligibleAssistant } from "./assistant-permissions";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { modelAccessActions } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
@@ -3408,7 +3408,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const grant = (await db.assistantGrantsOf(user.id)).find(a => a.id === permissionRoute[1] && eligibleAssistant(a));
       if (!grant) throw new Refusal(404, "That assistant is no longer connected.");
       if (!assistantPermissions.save(user.id, grant.id, form)) throw new Refusal(409, "Reload Connect to review the current permissions.");
-      return redirect(res, "/connect#assistant-" + grant.id);
+      return redirect(res, "/connect#" + assistantAnchor(grant.id));
     }
     const assistantDelete = pathname.match(/^\/connect\/assistants\/([0-9a-f-]{36})\/delete$/);
     if (user && method === "POST" && assistantDelete?.[1]) {
