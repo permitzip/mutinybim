@@ -4649,6 +4649,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "fire-alarm-nac-voltage-drop",
+    title: "NFPA 72 fire alarm NAC voltage drop and battery sizing",
+    builds: "Runs NFPA 72-2022 fire alarm Notification Appliance Circuit (NAC) voltage drop, UL 864/1971 end-of-line voltage, AHJ 20% spare current margin, and §10.6.7.2 secondary battery sizing via electrical.nacVoltageDrop, and places two side-by-side live calculation blocks (NAC-1 Office Corridor Class B and NAC-2 High-Rise Voice Class A) on sheet E-710.",
+    topics: ["fire alarm", "nac", "notification appliance circuit", "nfpa 72", "voltage drop", "end of line", "eol", "ul 864", "ul 1971", "class a", "class b", "battery sizing", "secondary power", "horn strobe", "voice evacuation", "electrical.nac_voltage_drop"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

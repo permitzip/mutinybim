@@ -976,6 +976,8 @@ electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef
 electrical.loadBasis :: loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport
 electrical.loadScenarios :: loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
 electrical.luminaireSourceEvidence :: luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }
+electrical.nacVoltageDrop :: nacVoltageDrop(ctx: ScriptContext, spec: NacVoltageDropSpec): NacVoltageDropResult
+electrical.nacVoltageDropBlock :: nacVoltageDropBlock(ctx: ScriptContext, spec: NacVoltageDropBlockSpec): NacVoltageDropBlockResult
 electrical.officeReceptacleMinimum2020 :: officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum
 electrical.placeConduitBox :: placeConduitBox(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; kind?: "pull" | "junction"; type?: string; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly before: string; readonly after: string; connector(hub: string): ReturnType<PlacedPart["connector"]> }
 electrical.placeLoadScenarios :: placeLoadScenarios(ctx: ScriptContext, sheet: string, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[], at: { x: Measure; y: Measure }, opts?: { id?: string; title?: string; textSize?: Measure }): string

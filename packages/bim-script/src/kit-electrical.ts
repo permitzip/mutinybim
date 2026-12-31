@@ -20,6 +20,7 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import { nacVoltageDrop, nacVoltageDropBlock } from "./kit-nac-voltage-drop";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -42,6 +43,22 @@ export type {
   AnnualDaylightWeatherSummary,
   HourlySkyPoint,
 } from "./kit-annual-daylight";
+export type {
+  NacBatterySizingOutput,
+  NacCalculationMethod,
+  NacCircuitClass,
+  NacComplianceFlagsOutput,
+  NacComplianceStatus,
+  NacFeedDirection,
+  NacSegmentOutput,
+  NacSegmentSpec,
+  NacVoltageDropBlockResult,
+  NacVoltageDropBlockSpec,
+  NacVoltageDropResult,
+  NacVoltageDropSpec,
+  NacWireAwg,
+  NacWireOptionOutput,
+} from "./kit-nac-voltage-drop";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -1529,4 +1546,17 @@ export const electrical = {
     });
     return standard;
   },
+
+  /**
+   * NFPA 72-2022 fire alarm Notification Appliance Circuit (NAC) voltage drop,
+   * end-of-line operating voltage, AHJ spare current reserve, and §10.6.7.2
+   * secondary battery sizing (`electrical.nac_voltage_drop`).
+   */
+  nacVoltageDrop,
+
+  /**
+   * Evaluates `electrical.nac_voltage_drop` and places a live calculation block
+   * on a sheet with segment-by-segment voltage drop and battery sizing tables.
+   */
+  nacVoltageDropBlock,
 };

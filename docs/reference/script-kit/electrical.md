@@ -50,6 +50,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
 - [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
 - [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+- [`electrical.nacVoltageDrop`](#electricalnacvoltagedrop): Runs NFPA 72-2022 fire alarm Notification Appliance Circuit (NAC) voltage drop (`electrical.nac_voltage_drop`), end-of-line minimum operating voltage (UL 864/464/1971 20.4 V discharged battery to 16.0 V regulated minimum), NEC Chapter 9 Table 8 DC copper resistance with optional ambient temperature adjustment, Class B radial or Class A open-fault return loop evaluation (point-to-point segments or lumped end-of-line), automatic minimum copper AWG recommendation (18–10 AWG), AHJ spare current margin check (default 20%), and NFPA 72 §10.6.7.2 secondary 24-hour standby + alarm battery sizing.
+- [`electrical.nacVoltageDropBlock`](#electricalnacvoltagedropblock): Validates and runs `electrical.nac_voltage_drop`, encodes chunked calc-block options, and places a live NFPA 72-2022 fire alarm NAC voltage drop and secondary battery sizing calculation block (`electrical.nac_voltage_drop`) onto a sheet via `documents.placeCalcBlock`.
 
 ## electrical.placeConduitBox
 
@@ -1936,6 +1938,85 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     electrical.setSupplyStandard(ctx, "iec_400_230");
+  },
+});
+```
+
+</details>
+
+## electrical.nacVoltageDrop
+
+Runs NFPA 72-2022 fire alarm Notification Appliance Circuit (NAC) voltage drop (`electrical.nac_voltage_drop`), end-of-line minimum operating voltage (UL 864/464/1971 20.4 V discharged battery to 16.0 V regulated minimum), NEC Chapter 9 Table 8 DC copper resistance with optional ambient temperature adjustment, Class B radial or Class A open-fault return loop evaluation (point-to-point segments or lumped end-of-line), automatic minimum copper AWG recommendation (18–10 AWG), AHJ spare current margin check (default 20%), and NFPA 72 §10.6.7.2 secondary 24-hour standby + alarm battery sizing. Returns structured PASS/FAIL results without throwing on non-compliant circuits.
+
+```ts
+nacVoltageDrop(ctx: ScriptContext, spec: NacVoltageDropSpec): NacVoltageDropResult
+```
+
+Topics: fire alarm, nac, notification appliance circuit, nfpa 72, fire alarm voltage drop, nac voltage drop, end of line voltage, ul 864, ul 1971, ul 464, class a, class b, fire alarm battery sizing, secondary power supply, horn strobe, voice evacuation, electrical.nac_voltage_drop
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.nac_voltage_drop"] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.nacVoltageDrop(ctx, {
+      mark: "NAC-1",
+      circuit_class: "class_b",
+      wire_awg: "14",
+      segments: [
+        { label: "FACP to Zone 1", distance_from_prev_ft: 100, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 1 to Zone 2", distance_from_prev_ft: 90, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 2 to Zone 3", distance_from_prev_ft: 80, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 3 to Zone 4 (EOL)", distance_from_prev_ft: 80, appliance_count: 3, current_per_appliance_a: 0.15 },
+      ],
+      standby_current_a: 0.2,
+    });
+    ctx.report("Fire alarm NAC voltage drop", { status: res.status, vdV: res.worstCaseVdV, eolV: res.eolVoltageV, recommendedAwg: res.recommendedWireAwg, requiredAh: res.battery.requiredBatteryAh });
+  },
+});
+```
+
+</details>
+
+## electrical.nacVoltageDropBlock
+
+Validates and runs `electrical.nac_voltage_drop`, encodes chunked calc-block options, and places a live NFPA 72-2022 fire alarm NAC voltage drop and secondary battery sizing calculation block (`electrical.nac_voltage_drop`) onto a sheet via `documents.placeCalcBlock`. Returns `{ itemId, template, options, result }`.
+
+```ts
+nacVoltageDropBlock(ctx: ScriptContext, spec: NacVoltageDropBlockSpec): NacVoltageDropBlockResult
+```
+
+Topics: fire alarm, nac, nac calc block, fire alarm calc sheet, nfpa 72, notification appliance circuit, voltage drop sheet, battery sizing block, electrical.nac_voltage_drop
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["electrical.nac_voltage_drop"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-710", name: "FIRE ALARM NAC CALCULATIONS", discipline: "electrical" });
+    const placed = electrical.nacVoltageDropBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "NAC-1",
+      inputs: {
+        circuit_class: "class_b",
+        wire_awg: "14",
+        segments: [
+          { label: "FACP to Zone 1", distance_from_prev_ft: 100, appliance_count: 3, current_per_appliance_a: 0.15 },
+          { label: "Zone 1 to Zone 2 (EOL)", distance_from_prev_ft: 120, appliance_count: 4, current_per_appliance_a: 0.15 },
+        ],
+        standby_current_a: 0.2,
+      },
+    });
+    ctx.report("Placed fire alarm NAC calc block", { itemId: placed.itemId, status: placed.result.status, eolV: placed.result.eolVoltageV });
   },
 });
 ```
