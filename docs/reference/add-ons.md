@@ -71,8 +71,8 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Agent tools | 3 |
 | Block tables | 1 |
 | Built-in part types | 137 |
-| Calculation sheets | 11 |
-| Calculations | 17 |
+| Calculation sheets | 12 |
+| Calculations | 18 |
 | Catalog record types | 2 |
 | Commands | 4 |
 | Connection fields | 2 |
@@ -166,7 +166,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Route constraints | 3 |
 | Schematic role glyphs | 33 |
 | Service inline codes | 8 |
-| Services | 18 |
+| Services | 21 |
 | Sheet chart kinds | 2 |
 | Space-use rate values | 26 |
 | Space-use rates | 2 |
@@ -295,7 +295,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Calculation sheets | 14 |
 | Calculations | 19 |
 | Commands | 15 |
-| Element classes | 56 |
+| Element classes | 57 |
 | Element kinds | 10 |
 | Existing conditions | 2 |
 | Export formats | 1 |
@@ -305,14 +305,14 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 7 |
 | Network adapters | 1 |
-| Pack reads | 38 |
+| Pack reads | 40 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 3 |
 | Services | 7 |
 | Sheet chart kinds | 1 |
 | View graphics | 1 |
-| Zone purposes | 11 |
+| Zone purposes | 12 |
 
 ## Other add-ons
 

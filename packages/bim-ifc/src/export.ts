@@ -35,6 +35,7 @@ import {
   kindRowOf,
   isReadonlyArray,
   spaceBoundaryFacts,
+  type BoundarySide,
   withPackParameters,
   buildClassIndex,
   ceilingRole,
@@ -1117,16 +1118,23 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const parameterRegistry = withPackParameters(registry);
   const homes = new ParameterHomes([...(opts.parameterHomes ?? []), ...registryParameterHomes(parameterRegistry), ...baselineParameterHomes()]);
   const parameterUnits = new Map<string, string>();
+  // Build the active class lookup once alongside its units. A part then visits only its stored keys.
+  const partPsetKeys = new Map<string, ReadonlySet<string>>();
   for (const cls of parameterRegistry.listClasses({ includeAbstract: true })) {
+    const keys = new Set<string>();
     for (const field of parameterRegistry.fieldsFor(cls.id)) {
+      if (field.key && field.binding === "instance" && field.ifc && "pset" in field.ifc) keys.add(field.key);
       if (!field.storedUnit) continue;
       for (const key of [field.key ?? field.path, field.path, ...(field.aliases ?? [])]) {
         if (!parameterUnits.has(key)) parameterUnits.set(key, field.storedUnit);
       }
     }
+    if (keys.size) partPsetKeys.set(cls.id, keys);
   }
   const warnings: string[] = [];
   const missingProxyClasses = new Map<string, number>();
+  /** Each key keeps the full count but only a bounded sample of surviving part IDs. */
+  const unwrittenPartValues = new Map<string, { count: number; sample: string[] }>();
   const warn = (s: string) => warnings.push(s);
   /** What each element's writer did instead of writing it as the model has it, decided as it writes (#2155). */
   const approximations = new Map<string, { kind: IfcApproximationKind; why: string }[]>();
@@ -1803,16 +1811,22 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     return t?.kind === "part_type" ? t : null;
   };
 
-  const partValues = (bag: PropertyBag, def: PartTypeElement["definition"], values: Readonly<Record<string, number | string | boolean>>, scope: "instance" | "type") => {
+  const partValues = (bag: PropertyBag, def: PartTypeElement["definition"], values: Readonly<Record<string, number | string | boolean>>, scope: "instance" | "type", pending?: Set<string>) => {
     const params = scope === "type" ? def.typeParams : def.instanceParams;
     for (const p of [...params].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (!Object.hasOwn(values, p.name)) continue;
       const v = values[p.name];
       if (v === undefined) continue;
       const handover = handoverPropertyFor(p.name, v, scope);
       if (handover) {
-        if (handover.kind === "omit") continue;
+        // A blank has nothing to write, so it isn't reported as left out either.
+        if (handover.kind === "omit") {
+          pending?.delete(p.name);
+          continue;
+        }
         if (handover.kind === "mapped" && !bag.psets.get(handover.set)?.has(handover.input.name)) {
           bag.set(handover.set, handover.input);
+          pending?.delete(p.name);
           const at = { set: handover.set, name: handover.input.name };
           if (!isHomedPartParameter(handoverPartParameter(at.set, at.name), p)) {
             putParameterKey(bag, at, { name: p.name, kind: p.kind, ...(p.unit !== undefined ? { unit: p.unit } : {}), label: p.label });
@@ -1826,6 +1840,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         typeof v === "number" ? (q.valueType === "quantity" ? { kind: "number", name: p.label, value: v, ...(q.storedUnit ? { unit: q.storedUnit } : {}) } : { kind: "number", name: p.label, value: v }) : typeof v === "boolean" ? { kind: "bool", name: p.label, value: v } : { kind: "text", name: p.label, value: v };
       // Two parameters may share a label: the second value then takes a name of its own instead of replacing the first.
       const at = bag.put(home, input, UNMAPPED_PARAMETER_SET, p.name);
+      pending?.delete(p.name);
       // A value under its label alone doesn't say which parameter it is of, so its key goes beside it. One in a standard home the reader maps back to this same parameter needs none.
       if (at.set === UNMAPPED_PARAMETER_SET || !isHomedPartParameter(baselinePartParameter(at.set, at.name), p)) putParameterKey(bag, at, { name: p.name, kind: p.kind, ...(p.unit !== undefined ? { unit: p.unit } : {}), label: p.label });
     }
@@ -1913,6 +1928,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     const frame = frameOf(placementLevelId);
     const bag = new PropertyBag();
     let product: Product;
+    let pendingPartKeys: Set<string> | undefined;
     let spaceHint: string | null = null;
     let hostSpace: string | null = null;
     let planned = false;
@@ -1959,14 +1975,6 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
                 bag.set("MutinyBIM_Part", { kind: "text", name: "Class", value: cls.classId });
                 bag.set("MutinyBIM_Part", { kind: "text", name: "Category", value: type.definition.category });
                 bag.set("MutinyBIM_Part", { kind: "number", name: "ConnectorCount", value: connectors.length });
-                // The class has its own instance fields beside the part type's parameters.
-                const classValues: Record<string, ParamValue> = {};
-                for (const field of parameterRegistry.fieldsFor(cls.classId)) {
-                  if (!field.key || field.binding !== "instance" || !field.ifc || !("pset" in field.ifc)) continue;
-                  const value = el.values[field.key];
-                  if (value !== undefined) classValues[field.key] = value;
-                }
-                parameterValues(bag, classValues, undefined, cls.entity);
               }
             }
             if (!body && type.definition.model && partModelReady(type.definition)) {
@@ -2032,9 +2040,21 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         })(), {}, cls.objectType);
         t.members.push(product.ref);
         typeObjectSources.set(t.ref.ref, type.id);
-        partValues(bag, type.definition, el.values, "instance");
-        writeInstanceHandoverPsets(bag, type.definition, el.values);
       } else if (planned) warn(`${el.id}: its part type ${el.typeId} is not in the model`);
+      // The class has its own instance fields beside the part type's parameters, whatever shape the part has, or none.
+      const classValues = Object.create(null) as Record<string, ParamValue>;
+      const registeredKeys = cls.classId ? partPsetKeys.get(cls.classId) : undefined;
+      for (const key of Object.keys(el.values)) {
+        const value = el.values[key];
+        if (value === undefined) continue;
+        if (registeredKeys?.has(key)) classValues[key] = value;
+        else (pendingPartKeys ??= new Set()).add(key);
+      }
+      parameterValues(bag, classValues, undefined, cls.entity);
+      if (type) {
+        partValues(bag, type.definition, el.values, "instance", pendingPartKeys);
+        for (const key of writeInstanceHandoverPsets(bag, type.definition, el.values)) pendingPartKeys?.delete(key);
+      }
     } else if (el.kind === "wall") {
       const dx = el.end.x - el.start.x;
       const dy = el.end.y - el.start.y;
@@ -2772,6 +2792,13 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     else if (materialName) push(materialMembers, materialName, product.ref);
     // The covering shares the same IFC material table as the product it covers.
     for (const c of coverings) if (c.material) push(materialMembers, c.material, c.ref);
+    // A failure above rolls the product back. Commit its omissions only once the write succeeds.
+    if (pendingPartKeys) for (const key of pendingPartKeys) {
+      let entry = unwrittenPartValues.get(key);
+      if (!entry) unwrittenPartValues.set(key, (entry = { count: 0, sample: [] }));
+      entry.count++;
+      if (entry.sample.length < 5) entry.sample.push(el.id);
+    }
   };
   const exportedAlignments = new Map<string, ExportedAlignmentInfo>();
   const productKinds = new Map<string, boolean>();
@@ -2936,13 +2963,21 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   // ---------------------------------------------------------------- space boundaries (2nd level, from each bounded space's facts)
   // One relationship per edge of the room. The GlobalId comes from the room and the bounding element; where one element
   // bounds the room on several edges, the first (see `placeAmongStretches`) keeps that id, the one a room that meets each
-  // wall once has always had, and each later edge adds its place. Each edge is written on its own, so one that can't be
-  // written leaves the others in the file.
+  // wall once has always had, and each later edge adds its place. A door or window in an edge has its own. Each
+  // edge is written on its own, so one that can't be written leaves the others in the file.
   const writeBoundaries = (sp: Space): void => {
     const bounds = sp.bounds;
     const space = spaceRefs.get(sp.id);
     if (bounds.kind !== "bounded" || !space) return;
     const edges: (() => void)[] = [];
+    const add = (element: Product, n: number, virtual: boolean, otherSide: BoundarySide): void => {
+      const side = otherSide.kind === "space" ? "INTERNAL" : otherSide.kind === "outside" ? "EXTERNAL" : "NOTDEFINED";
+      edges.push(() => {
+        const guid = guids.rel("IfcRelSpaceBoundary", n === 0 ? [space.guid, element.guid] : [space.guid, element.guid, `edge:${n + 1}`]);
+        g.add("IFCRELSPACEBOUNDARY", [str(guid), $, $, $, space.ref, element.ref, $, en(virtual ? "VIRTUAL" : "PHYSICAL"), en(side)]);
+        tally("IfcRelSpaceBoundary");
+      });
+    };
     const plan = (): void => {
       const facts = spaceBoundaryFacts(model, sp.id);
       if (!isReadonlyArray(facts)) return;
@@ -2962,14 +2997,19 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const place = placeAmongStretches(facts.map((f) => f.elementId), matched ? stored : [], lineOf);
       facts.forEach((f, i) => {
         const element = products.get(f.elementId);
-        if (!element) return;
-        const n = place[i] ?? 0;
-        const side = f.otherSide.kind === "space" ? "INTERNAL" : f.otherSide.kind === "outside" ? "EXTERNAL" : "NOTDEFINED";
-        edges.push(() => {
-          const guid = guids.rel("IfcRelSpaceBoundary", n === 0 ? [space.guid, element.guid] : [space.guid, element.guid, `edge:${n + 1}`]);
-          g.add("IFCRELSPACEBOUNDARY", [str(guid), $, $, $, space.ref, element.ref, $, en(f.virtual ? "VIRTUAL" : "PHYSICAL"), en(side)]);
-          tally("IfcRelSpaceBoundary");
-        });
+        if (element) add(element, place[i] ?? 0, f.virtual, f.otherSide);
+      });
+      // The doors and windows in those edges bound the room too, each with what is beyond itself: a long wall can face
+      // a room at one door and outdoors at the next. One met on both faces of its wall is written once for each.
+      const met = new Map<string, number>();
+      facts.map((f, i) => ({ f, n: place[i] ?? 0 })).sort((a, b) => a.n - b.n).forEach(({ f }) => {
+        for (const o of f.openings) {
+          const element = o.role === "fill" ? products.get(o.elementId) : undefined;
+          if (!element) continue;
+          const n = met.get(o.elementId) ?? 0;
+          met.set(o.elementId, n + 1);
+          add(element, n, false, o.otherSide);
+        }
       });
     };
     if (!guarded(sp, plan, "has its boundaries")) return;
@@ -3724,6 +3764,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const unitAssignment = units.write(g);
   g.fill(projectHandle, "IFCPROJECT", [str(projectGuid), $, str255(projectName), opt(opts.project.description), $, opt(opts.project.number), $, list([context]), unitAssignment]);
 
+  for (const [key, { count, sample }] of [...unwrittenPartValues].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    warn(`${key} is stored on ${count} part${count === 1 ? "" : "s"} (${sample.join(", ")}${count > sample.length ? ", …" : ""}) and is not in the file: neither the part's type nor an active add-on says where it goes`);
+  }
   for (const [classId, count] of missingProxyClasses) {
     warn(`IFC export used ${PROXY} for ${count} building element${count === 1 ? "" : "s"} because class "${classId}" is unavailable. Check that the export host has the add-on or library that provides this class.`);
   }
