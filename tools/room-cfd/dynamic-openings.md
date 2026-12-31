@@ -172,7 +172,7 @@ case before execution and decides separately whether to release results.
 Changing hardware, HVAC conditions or schedules requires a new review.
 
 Check all opening and terminal edges together. This path supports one
-rectangular room and up to 24 combined boundary ports. Each door and window
+room with up to 24 combined boundary ports, including fitted rooms. Each door and window
 requires two ports. Use positive free area only on modeled operable leaves.
 For playback, provide a travel value for every interval of each active
 opening. Keep fixed windows closed. The effective area and position remain
@@ -197,3 +197,36 @@ withholds the field.
 With the EnergyPlus 26.1 Python API available and OpenFOAM Foundation 14
 sourced, run `RUN_ENERGYPLUS=1 node --import tsx --test mixed-hvac.test.mjs`
 in this directory to exercise both solvers on a synthetic room.
+
+## Fitted openings
+
+Use the installed `room-study` example on a saved space with modeled
+supply, return and air-handler paths. For a custom clock request
+`withModelHVAC`, `withAirLoops` and `withOpenings` together. The host
+derives each jamb from the BIM and binds the protected schedules. Before
+approving, compare the displayed room-local XY jambs with the footprint.
+Check sill and head heights above the floor, connected air volume and
+solid IDs. A change to the model or schedules requires a new review.
+
+The [fitted mesh](thermal-foam.md#fitted-room-grid) cuts both horizontal
+axes at the jambs and the vertical axis at sill, mid-height and head.
+For oriented jamb displacement (dx, dy), the width is
+L = √(dx² + dy²) and the outward unit normal is (dy, −dx, 0)/L.
+A band of height h covers Lh. Positive inward volume flow Q gives velocity
+−Q/(Lh) along that outward normal. Free area enters the pressure law once.
+Both grids must recover the full surface area of each band. An obstructed
+or overlapping port fails preparation.
+
+For example, the synthetic window from (3.5, 2) to (2.5, 3) m has
+width √2 m. A 1 m high band occupies √2 m². The room has 12 m² of
+floor area and 2.5 m clear height. A 1 m³ cabinet leaves 29 m³ of air.
+Exercise the example with both engines configured from the repository root.
+
+```sh
+RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/fitted-openings.test.mjs
+```
+
+This path supports one vertical-walled zone with a level floor and top,
+rectangular inserts and fixed axis-aligned obstructions. Grilles retain
+the existing terminal constraints. A diagnostic run alone cannot authorize
+publication. Check wall and time refinement before using the results.

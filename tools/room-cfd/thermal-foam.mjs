@@ -171,8 +171,8 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   const { mesh, refused } = boxMesh({ spaceId: "air", maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT },[0,0,0],dims);
   if (!mesh) throw Error(refused);
   if (openings && jets) throw Error("Request a laminar opening study.");
-  if (domain && (openings || jets || symmetry || !mapping)) throw Error("Check the irregular room study mode.");
-  const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true)
+  if (domain && (jets || symmetry || !mapping)) throw Error("Check the irregular room study mode.");
+  const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true,openings)
     : graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals);
   const probes = occupied === undefined ? undefined : domain ? domainProbes(occupied,grid,originM,dims,true)
     : occupiedCells(occupied,grid.widths,originM,dims);

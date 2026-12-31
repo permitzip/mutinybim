@@ -10,7 +10,7 @@ export default defineScript({
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
     withOutdoorAir: { type: "boolean", label: "Review outdoor air mixed into the live supply", default: false },
-    withOpenings: { type: "boolean", label: "Review simultaneous doors and windows with the selected HVAC mode", default: false },
+    withOpenings: { type: "boolean", label: "Review doors and windows together, including angled walls with modeled air loops", default: false },
     playbackFrames: { type: "number", label: "CFD playback frames per interval (0 disables)", default: 0 },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
     withAirLoops: { type: "boolean", label: "Request modeled air loops including outdoor air and VAV reheat", default: false },

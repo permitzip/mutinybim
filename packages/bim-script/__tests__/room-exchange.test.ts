@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { thermal, type ScriptContext } from "../src";
+import { asRevision, DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
+import { sliceModel, thermal, type ScriptContext } from "../src";
+import { bindWorking } from "../src/working";
 
 const spec = { spaceId: "hall", caseId: "winter", start: 0, intervals: 2, substeps: 30, maxCellM: 1 };
 const mesh = { originM: [1,2,3], dimensionsM: [4,3,3], counts: [4,3,3], cells: 36, blockMeshDict: "private" };
@@ -207,4 +209,29 @@ it("fits opening edges with a modeled VAV and keeps approval and schedules with 
   }
   shell.openingMotion = [];
   expect(thermal.planRoomExchange(source,options)).toHaveProperty("refused");
+});
+
+it("derives detailed air loops for fitted doors and windows even with only one linked pair", () => {
+  const faces = ["supply","return"].map((kind,i) => ({
+    kind, id:kind, patch:"zMax", fromM:[i+1,1], toM:[i+1.5,1.5], flowM3s:0.05,
+  }));
+  const mapping = { spaceId:spec.spaceId, revision:4, issues:[], faces };
+  const hvac = { modelId:"linked", issues:[], sources:faces.map(({id})=>({id,handlerId:"AHU"})),
+    modelTerminals:faces.map(({id})=>({id,clearSizeM:[0.5,0.5]})) };
+  const domain = {footprintM:[[0,0],[4,0],[4,2],[3,3],[0,3]],obstructions:[{elementId:"desk"}],
+    cutsM:[[0,0.5,1,3,4],[0,1,2,3],[0,1,3]]};
+  const fitted = {mesh:{...mesh,domain},openingMotion:[{elementId:"D",operation:"swing"},{elementId:"W",operation:"slide"}],
+    openingCutsM:[[1,2,3.75,3.25],[0,0,2.25,2.75],[0,1,2,0.5,1.5,2.5]]};
+  const source = {...ctx,read:(id:string) => id==="mechanical.room-mesh" ? fitted : {mapping,hvac}} as unknown as ScriptContext;
+  const model: ModelState = {modelId:"linked",revision:asRevision(4),settings:DEFAULT_SETTINGS,elements:{},connections:[]};
+  bindWorking(source,{model:()=>model,packs:undefined,slice:sliceModel(model,{all:true})});
+  const proposal = thermal.proposeRoomStudy(source,{spaceId:spec.spaceId});
+  // Half-metre spacing plus the quarter-metre jamb cuts and 12 wall cells.
+  expect(proposal).toMatchObject({modelId:"linked",revision:4,
+    plan:{status:"review",counts:[21,19,18],spec:{withOpenings:true,withAirLoops:true,withOutdoorAir:true,withModelHVAC:true}}});
+  expect(JSON.stringify(proposal)).toContain("jamb positions");
+  expect(JSON.stringify(proposal)).not.toContain("pressurePa");
+  for (const flags of [{withModelHVAC:false},{withAirLoops:false},{withOpenings:false},{withRadiation:true}]) {
+    expect(thermal.planRoomExchange(source,{...spec,withOpenings:true,withModelHVAC:true,...flags})).toHaveProperty("refused");
+  }
 });

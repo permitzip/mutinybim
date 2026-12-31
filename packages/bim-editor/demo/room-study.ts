@@ -203,6 +203,18 @@ export class RoomStudy {
       const latest = await this.fresh(job,access);
       if (!latest) return;
       if (record(outcome) && outcome.stale) return this.stop(job,"stale");
+      if (record(outcome) && outcome.failed === true) {
+        if (record(outcome.stepLimit)) {
+          const {minimum,ceiling} = outcome.stepLimit;
+          if (typeof minimum === "number" && typeof ceiling === "number" &&
+              Number.isSafeInteger(minimum) && Number.isSafeInteger(ceiling) && minimum>ceiling && ceiling>0) {
+            job.message = "The Courant check estimates at least "+minimum+" air steps per interval. "+
+              "The approved limit is "+ceiling+". Check the smallest cells, terminal flows and opening areas before preparing a new study.";
+            return this.stop(job,"failed");
+          }
+        }
+        throw Error("No qualified result.");
+      }
       if (!record(outcome) || typeof outcome.field!=="string" || Buffer.byteLength(outcome.field)>ROOM_FIELD_FILE_LIMIT) {
         throw Error("No qualified result.");
       }

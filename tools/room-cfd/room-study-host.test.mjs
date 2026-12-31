@@ -11,6 +11,17 @@ import { releasedRoomField } from "../../packages/bim-editor/demo/room-field-sto
 import { bimFixture } from "./bim-fixture.mjs";
 import { viewerFile } from "./room-review.mjs";
 
+// Completing the worker also rereads the protected inputs asynchronously.
+async function finished(invoke,jobId) {
+  const end = performance.now()+5000;
+  while (performance.now()<end) {
+    const result = await invoke({action:"status",jobId});
+    if (result.body.status!=="running") return result.body;
+    await tick();
+  }
+  assert.fail("The room study did not settle.");
+}
+
 async function fixture(t,solve) {
   const root = await mkdtemp(join(tmpdir(),"room-host-"));
   const inputs = await mkdtemp(join(tmpdir(),"room-input-"));
@@ -78,13 +89,12 @@ test("prepare, approve and publish are independent and bound to owner, model and
   assert.equal(calls.length,1);
   const results = await Promise.all([invoke(approval,key),invoke(approval,key)]);
   assert.deepEqual(results.map(r=>r.code).sort(),[200,409]);
-  await tick();
+  const result = await finished(invoke,jobId);
   assert.equal(calls.length,2);
   assert.equal(calls[1].approval,fingerprint);
   assert.ok(!JSON.stringify(calls).includes(key));
-  const result = await invoke({action:"status",jobId});
-  assert.equal(result.body.status,"qualified");
-  assert.ok(!JSON.stringify(result.body).includes("velocitiesMps"));
+  assert.equal(result.status,"qualified");
+  assert.ok(!JSON.stringify(result).includes("velocitiesMps"));
   assert.equal(await releasedRoomField(model,model.modelId,root),null);
   const release = {...approval,action:"publish"};
   assert.equal((await invoke(release)).code,403);
@@ -123,7 +133,7 @@ test("reviewed schedules cannot change on the way to approval or publication",as
   assert.equal((await invoke({action:"approve",jobId:first.jobId,fingerprint:first.fingerprint},key)).code,409);
   const {jobId,fingerprint} = (await invoke(prepare)).body;
   await invoke({action:"approve",jobId,fingerprint},key);
-  await tick();
+  assert.equal((await finished(invoke,jobId)).status,"qualified");
   await save([{travel:0}]);
   assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
   assert.equal(await releasedRoomField(model,model.modelId,root),null);
@@ -137,8 +147,7 @@ test("a qualified field from another case in the same room cannot be published",
   outcome = {field:JSON.stringify(other)};
   const {jobId,fingerprint} = (await invoke(prepare)).body;
   assert.equal((await invoke({action:"approve",jobId,fingerprint},key)).code,200);
-  await tick();
-  assert.equal((await invoke({action:"status",jobId})).body.status,"failed");
+  assert.equal((await finished(invoke,jobId)).status,"failed");
   assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
   assert.equal(await releasedRoomField(model,model.modelId,root),null);
 });
@@ -148,8 +157,19 @@ test("a failed, one-way or malformed result cannot be published",async t=>{
     const {invoke,prepare,key} = await fixture(t,()=>outcome);
     const {jobId,fingerprint} = (await invoke(prepare)).body;
     await invoke({action:"approve",jobId,fingerprint},key);
-    await tick();
-    assert.equal((await invoke({action:"status",jobId})).body.status,"failed");
+    assert.equal((await finished(invoke,jobId)).status,"failed");
     assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
   }
+});
+
+test("report the stability limit without exposing private logs or a failed field",async t=>{
+  const data = await fixture(t,()=>({failed:true,field:data.field,stepLimit:{minimum:1108,ceiling:1000},log:"private"}));
+  const {invoke,prepare,key} = data;
+  const {jobId,fingerprint} = (await invoke(prepare)).body;
+  await invoke({action:"approve",jobId,fingerprint},key);
+  const result = await finished(invoke,jobId);
+  assert.equal(result.status,"failed");
+  assert.match(result.message,/1108 air steps.*1000/);
+  assert.doesNotMatch(JSON.stringify(result),/private|temperaturesK/);
+  assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
 });

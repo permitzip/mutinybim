@@ -37,7 +37,8 @@ invalidates approval even when the outer dimensions stay the same.
 
 The fitted worker supports a single dry room with laminar air, a flat
 floor and ceiling, and fixed insulated no-slip obstructions. Review
-passive or terminal-driven cases. Keep scheduled openings, radiation,
+passive or terminal-driven cases. [Scheduled openings](dynamic-openings.md#fitted-openings)
+require detailed modeled air loops in a fitted room. Keep radiation,
 turbulent jet calibration and multi-room loops separate. See the
 [grid and heat accounting](thermal-foam.md#fitted-room-grid).
 

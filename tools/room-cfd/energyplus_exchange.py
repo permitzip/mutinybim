@@ -126,7 +126,9 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
         if detailed:
             # The reviewed BIM projection owns all CFD apertures. Only
             # unrelated zones can retain native windows or doors.
-            require(faces is None, "Use scheduled openings on an opaque box.")
+            if faces is not None:
+                require(set(source["Zone"]) == {live_hvac["zone"]},
+                        "Match the fitted opening loads to the serving air loop zone.")
             allowed.add("FenestrationSurface:Detailed")
             for row in source.get("FenestrationSurface:Detailed", {}).values():
                 host = source["BuildingSurface:Detailed"][row["building_surface_name"]]

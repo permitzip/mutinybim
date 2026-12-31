@@ -12,7 +12,7 @@ export function velocityPlans(): Command[] {
     { type: "create_text_note", itemId: "note-room-mesh", ownerId: sheetId, at: { x: 58, y: 26 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Room mesh    Inspect diagonal walls, furniture and cell cuts with room-mesh before a CFD study." }] }] },
     { type: "create_text_note", itemId: "note-diffuser-jets", ownerId: sheetId, at: { x: 536, y: 26 }, width: 228, textSize: 2.8,
-      paragraphs: [{ runs: [{ text: "Mixed air    Review room-exchange withAirLoops and withOpenings for scheduled doors and windows." }] }] },
+      paragraphs: [{ runs: [{ text: "Mixed air    Check jambs on angled walls in room-exchange withOpenings and withAirLoops." }] }] },
     { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Occupied seats    occupied-air-speed checks all frames on the lower velocity plan." }] }] },
     { type: "create_text_note", itemId: "note-seat-radiation", ownerId: sheetId, at: { x: 297, y: 77 }, width: 228, textSize: 2.8,

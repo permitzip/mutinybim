@@ -125,6 +125,14 @@ export function fieldMesh({widths,originM,frames,activeCells,footprintM}) {
       if (inside(nx,ny)) return [nx,ny];
     }
     function intersection(port) {
+      if (port.wallM) {
+        const [a,b] = port.wallM;
+        const bottom = port.fromM[1], top = port.toM[1];
+        if (normal===2) return sliceM>=bottom && sliceM<top ? port.wallM : undefined;
+        if ((a[normal]>sliceM)===(b[normal]>sliceM)) return;
+        const offset = a[u]+(sliceM-a[normal])*(b[u]-a[u])/(b[normal]-a[normal]);
+        return [[offset,bottom],[offset,top]];
+      }
       const axis = "xyz".indexOf(port.patch[0]);
       if (axis===normal) return;
       const [one] = [0,1,2].filter(d => d!==axis);

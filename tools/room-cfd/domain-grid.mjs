@@ -5,10 +5,20 @@
 import { activeCellIds, angledFootprint, domainColumns } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { domainCounts, domainSpans, roomExchangeGrid } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { patches } from "./room-faces.mjs";
+import { apertureBands } from "./dynamic-openings.mjs";
 import { compilePorts } from "./terminal-ports.mjs";
 
-function plateEdges(terminals,fit) {
+function plateEdges(terminals,fit,openings) {
   const edges = [[],[],[]];
+  for (const o of openings ?? []) {
+    if (!o.wallM) throw Error("Rebuild the fitted opening from the room geometry.");
+    for (const [x,y] of o.wallM) {
+      edges[0].push(x);
+      edges[1].push(y);
+    }
+    const bottom = o.fromM[1], top = o.toM[1];
+    edges[2].push(bottom,(bottom+top)/2,top);
+  }
   if (fit) for (const t of terminals ?? []) {
     const axes = [0,1,2].filter(d => "xyz"[d]!==t.patch[0]);
     for (const d of [0,1]) edges[axes[d]].push(t.fromM[d],t.toM[d]);
@@ -16,8 +26,8 @@ function plateEdges(terminals,fit) {
   return edges;
 }
 
-export function domainCore(domain,maxCellM,terminals,fit) {
-  return domainCounts(domain.cutsM,maxCellM,plateEdges(terminals,fit));
+export function domainCore(domain,maxCellM,terminals,fit,openings) {
+  return domainCounts(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings));
 }
 
 // Keep every compulsory plane. Reserve wall layers out of each end cell,
@@ -102,19 +112,31 @@ function meshWriter(names) {
   return {add,finish};
 }
 
-export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapping,write=false) {
-  const core = domainCore(domain,maxCellM,terminals,fit);
+// A fitted aperture owns only complete faces on its actual wall. A band
+// along a recess can share the same nominal patch and sill as an outer
+// window. Require the whole edge, its winding, and both layer elevations.
+function containsBand(p,edge,z0,z1) {
+  if (!edge || z0<p.fromM[1]-1e-8 || z1>p.toM[1]+1e-8) return false;
+  const [[x,y]] = p.wallM, [nx,ny] = p.normal;
+  const along = ([u,v])=>(v-y)*nx-(u-x)*ny;
+  if (!edge.every(([u,v])=>Math.abs((u-x)*nx+(v-y)*ny)<1e-8)) return false;
+  const start = along(edge[0]), end = along(edge[1]);
+  return start>=-1e-8 && end<=p.toM[0]+1e-8 && end>start;
+}
+
+export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapping,write=false,openings) {
+  const core = domainCore(domain,maxCellM,terminals,fit,openings);
   const budget = roomExchangeGrid(dimensionsM,core,layers);
   if ("refused" in budget) throw Error(budget.refused);
   const {counts,cells} = budget;
-  const widths = domainSpans(domain.cutsM,maxCellM,plateEdges(terminals,fit)).map(axis=>gradedAxis(axis,layers));
+  const widths = domainSpans(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings)).map(axis=>gradedAxis(axis,layers));
   const edges = widths.map((axis,d)=>{
     const xs = [0];
     for (const w of axis) xs.push(xs.at(-1)+w);
     if (Math.abs(xs.at(-1)-dimensionsM[d])>1e-7) throw Error("Check the domain extents.");
     return xs;
   });
-  const ports = compilePorts(terminals,dimensionsM,widths);
+  const ports = compilePorts(terminals,dimensionsM,widths,apertureBands(openings ?? []));
   const columns = domainColumns(domain,widths);
   const sides = columnSides(columns);
   const activeCells = activeCellIds(domain,widths,columns);
@@ -153,7 +175,15 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
         if (!Object.hasOwn(gross,wall)) throw Error("Unmatched envelope face.");
         gross[wall] += area;
         if (owner<0) return;
-        const port = ports.findIndex(p=>p.patch===patches[side] && centre.every((v,d)=>v>p.lo[d] && v<p.hi[d]));
+        let port = -1;
+        for (const [i,p] of ports.entries()) {
+          const matches = p.wallM ? containsBand(p,edge,z0,z1) :
+            p.patch===patches[side] && centre.every((v,d)=>v>p.lo[d] && v<p.hi[d]);
+          if (!matches) continue;
+          if (port>=0) throw Error("Overlapping opening or terminal faces.");
+          port = i;
+          if (p.wallM) p.normalDepthM = Math.min(p.normalDepthM ?? Infinity,volumes[owner]/area);
+        }
         if (port<0) {
           solidAreas[wall] += area;
           target = wall;
@@ -176,7 +206,7 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
     face(5,labels[id+layer] ?? -2,areaM2,[...centreM,z1]);
   }
   if (ports.some((p,i)=>Math.abs(portAreas[i]-p.areaM2)>1e-7*p.areaM2)) {
-    throw Error("A terminal is outside the room or covered by an obstruction.");
+    throw Error("A terminal or opening is outside the room, partially covered or blocked by an obstruction.");
   }
   if (names.some(k=>!(solidAreas[k]>0 && Math.abs(gross[k]-areas[k])<=1e-7*areas[k]))) {
     throw Error("Check covered surfaces and align every wall edge with the mesh.");

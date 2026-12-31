@@ -26,6 +26,10 @@ function OpeningSchedules({ data }: { data: RoomStudySummary }) {
     <p>Check free area separately from leaf travel. The intake and opening flows share the same clock.</p>
     {data.openings.map(o => <details key={o.elementId}>
       <summary>{o.openingType === 'door' ? 'Door' : 'Window'} {o.elementId} · {o.operation ?? 'no motion'}</summary>
+      {o.wallM && o.fromM && o.toM && <div className="tabular-nums">
+        <p>Jambs in room XY (m) · {o.wallM.map(([x,y]) => '(' + x.toFixed(3) + ', ' + y.toFixed(3) + ')').join(' to ')}</p>
+        <p>Width {o.toM[0].toFixed(3)} m · Height above floor {o.fromM[1].toFixed(3)} to {o.toM[1].toFixed(3)} m</p>
+      </div>}
       <p>Discharge coefficient {o.dischargeCoefficient}</p>
       {o.schedule.map((step,i) => <div key={i} className="mt-1 tabular-nums">
         <p>Interval {data.spec.start+i} · {Number((100*step.fraction).toFixed(4))}% free area

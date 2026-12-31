@@ -179,3 +179,28 @@ it('withholds approval for a missing interval in a mixed study', async () => {
   await screen.findByText(/Review every door and window interval/)
   expect(screen.queryByLabelText('Operator key')).toBeNull()
 })
+
+const fittedReview = {
+  ...scheduleReview,
+  domain: { footprintM: [[0,0],[4,0],[2,2],[0,2]], obstructions: [] },
+  domainReview: { airVolumeM3: 15, fluidCells: 120, omittedGridPoints: 2 },
+  openings: scheduleReview.openings.map((o,i) => ({ ...o, fromM: [0,0], toM: [i ? Math.SQRT2 : 1,2],
+    wallM: i ? [[3.5,0.5],[2.5,1.5]] : [[1,0],[2,0]] })),
+}
+it('shows the actual jamb locations and diagonal width before running', async () => {
+  http.mockResolvedValueOnce(answer({ ...review, summary: fittedReview }))
+  render(panel())
+  click('Prepare study')
+  fireEvent.click(await screen.findByText(/Window W4/))
+  expect(screen.getByText(/3\.500, 0\.500.*2\.500, 1\.500/)).toBeVisible()
+  expect(screen.getByText(/Width 1\.414 m/)).toBeVisible()
+  expect(http).toHaveBeenCalledTimes(1)
+})
+it('withholds fitted approval for inconsistent jamb geometry', async () => {
+  const openings = fittedReview.openings.map(o => ({ ...o, toM: [1,2] }))
+  http.mockResolvedValueOnce(answer({ ...review, summary: { ...fittedReview, openings } }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/Check every opening against the fitted room walls/)
+  expect(screen.queryByLabelText('Operator key')).toBeNull()
+})

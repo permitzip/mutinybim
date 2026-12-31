@@ -67,6 +67,7 @@ test("retain sharp limits on air steps, total attempts, sensible storage and Cou
   }
   const high = airSchedule({...spec,substeps:1000}).interval(0,0,60);
   assert.throws(()=>high.measured(0.51),/reviewed limit/);
+  assert.deepEqual(high.report().stepLimit,{minimum:1020,ceiling:1000});
   assert.throws(()=>high.measured(NaN),/Courant/);
   const interval = airSchedule(spec).interval(0,0,60);
   const result = await interval.run(async () => {

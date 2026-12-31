@@ -27,3 +27,27 @@ export function mixedFixture(makeRoom=airLoopFixture) {
   });
   return {...fixture,openings};
 }
+
+// A 4 × 3.5 m pentagon. The diagonal clips a 2 × 2 m corner.
+// The cabinet and four necks share the same half-metre core grid.
+export function fittedFixture() {
+  const fixture = mixedFixture();
+  const e = fixture.model.elements;
+  const outline = e.study.bounds.outline;
+  outline.splice(1,3,{x:14000,y:-3000},{x:14000,y:-1500},{x:12000,y:500},{x:10000,y:500});
+  const side = e.side0;
+  for (let i=0;i<outline.length;i++) {
+    const id = "side"+i, start = outline[i], end = outline[(i+1)%outline.length];
+    e[id] = {...side,id,start,end,placement:{...side.placement,start,end}};
+  }
+  // A one-metre projection onto each axis spans √2 metres of the wall.
+  Object.assign(e.window,{hostId:"side2",offset:1000*Math.SQRT2,width:1000*Math.SQRT2,
+    position:{x:13000,y:-500}});
+  Object.assign(e.door,{hostId:"side0",position:{x:11500,y:-3000}});
+  const position = {x:11500,y:-1500};
+  e.cabinet = {kind:"component",id:"cabinet",version:1,authoredRev:{},partition:side.partition,position,
+    placement:{kind:"point",levelId:"l2",offsetMm:0,position,rotationDeg:0},size:{x:1000,y:1000},
+    typeName:"Cabinet",rotationDeg:0,category:"furniture",height:1000};
+  Object.assign(fixture.plan,{dimensionsM:[4,3.5,2.5],counts:[20,19,17],cells:6460});
+  return fixture;
+}
