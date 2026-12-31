@@ -439,7 +439,7 @@ import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSprinklerHeads, showcaseSprinklerHeadsSheet } from "./showcase-sprinkler-heads";
 import { showcaseOpposedBranches, showcaseOpposedBranchesSheet } from "./showcase-opposed-branches";
-import { showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
+import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
@@ -623,6 +623,7 @@ import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseSeismicBaseShearSheet } from "./showcase-seismic-base-shear";
 import { showcaseLateralCalcsSheets } from "./showcase-lateral-calcs";
+import { showcaseRcBeamTorsionSheet } from "./showcase-rc-beam-torsion";
 import { velocityPlans, velocitySheet } from "./showcase-velocity-playback";
 import { showcaseTracerPlans, showcaseTracerSheet } from "./showcase-tracer";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
@@ -10479,6 +10480,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSeismicBaseShearSheet());
   // S-702 & S-703 (#2318): ASCE 7-22 Ch. 27 wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear live blocks.
   m = runCmds(m, showcaseLateralCalcsSheets());
+  // S-705: a torsion check that leaves out a flange too thin to help, and says so (struct.rc_beam_torsion).
+  m = runCmds(m, showcaseRcBeamTorsionSheet());
   // M-330: live annual energy performance and two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
   m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.
@@ -11510,6 +11513,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWetNetwork("fp604"));
   m = runCmds(m, [showcaseWetMarker(m)]);
   m = runCmds(m, showcaseWetSheet(m, "fp604"));
+  m = runCmds(m, showcaseWetNetwork("fp606"));
+  m = runCmds(m, [showcaseReviewerMarkers(m, "tee")]);
+  m = runCmds(m, [showcaseReviewerMarkers(m, "supply")]);
+  m = runCmds(m, showcaseReviewerSheet(m));
   m = runCmds(m, showcaseWetNetwork("fp607"));
   m = runCmds(m, showcaseWetSheet(m, "fp607"));
   m = runCmds(m, showcaseWetNetwork("fp609"));

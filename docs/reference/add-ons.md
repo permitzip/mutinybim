@@ -188,7 +188,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 | --- | --- |
 | Built-in part types | 3 |
 | Disciplines | 3 |
-| Form schedules | 1 |
+| Form schedules | 3 |
 | Linked model categories in plans | 1 |
 | Pack reads | 4 |
 | Service inline codes | 2 |
