@@ -3837,6 +3837,77 @@ export interface RcBeamResult {
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
 export interface RcBeamBlockResult { readonly template: "struct.rc_beam"; readonly options: Readonly<Record<string, string | number>> }
+export type SteelDeckProfile = "1.5VL" | "2VL" | "3VL";
+export type SteelDeckGage = 22 | 20 | 18 | 16;
+export type SteelDeckConcreteType = "normal_weight" | "light_weight";
+export type SteelDeckSpanCondition = "single" | "double" | "triple";
+export type SteelDeckDesignMethod = "LRFD" | "ASD";
+export type SteelDeckSdiStatus = "PASS" | "FAIL";
+export type SteelDeckUnshoredLimit = "positive_bending" | "negative_bending" | "web_shear" | "wet_deflection";
+export type SteelDeckFlexureMode = "under_reinforced" | "over_reinforced";
+export interface SteelDeckBareProperties {
+  readonly rib_depth_in: number; readonly t_in: number; readonly w_deck_psf: number; readonly as_in2_ft: number;
+  readonly ip_in4_ft: number; readonly sp_in3_ft: number; readonly sn_in3_ft: number; readonly ysb_in: number;
+  readonly vn_kip_ft: number; readonly flute_fill_ratio: number;
+}
+export interface SteelDeckCustomPropertiesSpec {
+  readonly rib_depth_in?: number; readonly t_in?: number; readonly w_deck_psf?: number; readonly as_in2_ft?: number;
+  readonly ip_in4_ft?: number; readonly sp_in3_ft?: number; readonly sn_in3_ft?: number; readonly ysb_in?: number;
+  readonly vn_kip_ft?: number; readonly flute_fill_ratio?: number;
+}
+export interface SteelDeckSdiCheckSpec {
+  readonly mark?: string; readonly deck_profile: SteelDeckProfile; readonly gage: SteelDeckGage;
+  readonly fy_ksi?: number; readonly es_ksi?: number; readonly slab_total_depth_in: number;
+  readonly concrete_type?: SteelDeckConcreteType; readonly unit_weight_pcf?: number; readonly fc_psi?: number;
+  readonly span_ft: number; readonly span_condition?: SteelDeckSpanCondition; readonly design_method?: SteelDeckDesignMethod;
+  readonly construction_uniform_psf?: number; readonly construction_line_plf?: number;
+  readonly sdl_psf?: number; readonly ll_psf?: number; readonly deflection_limit_ratio?: number;
+  readonly custom_deck?: SteelDeckCustomPropertiesSpec;
+}
+export interface SteelDeckSdiResult {
+  readonly status: SteelDeckSdiStatus; readonly failedChecks: readonly string[]; readonly deckProfile: SteelDeckProfile;
+  readonly gage: SteelDeckGage; readonly hasCustomDeck: boolean; readonly designMethod: SteelDeckDesignMethod;
+  readonly spanCondition: SteelDeckSpanCondition; readonly spanFt: number; readonly fyKsi: number; readonly esKsi: number;
+  readonly deckProperties: SteelDeckBareProperties;
+  readonly slabTotalDepthIn: number; readonly toppingThicknessIn: number; readonly toppingOk: boolean;
+  readonly concreteType: SteelDeckConcreteType; readonly unitWeightPcf: number; readonly lambdaConcrete: number;
+  readonly fcPsi: number; readonly fcMinOk: boolean; readonly equivalentConcreteDepthIn: number;
+  readonly wetConcretePsf: number; readonly constructionDeadPsf: number;
+  readonly stage1PosMomentDemandKipFt: number; readonly stage1PosMomentCapacityKipFt: number;
+  readonly stage1PosMomentUtilization: number; readonly stage1PosMomentOk: boolean;
+  readonly stage1PosGoverningLoad: "dead_only" | "uniform_construction" | "concentrated_construction";
+  readonly stage1NegMomentDemandKipFt: number; readonly stage1NegMomentCapacityKipFt: number;
+  readonly stage1NegMomentUtilization: number; readonly stage1NegMomentOk: boolean;
+  readonly stage1ShearDemandKipFt: number; readonly stage1ShearCapacityKipFt: number;
+  readonly stage1ShearUtilization: number; readonly stage1ShearOk: boolean;
+  readonly stage1WetDeflectionIn: number; readonly stage1WetDeflectionLimitIn: number;
+  readonly stage1WetDeflectionUtilization: number; readonly stage1WetDeflectionOk: boolean;
+  readonly stage1Ok: boolean; readonly shoringRequired: boolean; readonly maxUnshoredSpanFt: number;
+  readonly governingUnshoredLimit: SteelDeckUnshoredLimit;
+  readonly ecKsi: number; readonly modularRatioN: number; readonly effectiveDepthIn: number;
+  readonly yccIn: number; readonly icrIn4Ft: number; readonly ycuIn: number; readonly iuIn4Ft: number; readonly idIn4Ft: number;
+  readonly beta1: number; readonly compositeFlexureMode: SteelDeckFlexureMode;
+  readonly compBlockDepthIn: number; readonly compNeutralAxisIn: number; readonly compBalancedNeutralAxisIn: number;
+  readonly compositeMnKipFt: number; readonly compositeDesignMomentKipFt: number; readonly compositeMomentDemandKipFt: number;
+  readonly compositeMomentUtilization: number; readonly compositeMomentOk: boolean;
+  readonly totalServiceDeadPsf: number; readonly sdlPsf: number; readonly llPsf: number; readonly superimposedCapacityPsf: number;
+  readonly concreteShearAreaIn2Ft: number; readonly compositeVcKipFt: number; readonly compositeDesignShearKipFt: number;
+  readonly compositeShearDemandKipFt: number; readonly compositeShearUtilization: number; readonly compositeShearOk: boolean;
+  readonly deflectionLimitRatio: number; readonly liveLoadDeflectionIn: number; readonly liveLoadDeflectionLimitIn: number;
+  readonly liveLoadDeflectionUtilization: number; readonly liveLoadDeflectionOk: boolean; readonly stage2Ok: boolean;
+  readonly toppingAreaIn2Ft: number; readonly shrinkageSteelMinIn2Ft: number; readonly recommendedWwr: string;
+  readonly recommendedWwrAreaIn2Ft: number; readonly governingUtilization: number;
+}
+export interface SteelDeckSdiCheckResult {
+  readonly calc: "struct.steel_deck_sdi"; readonly status: SteelDeckSdiStatus;
+  readonly shoringRequired: boolean; readonly maxUnshoredSpanFt: number;
+  readonly detail: SteelDeckSdiResult; readonly calculation: RunResult;
+}
+export interface SteelDeckSdiBlockSpec extends SteelDeckSdiCheckSpec { readonly title?: string }
+export interface SteelDeckSdiBlockResult {
+  readonly template: "struct.steel_deck_sdi"; readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }

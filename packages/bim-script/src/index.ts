@@ -561,6 +561,23 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  SteelDeckBareProperties,
+  SteelDeckConcreteType,
+  SteelDeckCustomPropertiesSpec,
+  SteelDeckDesignMethod,
+  SteelDeckFlexureMode,
+  SteelDeckGage,
+  SteelDeckProfile,
+  SteelDeckSdiBlockResult,
+  SteelDeckSdiBlockSpec,
+  SteelDeckSdiCheckResult,
+  SteelDeckSdiCheckSpec,
+  SteelDeckSdiResult,
+  SteelDeckSdiStatus,
+  SteelDeckSpanCondition,
+  SteelDeckUnshoredLimit,
+} from "./kit-steel-deck-sdi";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

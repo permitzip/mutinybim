@@ -3230,6 +3230,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
   },
   {
+    name: "steel-deck-sdi",
+    title: "Composite steel floor deck slab design (ANSI/SDI C-2017 & AISI S100)",
+    builds: "Runs struct.steel_deck_sdi via structural.steelDeckSdiCheck on a synthetic commercial office composite slab (2VL 20 ga, 5.25 in LWC, 9 ft 3-span LRFD -> PASS unshored) and an over-spanned 1.5VL 22 ga slab (10 ft single span -> FAIL, shoring_required), checking Stage 1 unshored construction strength, wet-concrete ponding, maximum unshored span, Stage 2 composite inertia I_d, flexural strength M_n, vertical concrete shear V_c, live-load serviceability, minimum 2.0 in topping, and §2.4.1 shrinkage/temperature WWR, then places the live calculation sheet block via structural.steelDeckSdiBlock + documents.placeCalcBlock on sheet S-794.",
+    topics: ["structural calc", "composite steel deck", "steel floor deck", "SDI", "SDI C-2017", "ANSI/SDI C-2017", "AISI S100", "2VL", "3VL", "1.5VL", "unshored span", "shoring", "wet concrete", "ponding", "composite slab", "shrinkage reinforcement", "WWR", "structural.steelDeckSdiCheck", "structural.steelDeckSdiBlock", "struct.steel_deck_sdi", "calc block", "S-794"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

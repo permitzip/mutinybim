@@ -1456,6 +1456,8 @@ structural.steelBearing :: steelBearing(input: SteelBearingInput): SteelBearingR
 structural.steelBracing :: steelBracing(input: SteelBracingInput): SteelBracingResult
 structural.steelBuiltUpColumn :: steelBuiltUpColumn(input: SteelBuiltUpColumnInput): SteelBuiltUpColumnResult
 structural.steelConnector :: steelConnector(input: SteelConnectorInput): SteelConnectorResult
+structural.steelDeckSdiBlock :: steelDeckSdiBlock(spec: SteelDeckSdiBlockSpec): SteelDeckSdiBlockResult
+structural.steelDeckSdiCheck :: steelDeckSdiCheck(ctx: ScriptContext, spec: SteelDeckSdiCheckSpec): SteelDeckSdiCheckResult
 structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
 structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]

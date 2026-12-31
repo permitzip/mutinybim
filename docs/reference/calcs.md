@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **32/135 calcs** (86 cases, 27 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **33/136 calcs** (90 cases, 28 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (48 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **32/135 calcs** (86 cases, 27 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
 | `plumbing` | 5 / 17 | 12 | 6 |
-| `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **32 / 135** | **86** | **27** |
+| `struct` | 14 / 64 | 48 | 6 |
+| **Total** | **33 / 136** | **90** | **28** |
 
 ## Calculations
 
@@ -136,6 +136,7 @@ Reference case coverage: **32/135 calcs** (86 cases, 27 edge-of-range) — `civi
 | `struct.shear_wall_unit_shear` | Shear wall unit shear and hold-down tension | struct | Segmented shear wall line statics: unit shear v = V/ΣL, overturning moment M_ot = v·L_i·h_i, aspect ratio h/L, uniform roof uplift M_u and stabilizing dead load M_r, hold-down tension T_hd = max(0, (M_ot + M_u - M_r)/a) using toe-to-anchor arm a, and optional shear and hold-down utilization against sourced capacities (null with a Not checked warning when omitted). | 4 (4 hand) |
 | `struct.simple_beam` | Simple beam | struct | End reactions, the largest bending moment and its utilisation for a simply supported beam under a uniform load and point loads (one service-level case); given E and I, or E and a verified Ix from an explicit structural lookup table, also the largest elastic deflection and where it is. | 3 (3 hand; 2 edge) |
 | `struct.spread_footing` | Spread footing (ACI 318-19) | struct | An isolated concentric rectangular footing under a concrete, masonry or base-plated steel column, to ACI 318-19: service soil pressure (with footing and soil weight) against the allowable, factored net pressure, two-way and one-way shear, flexure at the critical section with required and minimum steel, bar spacing, development length and column bearing; pass or fail per check. | none yet |
+| `struct.steel_deck_sdi` | Composite steel floor deck slab design (ANSI/SDI C-2017) | struct | ANSI/SDI C-2017, AISI S100, and ACI 318 composite steel floor deck slab check across Stage 1 unshored wet-concrete construction (bending, web shear, wet-concrete ponding deflection <= min(L/180, 0.75 in), maximum unshored span, shoring requirement) and Stage 2 hardened composite slab (I_cr, I_u, I_d, M_n, V_c, L/360 live-load deflection, and §2.4.1 shrinkage/temperature WWR). | 4 (4 hand; 1 edge) |
 | `struct.w_beam_design` | W-beam strength, serviceability, and candidate selection | struct | Model-linked W-shape candidate evaluation using explicit LRFD/ASD required strengths, verified catalogue properties, explicit service loads, and user-selected live and total deflection limits. The read-only calc distinguishes a proven lightest passing candidate from a provisional recommendation. | none yet |
 | `struct.w_beam_strength` | W-shape beam flexure and shear strength | struct | AISC 360-22 major-axis flexure and web shear strength checks for an intact, noncomposite W-shape with explicit LRFD or ASD demands, material, restraint and property-verified section data. | none yet |
 | `struct.w_beam_strength_model` | Model-linked W-beam flexure and shear strength | struct | Resolves a modeled structural steel beam's assigned struct.section and checks the matching row in an explicit property-verified catalogue using caller-supplied LRFD or ASD demands, material and restraint inputs. | none yet |
