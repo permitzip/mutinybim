@@ -871,6 +871,7 @@ function checkMultiOutlineHeightAmbiguity(
   source: VerticalBoundsSource,
   solidCeilings: readonly Ceiling[],
   issues: RoomShellIssue[],
+  outlineBounds: SpaceAnalyticalBoundaries["outlineBounds"],
   opts?: AnalyticalBoundaryOptions,
 ): void {
   if (floorLoops.length <= 1 || source === "ceiling_height" || source === "slab_to_slab") return;
@@ -880,7 +881,7 @@ function checkMultiOutlineHeightAmbiguity(
   // A small hole can move the kernel probe to a different bound even if the
   // planes, their extrema and their coverage ratios otherwise match.
   const model: ModelState = { elements, modelId: "", revision: asRevision(0), settings: DEFAULT_SETTINGS, connections: [] };
-  const bounds = spaceOutlines(elements, space)
+  const bounds = outlineBounds ?? spaceOutlines(elements, space)
     .filter((outline) => outline.length >= 3)
     .map((outline) => resolveSpaceVerticalBounds(model, { ...space, bounds: { kind: "outline", outline } }, opts));
   const differentBounds = bounds.some((b) => b.source !== source) ||
@@ -1116,6 +1117,7 @@ function checkVerticalBounds(
   },
   levelId: ElementId | undefined,
   issues: RoomShellIssue[],
+  outlineBounds: SpaceAnalyticalBoundaries["outlineBounds"],
   opts?: AnalyticalBoundaryOptions,
 ): readonly ElementId[] {
   if (spaceRole === "plenum") {
@@ -1145,16 +1147,19 @@ function checkVerticalBounds(
 
   const issueCountBeforeCeiling = issues.length;
   const solidCeilings: Ceiling[] = [];
+  const governing = new Map((outlineBounds ?? [vb]).filter(b => b.source === "ceiling_surface" && b.ceilingElementId !== undefined)
+    .map(b => [b.ceilingElementId, b] as const));
   for (const ceilingEl of candidateCeilings) {
+    const bound = governing.get(ceilingEl.id);
     const isSolid = checkCeilingAgainstBounds(
       ceilingEl,
       spaceId,
       floorPieces,
       topSurfaces,
       vb.baseElevationMm,
-      vb.topElevationMm,
-      vb.source,
-      vb.source === "ceiling_surface" && ceilingEl.id === vb.ceilingElementId,
+      bound?.topElevationMm ?? vb.topElevationMm,
+      bound?.source ?? vb.source,
+      bound !== undefined,
       issues,
     );
     if (isSolid) solidCeilings.push(ceilingEl);
@@ -1174,7 +1179,7 @@ function checkVerticalBounds(
     }
   }
 
-  checkMultiOutlineHeightAmbiguity(elements, spaceId, floorLoops, vb.source, solidCeilings, issues, opts);
+  checkMultiOutlineHeightAmbiguity(elements, spaceId, floorLoops, vb.source, solidCeilings, issues, outlineBounds, opts);
   const hasCeilingError = issues.slice(issueCountBeforeCeiling).some((i) => i.severity === "error");
 
   checkPlenumAbove(elements, spaceId, vb.baseElevationMm, surfaces, topSurfaces, topBox, solidCeilings, issues);
@@ -1210,7 +1215,7 @@ function checkOpenings(
   }
 
   for (const s of surfaces) {
-    if (s.category !== "exterior_wall" && s.category !== "roof") {
+    if (s.category !== "exterior_wall" && s.category !== "roof" && !(s.category === "ceiling" && s.adjacency.kind === "outside")) {
       for (const sub of s.subSurfaces) {
         if (!isUnfilledOpening(sub)) continue;
         issues.push({
@@ -1428,7 +1433,7 @@ export function compileRoomShellFromBoundaries(
   }
 
   const vb = boundaries.verticalBounds;
-  const solidCeilingIds = checkVerticalBounds(elements, spaceId, boundaries.spaceRole, boundaries.surfaces, vb, boundaries.levelId, issues, opts);
+  const solidCeilingIds = checkVerticalBounds(elements, spaceId, boundaries.spaceRole, boundaries.surfaces, vb, boundaries.levelId, issues, boundaries.outlineBounds, opts);
   checkOpenings(spaceId, boundaries.surfaces, issues);
 
   const shell: RoomShell = {
