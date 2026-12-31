@@ -217,3 +217,33 @@ it('withholds fitted approval for inconsistent jamb geometry', async () => {
   await screen.findByText(/Check every opening against the fitted room walls/)
   expect(screen.queryByLabelText('Operator key')).toBeNull()
 })
+
+it('names the physical questions before prepare and shows the matching private assumptions', async () => {
+  const study = { start: 480, intervals: 12, withTurbulence: true, withHumidity: true, withSolar: true }
+  const plan = { ...intent, study }
+  window.history.replaceState(null, '', '#room-study=' + encodeURIComponent(JSON.stringify(plan)))
+  http.mockResolvedValueOnce(answer({ ...review, summary: { ...summary, spec: { ...summary.spec, ...study },
+    turbulence: { assumptions: 'Estimated inlet conditions' }, humidity: 'Well-mixed zone',
+    solar: { scope: 'Closed glazing only' },
+  } }))
+  render(panel())
+  expect(screen.getByText(/08:00–08:12 · 12 min/)).toBeTruthy()
+  expect(http).not.toHaveBeenCalled()
+  click('Prepare study')
+  await screen.findByText(/Turbulent airflow · Estimated inlet conditions/)
+  expect(screen.getByText(/Zone humidity · Well-mixed zone/)).toBeTruthy()
+  expect(screen.getByText(/Solar gains · Closed glazing only/)).toBeTruthy()
+  expect(http).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+    body: JSON.stringify({ action: 'prepare', plan }),
+  }))
+})
+
+it('prevents a default room response from silently replacing a longer solar study', async () => {
+  const study = { start: 480, intervals: 8, withTurbulence: false, withHumidity: false, withSolar: true }
+  window.history.replaceState(null, '', '#room-study=' + encodeURIComponent(JSON.stringify({ ...intent, study })))
+  http.mockResolvedValueOnce(answer(review))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/does not match/)
+  expect(screen.queryByRole('button', { name: 'Approve and run' })).toBeNull()
+})

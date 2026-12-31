@@ -276,7 +276,21 @@ const interzoneOptions = knownOptionKeys<InterzoneSpec>({
 });
 const interzoneRoom = knownOptionKeys<InterzoneSpec["rooms"][number]>({ spaceId: true, caseId: true });
 
-export interface RoomExchangeSpec {
+export interface RoomStudySpec {
+  readonly spaceId: string;
+  /** Zero-based minute of the reviewed design day or weather period. */
+  readonly start?: number;
+  /** Consecutive one-minute exchanges. Includes all startup transients. */
+  readonly intervals?: number;
+  readonly withTurbulence?: boolean;
+  readonly withHumidity?: boolean;
+  readonly withSolar?: boolean;
+}
+const studyOptions = knownOptionKeys<RoomStudySpec>({
+  spaceId: true, start: true, intervals: true, withTurbulence: true, withHumidity: true, withSolar: true,
+});
+
+export interface RoomExchangeSpec extends RoomStudySpec {
   readonly withTerminals?: boolean;
   readonly withModelTerminals?: boolean;
   /** Rebuild equipment, clear areas, temperatures and the energy case on the trusted host. */
@@ -318,6 +332,7 @@ export type RoomExchangePlan = { readonly refused: string } | {
 };
 
 const roomExchangeOptions = knownOptionKeys<RoomExchangeSpec>({
+  withTurbulence: true, withHumidity: true, withSolar: true,
   withTerminals: true, withModelTerminals: true, withModelHVAC: true, withAirLoops: true, adaptiveTimeStep: true, withRadiation: true, withOutdoorAir: true, withOpenings: true, playbackFrames: true, withLiveJets: true,
   spaceId: true, caseId: true, maxCellM: true, start: true, intervals: true, substeps: true,
 });
@@ -1067,17 +1082,25 @@ const pvBenchmarkKeys = knownOptionKeys<PvBenchmarkSpec>({
   includeHourlySeries: true,
 });
 
-function planExchange(ctx: ScriptContext, spec: RoomExchangeSpec, interzone: boolean): RoomExchangePlan {
+function planExchange(ctx: ScriptContext, spec: RoomExchangeSpec, interzone: boolean, fitPlayback = false): RoomExchangePlan {
   assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
   let maxCellM = spec.maxCellM;
-  const { spaceId, caseId, start, intervals, substeps, withModelHVAC, withRadiation, withOpenings, playbackFrames, withLiveJets } = spec;
+  const { spaceId, caseId, start, intervals, substeps, withModelHVAC, withRadiation, withOpenings, withLiveJets } = spec;
   if (withModelHVAC !== undefined && typeof withModelHVAC !== "boolean") {
     return { refused: "Choose whether to read HVAC from the model." };
   }
   if (spec.adaptiveTimeStep !== undefined && typeof spec.adaptiveTimeStep !== "boolean") {
     return { refused: "Choose fixed or adaptive air steps." };
   }
-  let withAirLoops = spec.withAirLoops;
+  const { withTurbulence, withHumidity, withSolar } = spec;
+  const advanced = withTurbulence || withHumidity || withSolar;
+  if ([withTurbulence, withHumidity, withSolar].some(flag => flag !== undefined && typeof flag !== "boolean") ||
+      (spec.withAirLoops !== undefined && typeof spec.withAirLoops !== "boolean") ||
+      (advanced && (!withModelHVAC || spec.withAirLoops === false || withLiveJets || withRadiation || spec.adaptiveTimeStep === false))) {
+    return { refused: "Use detailed BIM air loops and adaptive time steps for turbulence, humidity or solar effects. Review measured jets and radiant probes separately." };
+  }
+  if (withModelHVAC && start + intervals > 1440) return { refused: "Keep the study within one day of the reviewed weather or design conditions." };
+  let withAirLoops = advanced ? true : spec.withAirLoops;
   if (withAirLoops !== undefined && (typeof withAirLoops !== "boolean" || (withAirLoops && !withModelHVAC))) {
     return { refused: "Use modeled HVAC inputs for live air loops." };
   }
@@ -1192,11 +1215,16 @@ function planExchange(ctx: ScriptContext, spec: RoomExchangeSpec, interzone: boo
   const grid = roomExchangeGrid(dimensionsM, coreCounts, 6);
   if ("refused" in grid) return grid;
   const { counts, cells } = grid;
+  const playbackFrames = fitPlayback
+    ? [4, 2, 1].find(n => !("refused" in roomPlaybackBudget(cells, intervals, substeps, n)))
+    : spec.playbackFrames;
+  if (fitPlayback && !playbackFrames) return { refused: "Shorten the window to keep one frame per minute within the playback budget." };
   if (playbackFrames !== undefined) {
     const budget = roomPlaybackBudget(cells, intervals, substeps, playbackFrames);
     if ("refused" in budget) return budget;
   }
-  return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(adaptiveTimeStep && { adaptiveTimeStep }), ...(withTerminals && { withTerminals }), ...(withModelTerminals && { withModelTerminals }), ...(withModelHVAC && { withModelHVAC }), ...(withAirLoops && { withAirLoops }), ...(withRadiation && { withRadiation }), ...(withOutdoorAir && { withOutdoorAir }), ...(withOpenings && { withOpenings }), ...(playbackFrames && { playbackFrames }), ...(withLiveJets && { withLiveJets }) },
+  return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps,
+      ...(withTurbulence && { withTurbulence }), ...(withHumidity && { withHumidity }), ...(withSolar && { withSolar }), ...(adaptiveTimeStep && { adaptiveTimeStep }), ...(withTerminals && { withTerminals }), ...(withModelTerminals && { withModelTerminals }), ...(withModelHVAC && { withModelHVAC }), ...(withAirLoops && { withAirLoops }), ...(withRadiation && { withRadiation }), ...(withOutdoorAir && { withOutdoorAir }), ...(withOpenings && { withOpenings }), ...(playbackFrames && { playbackFrames }), ...(withLiveJets && { withLiveJets }) },
     revision: ctx.model.revision, ...(modelId && { modelId }), originM, dimensionsM, counts, cells,
     review: [mesh.domain
       ? "Review the room footprint and " + mesh.domain.obstructions.length + " fixed insulated obstructions. Counts bound the grid before removing solids and exterior cells. Compare four and six outer wall layers and twice the air steps."
@@ -1229,6 +1257,7 @@ function planExchange(ctx: ScriptContext, spec: RoomExchangeSpec, interzone: boo
       ] : []),
       ...(playbackFrames ? ["For 3D playback in Thermal and Loads review publication with the operator. Confirm the field export, sample interval and review scope. The offline report contains project geometry and cannot be revoked after export."] : []),
       ...(withLiveJets ? ["Review the HVAC node pair, diffuser connector, measured operating points and allowed flow range."] : []),
+      (advanced ? "Check the one-minute clock, turbulence assumptions, zone moisture sources and glazing for the requested physics. " : "") +
       "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
   };
 }
@@ -1334,10 +1363,10 @@ export const thermal = {
     return { status: "review", plans };
   },
 
-  /** Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy. */
-  proposeRoomStudy(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomStudyProposal {
+  /** Propose an in-app CFD run for one saved BIM room. Choose start and intervals for 1–48 consecutive minutes. Request withTurbulence, withHumidity or withSolar for detailed HVAC. Review zone humidity, glazing assumptions and estimated turbulence separately from spatial temperature and velocity. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy. */
+  proposeRoomStudy(ctx: ScriptContext, spec: RoomStudySpec): RoomStudyProposal {
     const helper = "thermal.proposeRoomStudy";
-    assertKnownOptions(spec, roomTerminalOptions, helper);
+    assertKnownOptions(spec, studyOptions, helper);
     return onCompleteWorking(ctx, helper, (model, touched) => {
       const { spaceId } = spec;
       if (touched.length || model.revision !== ctx.model.revision) return { refused: "Save the current edits before planning a study." };
@@ -1346,12 +1375,20 @@ export const thermal = {
         return { refused: "Choose a space in the saved model." };
       }
       const { modelId, revision } = model;
-      const intent = { modelId, revision, spaceId };
+      const { start = 0, intervals = 2, withTurbulence = false, withHumidity = false, withSolar = false } = spec;
+      if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(intervals) || intervals < 1 ||
+          intervals > 48 || start + intervals > 1440 ||
+          [withTurbulence, withHumidity, withSolar].some(flag => typeof flag !== "boolean")) {
+        return { refused: "Request 1–48 consecutive minutes within a day and select the physics with boolean flags." };
+      }
+      const study = { start, intervals, withTurbulence, withHumidity, withSolar };
+      const intent = { modelId, revision, spaceId,
+        ...((start !== 0 || intervals !== 2 || withTurbulence || withHumidity || withSolar) && { study }) };
       const mesh = thermal.roomMesh(ctx, { spaceId, maxCellM: 0.5, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
-      const plan = thermal.planRoomExchange(ctx, {
-        spaceId, caseId: spaceId, maxCellM: 0.5, start: 0, intervals: 2, substeps: 600,
-        withModelHVAC: true, withOpenings: Boolean(mesh.openingMotion?.length), playbackFrames: 4,
-      });
+      // Fit playback to the dense mesh budget without dropping simulation minutes.
+      const request = { ...study, spaceId, caseId: spaceId, maxCellM: 0.5, substeps: 600,
+        withModelHVAC: true, withOpenings: Boolean(mesh.openingMotion?.length) };
+      const plan = planExchange(ctx, request, false, true);
       // Navigation carries no script, solver input, credentials or approval.
       return { ...intent, editorFragment: "#room-study=" + encodeURIComponent(JSON.stringify(intent)), plan };
     });

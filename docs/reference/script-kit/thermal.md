@@ -1236,15 +1236,15 @@ export default defineScript({
 
 ## thermal.proposeRoomStudy
 
-Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy.
+Propose an in-app CFD run for one saved BIM room. Choose start and intervals for 1–48 consecutive minutes. Request withTurbulence, withHumidity or withSolar for detailed HVAC. Review zone humidity, glazing assumptions and estimated turbulence separately from spatial temperature and velocity. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy.
 
 ```ts
-proposeRoomStudy(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomStudyProposal
+proposeRoomStudy(ctx: ScriptContext, spec: RoomStudySpec): RoomStudyProposal
 ```
 
-Topics: run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results, fine mesh CFD, room solver checks, CFD qualification, CFD convergence, review mesh sensitivity, check CFD stability
+Topics: turbulent room airflow, RANS CFD, longer CFD simulation, room study duration, CFD humidity, room dew point, solar heat gain CFD, solar room study, midday airflow, 48 minute CFD, run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results, fine mesh CFD, room solver checks, CFD qualification, CFD convergence, review mesh sensitivity, check CFD stability
 
-Search phrases: run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results, fine mesh CFD, room solver checks, CFD qualification, CFD convergence, review mesh sensitivity, check CFD stability
+Search phrases: turbulent room airflow, RANS CFD, longer CFD simulation, room study duration, CFD humidity, room dew point, solar heat gain CFD, solar room study, midday airflow, 48 minute CFD, run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results, fine mesh CFD, room solver checks, CFD qualification, CFD convergence, review mesh sensitivity, check CFD stability
 
 <details><summary>Example script</summary>
 
@@ -1258,9 +1258,18 @@ import { defineScript, thermal } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-217" } },
-  run(ctx, { spaceId }) {
-    ctx.report("Review the room study in Thermal and Loads", thermal.proposeRoomStudy(ctx, { spaceId }));
+  parameters: {
+    spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    start: { type: "number", label: "First minute of the day (zero based)", default: 0 },
+    intervals: { type: "number", label: "Consecutive minutes, 1–48", default: 2 },
+    withTurbulence: { type: "boolean", label: "Model turbulent airflow", default: false },
+    withHumidity: { type: "boolean", label: "Measure zone humidity and dew point", default: false },
+    withSolar: { type: "boolean", label: "Include solar gains and closed glazing", default: false },
+  },
+  run(ctx, { spaceId, start, intervals, withTurbulence, withHumidity, withSolar }) {
+    ctx.report("Review the room study in Thermal and Loads", thermal.proposeRoomStudy(ctx, {
+      spaceId, start, intervals, withTurbulence, withHumidity, withSolar,
+    }));
   },
 });
 ```
@@ -1292,6 +1301,9 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    withTurbulence: { type: "boolean", label: "Review detailed turbulent flow", default: false },
+    withHumidity: { type: "boolean", label: "Review zone moisture and dew point", default: false },
+    withSolar: { type: "boolean", label: "Review solar effects and closed glazing", default: false },
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
     withOutdoorAir: { type: "boolean", label: "Review outdoor air mixed into the live supply", default: false },
     withOpenings: { type: "boolean", label: "Review doors and windows together, including angled walls with modeled air loops", default: false },
@@ -1315,13 +1327,13 @@ export default defineScript({
     },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, timeControl, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withAirLoops, withModelHVAC, withModelTerminals, withTerminals }) {
+  run(ctx, { withTurbulence, withHumidity, withSolar, spaceId, caseId, maxCellM, start, intervals, substeps, timeControl, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withAirLoops, withModelHVAC, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a space with vertical walls in the active model to review its thermal case.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId: (withModelHVAC || withAirLoops) && caseId === "example-only" ? spaceId : caseId, maxCellM, start, intervals, substeps, withOpenings,
+      withTurbulence, withHumidity, withSolar, spaceId, caseId: (withModelHVAC || withAirLoops) && caseId === "example-only" ? spaceId : caseId, maxCellM, start, intervals, substeps, withOpenings,
       ...(timeControl !== "default" && { adaptiveTimeStep: timeControl === "adaptive" }),
       ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation,
       ...(withModelHVAC || withAirLoops ? { withModelHVAC: true, ...(withAirLoops && { withAirLoops }), ...(withOutdoorAir && { withOutdoorAir }) } : { withOutdoorAir, withModelTerminals, withTerminals }),

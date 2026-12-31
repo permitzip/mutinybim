@@ -2,15 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useMemo, useSyncExternalStore } from 'react'
 import { isLiveElement, type ModelState } from '@permitzip/bim-kernel'
-import { z } from 'zod'
+import { roomStudyIdentity as identity, type StudyIdentity as Intent } from '../../contracts/room-study-intent'
 
-const id = z.string().min(1).max(256).refine(value => value === value.trim())
-const identity = z.strictObject({ modelId: id, revision: z.int().nonnegative(), spaceId: id })
-type Intent = z.infer<typeof identity>
 const prefix = '#room-study='
 
 // Treat a link as untrusted navigation, even if it came from an agent.
-// In particular it carries no scripts, execution settings or approval.
+// In particular it carries no scripts, solver settings or approval.
 export function roomStudyIntent(hash: string): Intent | null {
   if (!hash.startsWith(prefix) || hash.length > 12000) return null
   try {
@@ -36,15 +33,16 @@ export function useRoomStudyIntent(model: ModelState | null) {
 }
 
 // The trusted host runs the installed room-study example on its own copy.
-export function prepareRoomStudy(model: ModelState, spaceId: string): { plan: Intent } | { refused: string } {
+export function prepareRoomStudy(model: ModelState, spaceId: string, selected?: Intent | null): { plan: Intent } | { refused: string } {
   const { modelId, revision } = model
-  const plan = identity.safeParse({ modelId, revision, spaceId })
+  const plan = identity.safeParse({ modelId, revision, spaceId, ...(selected?.study && { study: selected.study }) })
   const room = model.elements[spaceId]
   if (!plan.success || room?.kind !== 'space' || !isLiveElement(room) || room.phaseDemolished) {
     return { refused: 'Select an active space in this saved model.' }
   }
   const link = roomStudyIntent(window.location.hash)
-  if (link && (link.modelId !== modelId || link.revision !== revision || link.spaceId !== spaceId)) {
+  if ((link && (link.modelId !== modelId || link.revision !== revision || link.spaceId !== spaceId)) ||
+      JSON.stringify(link?.study) !== JSON.stringify(selected?.study)) {
     return { refused: 'The request changed. Open the latest room study link.' }
   }
   return { plan: plan.data }

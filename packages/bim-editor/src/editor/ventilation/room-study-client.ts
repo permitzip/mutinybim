@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod'
+import { matchesStudy, type StudyIdentity } from '../../contracts/room-study-intent'
 import { readAnswer } from '../../contracts/read-answer'
 
 const id = z.string().regex(/\S/)
@@ -12,6 +13,9 @@ const summary = z.looseObject({
     withOpenings: z.boolean().optional(), withAirLoops: z.boolean().optional(),
     start: index, intervals: z.int().positive(), substeps: z.int().positive(),
   }),
+  turbulence: z.looseObject({ assumptions: id }).optional(),
+  humidity: id.optional(),
+  solar: z.looseObject({ scope: id }).optional(),
   protocol: z.looseObject({ budget: id, scope: id, engines: z.array(id).min(1) }),
   playback: z.looseObject({ frames: z.int().positive(), release: id }),
   weather: id,
@@ -23,7 +27,7 @@ const summary = z.looseObject({
     obstructions: z.array(z.looseObject({ elementId: id })).max(128),
   }).optional(),
   timeControl: z.looseObject({
-    policy: id, maxCo: z.number().positive(), nominalBoundaryCo: z.number().nonnegative().optional(),
+    policy: id, initialBaseSteps: z.int().positive().optional(), maxCo: z.number().positive(), nominalBoundaryCo: z.number().nonnegative().optional(),
     nominalAboveLimit: z.boolean().optional(),
     baseLimit: z.int().positive(), refinedLimit: z.int().positive(),
   }).optional(),
@@ -69,7 +73,7 @@ type Command =
 
 export async function roomStudyRequest(
   copyId: string,
-  target: { modelId: string; revision: number; spaceId: string },
+  target: StudyIdentity,
   cmd: Command,
   signal: AbortSignal,
 ): Promise<RoomStudyJob> {
@@ -91,8 +95,13 @@ export async function roomStudyRequest(
       (action === 'prepare' && !['review', 'running', 'qualified'].includes(answer.status)) ||
       ((answer.status === 'review' || answer.status === 'qualified') && !review) ||
       (review && (review.modelId !== target.modelId || review.revision !== target.revision ||
-        review.spec.spaceId !== target.spaceId || review.fingerprint !== answer.fingerprint))) {
+        !matchesStudy(target, review.spec) || review.spec.spaceId !== target.spaceId || review.fingerprint !== answer.fingerprint))) {
     throw Error('This reply does not match the room and revision. Refresh the saved model and prepare a new study.')
+  }
+  if (review && (Boolean(review.turbulence) !== Boolean(review.spec.withTurbulence) ||
+      Boolean(review.humidity) !== Boolean(review.spec.withHumidity) ||
+      Boolean(review.solar) !== Boolean(review.spec.withSolar))) {
+    throw Error('Review the assumptions for all requested physics before running the study.')
   }
   if (review?.spec.withOpenings && review.spec.withAirLoops &&
       (!review.hvacReview.airLoops || !review.openings ||

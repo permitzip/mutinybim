@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Internal projection of an accepted study. No external result ingestion.
+import { solarConverged } from "./solar.mjs";
 import { hvacBalance } from "./live-hvac.mjs";
 import { centreM as patchCentre, patches } from "./room-faces.mjs";
 
@@ -41,7 +42,7 @@ export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
       const centreM = geometry ? geometry[patch].centreM.map((v,d)=>v+originM[d]) : patchCentre(j,originM,dimensionsM);
       if (!f.id || ids.has(f.id) || !(f.areaM2>0) || runs.some(r => {
         const other = r.steps[i].envelope.faces[patch];
-        return other.id !== f.id || other.areaM2 !== f.areaM2;
+        return other.id !== f.id || other.areaM2 !== f.areaM2 || other.opaqueAreaM2 !== f.opaqueAreaM2;
       })) throw Error("Room ledger surfaces differ.");
       ids.add(f.id);
       const coarseJ = coarse.steps[i].air.energyJ[patch], fineJ = fine.steps[i].air.energyJ[patch];
@@ -49,11 +50,13 @@ export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
       const mesh = refinement(coarseJ,fineJ,durationS,limits.meshFraction);
       const time = refinement(fineJ,toAirJ,durationS,limits.timeFraction);
       const interfaceJ = toAirJ+toSolidJ;
-      const meanToAirWm2 = toAirJ/(f.areaM2*durationS);
+      const opaqueArea = f.opaqueAreaM2 ?? f.areaM2;
+      if (!(opaqueArea>0 && opaqueArea<=f.areaM2)) throw Error("Check net wall area.");
+      const meanToAirWm2 = toAirJ/(opaqueArea*durationS);
       energyCheck([...centreM,f.areaM2,f.temperatureK,meanToAirWm2,interfaceJ,f.toAirW]);
       if (f.coefficient !== 0 || f.nativeToAirW !== 0 || Math.abs(f.toAirW-toAirJ/durationS)>1e-6 ||
           Math.abs(interfaceJ)>durationS*1e-5) throw Error("Unverified surface convection replacement.");
-      return {patch,id:f.id,centreM,areaM2:f.areaM2,temperatureK:f.temperatureK,
+      return {patch,id:f.id,centreM,areaM2:f.areaM2,...(f.opaqueAreaM2 && {opaqueAreaM2:opaqueArea}),temperatureK:f.temperatureK,
         toAirJ,toSolidJ,meanToAirWm2,interfaceJ,mesh,time,review:mesh.review || time.review};
     });
     // Older accepted studies only stored the replay rate. A new study also
@@ -77,10 +80,14 @@ export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
     } else if (!(Math.abs(terminalJ/durationS-(envelope.terminalW ?? 0))<=1e-6)) {
       throw Error("Terminal heat readback differs.");
     }
-    const unexplainedJ = gainsJ+terminalJ+wallInJ-wallOutJ-storedJ;
+    // Window transmission is accounted for inside EnergyPlus. Only
+    // the native pane-to-air convection was applied as an extra CFD input.
+    if (!solarConverged(step.appliedSolar,envelope.solar)) throw Error("Window heat readback differs.");
+    const windowJ = (step.appliedSolar?.windowW ?? 0)*durationS;
+    const unexplainedJ = gainsJ+terminalJ+windowJ+wallInJ-wallOutJ-storedJ;
     energyCheck([gainsJ,wallInJ,wallOutJ,storedJ,unexplainedJ,air.residualJ]);
     if (Math.abs(unexplainedJ+air.residualJ)>1e-5) throw Error("Room storage accounting changed.");
-    return {stepId,startS:air.start,endS:air.end,gainsJ,...(air.ventilation && {terminalJ}),...(air.openings && {openingJ:air.ventilation.openingJ}),...(hvac && {hvac}),wallInJ,wallOutJ,storedJ,unexplainedJ,faces};
+    return {stepId,startS:air.start,endS:air.end,gainsJ,...(step.appliedSolar && {windowJ}),...(air.ventilation && {terminalJ}),...(air.openings && {openingJ:air.ventilation.openingJ}),...(hvac && {hvac}),wallInJ,wallOutJ,storedJ,unexplainedJ,faces};
   });
   const review = intervals.flatMap(row => row.faces.filter(f => f.review).map(f => ({
     stepId:row.stepId,patch:f.patch,id:f.id,mesh:f.mesh.review,time:f.time.review,

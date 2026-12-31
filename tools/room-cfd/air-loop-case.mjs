@@ -96,21 +96,28 @@ function bind(model,compiled,zone,terminals,sources,loop,connection,units) {
     ...(vavId && setBoxLimits(model,doc,vavId,box,flow))};
 }
 
-// The six wall loads use gross thermal faces. The CFD port owns the
-// reviewed opening heat. Keep unrelated native glazing on other zones.
+// Native exterior glass is retained only when it stays fully closed for the
+// entire solar study. Preserve unrelated native glazing on other zones.
 // Only compiler-owned inserts bound to the scheduled BIM IDs may be
 // projected away, including the matching side of an interzone door.
-function projectApertures({epJson:doc,surfaceSources},zone,spaceId,openings) {
+function projectApertures({epJson:doc,surfaceSources},zone,spaceId,openings,solar) {
   const type = "FenestrationSurface:Detailed";
   const inserts = doc[type] ?? {};
   const remaining = new Set(openings.map(o=>o.elementId));
   const remove = new Set();
+  const panes = [];
   for (const [name,insert] of Object.entries(inserts)) {
     const wall = doc["BuildingSurface:Detailed"][insert.building_surface_name];
     if (wall.zone_name!==zone) continue;
     const source = surfaceSources.get(type+"."+name);
     if (source?.spaceId!==spaceId || !remaining.delete(source.openingId)) {
       throw Error("Match every room insert to a scheduled BIM window or door.");
+    }
+    const row = openings.find(o=>o.elementId===source.openingId);
+    if (solar && insert.surface_type==="Window" && wall.outside_boundary_condition==="Outdoors" &&
+        row.schedule.every(t=>t.fraction===0 && !t.travel)) {
+      panes.push({id:name,elementId:row.elementId});
+      continue;
     }
     remove.add(name);
     const partner = insert.outside_boundary_condition_object;
@@ -128,6 +135,7 @@ function projectApertures({epJson:doc,surfaceSources},zone,spaceId,openings) {
   }
   for (const name of remove) delete inserts[name];
   if (!Object.keys(inserts).length) delete doc[type];
+  return panes;
 }
 
 export function airLoopCase(model,compiled,zone,terminals,sources,spec,extra) {
@@ -136,7 +144,7 @@ export function airLoopCase(model,compiled,zone,terminals,sources,spec,extra) {
     throw Error("Use the modeled outdoor air controls and review jet and radiation cases separately.");
   }
   if (Boolean(extra.openings)!==Boolean(spec.withOpenings)) throw Error("Match opening schedules to the study mode.");
-  if (extra.openings) projectApertures(compiled,zone,spec.spaceId,extra.openings);
+  const solarWindows = extra.openings ? projectApertures(compiled,zone,spec.spaceId,extra.openings,spec.withSolar) : [];
   const {epJson:doc,hvacTopology:topology} = compiled;
   const selected = topology.airLoops.filter(a=>a.servedZoneNames.includes(zone));
   if (!selected.length || selected.length>4 || sources.some(p=>!selected.some(a=>a.equipmentId===p.handlerId))) {
@@ -178,8 +186,16 @@ export function airLoopCase(model,compiled,zone,terminals,sources,spec,extra) {
     "The thermal compiler sizes central coils and fans by design day. Check the sizing assumptions, zone thermostats and outdoor air controls.",
     "Review proportional outdoor air minimums at part load. Measured mixed-air fractions cannot establish ventilation compliance.",
     "Within each duct branch, supply and return flows follow their separate design proportions. Review the neck flows and any simultaneous operation."];
+  if (spec.withSolar) {
+    const retained = new Set(solarWindows.map(w=>w.elementId));
+    const excluded = extra.openings?.filter(o=>!retained.has(o.elementId)).map(o=>o.elementId) ?? [];
+    warnings.push("Check solar exposure, shading, design day or weather, and glazing properties. "+
+      "Native closed exterior windows use their measured glass convection at the adjacent CFD cells."+
+      (excluded.length ? " The following scheduled inserts use gross opaque walls throughout the study, "+
+        "without glass transmission or closed leaf conduction, including closed intervals. "+excluded.join(", ") : ""));
+  }
   if (extra.openings) warnings.push(
-    "Scheduled openings and their paired inserts use gross opaque walls. No glazing gains or closed leaf heat. "+
+    (spec.withSolar ? "" : "Scheduled openings and their paired inserts use gross opaque walls. No glazing gains or closed leaf heat. ")+
     "The reservoir is prescribed. Adjacent rooms receive no opening airflow. Only measured opening heat enters the selected zone separately.");
   if (!extra.epw) {
     const pairs = [...compiled.designDayNameToConditionId];
@@ -187,8 +203,11 @@ export function airLoopCase(model,compiled,zone,terminals,sources,spec,extra) {
     doc["SizingPeriod:DesignDay"] = {[day]:doc["SizingPeriod:DesignDay"][day]};
     warnings.push("The selected design day supplies sizing and operation: "+day+".");
   }
-  const scope = "Detailed EnergyPlus air loops with native return paths. The CFD room uses dry sensible heat and no infiltration."+
+  const scope = "Detailed EnergyPlus air loops with native return paths. "+
+    (spec.withHumidity ? "The CFD room uses sensible heat and no infiltration. Zone moisture is metered in EnergyPlus." :
+      "The CFD room uses dry sensible heat and no infiltration.")+
+    (spec.withSolar ? " EnergyPlus resolves solar gains and exterior shading." : "")+
     (extra.openings ? " Check the simultaneous opening and intake schedules." : " Other zones remain native.");
-  const hvacReview = {sources,warnings,scope,airLoops,outdoorSource:"Compiled outdoor air controllers and live intake nodes"};
+  const hvacReview = {sources,warnings,scope,airLoops,...(spec.withSolar && {solarWindows}),outdoorSource:"Compiled outdoor air controllers and live intake nodes"};
   return {epJSON:doc,liveHVAC,hvacReview};
 }

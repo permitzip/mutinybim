@@ -4,17 +4,19 @@ import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { boxMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 
 import { designBoundaryRate } from "./air-steps.mjs";
 import { domainGrid } from "./domain-grid.mjs";
+import { solarSources } from "./solar.mjs";
 import { domainProbes, occupiedCells, sampleOccupied } from "./occupied-sampling.mjs";
 import { faceAxis, patches } from "./room-faces.mjs";
 import { apertureBands, fittedCore, runApertures } from "./dynamic-openings.mjs";
 import { compilePorts, portGeometry, operatingPorts, portDictionary, portMonitors, portVelocity, terminalBudget } from "./terminal-ports.mjs";
 import { velocityCells } from "./openfoam.mjs";
+import { reviewTurbulence, operatingRans, wallMonitor, roomRansEvidence, turbulenceSummary } from "./room-rans.mjs";
 import { verifyRans } from "./jet-rans.mjs";
 import { prepareJets } from "./live-jet.mjs";
 import { jetComparison } from "./jet-profile.mjs";
@@ -227,26 +229,35 @@ export function peakCourant(log,steps,endpoint,cells) {
 }
 
 /** One serial worker per room. A trial always starts from the accepted checkpoint. */
-export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, initialK, captureFrames, fitTerminals, symmetry = false, layers = 0, terminals, openings, jets, occupied, originM = [0,0,0] }, signal) {
+export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, initialK, captureFrames, fitTerminals, symmetry = false, layers = 0, terminals, openings, jets, turbulence, occupied, originM = [0,0,0] }, signal) {
   if (process.env.WM_PROJECT_VERSION !== "14") throw Error("Source the OpenFOAM Foundation 14 environment.");
   if (!Array.isArray(dimensionsM) || dimensionsM.length !== 3 ||
       !temperature(initialK)) throw Error("Check the room dimensions and air temperature.");
   const dims = [...dimensionsM];
   const { mesh, refused } = boxMesh({ spaceId: "air", maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT },[0,0,0],dims);
   if (!mesh) throw Error(refused);
-  if (openings && jets) throw Error("Request a laminar opening study.");
+  if (openings && jets) throw Error("Review measured diffuser jets separately from scheduled openings.");
   if (domain && (jets || symmetry || !mapping)) throw Error("Check the irregular room study mode.");
+  if (turbulence!==undefined) {
+    const reviewed = reviewTurbulence(terminals,openings);
+    if (jets || !fitTerminals || symmetry || !isDeepStrictEqual(turbulence,reviewed)) {
+      throw Error("Check the fitted terminal turbulence review.");
+    }
+    // Keep the private geometry-derived values across asynchronous retries.
+    turbulence = reviewed;
+  }
   const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true,openings)
     : graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals);
   const algorithm = grid.footprintM && fitTerminals && terminals?.length ? piso : pimple;
   const probes = occupied === undefined ? undefined : domain ? domainProbes(occupied,grid,originM,dims,true)
     : occupiedCells(occupied,grid.widths,originM,dims);
   const areas = Object.freeze(grid.areas ?? Object.fromEntries(patches.map((p,i) => [p,product(dims)/dims[faceAxis(i)]])));
-  const {ports,rans,operate} = prepareJets(jets,grid.ports ?? casePorts(terminals,openings,dims,grid.widths),grid.widths,initialK);
+  const {ports,rans:jetModel,operate} = prepareJets(jets,grid.ports ?? casePorts(terminals,openings,dims,grid.widths),grid.widths,initialK);
   if (symmetry && ports.length) throw Error("No terminals on the reference cavity.");
   const solidAreas = grid.solidAreas ?? {...areas};
   if (!domain) for (const port of ports) solidAreas[port.patch] -= port.areaM2;
   const walls = Object.keys(solidAreas);
+  const rans = turbulence ? operatingRans(turbulence,ports,walls,initialK) : jetModel;
   const reference = domain ? Math.floor(grid.volumes.length/2) : grid.counts.reduceRight((a,n)=>a*n+Math.floor(n/2),0);
   const cwd = await mkdtemp(join(tmpdir(),"mutiny-thermal-"));
   const dispose = () => rm(cwd,{recursive:true,force:true});
@@ -263,7 +274,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   try {
     for (const folder of ["constant","system","0"]) await mkdir(join(cwd,folder));
     for (const [path,data] of Object.entries(properties(initialK,reference,rans,grid.footprintM,algorithm))) {
-      await write(path,path==="system/functions" ? data+(domain ? endpointProbe : "")+"\n"+portMonitors(ports) : data);
+      await write(path,path==="system/functions" ? data+(domain || turbulence ? endpointProbe : "")+(turbulence ? wallMonitor : "")+"\n"+portMonitors(ports) : data);
     }
     await control(0,1,1,1);
     if (domain) {
@@ -291,7 +302,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   }
 
   let start = 0, airK = initialK, pending, busy = false;
-  async function trial({ temperatureK, internalW, durationS, steps, hvac, transferK, openingFlow, timeStep }) {
+  async function trial({ temperatureK, internalW, durationS, steps, hvac, transferK, openingFlow, timeStep, solar }) {
     if (busy) throw Error("One trial at a time.");
     pending = undefined;
     if (!Number.isSafeInteger(durationS) || durationS < 1 || durationS > 3600 ||
@@ -304,7 +315,8 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
     }
     const dt = durationS/steps, end = start+durationS;
     if (end > 172800) throw Error("Limit a study to 48 hours.");
-    if (rans && !operate && hvac !== undefined) throw Error("A live flow cannot reuse fixed-flow jet observations.");
+    if (turbulence && hvac===undefined) throw Error("Turbulent room studies require live HVAC.");
+    if (jetModel && !operate && hvac !== undefined) throw Error("A live flow cannot reuse fixed-flow jet observations.");
     const liveJet = operate?.(hvac);
     let operating = liveJet?.ports ?? operatingPorts(openings ? ports.filter(p=>!p.band) : ports,hvac);
     if (Boolean(openings)!==Boolean(openingFlow) || (openings && transferK!==undefined)) {
@@ -316,6 +328,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
           !ports.some(p => p.kind === "return")) throw Error("Check interzone transfer conditions.");
       operating = ports.map(p => p.kind === "supply" ? {...p,temperatureK:transferK} : p);
     }
+    const glass = solarSources(solar,openings,operating);
     timeStep?.before(operating,grid.widths);
     const bc = boundaries(walls,p => p==="obstacle" || temperatureK[p] === null ? "type zeroGradient;" :
       "type fixedValue; value uniform "+temperatureK[p]+";",operating,p => p.kind==="supply" && p.flowM3s>0
@@ -331,7 +344,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
       }
       await rm(join(cwd,"postProcessing"),{recursive:true,force:true});
       await control(start,end,dt,durationS/(captureFrames ?? 1));
-      await write("constant/fvModels",header("fvModels")+`gains { type heatSource; cellZone all; Q ${internalW}; }`);
+      await write("constant/fvModels",header("fvModels")+`gains { type heatSource; cellZone all; Q ${internalW}; }`+glass);
       const file = join(cwd,String(start),"T");
       const source = start ? (await readFile(file,"utf8")).split("boundaryField")[0]+bc :
         field("T","temperature",initialK,bc);
@@ -346,16 +359,18 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
           await writeFile(path,parts[0]+bc);
         };
         await replace("U",boundaries(walls,() => "type noSlip;",operating,portVelocity));
-        if (liveJet) {
+        const active = turbulence ? operatingRans(turbulence,operating,walls,initialK) : liveJet?.rans;
+        if (active) {
           for (const name of ["k","epsilon"]) {
-            const text = liveJet.rans.files["0/"+name];
+            const text = active.files["0/"+name];
             await replace(name,text.slice(text.indexOf("boundaryField")));
           }
         }
       }
       const log = await execute("foamRun");
       if (grid.footprintM) verifyClippedPressure(log,steps,algorithm);
-      if (rans) verifyRans(log);
+      if (jetModel) verifyRans(log);
+      const wallYPlus = turbulence && roomRansEvidence(log,steps,walls);
       const series = await readFile(join(cwd,"postProcessing","heat",String(start),"wallHeatFlux.dat"),"utf8");
       const energyJ = integrateHeat(series,solidAreas,start,dt,steps);
       const ventilation = ports.length ? await terminalBudget(cwd,operating,start,dt,steps) : undefined;
@@ -373,15 +388,19 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
       const temperatures = temperatureCells(await readFile(join(cwd,String(end),"T"),"utf8"),grid.volumes.length);
       const meanK = temperatures.reduce((s,v,i) => s+v*grid.volumes[i],0)/grid.volumes.reduce((a,b) => a+b,0);
       const velocities = (rans || probes) && velocityCells(await readFile(join(cwd,String(end),"U"),"utf8"),grid.volumes.length);
-      const jetValidation = liveJet ? liveJet.compare(velocities) : rans && jetComparison(ports,velocities);
+      const jetValidation = liveJet ? liveJet.compare(velocities) : jetModel && jetComparison(ports,velocities);
+      const positiveField = async name=>scalarCells(await readFile(join(cwd,String(end),name),"utf8"),
+        grid.volumes.length,v=>Number.isFinite(v) && v>0,"Invalid turbulent "+name+" field.");
+      const transport = turbulence && turbulenceSummary(grid.volumes,velocities,
+        await positiveField("k"),await positiveField("epsilon"),wallYPlus);
       const samples = probes && sampleOccupied(probes,temperatures,velocities);
       const storageJ = (grid.airVolumeM3 ?? product(dims))*1.2*1005*(meanK-airK);
-      const residualJ = storageJ-internalW*durationS-(ventilation?.netJ ?? 0)-Object.values(energyJ).reduce((a,b) => a+b,0);
-      const endpoint = domain ? await readFile(join(cwd,String(end),"endpointCo"),"utf8") : undefined;
+      const residualJ = storageJ-(internalW+(solar?.windowW ?? 0))*durationS-(ventilation?.netJ ?? 0)-Object.values(energyJ).reduce((a,b) => a+b,0);
+      const endpoint = domain || turbulence ? await readFile(join(cwd,String(end),"endpointCo"),"utf8") : undefined;
       const maxCo = peakCourant(log,steps,endpoint,grid.volumes.length);
       timeStep?.measured(maxCo);
       pending = Object.freeze({start,end,meanK,energyJ,storageJ,residualJ,...(ventilation && {ventilation}),
-        ...(openingFlow && {openings:openingFlow}),...(samples && {occupied:samples}),...(jetValidation && {jetValidation}),maxCo});
+        ...(transport && {turbulence:transport}),...(openingFlow && {openings:openingFlow}),...(samples && {occupied:samples}),...(jetValidation && {jetValidation}),maxCo});
       return pending;
     } finally {
       busy = false;

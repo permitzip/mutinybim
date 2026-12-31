@@ -8,7 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from air_loops import LOOP_CLASSES, LoopMeter, loop_variables
+from air_loops import LOOP_CLASSES, AirLoopBalanceError, LoopMeter, loop_variables
+from solar_exchange import SolarMeter
 from live_hvac import HVAC_CLASSES, OUTDOOR_CLASSES, OperatingPoint, OutdoorAir, hvac_variables, validate_hvac
 
 COEFFICIENT = "Interior Surface Convection Heat Transfer Coefficient"
@@ -106,7 +107,7 @@ def domain_surfaces(model, faces, target=None):
     return zone, sizes, mapped
 
 
-def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_loads=None, faces=None):
+def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_loads=None, faces=None, with_solar=False):
     # Never let a case load plugins,
     # file schedules, external interfaces or a second owner of convection.
     allowed = {"Version", "Building", "Timestep", "SimulationControl", "Site:Location",
@@ -116,17 +117,20 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
                "SurfaceConvectionAlgorithm:Outside", "ScheduleTypeLimits", "Schedule:Constant",
                "Schedule:Compact", "People", "Lights", "ElectricEquipment", "OtherEquipment"}
     detailed = isinstance(live_hvac, dict) and "airLoops" in live_hvac
+    require(type(with_solar) is bool and (not with_solar or detailed), "Use detailed HVAC for solar exchange.")
+    if with_solar:
+        allowed.add("Shading:Building:Detailed")
     if live_hvac is not None:
         require(terminal_loads is None, "Do not add imposed terminal heat to live HVAC.")
         if detailed:
             loop_variables(source, live_hvac)
             allowed.update(LOOP_CLASSES)
-            # The BIM projection removes every native insert of the
-            # selected room. Only other zones may retain their glazing.
+            # Native selected-room glass requires its own metered thermal path.
+            # Other zones retain their glazing in all modes.
             allowed.add("FenestrationSurface:Detailed")
             for row in source.get("FenestrationSurface:Detailed", {}).values():
                 host = source["BuildingSurface:Detailed"][row["building_surface_name"]]
-                require(host["zone_name"].upper() != live_hvac["zone"].upper(),
+                require(with_solar or host["zone_name"].upper() != live_hvac["zone"].upper(),
                         "Do not couple both native and scheduled openings.")
         else:
             validate_hvac(source, live_hvac)
@@ -144,6 +148,8 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
     model = copy.deepcopy(source)
     target = live_hvac["zone"] if detailed else None
     zone, sizes, mapped = box(model, target) if faces is None else domain_surfaces(model, faces, target)
+    if with_solar:
+        SolarMeter.prepare(model, zone, mapped)
     for row in loads:
         if row is not None:
             require(set(row) == set(mapped) and all(type(q) in (float, int) and math.isfinite(q)
@@ -173,9 +179,10 @@ def convective_load(zone, schedule):
             "fraction_radiant": 0, "fraction_lost": 0}
 
 
-def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=None, opening_loads=None, faces=None):
+def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=None, opening_loads=None, faces=None,
+           humidity_loads=None, with_solar=False):
     """Replay the entire accepted prefix, then one candidate, in a fresh process."""
-    model, zone, sizes, mapped = prepare(source, start, loads, terminal_loads, live_hvac, opening_loads, faces)
+    model, zone, sizes, mapped = prepare(source, start, loads, terminal_loads, live_hvac, opening_loads, faces, with_solar)
     if opening_loads is not None:
         terminal_loads = opening_loads
     from pyenergyplus.api import EnergyPlusAPI
@@ -202,6 +209,11 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
         actuators[patch] = ("Surface", COEFFICIENT, name)
         for key in (sid, sid+"_air"):
             actuators[key] = ("Schedule:Constant", "Schedule Value", key)
+    solar = SolarMeter(model, mapped, variables) if with_solar else None
+    moisture = None
+    if humidity_loads is not None:
+        from humidity import ZoneHumidity
+        moisture = ZoneHumidity(model, zone, live_hvac, loads, humidity_loads, variables, actuators)
     for args in variables.values():
         exchange.request_variable(state, *args)
     handles, output, errors = {}, [], []
@@ -232,6 +244,8 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
             operating = LoopMeter(start_h*3600, variables) if detailed else OperatingPoint(start_h*3600, meter)
         initial = read("air")+273.15
         row = loads[index-start]
+        if moisture:
+            moisture.begin(index-start, read, lambda key, value: exchange.set_actuator_value(state, handles[key], value))
         if terminal_loads is not None:
             exchange.set_actuator_value(state, handles["mbx_vent"], terminal_loads[index-start] or 0)
         for patch, face in mapped.items():
@@ -244,13 +258,16 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
                     exchange.set_actuator_value(state, handles[key], 0)
                 continue
             q = row[patch]
-            for key, value in [(patch, 0), (sid, -q/face["areaM2"]), (sid+"_air", q)]:
+            area = face.get("opaqueAreaM2", face["areaM2"])
+            for key, value in [(patch, 0), (sid, -q/area), (sid+"_air", q)]:
                 exchange.set_actuator_value(state, handles[key], value)
 
     def sample():
         require(pending, "Unexpected HVAC system step.")
         if index >= start:
             operating.sample(exchange.current_time(state)*3600, exchange.system_time_step(state)*3600, read)
+            if moisture:
+                moisture.sample(exchange.system_time_step(state)*3600, read)
 
     def finish():
         nonlocal index, pending
@@ -262,7 +279,7 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
         row = loads[index-start-1]
         faces = {}
         for patch, face in mapped.items():
-            wall = read(patch+"wall")*face["areaM2"]
+            wall = read(patch+"wall")*face.get("opaqueAreaM2", face["areaM2"])
             air = read(patch+"air")
             native = read(patch+"native")
             h = read(patch+"h")
@@ -276,6 +293,10 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
             faces[patch] = {**face, "temperatureK": read(patch+"t")+273.15, "nativeToAirW": -native,
                             "coefficient": h, "toSolidW": wall, "toAirW": air}
         extra = {}
+        if solar:
+            extra["solar"] = solar.finish(read)
+        if moisture:
+            extra["humidity"] = moisture.finish(exchange.zone_time_step(state)*3600, read)
         if live_hvac is not None:
             extra["hvac"] = operating.finish(live_hvac, exchange.zone_time_step(state)*3600)
         terminal = 0
@@ -329,7 +350,12 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
 
 if __name__ == "__main__":
     request = json.load(sys.stdin)
-    result = replay(request["model"], request["start"], request["loads"], *sys.argv[1:],
-                    terminal_loads=request.get("terminalLoads"), live_hvac=request.get("liveHVAC"),
-                    opening_loads=request.get("openingLoads"), faces=request.get("faces"))
+    try:
+        result = replay(request["model"], request["start"], request["loads"], *sys.argv[1:],
+                        terminal_loads=request.get("terminalLoads"), live_hvac=request.get("liveHVAC"),
+                        opening_loads=request.get("openingLoads"), faces=request.get("faces"),
+                        humidity_loads=request.get("humidityLoads"), with_solar=request.get("withSolar", False))
+    except AirLoopBalanceError:
+        # Reserved status for coupled-window.mjs. Keep meter names and logs private.
+        sys.exit(65)
     print(json.dumps(result, allow_nan=False))

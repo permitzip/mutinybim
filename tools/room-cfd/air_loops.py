@@ -95,6 +95,10 @@ def loop_variables(model, selection):
     return variables
 
 
+class AirLoopBalanceError(ValueError):
+    """The native supply, return or outside air measurements disagree."""
+
+
 def sample_branch(values):
     v = values
     m, loop = v["supply"], v["loop"]
@@ -103,12 +107,13 @@ def sample_branch(values):
     # Check both demand totals and the upstream interface residual.
     demand = sum(x for k, x in v.items() if k.startswith("branch"))
     back = sum(x for k, x in v.items() if k.startswith("back"))
-    require(all(x >= 0 for k, x in v.items() if k.startswith(("branch", "back")))
-            and 0 <= m and 0 <= loop and abs(m-v["return"]) <= 1e-8 and m <= demand+1e-8
-            and abs(back-demand) <= 1e-8 and abs(back-v["loopReturn"]) <= 1e-8
-            and abs(loop-demand) <= max(1e-5, loop*0.001)
-            and 0 <= oa <= loop+1e-8 and abs(oa-v["relief"]) <= 1e-8 and abs(oa-v["intake"]) <= 1e-8,
-            "Check supply, return, intake and relief on each air loop.")
+    balanced = (all(x >= 0 for k, x in v.items() if k.startswith(("branch", "back")))
+                and 0 <= m and 0 <= loop and abs(m-v["return"]) <= 1e-8 and m <= demand+1e-8
+                and abs(back-demand) <= 1e-8 and abs(back-v["loopReturn"]) <= 1e-8
+                and abs(loop-demand) <= max(1e-5, loop*0.001)
+                and 0 <= oa <= loop+1e-8 and abs(oa-v["relief"]) <= 1e-8 and abs(oa-v["intake"]) <= 1e-8)
+    if not balanced:
+        raise AirLoopBalanceError("Check supply, return, intake and relief on each air loop.")
     require(all(260 <= v[k]+273.15 <= 340 for k in ("supplyT", "returnT"))
             and 180 <= v["outsideT"]+273.15 <= 350, "Check air loop temperatures.")
     require(0 <= v["economizer"] <= 1 and 0 <= v.get("damper", 0) <= 1

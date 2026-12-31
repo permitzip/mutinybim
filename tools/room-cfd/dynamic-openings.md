@@ -83,17 +83,20 @@ uses synthetic window and door IDs. Replace these with the model IDs.
   state can add `"wind": {"speedMps": 2, "coefficient": -0.4}` to contribute
   −0.96 Pa. The pressure coefficient must correspond to this façade and
   wind direction. The host cannot infer it from a weather file.
-- Review the six-face equivalent opaque epJSON and the load
-  assumptions. Remove separate infiltration, ventilation and fenestration
+- For the default opaque enclosure, review the equivalent epJSON
+  and the load assumptions. Remove separate infiltration, ventilation and fenestration
   objects. Only the solid CFD wall area contributes its convective heat.
   Apply the measured net port heat once. A closed aperture is an insulated
   no-flow insert. The equivalent construction still covers the entire
   parent face in EnergyPlus. This approximation omits glazing heat transfer,
   sun, leakage through closed seals and the storage of moving leaves.
 - Verify the optional [prescribed mechanical flow](terminal-ports.md).
-  Use separate studies for turbulent jets, radiation and
-  duct loops. An adjacent space is a prescribed reservoir. Its temperature
-  and pressure receive no feedback from this room.
+  A [BIM study](editor-study.md) with live air loops can request
+  [estimated turbulence](room-rans.md), [zone humidity](humidity.md)
+  and solar effects. Only exterior windows kept closed throughout can
+  retain native glazing in the solar study. Review measured jet profiles
+  and radiant probes separately. An adjacent space is a prescribed
+  reservoir. Its temperature and pressure receive no feedback.
 - Approve the exact fingerprint only after checking these assumptions.
   The host rechecks the space, openings, connected space identities and
   schedules on approval and readback. A changed binding withdraws the study.

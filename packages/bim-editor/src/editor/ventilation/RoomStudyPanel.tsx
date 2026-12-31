@@ -5,6 +5,7 @@ import { isLiveElement, type ModelState } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
+import type { StudyIdentity } from '../../contracts/room-study-intent'
 import { prepareRoomStudy } from './room-study-plan'
 import { roomStudyRequest, type RoomStudyJob, type RoomStudySummary, type StudyAction } from './room-study-client'
 
@@ -14,7 +15,7 @@ type Props = {
   model: ModelState
   copyId: string
   rooms: StudyRooms
-  intent: { modelId: string; revision: number; spaceId: string } | null
+  intent: StudyIdentity | null
   onPublished: () => void
   open: boolean
 }
@@ -41,6 +42,10 @@ function OpeningSchedules({ data }: { data: RoomStudySummary }) {
   </div>
 }
 
+function clockTime(minute: number) {
+  return [Math.floor(minute / 60), minute % 60].map(value => String(value).padStart(2, '0')).join(':')
+}
+
 function ReviewInputs({ data }: { data: RoomStudySummary }) {
   const [all, setAll] = useState(false)
   const { spec, hvacReview, protocol } = data
@@ -60,7 +65,11 @@ function ReviewInputs({ data }: { data: RoomStudySummary }) {
         <p>{data.domain.obstructions.map(o => o.elementId).join(', ')}</p>
       </details>}
     </div>}
-    <p>Start at interval {spec.start} · {spec.intervals} intervals · {spec.substeps} air steps each</p>
+    <p className="font-medium tabular-nums">{clockTime(spec.start)}–{clockTime(spec.start + spec.intervals)} · {spec.intervals} min</p>
+    <p>Starting air steps per minute · {data.timeControl?.initialBaseSteps ?? spec.substeps}</p>
+    {data.turbulence && <p>Turbulent airflow · {data.turbulence.assumptions}</p>}
+    {data.humidity && <p>Zone humidity · {data.humidity}</p>}
+    {data.solar && <p>Solar gains · {data.solar.scope}</p>}
     <p>{hvacReview.scope}</p>
     {protocol.scope !== hvacReview.scope && <p>{protocol.scope}</p>}
     <p>Outdoor air · {hvacReview.outdoorSource}</p>
@@ -130,7 +139,7 @@ export function RoomStudyPanel({ model, copyId, rooms, intent, onPublished, open
   const room = model.elements[spaceId]
   const valid = room?.kind === 'space' && isLiveElement(room) && !room.phaseDemolished
   const stale = intent && (intent.modelId !== model.modelId || intent.revision !== model.revision || !valid)
-  const target = { modelId: model.modelId, revision: model.revision, spaceId }
+  const target = { modelId: model.modelId, revision: model.revision, spaceId, ...(intent?.study && { study: intent.study }) }
   async function send(action: StudyAction) {
     if (!valid || stale || (active.current && action !== 'cancel')) return
     active.current?.abort()
@@ -140,7 +149,7 @@ export function RoomStudyPanel({ model, copyId, rooms, intent, onPublished, open
     try {
       let answer: RoomStudyJob
       if (action === 'prepare') {
-        const proposal = prepareRoomStudy(model, spaceId)
+        const proposal = prepareRoomStudy(model, spaceId, intent)
         if (request.signal.aborted) return
         if ('refused' in proposal) throw Error(proposal.refused)
         answer = await roomStudyRequest(copyId, target, { action, plan: proposal.plan }, request.signal)
@@ -181,6 +190,10 @@ export function RoomStudyPanel({ model, copyId, rooms, intent, onPublished, open
     <p className="font-medium">{intent ? 'Agent request' : 'New study'}{label && ' · ' + label}</p>
     {!job && !busy && !intent && <PickRoom rooms={rooms} value={spaceId} change={id => { setSpaceId(id); setError('') }} />}
     {!job && <>
+      {intent?.study && <p>{clockTime(intent.study.start)}–{clockTime(intent.study.start + intent.study.intervals)} · {intent.study.intervals} min
+        {intent.study.withTurbulence && ' · Turbulent airflow'}
+        {intent.study.withHumidity && ' · Zone humidity'}
+        {intent.study.withSolar && ' · Solar gains'}</p>}
       <p className="text-muted-foreground">Check HVAC inputs from the saved model before running either solver.</p>
       <Button type="button" size="sm" disabled={!valid || !!busy} onClick={() => { void send('prepare') }}>
         {busy ? 'Checking model…' : 'Prepare study'}

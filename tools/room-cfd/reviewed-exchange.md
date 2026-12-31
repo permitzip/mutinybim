@@ -40,10 +40,12 @@ space and its serving equipment. The worker requires matching world
 coordinates on the fitted room, even when another zone has the same shape.
 Check the other zones' controls and sizing assumptions before approval.
 
-The fitted worker supports a single dry room with laminar air, a flat
+The fitted worker defaults to one dry room with laminar air, a flat
 floor and ceiling, and fixed insulated no-slip obstructions. Review
 passive or terminal-driven cases. [Scheduled openings](dynamic-openings.md#fitted-openings)
-require detailed modeled air loops in a fitted room. Keep radiation,
+require detailed modeled air loops in a fitted room. See the
+[study options](editor-study.md#request-other-operating-conditions) for
+turbulent flow, zone humidity and solar gains with live air loops. Keep radiant probes,
 turbulent jet calibration and multi-room loops separate. See the
 [grid and heat accounting](thermal-foam.md#fitted-room-grid).
 
@@ -51,7 +53,7 @@ turbulent jet calibration and multi-room loops separate. See the
 
 After approval and qualification, read result.ledger through the same authorized job read. Group by stepId and inspect review first. Match each entry to its interval and patch. The EnergyPlus surface ID and its full-face centre in model metres identify which boundary to revisit. Times are seconds from the start of the coupled window. A face average cannot locate a jet or a sensor.
 
-Positive toAirJ enters air. The measured toSolidJ is its opposite. Their sum is the interface discrepancy. For the air control volume compute gainsJ plus wallInJ minus wallOutJ minus storedJ. This unexplainedJ is the negative of the worker's storage residual. Do not add both sides of an internal transfer to the zone.
+Positive toAirJ enters air. The measured toSolidJ is its opposite. Their sum is the interface discrepancy. For the air control volume add gainsJ, wallInJ and signed terminalJ and windowJ when present, then subtract wallOutJ and storedJ. This unexplainedJ is the negative of the worker's storage residual. Do not add both sides of an internal transfer to the zone.
 
 The mesh and time fields compare each signed transfer with the previous resolution. Divide the absolute difference by the larger of the current magnitude or 0.05 W times duration. Flag local changes above the corresponding room threshold. A local warning remains visible even if the aggregate study passes. The engineer should refine the case before relying on the affected surface. The host withholds this ledger on fallback, refusal or lost access.
 

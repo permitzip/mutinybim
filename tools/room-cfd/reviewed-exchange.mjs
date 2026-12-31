@@ -24,6 +24,10 @@ import { airSchedule, designBoundaryRate, timeReview } from "./air-steps.mjs";
 import { cavityBenchmark } from "./cavity.mjs";
 import { solveWindow } from "./coupled-window.mjs";
 import { liveJetChecks } from "./live-jet.mjs";
+import { reviewHumidity, humiditySensitivity } from "./humidity.mjs";
+import { reviewTurbulence, turbulenceSensitivity } from "./room-rans.mjs";
+import { studyMinutes } from "../../packages/bim-editor/src/contracts/room-study-intent.ts";
+import { bindSolar, reviewSolar, solarSensitivity } from "./solar.mjs";
 import { jetTolerance } from "./jet-profile.mjs";
 import { roundJetBenchmark } from "./round-jet.mjs";
 import { projectPlayback } from "./project-playback.mjs";
@@ -60,9 +64,15 @@ function resolveCase(plan,data) {
   return {...result,spaceId,caseId};
 }
 
-export function roomSnapshot(plan,current) {
+export function roomSnapshot(plan,current,extended=false) {
   const {model,spaceId,caseId,epJSON,playbackFrames,terminals:manual,modelTerminals,liveHVAC,jets,openings:input,occupied:selection,radiation:assumptions,epw = null,hvacReview} = resolveCase(plan,current());
   const {spec} = plan;
+  const advanced = spec.withTurbulence || spec.withHumidity || spec.withSolar;
+  if (advanced && (!spec.withModelHVAC || !spec.withAirLoops || !liveHVAC?.airLoops ||
+      !spec.adaptiveTimeStep || spec.withRadiation || spec.withLiveJets || jets || assumptions)) {
+    throw Error("Use the approved detailed HVAC pathway for the selected physics.");
+  }
+  if (spec.withModelHVAC && spec.start+spec.intervals>1440) throw Error("Stay within the reviewed day.");
   if (spaceId !== spec.spaceId || caseId !== spec.caseId || model.revision !== plan.revision ||
       !model.elements[spaceId] || !epJSON || Buffer.byteLength(JSON.stringify(epJSON)) > 2_000_000 ||
       (epw !== null && (typeof epw !== "string" || !epw.length || Buffer.byteLength(epw) > 8_000_000))) {
@@ -75,6 +85,7 @@ export function roomSnapshot(plan,current) {
   if (!shell || shell.surfaces.some(s=>s.glazedWall || (!input && s.subSurfaces.length))) throw Error("Select opaque faces without openings.");
   if (input && ((liveHVAC && !spec.withOutdoorAir) || jets || assumptions)) throw Error("Use a passive room, prescribed terminals or a reviewed mixed-air system for openings.");
   const openings = spec.withOpenings ? bindOpenings(input,shell,mesh,spec.intervals) : undefined;
+  if (spec.withSolar) bindSolar(openings,hvacReview,epJSON,liveHVAC,mesh);
   for (const row of openings ?? []) {
     const operation = openingMotion?.find(p=>p.elementId===row.elementId)?.operation;
     const travel = row.schedule.some(t=>t.travel!==undefined);
@@ -97,6 +108,8 @@ export function roomSnapshot(plan,current) {
   if ((spec.withTerminals ?? false) !== (terminals !== undefined)) throw Error("Terminal mode differs from the plan.");
   if ((spec.withLiveJets ?? false) !== Boolean(liveHVAC && jets)) throw Error("Live jet mode differs from the plan.");
   checkLiveCase(liveHVAC,terminals,jets);
+  const humidity = reviewHumidity(spec,liveHVAC,openings);
+  const turbulence = spec.withTurbulence ? reviewTurbulence(terminals,openings) : undefined;
   const outdoorAir = reviewOutdoorAir(spec,liveHVAC,epJSON);
   const {originM,dimensionsM,domain} = mesh;
   if (domain && (radiation || jets)) {
@@ -176,6 +189,24 @@ export function roomSnapshot(plan,current) {
     receipt.epJSON = {...epJSON,Zone:{...epJSON.Zone,[zone]:{...epJSON.Zone[zone],volume:domainReview.airVolumeM3}}};
     for (const id of new Set(domain.obstructions.map(b=>b.elementId))) watched.push(asElementId(id));
   }
+  if (advanced || (spec.withModelHVAC && (spec.intervals>2 || spec.start>0))) {
+    const minutes = studyMinutes(spec.intervals,extended);
+    const context = spec.withModelHVAC ? "Study minutes "+spec.start+"–"+(spec.start+spec.intervals)+
+      " on one EnergyPlus day. CFD starts from still air at the first minute. " : "";
+    if (spec.withSolar) receipt.solar = reviewSolar(receipt.epJSON,liveHVAC);
+    if (humidity) receipt.humidity = humidity;
+    if (turbulence) receipt.turbulence = turbulence;
+    const scope = (domain ? "Check wall grading, clipped cells, fixed obstructions and net air volume. " : "")+
+      (turbulence ? "Estimated inlet turbulence. " : "Laminar air. ")+
+      (openings ? "Prescribed pressure bands and travel. No moving mesh or adjacent-zone feedback. " : "")+
+      (!humidity ? "No opening moisture exchange. " : "")+
+      (!spec.withSolar ? "No glazing gains. " : "")+"Research use only.";
+    const budget = (turbulence ? "Run the round jet benchmark too. " : "")+
+      "Reference cavity then three room runs. Each run allows 12 trials and 300 seconds per interval including retries. "+
+      "The study has "+minutes+" minutes of runtime.";
+    receipt.protocol = {...receipt.protocol,version:12,scope:context+scope,budget,minutes,
+      ...(openings && {pressure:"Review each opening schedule, adjacent conditions and two pressure bands. Count wind only once."})};
+  }
   for (const source of hvacReview?.sources ?? []) {
     if (source.vavId) watched.push(asElementId(source.vavId));
     if (source.handlerId) watched.push(asElementId(source.handlerId));
@@ -203,6 +234,9 @@ export function sensitivity(first,second) {
       faceDeltaJ[p] = b.air.energyJ[p]-a.air.energyJ[p];
       delta += Math.abs(faceDeltaJ[p]);
     }
+    const turbulenceFraction = turbulenceSensitivity(a.air.turbulence,b.air.turbulence);
+    const solar = solarSensitivity(a.envelope,b.envelope);
+    const humidityFraction = humiditySensitivity(a.envelope,b.envelope);
     const openingFraction = apertureDifference(a.air.openings,b.air.openings);
     const ventilation = b.air.ventilation;
     if (!!a.air.ventilation !== !!ventilation) throw Error("Terminal configuration changed.");
@@ -218,8 +252,11 @@ export function sensitivity(first,second) {
       Math.abs(a.envelope.hvac.massFlowKgS-b.envelope.hvac.massFlowKgS)/Math.max(1e-5,b.envelope.hvac.massFlowKgS),
       Math.abs(a.envelope.hvac.sensibleW-b.envelope.hvac.sensibleW)/Math.max(0.05,Math.abs(b.envelope.hvac.sensibleW))) : 0;
     if (!Number.isFinite(hvacFraction+terminalFraction)) throw Error("Incomplete terminal comparison.");
-    return {stepId:b.stepId,...(b.air.openings && {openingFraction}),...(ventilation && {terminalFraction}),...(b.envelope.hvac && {hvacFraction}), faceDeltaJ, heatFraction:delta/Math.max(0.05*b.durationS,total),
-      temperatureK:Math.max(outdoor.temperatureK,loops.temperatureK,...(b.envelope.hvac ? [Math.abs(a.envelope.hvac.temperatureK-b.envelope.hvac.temperatureK),
+    return {stepId:b.stepId,
+      ...(b.envelope.solar && {solarFraction:solar.fraction}),
+      ...(b.air.turbulence && {turbulenceFraction}),...(b.envelope.humidity && {humidityFraction}),
+      ...(b.air.openings && {openingFraction}),...(ventilation && {terminalFraction}),...(b.envelope.hvac && {hvacFraction}), faceDeltaJ, heatFraction:delta/Math.max(0.05*b.durationS,total),
+      temperatureK:Math.max(solar.temperatureK,outdoor.temperatureK,loops.temperatureK,...(b.envelope.hvac ? [Math.abs(a.envelope.hvac.temperatureK-b.envelope.hvac.temperatureK),
         Math.abs(a.envelope.hvac.returnK-b.envelope.hvac.returnK)] : []),Math.abs(b.air.meanK-a.air.meanK),Math.abs(b.envelope.airK-a.envelope.airK),
         ...names.map(p => Math.abs(b.envelope.faces[p].temperatureK-a.envelope.faces[p].temperatureK)))};
   });
@@ -261,7 +298,7 @@ export async function roomRefinements(input,signal,solve) {
 
 async function verifyWindow(input,signal) {
   const reference = await cavityBenchmark(signal);
-  const jetReference = input.jets && await roundJetBenchmark(signal);
+  const jetReference = (input.jets || input.turbulence) && await roundJetBenchmark(signal);
   const {substeps} = input.spec;
   const {runs,failed} = await roomRefinements(input,signal,solveWindow);
   if (failed) return {...failed,reference};
@@ -269,8 +306,8 @@ async function verifyWindow(input,signal) {
   const peakCo = Math.max(...runs.flatMap(r=>r.steps.map(s=>s.air.maxCo)));
   const diagnostics = {reference,peakCo,...roomDiagnostics(runs),
     ...(input.spec.adaptiveTimeStep && {timeSteps:runs.map(run=>run.steps.map(step=>step.timeStep))})};
+  if (jetReference) diagnostics.jetReference = jetReference;
   if (input.jets) {
-    diagnostics.jetReference = jetReference;
     diagnostics.jets = input.liveHVAC ? liveJetChecks(runs) : runs.map(r => r.steps.at(-1)?.air.jetValidation);
     if (diagnostics.jets.some(report => !report?.passed)) {
       return {mode:"one-way",qualified:false,parent:refined.parent,diagnostics,reason:"Diffuser axial decay did not match the observations."};
@@ -295,17 +332,34 @@ export function roomDiagnostics(runs) {
   return {mesh,time,airDifferenceK};
 }
 
-export function roomConverged({mesh,time,airDifferenceK}) {
-  const within = (s,limit) => Math.max(s.heatFraction,s.openingFraction ?? 0,s.terminalFraction ?? 0,s.hvacFraction ?? 0)<=limit &&
-    s.temperatureK<=protocol.refinementK;
-  return airDifferenceK<=protocol.airDifferenceK && mesh.every(s=>within(s,protocol.meshFraction)) &&
-    time.every(s=>within(s,protocol.timeFraction));
+// Return the first failed comparison without exposing the case, patch IDs
+// or solver logs. The host takes the limit from the approved protocol.
+export function refinementIssue({mesh,time,airDifferenceK}) {
+  const exceeds = (n,limit)=>!(Number.isFinite(n) && n>=0 && n<=limit);
+  if (exceeds(airDifferenceK,protocol.airDifferenceK)) return {metric:"airDifferenceK",value:airDifferenceK};
+  for (const [axis,rows,limit] of [["mesh",mesh,protocol.meshFraction],["time",time,protocol.timeFraction]]) {
+    if (!rows.length || rows.length>48 || rows.length!==mesh.length) throw Error("Incomplete refinement.");
+    for (const [index,row] of rows.entries()) {
+      for (const metric of ["heatFraction","openingFraction","terminalFraction","hvacFraction",
+        "turbulenceFraction","humidityFraction","solarFraction","temperatureK"]) {
+        const value = row[metric];
+        if (value===undefined && metric!=="temperatureK" && metric!=="heatFraction") continue;
+        if (exceeds(value,metric==="temperatureK" ? protocol.refinementK : limit)) {
+          return {axis,interval:index+1,metric,value};
+        }
+      }
+    }
+  }
+}
+
+export function roomConverged(diagnostics) {
+  return !refinementIssue(diagnostics);
 }
 
 async function run(receipt,signal) {
   const {epJSON:model,epw,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings} = receipt;
   return withWeather(epw,weather =>
-    verifyWindow({timeControl:receipt.timeControl,domain:receipt.domain,domainReview:receipt.domainReview,modelId:receipt.modelId,revision:receipt.revision,model,weather,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings,protocol:receipt.protocol},signal));
+    verifyWindow({turbulence:receipt.turbulence,timeControl:receipt.timeControl,domain:receipt.domain,domainReview:receipt.domainReview,modelId:receipt.modelId,revision:receipt.revision,model,weather,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings,protocol:receipt.protocol},signal));
 }
 
 export async function withWeather(epw,work) {
@@ -321,13 +375,14 @@ export async function withWeather(epw,work) {
 
 /** One job per isolated host. current() must reauthorize on every call.
  * Review the actual snapshot on a trusted channel. Ignore script-authored review text. */
-export function reviewedExchange(plan,{current,review},signal = new AbortController().signal) {
+export function reviewedExchange(plan,{current,review,extended=false},signal = new AbortController().signal) {
   const requestCopy = roomRequest.parse(plan);
-  return reviewedJob(() => roomSnapshot(requestCopy,current),review,run,signal);
+  return reviewedJob(() => roomSnapshot(requestCopy,current,extended),review,run,signal,
+    studyMinutes(requestCopy.spec.intervals,extended && requestCopy.spec.withModelHVAC));
 }
 
 // Revalidate the whole trusted receipt on approval, release and each read.
-export function reviewedJob(snapshot,review,run,signal) {
+export function reviewedJob(snapshot,review,run,signal,minutes=30) {
   const receipt = snapshot();
   const {fingerprint} = receipt;
   let state = {status:"review",fingerprint};
@@ -356,7 +411,7 @@ export function reviewedJob(snapshot,review,run,signal) {
         return;
       }
       state = {status:"running",fingerprint};
-      timeout = AbortSignal.timeout(1800000);
+      timeout = AbortSignal.timeout(minutes*60_000);
       const deadline = AbortSignal.any([authorized,timeout]);
       const result = await run(receipt,deadline);
       deadline.throwIfAborted();

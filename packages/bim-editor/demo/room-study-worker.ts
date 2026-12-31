@@ -7,12 +7,15 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import type { ModelState } from "@permitzip/bim-kernel";
 
-export interface Intent { modelId: string; revision: number; spaceId: string }
+import type { StudyIdentity } from "../src/contracts/room-study-intent";
+
+export type Intent = StudyIdentity;
 export interface StudyTask { model: ModelState; intent: Intent; openings?: unknown; approval?: string }
 export type RunWorker = (task: StudyTask, signal: AbortSignal) => Promise<unknown>;
 
-export function studyWorker(entry: string): RunWorker {
+export function studyWorker(entry: string, extended = false): RunWorker {
   const env: NodeJS.ProcessEnv = { PYTHONDONTWRITEBYTECODE:"1" };
+  if (extended) env.MUTINYBIM_ROOM_LONG_RUN = "1";
   for (const key of ["PATH","LD_LIBRARY_PATH","PYTHONPATH","WM_PROJECT_VERSION","WM_PROJECT_DIR","WM_OPTIONS",
     "FOAM_LIBBIN","FOAM_APPBIN","FOAM_ETC","FOAM_EXT_LIBBIN","FOAM_RUN","WM_PRECISION_OPTION","WM_LABEL_SIZE"]) {
     if (process.env[key]) env[key] = process.env[key];

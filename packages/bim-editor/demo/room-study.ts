@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { roomFieldBinding } from "@permitzip/bim-pack-mechanical";
 import { readRoomField, ROOM_FIELD_FILE_LIMIT } from "@permitzip/bim-pack-thermal";
+import { matchesStudy, roomStudyIdentity, studyMinutes } from "../src/contracts/room-study-intent";
 import { publishRoomField } from "./room-field-store";
 import { studyWorker, type Intent, type RunWorker } from "./room-study-worker";
 
@@ -50,7 +51,9 @@ function failureMessage(code: unknown) {
     case "study-timeout": return "The study reached its time limit. Check solver capacity and the number of fluid cells before preparing another run.";
     case "interval-timeout": return "An exchange interval reached its time limit. Review the smallest cells and solver load before preparing another run.";
     case "trial-limit": return "The solvers exhausted the trial limit before convergence. Check terminal flow balance, opening pressures and heat loads.";
-    case "refinement": return "The mesh, time step or mean air temperature comparison failed. Review the room geometry, boundary conditions and heat balance.";
+    case "air-loop-balance": return "EnergyPlus air flows disagree. Check each handler against the sum of its branches, supply against return, and outdoor intake against relief throughout the study.";
+    case "hvac-heat": return "Heat measured at the CFD terminals disagrees with EnergyPlus. Check the supply and return paths, zone mixing, loads and startup conditions.";
+    case "refinement": return "The mesh, time step or mean air temperature comparison failed. Review the flow, heat balance and any turbulence, moisture or glazing assumptions.";
     default: return "No qualified two-way result. Check the solver environment, time steps, mesh and heat balance.";
   }
 }
@@ -58,8 +61,48 @@ function failureMessage(code: unknown) {
 // Read the limits from the approved snapshot. The worker may report only
 // measured values and cannot replace those limits or supply display text.
 const measured = z.number().finite().nonnegative();
+const comparison = {
+  heatFraction:"surface heat", openingFraction:"opening flow", terminalFraction:"terminal mass or heat transfer",
+  hvacFraction:"HVAC operation", turbulenceFraction:"air speed or turbulent kinetic energy",
+  humidityFraction:"moisture balance", solarFraction:"solar exchange", temperatureK:"temperature",
+};
+const issueReport = z.union([
+  z.strictObject({metric:z.literal("airDifferenceK"),value:measured}),
+  z.strictObject({axis:z.enum(["mesh","time"]),interval:z.int().min(1).max(48),
+    metric:z.enum(["heatFraction","openingFraction","terminalFraction","hvacFraction",
+      "turbulenceFraction","humidityFraction","solarFraction","temperatureK"]),value:measured}),
+]);
+
+// Only display a measured exceedance of the approved limit. A malformed
+// report gets the same generic refusal as an older worker.
+function comparisonMessage(data: unknown, summary: Record<string,unknown> | undefined) {
+  const parsed = issueReport.safeParse(data);
+  const {protocol,spec} = summary ?? {};
+  if (!parsed.success || !record(protocol) || !record(spec)) return;
+  const issue = parsed.data;
+  if (issue.metric==="airDifferenceK") {
+    const limit = protocol.airDifferenceK;
+    if (typeof limit==="number" && limit>0 && issue.value>limit) {
+      return "Mean air temperature differed between solvers by "+issue.value.toFixed(4)+" K (limit "+limit+" K). Review heat sources and zone mixing.";
+    }
+    return;
+  }
+  if (typeof spec.intervals!=="number" || issue.interval>spec.intervals) return;
+  const temperature = issue.metric==="temperatureK";
+  const limit = temperature ? protocol.refinementK : issue.axis==="mesh" ? protocol.meshFraction : protocol.timeFraction;
+  if (typeof limit!=="number" || !(limit>0 && issue.value>limit)) return;
+  const format = (value: number)=>temperature ? value.toFixed(4)+" K" : (100*value).toFixed(2)+"%";
+  return "In minute "+issue.interval+", "+comparison[issue.metric]+" changed by "+format(issue.value)+
+    (issue.axis==="mesh" ? " across meshes" : " across time steps")+" (limit "+format(limit)+"). "+
+    "Check the mesh, terminal paths and boundary conditions before another run.";
+}
+
 const verification = z.strictObject({
   peakCo:measured, airDifferenceK:measured, meshFraction:measured, timeFraction:measured,
+  wallYPlus:z.strictObject({min:measured,max:measured}).optional(),
+  humidity:z.strictObject({minRelativeHumidityPct:measured.gt(0).lt(100),
+    maxRelativeHumidityPct:measured.gt(0).lt(100),maxDewPointK:measured.gt(0).lt(340)}).optional(),
+  solar:z.strictObject({peakIncidentW:measured,peakTransmittedW:measured,transmittedJ:measured}).optional(),
 });
 function verificationMessage(values: unknown, summary: Record<string,unknown> | undefined) {
   const {timeControl,protocol} = summary ?? {};
@@ -70,10 +113,25 @@ function verificationMessage(values: unknown, summary: Record<string,unknown> | 
   for (const key of ["peakCo","airDifferenceK","meshFraction","timeFraction"] as const) {
     if (limits[key]<=0 || checks[key]>limits[key]) throw Error("Outside the approved solver limits.");
   }
+  const spec = summary?.spec;
+  const {wallYPlus,humidity,solar} = checks;
+  if (!record(spec) || !!wallYPlus!==!!spec.withTurbulence || !!humidity!==!!spec.withHumidity ||
+      !!solar!==!!spec.withSolar || (wallYPlus && wallYPlus.min>wallYPlus.max) ||
+      (humidity && humidity.minRelativeHumidityPct>humidity.maxRelativeHumidityPct) ||
+      (solar && (solar.peakTransmittedW>solar.peakIncidentW+1e-6 || typeof spec.intervals!=="number" ||
+        solar.transmittedJ>solar.peakTransmittedW*60*spec.intervals+1e-6 ||
+        solar.transmittedJ+1e-6<solar.peakTransmittedW*60))) {
+    throw Error("Missing or inconsistent physics measurements.");
+  }
   return "Peak Courant "+checks.peakCo.toFixed(3)+" (limit "+limits.peakCo+"). "+
     "Peak mean air difference "+checks.airDifferenceK.toFixed(3)+" K (limit "+limits.airDifferenceK+" K). "+
     "Largest changes by mesh "+(100*checks.meshFraction).toFixed(1)+"% (limit "+(100*limits.meshFraction)+"%) "+
     "and time step "+(100*checks.timeFraction).toFixed(1)+"% (limit "+(100*limits.timeFraction)+"%). "+
+    (wallYPlus ? "Wall y+ range "+wallYPlus.min.toFixed(1)+"–"+wallYPlus.max.toFixed(1)+". Check wall-function applicability. " : "")+
+    (humidity ? "Zone RH "+humidity.minRelativeHumidityPct.toFixed(1)+"–"+humidity.maxRelativeHumidityPct.toFixed(1)+
+      "%. Peak dew point "+(humidity.maxDewPointK-273.15).toFixed(1)+" °C. " : "")+
+    (solar ? "Peak incident solar "+solar.peakIncidentW.toFixed(1)+" W. Peak transmitted "+solar.peakTransmittedW.toFixed(1)+
+      " W. Total transmitted "+(solar.transmittedJ/3600).toFixed(2)+" Wh. " : "")+
     "Numerical checks only. Confirm that the assumptions and operating conditions match the project.";
 }
 const response = (job: Job): Result => ({code:200,body:{
@@ -114,7 +172,9 @@ async function schedule(root: string | undefined, intent: Intent): Promise<unkno
     const {bytesRead} = await file.read(buffer,0,stat.size,0);
     if (bytesRead!==stat.size || (await file.stat()).size!==stat.size) throw Error("Incomplete schedule.");
     const data: unknown = JSON.parse(buffer.toString("utf8"));
-    if (!record(data) || !matches(data,"modelId","revision","spaceId","openings") ||
+    const start = intent.study?.start ?? 0;
+    if (!record(data) || !(matches(data,"modelId","revision","spaceId","openings","start")
+          ? data.start===start : start===0 && matches(data,"modelId","revision","spaceId","openings")) ||
         data.modelId!==intent.modelId || data.spaceId!==intent.spaceId || data.revision!==intent.revision ||
         !Array.isArray(data.openings)) throw Error("Incorrect schedule.");
     return data.openings;
@@ -139,14 +199,15 @@ export function configuredRoomStudy() {
   const inputs = process.env.MUTINYBIM_ROOM_INPUTS;
   if (process.platform!=="linux" || !entry || !isAbsolute(entry) || !root || !isAbsolute(root) ||
       !key || !/^[!-~]{32,256}$/.test(key) || (inputs && (!isAbsolute(inputs) || inputs===root))) return null;
-  return new RoomStudy(studyWorker(entry),root,key,inputs);
+  const extended = process.env.MUTINYBIM_ROOM_LONG_RUN==="1";
+  return new RoomStudy(studyWorker(entry,extended),root,key,inputs,extended);
 }
 
 /** One active job on a dedicated solver host. There is no public job list.
  * No unapproved solver input, field or partial result leaves the worker. */
 export class RoomStudy {
   private job?: Job;
-  constructor(private run: RunWorker, private root: string, private key: string, private inputs?: string) {}
+  constructor(private run: RunWorker, private root: string, private key: string, private inputs?: string, private extended = false) {}
 
   close() {
     if (this.job) this.stop(this.job,"cancelled");
@@ -188,7 +249,8 @@ export class RoomStudy {
       if (active.owner!==access.owner || active.intent.modelId!==intent.modelId ||
           active.status==="preparing" || active.publishing) return busy();
       const latest = await this.fresh(active,access);
-      if (latest && active.intent.spaceId===intent.spaceId && active.intent.revision===intent.revision) {
+      if (latest && active.intent.spaceId===intent.spaceId && active.intent.revision===intent.revision &&
+          JSON.stringify(active.intent.study)===JSON.stringify(intent.study)) {
         return response(active);
       }
       if (this.job!==active || !active.controller.signal.aborted) return busy();
@@ -208,7 +270,8 @@ export class RoomStudy {
       }
       if (!record(result) || !record(result.summary) || typeof result.summary.fingerprint!=="string" ||
           result.summary.modelId!==intent.modelId || result.summary.revision!==intent.revision ||
-          !record(result.summary.spec) || result.summary.spec.spaceId!==intent.spaceId) {
+          !record(result.summary.spec) || result.summary.spec.spaceId!==intent.spaceId ||
+          !matchesStudy(intent,result.summary.spec)) {
         this.stop(job,"failed");
         return error(422,"Review the room shell, site, clear areas, temperatures and balanced flows with room-terminals.");
       }
@@ -228,7 +291,7 @@ export class RoomStudy {
 
   private async solve(job: Job, access: Access, task: Awaited<ReturnType<typeof snapshot>>["task"]) {
     job.status = "running";
-    this.expire(job,"running",31*60_000);
+    this.expire(job,"running",(1+studyMinutes(job.intent.study?.intervals ?? 2,this.extended))*60_000);
     let checking = false;
     const monitor = setInterval(()=>{
       if (checking || job.status!=="running") return;
@@ -251,7 +314,8 @@ export class RoomStudy {
             return this.stop(job,"failed");
           }
         }
-        job.message = failureMessage(outcome.failureCode);
+        const detail = outcome.failureCode==="refinement" && comparisonMessage(outcome.issue,job.summary);
+        job.message = detail || failureMessage(outcome.failureCode);
         return this.stop(job,"failed");
       }
       if (!record(outcome) || !matches(outcome,"field","checks") || typeof outcome.field!=="string" ||
@@ -264,6 +328,13 @@ export class RoomStudy {
       const reviewed = job.summary?.spec;
       if (!record(reviewed) || field.spaceId!==job.intent.spaceId || field.caseId!==reviewed.caseId) {
         throw Error("Wrong room or study case.");
+      }
+      // Playback times are relative to the approved start. Reject a short
+      // prefix, even if the model geometry and physics summary still match.
+      const cadence = z.int().min(1).max(32).parse(reviewed.playbackFrames);
+      if (field.frames.length!==(job.intent.study?.intervals ?? 2)*cadence ||
+          field.frames.some((frame,i)=>Math.abs(frame.endS-60*(i+1)/cadence)>1e-7)) {
+        throw Error("Incomplete playback clock.");
       }
       job.message = verificationMessage(outcome.checks,job.summary);
       job.field = outcome.field;
@@ -281,10 +352,9 @@ export class RoomStudy {
     if (!record(data) || !access.copyId || Buffer.byteLength(access.copyId)>160) return invalid();
     const {action,plan} = data;
     if (action==="prepare") {
-      if (!matches(data,"action","plan") || !record(plan) || !matches(plan,"modelId","spaceId","revision") ||
-          plan.modelId!==access.copyId || typeof plan.revision!=="number" || !Number.isSafeInteger(plan.revision) ||
-          typeof plan.spaceId!=="string" || !plan.spaceId || plan.spaceId.length>256) return invalid();
-      return this.prepare(access,{modelId:access.copyId,revision:plan.revision,spaceId:plan.spaceId});
+      const proposed = roomStudyIdentity.safeParse(plan);
+      if (!matches(data,"action","plan") || !proposed.success || proposed.data.modelId!==access.copyId) return invalid();
+      return this.prepare(access,proposed.data);
     }
     const job = this.job;
     if (!job || job.intent.modelId!==access.copyId || job.id!==data.jobId || access.owner!==job.owner) {

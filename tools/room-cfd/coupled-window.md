@@ -53,7 +53,7 @@ Each change clears the coupling history for that interval. Compare both
 meshes at the same count and refine time at twice that count. A later peak
 invalidates previous comparisons on a different schedule. Retries and
 repeated prefixes share each stage's original 12 attempts and 300 seconds
-per interval. The complete job retains its 30-minute deadline. All existing
+per interval. The complete job defaults to 30 minutes. A dedicated [extended host](editor-study.md#configure-a-private-host) can offer more total time, disclosed at approval. All existing
 conservation, convergence, mesh and playback gates still apply. Inspect
 `steps[].timeStep` for counts, step duration, attempts and adjustments.
 `diagnostics.timeSteps` records all three comparisons and

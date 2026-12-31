@@ -26,7 +26,7 @@ async function finished(invoke,jobId) {
   assert.fail("The room study did not settle.");
 }
 
-async function fixture(t,solve) {
+async function fixture(t,solve,minutes=2) {
   const root = await mkdtemp(join(tmpdir(),"room-host-"));
   const inputs = await mkdtemp(join(tmpdir(),"room-input-"));
   const key = randomUUID();
@@ -34,10 +34,10 @@ async function fixture(t,solve) {
   const intent = {modelId:model.modelId,revision:model.revision,spaceId};
   const access = {owner:"operator-session",copyId:model.modelId,current:async()=>model};
   const calls = [];
-  const summary = {...intent,spec:plan.spec,fingerprint:randomUUID(),protocol:roomProtocol,timeControl:{maxCo}};
+  const summary = {...intent,spec:{...plan.spec,intervals:minutes,playbackFrames:1},fingerprint:randomUUID(),protocol:roomProtocol,timeControl:{maxCo}};
   const field = viewerFile({status:"complete",result:{mode:"two-way",qualified:true,
     playback:{...intent,caseId:plan.spec.caseId,originM:plan.originM,widths:[[3],[3],[2.5]],
-      frames:[1,2].map(endS=>({endS,temperaturesK:[293],velocitiesMps:[[0,0,0]]}))}}},model);
+      frames:Array.from({length:minutes},(_,i)=>({endS:(i+1)*60,temperaturesK:[293],velocitiesMps:[[0,0,0]]}))}}},model);
   const service = new RoomStudy(async(task,signal)=>{
     calls.push(task);
     if (!task.approval) return {summary};
@@ -210,11 +210,34 @@ test("report the stability limit without exposing private logs or a failed field
   assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
 });
 
+test("only measured refinement failures within the approved clock reach the private review",async t=>{
+  const mesh = {axis:"mesh",interval:1,metric:"terminalFraction",value:0.1572777};
+  for (const [issue,expected] of [
+    [mesh,/minute 1.*terminal mass or heat transfer.*15.73%.*meshes.*15.00%/],
+    [{...mesh,axis:"time",interval:2,metric:"temperatureK",value:0.12},/minute 2.*0.1200 K.*time steps.*0.1000 K/],
+    [{metric:"airDifferenceK",value:0.212},/between solvers.*0.2120 K.*0.2 K/],
+    ...[{interval:3},{value:0.15},{value:Infinity},{metric:"private"},{log:"private"},{axis:"private"}]
+      .map(change=>[{...mesh,...change},/mean air temperature comparison failed/]),
+  ]) {
+    const data = await fixture(t,()=>({failed:true,failureCode:"refinement",issue,field:data.field,log:"private"}));
+    const {invoke,prepare,key} = data;
+    const {jobId,fingerprint} = (await invoke(prepare)).body;
+    await invoke({action:"approve",jobId,fingerprint},key);
+    const result = await finished(invoke,jobId);
+    assert.equal(result.status,"failed");
+    assert.match(result.message,expected);
+    assert.doesNotMatch(JSON.stringify(result),/private|temperaturesK/);
+    assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
+  }
+});
+
 test("only recognized failures give solver guidance and no failed study releases a field",async t=>{
   for (const [failureCode,expected] of [
+    ["hvac-heat",/CFD terminals.*EnergyPlus/],
     ["interval-timeout",/interval.*time limit/i],
     ["trial-limit",/trial limit/i],
     ["study-timeout",/study.*time limit/i],
+    ["air-loop-balance",/handler.*branches.*intake against relief/],
     ["refinement",/mesh.*time step/i],
     ["private",/No qualified/],
   ]) {
@@ -229,4 +252,52 @@ test("only recognized failures give solver guidance and no failed study releases
     assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
     assert.equal(await releasedRoomField(model,model.modelId,root),null);
   }
+});
+
+const study = {start:480,intervals:6,withTurbulence:true,withHumidity:true,withSolar:true};
+const metrics = {...checks,wallYPlus:{min:1.2,max:78},humidity:{minRelativeHumidityPct:40,maxRelativeHumidityPct:50,maxDewPointK:283.15},
+  solar:{peakIncidentW:590,peakTransmittedW:135,transmittedJ:42000}};
+
+test("require every approved physical measurement and keep the review private",async t=>{
+  for (const evidence of [metrics,checks,{...metrics,solar:undefined},{...metrics,wallYPlus:{min:2,max:1}},
+    {...metrics,humidity:{...metrics.humidity,maxRelativeHumidityPct:101}},
+    {...metrics,solar:{...metrics.solar,transmittedJ:60000}}]) {
+    const data = await fixture(t,()=>({field:data.field,checks:evidence}),study.intervals);
+    const {invoke,summary,prepare,key} = data;
+    Object.assign(summary.spec,study);
+    const request = {...prepare,plan:{...prepare.plan,study}};
+    const {jobId,fingerprint} = (await invoke(request)).body;
+    assert.ok(jobId);
+    assert.equal((await invoke(prepare)).code,409);
+    assert.equal((await invoke({...request,plan:{...request.plan,study:{...study,solver:"fake"}}})).code,400);
+    await invoke({action:"approve",jobId,fingerprint},key);
+    const result = await finished(invoke,jobId);
+    if (evidence===metrics) {
+      assert.equal(result.status,"qualified");
+      assert.match(result.message,/Wall y\+.*Zone RH.*10.0 °C.*transmitted 135.0 W/);
+    } else assert.equal(result.status,"failed");
+    assert.doesNotMatch(JSON.stringify(result),/temperaturesK/);
+  }
+});
+
+test("a nonzero start needs a schedule anchored to the same minute",async t=>{
+  const {invoke,summary,prepare,inputs} = await fixture(t);
+  Object.assign(summary.spec,study);
+  const request = {...prepare,plan:{...prepare.plan,study}};
+  const path = join(inputs,Buffer.from(prepare.plan.modelId).toString("base64url")+".json");
+  for (const start of [undefined,479,480]) {
+    await writeFile(path,JSON.stringify({...prepare.plan,start,openings:[]}));
+    const answer = await invoke(request);
+    assert.equal(answer.body.status==="review",start===480);
+  }
+});
+
+test("reject a truncated release for the requested clock even with valid summary metrics",async t=>{
+  const data = await fixture(t,()=>({field:data.field,checks:metrics}));
+  const {summary,prepare,key,invoke} = data;
+  Object.assign(summary.spec,study);
+  const {jobId,fingerprint} = (await invoke({...prepare,plan:{...prepare.plan,study}})).body;
+  await invoke({action:"approve",jobId,fingerprint},key);
+  assert.equal((await finished(invoke,jobId)).status,"failed");
+  assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
 });
