@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { sha384Digest } from "@permitzip/bim-authorship";
 import { canonicalJson } from "../canonical";
+import { withModelStatePacks } from "../packs/scope";
 import { surfaceFaceRow } from "../surfaces/faces";
 import { compareModelSnapshots } from "../graph/model-diff";
 import { elementPlanBox, planBoxesMeet, type PlanBox } from "../drawing/plan-bounds";
@@ -54,14 +55,17 @@ function signature(el: BimElement, all: Map<string, BimElement>) {
     const id = field(el, k) ?? field(field(el, "placement"), k);
     const ref = typeof id === "string" ? all.get(id) : undefined;
     if (!ref) return "";
+    if (ref.kind === "level" && Number.isFinite(ref.elevationMm)) return "elevation/" + ref.elevationMm;
     return key(String(field(ref, "number") ?? field(ref, "name") ?? field(field(ref, "definition"), "typeName") ?? ""));
   });
-  return { el, context, center, length, label: key(label), name: label || el.id, classification: field(el, "classId") ?? field(el, "openingType") };
+  const datum = el.kind === "level" && Number.isFinite(el.elevationMm) ? el.elevationMm : undefined;
+  return { el, context, center, length, datum, label: key(label), name: label || el.id, classification: field(el, "classId") ?? field(el, "openingType") };
 }
 
 type Signature = ReturnType<typeof signature>;
 function buckets(s: Signature, search: boolean) {
   const keys: string[] = [];
+  if (s.datum !== undefined) keys.push("datum/" + s.datum);
   if (s.label) keys.push("name/" + s.label);
   if (s.center) {
     const radius = search ? 1 : 0;
@@ -74,6 +78,7 @@ function buckets(s: Signature, search: boolean) {
 function evidence(a: Signature, b: Signature) {
   if (a.classification && b.classification && a.classification !== b.classification) return 0;
   let score = a.label && a.label === b.label ? 6 : 0;
+  if (a.datum !== undefined && a.datum === b.datum) score += 7;
   if (a.center && b.center) {
     const distance = Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y);
     if (distance > 1000) return 0;
@@ -147,6 +152,10 @@ export function reconciliationRefs(el: BimElement, model: ModelState) {
 }
 
 export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[]) {
+  return withModelStatePacks(local, () => planInDestination(local, incoming, choices));
+}
+
+function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[]) {
   if (local.modelId === incoming.modelId) throw Error("Choose an independent model.");
   const source = hash([local.modelId, incoming.modelId]);
   const objects = elementValues(incoming.elements).filter(isLiveElement);
@@ -246,7 +255,7 @@ export function planReconciliation(local: ModelState, incoming: ModelState, choi
   const problems = resolvedJointConflicts(id => local.elements[id] ?? null, writes).conflicts.map(c => c.words);
   if (!missing.size && writes.length) {
     for (const hit of mergeTargetLocks(local, writes)) problems.push(hit.words);
-    // A kept endpoint can strand either the old circuit or its replacement.
+    // A kept endpoint can strand either the old service link or its replacement.
     const projected = draftElements(local.elements);
     const check = new Set<ElementId>();
     for (const { elementId, record } of writes) if (record) {
@@ -278,6 +287,10 @@ export function planReconciliation(local: ModelState, incoming: ModelState, choi
 
 /** Plan overlap is a coordination hint, never proof of a clash or a reason to edit a sibling. */
 export function reconciliationImpact(model: ModelState, changes: readonly BimElement[]) {
+  return withModelStatePacks(model, () => impactInBranch(model, changes));
+}
+
+function impactInBranch(model: ModelState, changes: readonly BimElement[]) {
   const reverse = new Map<ElementId, ElementId[]>();
   const affected = new Set(changes.map(el => el.id));
   const boxes: PlanBox[] = [];

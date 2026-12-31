@@ -97,3 +97,26 @@ test("a source circuit cannot take a kept member that does not point back", () =
   const plan = planReconciliation(receiving, incoming, [adopt("panel"), adopt("wire"), { id: "new", action: "keep" }]);
   expect(plan.problems.join(" ")).toContain("motor");
 });
+
+test("different level names at one datum preserve bounded space references and floor penetrations", () => {
+  const outline = [{ x: 0, y: 0 }, { x: 0, y: 4000 }, { x: 6800, y: 4000 }, { x: 6800, y: 0 }];
+  const holes = [[{ x: 120, y: 180 }, { x: 130, y: 220 }, { x: 160, y: 180 }]];
+  const base = design("office", [
+    item("level", "storey", { name: "Ground", elevationMm: 0 }),
+    item("slab", "floor", { levelId: "storey", outline, thickness: 280 }),
+    wall("partition"), wall("remote", 40000),
+  ]);
+  const incoming = design("survey", [
+    item("level", "datum", { name: "L1", elevationMm: 0 }),
+    item("slab", "deck", { levelId: "datum", outline, thickness: 225, holes }),
+    wall("divide", 10),
+    item("space", "washroom", { number: "G7", bounds: { kind: "bounded", levelId: "datum", outline,
+      seed: { x: 520, y: 500 }, boundary: [{ elementId: "divide", start: outline[0], end: outline[1] }] } }),
+  ]);
+  const result = planReconciliation(base, incoming, [{ id: "datum", action: "keep" }, adopt("deck"), adopt("divide"), adopt("washroom")]);
+  expect(result.missing).toEqual([]);
+  expect(result.changes).toMatchObject([
+    { id: "floor", levelId: "storey", thickness: 225, holes }, { id: "partition" },
+    { bounds: { levelId: "storey", boundary: [{ elementId: "partition" }] } },
+  ]);
+});
