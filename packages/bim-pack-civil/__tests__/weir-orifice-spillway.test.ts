@@ -271,3 +271,23 @@ describe("civil.weir_orifice_spillway live calculation sheet block", () => {
     expect(WEIR_ORIFICE_SPILLWAY_SHEET.discipline).toBe("civil");
   });
 });
+
+it("does not mark a submerged transition solved when no stage balances the inflow", () => {
+  const parsed = weirOrificeSpillwayInputSchema.parse({
+    design_inflow_cfs: 3.2, top_of_dam_el_ft: 104, tailwater_el_ft: 100.45,
+    stages: [{ id: "rect", type: "orifice_rect", invert_el_ft: 100, width_ft: 1, height_ft: 1, cd: 0.6 }],
+  });
+  // Just below the crown the partial-flow equation passes ~2.96 cfs.
+  // At the crown the full-orifice equation passes ~3.40 cfs.
+  const out = solveWeirOrificeSpillway(parsed);
+  expect(out.detail.designWseSolved).toBe(false);
+  expect(out.detail.status).toBe("fail");
+  expect(out.issues.some((issue) => issue.message.includes("balance"))).toBe(true);
+  expect(out.values.find((v) => v.key === "design_wse_ft")?.value).toBeNull();
+  const spec = weirOrificeSpillwaySheetSpec({ options: weirOrificeSpillwaySheetOptions(parsed, "OS-2") });
+  if ("refused" in spec) throw new Error(spec.refused);
+  expect(spec.result.label).toContain("UNRESOLVED");
+  // At an explicitly specified water level the question is instead capacity.
+  const supplied = solveWeirOrificeSpillway({ ...parsed, design_wse_ft: 101 });
+  expect(supplied.detail.status).toBe("pass");
+});

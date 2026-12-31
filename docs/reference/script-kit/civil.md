@@ -5062,7 +5062,7 @@ export default defineScript({
 
 ## civil.weirOrificeSpillway
 
-USBR Design of Small Dams / FHWA HDS-4 / HEC-22 hydraulic weir, orifice, and multi-stage (1–6) outlet spillway rating curve and freeboard check. Supports Francis sharp-crested rectangular weirs with end contractions, broad-crested weirs, V-notch triangular weirs, Cipolletti trapezoidal weirs, USBR ogee crests with head-ratio adjustment, and circular/rectangular orifices with partial-flow weir transition and optional Villemonte tailwater submergence. Solves exact design WSE via monotonic bisection when `designWse` is omitted, checks freeboard and overtopping, and emits a monotonic stage-discharge rating curve. Needs `civil.weir_orifice_spillway` in `reads.calc`; edits nothing.
+USBR Design of Small Dams / FHWA HDS-4 / HEC-22 hydraulic weir, orifice, and multi-stage (1–6) outlet spillway rating curve and freeboard check. Supports Francis sharp-crested rectangular weirs with end contractions, broad-crested weirs, V-notch triangular weirs, Cipolletti trapezoidal weirs, USBR ogee crests with head-ratio adjustment, and circular/rectangular orifices with partial-flow weir transition and optional Villemonte tailwater submergence. Checks freeboard and overtopping and returns a stage-discharge rating curve. If `designWse` is omitted, bisection must balance flow. A rating gap leaves the trial level unresolved and fails the check. Needs `civil.weir_orifice_spillway` in `reads.calc`; edits nothing.
 
 ```ts
 weirOrificeSpillway(ctx: ScriptContext, spec: CivilWeirOrificeSpillwaySpec): RunResult

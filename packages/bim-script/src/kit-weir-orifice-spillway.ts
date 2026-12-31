@@ -84,7 +84,7 @@ export interface CivilWeirOrificeSpillwaySpec {
   readonly topOfDamEl: Measure | number;
   /** Required minimum freeboard below top of dam (`Measure` or ft; default 1.0 ft). */
   readonly minFreeboard?: Measure | number;
-  /** Optional fixed design water surface elevation (`Measure` or ft). When omitted, solved via monotonic bisection. */
+  /** Optional fixed design water surface elevation (`Measure` or ft). When omitted, bisection must balance inflow and outflow. Check designWseSolved before using the trial elevation. */
   readonly designWse?: Measure | number;
   /** Optional downstream tailwater elevation (`Measure` or ft) for Villemonte weir submergence & submerged orifice head. */
   readonly tailwaterEl?: Measure | number;

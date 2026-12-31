@@ -175,6 +175,7 @@ export function weirOrificeSpillwaySheetSpec(
   }
 
   const r = solveWeirOrificeSpillway(parsed.data).detail;
+  const unresolved = parsed.data.design_wse_ft === undefined && !r.designWseSolved;
   const mark =
     typeof request.options?.mark === "string" && request.options.mark.trim()
       ? request.options.mark.trim()
@@ -184,15 +185,15 @@ export function weirOrificeSpillwaySheetSpec(
   const inputs: CalcSheetInput[] = [
     typed("q_design", "Design peak inflow Q_design", "cfs", r.designInflowCfs, r.basis ?? "Design storm peak discharge", 2),
     typed("top_dam", "Top of dam / berm elevation", "ft", r.topOfDamElFt, `Min freeboard ${fmt(r.minFreeboardFt, 2)} ft -> max allowable WSE ${fmt(r.allowableWseFt, 2)} ft`, 2),
-    typed("design_wse", r.designWseSolved ? "Solved design WSE (bisection)" : "Specified design WSE", "ft", r.designWseFt, `Total discharge ${fmt(r.totalDischargeAtDesignWseCfs, 2)} cfs; regime: ${r.controllingRegime}`, 3),
+    typed("design_wse", unresolved ? "Unresolved trial WSE" : r.designWseSolved ? "Solved design WSE (bisection)" : "Specified design WSE", "ft", r.designWseFt, `Total discharge ${fmt(r.totalDischargeAtDesignWseCfs, 2)} cfs; regime: ${r.controllingRegime}`, 3),
     typed("max_cap", "Allowable spillway capacity (with freeboard)", "cfs", r.maxCapacityCfs, `At WSE ${fmt(r.allowableWseFt, 2)} ft; top-of-dam capacity ${fmt(r.topOfDamCapacityCfs, 2)} cfs`, 2),
     ...(r.tailwaterElFt !== null
-      ? [typed("tailwater", "Downstream tailwater elevation TW", "ft", r.tailwaterElFt, "Villemonte weir submergence & submerged orifice head active", 2)]
+      ? [typed("tailwater", "Downstream tailwater elevation TW", "ft", r.tailwaterElFt, "Tailwater applies only where downstream water reduces the head.", 2)]
       : []),
   ];
 
   const steps: CalcSheetStep[] = [
-    { key: "provided_fb", label: "Provided freeboard = Top of dam - Design WSE", formula: "{top_dam} - {design_wse}", unit: "ft" },
+    { key: "provided_fb", label: unresolved ? "Trial freeboard = Top of dam - Trial WSE" : "Provided freeboard = Top of dam - Design WSE", formula: "{top_dam} - {design_wse}", unit: "ft" },
     ...(r.maxCapacityCfs > 0
       ? [{ key: "util_pct", label: "Allowable capacity utilization = 100 * Q_design / Q_max", formula: "100 * {q_design} / {max_cap}", unit: "%" }]
       : []),
@@ -200,7 +201,7 @@ export function weirOrificeSpillwaySheetSpec(
 
   const sections: NonNullable<CalcSheetSpec["sections"]>[number][] = [
     {
-      title: "Multi-Stage Outlet Breakdown at Design WSE",
+      title: unresolved ? "Outlet Breakdown at Trial WSE" : "Multi-Stage Outlet Breakdown at Design WSE",
       headers: ["Stage", "Type", "Inv (ft)", "Head (ft)", "Ks", "Coeff", "Q (cfs)", "Vel (fps)"],
       rows: r.stages.map((s) => [
         cleanText(s.label),
@@ -228,9 +229,9 @@ export function weirOrificeSpillwaySheetSpec(
       headers: ["Check", "Result", "Basis"],
       rows: [
         ["Overall status", r.status.toUpperCase(), r.basis ? cleanText(r.basis) : "USBR Design of Small Dams / FHWA HDS-4 / HEC-22 rating check"],
-        ["Freeboard check", r.freeboardMet ? "PASS" : r.overtopping ? "OVERTOPPING" : "FAIL", `Provided ${fmt(r.providedFreeboardFt, 3)} ft vs required ${fmt(r.minFreeboardFt, 2)} ft (WSE ${fmt(r.designWseFt, 3)} ft vs allowable ${fmt(r.allowableWseFt, 2)} ft)`],
+        ["Freeboard check", unresolved ? "UNRESOLVED" : r.freeboardMet ? "PASS" : r.overtopping ? "OVERTOPPING" : "FAIL", unresolved ? "Resolve the outlet rating before checking freeboard." : `Provided ${fmt(r.providedFreeboardFt, 3)} ft vs required ${fmt(r.minFreeboardFt, 2)} ft (WSE ${fmt(r.designWseFt, 3)} ft vs allowable ${fmt(r.allowableWseFt, 2)} ft)`],
         ["Capacity utilization", r.utilization !== null ? `${fmt(r.utilization * 100, 1)}%` : "n/a", `Design inflow ${fmt(r.designInflowCfs, 2)} cfs vs allowable capacity ${fmt(r.maxCapacityCfs, 2)} cfs`],
-        ["Controlling regime", r.controllingRegime, r.tailwaterElFt !== null ? `Tailwater EL ${fmt(r.tailwaterElFt, 2)} ft (Villemonte submergence active)` : "Free outfall (unsubmerged tailwater)"],
+        ["Controlling regime", r.controllingRegime, r.tailwaterElFt !== null ? `Tailwater EL ${fmt(r.tailwaterElFt, 2)} ft` : "Free outfall (unsubmerged tailwater)"],
       ],
     },
   ];
@@ -249,7 +250,7 @@ export function weirOrificeSpillwaySheetSpec(
       { section: "FHWA HEC-22", edition: "4th ed.", note: "Ch. 8 multi-stage detention outlet rating curves, partial-flow orifice transition, and freeboard check" },
       { section: "Villemonte (1947)", note: "Submerged weir reduction factor Ks = (1 - (H2/H1)^n)^0.385 (n = 1.5 linear weirs, n = 2.5 V-notch)" },
     ],
-    result: { key: "provided_fb", label: `Provided freeboard (ft) - ${r.status.toUpperCase()}` },
+    result: { key: "provided_fb", label: unresolved ? "Trial freeboard (ft) - UNRESOLVED" : `Provided freeboard (ft) - ${r.status.toUpperCase()}` },
   };
 }
 

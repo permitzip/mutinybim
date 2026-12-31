@@ -25,8 +25,9 @@ import { WEIR_ORIFICE_SPILLWAY_REFERENCES } from "./weir-orifice-spillway-refere
  *   adjustment `C = C0·(H/Hd)^0.12` clamped to `[0.78·C0, 1.08·C0]` when
  *   `design_head_ft` is provided).
  * - `orifice_circular` / `orifice_rect`: Submerged or free orifice
- *   (`Q = Cd·A·√(2·g·H_eff)`) with continuous partial-flow weir transition when
- *   water surface elevation is below the orifice crown.
+ *   (`Q = Cd·A·√(2·g·H_eff)`) with a partial-flow weir approximation when
+ *   water surface elevation is below the orifice crown. With tailwater, the two
+ *   ratings may differ there. Reject an inverse solution in a discharge gap.
  * - Optional tailwater submergence via the Villemonte (1947) equation for weirs
  *   and net effective head (`WSE - TW`) for submerged orifices.
  */
@@ -221,7 +222,7 @@ export const weirOrificeSpillwayInputSchema = z
       .number()
       .finite()
       .optional()
-      .describe("Optional fixed design water surface elevation in feet. When omitted, solved via monotonic bisection for Q_total(WSE) = design_inflow_cfs."),
+      .describe("Optional fixed design water surface elevation in feet. When omitted, bisection must balance Q_total(WSE) with design_inflow_cfs."),
     tailwater_el_ft: z
       .number()
       .finite()
@@ -417,7 +418,7 @@ export function evaluateOutletStage(
       };
     }
 
-    // Partial-flow weir transition (0 < depthFt < openingHeightFt), C^0-continuous at crown
+    // Partial-flow weir transition (0 < depthFt < openingHeightFt), continuous at the crown for free outfall
     const qCrownFree = cd * fullAreaFt2 * Math.sqrt(GRAVITY_FPS2 * openingHeightFt);
     const qPartialFree = qCrownFree * Math.pow(depthFt / openingHeightFt, 1.5);
     const wettedAreaFt2 =
@@ -581,8 +582,8 @@ export function totalOutletDischarge(
 }
 
 /**
- * Solve water surface elevation for target discharge `targetQCfs` by monotonic
- * bisection starting from `minInvertFt`.
+ * Solve water surface elevation for target discharge `targetQCfs` by bisection
+ * from `minInvertFt`. The caller verifies the residual at the trial elevation.
  */
 function solveDesignWseFt(
   stages: readonly WeirOrificeStageInput[],
@@ -712,7 +713,7 @@ export function solveWeirOrificeSpillway(
   const maxCapacityCfs = allowableWseFt > minInvertFt ? totalOutletDischarge(input.stages, allowableWseFt, tailwaterElFt) : 0;
   const topOfDamCapacityCfs = totalOutletDischarge(input.stages, input.top_of_dam_el_ft, tailwaterElFt);
 
-  const designWseSolved = input.design_wse_ft === undefined;
+  const specified = input.design_wse_ft !== undefined;
   let designWseFt: number;
   let bracketed = true;
   if (input.design_wse_ft !== undefined) {
@@ -730,11 +731,18 @@ export function solveWeirOrificeSpillway(
     sharePct: totalDischargeAtDesignWseCfs > EPS ? (s.dischargeCfs / totalDischargeAtDesignWseCfs) * 100 : 0,
   }));
 
+  // When tailwater covers part of an opening, the two discharge equations
+  // can jump at its crown. A narrow elevation bracket alone does not prove
+  // equilibrium. A user-supplied elevation instead asks how much can pass.
+  const flowTolerance = Math.min(1e-4, input.design_inflow_cfs * 1e-6);
+  const balanced = Math.abs(totalDischargeAtDesignWseCfs - input.design_inflow_cfs) <= flowTolerance;
+  const designWseSolved = !specified && bracketed && balanced;
+  const unresolved = !specified && !designWseSolved;
   const providedFreeboardFt = input.top_of_dam_el_ft - designWseFt;
   const overtopping = designWseFt > input.top_of_dam_el_ft + 1e-6;
-  const freeboardMet = providedFreeboardFt >= minFreeboardFt - 1e-6 && !overtopping;
-  const dischargeMet = bracketed && totalDischargeAtDesignWseCfs >= input.design_inflow_cfs - 1e-4;
-  const capacityMet = maxCapacityCfs >= input.design_inflow_cfs - 1e-4;
+  const freeboardMet = !unresolved && providedFreeboardFt >= minFreeboardFt - 1e-6 && !overtopping;
+  const dischargeMet = !unresolved && totalDischargeAtDesignWseCfs >= input.design_inflow_cfs - flowTolerance;
+  const capacityMet = maxCapacityCfs >= input.design_inflow_cfs - flowTolerance;
   const status: "pass" | "fail" = freeboardMet && dischargeMet && capacityMet ? "pass" : "fail";
   const utilization =
     maxCapacityCfs > EPS ? input.design_inflow_cfs / maxCapacityCfs : input.design_inflow_cfs <= EPS ? 0 : null;
@@ -778,6 +786,12 @@ export function solveWeirOrificeSpillway(
     issues.push({
       severity: "error",
       message: `Outlet structure cannot pass ${input.design_inflow_cfs.toFixed(2)} cfs at any head without contraction collapse; max attainable discharge is ${totalDischargeAtDesignWseCfs.toFixed(2)} cfs.`,
+      cite: primaryCites,
+    });
+  } else if (unresolved) {
+    issues.push({
+      severity: "error",
+      message: `No flow balance at the rating transition. At ${designWseFt.toFixed(4)} ft, outflow is ${totalDischargeAtDesignWseCfs.toPrecision(6)} cfs for ${input.design_inflow_cfs.toPrecision(6)} cfs inflow. Review the stage rating and tailwater before using this elevation.`,
       cite: primaryCites,
     });
   } else if (overtopping) {
@@ -833,7 +847,7 @@ export function solveWeirOrificeSpillway(
       issues.push({
         severity: res.submergenceFactor < 0.75 ? "warning" : "info",
         message: `Stage "${inp.id}" is submerged by tailwater (${tailwaterElFt?.toFixed(2)} ft): reduction factor Ks = ${res.submergenceFactor.toFixed(3)} (${((1 - res.submergenceFactor) * 100).toFixed(1)}% discharge reduction).`,
-        cite: [VILLEMONTE_SUBMERGENCE_CITATION],
+        cite: res.flowMode === "submerged_orifice" ? [FHWA_HEC22_ORIFICE_CITATION] : [VILLEMONTE_SUBMERGENCE_CITATION],
       });
     }
   }
@@ -847,8 +861,8 @@ export function solveWeirOrificeSpillway(
       cite: primaryCites,
     },
     {
-      label: designWseSolved ? "Solved design WSE (bisection)" : "Evaluated specified design WSE",
-      detail: `${designWseSolved ? "Monotonic bisection solved" : "Evaluated"} design WSE = ${designWseFt.toFixed(4)} ft for Q_design = ${input.design_inflow_cfs.toFixed(2)} cfs -> Q_total = ${totalDischargeAtDesignWseCfs.toFixed(2)} cfs across ${activeStageCount}/${stages.length} active stage(s); controlling regime: ${controllingRegime}.`,
+      label: unresolved ? "Unresolved design WSE" : designWseSolved ? "Solved design WSE (bisection)" : "Evaluated specified design WSE",
+      detail: `${unresolved ? "Unresolved trial" : designWseSolved ? "Bisection solved" : "Evaluated"} design WSE = ${designWseFt.toFixed(4)} ft for Q_design = ${input.design_inflow_cfs.toFixed(2)} cfs -> Q_total = ${totalDischargeAtDesignWseCfs.toFixed(2)} cfs across ${activeStageCount}/${stages.length} active stage(s); controlling regime: ${controllingRegime}.`,
       cite: primaryCites,
     },
     ...stages.map((s): CalcStep => ({
@@ -865,7 +879,7 @@ export function solveWeirOrificeSpillway(
     })),
     {
       label: "Freeboard & adequacy verdict",
-      detail: `Provided freeboard = ${providedFreeboardFt.toFixed(3)} ft vs required ${minFreeboardFt.toFixed(2)} ft; utilization = ${utilization !== null ? utilization.toFixed(4) : "n/a"} -> ${status.toUpperCase()}.`,
+      detail: unresolved ? "No equilibrium water level. Resolve the outlet rating before checking freeboard." : `Provided freeboard = ${providedFreeboardFt.toFixed(3)} ft vs required ${minFreeboardFt.toFixed(2)} ft; utilization = ${utilization !== null ? utilization.toFixed(4) : "n/a"} -> ${status.toUpperCase()}.`,
       cite: [FHWA_HEC22_ORIFICE_CITATION, USBR_SMALL_DAMS_CITATION],
     },
   ];
@@ -873,11 +887,11 @@ export function solveWeirOrificeSpillway(
   const values: CalcValue[] = [
     { key: "status", label: "Spillway freeboard status", value: status, unit: null, cite: primaryCites },
     { key: "design_inflow_cfs", label: "Design peak inflow", value: input.design_inflow_cfs, unit: "cfs", cite: primaryCites },
-    { key: "design_wse_ft", label: "Design water surface elevation", value: roundTo(designWseFt, 4), unit: "ft", cite: primaryCites },
-    { key: "total_discharge_at_design_wse_cfs", label: "Total discharge at design WSE", value: roundTo(totalDischargeAtDesignWseCfs, 4), unit: "cfs", cite: primaryCites },
+    { key: "design_wse_ft", label: "Design water surface elevation", value: unresolved ? null : roundTo(designWseFt, 4), unit: "ft", cite: primaryCites },
+    { key: "total_discharge_at_design_wse_cfs", label: "Total discharge at design WSE", value: unresolved ? null : roundTo(totalDischargeAtDesignWseCfs, 4), unit: "cfs", cite: primaryCites },
     { key: "max_capacity_cfs", label: "Max allowable capacity (with freeboard)", value: roundTo(maxCapacityCfs, 4), unit: "cfs", cite: primaryCites },
     { key: "top_of_dam_capacity_cfs", label: "Top-of-dam capacity (zero freeboard)", value: roundTo(topOfDamCapacityCfs, 4), unit: "cfs", cite: primaryCites },
-    { key: "provided_freeboard_ft", label: "Provided freeboard", value: roundTo(providedFreeboardFt, 4), unit: "ft", cite: [FHWA_HEC22_ORIFICE_CITATION, USBR_SMALL_DAMS_CITATION] },
+    { key: "provided_freeboard_ft", label: "Provided freeboard", value: unresolved ? null : roundTo(providedFreeboardFt, 4), unit: "ft", cite: [FHWA_HEC22_ORIFICE_CITATION, USBR_SMALL_DAMS_CITATION] },
     { key: "min_freeboard_ft", label: "Minimum required freeboard", value: minFreeboardFt, unit: "ft", cite: [FHWA_HEC22_ORIFICE_CITATION] },
     { key: "freeboard_met", label: "Freeboard requirement met", value: freeboardMet, unit: null, cite: [FHWA_HEC22_ORIFICE_CITATION] },
     { key: "overtopping", label: "Dam overtopping", value: overtopping, unit: null, cite: [USBR_SMALL_DAMS_CITATION] },
