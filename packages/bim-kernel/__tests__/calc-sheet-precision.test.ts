@@ -22,6 +22,25 @@ it("prints the requested input precision without rounding operands or changing o
   expect(text).toContain("Rate | 0.012346 |");
   expect(text).toContain("Amount | 10,000.123 |");
   expect(text).toContain("Total | 123.458 |");
+  expect(text.split("\n")).toContain("Result: Total = 123.458");
+});
+
+it("uses the step's precision on its row and its result without changing the evaluation", () => {
+  const sheet = { ...spec, steps: spec.steps.map((step) => ({ ...step, maximumFractionDigits: 6 })) };
+  const ev = evaluate(sheet);
+  if ("refused" in ev) throw new Error(ev.refused);
+  const original = evaluate(spec);
+  if ("refused" in original) throw new Error(original.refused);
+  expect(ev.values.total).toBe(original.values.total);
+  expect(ev.values.total).toBe(123.458312457);
+  const lines = renderCalcSheet(sheet, ev).text.split("\n");
+  expect(lines).toContain("Total | 123.458312 |  | rate * amount");
+  expect(lines).toContain("Result: Total = 123.458312");
+});
+
+it.each([-1, 1.5, 21, NaN])("refuses invalid step precision %s before formatting", (maximumFractionDigits) => {
+  const steps = spec.steps.map((step) => ({ ...step, maximumFractionDigits }));
+  expect(evaluate({ ...spec, steps })).toMatchObject({ refused: expect.stringContaining("maximumFractionDigits") });
 });
 
 it.each([-1, 1.5, 21, NaN])("refuses invalid input precision %s before formatting", (maximumFractionDigits) => {

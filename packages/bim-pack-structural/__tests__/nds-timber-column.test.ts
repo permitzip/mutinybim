@@ -131,7 +131,11 @@ describe("struct.nds_timber_column (AWC NDS-2024 §3.7 & §3.9.2)", () => {
     expect(ev.values.p_cap).toBeCloseTo(capacity, 8);
     expect(ev.values.axial_dc).toBeGreaterThan(1);
     expect(ev.values.axial_dc).toBeCloseTo(options.P_kips / capacity, 10);
-    expect(renderCalcSheet(spec, ev).text).toContain((options.P_kips / capacity).toFixed(6));
+    const ratio = (options.P_kips / capacity).toFixed(6);
+    const text = renderCalcSheet(spec, ev).text;
+    expect(text).toContain(ratio);
+    expect(text).toContain(`Pure axial utilization P / P_cap | ${ratio} |`);
+    expect(text.split("\n")).toContain(`Result: Governing status: FAIL (Axial D/C) = ${ratio}`);
     expect(out.values.find((v) => v.key === "p_cap_kips")?.value).toBeCloseTo(capacity, 8);
     expect(out.values.find((v) => v.key === "axial_utilization")?.value).toBeGreaterThan(1);
   });

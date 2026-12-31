@@ -275,7 +275,7 @@ export function ndsTimberColumnSheetSpec(request: CalcSheetBuildRequest): CalcSh
       { key: "area", label: "Cross-sectional area A = b x d", formula: "{b} * {d}", unit: "in2" },
       { key: "fc_prime", label: "Adjusted compression design value F'c = Fc* x CP", formula: "{fc_star} * {cp}", unit: "psi" },
       { key: "p_cap", label: "Adjusted axial capacity P_cap = F'c x A / 1000", formula: "{fc_prime} * {area} / 1000", unit: "kip" },
-      { key: "axial_dc", label: "Pure axial utilization P / P_cap", formula: "{p_load} / {p_cap}", unit: "1" },
+      { key: "axial_dc", label: "Pure axial utilization P / P_cap", formula: "{p_load} / {p_cap}", unit: "1", maximumFractionDigits: axialDigits },
     ],
     checks: [],
     citations: [
