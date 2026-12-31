@@ -309,6 +309,7 @@ export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";
 export * from "./kit-structural";
+export type { SteelMomentConnectionCheckResult, SteelMomentConnectionSpec } from "./kit-steel-moment-connection";
 export type { StructuralSheetMaterial, StructuralSheetSetResult, StructuralSheetSetSpec } from "./kit-structural-sheet-set";
 export { PAD_DESIGN_KEYS, type PadFootingAssemblyInputSpec, type PadFootingAssemblyDetail, type PadFootingAssemblyResult, type PadFootingFromModelSpec, type PadFootingFromModelResult, type PadFootingApplySpec, type PadFootingApplyResult, type PadFootingStaleResult } from "./kit-pad-footing";
 export type { FrameWallSpec, WallFramingCutRow, WallFramingHeaderInfo, WallBackingSpec, WallBeamPocketSpec, WallFramingInfo, WallFramingMemberInfo, WallFramingOpeningOverride, WallPlateSplices } from "./kit-wall-framing";

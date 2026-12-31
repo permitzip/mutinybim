@@ -3205,6 +3205,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["geotechnical", "bearing capacity", "general bearing capacity", "vesic", "meyerhof", "hansen", "water table", "consolidation settlement", "primary consolidation", "layered clay", "terzaghi", "immediate settlement", "elastic settlement", "steinbrenner", "shallow foundation", "footing settlement", "soil", "ctx.calc"],
   },
   {
+    name: "steel-moment-connection",
+    title: "Steel beam-to-column moment connection check (AISC 360-22 Ch. J10)",
+    builds: "Runs struct.steel_moment_connection via structural.steelMomentConnection on both a heavy bare column (W18X50 to W14X132) and a reinforced column with continuity plates and web doubler plate (W24X76 to W14X61), checking all five AISC 360-22 Section J10 limit states (flange local bending J10.1, web local yielding J10.2, web local crippling J10.3, web compression buckling J10.5, panel-zone shear J10.6) and J10.8 plate sizing, then places both as live calculation blocks on a new sheet.",
+    topics: ["structural calc", "steel moment connection", "moment connection", "AISC 360", "AISC 360-22", "Chapter J10", "J10.1", "J10.2", "J10.3", "J10.5", "J10.6", "J10.8", "flange local bending", "web local yielding", "web local crippling", "web compression buckling", "panel zone shear", "continuity plates", "doubler plate", "welded flange", "struct.steel_moment_connection", "calc block"],
+  },
+  {
     name: "modeled-shear-wall",
     title: "Modeled shear wall check (from modeled walls and openings)",
     builds: "Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, sourced dead load and uplift, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.",

@@ -424,3 +424,28 @@ export {
   type FoundationSiteReceipt,
   type FoundationSupportedMemberReceipt,
 } from "./foundation-handoff";
+export { STEEL_W_SHAPES, lookupSteelWShape, normalizeSteelWShapeName, type SteelWShape } from "./steel-w-shapes";
+export {
+  AISC_J10_CITES,
+  STEEL_MOMENT_CONNECTION_CALC,
+  STEEL_MOMENT_CONNECTION_CALC_ID,
+  STEEL_MOMENT_CONNECTION_CALC_VERSION,
+  STEEL_MOMENT_CONNECTION_EXAMPLE,
+  STEEL_MOMENT_CONNECTION_SCOPE_NOTE,
+  runSteelMomentConnection,
+  steelMomentConnection,
+  steelMomentConnectionInputSchema,
+  type ContinuityPlateSummary,
+  type DoublerPlateSummary,
+  type MomentConnectionLimitCheck,
+  type SteelMomentConnectionInput,
+  type SteelMomentConnectionResult,
+} from "./steel-moment-connection";
+export { STEEL_MOMENT_CONNECTION_REFERENCES } from "./steel-moment-connection-references";
+export {
+  STEEL_MOMENT_CONNECTION_OPTION_KEYS,
+  STEEL_MOMENT_CONNECTION_SHEET,
+  STEEL_MOMENT_CONNECTION_SHEET_ID,
+  steelMomentConnectionInputsFromOptions,
+  steelMomentConnectionSheetSpec,
+} from "./steel-moment-connection-sheet";

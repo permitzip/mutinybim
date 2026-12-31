@@ -135,6 +135,18 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   the credit exceeds the ordinary wind stability screen. The chord arm equals
   pier length less twice `hold_down_offset_in`. Five hand-worked reference
   cases include a simultaneous gravity and uplift example.
+- **Steel beam-to-column moment connection** (`struct.steel_moment_connection`):
+  AISC 360-22 Chapter J10 (LRFD) welded-flange rolled W-shape beam-to-column
+  moment connection check, run with `ctx.calc` (no model needed) and as a live
+  calculation sheet block (`CALC_SHEET_POINT`). Evaluates flange local bending
+  (§J10.1, Eq. J10-1), web local yielding (§J10.2, Eq. J10-2/J10-3), web local
+  crippling (§J10.3, Eq. J10-4/J10-5a/J10-5b), two-sided opposing web
+  compression buckling (§J10.5, Eq. J10-8), and web panel-zone shear (§J10.6,
+  Eq. J10-9..J10-12 elastic/inelastic with column axial-load reduction
+  `Pr/Pc`), plus transverse continuity plate and web doubler plate sizing and
+  verification (§J10.8 / Table B4.1a), distance-to-member-end reductions, and
+  optional beam plastic-moment demand (`use_beam_plastic_moment` with optional
+  `ry`). Four hand-worked reference cases ship pinned to `1.0.0`.
 - **A standalone W-beam strength calc** (`struct.w_beam_strength`): explicit
   LRFD or ASD moment and shear demands, material properties, restraint inputs
   and a property-verified section catalogue are required. It applies AISC

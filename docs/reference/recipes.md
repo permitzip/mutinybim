@@ -609,6 +609,18 @@ Distribute seismic base shear V vertically across story levels with `struct.asce
 
 Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Steel beam-to-column moment connection (AISC 360-22 J10)
+
+Task: steel moment connection
+
+Check a welded-flange rolled W-shape beam-to-column moment connection per AISC 360-22 Chapter J10 (LRFD) using `structural.steelMomentConnection` (or `ctx.calc` with `struct.steel_moment_connection`), evaluating flange local bending (J10.1), web local yielding (J10.2), web local crippling (J10.3), two-sided web compression buckling (J10.5), and elastic/inelastic panel-zone shear (J10.6 with Pr/Pc axial reduction), plus J10.8 continuity plate and web doubler plate sizing and live calculation sheet blocks.
+
+1. Run structural.steelMomentConnection(ctx, spec) with beam_section, column_section, story_height_ft, mu_kip_ft (or use_beam_plastic_moment: true with optional ry), column_location, beam_side, at_column_top, pu_column_kip, panel_zone_inelastic, and optional continuity_plate_thickness_in / doubler_plate_thickness_in.
+2. Inspect status ('PASS' | 'FAIL'), governingLimitState, governingDcr, continuityPlateRequired, minContinuityPlateThicknessIn, doublerPlateRequired, minDoublerPlateThicknessIn, and detail.checks (j10_1..j10_6).
+3. Place a live calculation block on a sheet via documents.placeCalcBlock(ctx, sheet, 'struct.steel_moment_connection', at, { title, options: structural.steelMomentConnectionSheetOptions(spec) }).
+
+Uses: `structural.steelMomentConnection`, `structural.steelMomentConnectionSheetOptions`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

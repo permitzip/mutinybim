@@ -3705,6 +3705,59 @@ export interface PadFootingAssemblyDetail {
   readonly input: PadFootingAssemblyInputSpec;
 }
 export interface PadFootingAssemblyResult { readonly calc: "struct.pad_footing_assembly"; readonly status: PadFootingStatus; readonly detail: PadFootingAssemblyDetail; readonly calculation: RunResult }
+export interface SteelMomentConnectionWShape {
+  readonly id: string; readonly d: number; readonly bf: number; readonly tw: number; readonly tf: number; readonly kdes: number; readonly A: number; readonly Ix: number; readonly Sx: number; readonly Zx: number;
+}
+export interface SteelMomentConnectionSpec {
+  readonly mark?: string; readonly beam_section: string; readonly column_section: string;
+  readonly fy_beam_ksi?: number; readonly fy_column_ksi?: number; readonly e_ksi?: number;
+  readonly column_location?: "interior" | "exterior"; readonly beam_side?: "one_sided" | "two_sided";
+  readonly at_column_top?: boolean; readonly distance_to_end_in?: number; readonly story_height_ft: number;
+  readonly pu_column_kip?: number; readonly mu_kip_ft?: number; readonly mu2_kip_ft?: number;
+  readonly use_beam_plastic_moment?: boolean; readonly ry?: number;
+  readonly weld_leg_in?: number; readonly bearing_length_in?: number; readonly panel_zone_inelastic?: boolean;
+  readonly continuity_plate_thickness_in?: number; readonly continuity_plate_fy_ksi?: number;
+  readonly doubler_plate_thickness_in?: number; readonly doubler_plate_fy_ksi?: number;
+}
+export interface MomentConnectionLimitCheck {
+  readonly id: "j10_1" | "j10_2" | "j10_3" | "j10_5" | "j10_6"; readonly name: string; readonly clause: string; readonly equation: string;
+  readonly phi: number; readonly applicable: boolean; readonly endReduced: boolean;
+  readonly demandKip: number; readonly nominalRnKip: number; readonly phiRnKip: number; readonly bareDcr: number; readonly barePass: boolean;
+  readonly effectivePhiRnKip: number; readonly effectiveDcr: number; readonly effectivePass: boolean;
+  readonly status: "PASS" | "FAIL" | "N/A"; readonly note: string;
+}
+export interface ContinuityPlateSummary {
+  readonly required: boolean; readonly tensionRequired: boolean; readonly compressionRequired: boolean;
+  readonly governingDeficitKip: number; readonly fyKsi: number; readonly widthPerSideIn: number; readonly requiredAreaIn2: number;
+  readonly slendernessLimit: number; readonly minThicknessIn: number; readonly providedThicknessIn: number | null;
+  readonly providedWidthToThickness: number | null; readonly slendernessOk: boolean | null; readonly minThicknessOk: boolean | null;
+  readonly addedCapacityKip: number; readonly status: "NOT_REQUIRED" | "REQUIRED_NOT_PROVIDED" | "PASS" | "FAIL";
+}
+export interface DoublerPlateSummary {
+  readonly required: boolean; readonly deficitKip: number; readonly fyKsi: number; readonly axialFactor: number;
+  readonly minThicknessIn: number; readonly providedThicknessIn: number | null; readonly addedCapacityKip: number;
+  readonly status: "NOT_REQUIRED" | "REQUIRED_NOT_PROVIDED" | "PASS" | "FAIL";
+}
+export interface SteelMomentConnectionResult {
+  readonly beam: SteelMomentConnectionWShape; readonly column: SteelMomentConnectionWShape;
+  readonly columnLocation: "interior" | "exterior"; readonly beamSide: "one_sided" | "two_sided";
+  readonly atColumnTop: boolean; readonly distanceToEndIn: number | null; readonly bearingLengthIn: number; readonly clearWebHeightHcIn: number;
+  readonly fyBeamKsi: number; readonly fyColumnKsi: number; readonly eKsi: number; readonly storyHeightFt: number;
+  readonly puColumnKip: number; readonly columnPyKip: number; readonly axialRatioPrOverPc: number;
+  readonly momentBasis: string; readonly mu1KipFt: number; readonly mu2KipFt: number; readonly beamPhiMpKipFt: number; readonly beamFlexuralDcr: number;
+  readonly flangeForce1Kip: number; readonly flangeForce2Kip: number; readonly flangeForceKip: number;
+  readonly columnShearKip: number; readonly panelZoneShearKip: number; readonly panelZoneInelastic: boolean;
+  readonly checks: { readonly j10_1: MomentConnectionLimitCheck; readonly j10_2: MomentConnectionLimitCheck; readonly j10_3: MomentConnectionLimitCheck; readonly j10_5: MomentConnectionLimitCheck; readonly j10_6: MomentConnectionLimitCheck };
+  readonly continuityPlate: ContinuityPlateSummary; readonly doublerPlate: DoublerPlateSummary;
+  readonly governingDcr: number; readonly governingLimitState: string; readonly overallStatus: "PASS" | "FAIL";
+}
+export interface SteelMomentConnectionCheckResult {
+  readonly calc: "struct.steel_moment_connection"; readonly status: "PASS" | "FAIL";
+  readonly governingDcr: number; readonly governingLimitState: string;
+  readonly continuityPlateRequired: boolean; readonly minContinuityPlateThicknessIn: number;
+  readonly doublerPlateRequired: boolean; readonly minDoublerPlateThicknessIn: number;
+  readonly detail: SteelMomentConnectionResult; readonly calculation: RunResult;
+}
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
