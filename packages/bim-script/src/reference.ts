@@ -8621,7 +8621,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -9550,6 +9550,11 @@ export interface Camera3dSpec {
   fovDeg?: number; orthoHeight?: Measure; projection?: "perspective" | "orthographic";
 }
 export interface View3dSpec extends Camera3dSpec {
+  /** Save a Walk photo in this model. Give a project fileId or a small inline picture uri. The pose supplies the perspective camera. */
+  walkPhoto?: {
+    image: { name: string; mime: "image/png" | "image/jpeg"; fileId?: string; uri?: string };
+    pose: { feetMm: { x: number; y: number; z: number }; eyeHeightMm: number; yawRad: number; pitchRad: number; fovDeg: number; behind: boolean; flying: boolean; crouched: boolean };
+  };
   name: string; fitElements?: readonly string[]; fitRegion?: { min: Point3Spec; max: Point3Spec };
   cropBox?: CropBox3dSpec; cropView?: boolean; showCropBox?: boolean; id?: string;
 }
@@ -12736,6 +12741,113 @@ export interface RiskReport {
   readonly notChecked: number;
   /** With changes: given counts distinct contributors, changedCount counts edited records when supplied. Contributors may be located in a bucket, unlocated (no room or level), removed (not in the model now, told only with reads.all), notRead (not in a partial read) or outside the filter. */
   readonly changes?: { readonly label: string; readonly given: number; readonly changedCount?: number; readonly located: number; readonly unlocated: number; readonly removed: number; readonly notRead: number; readonly outside: number; readonly unlocatedIds: readonly string[]; readonly removedIds: readonly string[]; readonly notReadIds: readonly string[] };
+}
+export type RiskTrendDirection = "down" | "up" | "unchanged" | "new" | "resolved";
+export type RiskTrendBucketStatus = "kept" | "added" | "removed" | "transient";
+export interface RiskSpatialSnapshot {
+  readonly existingKeys: readonly string[];
+  readonly roomAreas: Readonly<Record<string, number>>;
+  readonly levelAreas: Readonly<Record<string, number>>;
+}
+export interface RiskTrendMilestoneInput {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly report: RiskReport;
+  readonly spatial?: RiskSpatialSnapshot;
+}
+export interface RiskTrendSpec {
+  /** Saved version ids or exact names from the Versions panel (2 to 10, earlier first), matching reads.riskTrend.versions. */
+  readonly versions?: readonly string[];
+  /** Explicit ordered milestone snapshots ({ label, versionId?, revision, report }) computed in-script. */
+  readonly snapshots?: readonly RiskTrendMilestoneInput[];
+  /** At most this many buckets (default 20, at most 200). */
+  readonly maxBuckets?: number;
+}
+export interface RiskTrendMilestone {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly totals: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly unlocatedTotal: number;
+}
+export interface RiskTrendPoint {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly present: boolean;
+  readonly area: number | null;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly density: Readonly<Record<string, number>> | null;
+  readonly deltaTotal: number | null;
+  readonly deltaBySource: Readonly<Record<string, number>> | null;
+  readonly deltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendBucket {
+  readonly key: string;
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly roomId?: string;
+  readonly roomName?: string;
+  readonly roomNumber?: string;
+  readonly status: RiskTrendBucketStatus;
+  readonly points: readonly RiskTrendPoint[];
+  readonly latestTotal: number;
+  readonly latestDensity: number | null;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly netDeltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendLevel {
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly points: readonly RiskTrendPoint[];
+  readonly latestTotal: number;
+  readonly latestDensity: number | null;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly netDeltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendUnlocatedPoint {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly deltaTotal: number | null;
+  readonly deltaBySource: Readonly<Record<string, number>> | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendUnlocated {
+  readonly points: readonly RiskTrendUnlocatedPoint[];
+  readonly latestTotal: number;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendReport {
+  readonly bucket: "room" | "level";
+  readonly units: "imperial" | "metric";
+  readonly areaUnit: "sf" | "m²";
+  readonly densityPer: "1,000 sf" | "100 m²";
+  readonly sources: readonly RiskSource[];
+  readonly milestones: readonly RiskTrendMilestone[];
+  /** Sorted by latest total descending, then peak total descending: a sort, not a score. */
+  readonly buckets: readonly RiskTrendBucket[];
+  readonly omittedBuckets: number;
+  readonly levels: readonly RiskTrendLevel[];
+  readonly unlocated: RiskTrendUnlocated;
+  readonly overall: {
+    readonly latestTotal: number;
+    readonly netDeltaTotal: number | null;
+    readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+    readonly direction: RiskTrendDirection | null;
+  };
 }
 export interface OpenEndDisposition {
   readonly status: ConnectorDispositionStatus;
@@ -18190,7 +18302,7 @@ export interface CivilCadastralParcel {
   readonly grid: readonly { readonly easting: number; readonly northing: number }[];
   /** Model plan corners, mm. */
   readonly model: readonly { readonly x: number; readonly y: number }[];
-  readonly comparison?: { readonly zoneId: string; readonly toleranceMm: number; readonly maxGapMm: number; readonly class: "within_tolerance" | "outside_tolerance" };
+  readonly comparison?: { readonly zoneId: string; readonly toleranceMm: number; readonly maxGapMm: number; readonly maxEdgeGapMm: number; readonly class: "within_tolerance" | "outside_tolerance" };
   readonly proposedZone: { readonly type: "create_zone"; readonly zoneId: string; readonly name: string; readonly purpose: "civil.parcel"; readonly outline: { readonly levelId: string; readonly outline: readonly { readonly x: number; readonly y: number }[] } } | null;
   readonly note: string;
 }
@@ -18350,39 +18462,128 @@ export interface CivilYieldStudy {
   readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];
 }
 export type CivilEdgeRole = "front" | "side" | "rear";
-/** A setback with its source, or \`fromParcel: true\` for the feet value civil.setZoningRequirements stored on the parcel. */
+/** Explicit height measurement datum or basis (e.g. "grade", "datum", or ordinance text). */
+export type CivilHeightBasis = "grade" | "datum" | (string & {});
+/** A setback with its source, or \`fromParcel: true\` for the setback stored on the parcel (mm or legacy ft). */
 export type CivilSetbackControl =
   | { readonly value: Measure; readonly source: string; readonly verified?: boolean }
   | { readonly fromParcel: true; readonly source?: string; readonly verified?: boolean };
+/** Height cap Measure with explicit basis/datum, \`fromParcel: true\`, or \`{ none: true }\`. */
+export type CivilHeightCapControl =
+  | { readonly value: Measure; readonly basis: CivilHeightBasis; readonly source: string; readonly verified?: boolean }
+  | { readonly fromParcel: true; readonly basis?: CivilHeightBasis; readonly source?: string; readonly verified?: boolean }
+  | { readonly none: true; readonly source: string; readonly verified?: boolean };
+/** Maximum FAR ratio control, \`fromParcel: true\`, or \`{ none: true }\`. */
+export type CivilRatioControl =
+  | { readonly value: number; readonly source: string; readonly verified?: boolean }
+  | { readonly fromParcel: true; readonly source?: string; readonly verified?: boolean }
+  | { readonly none: true; readonly source: string; readonly verified?: boolean };
+/** Maximum lot coverage percentage (0–100), \`fromParcel: true\`, or \`{ none: true }\`. */
+export type CivilCoverageControl =
+  | { readonly value: number; readonly source: string; readonly verified?: boolean }
+  | { readonly fromParcel: true; readonly source?: string; readonly verified?: boolean }
+  | { readonly none: true; readonly source: string; readonly verified?: boolean };
+export type CivilZoningControlStatus = "verified" | "unverified" | "not_set" | "none";
+export type CivilZoningCheckResultCode = "pass" | "fail" | "not_checked" | "not_set";
+export interface CivilZoningEnvelopePoint3 { readonly x: Measure; readonly y: Measure; readonly z: Measure }
+export interface CivilZoningEnvelope3D {
+  readonly baseElevation: Measure; readonly topElevation: Measure; readonly heightCap: Measure;
+  readonly heightBasis: string; readonly baseElevationSource: string;
+  readonly maxEnvelopeVolume: Measure; readonly maxEnvelopeVolumeM3: number; readonly approximate: boolean;
+  readonly prism: {
+    readonly bottomRing: readonly CivilZoningEnvelopePoint3[];
+    readonly topRing: readonly CivilZoningEnvelopePoint3[];
+    readonly sideFaces: readonly (readonly [CivilZoningEnvelopePoint3, CivilZoningEnvelopePoint3, CivilZoningEnvelopePoint3, CivilZoningEnvelopePoint3])[];
+  };
+}
+export interface CivilZoningLotArea {
+  readonly drawn: Measure | null; readonly recorded: Measure | null; readonly used: Measure | null;
+  readonly basis: "recorded" | "drawn"; readonly basisNote: string;
+}
+export interface CivilZoningControlSummary {
+  readonly control: "setbacks" | "height" | "coverage" | "far"; readonly label: string; readonly limit: string;
+  readonly numericLimit: number | null; readonly basis: string | null; readonly source: string | null;
+  readonly verified: boolean; readonly status: CivilZoningControlStatus;
+}
 export interface CivilZoningEnvelopeSpec {
   readonly display: "imperial" | "metric";
   /** One role per parcel edge, in outline order: edge 0 runs from the parcel's first point to its second. */
   readonly edges?: readonly CivilEdgeRole[];
   /** A setback for each role the edges use. A missing one gives not_checked naming it. */
   readonly setbacks?: { readonly front?: CivilSetbackControl; readonly side?: CivilSetbackControl; readonly rear?: CivilSetbackControl };
+  /** Optional height cap Measure (metric or imperial) with explicit measurement datum/basis. */
+  readonly heightCap?: CivilHeightCapControl;
+  /** Optional base elevation Measure for the 3D envelope. Defaults to the parcel's level elevation or 0. */
+  readonly baseElevation?: Measure;
+  /** Optional maximum FAR control. Unset reports not_set. */
+  readonly maxFar?: CivilRatioControl;
+  /** Optional maximum lot coverage percentage (0–100). Unset reports not_set. */
+  readonly maxLotCoverage?: CivilCoverageControl;
+  /** Optional deed/plat recorded lot area Measure. */
+  readonly recordedLotArea?: Measure;
+  /** Explicitly choose whether ratio checks use "recorded" or "drawn" lot area. */
+  readonly lotAreaBasis?: "recorded" | "drawn";
   /** The drawn setback zone to check. Left out: the one civil.setback zone inside the parcel, if exactly one. */
   readonly drawnZone?: string;
+}
+export interface CivilZoningCheckSpec extends CivilZoningEnvelopeSpec {
+  /** Optional massing option group id to check instead of the parcel's whole modeled building(s). */
+  readonly group?: string;
 }
 export interface CivilZoningEnvelope {
   readonly schema: "civil-zoning-envelope/1";
   readonly parcelId: string; readonly parcelName: string | null;
-  /** derived: every edge has a role and a verified setback. not_checked: missing (no footprint) or unverified (footprint shown). blocked: no parcel outline, or the offset can't be worked. */
+  /** derived: every edge has a role and every supplied control is verified. not_checked: missing or unverified control. blocked: no parcel outline, or the offset can't be worked. */
   readonly state: "derived" | "not_checked" | "blocked";
   /** exact (convex parcel) or approximate (concave: edges moved in, corners mitred). */
   readonly geometry: "exact" | "approximate" | null;
+  readonly approximate: boolean;
   readonly reasons: readonly string[]; readonly missing: readonly string[]; readonly unverified: readonly string[];
   readonly display: "imperial" | "metric";
   readonly parcelArea: Measure | null;
+  readonly lotArea: CivilZoningLotArea;
   /** Counter-clockwise. Empty when the setbacks leave nothing; null when not worked. */
   readonly footprint: readonly PlanPoint[] | null;
   readonly footprintArea: Measure | null;
+  /** 3D buildable envelope prism when heightCap is supplied and footprint is non-empty; null otherwise. */
+  readonly envelope3d: CivilZoningEnvelope3D | null;
   readonly edges: readonly { readonly index: number; readonly role: CivilEdgeRole | null; readonly from: PlanPoint; readonly to: PlanPoint; readonly length: Measure; readonly setback: Measure | null; readonly source: string | null; readonly verified: boolean }[];
+  readonly controls: readonly CivilZoningControlSummary[];
   /** The drawn setback zone against the footprint. outside: it reaches past a setback (stale or wrong). */
   readonly drawn: {
     readonly zoneId: string; readonly zoneName: string | null; readonly area: Measure;
     readonly fit: "matches" | "inside" | "outside"; readonly message: string;
     readonly breaches: readonly { readonly edge: number; readonly role: CivilEdgeRole; readonly over: Measure }[];
   } | null;
+}
+export interface CivilZoningCheckControlRow {
+  readonly control: "setbacks" | "height" | "coverage" | "far"; readonly label: string;
+  readonly value: string; readonly limit: string; readonly source: string | null;
+  readonly verified: boolean; readonly result: CivilZoningCheckResultCode; readonly detail: string;
+}
+export interface CivilZoningEncroachment {
+  readonly elementId: string; readonly area: Measure;
+  readonly vertices: readonly { readonly at: PlanPoint; readonly over: Measure | null }[];
+  readonly regions: readonly { readonly outline: readonly PlanPoint[]; readonly area: Measure }[];
+}
+export interface CivilZoningCheckBuildingSummary {
+  readonly floorIds: readonly string[]; readonly roofIds: readonly string[]; readonly highestElementId: string | null;
+  readonly unreadable: readonly { readonly id: string; readonly reason: string }[];
+  readonly footprint: Measure | null; readonly grossFloorArea: Measure | null;
+  readonly baseElevation: Measure | null; readonly topElevation: Measure | null;
+  readonly height: Measure | null; readonly heightBasis: string | null;
+  readonly coveragePct: number | null; readonly far: number | null;
+}
+export interface CivilZoningCheck {
+  readonly schema: "civil-zoning-check/1";
+  readonly parcelId: string; readonly parcelName: string | null; readonly groupId: string | null;
+  readonly display: "imperial" | "metric";
+  readonly overall: "pass" | "fail" | "not_checked" | "blocked";
+  readonly envelope: CivilZoningEnvelope; readonly lotArea: CivilZoningLotArea;
+  readonly building: CivilZoningCheckBuildingSummary;
+  readonly controls: readonly CivilZoningCheckControlRow[];
+  readonly encroachments: readonly CivilZoningEncroachment[];
+  readonly reasons: readonly string[];
 }
 /** One band of storeys for building.stackFloors. inset is measured from the outline, not the band below. */
 export interface MassingBandSpec { readonly storeys: number; readonly use: string; readonly floorToFloor: Measure; readonly inset?: Measure }
@@ -19126,12 +19327,19 @@ export interface CivilSitePlanGraphicsSpec {
   readonly finishedFloorSlabId?: string | null;
   /** "datum" reads a tied vertical datum. "project" (default) reads project elevations. */
   readonly elevations?: "datum" | "project";
+  /** Live derived buildable-envelope overlay drawn on site plans from per-edge setbacks and optional height cap. */
+  readonly zoningEnvelope?: {
+    readonly parcelId: string; readonly edges: readonly CivilEdgeRole[];
+    readonly setbacks: { readonly front?: CivilSetbackControl; readonly side?: CivilSetbackControl; readonly rear?: CivilSetbackControl };
+    readonly heightCap?: CivilHeightCapControl; readonly showEdgeLabels?: boolean;
+  };
 }
 export interface CivilZoningRequirementsSpec {
   readonly parcelNumber?: string; readonly zoningDistrict?: string; readonly deedRef?: string;
-  readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number;
+  readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number; readonly maxLotCoveragePct?: number;
   readonly iteLandUseCode?: string; readonly parkingRatioPer1000Sf?: number; readonly requiredLoadingSpaces?: number;
   readonly frontSetback?: Measure | number; readonly sideSetback?: Measure | number; readonly rearSetback?: Measure | number;
+  readonly heightCap?: Measure; readonly heightCapBasis?: string; readonly recordedLotArea?: Measure;
 }
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }

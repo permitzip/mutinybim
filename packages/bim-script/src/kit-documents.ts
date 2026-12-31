@@ -1395,6 +1395,8 @@ export interface Crop3dSpec {
 
 /** A saved 3D view with optional camera (`fovDeg`, `lookFrom`, `eye`/`target`), projection, and 3D crop box. */
 export interface View3dSpec extends Camera3dSpec {
+  /** A project image and its original Walk position. This supplies the camera. */
+  readonly walkPhoto?: NonNullable<ViewProps["walkPhoto"]>;
   /** Per-link display keyed by link or model ID. Explicit category visibility includes that category overhead in printed 3D views. */
   readonly references?: Extract<Command, { type: "create_3d_view" }>["references"];
   readonly name: string;
@@ -2996,7 +2998,7 @@ const VERTICAL_VIEW_OPTIONS = knownOptionKeys<VerticalViewSpec>({
 const CAMERA_KEYS = { lookFrom: true, eye: true, target: true, up: true, fovDeg: true, orthoHeight: true, projection: true } as const;
 const CAMERA_OPTIONS = knownOptionKeys<Camera3dSpec>(CAMERA_KEYS);
 const VIEW_3D_OPTIONS = knownOptionKeys<View3dSpec>({
-  ...CAMERA_KEYS, references: true, name: true, fitElements: true, fitRegion: true, cropBox: true, cropView: true, showCropBox: true, id: true,
+  ...CAMERA_KEYS, walkPhoto: true, references: true, name: true, fitElements: true, fitRegion: true, cropBox: true, cropView: true, showCropBox: true, id: true,
 });
 type CropBox3dCorners = Extract<CropBox3dSpec, { readonly min: Point3Spec }>;
 const CROP_BOX_3D_CORNER_OPTIONS = knownOptionKeys<CropBox3dCorners>({ min: true, max: true });
@@ -5828,6 +5830,7 @@ export const documents = {
       type: "create_3d_view",
       viewId,
       name: spec.name,
+      ...(spec.walkPhoto ? { walkPhoto: spec.walkPhoto } : {}),
       ...(resolved.camera ? { camera: resolved.camera } : {}),
       ...(!resolved.camera && spec.lookFrom ? { lookFrom: spec.lookFrom } : {}),
       ...(!resolved.camera && spec.fovDeg !== undefined ? { fovDeg: spec.fovDeg } : {}),

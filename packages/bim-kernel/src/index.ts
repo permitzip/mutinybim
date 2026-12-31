@@ -153,6 +153,7 @@ export * from "./drawing/fitting-insulation-shell";
 export { FaceIndex, planeOf, sectionProjector, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
 export * from "./crop";
 export * from "./view3d";
+export * from "./walk/photo-camera";
 export { closestSegmentPair3, convexFaceDistance3, sweepContact3 } from "./segment-distance3";
 export { firstSegmentGap3 } from "./polygon-clip3";
 export * from "./walk/place";
