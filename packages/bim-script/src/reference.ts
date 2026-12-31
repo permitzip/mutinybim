@@ -16778,6 +16778,116 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export type BoosterSystemType = "flush_valve" | "flush_tank";
+export type BoosterArrangement = "simplex" | "duplex_50_50" | "duplex_100_100" | "triplex_50_50_50" | "triplex_33_33_33";
+export type BoosterSizingStatus = "PASS" | "REVIEW";
+export interface BoosterPumpSizingSpec {
+  readonly mark?: string;
+  readonly design_flow_gpm?: number;
+  readonly total_wsfu?: number;
+  readonly system_type?: BoosterSystemType;
+  readonly min_suction_psi: number;
+  readonly max_suction_psi?: number;
+  readonly pump_elevation_ft?: number;
+  readonly suction_friction_loss_psi?: number;
+  readonly highest_fixture_elevation_ft: number;
+  readonly min_fixture_residual_psi?: number;
+  readonly meter_loss_psi?: number;
+  readonly rpz_loss_psi?: number;
+  readonly piping_friction_loss_psi?: number;
+  readonly safety_margin_psi?: number;
+  readonly lowest_fixture_elevation_ft?: number;
+  readonly max_allowed_pressure_psi?: number;
+  readonly arrangement?: BoosterArrangement;
+  readonly pump_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly service_factor_margin?: number;
+  readonly site_elevation_ft?: number;
+  readonly water_temp_f?: number;
+  readonly npshr_ft?: number;
+  readonly npsh_margin_ft?: number;
+  readonly min_cycle_minutes?: number;
+  readonly low_flow_shutdown_gpm?: number;
+  readonly cut_in_psi?: number;
+  readonly cut_out_psi?: number;
+  readonly precharge_psi?: number;
+}
+export interface BoosterPumpSizingDetail {
+  readonly mark: string | null;
+  readonly status: BoosterSizingStatus;
+  readonly flowSource: "explicit_gpm" | "hunter_wsfu";
+  readonly totalWsfu: number | null;
+  readonly systemType: BoosterSystemType | null;
+  readonly designFlowGpm: number;
+  readonly minSuctionPsi: number;
+  readonly maxSuctionPsi: number;
+  readonly pumpElevationFt: number;
+  readonly suctionFrictionLossPsi: number;
+  readonly minSuctionAtPumpPsi: number;
+  readonly highestFixtureElevationFt: number;
+  readonly staticHeadPsi: number;
+  readonly minFixtureResidualPsi: number;
+  readonly meterLossPsi: number;
+  readonly rpzLossPsi: number;
+  readonly pipingFrictionLossPsi: number;
+  readonly safetyMarginPsi: number;
+  readonly requiredDischargePsi: number;
+  readonly boostRequired: boolean;
+  readonly boostPsi: number;
+  readonly tdhFt: number;
+  readonly lowestFixtureElevationFt: number;
+  readonly maxAllowedPressurePsi: number;
+  readonly maxStaticLowestPsi: number;
+  readonly overpressurePsi: number;
+  readonly prvRequired: boolean;
+  readonly prvThresholdElevationFt: number | null;
+  readonly pressureZoneRecommendation: string;
+  readonly arrangement: BoosterArrangement;
+  readonly arrangementLabel: string;
+  readonly totalPumps: number;
+  readonly dutyPumps: number;
+  readonly standbyPumps: number;
+  readonly pumpFlowGpm: number;
+  readonly firmCapacityGpm: number;
+  readonly pumpEfficiency: number;
+  readonly motorEfficiency: number;
+  readonly serviceFactorMargin: number;
+  readonly whpPerPump: number;
+  readonly bhpPerPump: number;
+  readonly requiredMotorHp: number;
+  readonly selectedMotorHp: number | null;
+  readonly motorInputKwPerPump: number;
+  readonly totalDutyKw: number;
+  readonly siteElevationFt: number;
+  readonly waterTempF: number;
+  readonly atmosphericPressurePsi: number;
+  readonly vaporPressurePsi: number;
+  readonly npshaFt: number;
+  readonly npshrFt: number;
+  readonly npshMarginRequiredFt: number;
+  readonly cavitationMarginFt: number;
+  readonly cavitationOk: boolean;
+  readonly minCycleMinutes: number;
+  readonly tankCycleFlowGpm: number;
+  readonly cutInPsi: number;
+  readonly cutOutPsi: number;
+  readonly prechargePsi: number;
+  readonly tankAcceptanceFactor: number;
+  readonly tankDrawdownGal: number;
+  readonly tankTotalGal: number;
+  readonly warnings: readonly string[];
+}
+export interface BoosterPumpSizingRun {
+  readonly calc: "plumbing.booster_pump_sizing";
+  readonly status: BoosterSizingStatus;
+  readonly detail: BoosterPumpSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface BoosterPumpSizingBlockResult {
+  readonly template: "plumbing.booster_pump_sizing";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface ExpansionTankSpec {
   readonly tank: string;
   /** The most pressure the system may reach at the tank: some way below the relief valve's setting. */

@@ -65,6 +65,16 @@ export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePrevie
 import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type PlaceRoofScupperSpec } from "./kit-roof-scupper";
 export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
+import { boosterPump } from "./kit-booster-pump-sizing";
+export type {
+  BoosterArrangement,
+  BoosterPumpSizingBlockResult,
+  BoosterPumpSizingDetail,
+  BoosterPumpSizingRun,
+  BoosterPumpSizingSpec,
+  BoosterSizingStatus,
+  BoosterSystemType,
+} from "./kit-booster-pump-sizing";
 import { READ_FIXTURE_SYMBOLS_OPTIONS, readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
@@ -1822,6 +1832,7 @@ export interface WetTreeReport {
 }
 
 export const plumbing = {
+  ...boosterPump,
   setFixtureUnits,
   fixtureUnitSources,
 

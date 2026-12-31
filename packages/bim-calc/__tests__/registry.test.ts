@@ -169,6 +169,7 @@ describe("the catalogue", () => {
       "nec.size_circuit",
       "nec.voltage_drop",
       "nec.wireway_fill",
+      "plumbing.booster_pump_sizing",
       "plumbing.building_sewer",
       "plumbing.gas_system",
       "plumbing.grease_interceptor",

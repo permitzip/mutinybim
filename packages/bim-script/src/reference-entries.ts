@@ -8787,6 +8787,21 @@ export default defineScript({
     example: kitExampleSource("indirect-waste-review"),
   },
   {
+    name: "plumbing.boosterPumpSizing",
+    summary: "Size a domestic cold water booster pump package per ASPE Vol. 2 Ch. 5 and IPC 604.3 / 604.8 (`plumbing.booster_pump_sizing`). Accepts either explicit peak `design_flow_gpm` or `total_wsfu` + `system_type` (`flush_valve` | `flush_tank`) using Hunter's curve, computes static head, required discharge pressure, boost pressure, and Total Dynamic Head (TDH), evaluates IPC 604.8 maximum static pressure (80 psi PRV threshold and pressure-zone guidance), sizes simplex/duplex/triplex lead-lag staging with firm capacity, WHP, BHP, NEMA standard motor HP, and electrical kW, verifies cavitation margin (NPSHa vs NPSHr adjusted for site elevation and water temperature), and sizes the low-flow shutdown hydropneumatic diaphragm tank via Boyle's Law acceptance factor. Read-only; place on a sheet with `plumbing.boosterPumpSizingBlock`.",
+    signature: "boosterPumpSizing(ctx: ScriptContext, spec: BoosterPumpSizingSpec): BoosterPumpSizingRun",
+    topics: ["booster pump", "domestic water booster", "booster pump sizing", "total dynamic head", "TDH", "lead lag pump", "triplex booster", "duplex booster", "NPSHa", "cavitation", "hydropneumatic tank", "pressure zone", "IPC 604.8", "ASPE booster", "plumbing.booster_pump_sizing"],
+    searchPhrases: ["domestic water booster pump sizing", "booster pump TDH and motor HP", "ASPE booster pump lead lag staging", "hydropneumatic pressure tank sizing", "IPC 604.8 80 psi PRV zone"],
+    example: kitExampleSource("booster-pump-sizing"),
+  },
+  {
+    name: "plumbing.boosterPumpSizingBlock",
+    summary: "Build a live `plumbing.booster_pump_sizing` calculation sheet block specification (`{ template, options }`) for `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`. Validates all inputs through the same schema as `plumbing.boosterPumpSizing` so sheet output and script results always match.",
+    signature: "boosterPumpSizingBlock(spec: BoosterPumpSizingSpec): BoosterPumpSizingBlockResult",
+    topics: ["booster pump sheet block", "domestic water booster calc sheet", "plumbing.booster_pump_sizing", "placeCalcBlock"],
+    example: kitExampleSource("booster-pump-sizing"),
+  },
+  {
     name: "plumbing.reviewExpansionTank",
     summary: "Check one thermal expansion tank against the water it stands for. It follows the pipe from the tank to its water heaters, adds their storage and the hot and return pipe drawn from them, and works out how much that water grows and how big a tank it needs. It uses the air charge the tank has now: a tank left at its factory charge can be too small even when its volume looks right. It also finds a check valve or backflow preventer between the tank and the heater, which stops the tank from working. Give maxPressurePsi. Temperatures and the cold pressure come from the systems' design settings unless you give them. Anything missing is named, never assumed. problems lists what to sort out. notChecked lists what it never looks at, such as the tank's ratings. Read part, part_type, run_segment, run_fitting and mep_system. The live sheet block plumbing.expansion_tank prints it.",
     signature: "reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview",
