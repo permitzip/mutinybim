@@ -3240,6 +3240,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["flythrough", "presentation", "video", "animation", "walkthrough", "camera path", "storyboard", "captions", "title card", "soundtrack", "music", "render", "export video", "webm", "fly-through", "county", "planning"],
   },
   {
+    name: "presentation-template",
+    title: "Themed architectural presentation templates",
+    fixture: "showcase",
+    builds: "Generates two editable presentation storyboards from Showcase's actual native model bounds, entrance and rooms without modifying any building elements: an Arrival storyboard with the editorial_dark theme and a Plan-to-Room storyboard into Reception with the blueprint_minimal theme, then reads both back alongside the existing classic Showcase flythrough.",
+    topics: ["presentation template", "architectural presentation", "storytelling", "arrival", "plan to room", "plan_to_room", "presentationTheme", "editorial_light", "editorial_dark", "blueprint_minimal", "storyboard", "flythrough", "safe margin", "reduced motion", "rendering.presentationTemplate"],
+  },
+  {
     name: "presentation-render",
     title: "Rendered still and flythrough files",
     builds: "A synthetic pavilion on a site pad with dusk lights at its entry (uplights, string lights, a fire pit) and a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view at dusk, lit by the lights' glowing emissive materials, and a 2-second approach in late-afternoon sun as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",

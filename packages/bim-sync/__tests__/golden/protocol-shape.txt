@@ -215,6 +215,7 @@ viewsCutFill = views:cut_fill
 viewsEmbeddedBeyond = views:embedded_beyond
 viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
+viewsFlythroughTheme = views:flythrough-theme
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
@@ -441,6 +442,7 @@ views:cut_fill
 views:embedded_beyond
 views:floor_underlay
 views:flythrough
+views:flythrough-theme
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -669,6 +671,7 @@ views:cut_fill
 views:embedded_beyond
 views:floor_underlay
 views:flythrough
+views:flythrough-theme
 views:grid_heads
 views:halftone_elements
 views:hash_marks

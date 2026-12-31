@@ -6087,4 +6087,43 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(optReport.rows[2]?.firstCost).toBe("not compared");
     expect(optReport.areaBrief.program[0]?.status).toBe("met");
   }, 120_000);
+
+  it("presentation-template generates themed Arrival and Plan-to-Room storyboards on Showcase without modifying native building elements (#4525)", async () => {
+    const start = freshShowcase();
+    const buildingKinds = new Set(["wall", "slab", "column", "beam", "roof", "room", "space", "opening", "part"]);
+    const snapshotBuilding = (m: ModelState) =>
+      Object.values(m.elements)
+        .filter((e) => buildingKinds.has(e.kind))
+        .sort((a, b) => a.id.localeCompare(b.id));
+    const buildingBefore = snapshotBuilding(start);
+    const { model, report } = await runExample(KIT_EXAMPLE_SOURCES["presentation-template"] ?? "", {
+      repoRoot: REPO_ROOT,
+      start,
+    });
+    expect(snapshotBuilding(model)).toEqual(buildingBefore);
+
+    const arrival = model.elements["view-3d-template-arrival"];
+    const planToRoom = model.elements["view-3d-template-plan-to-room"];
+    const classic = model.elements["view-3d-flythrough-campus"];
+    expect(arrival?.kind).toBe("view");
+    expect(planToRoom?.kind).toBe("view");
+    expect(classic?.kind).toBe("view");
+    const arrivalFly = field<{ flythrough?: { presentationTheme?: { preset?: string }; shots?: unknown[] } }>(arrival, "props")?.flythrough;
+    const planFly = field<{ flythrough?: { presentationTheme?: { preset?: string }; shots?: unknown[] } }>(planToRoom, "props")?.flythrough;
+    const classicFly = field<{ flythrough?: { presentationTheme?: unknown } }>(classic, "props")?.flythrough;
+    expect(arrivalFly?.presentationTheme?.preset).toBe("editorial_dark");
+    expect(arrivalFly?.shots).toHaveLength(3);
+    expect(planFly?.presentationTheme?.preset).toBe("blueprint_minimal");
+    expect(planFly?.shots).toHaveLength(3);
+    expect(classicFly?.presentationTheme).toBeUndefined();
+
+    const summary = report?.find((r) => r.label === "Presentation templates")?.value as {
+      arrival: { id: string; theme: string };
+      planToRoom: { id: string; theme: string };
+      preservedClassicCount: number;
+    };
+    expect(summary.arrival).toMatchObject({ id: "view-3d-template-arrival", theme: "editorial_dark" });
+    expect(summary.planToRoom).toMatchObject({ id: "view-3d-template-plan-to-room", theme: "blueprint_minimal" });
+    expect(summary.preservedClassicCount).toBeGreaterThanOrEqual(1);
+  }, 120_000);
 });

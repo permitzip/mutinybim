@@ -27,7 +27,7 @@ import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_AREA_DEDUCTIONS_FEATURE, REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE, REFERENCE_STRETCHED_SCALE_FEATURE, UNDERLAYS_CAD_3D_FEATURE, UNDERLAYS_VECTOR_RECORDS_FEATURE } from "@permitzip/bim-kernel";
-import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE } from "@permitzip/bim-kernel";
+import { VIEW_FLYTHROUGH_FEATURE, VIEW_FLYTHROUGH_THEME_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BINDINGS_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
 import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE, LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, VIEW_LINK_SWEEP_FEATURE, NOTE_LEADER_REFS_FEATURE } from "@permitzip/bim-kernel";
 
@@ -523,6 +523,8 @@ export const PROTOCOL_FEATURES = {
   partsConnectorDispositions: PARTS_CONNECTOR_DISPOSITIONS_FEATURE,
   /** Dec 2026: a 3D view's saved presentation flythrough (`ViewProps.flythrough`: shots, captions, title cards, soundtrack). An older peer's strict view schema refuses the field, so writers refuse first. Advertised by both peers. */
   viewsFlythrough: VIEW_FLYTHROUGH_FEATURE,
+  /** Dec 2026: optional presentation theme (`Flythrough.presentationTheme`: typography, colour tokens, placement, safe margins, reduced-motion preference). Older peers receive the storyboard without the theme and draw classic styling. */
+  viewsFlythroughTheme: VIEW_FLYTHROUGH_THEME_FEATURE,
   /** Saved checkpoint courses on 3D views. Both peers must read the view record. */
   viewsWalkCourse: VIEW_WALK_COURSE_FEATURE,
   /** The body a view gives its walkers (`walkProfile`: speeds, gravity, what they may do) and what a course's guide wears. An older peer parses both strictly, so writers refuse first. Advertised by both peers. */
@@ -745,6 +747,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsConnectorDispositions,
   PROTOCOL_FEATURES.projectPublication,
   PROTOCOL_FEATURES.viewsFlythrough,
+  PROTOCOL_FEATURES.viewsFlythroughTheme,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalker,
   PROTOCOL_FEATURES.viewsWalkBehind,
@@ -949,6 +952,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsConnectorDispositions,
   PROTOCOL_FEATURES.projectPublication,
   PROTOCOL_FEATURES.viewsFlythrough,
+  PROTOCOL_FEATURES.viewsFlythroughTheme,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalker,
   PROTOCOL_FEATURES.viewsWalkBehind,
