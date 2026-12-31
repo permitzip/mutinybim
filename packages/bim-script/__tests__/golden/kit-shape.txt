@@ -1367,7 +1367,9 @@ structural.lateralSystems :: lateralSystems(ctx: ScriptContext): LateralSystemIn
 structural.layFoundation :: layFoundation(ctx: ScriptContext, spec: FoundationSpec): LaidFoundation
 structural.linkedServiceContacts :: linkedServiceContacts(ctx: ScriptContext, options?: LinkedServiceContactsOptions): LinkedServiceContactsInfo
 structural.liveLoadReduction :: liveLoadReduction(ctx: ScriptContext, spec: { readonly kind: "floor"; readonly psf: number; readonly kll: number; readonly tributaryFt2: number; readonly floors: number; readonly allowed: boolean } | { readonly kind: "roof"; readonly psf: number; readonly tributaryFt2: number; readonly risePerFoot: number }): { readonly psf: number; readonly reason: string }
+structural.loadCombinationEnvelope :: loadCombinationEnvelope(ctx: ScriptContext, spec: LoadCombinationEnvelopeSpec): LoadCombinationEnvelopeResult
 structural.loadCombinations :: loadCombinations(ctx: ScriptContext, spec: { readonly method: "ASD" | "LRFD"; readonly cases: readonly WoodLoadCase[] }): readonly WoodLoadCombination[]
+structural.loadCombinationsBlock :: loadCombinationsBlock(spec: LoadCombinationsBlockSpec): LoadCombinationsBlock
 structural.loadCriteria :: loadCriteria(ctx: ScriptContext, input?: { readonly levelId?: string }): StructuralLoadCriteriaReadResult
 structural.lumberOrder :: lumberOrder(ctx: ScriptContext, spec: LumberOrderSpec): string
 structural.lumberOrderOf :: lumberOrderOf(ctx: ScriptContext, id: string): LumberOrderInfo

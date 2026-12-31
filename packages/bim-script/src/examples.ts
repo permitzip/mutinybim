@@ -3161,6 +3161,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "vertical distribution", "story force", "story shear", "overturning moment", "diaphragm force", "Fpx", "Cvx", "Fx", "Vx", "Mx", "exponent k", "asce 7", "12.8.3", "12.8.4", "12.8.5", "12.10.1.1", "calc block"],
   },
   {
+    name: "asce7-load-combinations",
+    title: "ASCE 7-22 LRFD & ASD load combinations envelope (basic, seismic & overstrength)",
+    builds: "Evaluates ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combinations on unfactored scalar load effects (D, L, Lr, S, R, W, Eh, F, H) with structural.loadCombinationEnvelope (struct.load_combinations): ±W and ±Eh reversals, vertical seismic Ev = 0.2·S_DS·D, redundancy rho, companion live factor f1, ASCE 7-22 strength-level snow factors, and separate §12.4.3 Omega_0 overstrength envelopes. Shows 'Not checked' warnings when S_DS or Omega_0 are omitted, then places the live calculation block via structural.loadCombinationsBlock and documents.placeCalcBlock.",
+    topics: ["structural calc", "load combinations", "asce 7-22", "asce 7", "lrfd", "asd", "2.3.1", "2.3.6", "2.4.1", "2.4.5", "envelope", "uplift", "reversal", "overstrength", "omega0", "seismic load combinations", "wind uplift", "loadCombinationEnvelope", "loadCombinationsBlock", "struct.load_combinations", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

@@ -117,6 +117,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   // Every exported result must still fit the declaration a script author sees.
   ["ScanDeviationSpec", "Same<K.ScanDeviationSpec, R.ScanDeviationSpec>"],
   ["ScanDeviationReport", "Same<K.ScanDeviationReport, R.ScanDeviationReport>"],
+  ["LoadCombinationEnvelopeSpec", "Same<K.LoadCombinationEnvelopeSpec, R.LoadCombinationEnvelopeSpec>"],
+  ["LoadCombinationEnvelopeResult", "Same<K.LoadCombinationEnvelopeResult, R.LoadCombinationEnvelopeResult>"],
+  ["LoadCombinationsBlockSpec", "Same<K.LoadCombinationsBlockSpec, R.LoadCombinationsBlockSpec>"],
+  ["LoadCombinationsBlock", "Same<K.LoadCombinationsBlock, R.LoadCombinationsBlock>"],
   ["WallDeviation", "Same<K.WallDeviation, R.ScanDeviationReport['walls'][number]>"],
   ["ReflectionPointMm", "Same<K.ReflectionPointMm, R.ReflectionPointMm>"],
   ["ReflectionResult", "R.ReflectionResult extends K.ReflectionResult ? true : false"],

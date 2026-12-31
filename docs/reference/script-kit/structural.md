@@ -9,6 +9,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.steelJoist`](#structuralsteeljoist): Place one open-web steel joist or joist girder for coordination.
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
+- [`structural.loadCombinationEnvelope`](#structuralloadcombinationenvelope): Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`.
+- [`structural.loadCombinationsBlock`](#structuralloadcombinationsblock): Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
 - [`structural.equipmentMass`](#structuralequipmentmass): Read the effective operating mass of one modeled part using the structural frame's parameter rules.
@@ -275,6 +277,206 @@ export default defineScript({
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);
     ctx.report("Structural load criteria and recorded loading standard", criteria);
+  },
+});
+```
+
+</details>
+
+## structural.loadCombinationEnvelope
+
+Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`. Evaluates ±W and ±Eh reversals, vertical seismic `Ev = 0.2·S_DS·D` (§12.4.2.2), redundancy `rho` (§12.3.4), companion live factor `f1` (0.5 or 1.0), ASCE 7-22 strength-level snow factors, fluid `F` and earth `H` factors, and separate §12.4.3 `omega0` overstrength envelopes. Omitted `sds`, `rho` or `omega0` emit explicit `Not checked` warnings. Read only.
+
+```ts
+loadCombinationEnvelope(ctx: ScriptContext, spec: LoadCombinationEnvelopeSpec): LoadCombinationEnvelopeResult
+```
+
+Topics: structural, load combinations, load combination envelope, ASCE 7-22, ASCE 7, LRFD, ASD, 2.3.1, 2.3.6, 2.4.1, 2.4.5, seismic load combinations, overstrength, omega0, wind uplift, reversal, Ev, redundancy, rho, struct.load_combinations
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load
+ * combinations envelope calculator (`struct.load_combinations`) via
+ * `structural.loadCombinationEnvelope`, plus a live calculation sheet block
+ * via `structural.loadCombinationsBlock` and `documents.placeCalcBlock`.
+ *
+ * Every unfactored load case (D, L, Lr, S, R, W, Eh, F, H) and seismic
+ * parameter (S_DS, rho, Omega_0) carries its explicit `{ value, source }`.
+ * Omitted S_DS, rho or Omega_0 emit explicit "Not checked" warnings, never
+ * fabricated defaults.
+ *
+ * Run it: `npm run example -- asce7-load-combinations`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame analysis basis (use project gravity & lateral model)";
+const s = (value: number, note: string) => ({ value, source: `${BASIS}: ${note}` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASCE 7-22 LRFD & ASD load combinations envelope on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate ASCE 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combination envelopes including ±Eh reversal, Ev = 0.2·S_DS·D, redundancy rho, and §12.4.3 overstrength Omega_0, and place the live calculation block on a new sheet.",
+    });
+
+    const spec = {
+      method: "both" as const,
+      unit: "kip",
+      loads: {
+        D: s(50, "shear wall chord dead axial demand"),
+        L: s(20, "floor live axial demand (L0 <= 100 psf)"),
+        S: s(20, "ASCE 7-22 Ch. 7 strength-level roof snow demand"),
+        Eh: s(60, "horizontal seismic axial demand QE"),
+      },
+      liveFactorInCompanion: 0.5 as const,
+      snowFactorInSeismic: 0.15 as const,
+      sds: s(1.0, "site hazard report S_DS"),
+      rho: { value: 1.3, source: "ASCE 7-22 §12.3.4.2, Seismic Design Category D (example value)" },
+      omega0: { value: 3.0, source: "ASCE 7-22 Table 12.2-1, special reinforced concrete shear wall (example value)" },
+    };
+
+    const env = structural.loadCombinationEnvelope(ctx, spec);
+    const checked = ctx.calcs().find((c) => c.id === "struct.load_combinations")?.references.count ?? 0;
+
+    ctx.report("ASCE 7-22 load combinations (LRFD & ASD)", {
+      unit: env.unit,
+      lrfd_max: env.lrfd ? `${env.lrfd.envelope.governingMax.value} ${env.unit} (${env.lrfd.envelope.governingMax.id})` : null,
+      lrfd_min: env.lrfd ? `${env.lrfd.envelope.governingMin.value} ${env.unit} (${env.lrfd.envelope.governingMin.id})` : null,
+      lrfd_reversal: env.lrfd?.envelope.hasReversal ?? false,
+      lrfd_overstrength: env.lrfd?.overstrengthEnvelope
+        ? [env.lrfd.overstrengthEnvelope.governingMax.value, env.lrfd.overstrengthEnvelope.governingMin.value]
+        : null,
+      asd_max: env.asd ? `${env.asd.envelope.governingMax.value} ${env.unit} (${env.asd.envelope.governingMax.id})` : null,
+      asd_min: env.asd ? `${env.asd.envelope.governingMin.value} ${env.unit} (${env.asd.envelope.governingMin.id})` : null,
+      asd_reversal: env.asd?.envelope.hasReversal ?? false,
+      asd_overstrength: env.asd?.overstrengthEnvelope
+        ? [env.asd.overstrengthEnvelope.governingMax.value, env.asd.overstrengthEnvelope.governingMin.value]
+        : null,
+      warnings: env.warnings,
+      reference_cases: checked,
+    });
+
+    // Omitting sds leaves Ev unchecked and emits a clear warning.
+    const { sds: _sds, omega0: _om, ...noSds } = spec;
+    const partial = structural.loadCombinationEnvelope(ctx, noSds);
+    ctx.report("Without S_DS and Omega_0", {
+      ev_included: partial.evIncluded,
+      warnings: partial.warnings,
+    });
+
+    const block = structural.loadCombinationsBlock({ ...spec, mark: "SW-1 Chord (Synthetic)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ASCE 7-22 LOAD COMBINATIONS (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: "ASCE 7-22 LOAD COMBINATIONS — LRFD & ASD (SYNTHETIC CASE)",
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.loadCombinationsBlock
+
+Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table. Validates every option upfront.
+
+```ts
+loadCombinationsBlock(spec: LoadCombinationsBlockSpec): LoadCombinationsBlock
+```
+
+Topics: structural, load combinations, calc block, calculation sheet, ASCE 7-22, LRFD, ASD, envelope, overstrength, struct.load_combinations, placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load
+ * combinations envelope calculator (`struct.load_combinations`) via
+ * `structural.loadCombinationEnvelope`, plus a live calculation sheet block
+ * via `structural.loadCombinationsBlock` and `documents.placeCalcBlock`.
+ *
+ * Every unfactored load case (D, L, Lr, S, R, W, Eh, F, H) and seismic
+ * parameter (S_DS, rho, Omega_0) carries its explicit `{ value, source }`.
+ * Omitted S_DS, rho or Omega_0 emit explicit "Not checked" warnings, never
+ * fabricated defaults.
+ *
+ * Run it: `npm run example -- asce7-load-combinations`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame analysis basis (use project gravity & lateral model)";
+const s = (value: number, note: string) => ({ value, source: `${BASIS}: ${note}` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASCE 7-22 LRFD & ASD load combinations envelope on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate ASCE 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combination envelopes including ±Eh reversal, Ev = 0.2·S_DS·D, redundancy rho, and §12.4.3 overstrength Omega_0, and place the live calculation block on a new sheet.",
+    });
+
+    const spec = {
+      method: "both" as const,
+      unit: "kip",
+      loads: {
+        D: s(50, "shear wall chord dead axial demand"),
+        L: s(20, "floor live axial demand (L0 <= 100 psf)"),
+        S: s(20, "ASCE 7-22 Ch. 7 strength-level roof snow demand"),
+        Eh: s(60, "horizontal seismic axial demand QE"),
+      },
+      liveFactorInCompanion: 0.5 as const,
+      snowFactorInSeismic: 0.15 as const,
+      sds: s(1.0, "site hazard report S_DS"),
+      rho: { value: 1.3, source: "ASCE 7-22 §12.3.4.2, Seismic Design Category D (example value)" },
+      omega0: { value: 3.0, source: "ASCE 7-22 Table 12.2-1, special reinforced concrete shear wall (example value)" },
+    };
+
+    const env = structural.loadCombinationEnvelope(ctx, spec);
+    const checked = ctx.calcs().find((c) => c.id === "struct.load_combinations")?.references.count ?? 0;
+
+    ctx.report("ASCE 7-22 load combinations (LRFD & ASD)", {
+      unit: env.unit,
+      lrfd_max: env.lrfd ? `${env.lrfd.envelope.governingMax.value} ${env.unit} (${env.lrfd.envelope.governingMax.id})` : null,
+      lrfd_min: env.lrfd ? `${env.lrfd.envelope.governingMin.value} ${env.unit} (${env.lrfd.envelope.governingMin.id})` : null,
+      lrfd_reversal: env.lrfd?.envelope.hasReversal ?? false,
+      lrfd_overstrength: env.lrfd?.overstrengthEnvelope
+        ? [env.lrfd.overstrengthEnvelope.governingMax.value, env.lrfd.overstrengthEnvelope.governingMin.value]
+        : null,
+      asd_max: env.asd ? `${env.asd.envelope.governingMax.value} ${env.unit} (${env.asd.envelope.governingMax.id})` : null,
+      asd_min: env.asd ? `${env.asd.envelope.governingMin.value} ${env.unit} (${env.asd.envelope.governingMin.id})` : null,
+      asd_reversal: env.asd?.envelope.hasReversal ?? false,
+      asd_overstrength: env.asd?.overstrengthEnvelope
+        ? [env.asd.overstrengthEnvelope.governingMax.value, env.asd.overstrengthEnvelope.governingMin.value]
+        : null,
+      warnings: env.warnings,
+      reference_cases: checked,
+    });
+
+    // Omitting sds leaves Ev unchecked and emits a clear warning.
+    const { sds: _sds, omega0: _om, ...noSds } = spec;
+    const partial = structural.loadCombinationEnvelope(ctx, noSds);
+    ctx.report("Without S_DS and Omega_0", {
+      ev_included: partial.evIncluded,
+      warnings: partial.warnings,
+    });
+
+    const block = structural.loadCombinationsBlock({ ...spec, mark: "SW-1 Chord (Synthetic)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ASCE 7-22 LOAD COMBINATIONS (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: "ASCE 7-22 LOAD COMBINATIONS — LRFD & ASD (SYNTHETIC CASE)",
+      options: block.options,
+    });
   },
 });
 ```

@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 11/61 (36 cases, 3 edge).
+Reference case coverage: **29/132 calcs** (74 cases, 21 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 3 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 11 / 61 | 36 | 3 |
-| **Total** | **28 / 131** | **70** | **21** |
+| `struct` | 12 / 62 | 40 | 3 |
+| **Total** | **29 / 132** | **74** | **21** |
 
 ## Calculations
 
@@ -114,6 +114,7 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `struct.geo_consolidation_settlement` | Primary consolidation settlement of layered clay (1D Terzaghi) | struct | 1D primary consolidation settlement S_c across compressible clay layers beneath a rectangular footing, with 2:1 trapezoidal or Boussinesq center stress distribution and explicit NC, OC-below-pc' and OC-crossing-pc' regimes. Every soil parameter is an input with its source; none are built in. | 3 (3 hand) |
 | `struct.geo_immediate_settlement` | Immediate (elastic) settlement of a shallow footing | struct | Elastic immediate settlement S_e = delta_q·B·(1 - nu^2)/E_s · I_s · I_f on a semi-infinite elastic half-space, with closed-form Timoshenko & Goodier / Steinbrenner / Giroud influence factors (or an explicit sourced I_s) and optional depth factor I_f. Soil modulus and Poisson's ratio are inputs with their sources; none are built in. | 3 (3 hand) |
 | `struct.gravity_load_path` | Structural gravity load path | struct | Reads the Structural pack's existing gravity load path from one-way decks and member loads through beams, girders, columns and footings. It does not apply load combinations or run a separate solver. | none yet |
+| `struct.load_combinations` | Load combinations envelope — LRFD & ASD (ASCE 7-22 §2.3.1, §2.3.6, §2.4.1, §2.4.5) | struct | ASCE/SEI 7-22 Chapter 2 load combination envelope calculator for LRFD (§2.3.1 basic, §2.3.6 seismic, §12.4.3 overstrength) and ASD (§2.4.1 basic, §2.4.5 seismic, §12.4.3 overstrength) on unfactored scalar demand effects (D, L, Lr, S, R, W, Eh, F, H) in any consistent unit. Evaluates ±W and ±Eh reversals, Ev = 0.2·S_DS·D, redundancy rho, companion live factor f1, ASCE 7-22 strength-level snow factors, and separate overstrength envelopes. Every load case and seismic parameter carries its explicit source; omitted S_DS, rho or Omega_0 emit explicit Not checked warnings. | 4 (4 hand) |
 | `struct.masonry_anchor` | Anchor bolt in grouted masonry (TMS 402) | struct | One headed or bent bolt in the grouted top of a wall, by strength or allowable stress design: masonry breakout in tension and shear, pullout, crushing, pryout, steel, tension and shear together, and embedment. The engineer states every size, strength and load with its source. | none yet |
 | `struct.masonry_footing_dowels` | Masonry wall dowels in a footing (ACI 318-19) | struct | Room over the cover, straight or hooked development in tension, development in compression, bearing, shear across the joint, and clashes with the footing's bars. The engineer states every size, strength and load with its source. | none yet |
 | `struct.masonry_junction` | Intersecting masonry walls (TMS 402) | struct | Bond beams across the junction of two walls that work together: their spacing, bars and development, and the factored shear along the junction by strength design. The engineer states every size, strength and load with its source. | none yet |

@@ -609,6 +609,18 @@ Distribute seismic base shear V vertically across story levels with `struct.asce
 
 Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## ASCE 7-22 LRFD & ASD load combinations envelope (§2.3.1, §2.3.6, §2.4.1, §2.4.5)
+
+Task: load combinations envelope
+
+Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and ASD (§2.4.1 basic, §2.4.5 seismic) load combinations on unfactored scalar load effects (D, L, Lr, S, R, W, Eh, F, H) in any consistent unit with `structural.loadCombinationEnvelope` (`struct.load_combinations`). Computes controlling max/min envelopes, ±W and ±Eh uplift/reversal, vertical seismic Ev = 0.2·S_DS·D (§12.4.2.2), redundancy rho (§12.3.4), companion live factor f1, ASCE 7-22 strength-level snow factors, and separate §12.4.3 Omega_0 overstrength envelopes. Place live on a sheet with `structural.loadCombinationsBlock` + `documents.placeCalcBlock`.
+
+1. structural.loadCombinationEnvelope(ctx, { method: "both", unit: "kip", loads: { D, L, S, W, Eh, ... }, sds, rho, omega0, liveFactorInCompanion, snowFactorInSeismic }) with every load case and seismic parameter carrying { value, source }.
+2. Read lrfd.envelope.governingMax / governingMin / hasReversal, asd.envelope, lrfd.overstrengthEnvelope / asd.overstrengthEnvelope (when omega0 is given), and warnings (Not checked when sds, rho or omega0 are omitted).
+3. On a sheet: const block = structural.loadCombinationsBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title, options: block.options }).
+
+Uses: `structural.loadCombinationEnvelope`, `structural.loadCombinationsBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

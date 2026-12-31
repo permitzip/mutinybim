@@ -59,6 +59,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
+    name: "structural.loadCombinationEnvelope",
+    summary: "Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`. Evaluates ±W and ±Eh reversals, vertical seismic `Ev = 0.2·S_DS·D` (§12.4.2.2), redundancy `rho` (§12.3.4), companion live factor `f1` (0.5 or 1.0), ASCE 7-22 strength-level snow factors, fluid `F` and earth `H` factors, and separate §12.4.3 `omega0` overstrength envelopes. Omitted `sds`, `rho` or `omega0` emit explicit `Not checked` warnings. Read only.",
+    topics: ["structural", "load combinations", "load combination envelope", "ASCE 7-22", "ASCE 7", "LRFD", "ASD", "2.3.1", "2.3.6", "2.4.1", "2.4.5", "seismic load combinations", "overstrength", "omega0", "wind uplift", "reversal", "Ev", "redundancy", "rho", "struct.load_combinations"],
+    signature: "loadCombinationEnvelope(ctx: ScriptContext, spec: LoadCombinationEnvelopeSpec): LoadCombinationEnvelopeResult",
+    example: kitExampleSource("asce7-load-combinations"),
+  },
+  {
+    name: "structural.loadCombinationsBlock",
+    summary: "Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table. Validates every option upfront.",
+    topics: ["structural", "load combinations", "calc block", "calculation sheet", "ASCE 7-22", "LRFD", "ASD", "envelope", "overstrength", "struct.load_combinations", "placeCalcBlock"],
+    signature: "loadCombinationsBlock(spec: LoadCombinationsBlockSpec): LoadCombinationsBlock",
+    example: kitExampleSource("asce7-load-combinations"),
+  },
+  {
     name: "structural.serviceability",
     summary: "Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`). Never ships copyrighted tables and explicitly distinguishes `unavailable_library`, `missing_table`, and `invalid_table` instead of silently passing. Declare `reads: { levels: true, kinds: [\"beam\", \"column\", \"slab\", \"component\", \"part\", \"part_type\", \"element_type\", \"organization\", \"determination\"] }`.",
     topics: ["structural", "serviceability", "deflection", "deflection limit", "deflection limits", "policy context", "lookup_table", "struct.deflection_limits", "design_limit", "code_of_record.structural", "L/360", "L/240", "creep", "Kcr", "beam deflection", "span ratio", "unavailable_library", "missing_table", "invalid_table"],
@@ -3609,6 +3623,63 @@ export interface EquipmentWeightResult {
   readonly fillMass: Measure | null;
   readonly totalMass: Measure | null;
   readonly gravityForce: Measure | null;
+}
+
+export type LoadCombinationMethod = "LRFD" | "ASD";
+export type LoadCombinationMethodInput = "LRFD" | "ASD" | "both";
+export type LoadCombinationCategory = "basic" | "seismic" | "overstrength";
+export type LoadEffectCaseKey = "D" | "L" | "Lr" | "S" | "R" | "W" | "Eh" | "F" | "H";
+export interface LoadCombinationSourced { readonly value: number; readonly source: string }
+export interface EarthFactorOption { readonly max: number; readonly min: number }
+export interface LoadCombinationLoadsSpec {
+  readonly D?: LoadCombinationSourced; readonly L?: LoadCombinationSourced; readonly Lr?: LoadCombinationSourced;
+  readonly S?: LoadCombinationSourced; readonly R?: LoadCombinationSourced; readonly W?: LoadCombinationSourced;
+  readonly Eh?: LoadCombinationSourced; readonly F?: LoadCombinationSourced; readonly H?: LoadCombinationSourced;
+}
+export interface LoadCombinationEnvelopeSpec {
+  readonly method?: LoadCombinationMethodInput;
+  readonly unit: string;
+  readonly loads: LoadCombinationLoadsSpec;
+  readonly reversibleWind?: boolean;
+  readonly liveFactorInCompanion?: 0.5 | 1;
+  readonly snowFactorInSeismic?: 0.15 | 0.2 | 0.5 | 0.7;
+  readonly sds?: LoadCombinationSourced;
+  readonly rho?: LoadCombinationSourced;
+  readonly omega0?: LoadCombinationSourced;
+  readonly earthFactor?: EarthFactorOption;
+}
+export interface LoadCombinationTerm {
+  readonly loadCase: LoadEffectCaseKey; readonly factor: number; readonly unfactored: number; readonly contribution: number;
+}
+export interface EvaluatedLoadCombination {
+  readonly id: string; readonly clause: string; readonly method: LoadCombinationMethod;
+  readonly category: LoadCombinationCategory; readonly label: string; readonly equation: string;
+  readonly value: number; readonly terms: readonly LoadCombinationTerm[];
+}
+export interface LoadCombinationEnvelopeExtreme {
+  readonly id: string; readonly clause: string; readonly label: string; readonly equation: string; readonly value: number;
+}
+export interface LoadCombinationEnvelope {
+  readonly governingMax: LoadCombinationEnvelopeExtreme; readonly governingMin: LoadCombinationEnvelopeExtreme;
+  readonly hasReversal: boolean; readonly governingAbsMax: number;
+}
+export interface LoadCombinationMethodResult {
+  readonly method: LoadCombinationMethod; readonly combinations: readonly EvaluatedLoadCombination[];
+  readonly envelope: LoadCombinationEnvelope; readonly overstrengthEnvelope: LoadCombinationEnvelope | null;
+}
+export interface LoadCombinationEnvelopeResult {
+  readonly calc: "struct.load_combinations"; readonly unit: string; readonly method: LoadCombinationMethodInput;
+  readonly activeCases: readonly LoadEffectCaseKey[]; readonly reversibleWind: boolean;
+  readonly liveFactorInCompanion: 0.5 | 1; readonly snowFactorInSeismicLrfd: 0.15 | 0.2 | 0.5 | 0.7;
+  readonly snowFactorInSeismicAsd: number; readonly sds: number | null; readonly evIncluded: boolean;
+  readonly rho: number | null; readonly rhoDefaulted: boolean; readonly omega0: number | null;
+  readonly lrfd: LoadCombinationMethodResult | null; readonly asd: LoadCombinationMethodResult | null;
+  readonly combinations: readonly EvaluatedLoadCombination[]; readonly warnings: readonly string[];
+}
+export interface LoadCombinationsBlockSpec extends LoadCombinationEnvelopeSpec { readonly mark?: string }
+export interface LoadCombinationsBlock {
+  readonly template: "struct.load_combinations";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 
 export interface StructuralSimpleBeamFromCriteriaResult {

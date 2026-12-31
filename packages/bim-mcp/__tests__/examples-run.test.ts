@@ -3619,6 +3619,49 @@ export default defineScript({
     expect(svg).toContain("12.10-1");
   }, 120_000);
 
+  it("asce7-load-combinations works ASCE 7-22 LRFD & ASD basic, seismic and overstrength envelopes, and places the live block", async () => {
+    const result = await run("asce7-load-combinations");
+    expect(result.report).toEqual([
+      {
+        label: "ASCE 7-22 load combinations (LRFD & ASD)",
+        value: {
+          unit: "kip",
+          lrfd_max: "161 kip (LRFD-6-Eh+)",
+          lrfd_min: "-43 kip (LRFD-7-Eh-)",
+          lrfd_reversal: true,
+          lrfd_overstrength: [263, -145],
+          asd_max: "113.2 kip (ASD-9-Eh+)",
+          asd_min: "-31.6 kip (ASD-10-Eh-)",
+          asd_reversal: true,
+          asd_overstrength: [183, -103],
+          warnings: [],
+          reference_cases: 4,
+        },
+      },
+      {
+        label: "Without S_DS and Omega_0",
+        value: {
+          ev_included: false,
+          warnings: [
+            expect.stringMatching(/^Not checked: sds was not given/),
+            expect.stringMatching(/^Not checked: omega0 was not given/),
+          ],
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-793");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.load_combinations",
+      options: { unit: "kip", method: "both", D: 50, Eh: 60, sds: 1, rho: 1.3, omega0: 3 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("161");
+    expect(svg).toContain("LRFD-6-EH+");
+    expect(svg).toContain("ASD-10-EH-");
+  }, 120_000);
+
   it("lateral-wind-diaphragm-shearwall runs wind MWFRS, diaphragm shear and shear wall calcs and places live blocks", async () => {
     const result = await run("lateral-wind-diaphragm-shearwall");
     expect(result.report).toEqual([
