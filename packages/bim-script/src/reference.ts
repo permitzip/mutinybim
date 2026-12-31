@@ -1536,6 +1536,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("tracer-volume"),
   },
   {
+    name: "thermal.optimizePlacement",
+    summary: "Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits.",
+    topics: ["joint placement", "optimize diffuser placement", "diffuser thermostat optimization", "supply and sensor locations", "thermostat and diffuser layout", "diffuser spacing", "optimize thermostat placement", "joint HVAC layout"],
+    searchPhrases: ["joint placement", "optimize diffuser placement", "diffuser thermostat optimization", "supply and sensor locations", "thermostat and diffuser layout", "diffuser spacing", "optimize thermostat placement", "joint HVAC layout"],
+    signature: "optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult",
+    example: kitExampleSource("joint-placement"),
+  },
+  {
     name: "thermal.rankThermostats",
     summary: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.",
     topics: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
@@ -8393,6 +8401,20 @@ export interface AnchorAssemblyRead {
 }
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
 export type FpDeviceKind = "sprinkler" | "suppression";
+export interface FpInletSpec {
+  readonly kind: FpDeviceKind;
+  /** The end of the head's thread, in the part's own frame (x front, y left, z up). */
+  readonly at: readonly [Measure, Measure, Measure];
+  /** The way the inlet looks, toward its pipe: "top" for a pendent, "bottom" for an upright. */
+  readonly facing: ConnectorAtSpec["facing"];
+  /** The inlet's nominal pipe size. */
+  readonly size: Measure;
+  /** Default "fire_protection_wet". */
+  readonly service?: "fire_protection_wet" | "fire_protection_dry";
+  /** The chosen head's own ratings. Left out, they stay unknown. */
+  readonly k?: Measure;
+  readonly minPressure?: Measure;
+}
 type PartSection = NonNullable<PartTypeDefinition["sections"]>[number];
 type PartSectionLink = NonNullable<PartTypeDefinition["sectionLinks"]>[number];
 type PartSchematic = NonNullable<PartTypeDefinition["schematic"]>;
@@ -10677,7 +10699,7 @@ export interface BeamMountSpec { readonly beam: string; readonly station: Measur
 /** Wall-face placement (long faces 1 | -1 including joined outer corners, or end faces "start" | "end"). A type's wall_recess_offset shifts its pocket vertically, leaving the placement height unchanged. */
 export interface WallMountSpec { readonly wall: string; readonly along?: Measure; readonly side?: 1 | -1 | "start" | "end"; readonly toward?: PlanPoint; readonly offset?: Measure }
 /** Linked IFC wall-face placement for equipment.place(ctx, { ..., onLinkedWall }). */
-export interface LinkedWallPlaceSpec { readonly linkedModelId?: string; readonly globalId?: string; readonly toward?: PlanPoint; readonly maxDistance?: Measure; readonly offset?: Measure }
+export interface LinkedWallPlaceSpec { readonly frontAxis?: "+x" | "-x" | "+y" | "-y"; readonly linkedModelId?: string; readonly globalId?: string; readonly toward?: PlanPoint; readonly maxDistance?: Measure; readonly offset?: Measure }
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }
 export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label" | "view_title";
 export interface CircuitGraphicsSettingsSpec {
@@ -16225,6 +16247,7 @@ export interface KeynoteTagSpec {
   readonly id?: string; readonly view: string; readonly element: string; readonly key?: string;
   readonly at: { readonly x: Measure; readonly y: Measure };
   readonly leader?: boolean; readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
+  readonly freeEnd?: { readonly x: Measure; readonly y: Measure };
   readonly mask?: boolean; readonly textSizeMm?: number;
 }
 /** Shared optional graphics overrides for sheet tables (schedules, keynotes, legends, and calc blocks). */
@@ -19278,6 +19301,55 @@ export interface CondensationRiskBlockSpec extends CondensationRiskSpec {
 /** Live calculation sheet block payload ready for documents.placeCalcBlock. */
 export interface CondensationRiskBlock {
   readonly template: "mech.condensation_risk";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
+export type PlateHeatExchangerApplication =
+  | "waterside_economizer"
+  | "hydronic_isolation"
+  | "district_energy"
+  | "domestic_hot_water"
+  | "custom";
+
+export type PlateHeatExchangerFluid = "water" | "ethylene_glycol" | "propylene_glycol";
+
+/** Inputs for mechanical.plateHeatExchanger (AHRI 400 / ASHRAE Ch. 44). */
+export interface PlateHeatExchangerSpec {
+  readonly application?: PlateHeatExchangerApplication;
+  readonly hotFluid?: PlateHeatExchangerFluid;
+  readonly hotGlycolPct?: number;
+  readonly coldFluid?: PlateHeatExchangerFluid;
+  readonly coldGlycolPct?: number;
+  /** Temperature Measure or finite number in degF. */
+  readonly hotEnteringTemp: Measure | number;
+  readonly hotLeavingTemp?: Measure | number;
+  readonly coldEnteringTemp: Measure | number;
+  readonly coldLeavingTemp?: Measure | number;
+  readonly dutyMbh?: number;
+  readonly dutyTons?: number;
+  readonly hotGpm?: number;
+  readonly coldGpm?: number;
+  readonly cleanUBtuhSfF?: number;
+  readonly hotFoulingRf?: number;
+  readonly coldFoulingRf?: number;
+  readonly surfaceMarginPct?: number;
+  readonly effectiveAreaPerPlateSf?: number;
+  readonly providedSurfaceAreaSf?: number;
+  readonly hotNozzleIn?: number;
+  readonly coldNozzleIn?: number;
+  readonly maxHeadLossFt?: number;
+  readonly maxNozzleVelocityFps?: number;
+  readonly maxApproachF?: number;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+
+/** Inputs for mechanical.plateHeatExchangerBlock: same as PlateHeatExchangerSpec. */
+export type PlateHeatExchangerBlockSpec = PlateHeatExchangerSpec;
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PlateHeatExchangerBlock {
+  readonly template: "mech.plate_heat_exchanger";
   readonly options: Readonly<Record<string, string | number>>;
 }
 
@@ -25642,6 +25714,37 @@ export interface EnergyPlusRunPeriodSpec {
   readonly endMonth: number;
   readonly endDay: number;
 }
+export interface OptimizePlacementSpec {
+  readonly diffuserCount: number;
+  readonly minSpacingMm: number;
+  readonly minSensorDistanceMm: number;
+  readonly maxSpeedMps: number;
+  readonly toleranceK: number;
+  readonly maxBiasK: number;
+  readonly supplies: readonly { readonly id: string; readonly xyzMm: readonly [number, number, number]; readonly blockers: readonly string[] }[];
+  readonly thermostats: readonly { readonly id: string; readonly xyzMm: readonly [number, number, number]; readonly blockers: readonly string[] }[];
+  readonly seatIds: readonly string[];
+  readonly cases: readonly { readonly id: string; readonly targetC: number; readonly weight: number }[];
+  readonly runs: readonly {
+    readonly runId: string; readonly caseId: string; readonly supplyIds: readonly string[];
+    readonly seats: readonly { readonly id: string; readonly airC: number; readonly operativeC: number; readonly speedMps: number }[];
+    readonly sensors: readonly { readonly id: string; readonly airC: number }[];
+  }[];
+}
+export interface OptimizePlacementResult {
+  readonly status: "needs-runs" | "infeasible" | "review";
+  readonly missing: readonly { readonly supplyIds: readonly string[]; readonly caseIds: readonly string[] }[];
+  readonly excluded: readonly { readonly supplyIds: readonly string[]; readonly reason: string }[];
+  readonly feasiblePairs: number;
+  readonly proposal: {
+    readonly supplies: OptimizePlacementSpec["supplies"];
+    readonly thermostat: OptimizePlacementSpec["thermostats"][number];
+    readonly worstFraction: number; readonly controllingSeat: string; readonly controllingCase: string;
+    readonly supplyFraction: number; readonly worstBiasK: number; readonly rmsBiasK: number;
+    readonly biases: readonly { readonly runId: string; readonly caseId: string; readonly biasK: number }[];
+  } | null;
+}
+
 export interface RankSupplyLayoutsSpec {
   readonly maxSpeedMps: number;
   readonly toleranceK: number;
