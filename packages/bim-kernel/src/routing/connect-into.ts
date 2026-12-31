@@ -11,6 +11,7 @@ import { workAxes, workingAngleOf } from "../work-frame";
 import { Chain } from "./command-chain";
 import { FLEX_DOMAIN, FLEX_LENGTH_WARNING_MM } from "./flex";
 import { connectorSize, isPlumbRiserSegment, isVertical, partConnector, portInfo, segmentAxisLengthMm } from "./geometry";
+import { uprightPaths } from "./facing-verticals";
 import { frameShiftMm } from "./levels-across";
 import { resolveSegmentFlowSign } from "./flow-direction";
 import { isGravity } from "./pipe/design";
@@ -140,7 +141,7 @@ type Elements = Readonly<Record<string, BimElement>>;
 type Execute = (model: ModelState, command: Command) => ExecuteResult;
 
 type BatchStep = Extract<Command, { type: "batch_edits" }>["commands"][number];
-const isBatchStep = (c: Command): c is Command & BatchStep => c.type !== "batch_edits";
+const isBatchStep = (c: Command): c is BatchStep => c.type !== "batch_edits";
 
 /** One `batch_edits` of the steps (none of them is itself a batch). */
 function batchOf(steps: readonly Command[]): Command {
@@ -236,9 +237,9 @@ function runRefusal(elements: Elements, end: SourceEnd, seg: RunSegment, named =
   const system = elements[seg.systemId];
   if (system?.kind !== "mep_system") return `${name} has no system`;
   if ((end.systemId ? system.id !== end.systemId : system.systemKind !== end.systemKind) && !(named && joinsAcross(elements, end, system))) return `${name} is on ${system.name}, a different system from ${end.label}`;
-  // A named riser can pass the end on a different floor. route_run checks the actual
-  // takeoff station and clearances on that piece, including any fall along the branch.
-  if (seg.levelId !== end.levelId && !(named && isPlumbRiserSegment(seg))) return `${name} is on another level. Pick a run on ${end.label}'s level or a vertical riser that reaches it`;
+  // A named run can be on another level: route_run compares true heights and checks the takeoff and
+  // clearances there. "nearest" keeps to the end's own level, so it never picks a run on another floor.
+  if (!named && seg.levelId !== end.levelId) return `${name} is on another level. Name it to join it there`;
   if (seg.flex) return `${name} is flexible; join the rigid run it comes off`;
   if (planLength(seg) >= 1 && Math.abs(seg.end.z - seg.start.z) > 1 && !(seg.domain === "pipe" && isPitchedOrLevel(seg))) return `${name} climbs at an angle; join a level, sloped or upright run`;
   return null;
@@ -277,7 +278,8 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     ...(explicitPumped !== undefined ? { pumped: explicitPumped } : pumped ? { pumped: true } : {}),
   };
   const route = (points: readonly PlanPoint[], elevationMm?: number): Attempt => ({ commands: () => [{ ...base, points: [...points], ...(elevationMm !== undefined ? { elevationMm: r3(elevationMm) } : {}) }] });
-  const P = end.position;
+  // The end may be on another level: everything here is measured from the trunk's.
+  const P = { ...end.position, z: end.position.z + frameShiftMm(elements, end.levelId, trunk.levelId) };
   const d = end.direction;
   const upDown = isVertical(d);
   const L = planLength(trunk);
@@ -307,17 +309,26 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     if (path && (!upDown || firstHeight !== undefined)) return [route(path, upDown ? firstHeight : undefined)];
     if (upDown) {
       // Side-facing ends inherit their height through route_run. These offsets are
-      // explicit, so measure the end from the riser's floor before adding them.
-      const zOnTrunk = P.z + frameShiftMm(elements, end.levelId, trunk.levelId);
+      // explicit heights above the riser's floor.
       const sign = d.z < 0 ? -1 : 1;
       const [c1, c2] = orthoCorners(P, H);
       const distinct = (c: Vec2) => Math.hypot(c.x - P.x, c.y - P.y) > 1 && Math.hypot(c.x - H.x, c.y - H.y) > 1;
       const bends = [c1, c2].filter(distinct);
       const out: Attempt[] = [];
       for (const k of [1, 1.5, 2, 3]) {
-        const z = zOnTrunk + sign * k * FT;
+        const z = P.z + sign * k * FT;
         out.push(route(path ?? [H], z));
         if (!path) for (const c of bends) out.push(route([c, H], z));
+      }
+      // A riser that starts above the end (or stops below it) has no side to join there: its own open end takes the route.
+      if (!path && !gravity) {
+        for (const port of ["start", "end"] as const) {
+          const foot = portInfo(elements, { elementId: trunk.id, port });
+          if (!foot || foot.link) continue;
+          for (const way of uprightPaths({ position: P, direction: d }, foot, bends)) {
+            out.push({ commands: () => [{ ...base, to: { kind: "run_end", elementId: trunk.id, port }, points: [...way.points], elevationMm: way.elevationMm }] });
+          }
+        }
       }
       return out;
     }
@@ -378,7 +389,10 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
       const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
       if (sloped && !(trunkGravity && isPitchedOrLevel(trunk))) return [refused(`the ${runLabel(elements, trunk)} slopes, and an end drops only into the top of a level run or a sloped drain. Move ${end.label} off the run and connect it from the side`)];
       const face = d.z < 0 ? "top" : "bottom";
-      return [{ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [H], elevationMm: r3(zT + (face === "top" ? halfHeight(trunk) : -halfHeight(trunk))) }] }];
+      const faceZ = r3(zT + (face === "top" ? halfHeight(trunk) : -halfHeight(trunk)));
+      // In line: straight on. Not quite: step across halfway, where there is room for the two elbows.
+      const height = dist <= tol || gravity ? faceZ : r3((P.z + faceZ) / 2);
+      return [{ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [H], elevationMm: height }] }];
     }
     // A part's connector facing up or down, off a run that flex is made in: a short rigid branch, then flex into the connector.
     if (trunk.domain === FLEX_DOMAIN && end.part) {
@@ -531,6 +545,94 @@ function refused(message: string): Attempt {
   };
 }
 
+/** Plumb segments linked straight along one vertical stack (e.g. a stack cut at story boundaries), ordered with spanning pieces first. */
+function plumbRiserChain(elements: Elements, seed: RunSegment, end: SourceEnd): readonly RunSegment[] {
+  if (!isPlumbRiserSegment(seed)) return [seed];
+  const seen = new Set<string>([seed.id]);
+  const pieces: RunSegment[] = [seed];
+  const queue: RunSegment[] = [seed];
+  const sameAxis = (s: RunSegment) => Math.hypot(s.start.x - seed.start.x, s.start.y - seed.start.y) <= 1;
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (!cur) break;
+    for (const link of [cur.links.start, cur.links.end]) {
+      if (!link) continue;
+      let target = elements[link.elementId];
+      // Step across an inline 2-port vertical transition (stack size step between floors).
+      if (target?.kind === "run_fitting" && target.fittingType === "transition" && !target.host && target.ports.length === 2) {
+        const far = target.ports.find((p) => p.id !== link.port)?.link;
+        target = far ? elements[far.elementId] : undefined;
+      }
+      if (target?.kind === "run_segment" && !seen.has(target.id) && target.systemId === seed.systemId && isPlumbRiserSegment(target) && sameAxis(target)) {
+        seen.add(target.id);
+        pieces.push(target);
+        queue.push(target);
+      }
+    }
+  }
+  if (pieces.length === 1) return pieces;
+  const elevOf = (levelId: ElementId) => {
+    const lvl = elements[levelId];
+    return lvl?.kind === "level" ? lvl.elevationMm : 0;
+  };
+  const endWorldZ = end.position.z + elevOf(end.levelId);
+  const span = (s: RunSegment) => {
+    const e = elevOf(s.levelId);
+    return { lo: Math.min(s.start.z, s.end.z) + e, hi: Math.max(s.start.z, s.end.z) + e };
+  };
+  const distToSpan = (s: RunSegment) => {
+    const { lo, hi } = span(s);
+    return endWorldZ < lo ? lo - endWorldZ : endWorldZ > hi ? endWorldZ - hi : 0;
+  };
+  return [...pieces].sort((a, b) => distToSpan(a) - distToSpan(b) || (a.id === seed.id ? -1 : b.id === seed.id ? 1 : 0));
+}
+
+/** A connector that feeds its run (a discharge), whichever service it is on. */
+function isOutlet(elements: Elements, partId: ElementId, connectorId: string): boolean {
+  const part = elements[partId];
+  const type = part?.kind === "part" ? elements[part.typeId] : undefined;
+  return type?.kind === "part_type" && type.definition.connectors.some((c) => c.id === connectorId && c.flowDirection === "out");
+}
+
+/** The most pieces followed from a riser to the equipment under or over it. */
+const MAX_OUTLET_PIECES = 40;
+
+/**
+ * The part whose outlet a run comes straight off, followed piece by piece through fittings with two ends (a reducer, a
+ * coupling; an elbow too when `turns`). Null when it reaches a tee, an open end or anything that isn't an outlet.
+ */
+function outletAlong(elements: Elements, seg: RunSegment, port: "start" | "end", turns: boolean): ElementId | null {
+  let link = seg.links[port];
+  let came: ElementId = seg.id;
+  for (let i = 0; link && i < MAX_OUTLET_PIECES; i++) {
+    const at = elements[link.elementId];
+    if (at?.kind === "part") return isOutlet(elements, at.id, link.port) ? at.id : null;
+    if (at?.kind === "run_segment") {
+      if (!turns && !isPlumbRiserSegment(at)) return null;
+      link = at.links.start?.elementId === came ? at.links.end : at.links.start;
+    } else if (at?.kind === "run_fitting") {
+      if (at.host || at.ports.length !== 2) return null;
+      const from: ElementId = came;
+      link = at.ports.find((p) => p.link && p.link.elementId !== from)?.link;
+    } else return null;
+    came = at.id;
+  }
+  return null;
+}
+
+const plumbOutlet = (elements: Elements, seg: RunSegment): ElementId | null => outletAlong(elements, seg, "start", false) ?? outletAlong(elements, seg, "end", false);
+
+/** The part whose outlet this end carries on from: the connector itself, or the pipe already run off it. A gravity drain isn't one: drains are meant to join. */
+function outletOf(elements: Elements, end: SourceEnd): ElementId | null {
+  // On a gravity service only a lifted discharge counts: one that faces up, or pipe already marked pumped.
+  const drains = end.systemKind !== null && isGravity(end.systemKind);
+  if (end.part && drains && end.direction.z < 0.5) return null;
+  if (end.part) return isOutlet(elements, end.part.partId, end.part.connectorId) ? end.part.partId : null;
+  const own = elements[end.source.elementId];
+  if (own?.kind !== "run_segment" || (drains && !isPumpedSegment(own))) return null;
+  return outletAlong(elements, own, end.source.port === "start" ? "end" : "start", true);
+}
+
 /** The runs a source tries, nearest first: the one named, or the nearest that take it (read through the run index, never the whole model). */
 function runsFor(model: ModelState, end: SourceEnd, into: ConnectInto["into"]): { readonly runs: readonly RunSegment[]; readonly refused: string | null; readonly missing?: string } {
   const elements = model.elements;
@@ -540,12 +642,23 @@ function runsFor(model: ModelState, end: SourceEnd, into: ConnectInto["into"]): 
     if (seg === undefined) return { runs: [], refused: `There is no run ${into} on the model to connect into`, missing: into };
     if (seg.kind !== "run_segment") return { runs: [], refused: `There is no straight run ${into} to connect into` };
     const why = runRefusal(elements, end, seg, true);
-    return why ? { runs: [], refused: why } : { runs: [seg], refused: null };
+    return why ? { runs: [], refused: why } : { runs: plumbRiserChain(elements, seg, end), refused: null };
   }
+  // Two outlets that each rise on their own: nearest never puts one into the other's riser. Naming that riser still does.
+  const outlet = outletOf(elements, end);
+  let others: string | null = null;
   for (const radius of NEAREST_RADII_MM) {
-    const near = runsNear(elements, end.levelId, end.position, radius, (seg) => runRefusal(elements, end, seg) === null);
+    const near = runsNear(elements, end.levelId, end.position, radius, (seg) => {
+      if (runRefusal(elements, end, seg) !== null) return false;
+      const theirs = outlet && isPlumbRiserSegment(seg) ? plumbOutlet(elements, seg) : null;
+      if (!theirs || theirs === outlet) return true;
+      const other = elements[theirs];
+      others ??= `${other?.kind === "part" ? partLabelOf(elements, other) : theirs}'s own ${runLabel(elements, seg)} (${seg.id})`;
+      return false;
+    });
     if (near.length > 0) return { runs: near.slice(0, MAX_RUNS_TRIED), refused: null };
   }
+  if (others) return { runs: [], refused: `The nearest run ${end.label} could join is ${others}, and nearest doesn't join one outlet into another's riser. Route a riser or header for ${end.label}, or name that run to join it on purpose` };
   return { runs: [], refused: `No run of the same system is within ${lengthText(NEAREST_RADII_MM[2], unitSystemOf(model))} of ${end.label} on its level; route one, or pick the run to connect into` };
 }
 

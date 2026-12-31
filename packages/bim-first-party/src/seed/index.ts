@@ -25,6 +25,7 @@ export {
 } from "./showcase-hidden-services";
 export { RECORDED_FLOOR_CEILING_NOT_CHECKED, RECORDED_FLOOR_CEILING_SERVICES, RECORDED_HIDDEN_SERVICES, RECORDED_HIDDEN_SERVICES_NOT_CHECKED } from "./showcase-hidden-services.recorded";
 export { starterOutlineOf, type StarterOutline } from "./starter-outline";
+export { UPWARD_OUTLETS_SYSTEM } from "./showcase-upward-outlets";
 export { RISER_TAKEOFF_SYSTEM } from "./showcase-duct-riser-takeoffs";
 export { RISK_REPORT_LEVEL, RISK_REPORT_MODEL_PLAN, RISK_REPORT_PLAN, RISK_REPORT_PLANT_DUCT, RISK_REPORT_QUESTIONS, RISK_REPORT_ROOMS, RISK_REPORT_SHADING, RISK_REPORT_SHEET } from "./showcase-risk-report";
 export { RISK_CHANGES_BUCKETS, RISK_CHANGES_ELEMENTS, RISK_CHANGES_ISSUES, RISK_CHANGES_PLAN, RISK_CHANGES_SHEET } from "./showcase-risk-changes";
@@ -36,6 +37,8 @@ export { SHOWCASE_PROPOSED_BRANCH } from "./branch-proposals-showcase";
 export { SHOWCASE_ASKED_BRANCH, SHOWCASE_ASKING_BRANCH, SHOWCASE_BRANCH_QUESTION } from "./branch-messages-showcase";
 export { SHOWCASE_STORED_BRANCH, SHOWCASE_STORED_MATERIAL, SHOWCASE_STORED_TYPE, SHOWCASE_STORED_TYPE_DEFINITION } from "./branch-rebase-stored-showcase";
 export { TRANSFORMER_CANDIDATES_INPUT, TRANSFORMER_CANDIDATES_TABLE, transformerCandidateRows } from "./showcase-transformer-candidates";
+export { ROOF_INTERFACE_ACCESS_DIGEST, ROOF_INTERFACE_ACCESS_PLAN, ROOF_INTERFACE_INPUT, ROOF_INTERFACE_SUBMITTAL, ROOF_INTERFACE_SUBMITTAL_DIGEST, ROOF_INTERFACE_TABLE, roofInterfaceTableRows } from "./showcase-roof-interface";
+export { FOUNDATION_GEOTECH_DIGEST, FOUNDATION_GEOTECH_PAGE, FOUNDATION_HANDOFF_INPUT, FOUNDATION_HANDOFF_TABLE, FOUNDATION_REACTIONS_DIGEST, FOUNDATION_REACTIONS_PAGE, foundationHandoffTableRows } from "./showcase-foundation-handoff";
 export { LOAD_BASIS_ROWS, LOAD_BASIS_SCHEDULE, LOAD_BASIS_SCHEDULE_DIGEST, LOAD_BASIS_TABLE, loadBasisTableRows } from "./showcase-load-basis";
 export { UTILITY_BOUNDARY_INPUT, UTILITY_BOUNDARY_TABLE, UTILITY_ESTIMATE_PAGE, UTILITY_LETTER, utilityBoundaryTableRows } from "./showcase-utility-boundary";
 export { FIRE_EVIDENCE_DIGEST, FIRE_EVIDENCE_EARLIER_DIGEST, FIRE_EVIDENCE_PLAN, FIRE_EVIDENCE_ROWS, FIRE_EVIDENCE_SHEET, FIRE_EVIDENCE_TABLE, FIRE_EVIDENCE_UNDERLAY, fireEvidenceTableRows } from "./showcase-fire-evidence";
@@ -49,6 +52,7 @@ export { SCAN_SHOWCASE_CUT, SCAN_SHOWCASE_FILE, SCAN_SHOWCASE_LINK, SCAN_SHOWCAS
 export { FIXTURE_TAGS_PLAN, FIXTURE_TAGS_SCHEDULE, FIXTURE_TAGS_SHEET, FIXTURE_TAGS_TABLE, showcaseFixtureScheduleRows, showcaseFixtureTagRows } from "./showcase-fixture-tags";
 export { PIPE_GRADE_IN_PER_FT, PIPE_GRADE_PIECES, PIPE_GRADE_SHEET, pipeGradeInverts } from "./showcase-pipe-grade";
 export { LINKED_ROOMS_SHOWCASE_PLACEMENT, LINKED_ROOMS_SHOWCASE_SHEET, LINKED_ROOMS_SHOWCASE_SOURCE } from "./showcase-linked-rooms";
+export { LINKED_SERVICES_SHOWCASE_SOURCE, showcaseLinkedTradeRows } from "./showcase-linked-trades";
 export { LINKED_ROOFS_SHOWCASE_SOURCE, LOCAL_LINKED_OBJECTS_SHEET, showcaseLocalLinkedObjectRows } from "./showcase-local-linked-objects";
 export { IFC_CHOSEN_SAMPLES, IFC_CHOSEN_SHOWCASE_SHEET, IFC_CHOSEN_SHOWCASE_TABLE, showcaseIfcChosenRows } from "./showcase-ifc-chosen";
 export { IMPORTED_STAIR, LINKED_STAIRS_SHOWCASE, linkedStairSource, showcaseLinkedStairRows } from "./showcase-linked-stairs";

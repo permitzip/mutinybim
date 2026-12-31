@@ -9,6 +9,7 @@ import type { MeetInput } from '../meet/use-meet'
 import { GuestSession, type GuestLine, type GuestState } from './guest-session'
 import { clockTime, useEndsSoon } from './link-end'
 import { useWalk } from './use-walk'
+import { GuestTour } from '../preview/GuestTour'
 import { WalkShell } from './WalkShell'
 
 /** The same guest projection as a live visit, loaded once for a release. */
@@ -18,6 +19,8 @@ export const frozenWalk = z.looseObject({
 })
 
 interface Props {
+  readonly wireframe?: boolean | undefined
+  readonly onWalk?: (() => void) | undefined
   readonly line: GuestLine
   readonly relay?: MeetInput['relay']
   readonly voiceWorker?: MeetInput['voiceWorker']
@@ -26,7 +29,7 @@ interface Props {
 }
 
 /** A guest's whole page: the building, and the walk everyone else has. What a walk can do is in `useWalk` and `WalkShell`. */
-export default function GuestWalk({ line, relay, voiceWorker, onOut }: Props) {
+export default function GuestWalk({ wireframe, onWalk, line, relay, voiceWorker, onOut }: Props) {
   const place = useRef<HTMLDivElement | null>(null)
   const [session, setSession] = useState<GuestSession | null>(null)
   const latest = useRef(onOut)
@@ -38,14 +41,14 @@ export default function GuestWalk({ line, relay, voiceWorker, onOut }: Props) {
     return () => next.dispose()
   }, [line])
   return (
-    <main className="relative min-h-0 flex-1 overflow-hidden bg-background text-foreground">
+    <main data-walk-loading={!session ? '' : undefined} className="relative min-h-0 flex-1 overflow-hidden bg-background text-foreground">
       <div ref={place} className="absolute inset-0" data-testid="guest-building" />
-      {session && <Inside session={session} relay={relay} voiceWorker={voiceWorker} />}
+      {session && <Inside wireframe={wireframe} onWalk={onWalk} session={session} relay={relay} voiceWorker={voiceWorker} />}
     </main>
   )
 }
 
-function Inside({ session, relay, voiceWorker }: Pick<Props, 'relay' | 'voiceWorker'> & { readonly session: GuestSession }) {
+function Inside({ wireframe, onWalk, session, relay, voiceWorker }: Pick<Props, 'wireframe' | 'onWalk' | 'relay' | 'voiceWorker'> & { readonly session: GuestSession }) {
   const state = useSyncExternalStore(session.subscribe, session.snapshot)
   const { viewer, model, view, views, ready, me, online } = state
   const nothing = useCallback(() => undefined, [])
@@ -58,7 +61,8 @@ function Inside({ session, relay, voiceWorker }: Pick<Props, 'relay' | 'voiceWor
   })
   useModelLamps(viewer, model)
   // On their feet even when no meeting is on.
-  useEffect(() => { if (ready) viewer?.enterWalk() }, [ready, viewer])
+  useEffect(() => { if (ready && !onWalk) viewer?.enterWalk() }, [ready, viewer, onWalk])
+  if (onWalk && ready && viewer && model) return <GuestTour wireframe={wireframe} viewer={viewer} model={model} onWalk={onWalk} />
   return (
     <>
       {ready && model && <WalkShell walk={walk} shown units={unitSystemOf(model)} alone solo={session.frozen} />}
@@ -71,7 +75,7 @@ function Status({ state: { ready, online, arrived, problem, model, endsAt } }: {
   const endsSoon = useEndsSoon(endsAt)
   if (!ready) {
     return (
-      <div role="status" className="absolute inset-0 z-40 grid place-content-center gap-3 bg-background text-center text-sm">
+      <div role="status" data-walk-loading={!problem ? '' : undefined} className="absolute inset-0 z-40 grid place-content-center gap-3 bg-background text-center text-sm">
         {problem ?? (model ? 'Building the 3D model…' : 'Getting the building…')}
         {!problem && <Progress value={model ? 100 : arrived * 100} className="w-56" aria-label="Loading" />}
       </div>

@@ -22,6 +22,7 @@ import {
   storedClassification,
   elementValues,
   isLiveElement,
+  isPumpedSegment,
   tradeSizeEnvelope,
   fieldProviderRegistry,
   hostLineOf,
@@ -45,8 +46,18 @@ import {
   wallBaseAtMm,
   slabTop,
   readSlabEdgeThickenings,
+  readSafetyZoneOnElement,
+  safetyZoneKindLabel,
+  formatSafetyZoneRules,
+  summarizeSafetyZoneRules,
+  type SafetyZoneKind,
+  type SafetyZoneRule,
+  type SafetyZoneTrigger,
+  type SafetyZoneWindowSpan,
   wallCutsOf,
   wallBodyProfile,
+  wallPointTopMm,
+  wallProfileHasCrossSlope,
   fittingBody,
   fittingInsulationShell,
   hollowTubeMesh,
@@ -140,7 +151,7 @@ import {
 import { activePackSet, withModelInForce } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { SYSTEM_PIPE_PLAN_HEADINGS } from "./system-heading-evidence";
-import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
+import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEvidenceRow } from "@permitzip/bim-kernel/formats";
 import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
@@ -156,12 +167,13 @@ import {
 import { facilityLevelWriter, inferFacility, writeFacilityRoot, type IfcFacilityExportSpec } from "./facility-tree";
 import { sortGridAxes } from "./grid-axes";
 import { derivedIfcGuid, ifcGuidToUuid, importedIfcGlobalId, isUuid, projectNamespace, relationshipIfcGuid, uuidToIfcGuid, uuidV5 } from "./guid";
-import { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
+import { PROXY, primaryClass, refinedComponentCategory, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
 import { putFittingMake } from "./fitting-params";
 import { putParameterKey } from "./parameter-keys";
 import { baseQuantities } from "./base-quantities";
 import { CONNECTOR_KIND, CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, keptSetWithoutSizes, keptValuesLeftOut, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, glassLabel, glassLayerCount, glazingEntity, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "./glazing-pset";
+import { handoverPartParameter, handoverPropertyFor, writeInstanceHandoverPsets, writeTypeHandoverPsets } from "./warranty-pset";
 import { ifcEntityName, isElementEntity, isFeatureElementEntity, ownAttributes, predefinedTypes, statedEnumMembers, turnedOperation, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { str255 } from "./labels";
 import { isIfc4Terrain, IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal, assertIfc4ArchitectureGraph, assertIfc4ArchitectureSource } from "./schema-ifc4-architecture";
@@ -170,7 +182,7 @@ import { measureOf, UnitSet } from "./units";
 import { StyledMaterialWriter } from "./material-style";
 import { ClassificationWriter } from "./classification-export";
 import { MaterialLayerWriter, flatLayerPlace, wallLayerPlace, type LayerPlace } from "./material-layers";
-import { writeWorkSchedule, type IfcWorkScheduleReport } from "./work-schedule";
+import { ifcTaskWindow, writeWorkSchedule, type IfcWorkScheduleReport } from "./work-schedule";
 
 /**
  * Kernel model → IFC 4.3 ADD2 (KERNEL-FOUNDATION §4.3).
@@ -236,7 +248,7 @@ export interface IfcExportCounts {
    * insulation covering). Spaces, zones, systems and ports are not elements.
    */
   readonly elements: number;
-  /** Every IfcOpeningElement: openings nothing fills, written as the hole, and the voids behind doors and windows. */
+  /** Every IfcOpeningElement: unfilled openings, voids behind doors and windows, and recesses cut into walls. */
   readonly openings: number;
   readonly planned: number;
   readonly ports: number;
@@ -1210,6 +1222,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       g.dropFrom(from);
       geo.dropFrom(from);
       if (axisContext && axisContext.ref > from) axisContext = undefined;
+      if (footprintContext && footprintContext.ref > from) footprintContext = undefined;
       guids.undo();
       warnings.length = warned;
       Object.assign(counts, before);
@@ -1237,6 +1250,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const bodyContext = g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("Body"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("MODEL_VIEW"), $]);
   const geo = new GeometryWriter(g, bodyContext, schema !== IFC4_ARCHITECTURE_SCHEMA);
   let axisContext: StepRef | undefined;
+  let footprintContext: StepRef | undefined;
   const siteRecord = els["site"];
   if (siteRecord?.kind === "site") {
     if (!northKnown) warn(`${siteRecord.id}: the site's true north is not a number, so the file is written with plan north as true north. Set true north again, then export again.`);
@@ -1788,6 +1802,18 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     for (const p of [...params].sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const v = values[p.name];
       if (v === undefined) continue;
+      const handover = handoverPropertyFor(p.name, v, scope);
+      if (handover) {
+        if (handover.kind === "omit") continue;
+        if (handover.kind === "mapped" && !bag.psets.get(handover.set)?.has(handover.input.name)) {
+          bag.set(handover.set, handover.input);
+          const at = { set: handover.set, name: handover.input.name };
+          if (!isHomedPartParameter(handoverPartParameter(at.set, at.name), p)) {
+            putParameterKey(bag, at, { name: p.name, kind: p.kind, ...(p.unit !== undefined ? { unit: p.unit } : {}), label: p.label });
+          }
+          continue;
+        }
+      }
       const q = parameterOfParamDef(p, scope);
       const home = homes.find([q.key, `param.${p.name}`]);
       const input: PropertyInput =
@@ -1962,6 +1988,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
                 if (lying?.kind === "lying_extrusion") body = geo.lyingPrism(lying.section.map((q) => ({ x: q.y, y: q.z })), lying.x, lying.length);
               }
               else if (!type.definition.model && !el.mount && solids.length === 1 && only?.kind === "cylinder" && only.axis === "z") body = geo.cylinder({ x: only.center[0], y: only.center[1], z: only.center[2] - only.height / 2 }, only.radius, only.height);
+              else if (schema === IFC4_ARCHITECTURE_SCHEMA && !type.definition.model && solids.length === 1 && (only?.kind === "extrusion" || only?.kind === "cylinder")) {
+                body = geo.solids(mountedGeometry(solids, el.mount));
+              }
               else if (!type.definition.model) {
                 // Straight up, parts.pieceAlong returns an ordinary extrusion. A set of posts still has gaps.
                 const source = type.definition.source.kind;
@@ -1992,11 +2021,13 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         const t = writeType(`${type.id}|${cls.entity}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.typePredefinedType ?? cls.predefinedType, type.definition.typeName, type.definition.familyName, (() => {
           const tb = new PropertyBag();
           partValues(tb, type.definition, type.definition.typeValues, "type");
+          writeTypeHandoverPsets(tb, type.definition);
           return tb;
         })(), {}, cls.objectType);
         t.members.push(product.ref);
         typeObjectSources.set(t.ref.ref, type.id);
         partValues(bag, type.definition, el.values, "instance");
+        writeInstanceHandoverPsets(bag, type.definition, el.values);
       } else if (planned) warn(`${el.id}: its part type ${el.typeId} is not in the model`);
     } else if (el.kind === "wall") {
       const dx = el.end.x - el.start.x;
@@ -2005,16 +2036,43 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const placement = geo.placement(frame, geo.turned({ x: el.start.x, y: el.start.y, z: base }, (Math.atan2(dy, dx) * 180) / Math.PI));
       // Stations are above the level. The product placement already includes the first base offset.
       const profile = wallBodyProfile(el);
-      const body = profile && profile.some(p => p.baseMm !== base || p.topMm !== base + el.height)
-        ? geo.elevationPrism([
-          ...profile.map(p => ({ x: p.atMm, y: p.baseMm - base })),
-          ...profile.map(p => ({ x: p.atMm, y: p.topMm - base })).reverse(),
-        ], el.thickness)
+      const crossSloped = wallProfileHasCrossSlope(profile);
+      const body = profile && (crossSloped || profile.some(p => p.baseMm !== base || p.topMm !== base + el.height))
+        ? geo.elevationPrism(
+          [
+            ...profile.map(p => ({ x: p.atMm, y: p.baseMm - base })),
+            ...profile.map(p => ({ x: p.atMm, y: wallPointTopMm(p, "right") - base })).reverse(),
+          ],
+          el.thickness,
+          crossSloped
+            ? [
+              ...profile.map(p => ({ x: p.atMm, y: p.baseMm - base })),
+              ...profile.map(p => ({ x: p.atMm, y: wallPointTopMm(p, "left") - base })).reverse(),
+            ]
+            : undefined,
+        )
         : geo.strip(Math.hypot(dx, dy), el.thickness, el.height);
       product = writeElement(el, cls, el.wallType || null, null, placement, body);
-      // The body is the whole wall. A recess is a change to the solid the export doesn't write yet.
-      const recesses = wallCutsOf(els, el).recesses.length;
-      if (recesses > 0) approximate(el.id, "without_recesses", `${el.id}: its ${recesses} recess${recesses === 1 ? "" : "es"} (wall the model leaves out of its volume) ${recesses === 1 ? "is" : "are"} not in the file; the wall is written whole`);
+      // Export each fitted recess as an IfcOpeningElement (PredefinedType = RECESS) voiding the wall.
+      const half = el.thickness / 2;
+      for (const r of wallCutsOf(els, el).recesses) {
+        const yMin = r.side === 1 ? half - r.depthMm : -half;
+        const yMax = r.side === 1 ? half : -half + r.depthMm;
+        const zMin = r.footMm + r.lo - base;
+        const zMax = r.footMm + r.hi - base;
+        const sx = r.b - r.a;
+        const sy = yMax - yMin;
+        const sz = zMax - zMin;
+        const rBody = geo.box({ x: -sx / 2, y: -sy / 2, z: 0 }, { x: sx / 2, y: sy / 2, z: sz });
+        if (!rBody) continue;
+        const rPlace = geo.placement(placement, geo.axis({ x: (r.a + r.b) / 2, y: (yMin + yMax) / 2, z: zMin }));
+        const rGuid = guids.derived(`recess:${el.id}:${r.id}`);
+        const rRef = g.add("IFCOPENINGELEMENT", [str(rGuid), $, opt(r.id), $, $, rPlace, rBody, $, en("RECESS")]);
+        g.add("IFCRELVOIDSELEMENT", [str(guids.rel("IfcRelVoidsElement", [product.guid, rGuid])), $, $, $, product.ref, rRef]);
+        tally("IfcOpeningElement");
+        tally("IfcRelVoidsElement");
+        counts.openings++;
+      }
       layerPlace = wallLayerPlace(el.thickness, elementTypeValue(els, el, MATERIAL_EXTERIOR_SIDE_KEY)) ?? "side";
       const legacy = legacyWallTypeKey(els, el);
       if (cls.typeEntity && el.wallType && legacy) writeType(`${legacy}|${cls.entity}`, cls.typeEntity, cls.predefinedType, el.wallType, null, null, {}, cls.objectType).members.push(product.ref);
@@ -2156,6 +2214,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         bag.set("MutinyBIM_Run", { kind: "text", name: "material", value: s.material });
         if (s.materialId !== undefined) bag.set("MutinyBIM_Run", { kind: "text", name: "materialId", value: s.materialId });
         if (s.spec !== undefined) bag.set("MutinyBIM_Run", { kind: "text", name: "spec", value: s.spec });
+        if (isPumpedSegment(el)) bag.set("MutinyBIM_Run", { kind: "bool", name: "pumped", value: true });
       }
       // What a pipe carries, in the unit its stored flow counts in. A flow rate goes on its ports below, as a duct's does.
       if (el.domain === "pipe" && el.flow > 0) {
@@ -2350,12 +2409,27 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         bag.set("MutinyBIM_Placement", { kind: "number", name: "RollDeg", value: p.rollDeg });
         bag.set("MutinyBIM_Placement", { kind: "text", name: "Lateral", value: p.lateral });
       }
+      const mitredBlock = !axisOnly && !ownBody && !meshBody && !roll && !classParts?.length && hasBeamEndCuts(el) && len > 0
+        ? rectangularBeamPrism(el, { elements: els, floorMm: 0 })
+        : null;
       const placement = isSloped || roll || meshBody || ownBody || axisOnly
         ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }))
         : geo.placement(frame, geo.turned({ x: el.start.x, y: el.start.y, z: startOff + zShift - depth }, (Math.atan2(dy, dx) * 180) / Math.PI));
+      const mitredBody = mitredBlock
+        ? isSloped
+          ? geo.blocks([mitredBlock])
+          : geo.prism(
+              mitredBlock.outline.map((q) => ({
+                x: ((q.x - el.start.x) * dx + (q.y - el.start.y) * dy) / len,
+                y: (-(q.x - el.start.x) * dy + (q.y - el.start.y) * dx) / len,
+              })),
+              0,
+              depth,
+            )
+        : null;
       const body = axisOnly
         ? geo.polyline3d(context, [{ ...el.start, z: startOff }, { ...el.end, z: endOff }])
-        : ownBody ?? meshBody ?? (len > 0
+        : ownBody ?? meshBody ?? mitredBody ?? (len > 0
           ? isSloped || roll
             ? geo.plumbSweep(
                 { x: el.start.x, y: el.start.y, z: roll ? startOff : startOff + zShift - depth / 2 },
@@ -2516,6 +2590,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         const height = componentHeightMm(el);
         const bottom = componentBaseMm(el) - offsetZ;
         if (height !== null) body = geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: bottom }, { x: el.size.x / 2, y: el.size.y / 2, z: bottom + height });
+      } else if (el.kind === "component" && el.category === "mullion" && el.size.x > 0 && el.size.y > 0 && typeof el.height === "number" && Number.isFinite(el.height) && el.height > 0 && el.height <= 100_000) {
+        // A mullion component with an explicit height writes its exact box in its placement frame for lossless round-trip.
+        body = geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: 0 }, { x: el.size.x / 2, y: el.size.y / 2, z: el.height });
       } else if (el.kind === "component" && p) {
         // A body that follows another element (framing under its floor or roof) is measured from the building's zero, so the storey's own height is given and taken off.
         const parts = classSolidsOf(el, { elements: els, floorMm }, registry, "check");
@@ -2638,7 +2715,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     // (a steel column and a plain column are both IfcColumn COLUMN in other tools' files). A class it names that this
     // model doesn't have is named too, as the proxy it is written as can't say.
     const ownClass = "classId" in el && typeof el.classId === "string" && el.classId !== "" ? el.classId : cls.classId;
-    if (ownClass && (registry.getClass(ownClass)?.parent !== undefined || !registry.getClass(ownClass))) bag.set("MutinyBIM_Element", { kind: "text", name: "Class", value: ownClass });
+    const refinedComponent = el.kind === "component" && refinedComponentCategory(cls.entity, cls.predefinedType) !== null;
+    if (ownClass && (registry.getClass(ownClass)?.parent !== undefined || !registry.getClass(ownClass) || refinedComponent)) {
+      bag.set("MutinyBIM_Element", { kind: "text", name: "Class", value: ownClass });
+    }
     let materialName: string | undefined;
     if (el.kind === "run_segment" && el.size.shape === "pipe" && cls.entity === "IfcPipeSegment") {
       const material = pipeMaterialOf(el.size);
@@ -3340,6 +3420,13 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     return spatial ? { entity: "IfcSpatialZone", predefinedType: spatial } : { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: rawRegistryWords(purpose) };
   };
   const referenced = new Map<string, { readonly structure: StepRef; readonly structureGuid: string; readonly items: StepRef[] }>();
+  const safetyZonesWritten: {
+    readonly id: string;
+    readonly name: string;
+    readonly ref: StepRef;
+    readonly guid: string;
+    readonly policy: { readonly kind: SafetyZoneKind; readonly rules: readonly SafetyZoneRule[]; readonly trigger: SafetyZoneTrigger; readonly window: SafetyZoneWindowSpan };
+  }[] = [];
   const writeZone = (z: Zone): void => {
     const guid = guids.record(z);
     const bounds = zoneBoundsOf(z);
@@ -3348,35 +3435,67 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     bag.set("MutinyBIM_Zone", { kind: "text", name: "Purpose", value: z.purpose });
     const server = z.servedBy ? els[z.servedBy] : undefined;
     if (server) bag.set("MutinyBIM_Zone", { kind: "text", name: "ServedBy", value: stringField(server, "mark") ?? server.id });
+    const safetyRead = readSafetyZoneOnElement(els, z);
+    const safetyPolicy = safetyRead !== null && !("problem" in safetyRead) ? safetyRead : null;
+    if (safetyRead !== null && "problem" in safetyRead) warn(`${z.id}: site safety policy could not be exported (${safetyRead.problem})`);
+    const addSafetyPsets = (levelName?: string) => {
+      if (!safetyPolicy) return;
+      const kindLabel = safetyZoneKindLabel(safetyPolicy.kind);
+      const nature = safetyPolicy.trigger !== "always" ? `${kindLabel} (trigger: ${safetyPolicy.trigger})` : kindLabel;
+      bag.set("Pset_Risk", { kind: "text", name: "RiskName", value: z.name });
+      bag.set("Pset_Risk", { kind: "enum", name: "RiskType", values: ["HEALTHANDSAFETY"] });
+      bag.set("Pset_Risk", { kind: "text", name: "NatureOfRisk", value: nature });
+      bag.set("Pset_Risk", { kind: "text", name: "MitigationPlanned", value: summarizeSafetyZoneRules(safetyPolicy.rules) });
+      if (safetyPolicy.window.stage) bag.set("Pset_Risk", { kind: "text", name: "AssociatedActivity", value: safetyPolicy.window.stage.name });
+      else if (safetyPolicy.trigger !== "always") bag.set("Pset_Risk", { kind: "text", name: "AssociatedActivity", value: safetyPolicy.trigger });
+      if (levelName) bag.set("Pset_Risk", { kind: "text", name: "AssociatedLocation", value: levelName });
+      bag.set("MutinyBIM_SiteSafety", { kind: "text", name: "Kind", value: safetyPolicy.kind });
+      bag.set("MutinyBIM_SiteSafety", { kind: "text", name: "Rules", value: formatSafetyZoneRules(safetyPolicy.rules) });
+      bag.set("MutinyBIM_SiteSafety", { kind: "text", name: "Trigger", value: safetyPolicy.trigger });
+      if (safetyPolicy.window.from !== undefined) bag.set("MutinyBIM_SiteSafety", { kind: "text", name: "WindowFrom", value: safetyPolicy.window.from });
+      if (safetyPolicy.window.to !== undefined) bag.set("MutinyBIM_SiteSafety", { kind: "text", name: "WindowTo", value: safetyPolicy.window.to });
+      if (safetyPolicy.window.stage) bag.set("MutinyBIM_SiteSafety", { kind: "text", name: "StageId", value: safetyPolicy.window.stage.id });
+    };
     counts.zones++;
     if (bounds.kind === "spaces") {
-      const ref = g.add("IFCZONE", [str(guid), $, str255(z.name), $, str255(rawRegistryWords(z.purpose)), $]);
+      addSafetyPsets();
+      const ref = g.add("IFCZONE", [str(guid), $, str255(z.name), $, str255(safetyPolicy ? safetyZoneKindLabel(safetyPolicy.kind) : rawRegistryWords(z.purpose)), $]);
       const members = bounds.spaceIds.map((id) => spaceRefs.get(id)?.ref).filter((r): r is StepRef => !!r);
       if (members.length > 0) g.add("IFCRELASSIGNSTOGROUP", [str(guids.rel("IfcRelAssignsToGroup", [guid])), $, $, $, list(members), $, ref]);
       attachSets(ref, guid, z.id, bag);
+      if (safetyPolicy) safetyZonesWritten.push({ id: z.id, name: z.name, ref, guid, policy: safetyPolicy });
       return;
     }
     // A derived zone's rule states its own IFC type (a pack's rule too); others go by purpose.
+    // Operational site-safety zones (#1541) always write USERDEFINED + ObjectType = kind label.
     const rulePt = bounds.kind === "derived" ? derivedRules.get(bounds.rule)?.ifcPredefinedType : undefined;
-    const statedPt = rulePt ?? (home.entity === "IfcSpatialZone" ? home.predefinedType : undefined);
+    const statedPt = safetyPolicy ? "USERDEFINED" : (rulePt ?? (home.entity === "IfcSpatialZone" ? home.predefinedType : undefined));
     const pt = statedPt && predefinedTypes("IfcSpatialZone").has(statedPt) ? statedPt : "USERDEFINED";
-    const objectType = pt === "USERDEFINED" ? (home.objectType ?? rawRegistryWords(z.purpose)) : null;
+    const objectType = pt === "USERDEFINED" ? (safetyPolicy ? safetyZoneKindLabel(safetyPolicy.kind) : (home.objectType ?? rawRegistryWords(z.purpose))) : null;
     let levelId: string | null = null;
     let placement: StepRef | null = null;
     let body: StepRef | null = null;
     if (bounds.kind === "outline") {
       levelId = storeys.has(bounds.levelId) ? bounds.levelId : null;
-      placement = geo.placement(frameOf(bounds.levelId), geo.axis({ x: 0, y: 0, z: 0 }));
       const bottom = bounds.bottom ?? 0;
+      // A footprint has no Z coordinates, so its placement carries the floor offset exactly once.
+      placement = geo.placement(frameOf(bounds.levelId), geo.axis({ x: 0, y: 0, z: bounds.top === undefined ? bottom : 0 }));
       if (bounds.top !== undefined) body = geo.prism(bounds.outline, bottom, bounds.top - bottom);
+      else {
+        footprintContext ??= g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("FootPrint"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("PLAN_VIEW"), $]);
+        body = geo.footprint(footprintContext, bounds.outline);
+      }
     } else if (bounds.kind === "derived") {
       const host = els[bounds.hostId];
       levelId = host ? levelOf(host) : null;
       bag.set("MutinyBIM_Zone", { kind: "text", name: "Rule", value: bounds.rule });
       bag.set("MutinyBIM_Zone", { kind: "text", name: "Host", value: host ? (stringField(host, "mark") ?? host.id) : bounds.hostId });
     } else warn(`${z.id}: zone bounds of kind "${bounds.storedKind}" are not known to this exporter; written without a shape`);
+    const levelEl = levelId ? els[levelId] : undefined;
+    addSafetyPsets(levelEl?.kind === "level" ? levelEl.name : undefined);
     const ref = g.add("IFCSPATIALZONE", [str(guid), $, str255(z.name), $, opt(objectType), placement ?? $, body ?? $, $, en(pt)]);
     attachSets(ref, guid, z.id, bag);
+    if (safetyPolicy) safetyZonesWritten.push({ id: z.id, name: z.name, ref, guid, policy: safetyPolicy });
     const storey = levelId ? storeys.get(levelId) : undefined;
     const key = storey ? `storey:${levelId}` : "building";
     const r = referenced.get(key) ?? { structure: storey?.ref ?? buildingRef, structureGuid: storey?.guid ?? buildingGuid, items: [] };
@@ -3508,18 +3627,46 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
 
   // ---------------------------------------------------------------- construction stages as a work schedule (#2306)
   let workSchedule: IfcWorkScheduleReport | undefined;
+  const stageTaskRefs = new Map<string, { readonly ref: StepRef; readonly guid: string }>();
   if (opts.include4d === true && schema === IFC_SCHEMA && pass === undefined) {
     workSchedule = writeWorkSchedule(els, {
       g, guids, tally, name: projectName, timeStamp: opts.timeStamp,
       project: { ref: projectHandle, guid: projectGuid },
       productOf: (id) => (leftOut.has(id) ? undefined : products.get(id) ?? spaceRefs.get(id)),
       guarded: (stage, write) => guarded(stage, write),
+      onTask: (stageId, task) => { stageTaskRefs.set(stageId, task); },
     });
     // Written as tasks now, so no longer left out.
-    const asTasks = workSchedule.tasks;
+    const asTasks = workSchedule.stages;
     const before = skipped["construction_stage"] ?? 0;
     if (before > asTasks) skipped["construction_stage"] = before - asTasks;
     else delete skipped["construction_stage"];
+  }
+
+  // ---------------------------------------------------------------- site-safety zone time windows as IfcTask / IfcTaskTime (#1541)
+  if (schema === IFC_SCHEMA && pass === undefined && safetyZonesWritten.length > 0) {
+    for (const sz of safetyZonesWritten) {
+      const { from, to, stage } = sz.policy.window;
+      if (from === undefined && to === undefined && stage === undefined) continue;
+      const existingTask = stage ? stageTaskRefs.get(stage.id) : undefined;
+      if (existingTask) {
+        g.add("IFCRELASSIGNSTOPROCESS", [str(guids.rel("IfcRelAssignsToProcess", [existingTask.guid, sz.guid])), $, $, $, list([sz.ref]), $, existingTask.ref, $]);
+        tally("IfcRelAssignsToProcess");
+        continue;
+      }
+      const { start, finish, duration } = ifcTaskWindow(sz.policy.window);
+      const timeRef = g.add("IFCTASKTIME", [
+        $, $, $, en("ELAPSEDTIME"), opt(duration), opt(start), opt(finish),
+        $, $, $, $, $, $, $, $, $, $, $, $, $,
+      ]);
+      const taskGuid = guids.derived(`safety-zone-task:${sz.id}`);
+      const taskName = stage?.name ?? sz.name;
+      const taskIdent = stage?.id ?? `safety-zone:${sz.id}`;
+      const taskRef = g.add("IFCTASK", [str(taskGuid), $, str255(taskName), $, $, str255(taskIdent), $, $, $, bool(false), $, timeRef, en("SAFETY")]);
+      tally("IfcTask");
+      g.add("IFCRELASSIGNSTOPROCESS", [str(guids.rel("IfcRelAssignsToProcess", [taskGuid, sz.guid])), $, $, $, list([sz.ref]), $, taskRef, $]);
+      tally("IfcRelAssignsToProcess");
+    }
   }
 
   // ---------------------------------------------------------------- classification codes (#2145)

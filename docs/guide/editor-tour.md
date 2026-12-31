@@ -52,13 +52,19 @@ Open **Appearance** (the palette at the right of the ribbon) and choose a
 **Layout**. **Full**, the default, shows every tab and panel. **Focused**
 shows only what this model uses:
 
-- **Model**, **Annotate**, **Modify**, **Views** and **Sheets** always.
+- **Model**, **Annotate**, **Modify**, **Views** and **Sheets** always in the
+  default **Model-driven** preset.
 - A trade's tab once the model has an element of that trade. Draw a wall and
   **Architecture** appears. A blank model shows only the five main tabs.
+- Choose a **Role preset** in **Appearance** while **Focused** is active:
+  **Model-driven** (default), **Reviewer** (puts **Sheets**, **Views**,
+  **Annotate** and **RFIs & Submittals** first), **Architect**, **MEP**,
+  **Structural** or **Civil & Site**.
 - Everything else sits under **More tabs** at the end of the **Disciplines**
   (or **Trades**) menu. Pick one and it stays on the ribbon until you close
-  the editor.
-- In the Project hub, sections with nothing in them fold under **More**.
+  the editor or change role preset.
+- In the Project hub, sections with nothing in them fold under **More**
+  (**Reviewer** keeps **RFIs & Submittals** and **Codes & Sign-off** first).
 - **Show** and **Linked models** start folded. Open one and it stays open.
 
 **Find a tool** (`/`) still searches every tool on every tab. The first time
@@ -194,6 +200,40 @@ doors, doors without a defined motion and linked IFC doors stay still.
   <source media="(prefers-color-scheme: dark)" srcset="images/walk-doors-dark.png">
   <img alt="A pair of open doors in Walk with the E shortcut at the bottom of the view" src="images/walk-doors-light.png" width="720">
 </picture>
+
+## Measuring and taking photos in Walk
+
+1. Aim the center dot at a model surface and press **5** or choose **Measure**.
+2. Move or turn to aim at the other surface. Press **5** again or choose **Set end**.
+3. Read **Length** for the straight line between the points, **Horizontal**
+   for the distance in plan, or **Height** for the difference in elevation.
+   For a floor and ceiling, use **Height** even when the points are offset.
+4. Press **4** or choose **Photo** to download a PNG. Press **5** to clear
+   the measurement.
+
+You can photograph any visible surface. If a cutaway is open or a measurement
+is complete, the photo includes it. Verify critical dimensions on site.
+
+<img alt="A downloaded Walk photo with two marked points and three distances in project units" src="images/walk-photo.png" width="720">
+
+### Sharing a photo and returning to its viewpoint
+
+Press **6** or choose **Save to project** to share the photo with people
+who can open the model. You need edit access to save. **Photo** (**4**)
+only downloads a copy to your device.
+
+- Open **Photos** and choose a picture to return to the photographer's
+  position and viewing direction in Walk.
+- Nearby camera icons mark where people took photos. Hover for a preview,
+  or click or tap a camera to open the picture without moving. A number
+  means there are several photos at that spot. Use the arrows to browse.
+- Choose **Go to viewpoint** to compare the picture with the current model.
+  The original measurement and cutaway stay in the picture. Press **H** to
+  hide or show the cameras along with the Walk controls.
+
+<img alt="A camera marker with three photos and a preview of the cutaway" src="images/walk-camera-marker.png" width="720">
+
+<img alt="The project photo gallery with the same wall photographed with and without a cutaway" src="images/walk-project-photos.png" width="720">
 
 ## Levels
 
@@ -370,6 +410,15 @@ drag its grips to re-wrap), **Tag**, **Keynote**, **Callout**, **Tag all**,
   sheets** to restyle the title under every view on every sheet. The scale line under it follows, and
   **Arrange views** leaves room for a larger title.
 
+### Reading crowded grids in section
+
+In a section or elevation, follow each slanted leader from its bubble
+to the vertical grid line. That line marks the grid's true location.
+The four close grids on [Showcase sheet S-530](images/section-grid-heads.png)
+show how the bubbles spread apart while grids 41 and 42 stay straight.
+If the bubbles cannot all fit in one row, widen the crop or choose a
+larger drawing scale.
+
 ## Sheets
 
 Make a sheet with **Sheets › New sheet** or **+ › New sheet**, then drag
@@ -394,6 +443,24 @@ The **Sheets** tab has:
   coordination software.
 
 **Print set…** and **Issue set…** are also under **Sheets** in the sidebar.
+
+### Share title block values across sheets
+
+Open **Sheets › Sheet › Project info** after adding a title block that asks
+for project fields. Enter a value such as **Drawing package** once. Each
+sheet using that field shows the same value unless it has its own override.
+Clear the override to use the shared value again.
+
+[Project information in light mode](images/project-fields-light.png) · [Dark mode](images/project-fields-dark.png)
+
+A title block can show different content in the same panel on different
+sheets. The assigned discipline controls the panel. If the discipline is
+empty, the template can use a sheet number prefix such as **A** in **A-101**.
+An assigned discipline with no matching panel keeps the base artwork.
+
+A sheet keeps its saved copy of the layout. To adopt a newer copy of the
+same library item, open the sheet properties, choose **Use library revision**
+with the new number, check the revision table and save.
 
 ## Download a linked IFC
 
@@ -457,18 +524,20 @@ live wall. View-only reviewers can use playback where the server supports
 revision history.
 
 **Your version catch-up.** Mark where you stopped reading. Open
-Manage › Versions on the Showcase and press **Mark revision N reviewed up to
-here** for the newest saved version. Save two more versions, then open
-Versions again: it says "2 newer versions since you last reviewed", and
-**Jump to earliest newer version** takes you to the first one you haven't
-seen. The marker is yours alone. It is not a model record, it is never
-shared, exported or shown to anyone else, and it does not change the model.
-Two named saves at one revision count separately, in save order. The local
-editor keeps the marker in this browser. The signed-in web app keeps it in
-your account for the main model, and checks you can open the model and that
-the version is one of its saved versions before it keeps it; on a branch or
-named copy it stays in the tab for now. If the marked version is gone,
-Versions asks you to mark a new one instead of guessing how much changed.
+Manage › Versions on the Showcase and press **Mark reviewed up to here** on
+any saved version row (or **Mark revision N reviewed up to here** for the
+newest saved version). Save more versions, or mark an earlier row, and
+Versions shows "N newer versions since you last reviewed", with **Jump to
+earliest newer version** to take you to the first one after your marker. The
+marker is yours alone. It is not a model record, it is never shared, exported
+or shown to anyone else, and it does not change the model. Two named saves at
+one revision count separately, in save order. Main, each branch, and each
+named copy keeps its own independent private marker. The local editor keeps
+each line's marker in this browser. The signed-in web app keeps each line's
+marker in your account, and checks that you can open that exact model, branch
+or copy and that the version belongs to its saved versions before keeping it.
+If the marked version is gone, Versions asks you to mark a new one instead of
+guessing how much changed.
 
 ## Keys
 
@@ -483,7 +552,10 @@ These are the keys the tooltips name.
 | `B` | Box select |
 | `S` | Split a run |
 | `F` | Fit everything in view |
-| `5` | Orthographic on or off (3D) |
+| `5` | Orthographic on or off in 3D outside Walk |
+| `4` | Download a Walk photo |
+| `6` | Save a photo and viewpoint to the project in Walk |
+| `5` | Mark a measurement point or clear the result in Walk |
 | `E` | Open or close a nearby door in first-person Walk |
 | `]` / `[` | Rise / drop 1 ft while routing |
 | `O` | Offset around, while routing |

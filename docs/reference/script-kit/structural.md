@@ -6,13 +6,17 @@ Read project-level Structural Load Criteria by stable model level ID through the
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`structural.steelJoist`](#structuralsteeljoist): Place one open-web steel joist or joist girder for coordination.
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
+- [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
 - [`structural.equipmentMass`](#structuralequipmentmass): Read the effective operating mass of one modeled part using the structural frame's parameter rules.
 - [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
 - [`structural.simpleBeamFromCriteria`](#structuralsimplebeamfromcriteria): After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc.
 - [`structural.simpleBeamReactionBounds`](#structuralsimplebeamreactionbounds): Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities.
+- [`structural.seismicDriftCheck`](#structuralseismicdriftcheck): Run ASCE/SEI 7-22 §12.8.6 story drift (δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable` / `not_checked`), and amplified drift check a_d = 1/(1-θ) via `struct.asce7_seismic_drift`.
+- [`structural.seismicDriftBlock`](#structuralseismicdriftblock): Validate ASCE/SEI 7-22 §12.8.6–12.8.7 story drift & P-Delta inputs and build flat sheet block options (`template: "struct.asce7_seismic_drift"`, `title`, `options`, chunking `stories_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.
 - [`structural.padFootingAssembly`](#structuralpadfootingassembly): Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED).
 - [`structural.padFootingAssemblyFromModel`](#structuralpadfootingassemblyfrommodel): Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly.
 - [`structural.applyPadFootingAssembly`](#structuralapplypadfootingassembly): Write a calculated pad, bottom-bar note, linked base plate and rods.
@@ -27,7 +31,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.unsaveFloorFraming`](#structuralunsavefloorframing): Turn saved floor framing back into derived framing: deletes only the parts saved from this framing set and clears its saved record.
 - [`structural.designFloorMember`](#structuraldesignfloormember): Check one floor member (joist, tail joist, trimmer, header ply or girder ply) as a simply supported beam with struct.wood_floor_member (struct.wood_beam: bending with beam stability, shear, bearing and deflection; NDS ASD).
 - [`structural.frameRoof`](#structuralframeroof): Frame a roof in wood, or change its framing: one framing set per roof, updated in place.
-- [`structural.roofFraming`](#structuralroofframing): Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and bearing walls; findings; whether it is complete, saved and stale.
+- [`structural.roofFraming`](#structuralroofframing): Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and supporting walls or beams; findings; whether it is complete, saved and stale.
 - [`structural.designRafterTies`](#structuraldesignrafterties): Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge.
 - [`structural.proposeHouseFraming`](#structuralproposehouseframing): Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on.
 - [`structural.applyHouseFraming`](#structuralapplyhouseframing): Store a house framing proposal: each "frame" item becomes an ordinary framing set, which frameFloor, frameRoof and frameWall then change. include also stores named "manual" items, to finish by hand; skip leaves items out.
@@ -35,7 +39,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.unsaveRoofFraming`](#structuralunsaveroofframing): Turn saved roof framing back into derived framing: deletes only the parts saved from this framing set and clears its saved record.
 - [`structural.designRoofMember`](#structuraldesignroofmember): Check one sawn roof member (common rafter, tail rafter, trimmer, header or ridge beam piece) with struct.wood_roof_member: the member as the equivalent simply supported beam along its slope with struct.wood_beam (bending with beam stability, shear, bearing and deflection; NDS ASD).
 - [`structural.gravityTransfer`](#structuralgravitytransfer): Carry the gravity loads of a house's wood framing down to its foundations.
-- [`structural.gravityTransferOf`](#structuralgravitytransferof): Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed to steel or concrete members; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed).
+- [`structural.gravityTransferOf`](#structuralgravitytransferof): Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed).
 - [`structural.gravityTransfers`](#structuralgravitytransfers): Every gravity transfer set in the model, each read as structural.gravityTransferOf reads one.
 - [`structural.reviewGravityTransfer`](#structuralreviewgravitytransfer): Record an engineer's review of a gravity transfer path as the model is now: by, date, source (the calculation package reviewed) and verified, the supports on the path whose bearing they verified (or ["*"], refused while any load reaches no support).
 - [`structural.lateralSystem`](#structurallateralsystem): Lay out a house's lateral system: shear walls, braced wall lines and diaphragms.
@@ -178,6 +182,54 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.applyHeaderDesign`](#structuralapplyheaderdesign): Write a saved header design's selected size into the framing as that opening's header override, keeping every other override and the header's member ids.
 - [`structural.woodDesigns`](#structuralwooddesigns): List the saved wood designs, for one framing set (its id or its wall's), one gravity transfer set or all, each with its status, selected size, governing check, whether the framing or the NDS Code of Record changed since it was saved (stale, with reasons), the NDS edition it ran under, and, for a header, whether the framing uses the selected size.
 
+## structural.steelJoist
+
+Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.joist_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.
+
+```ts
+steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
+```
+
+Topics: open web steel joist, joist girder, SJI, bar joist, OWSJ, steel roof joist, joist loads, panel point load, coordination envelope, steel joists
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two coordination envelopes. All loads and dimensions are synthetic. */
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "view", "element_type", "opening", "room"] },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Example joist roof", elevation: units.ft(25) });
+    const at = (x: number, y: number) => ({ x: units.ft(850 + x), y: units.ft(710 + y) });
+    const girder = structural.steelJoist(ctx, {
+      level, role: "girder", mark: "JG-1", from: at(0, 0), to: at(30, 0),
+      width: units.in(12), depth: units.in(36),
+      totalLoad: units.of("force", 8, "kip"), liveLoad: units.of("force", 3, "kip"),
+    });
+    const joist = structural.steelJoist(ctx, {
+      level, role: "joist", mark: "J-1", from: at(15, 0), to: at(15, 40),
+      width: units.in(6), depth: units.in(24), startOffset: units.in(24),
+      totalLoad: units.of("line_load", 400, "plf"), liveLoad: units.of("line_load", 150, "plf"),
+    });
+    const name = "Example open-web steel joists";
+    documents.schedule(ctx, {
+      name, classes: ["struct.steel_joist", "struct.joist_girder"],
+      columns: ["mark", "depth", "qto.length", "struct.joist_total", "struct.joist_live", "struct.panel_total", "struct.panel_live"],
+      sort: ["mark"],
+    });
+    ctx.report("Specified gravity loads", { joist, girder, rows: documents.scheduleRows(ctx, name).rows.map(r => r.cells) });
+    ctx.note({ publicNote: "Show a joist and girder as clearance envelopes. Loads are stated for coordination only." });
+    ctx.label("Open-web steel joists and specified loads");
+  },
+});
+```
+
+</details>
+
 ## structural.metalDeckChecks
 
 Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span. Each result is `ok`, `over` or `not_checked` with the reason; a missing value or source is `not_checked`, never a pass. Wind uplift and diaphragm shear are never checked. Include beams and slabs in the script's reads.
@@ -225,6 +277,73 @@ export default defineScript({
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);
     ctx.report("Structural load criteria and recorded loading standard", criteria);
+  },
+});
+```
+
+</details>
+
+## structural.serviceability
+
+Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`). Never ships copyrighted tables and explicitly distinguishes `unavailable_library`, `missing_table`, and `invalid_table` instead of silently passing. Declare `reads: { levels: true, kinds: ["beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "determination"] }`.
+
+```ts
+serviceability(ctx: ScriptContext, spec?: StructuralServiceabilityInput): StructuralServiceabilityReadResult
+```
+
+Topics: structural, serviceability, deflection, deflection limit, deflection limits, policy context, lookup_table, struct.deflection_limits, design_limit, code_of_record.structural, L/360, L/240, creep, Kcr, beam deflection, span ratio, unavailable_library, missing_table, invalid_table
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Policy-driven structural beam serviceability evaluation.
+ *
+ * Reads the host's shared firm/project policy context (`struct.deflection_limits`
+ * lookup table, `design_limit` records, `code_of_record.structural`, and
+ * explicit member criteria) via `structural.serviceability(ctx)`.
+ *
+ * When no policy library or `struct.deflection_limits` table is configured,
+ * every beam is explicitly reported as unevaluated (`unavailable_library`,
+ * `missing_table`, or `invalid_table`) rather than silently passing.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "determination"],
+  },
+  parameters: {
+    beamId: { type: "text", label: "Optional beam element ID", default: "" },
+  },
+  run(ctx, params) {
+    const beamId = typeof params.beamId === "string" && params.beamId.trim() ? params.beamId.trim() : undefined;
+    const report = structural.serviceability(ctx, beamId ? { beamId } : {});
+    ctx.report("Structural serviceability", {
+      policyScopeKey: report.policyScopeKey,
+      policyRevision: report.policyRevision,
+      policyAvailability: report.policyAvailability,
+      tableStatus: report.tableStatus,
+      tableName: report.tableName,
+      tableLayer: report.tableLayer,
+      tableCitation: report.tableCitation,
+      tableReason: report.tableReason,
+      codeOfRecord: report.codeOfRecord,
+      beamCount: report.beams.length,
+      beams: report.beams.slice(0, 20).map((b) => ({
+        beamId: b.beamId,
+        mark: b.mark,
+        memberApplication: b.memberApplication,
+        status: b.status,
+        missingDataState: b.missingDataState,
+        statusLabel: b.statusLabel,
+        reason: b.reason,
+        governing: b.governing,
+      })),
+    });
   },
 });
 ```
@@ -556,6 +675,218 @@ export default defineScript({
         "Synthetic statics and declared holder capacity only.",
         "No load factors, real equipment ratings, dynamic support, or field/design approval claims.",
       ],
+    });
+  },
+});
+```
+
+</details>
+
+## structural.seismicDriftCheck
+
+Run ASCE/SEI 7-22 §12.8.6 story drift (δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable` / `not_checked`), and amplified drift check a_d = 1/(1-θ) via `struct.asce7_seismic_drift`. Every code coefficient (`cd`, `ie`, optional `allowable_drift_ratio`, optional `beta`) carries `{ value, source }`; omitted `beta` defaults explicitly to 1.0 per §12.8.7; omitted `allowable_drift_ratio` or per-story P_x/V_x returns null / `not_checked` with explicit Not checked warnings. Refuses non-monotonic elastic displacements and unknown options. Read only.
+
+```ts
+seismicDriftCheck(ctx: ScriptContext, spec: SeismicDriftCheckSpec): SeismicDriftCheckResult
+```
+
+Topics: structural, seismic, story drift, seismic drift, p-delta, pdelta, stability coefficient, theta, theta_max, amplification factor, ASCE 7-22, ASCE 7, 12.8.6, 12.8.7, Table 12.12-1, Eq. 12.8-15, Eq. 12.8-16, Eq. 12.8-17, struct.asce7_seismic_drift, drift ratio, lateral, read only
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 §12.8.6 story drift, Table 12.12-1 allowable drift check, and
+ * §12.8.7 P-Delta stability coefficient (`struct.asce7_seismic_drift`) via
+ * `structural.seismicDriftCheck` and `structural.seismicDriftBlock`, plus a
+ * live calculation block placed on a new sheet.
+ *
+ * Every code/table coefficient (`cd`, `ie`, optional `allowable_drift_ratio`,
+ * optional `beta`) goes in with its explicit `{ value, source }`; none are
+ * hardcoded from tables silently. Omitting `allowable_drift_ratio` or per-story
+ * `gravity_load_px_kip` / `story_shear_vx_kip` returns `null` / `"not_checked"`
+ * with explicit `"Not checked"` warnings, never silent zero.
+ *
+ * Run it: `npm run example -- seismic-drift-pdelta`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame basis (use project structural analysis and ASCE 7-22 tables)";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Seismic story drift and P-Delta stability on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 §12.8.6 story drift and §12.8.7 P-Delta stability checks via structural.seismicDriftCheck on synthetic 3-story inputs, demonstrate amplify and drift-only (Not checked) cases, and place the live calculation block on a new sheet.",
+    });
+
+    const passingInputs = {
+      cd: { value: 4.0, source: "ASCE 7-22 Table 12.2-1 (example C_d = 4.0)" },
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II (example value)" },
+      allowable_drift_ratio: { value: 0.02, source: "ASCE 7-22 Table 12.12-1, Risk Category II other structures (0.020 h_sx)" },
+      stories: [
+        { name: "Story 1", story_height_ft: 15, elastic_displacement_in: 0.45, gravity_load_px_kip: 1500, story_shear_vx_kip: 300 },
+        { name: "Story 2", story_height_ft: 12, elastic_displacement_in: 0.9, gravity_load_px_kip: 1000, story_shear_vx_kip: 240 },
+        { name: "Story 3 (Roof)", story_height_ft: 12, elastic_displacement_in: 1.26, gravity_load_px_kip: 500, story_shear_vx_kip: 120 },
+      ],
+    };
+
+    const passing = structural.seismicDriftCheck(ctx, passingInputs);
+    const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_drift")?.references.count ?? 0;
+
+    ctx.report("Seismic drift & P-Delta (ASCE 7-22 §12.8.6 & §12.8.7)", {
+      passes: passing.passes,
+      governing_pdelta_status: passing.governingPDeltaStatus,
+      theta_max: passing.detail.thetaMax,
+      max_drift_ratio: passing.detail.maxDriftRatio,
+      max_drift_utilization: passing.detail.maxDriftUtilization,
+      max_theta: passing.detail.maxTheta,
+      stories: passing.detail.stories.map((st) => ({
+        name: st.name,
+        delta_x_in: st.amplifiedDisplacementIn,
+        drift_in: st.driftIn,
+        drift_ratio: st.driftRatio,
+        theta: st.theta,
+        pdelta_status: st.pdeltaStatus,
+        drift_pass: st.driftPass,
+      })),
+      reference_cases: checked,
+    });
+
+    // Drift-only run omitting allowable_drift_ratio and P_x/V_x: honest "Not checked" warnings, zero fabricated values.
+    const driftOnly = structural.seismicDriftCheck(ctx, {
+      cd: { value: 5.5, source: `${BASIS}: ASCE 7-22 Table 12.2-1` },
+      ie: { value: 1.0, source: `${BASIS}: ASCE 7-22 Table 1.5-2` },
+      stories: [
+        { name: "Level 2", story_height_ft: 14, elastic_displacement_in: 0.35 },
+        { name: "Roof", story_height_ft: 12, elastic_displacement_in: 0.65 },
+      ],
+    });
+    ctx.report("Drift-only (unchecked allowable & P-Delta)", {
+      passes: driftOnly.passes,
+      governing_pdelta_status: driftOnly.governingPDeltaStatus,
+      max_drift_ratio: driftOnly.detail.maxDriftRatio,
+      max_theta: driftOnly.detail.maxTheta,
+      warnings: driftOnly.calculation.ok ? driftOnly.calculation.run.issues.filter((i) => i.severity === "warning").map((i) => i.message) : [],
+    });
+
+    // Place the live calculation sheet block via structural.seismicDriftBlock + documents.placeCalcBlock.
+    const block = structural.seismicDriftBlock({ ...passingInputs, mark: "Synthetic 3-story frame" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC DRIFT & P-DELTA (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.seismicDriftBlock
+
+Validate ASCE/SEI 7-22 §12.8.6–12.8.7 story drift & P-Delta inputs and build flat sheet block options (`template: "struct.asce7_seismic_drift"`, `title`, `options`, chunking `stories_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.
+
+```ts
+seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOptions
+```
+
+Topics: structural, seismic, story drift, seismic drift, p-delta, pdelta, calc block, sheet block, ASCE 7-22, 12.8.6, 12.8.7, struct.asce7_seismic_drift, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 §12.8.6 story drift, Table 12.12-1 allowable drift check, and
+ * §12.8.7 P-Delta stability coefficient (`struct.asce7_seismic_drift`) via
+ * `structural.seismicDriftCheck` and `structural.seismicDriftBlock`, plus a
+ * live calculation block placed on a new sheet.
+ *
+ * Every code/table coefficient (`cd`, `ie`, optional `allowable_drift_ratio`,
+ * optional `beta`) goes in with its explicit `{ value, source }`; none are
+ * hardcoded from tables silently. Omitting `allowable_drift_ratio` or per-story
+ * `gravity_load_px_kip` / `story_shear_vx_kip` returns `null` / `"not_checked"`
+ * with explicit `"Not checked"` warnings, never silent zero.
+ *
+ * Run it: `npm run example -- seismic-drift-pdelta`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame basis (use project structural analysis and ASCE 7-22 tables)";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Seismic story drift and P-Delta stability on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 §12.8.6 story drift and §12.8.7 P-Delta stability checks via structural.seismicDriftCheck on synthetic 3-story inputs, demonstrate amplify and drift-only (Not checked) cases, and place the live calculation block on a new sheet.",
+    });
+
+    const passingInputs = {
+      cd: { value: 4.0, source: "ASCE 7-22 Table 12.2-1 (example C_d = 4.0)" },
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II (example value)" },
+      allowable_drift_ratio: { value: 0.02, source: "ASCE 7-22 Table 12.12-1, Risk Category II other structures (0.020 h_sx)" },
+      stories: [
+        { name: "Story 1", story_height_ft: 15, elastic_displacement_in: 0.45, gravity_load_px_kip: 1500, story_shear_vx_kip: 300 },
+        { name: "Story 2", story_height_ft: 12, elastic_displacement_in: 0.9, gravity_load_px_kip: 1000, story_shear_vx_kip: 240 },
+        { name: "Story 3 (Roof)", story_height_ft: 12, elastic_displacement_in: 1.26, gravity_load_px_kip: 500, story_shear_vx_kip: 120 },
+      ],
+    };
+
+    const passing = structural.seismicDriftCheck(ctx, passingInputs);
+    const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_drift")?.references.count ?? 0;
+
+    ctx.report("Seismic drift & P-Delta (ASCE 7-22 §12.8.6 & §12.8.7)", {
+      passes: passing.passes,
+      governing_pdelta_status: passing.governingPDeltaStatus,
+      theta_max: passing.detail.thetaMax,
+      max_drift_ratio: passing.detail.maxDriftRatio,
+      max_drift_utilization: passing.detail.maxDriftUtilization,
+      max_theta: passing.detail.maxTheta,
+      stories: passing.detail.stories.map((st) => ({
+        name: st.name,
+        delta_x_in: st.amplifiedDisplacementIn,
+        drift_in: st.driftIn,
+        drift_ratio: st.driftRatio,
+        theta: st.theta,
+        pdelta_status: st.pdeltaStatus,
+        drift_pass: st.driftPass,
+      })),
+      reference_cases: checked,
+    });
+
+    // Drift-only run omitting allowable_drift_ratio and P_x/V_x: honest "Not checked" warnings, zero fabricated values.
+    const driftOnly = structural.seismicDriftCheck(ctx, {
+      cd: { value: 5.5, source: `${BASIS}: ASCE 7-22 Table 12.2-1` },
+      ie: { value: 1.0, source: `${BASIS}: ASCE 7-22 Table 1.5-2` },
+      stories: [
+        { name: "Level 2", story_height_ft: 14, elastic_displacement_in: 0.35 },
+        { name: "Roof", story_height_ft: 12, elastic_displacement_in: 0.65 },
+      ],
+    });
+    ctx.report("Drift-only (unchecked allowable & P-Delta)", {
+      passes: driftOnly.passes,
+      governing_pdelta_status: driftOnly.governingPDeltaStatus,
+      max_drift_ratio: driftOnly.detail.maxDriftRatio,
+      max_theta: driftOnly.detail.maxTheta,
+      warnings: driftOnly.calculation.ok ? driftOnly.calculation.run.issues.filter((i) => i.severity === "warning").map((i) => i.message) : [],
+    });
+
+    // Place the live calculation sheet block via structural.seismicDriftBlock + documents.placeCalcBlock.
+    const block = structural.seismicDriftBlock({ ...passingInputs, mark: "Synthetic 3-story frame" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC DRIFT & P-DELTA (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
     });
   },
 });
@@ -1365,7 +1696,7 @@ export default defineScript({
 
 ## structural.frameFloor
 
-Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists bear on (supports, never inferred), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the floor's holes (drawn, or cut by what it hosts), per-hole plies, blocking at supports, blocking and bridging rows, cantilevers (each support the joists run over to a free end, with their backspan), and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a cantilever nobody stated or without its backspan, a hole that reaches an edge, a girder or another hole, an edge in short facets (a curve) with no curvedRim stated, an edge nearly along the joists, a thickened slab. curvedRim "segments" cuts the rim in the curve's own straight pieces and each joist to the piece in front of it. A hole that is not a rectangle square to the joists is framed as the smallest one around it, and says so; openings: { hole1: { follow: true } } adds a header along each angled edge and short joists to it. Along an angled edge the rim follows the edge and the joists are cut to it. A sloped floor is framed as a plane, with structural.frameRoof. Nothing is sized. Read slab, wall, beam, component and part.
+Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists or girder ends bear on (supports, never inferred, including flat wall pockets), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the floor's holes (drawn, or cut by what it hosts), per-hole plies, blocking at supports, blocking and bridging rows, cantilevers (each support the joists run over to a free end, with their backspan), and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a cantilever nobody stated or without its backspan, a hole that reaches an edge, a girder or another hole, an edge in short facets (a curve) with no curvedRim stated, an edge nearly along the joists, a thickened slab. curvedRim "segments" cuts the rim in the curve's own straight pieces and each joist to the piece in front of it. A hole that is not a rectangle square to the joists is framed as the smallest one around it, and says so; openings: { hole1: { follow: true } } adds a header along each angled edge and short joists to it. Along an angled edge the rim follows the edge and the joists are cut to it. A sloped floor is framed as a plane, with structural.frameRoof. Nothing is sized. Read slab, wall, beam, component and part.
 
 ```ts
 frameFloor(ctx: ScriptContext, spec: FrameFloorSpec): string
@@ -1383,7 +1714,7 @@ Topics: structural, wood, floor framing, joist, joists, rim joist, band joist, h
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1413,7 +1744,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1423,6 +1754,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1431,8 +1764,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1510,7 +1843,7 @@ Topics: structural, wood, floor framing, schedule, cut list, quantities, members
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1540,7 +1873,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1550,6 +1883,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1558,8 +1893,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1637,7 +1972,7 @@ Topics: structural, wood, floor framing, save, parts, idempotent, stale
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1667,7 +2002,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1677,6 +2012,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1685,8 +2022,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1764,7 +2101,7 @@ Topics: structural, wood, floor framing, unsave, derived, parts
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1794,7 +2131,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1804,6 +2141,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1812,8 +2151,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -1891,7 +2230,7 @@ Topics: structural, wood, floor framing, joist, header, trimmer, girder, design,
  * joist designed under the project's NDS Code of Record.
  *
  * A 16 ft x 12 ft deck on Level 2 (12 ft up) bears on two 2x6 walls and a
- * 3-2x10 girder on 4x4 posts at mid-span. A 4 ft x 3 ft hole is cut in the deck.
+ * 3-2x10 girder on two 4x4 posts and a lower end wall. A 4 ft x 3 ft hole is cut in the deck.
  *
  * 1. Frame the floor (structural.frameFloor). It stores only the joist stock,
  *    spacing and direction, the walls the joists bear on, the girder and its
@@ -1921,7 +2260,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts and an end wall; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1931,6 +2270,8 @@ export default defineScript({
     const wall = (xIn: number) => building.wall(ctx, { level: l1, from: { x: inch(12_000 + xIn), y: ft(-380) }, to: { x: inch(12_000 + xIn), y: ft(-368) }, thickness: inch(5.5), height: inch(134) });
     const west = wall(2.75);
     const east = wall(192 - 2.75);
+    // The north wall sits another 9-1/4 in. down, at the bottom of the dropped girder.
+    const north = building.wall(ctx, { level: l1, from: at(6, 12 - 4 / 12), to: at(10, 12 - 4 / 12), thickness: inch(8), height: inch(124.75) });
     const floor = building.floor(ctx, {
       level: l2, thickness: inch(0.75),
       points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)],
@@ -1939,8 +2280,8 @@ export default defineScript({
 
     // 1. The engineer's framing.
     const framing = structural.frameFloor(ctx, {
-      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east],
-      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
+      floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east, north],
+      girders: [{ id: "G1", through: at(8, 6), size: "3-2x10", posts: [ft(0), ft(6)], postSize: "4x4", postBaseBelowJoists: inch(143.25) }],
       headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true,
     });
 
@@ -2000,13 +2341,13 @@ export default defineScript({
 
 ## structural.frameRoof
 
-Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls the rafters bear on (supports, never inferred), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system "trusses" with the placed truss parts, which are checked for fit (bearing on a listed wall, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, "rafters" (a valley rafter up each valley carries the jacks of both roofs) or "overbuilt" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Where a roof changes pitch (a gambrel, a mansard, the end planes of a Dutch hip: building.roof's shape) both sets of rafters bear on a break beam: breaks gives its size and posts, postsByBreak one break's own; flatDirectionDeg runs the joists of a flat top. roof may also be a sloped floor (a slab with a slope), framed as one plane; its loads are then the floor's. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a wall top that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, component and part.
+Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls or beams the rafters bear on (supports, never inferred, with ids distinct from framing keys such as RG1 or R1), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system "trusses" with the placed truss parts, which are checked for fit (bearing width and seat height on a listed wall or beam, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, "rafters" (a valley rafter up each valley carries the jacks of both roofs) or "overbuilt" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Where a roof changes pitch (a gambrel, a mansard, the end planes of a Dutch hip: building.roof's shape) both sets of rafters bear on a break beam: breaks gives its size and posts, postsByBreak one break's own; flatDirectionDeg runs the joists of a flat top. roof may also be a sloped floor (a slab with a slope), framed as one plane; its loads are then the floor's. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a support that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, beam, component and part.
 
 ```ts
 frameRoof(ctx: ScriptContext, spec: FrameRoofSpec): string
 ```
 
-Topics: structural, wood, roof framing, rafter, rafters, common rafter, jack rafter, hip rafter, ridge board, ridge beam, post, birdsmouth, seat cut, heel, skylight, roof opening, header, trimmer, tail rafter, blocking, valley, valley rafter, intersecting roofs, cross gable, dormer, overbuilt, rafter tie, collar tie, purlin, gambrel, mansard, dutch hip, dutch gable, roof break, curb, flat top, sloped floor, ramp, trusses, truss fit, residential, derived, regenerate
+Topics: structural, wood, roof framing, beam support, rafter, rafters, common rafter, jack rafter, hip rafter, ridge board, ridge beam, post, birdsmouth, seat cut, heel, skylight, roof opening, header, trimmer, tail rafter, blocking, valley, valley rafter, intersecting roofs, cross gable, dormer, overbuilt, rafter tie, collar tie, purlin, gambrel, mansard, dutch hip, dutch gable, roof break, curb, flat top, sloped floor, ramp, trusses, truss fit, residential, derived, regenerate
 
 <details><summary>Example script</summary>
 
@@ -2017,12 +2358,12 @@ Topics: structural, wood, roof framing, rafter, rafters, common rafter, jack raf
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2049,7 +2390,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2057,11 +2398,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2135,7 +2480,7 @@ export default defineScript({
 
 ## structural.roofFraming
 
-Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and bearing walls; findings; whether it is complete, saved and stale. Read only.
+Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and supporting walls or beams; findings; whether it is complete, saved and stale. Read only.
 
 ```ts
 roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
@@ -2152,12 +2497,12 @@ Topics: structural, wood, roof framing, schedule, cut list, pitch, seat, heel, m
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2184,7 +2529,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2192,11 +2537,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2614,12 +2963,12 @@ Topics: structural, wood, roof framing, save, parts, idempotent, stale
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2646,7 +2995,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2654,11 +3003,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2749,12 +3102,12 @@ Topics: structural, wood, roof framing, unsave, derived, parts
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2781,7 +3134,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2789,11 +3142,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -2884,12 +3241,12 @@ Topics: structural, wood, roof framing, rafter, ridge beam, header, trimmer, des
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -2916,7 +3273,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -2924,11 +3281,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -3002,7 +3363,7 @@ export default defineScript({
 
 ## structural.gravityTransfer
 
-Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions to steel or concrete members handed off. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.
+Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions handed off to modeled beams or columns. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.
 
 ```ts
 gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string
@@ -3150,7 +3511,7 @@ export default defineScript({
 
 ## structural.gravityTransferOf
 
-Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed to steel or concrete members; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.
+Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.
 
 ```ts
 gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo
@@ -23607,7 +23968,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -23802,7 +24164,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -23997,7 +24360,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -24192,7 +24556,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -25647,7 +26012,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -25842,7 +26208,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -26037,7 +26404,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -26232,7 +26600,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });

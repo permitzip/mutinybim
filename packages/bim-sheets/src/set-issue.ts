@@ -168,6 +168,8 @@ export interface SetIssueManifest {
   readonly issueId: string;
   readonly kind: "drawing_set";
   readonly name: string;
+  /** Issue purpose when non-standard (`"decision"` for Issued for decision, `"record"` for as-built record sets). */
+  readonly purpose?: "standard" | "decision" | "record";
   readonly modelId: string;
   readonly modelRevision: number;
   readonly snapshotSha256: string;
@@ -182,11 +184,12 @@ export interface SetIssueManifest {
   readonly issuedBy: string;
   readonly capturedAt: string;
   readonly renderedAt: string;
-  /** V10: each sheet's own file and its fingerprint; absent on sets issued before round 10. */
-  readonly sheetFiles?: ReadonlyArray<{ readonly sheetId: string; readonly number: string; readonly file: string; readonly sha256: string }>;
+  /** V10: each sheet's own file and its fingerprints (`sha256` for V10 Verify, `sha512` for record sets); absent on sets issued before round 10. */
+  readonly sheetFiles?: ReadonlyArray<{ readonly sheetId: string; readonly number: string; readonly file: string; readonly sha256: string; readonly sha512?: string }>;
 }
 
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
+const sha512 = (data: string | Uint8Array) => createHash("sha512").update(data).digest("hex");
 
 export interface IssuedSetFiles {
   readonly snapshot: { readonly name: string; readonly text: string; readonly sha256: string };
@@ -211,6 +214,7 @@ export interface IssuedSheetFile {
   readonly name: string;
   readonly bytes: Uint8Array;
   readonly sha256: string;
+  readonly sha512: string;
 }
 
 const fileSafe = (text: string) => text.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 60) || "sheet";
@@ -219,12 +223,13 @@ const fileSafe = (text: string) => text.replace(/[^A-Za-z0-9._-]/g, "_").slice(0
 export function issuedSheetFiles(sheetPdfs: readonly RenderedSheetPdf[], issueId: string): IssuedSheetFile[] {
   return sheetPdfs.map((p) => {
     const digest = sha256(p.bytes);
+    const digest512 = sha512(p.bytes);
     const stem = sheetExportFileStem(
       { id: p.sheetId as Sheet["id"], number: p.number, ...(p.numberingScope ? { props: { numberingScope: p.numberingScope } } : {}) },
       undefined,
       fileSafe,
     );
-    return { sheetId: p.sheetId, number: p.number, title: p.title, name: `sheet-${fileSafe(stem)}-${issueId.slice(0, 8)}-${digest.slice(0, 12)}.pdf`, bytes: p.bytes, sha256: digest };
+    return { sheetId: p.sheetId, number: p.number, title: p.title, name: `sheet-${fileSafe(stem)}-${issueId.slice(0, 8)}-${digest.slice(0, 12)}.pdf`, bytes: p.bytes, sha256: digest, sha512: digest512 };
   });
 }
 
@@ -238,7 +243,13 @@ export { reissueCheck, type BlockedApproval, type ReissueCheck, type SheetApprov
  */
 export async function issueDrawingSet(
   snapshotText: string,
-  { issueId, name, issuedBy, capturedAt, ...drawing }: Omit<RenderSetOptions, "snapshotSha256"> & { readonly issueId: string; readonly name: string; readonly issuedBy: string; readonly capturedAt: string },
+  { issueId, name, issuedBy, capturedAt, purpose, ...drawing }: Omit<RenderSetOptions, "snapshotSha256"> & {
+    readonly issueId: string;
+    readonly name: string;
+    readonly issuedBy: string;
+    readonly capturedAt: string;
+    readonly purpose?: "standard" | "decision" | "record";
+  },
   render: (model: ModelState, opts: RenderSetOptions) => Promise<RenderedDrawingSet> = renderDrawingSet,
 ): Promise<IssuedSetFiles> {
   const captured = readModelSnapshot(snapshotText, "drawing set snapshot");
@@ -258,6 +269,7 @@ export async function issueDrawingSet(
       issueId,
       kind: "drawing_set",
       name,
+      ...(purpose && purpose !== "standard" ? { purpose } : {}),
       modelId: model.modelId,
       modelRevision: model.revision,
       snapshotSha256,
@@ -275,7 +287,7 @@ export async function issueDrawingSet(
       issuedBy,
       capturedAt,
       renderedAt: new Date().toISOString(),
-      sheetFiles: sheetFiles.map((f) => ({ sheetId: f.sheetId, number: f.number, file: `sheets/${f.name}`, sha256: f.sha256 })),
+      sheetFiles: sheetFiles.map((f) => ({ sheetId: f.sheetId, number: f.number, file: `sheets/${f.name}`, sha256: f.sha256, sha512: f.sha512 })),
     },
     sheetFiles,
   };

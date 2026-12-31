@@ -1,4 +1,6 @@
 import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
+import { fixtureUnitSources, setFixtureUnits } from "./kit-fixture-units";
+export type { FixtureUnitReading, FixtureUnitSourceSpec, FixtureUnitSourcesReport, FixtureUnitsSpec, FixtureUnitStatus } from "./kit-fixture-units";
 import { isIpc2021Basis, requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
@@ -63,7 +65,7 @@ export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePrevie
 import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type PlaceRoofScupperSpec } from "./kit-roof-scupper";
 export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
-import { readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
+import { READ_FIXTURE_SYMBOLS_OPTIONS, readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
 /**
@@ -411,6 +413,8 @@ export interface PlumbingCodeRulesSpec {
     readonly trapArmMaxFallDiameters?: number;
     /** IPC 706.3 exception: least horizontal developed length (in.) from each back-to-back water closet to a double sanitary tee (0: no exception). */
     readonly backToBackWcMinIn?: number;
+    /** IPC 706.3: prohibit pumped-discharge fixtures, appliances or lifted runs on a short-pattern double sanitary tee (default true). */
+    readonly doubleSanitaryTeeProhibitPumped?: boolean;
     /** IPC 1002.1: the most vertical drop (in.) read as a fixture's tailpiece ahead of its trap. */
     readonly fixtureOutletToTrapMaxIn?: number;
     /** IPC 912.2.1: the most wet-vented fixture drains upstream of the dry-vented fixture drain connection. */
@@ -469,6 +473,7 @@ export interface PlumbingCodeRulesResolved {
     readonly trapToVentMaxFtByTrapIn: Readonly<Record<string, number>>;
     readonly trapArmMaxFallDiameters: number;
     readonly backToBackWcMinIn: number;
+    readonly doubleSanitaryTeeProhibitPumped: boolean;
     readonly fixtureOutletToTrapMaxIn: number;
     readonly wetVentMaxUpstreamFixtures: number;
     readonly dryVentMinRiseAboveFloodRimIn: number;
@@ -850,6 +855,8 @@ export interface RoofDrainageSpec {
   readonly addedArea?: Measure;
   /** Instead of the storm system's design rainfall. */
   readonly rainfallInPerHr?: number;
+  /** The top of the parapet above the roof's lowest point. Water stands no deeper than this, and to it when there is no overflow. */
+  readonly parapetHeight?: Measure;
 }
 export interface RoofDrainageReview {
   readonly roof: string;
@@ -865,9 +872,20 @@ export interface RoofDrainageReview {
   }[];
   /** Depth of water when this overflow starts to run: at the lowest primary drain (zero or less: it runs first), and at the roof's lowest point. */
   readonly overflows: readonly { readonly id: string; readonly mark: string; readonly kind: "drain" | "scupper"; readonly standsAtDrain: Measure | null; readonly deepest: Measure | null }[];
+  /**
+   * The water with every drain blocked and only the named scuppers running. A null depth is unknown, and `unknown` says why.
+   * `depth` is at the roof's lowest point and `load` is its weight. `rainfallInPerHr` is the rate used, the highest where drains differ.
+   */
+  readonly standingWater: {
+    readonly flow: Measure | null; readonly rainfallInPerHr: number | null; readonly depth: Measure | null; readonly load: Measure | null;
+    readonly heldBy: "scuppers" | "parapet" | null;
+    /** `aboveSill` is the water over that sill. A weir runs part full, an orifice is covered, and dry means the water is below it. */
+    readonly scuppers: readonly { readonly id: string; readonly sizedBy: string; readonly aboveSill: Measure; readonly runs: "weir" | "orifice" | "dry" }[];
+    readonly unknown: string | null;
+  };
   readonly problems: readonly {
     readonly problem: "no_drain" | "no_overflow" | "not_on_roof" | "area_missing" | "area_from_type" | "area_short" | "area_over" | "overflow_area_short"
-      | "role_not_stated" | "not_piped" | "shared_system" | "inlet_unknown" | "overflow_too_low" | "above_low_point" | "no_rainfall";
+      | "role_not_stated" | "not_piped" | "shared_system" | "inlet_unknown" | "overflow_too_low" | "above_low_point" | "no_rainfall" | "over_parapet";
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
@@ -923,10 +941,11 @@ export interface MoveStackSpec {
   readonly to?: { readonly x: Measure; readonly y: Measure };
   /** How far to move it, in plan. Give this or `to`. */
   readonly by?: { readonly x: Measure; readonly y: Measure };
+  /** Extra elements (such as a fixture whose drain runs square to the move) to move with the stack in the same edit. */
+  readonly also?: readonly (string | { readonly id: string })[];
 }
 
-const MOVE_STACK_OPTIONS = knownOptionKeys<MoveStackSpec>({ stack: true, to: true, by: true });
-const READ_FIXTURE_SYMBOLS_OPTIONS = knownOptionKeys<ReadFixtureSymbolsSpec>({ layers: true });
+const MOVE_STACK_OPTIONS = knownOptionKeys<MoveStackSpec>({ stack: true, to: true, by: true, also: true });
 const EXPANSION_TANK_OPTIONS = knownOptionKeys<ExpansionTankSpec>({ tank: true, maxPressurePsi: true, fillPressurePsi: true, prechargePsi: true, coldF: true, hotF: true, addedGal: true });
 const APPLIANCE_VENT_OPTIONS = knownOptionKeys<ApplianceVentSpec>({ appliance: true, rule: true, airRule: true, exhaustConnector: true, airConnector: true, minSeparation: true });
 const APPLIANCE_VENT_RULE_OPTIONS = knownOptionKeys<ApplianceVentRule>({ source: true, maxLength: true, diameter: true, elbows: true, minRise: true });
@@ -937,7 +956,7 @@ const AIR_LOOP_OPTIONS = knownOptionKeys<CompressedAirLoopSpec>({
 });
 const HOT_WATER_LOOP_OPTIONS = knownOptionKeys<HotWaterLoopSpec>({ heater: true, maxLength: true, maxVolume: true, source: true });
 const TRAP_ARM_OPTIONS = knownOptionKeys<TrapArmSpec>({ fixtures: true });
-const ROOF_DRAINAGE_OPTIONS = knownOptionKeys<RoofDrainageSpec>({ roof: true, drains: true, scuppers: true, excludeOpenings: true, addedArea: true, rainfallInPerHr: true });
+const ROOF_DRAINAGE_OPTIONS = knownOptionKeys<RoofDrainageSpec>({ roof: true, drains: true, scuppers: true, excludeOpenings: true, addedArea: true, rainfallInPerHr: true, parapetHeight: true });
 
 export type ManageStackSpec =
   | { readonly action: "name" | "create"; readonly stacks: readonly StackEntrySpec[] }
@@ -1252,6 +1271,7 @@ const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
     trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 8, "3": 12, "4": 16 },
     trapArmMaxFallDiameters: 1,
     backToBackWcMinIn: 18,
+    doubleSanitaryTeeProhibitPumped: true,
     fixtureOutletToTrapMaxIn: 24,
     wetVentMaxUpstreamFixtures: 1,
     dryVentMinRiseAboveFloodRimIn: 6,
@@ -1280,7 +1300,7 @@ const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
 
 /** The venting limits that are one number or one yes/no each: read from and written to `codeRules.venting` by name. */
 const VENTING_NUMBER_KEYS = ["trapArmMaxFallDiameters", "backToBackWcMinIn", "fixtureOutletToTrapMaxIn", "wetVentMaxUpstreamFixtures", "dryVentMinRiseAboveFloodRimIn", "aavMinAboveDrainIn", "aavStackMinAboveFloodRimIn", "ventUpsizeOverFt"] as const;
-const VENTING_BOOLEAN_KEYS = ["aavRequireSameFloor", "aavRequireOpenAirVent"] as const;
+const VENTING_BOOLEAN_KEYS = ["doubleSanitaryTeeProhibitPumped", "aavRequireSameFloor", "aavRequireOpenAirVent"] as const;
 
 function readProjectPlumbingSettingsEntry(m: ModelState): Record<string, unknown> | null {
   const cat = elementsOfKind(m.elements, "service_catalog").find((c) => {
@@ -1802,6 +1822,9 @@ export interface WetTreeReport {
 }
 
 export const plumbing = {
+  setFixtureUnits,
+  fixtureUnitSources,
+
   /** Balance a single dry compressed-air ring and its laterals for the concurrent loads supplied. */
   compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport {
     assertKnownOptions(spec, AIR_LOOP_OPTIONS, "plumbing.compressedAirLoop");
@@ -3141,6 +3164,32 @@ export const plumbing = {
     });
 
     return resolveCodeRulesFromSettings(entry);
+  },
+
+  /**
+   * Marks whether a placed fixture, appliance or pump discharges by pumping
+   * action (`plumbing_gas.pumped_discharge`, IPC 706.3). Passing `true` flags
+   * the part as pumped discharge so `routes.branch` picks a long-turn double
+   * fixture fitting by default and `common-vent` reports any short-pattern
+   * double sanitary tee receiving it. Passing `false` explicitly marks it as
+   * gravity discharge (overriding a pumped starter default such as `DW`);
+   * passing `null` clears the instance override back to the type/starter default.
+   */
+  setPumpedDischarge(
+    ctx: ScriptContext,
+    partRef: string | PlacedPart,
+    pumped: boolean | null = true,
+  ): { readonly partId: string; readonly pumpedDischarge: boolean | null } {
+    if (pumped !== null && typeof pumped !== "boolean") {
+      throw new ScriptRunError("plumbing.setPumpedDischarge: pumped must be true, false, or null.");
+    }
+    const partId = onWorking(ctx, "plumbing.setPumpedDischarge", (m) => resolvePart(m, partRef).id);
+    ctx.edit({
+      type: "set_element_values",
+      elementIds: [partId],
+      values: { "plumbing_gas.pumped_discharge": pumped },
+    });
+    return { partId, pumpedDischarge: pumped };
   },
 
   /**

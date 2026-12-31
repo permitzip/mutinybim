@@ -1,5 +1,7 @@
+import { referenceScaleY } from "./reference-scale";
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
+import { unitSystemOf, type UnitSystem } from "../display-units";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { levelOf } from "../fields/providers/spatial";
 import { TrackedReader } from "../model";
@@ -50,9 +52,10 @@ import { plannedSpaces, spaceAt, spacesOnLevel } from "./space-index";
 import { loadIndexOf } from "../requirements/load-index";
 import { plannedForSpaces, plannedRoomGone, withPlannedSpace } from "../placement/planned-index";
 import { isSpacesZone, KNOWN_ZONE_PURPOSES, withZoneSpaceIds, zoneBoundsOf, zoneBoundsWritable, zonePurposeWords, zoneSpaceIds, ZONE_BOUNDS_NOT_YET } from "./zone-bounds";
-import { calibrateReferenceRegionScale, referenceRegionFor, referenceRegionScaleText, REFERENCE_REGION_MAX, REFERENCE_REGIONS_FEATURE } from "./reference-measurement";
+import { calibrateReferenceRegionAxes, referenceRegionFor, referenceRegionScaleText, REFERENCE_REGION_MAX, REFERENCE_REGIONS_FEATURE, REFERENCE_STRETCHED_SCALE_FEATURE } from "./reference-measurement";
 import { measureReferenceArea, measureReferencePoints, referenceMeasurementStatus, REFERENCE_AREA_MAX_RINGS, REFERENCE_MEASUREMENT_MAX_POINTS, REFERENCE_MEASUREMENT_MAX_ROWS, REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_AREA_DEDUCTIONS_FEATURE, REFERENCE_SOURCE_DIGEST } from "./reference-measurement";
 import { UNDERLAY_MAX_LAYERS, UNDERLAY_MAX_SEGMENTS, UNDERLAY_MAX_TEXTS, UNDERLAYS_CAD_3D_FEATURE } from "./underlay-plane";
+import { drawingKeySupersedesConflict, isValidIsoDate, supersedesLinkProblem, UNDERLAYS_REVISION_METADATA_FEATURE } from "./underlay-revisions";
 import { resolveUnderlayVectors, underlayHasVectorSource, underlayVectorsRecord, underlayVectorsRecordData, UNDERLAYS_VECTOR_RECORDS_FEATURE } from "./underlay-vectors";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
@@ -71,6 +74,7 @@ const text = (max: number) => z.string().trim().max(max);
 const mm = z.number().finite().min(0).max(1_000_000);
 const signedMm = z.number().finite().min(-1_000_000).max(1_000_000);
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const isoDate = z.string().trim().refine(isValidIsoDate, "Use a valid ISO calendar date (YYYY-MM-DD)");
 
 const underlayPlacementSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("level"), levelId: id, elevationOffsetMm: signedMm.optional() }).strict(),
@@ -160,6 +164,23 @@ const spaceInput = z
   })
   .strict();
 
+const axisCalibrationInput = z
+  .object({
+    a: vec2,
+    b: vec2,
+    distanceMm: z.number().finite().positive().max(10_000_000),
+  })
+  .strict();
+
+const diagonalCheckInput = z
+  .object({
+    a: vec2,
+    b: vec2,
+    distanceMm: z.number().finite().positive().max(10_000_000),
+    toleranceMm: z.number().finite().nonnegative().max(1_000_000).optional(),
+  })
+  .strict();
+
 const calibrationInput = z.discriminatedUnion("method", [
   z
     .object({
@@ -169,6 +190,10 @@ const calibrationInput = z.discriminatedUnion("method", [
       b: vec2,
       /** The real distance between them. */
       distanceMm: z.number().finite().positive().max(10_000_000),
+      /** Optional Y-axis calibration for a stretched scan (`spaces:reference-stretched-scale`). */
+      calibrationY: axisCalibrationInput.optional(),
+      /** Optional independent diagonal check against the X and Y scales. */
+      diagonal: diagonalCheckInput.optional(),
     })
     .strict(),
   z
@@ -286,6 +311,10 @@ export const spaceCommandSchemas = [
           name: text(200).min(1),
           sourceDigest: sourceDigest.optional(),
           sourceFileDigest: sourceDigest.optional(),
+          drawingKey: text(80).min(1).optional(),
+          revision: text(40).min(1).optional(),
+          revisionDate: isoDate.optional(),
+          supersedes: id.optional(),
         })
         .strict(),
       opacityPct: z.number().finite().min(0).max(100).optional(),
@@ -325,6 +354,10 @@ export const spaceCommandSchemas = [
         name: text(200).min(1),
         sourceFileDigest: sourceDigest,
         page: z.number().int().min(1).max(10_000).optional(),
+        drawingKey: text(80).min(1).optional(),
+        revision: text(40).min(1).optional(),
+        revisionDate: isoDate.optional(),
+        supersedes: id.optional(),
       }).strict().optional(),
       underlayId: id,
       opacityPct: z.number().finite().min(0).max(100).optional(),
@@ -340,6 +373,14 @@ export const spaceCommandSchemas = [
       colorMode: z.enum(["preserve", "halftone", "monochrome"]).optional(),
       hiddenLayers: z.array(text(120).min(1)).max(UNDERLAY_MAX_LAYERS).optional(),
       vectors: underlayVectorDataSchema.optional(),
+      /** Drawing series key, or `null` to clear. */
+      drawingKey: text(80).min(1).nullable().optional(),
+      /** Revision label, or `null` to clear. */
+      revision: text(40).min(1).nullable().optional(),
+      /** ISO calendar date (`YYYY-MM-DD`), or `null` to clear. */
+      revisionDate: isoDate.nullable().optional(),
+      /** Prior underlay id superseded by this drawing, or `null` to clear. */
+      supersedes: id.nullable().optional(),
     })
     .strict(),
   z.object({ type: z.literal("delete_underlays"), underlayIds: z.array(id).min(1).max(100) }).strict(),
@@ -348,6 +389,8 @@ export const spaceCommandSchemas = [
     type: z.literal("record_reference_measurement"), underlayId: id, measurementId: id, label: text(120).min(1),
     expectedDigest: sourceDigest,
     expectedMmPerUnit: z.number().finite().positive(),
+    /** Required when measuring on a stretched page or region whose Y scale differs from X (`spaces:reference-stretched-scale`). */
+    expectedMmPerUnitY: z.number().finite().positive().optional(),
     kind: z.enum(["count", "length", "area"]),
     pageSize: z.object({ x: z.number().finite().positive().max(1e9), y: z.number().finite().positive().max(1e9) }).strict(),
     /** The picked points. For an area, its outline; leave out when giving `outlines`. */
@@ -358,7 +401,7 @@ export const spaceCommandSchemas = [
     deductions: z.array(z.array(vec2).min(3).max(REFERENCE_MEASUREMENT_MAX_POINTS)).min(1).max(REFERENCE_AREA_MAX_RINGS).optional(),
   }).strict(),
   z.object({
-    /** Name a rectangle of a reference PDF page drawn at its own scale, from two points inside it and their distance. The same id again recalibrates it. */
+    /** Name a rectangle of a reference PDF page drawn at its own scale, from two points inside it and their distance. Optional `calibrationY` and `diagonal` calibrate a stretched scan. The same id again recalibrates it. */
     type: z.literal("calibrate_reference_region"), underlayId: id, regionId: id, name: text(80).min(1),
     expectedDigest: sourceDigest,
     pageSize: z.object({ x: z.number().finite().positive().max(1e9), y: z.number().finite().positive().max(1e9) }).strict(),
@@ -367,6 +410,10 @@ export const spaceCommandSchemas = [
     a: vec2, b: vec2,
     /** The real distance between `a` and `b`, in millimetres. */
     distanceMm: z.number().finite().positive().max(1e9),
+    /** Optional Y-axis calibration inside the region for a stretched scan (`spaces:reference-stretched-scale`). */
+    calibrationY: axisCalibrationInput.optional(),
+    /** Optional independent diagonal check inside the region. */
+    diagonal: diagonalCheckInput.optional(),
   }).strict(),
   z.object({
     type: z.literal("review_reference_measurement"), underlayId: id, measurementId: id,
@@ -1195,6 +1242,12 @@ function requireCad3dPlacement(): void {
   }
 }
 
+function requireRevisionMetadata(): void {
+  if (!peerReadsServiceFeature(UNDERLAYS_REVISION_METADATA_FEATURE)) {
+    refuse("invalid_value", "This model server does not store linked drawing revision metadata yet. Update the server and reload.");
+  }
+}
+
 const VECTOR_RECORDS_UNREAD =
   "This linked drawing stores its linework in a separate vector record. Update the model server and all open pages before editing it.";
 
@@ -1283,9 +1336,36 @@ function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, {
   const uid = asElementId(command.underlayId);
   if (e.reader.find(uid)) refuse("already_exists", `${command.underlayId} already exists; choose a new id for the underlay`, [uid]);
   const levelId = requireLevel(e, command.levelId);
-  const { page, ...source } = command.source;
+  const { page, drawingKey: rawDrawingKey, revision, revisionDate, supersedes: rawSupersedes, ...source } = command.source;
   if (source.format === "pdf" && page === undefined) refuse("invalid_value", "Say which page of the PDF to place");
   if (source.sourceDigest !== undefined) requireReferenceMeasurements();
+  const hasRevisionMetadata =
+    rawDrawingKey !== undefined ||
+    revision !== undefined ||
+    revisionDate !== undefined ||
+    rawSupersedes !== undefined;
+  if (hasRevisionMetadata) requireRevisionMetadata();
+  if (revisionDate !== undefined && !isValidIsoDate(revisionDate)) {
+    refuse("invalid_value", `Invalid revisionDate "${revisionDate}". Use a valid ISO calendar date (YYYY-MM-DD).`, [uid]);
+  }
+  let drawingKey = rawDrawingKey?.trim() || undefined;
+  if (rawDrawingKey !== undefined && !drawingKey) {
+    refuse("invalid_value", "drawingKey cannot be empty.", [uid]);
+  }
+  const cleanRevision = revision?.trim() || undefined;
+  if (revision !== undefined && !cleanRevision) {
+    refuse("invalid_value", "revision cannot be empty.", [uid]);
+  }
+  let supersedes: ElementId | undefined;
+  if (rawSupersedes !== undefined) {
+    supersedes = asElementId(rawSupersedes);
+    const prior = e.reader.find(supersedes);
+    const problem = supersedesLinkProblem(e.working, uid, supersedes, drawingKey);
+    if (problem) refuse(problem.code, problem.message, [uid, supersedes]);
+    if (drawingKey === undefined && prior?.kind === "drawing_underlay" && prior.source.drawingKey !== undefined) {
+      drawingKey = prior.source.drawingKey;
+    }
+  }
   const usesCad3d =
     command.placement !== undefined ||
     command.viewOnlyId !== undefined ||
@@ -1308,7 +1388,14 @@ function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, {
     authoredRev: {},
     partition: GLOBAL_PARTITION,
     levelId,
-    source: { ...source, ...(page !== undefined ? { page } : {}) },
+    source: {
+      ...source,
+      ...(page !== undefined ? { page } : {}),
+      ...(drawingKey !== undefined ? { drawingKey } : {}),
+      ...(cleanRevision !== undefined ? { revision: cleanRevision } : {}),
+      ...(revisionDate !== undefined ? { revisionDate } : {}),
+      ...(supersedes !== undefined ? { supersedes } : {}),
+    },
     ...(command.opacityPct !== undefined ? { opacityPct: command.opacityPct } : {}),
     ...(placement !== undefined ? { placement } : {}),
     ...(viewOnlyId !== undefined ? { viewOnlyId } : {}),
@@ -1325,7 +1412,7 @@ function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, {
         calibration: command.calibration,
         ...(command.modelAt !== undefined ? { modelAt: command.modelAt } : {}),
         ...(command.rotationDeg !== undefined ? { rotationDeg: command.rotationDeg } : {}),
-      })
+      }, unitSystemOf(model))
     : undefined;
   const u: DrawingUnderlay = cal ? { ...base, calibration: cal } : base;
   put(e, u);
@@ -1337,12 +1424,25 @@ function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, {
   return done(e);
 }
 
-function calibration(u: DrawingUnderlay, c: Extract<SpaceDesignCommand, { type: "calibrate_underlay" }>): UnderlayCalibration {
+function requireStretchedScale(): void {
+  if (!peerReadsServiceFeature(REFERENCE_STRETCHED_SCALE_FEATURE)) {
+    refuse("invalid_value", "This model server does not store stretched X/Y scan scales yet.");
+  }
+}
+
+function calibration(u: DrawingUnderlay, c: Extract<SpaceDesignCommand, { type: "calibrate_underlay" }>, units: UnitSystem): UnderlayCalibration {
   const keepAt = u.calibration?.modelOrigin;
   const rotationDeg = c.rotationDeg ?? u.calibration?.rotationDeg ?? 0;
   const cal = c.calibration;
   if (cal.method === "two_points") {
-    const got = calibrateTwoPoints(cal.a, cal.b, cal.distanceMm, { modelAt: c.modelAt ?? keepAt, rotationDeg });
+    if (cal.calibrationY !== undefined) requireStretchedScale();
+    const got = calibrateTwoPoints(cal.a, cal.b, cal.distanceMm, {
+      modelAt: c.modelAt ?? keepAt,
+      rotationDeg,
+      ...(cal.calibrationY ? { calibrationY: cal.calibrationY } : {}),
+      ...(cal.diagonal ? { diagonal: cal.diagonal } : {}),
+      units,
+    });
     if (typeof got === "string") refuse("invalid_value", got, [u.id]);
     return got;
   }
@@ -1368,9 +1468,13 @@ function calibrateUnderlay(model: ModelState, command: Extract<SpaceDesignComman
   if (command.expectedDigest !== undefined && command.expectedDigest !== u.source.sourceDigest)
     refuse("invalid_value", "The pinned page changed. Open the current reference before setting its scale", [u.id]);
   if (u.locked) lockedRefusal(u);
-  const cal = calibration(u, command);
+  const cal = calibration(u, command, unitSystemOf(model));
   put(e, { ...u, calibration: cal });
-  const how = command.calibration.method === "stated_scale" ? `at ${command.calibration.scale}` : command.calibration.method === "two_points" ? "from two points" : `in ${command.calibration.unit}`;
+  const how = command.calibration.method === "stated_scale"
+    ? `at ${command.calibration.scale}`
+    : command.calibration.method === "two_points"
+      ? (command.calibration.calibrationY ? "from X and Y axis distances" : "from two points")
+      : `in ${command.calibration.unit}`;
   e.summary.push(`Calibrated ${u.source.name} ${how}; tracing over it is on`);
   return done(e);
 }
@@ -1405,6 +1509,51 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
     command.vectors !== undefined;
   if (usesCad3d) requireCad3dPlacement();
   const replacement = command.replacement;
+  const touchesRevisionMetadata =
+    command.drawingKey !== undefined ||
+    command.revision !== undefined ||
+    command.revisionDate !== undefined ||
+    command.supersedes !== undefined ||
+    replacement?.drawingKey !== undefined ||
+    replacement?.revision !== undefined ||
+    replacement?.revisionDate !== undefined ||
+    replacement?.supersedes !== undefined;
+  if (touchesRevisionMetadata) requireRevisionMetadata();
+  const rawNextDrawingKey = command.drawingKey === null ? undefined : (command.drawingKey ?? replacement?.drawingKey ?? u.source.drawingKey);
+  if ((command.drawingKey !== undefined && command.drawingKey !== null && !command.drawingKey.trim()) || (replacement?.drawingKey !== undefined && !replacement.drawingKey.trim())) {
+    refuse("invalid_value", "drawingKey cannot be empty.", [u.id]);
+  }
+  let nextDrawingKey = rawNextDrawingKey?.trim() || undefined;
+  if ((command.revision !== undefined && command.revision !== null && !command.revision.trim()) || (replacement?.revision !== undefined && !replacement.revision.trim())) {
+    refuse("invalid_value", "revision cannot be empty.", [u.id]);
+  }
+  const nextRevision = (command.revision === null ? undefined : (command.revision ?? replacement?.revision ?? u.source.revision))?.trim() || undefined;
+  const nextRevisionDate = command.revisionDate === null ? undefined : (command.revisionDate ?? replacement?.revisionDate ?? u.source.revisionDate);
+  if (nextRevisionDate !== undefined && (command.revisionDate !== undefined || replacement?.revisionDate !== undefined) && !isValidIsoDate(nextRevisionDate)) {
+    refuse("invalid_value", `Invalid revisionDate "${nextRevisionDate}". Use a valid ISO calendar date (YYYY-MM-DD).`, [u.id]);
+  }
+  const nextSupersedes =
+    command.supersedes === null
+      ? undefined
+      : command.supersedes !== undefined
+        ? asElementId(command.supersedes)
+        : replacement?.supersedes !== undefined
+          ? asElementId(replacement.supersedes)
+          : u.source.supersedes;
+  const supersedesChanged = command.supersedes !== undefined || replacement?.supersedes !== undefined;
+  const drawingKeyChanged = command.drawingKey !== undefined || replacement?.drawingKey !== undefined;
+  if (nextSupersedes !== undefined && (supersedesChanged || drawingKeyChanged)) {
+    const prior = e.reader.find(nextSupersedes);
+    const problem = supersedesLinkProblem(e.working, u.id, nextSupersedes, nextDrawingKey);
+    if (problem) refuse(problem.code, problem.message, [u.id, nextSupersedes]);
+    if (supersedesChanged && nextDrawingKey === undefined && command.drawingKey !== null && prior?.kind === "drawing_underlay" && prior.source.drawingKey !== undefined) {
+      nextDrawingKey = prior.source.drawingKey;
+    }
+  }
+  if (nextDrawingKey !== undefined && drawingKeyChanged) {
+    const conflict = drawingKeySupersedesConflict(e.working, u.id, nextDrawingKey, nextSupersedes);
+    if (conflict) refuse("invalid_value", conflict, [u.id]);
+  }
   const prevResolved = command.vectors ? resolveUnderlayVectors(e.working, u) : undefined;
   if (replacement) {
     const previous = u.source;
@@ -1439,12 +1588,32 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
         : prevInlineVectors !== undefined
           ? { vectors: prevInlineVectors }
           : {};
+  const { drawingKey: _dk, revision: _rev, revisionDate: _rd, supersedes: _sup, ...baseSource } = u.source;
+  const nextSource = replacement
+    ? {
+        name: replacement.name,
+        provider: replacement.provider,
+        ref: replacement.ref,
+        format: replacement.format,
+        sourceFileDigest: replacement.sourceFileDigest,
+        ...(replacement.page ? { page: replacement.page } : {}),
+        ...(nextDrawingKey !== undefined ? { drawingKey: nextDrawingKey } : {}),
+        ...(nextRevision !== undefined ? { revision: nextRevision } : {}),
+        ...(nextRevisionDate !== undefined ? { revisionDate: nextRevisionDate } : {}),
+        ...(nextSupersedes !== undefined ? { supersedes: nextSupersedes } : {}),
+      }
+    : touchesRevisionMetadata
+      ? {
+          ...baseSource,
+          ...(nextDrawingKey !== undefined ? { drawingKey: nextDrawingKey } : {}),
+          ...(nextRevision !== undefined ? { revision: nextRevision } : {}),
+          ...(nextRevisionDate !== undefined ? { revisionDate: nextRevisionDate } : {}),
+          ...(nextSupersedes !== undefined ? { supersedes: nextSupersedes } : {}),
+        }
+      : undefined;
   const candidate: DrawingUnderlay = {
     ...rest,
-    ...(replacement ? { source: {
-      name: replacement.name, provider: replacement.provider, ref: replacement.ref, format: replacement.format,
-      sourceFileDigest: replacement.sourceFileDigest, ...(replacement.page ? { page: replacement.page } : {}),
-    } } : {}),
+    ...(nextSource ? { source: nextSource } : {}),
     ...(command.opacityPct !== undefined ? { opacityPct: command.opacityPct } : {}),
     ...(command.locked !== undefined ? { locked: command.locked } : {}),
     ...(command.hidden !== undefined ? { hidden: command.hidden } : {}),
@@ -1477,6 +1646,7 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
     command.viewOnlyId !== undefined ? (command.viewOnlyId === null ? "shown in all views" : "bound to view") : null,
     replacement ? `reloaded from ${replacement.name}` : command.vectors !== undefined ? "geometry updated" : null,
     command.modelAt !== undefined || command.rotationDeg !== undefined ? "moved" : null,
+    touchesRevisionMetadata ? "revision metadata updated" : null,
   ].filter((w): w is string => w !== null);
   e.summary.push(`${u.source.name}: ${what.join(", ")}`);
   return done(e);
@@ -1539,18 +1709,34 @@ function recordReferenceMeasurement(model: ModelState, c: Extract<SpaceDesignCom
   if (typeof region === "string") refuse("invalid_value", region, [u.id]);
   if (region && !peerReadsServiceFeature(REFERENCE_REGIONS_FEATURE))
     refuse("invalid_value", "This model server does not store page regions at their own scale yet.");
-  const mmPerUnit = region ? region.mmPerUnit : u.calibration.mmPerUnit;
-  if (!region && c.expectedMmPerUnit !== mmPerUnit)
-    refuse("invalid_value", "The page scale has changed or isn't set. Check the scale and draw the measurement again", [u.id]);
-  if (region && c.expectedMmPerUnit !== region.mmPerUnit)
-    refuse("invalid_value", `This measurement is inside ${region.name}, drawn at ${referenceRegionScaleText(region.mmPerUnit)}. Check that scale and draw the measurement again`, [u.id]);
+  const scale = region ?? u.calibration;
+  const mmPerUnit = scale.mmPerUnit;
+  const mmPerUnitY = referenceScaleY(scale);
+  const stretched = mmPerUnitY !== mmPerUnit;
+  // A row snapshots both the page calibration and any local region, even when the region is isotropic.
+  if (u.calibration.mmPerUnitY !== undefined || region?.mmPerUnitY !== undefined) requireStretchedScale();
+  const yMatches = stretched
+    ? c.expectedMmPerUnitY === mmPerUnitY
+    : c.expectedMmPerUnitY === undefined || c.expectedMmPerUnitY === mmPerUnitY;
+  if (!region && (c.expectedMmPerUnit !== mmPerUnit || !yMatches)) {
+    refuse(
+      "invalid_value",
+      stretched
+        ? `The page is calibrated for a stretched scan (${referenceRegionScaleText(mmPerUnit, mmPerUnitY)}). Check both X and Y scales and draw the measurement again`
+        : "The page scale has changed or isn't set. Check the scale and draw the measurement again",
+      [u.id],
+    );
+  }
+  if (region && (c.expectedMmPerUnit !== region.mmPerUnit || !yMatches)) {
+    refuse("invalid_value", `This measurement is inside ${region.name}, drawn at ${referenceRegionScaleText(region.mmPerUnit, region.mmPerUnitY)}. Check that scale and draw the measurement again`, [u.id]);
+  }
   let measured: { readonly quantity: ReferenceMeasurement["quantity"]; readonly gross?: ReferenceMeasurement["quantity"]; readonly deducted?: ReferenceMeasurement["quantity"] };
   if (c.kind === "area" && (rings.length > 1 || c.deductions)) {
-    const area = measureReferenceArea(rings, c.deductions ?? [], c.pageSize, mmPerUnit);
+    const area = measureReferenceArea(rings, c.deductions ?? [], c.pageSize, mmPerUnit, mmPerUnitY);
     if (typeof area === "string") refuse("invalid_value", area, [u.id]);
     measured = c.deductions ? area : { quantity: area.quantity };
   } else {
-    const quantity = measureReferencePoints(c.kind, first, c.pageSize, mmPerUnit);
+    const quantity = measureReferencePoints(c.kind, first, c.pageSize, mmPerUnit, mmPerUnitY);
     if (typeof quantity === "string") refuse("invalid_value", quantity, [u.id]);
     measured = { quantity };
   }
@@ -1560,7 +1746,7 @@ function recordReferenceMeasurement(model: ModelState, c: Extract<SpaceDesignCom
     ...(rings.length > 1 ? { otherOutlines: rings.slice(1) } : {}),
     ...(c.deductions ? { deductions: c.deductions } : {}),
     ...measured, review: "pending",
-    ...(region ? { region: { id: region.id, name: region.name, rect: region.rect, mmPerUnit: region.mmPerUnit } } : {}),
+    ...(region ? { region: { id: region.id, name: region.name, rect: region.rect, mmPerUnit: region.mmPerUnit, ...(region.mmPerUnitY !== undefined ? { mmPerUnitY: region.mmPerUnitY } : {}) } } : {}),
   }] });
   e.summary.push(`Recorded ${c.label} from ${source.name}${region ? ` at ${region.name}'s scale` : ""} for review. Model quantities didn't change`);
   return done(e);
@@ -1569,6 +1755,7 @@ function recordReferenceMeasurement(model: ModelState, c: Extract<SpaceDesignCom
 function calibrateReferenceRegion(model: ModelState, c: Extract<SpaceDesignCommand, { type: "calibrate_reference_region" }>): ExecuteResult {
   requireReferenceMeasurements();
   if (!peerReadsServiceFeature(REFERENCE_REGIONS_FEATURE)) refuse("invalid_value", "This model server does not store page regions at their own scale yet.");
+  if (c.calibrationY !== undefined) requireStretchedScale();
   const e = begin(model);
   const u = current(e, c.underlayId, "drawing_underlay", "underlay");
   requireVectorRecordsReadable(u);
@@ -1581,15 +1768,32 @@ function calibrateReferenceRegion(model: ModelState, c: Extract<SpaceDesignComma
   const before = regions.find((r) => r.id === c.regionId);
   if (!before && regions.length >= REFERENCE_REGION_MAX) refuse("invalid_value", `A page can have at most ${REFERENCE_REGION_MAX} regions`, [u.id]);
   if (regions.some((r) => r.id !== c.regionId && r.name === c.name)) refuse("already_exists", `This page already has a region called ${c.name}`, [u.id]);
-  const region = { id: c.regionId, name: c.name, rect: c.rect, a: c.a, b: c.b, distanceMm: c.distanceMm };
-  const mmPerUnit = calibrateReferenceRegionScale(region, c.pageSize, regions);
-  if (typeof mmPerUnit === "string") refuse("invalid_value", mmPerUnit, [u.id]);
-  const next = { ...region, mmPerUnit };
+  const region = {
+    id: c.regionId,
+    name: c.name,
+    rect: c.rect,
+    a: c.a,
+    b: c.b,
+    distanceMm: c.distanceMm,
+    ...(c.calibrationY ? { calibrationY: c.calibrationY } : {}),
+  };
+  const solved = calibrateReferenceRegionAxes(
+    { ...region, ...(c.diagonal ? { diagonal: c.diagonal } : {}) },
+    c.pageSize,
+    regions,
+    unitSystemOf(model),
+  );
+  if (typeof solved === "string") refuse("invalid_value", solved, [u.id]);
+  const next = {
+    ...region,
+    mmPerUnit: solved.mmPerUnit,
+    ...(solved.mmPerUnitY !== undefined ? { mmPerUnitY: solved.mmPerUnitY } : {}),
+  };
   if (before && JSON.stringify(before) === JSON.stringify(next)) refuse("invalid_value", "The region hasn't changed", [u.id]);
   const updated = { ...u, referenceRegions: before ? regions.map((r) => r.id === c.regionId ? next : r) : [...regions, next] };
   put(e, updated);
   const stale = (u.referenceMeasurements ?? []).filter((r) => referenceMeasurementStatus(updated, r) === "stale" && referenceMeasurementStatus(u, r) !== "stale").length;
-  e.summary.push(`${before ? "Recalibrated" : "Named"} ${c.name} on ${source.name} at ${referenceRegionScaleText(mmPerUnit)}${stale ? `. ${plural(stale, "measurement")} must be measured again` : ""}. Model quantities didn't change`);
+  e.summary.push(`${before ? "Recalibrated" : "Named"} ${c.name} on ${source.name} at ${referenceRegionScaleText(solved.mmPerUnit, solved.mmPerUnitY)}${stale ? `. ${plural(stale, "measurement")} must be measured again` : ""}. Model quantities didn't change`);
   return done(e);
 }
 

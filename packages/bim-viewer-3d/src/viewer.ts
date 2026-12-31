@@ -13,7 +13,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, carryRevision, type BimElement, DEFAULT_SITE, draftElements, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, resolveSavedOperationSteps, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, type Wall, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, carryRevision, type BimElement, DEFAULT_SITE, draftElements, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, isUnseen, MATERIAL_ID_KEY, terrainRecords, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, resolveSavedOperationSteps, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, type Wall, type WalkPhotoPose, WALK_MAX_PITCH_RAD, walkPhotoPoseSchema, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
 import { RoomLight } from "./room-light";
@@ -26,7 +26,7 @@ import { type FrameDetail, WalkDetail } from "./walk-detail";
 import { OpenSky } from "./open-sky";
 import { WalkLighting, type WalkLightState } from "./walk-lighting";
 import { announceCalls, IdlePace } from "./idle-pace";
-import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
+import { captureViewerStill, encodeRasterCanvas, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
 import { recordCameraFlythrough, type FlythroughFrame, type FlythroughHost, type FlythroughProgress, type FlythroughResult } from "./camera-path";
 import { recordFlythroughStoryboard, type FlythroughStoryboardResult } from "./flythrough-storyboard";
 import { hasPlanarReflectionFlag, PlanarReflectionController } from "./planar-reflections";
@@ -150,7 +150,7 @@ import { lookKeyOf, walkKeyOf } from "./walk-keys";
 import { NORMAL_REFERENCE_TONE, baseMaterials, overlayMaterial, referenceMayWinPick, sameReferenceTone, setReferencePlanFaces, toneMaterial, type ReferenceTone } from "./reference-tone";
 import { NO_REPLACED, replacedGlobalIds, replacedItems, sameReplaced, type ReplacedBySource } from "./reference-replaced";
 import { NO_INSETS, planFit, type FrameInsets } from "./plan-fit";
-import { CropBoxOutline, cropBoxScenePlanes, faceDragOffsetMm, gripsOnScreen, keptByPlanes, type GripOnScreen } from "./crop-box";
+import { CropBoxOutline, cropBoxScenePlanes, faceDragOffsetMm, firstKeptHit, gripsOnScreen, keptByPlanes, type GripOnScreen } from "./crop-box";
 import { CropCaps } from "./crop-caps";
 import { facingRay, SurfacePicker, toSurfaceHit, type SceneSurfaceHit, type SurfaceHit, type SurfaceQuery } from "./surface-pick";
 import { SeeThrough } from "./see-through";
@@ -605,6 +605,7 @@ export class ModelViewer3D {
   /** Grounded first-person walkthrough controller (gravity, stair-stepping, wall collision, pointer lock). */
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
+  private readonly walkFrames = new Set<() => void>();
   private mapStep?: ReturnType<typeof followWalkMap> | undefined;
   private together: WalkTogether | null = null;
   /** What this walker's hands hold to climb. Null while they climb nothing, or their hands are busy. */
@@ -667,6 +668,7 @@ export class ModelViewer3D {
   private releaseGameWalkMode: (() => void) | null = null;
   private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
+  private readonly walkNavigationPausedListeners = new Set<(paused: boolean) => void>();
   private driveGuard: DriveGuard | null = null;
   private joints: ((model: ModelState) => JointCheck) | null = null;
   private jointCache?: { model: ModelState; check: JointCheck };
@@ -1177,6 +1179,7 @@ export class ModelViewer3D {
       this.studioEnv,
       this.palette.background,
       (id, material) => this.glowOf(id, material),
+      (id) => this.leavesOut(id),
     );
     // Drawn without the environment picture: the sky light makes up for it from the first frame.
     if (softwareGpu) this.lightingController.reapply({ is3d: true, shadowsEnabled: false, renderQuality: this.renderQuality });
@@ -1507,9 +1510,9 @@ export class ModelViewer3D {
     this.outlineDraws(more);
     this.walkAhead(more);
     this.coverFloors(more);
-    const realisticFrame = this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle;
+    const realisticFrame = this.hasRealisticFrame();
     // A realistic view gets better with every frame, and a new link is toned over several frames. What moves in a walk said so above.
-    const changing = this.renderDirty || this.redrawAsked || camMoved || Boolean(realisticFrame) || this.referenceMaterialFrames > 0;
+    const changing = this.renderDirty || this.redrawAsked || camMoved || realisticFrame || this.referenceMaterialFrames > 0;
     this.redrawAsked = false;
     if (!this.pace.draws(changing)) {
       if (this.gameWalkOn) this.behind.restore(this.perspective);
@@ -1520,6 +1523,28 @@ export class ModelViewer3D {
       this.lastRenderedCamQuat.copy(cam.quaternion);
       this.lastRenderedZoom = cam.zoom;
     }
+    const drawn = this.renderInteractive(cam, camMoved, realisticFrame);
+    if (this.gameWalkOn) {
+      try {
+        if (drawn) for (const draw of this.walkFrames) draw();
+      } finally {
+        this.behind.restore(this.perspective);
+      }
+    }
+    if (!drawn) return;
+    this.pace.drew();
+    this.authoredShown = this.authoredDraw;
+    this.fpsWindow.push(delta);
+    if (this.fpsWindow.length > 60) this.fpsWindow.shift();
+    if (++this.frameCount % 30 === 0 && this.options.onStats) this.options.onStats(this.stats());
+  }
+
+  private hasRealisticFrame(): boolean {
+    return this.mode === "3d" && this.visualStyle === "realistic" && Boolean(this.activeBackend && this.realisticStyle);
+  }
+
+  /** Draw the current pose without taking another step. False while the shaders are loading. */
+  private renderInteractive(cam: ViewCamera, camMoved: boolean, realisticFrame: boolean): boolean {
     this.renderer.info.reset();
     const { width, height: hPx } = this.size();
     // A drawing aid, not something in the room.
@@ -1536,7 +1561,7 @@ export class ModelViewer3D {
     const frameDirty = this.renderDirty || camMoved;
     this.renderDirty = false;
     // Before any pass draws the scene (reflections included): CSM re-suppresses the sun if a re-apply this frame lit it.
-    this.aimLights(cam, Boolean(realisticFrame));
+    this.aimLights(cam, realisticFrame);
     // In every pass of the frame or in none: three.js sets up each material again whenever the number of lights changes.
     this.walkLightInFrame(this.gameWalkOn, cam);
     if (this.waitsForShaders(cam, width, hPx)) {
@@ -1544,12 +1569,12 @@ export class ModelViewer3D {
       this.walkLightInFrame(false, cam);
       this.origin.visible = originShown;
       this.renderDirty = true;
-      if (this.gameWalkOn) this.behind.restore(this.perspective);
       this.walkDetail?.rest();
-      return;
+      return false;
     }
-    const adapt = this.gameWalkOn && !this.captures && this.renderQuality !== "high" && !this.renderer.xr?.enabled;
-    const detail = adapt ? this.walkDetail?.frame(true, performance.now()) : undefined;
+    const adapt = this.gameWalkOn && this.renderQuality !== "high" && !this.renderer.xr?.enabled;
+    // Take the photo at full resolution, keeping the same hands in view.
+    const detail = adapt && !this.captures ? this.walkDetail?.frame(true, performance.now()) : undefined;
     if (detail && (!realisticFrame || this.renderQuality === "draft")) this.walkBuffer(width, hPx, detail.resolution);
     else this.restoreWalkBuffer();
     // Still water mirrors who stands by it.
@@ -1557,7 +1582,7 @@ export class ModelViewer3D {
     if (this.mode === "3d" && cam instanceof THREE.PerspectiveCamera && this.planarReflectionController.activePlaneCount() > 0) {
       this.planarReflectionController.render(this.renderer, this.scene, cam);
     }
-    this.walkUse?.warm(this.renderer, Boolean(realisticFrame));
+    this.walkUse?.warm(this.renderer, realisticFrame);
     this.peopleInFrame(true, adapt && ((this.softwareGpu && this.renderQuality === "draft") || this.walkDetail?.stalled));
     this.renderScene(cam, realisticFrame && this.activeBackend
       ? this.backendFrame(cam, width, hPx, frameDirty, detail)
@@ -1582,12 +1607,7 @@ export class ModelViewer3D {
       this.renderer.autoClear = true;
       this.renderer.clippingPlanes = planes;
     }
-    if (this.gameWalkOn) this.behind.restore(this.perspective);
-    this.pace.drew();
-    this.authoredShown = this.authoredDraw;
-    this.fpsWindow.push(delta);
-    if (this.fpsWindow.length > 60) this.fpsWindow.shift();
-    if (++this.frameCount % 30 === 0 && this.options.onStats) this.options.onStats(this.stats());
+    return true;
   }
 
   /** Draws the scene once: with the render backend when `realistic` is given and it can, otherwise plainly. */
@@ -2093,6 +2113,7 @@ export class ModelViewer3D {
       }
     }
     this.visualFallbackMeshes?.clear();
+    const standing = liveStandingOf(view, this.worn?.context ?? this.displayContext);
     if (this.siteContextRenderer) {
       if (this.visualAssetManager) {
         this.siteContextRenderer.setAssetManager(this.visualAssetManager);
@@ -2104,12 +2125,12 @@ export class ModelViewer3D {
           // Fallback instanced scatter remains visible if visual asset module fails to load.
         });
       }
-      this.siteContextRenderer.sync(view);
+      this.siteContextRenderer.sync(view, { standing });
     }
     this.surfaceDecalRenderer?.sync(siteOf(view).visualContext?.decals);
     this.renderDirty = true;
 
-    const bodies = modelSolids(view, this.elevations, levels ?? undefined, liveStandingOf(view, this.worn?.context ?? this.displayContext));
+    const bodies = modelSolids(view, this.elevations, levels ?? undefined, standing);
     // Where a plant's leaves are drawn, they lie on its body as it was made. Everywhere else its crown is what shows.
     const leaves = this.visualStyle === "realistic" && getDeviceBudgets().realPictures;
     const solids = settled(leaves ? bodies : withCrowns(bodies, view.elements), this.solidsById);
@@ -2157,7 +2178,7 @@ export class ModelViewer3D {
     const fades = new Set<string>();
     const tones = this.resolveDisplay(view, fades);
     if (this.tints && (!unchangedTints || this.hiddenElements.size)) this.tints.redraw((id) => this.tintSolidsOf(id));
-    this.lightingController?.coverAgain();
+    this.lightingController?.modelDrawn();
     const skip = (s: Solid) => this.hiddenGroups.has(s.group) || this.hiddenElements.has(s.elementId);
     // All of it, also what the scene gets later: a floor is as dark under a table that isn't made yet.
     this.roomLight?.setModel(view.elements, solids.filter((s) => castsShadow(s.group) && !skip(s)));
@@ -2306,6 +2327,19 @@ export class ModelViewer3D {
     // Another view, not an edit of the open one.
     if (view?.id !== this.categoryView?.id) this.leftPlan = false;
     this.categoryView = view;
+  }
+
+  /**
+   * Whether the view leaves an element out by its own choices. One whose shape isn't here yet, or that stands aside for
+   * a preview, isn't left out, nor is one with no record that an add-on's lamp names.
+   */
+  private leavesOut(id: string): boolean {
+    const model = this.lastAuthored?.view;
+    if (!model) return false;
+    const el = model.elements[id];
+    if ((!el && isUnseen(id)) || this.hiddenElements.has(id) || (el && this.shownLevels()?.has(el.partition?.level ?? "L1") === false)) return true;
+    const solids = this.hiddenGroups.size > 0 ? this.solidsById.get(id) ?? [] : [];
+    return solids.length > 0 && solids.every((s) => this.hiddenGroups.has(s.group));
   }
 
   /** Ids the current display hides (for tests and the status line). */
@@ -2561,10 +2595,7 @@ export class ModelViewer3D {
 
   private drawTravelGhost(model: ModelState, part: PartInstance, type: PartTypeElement, keepHidden: boolean): string | null {
     const partSolids = this.solidsById.get(part.id) ?? [];
-    const hidden = this.hiddenElements.has(part.id) ||
-      this.shownLevels()?.has(part.partition?.level ?? "L1") === false ||
-      partSolids.length === 0 || partSolids.every((solid) => this.hiddenGroups.has(solid.group));
-    if (hidden) return keepHidden ? null : "This part is hidden in the current view.";
+    if (partSolids.length === 0 || this.leavesOut(part.id)) return keepHidden ? null : "This part is hidden in the current view.";
     const travels = type.definition.positions?.flatMap(({ role, sweep, id, name }) => (role === "travel" && sweep ? [{ id, name, sweep }] : [])) ?? [];
     if (travels.length === 0) return "This part type has no named travel to show.";
 
@@ -3338,6 +3369,40 @@ export class ModelViewer3D {
       this.setAtmosphere(atmosphereStateFromView(pose.atmosphere));
     }
     this.renderDirty = true;
+  }
+
+  /** A PNG of the live walk, including open cutaways. Draw optional dimensions in canvas-local CSS pixels. */
+  async captureWalkPhoto(overlay?: (ctx: CanvasRenderingContext2D) => void): Promise<Blob> {
+    if (!this.gameWalkOn || this.paused || this.disposed || this.contextLost || this.captures) {
+      throw new Error("Wait for the walk to be visible and try again.");
+    }
+    // WebGL clears the buffer after presenting it. Draw and copy in one turn,
+    // before a key release can close the window or the walker can take a step.
+    this.captures++;
+    try {
+      this.behind.place(this.perspective, undefined, this.renderer.clippingPlanes);
+      if (!this.renderInteractive(this.perspective, true, this.hasRealisticFrame())) {
+        throw new Error("The view is still loading. Try the photo again in a moment.");
+      }
+      const frame = this.renderer.domElement;
+      let photo = frame;
+      if (overlay) {
+        photo = document.createElement("canvas");
+        photo.width = frame.width;
+        photo.height = frame.height;
+        const ctx = photo.getContext("2d");
+        if (!ctx) throw new Error("Could not draw the measurement on the photo.");
+        ctx.drawImage(frame, 0, 0);
+        const { width, height } = this.size();
+        ctx.scale(photo.width / width, photo.height / height);
+        overlay(ctx);
+      }
+      return encodeRasterCanvas(photo, "png", { live: true }).then(({ blob }) => blob);
+    } finally {
+      this.behind.restore(this.perspective);
+      this.captures--;
+      this.walkDetail?.rest();
+    }
   }
 
   /**
@@ -4769,12 +4834,12 @@ export class ModelViewer3D {
     return this.walkInside.onChange(listener);
   }
 
-  /** Toggle 3D visibility of graded terrain (`civil.grading_surface`) meshes via indexed kind lookup. */
+  /** Toggle 3D visibility of registered terrain meshes via indexed kind lookup. */
   private applyTerrainVisibility(): void {
     const view = this.lastAuthored?.view;
     if (!view) return;
     const showTerrain = this.atmosphere ? this.viewLight().siteContext.terrain : true;
-    for (const surf of recordsOfKinds(view.elements, ["civil.grading_surface"])) {
+    for (const surf of terrainRecords(view.elements)) {
       // What comes later is in sight.
       if (!showTerrain) this.waiting?.need(surf.id);
       for (const entry of this.nativeEntriesByElement.get(surf.id) ?? []) this.setWalkColliderVisible(entry.object, showTerrain);
@@ -5295,6 +5360,7 @@ export class ModelViewer3D {
       wrist: this.wristHost,
     }, actorId);
     this.walkUse = use;
+    use.setPaused(this.gameWalk.isNavigationPaused());
     if (this.gameRun) use.disableOrdered();
     if (!walkPlay.play.orderingAvailable() || this.together?.ordersHistory() === false) use.fallbackOrdered();
     use.hands.wear(this.avatars.hands());
@@ -5736,6 +5802,27 @@ export class ModelViewer3D {
     return true;
   }
 
+  /** The visible surface under the walker's aim in model millimetres. Local only, with the same reach as pointing. */
+  walkMeasurePoint(): Point3 | null {
+    if (!this.gameWalkOn) return null;
+    const planes = this.renderer.clippingPlanes;
+    if (!this.walkInside.group.children.length) {
+      const point = this.gameWalk.aimedAt(planes);
+      return point ? sceneToPoint(point) : null;
+    }
+    // Keep the indexed ray through the building, but replace each opened body's
+    // collision surface with the cut faces and exposed layers on screen.
+    const eye = this.perspective;
+    const way = eye.getWorldDirection(new THREE.Vector3());
+    const ray = new THREE.Raycaster(eye.position, way, eye.near, POINT_REACH_M);
+    this.walkInside.group.updateWorldMatrix(true, true);
+    const cut = firstKeptHit(ray.intersectObject(this.walkInside.group, true), planes);
+    const hit = this.gameWalk.firstHit(way, cut?.distance ?? POINT_REACH_M, {
+      near: eye.near, planes, accept: (h) => !this.walkInside.isOpen(this.hitElementId(h)),
+    }) ?? cut;
+    return hit ? sceneToPoint(hit.point) : null;
+  }
+
   /** Where the walker stands and what is in the middle of their view, in the model's millimetres. Null outside a walk. */
   walkPlace(): { readonly at: Point3; readonly toward?: Point3; readonly elementId?: string } | null {
     const pose = this.gameWalk.pose();
@@ -5817,6 +5904,7 @@ export class ModelViewer3D {
 
   private finishGameWalk(): void {
     if (!this.gameWalkOn) return;
+    const wasNavPaused = this.gameWalk.isNavigationPaused();
     this.gameWalkOn = this.drawsWalk = false;
     this.restoreWalkBuffer();
     this.wallPull?.dispose();
@@ -5860,6 +5948,10 @@ export class ModelViewer3D {
     this.controls.update(0);
     if (this.styleBeforeWalk) this.setVisualStyle(this.styleBeforeWalk);
     this.drawForWalk();
+    if (wasNavPaused) {
+      this.setHighlight(null);
+      for (const listener of this.walkNavigationPausedListeners) listener(false);
+    }
     for (const listener of this.gameWalkListeners) listener(false);
   }
 
@@ -5984,44 +6076,14 @@ export class ModelViewer3D {
       this.walkDetail?.begin();
       this.releaseGameWalkMode = this.claimCameraMode("game-walk", () => this.finishGameWalk());
       this.gameWalkOn = true;
-      this.options.walkPeople?.begin();
-      this.stopHearingPeople = this.options.walkPeople?.onChange(() => {
-        this.dressWalker();
-        this.renderDirty = true;
-      });
-      // A walk brings lights of its own, and every lit shader is built for a number of lights.
-      this.shadersAhead?.expect();
-      this.controls.enabled = false;
-      this.gameWalk.setSpeedScale(this.walk.speedScale);
-      this.gameWalk.setUseKeyTaken(() => this.walkUse?.offersUse() ?? false);
-      this.gameWalk.setClimbable((hit, ray) => this.gameRun?.climbable(hit) ?? this.walkPlay.climbable(hit, ray));
-      if (!this.viewSetsEyes()) this.avatars.fitEyes(this.gameWalk);
-      this.gameWalk.start(
-        this.perspective,
-        this.renderer.domElement,
-        () => this.walkColliders(),
-        () => {
-          const rel = this.releaseGameWalkMode;
-          this.finishGameWalk();
-          rel?.();
-        },
-        (direction) => this.setWalkSpeed(Math.pow(10, Math.log10(this.walk.speedScale) + direction * WALK_SPEED_WHEEL_LOG_STEP)),
-        (fovDeg, settle) => {
-          this.setFovDeg(fovDeg, { settle });
-          this.renderDirty = true;
-        },
-        (active) => {
-          for (const listener of this.gameFlightListeners) listener(active);
-        },
-      );
-      this.walkBegan = this.gameWalk.pose();
-      this.syncRoomLamps();
-      this.lightingController?.setWalking(true);
-      this.syncExposure();
-      this.walkLighting?.start();
-      this.walkInside?.start();
-      this.behind.start(this.walkBody()?.startBehind);
-      this.renderDirty = true;
+      try {
+        this.beginGameWalk();
+      } catch (error) {
+        // A failed first ground probe can leave the camera claimed before
+        // keyboard listeners are bound. Release the same resources as on Esc.
+        this.releaseCameraMode();
+        throw error;
+      }
       for (const listener of this.gameWalkListeners) listener(true);
       return;
     }
@@ -6030,8 +6092,148 @@ export class ModelViewer3D {
     rel?.();
   }
 
+  private beginGameWalk(): void {
+    this.options.walkPeople?.begin();
+    this.stopHearingPeople = this.options.walkPeople?.onChange(() => {
+      this.dressWalker();
+      this.renderDirty = true;
+    });
+    // A walk brings lights of its own, and every lit shader is built for a number of lights.
+    this.shadersAhead?.expect();
+    this.controls.enabled = false;
+    this.gameWalk.setSpeedScale(this.walk.speedScale);
+    this.gameWalk.setUseKeyTaken(() => this.walkUse?.offersUse() ?? false);
+    this.gameWalk.setClimbable((hit, ray) => this.gameRun?.climbable(hit) ?? this.walkPlay.climbable(hit, ray));
+    if (!this.viewSetsEyes()) this.avatars.fitEyes(this.gameWalk);
+    this.gameWalk.start(
+      this.perspective,
+      this.renderer.domElement,
+      () => this.walkColliders(),
+      () => {
+        const rel = this.releaseGameWalkMode;
+        this.finishGameWalk();
+        rel?.();
+      },
+      (direction) => this.setWalkSpeed(Math.pow(10, Math.log10(this.walk.speedScale) + direction * WALK_SPEED_WHEEL_LOG_STEP)),
+      (fovDeg, settle) => {
+        this.setFovDeg(fovDeg, { settle });
+        this.renderDirty = true;
+      },
+      (active) => {
+        for (const listener of this.gameFlightListeners) listener(active);
+      },
+    );
+    this.walkBegan = this.gameWalk.pose();
+    this.syncRoomLamps();
+    this.lightingController?.setWalking(true);
+    this.syncExposure();
+    this.walkLighting?.start();
+    this.walkInside?.start();
+    this.behind.start(this.walkBody()?.startBehind);
+    this.renderDirty = true;
+  }
+
   gameWalking(): boolean {
     return this.gameWalkOn;
+  }
+
+  /**
+   * Pause or resume Walk navigation (releasing pointer lock and keeping camera
+   * position & orientation fixed) so the user can intentionally select native
+   * elements in place without triggering ordinary Walk movement or door/light use.
+   */
+  setWalkNavigationPaused(paused: boolean): void {
+    const next = Boolean(paused) && this.gameWalkOn;
+    if (next === this.gameWalk.isNavigationPaused()) return;
+    this.gameWalk.setNavigationPaused(next);
+    this.walkUse?.setPaused(next);
+    if (!next) this.setHighlight(null);
+    this.renderDirty = true;
+    for (const listener of this.walkNavigationPausedListeners) listener(next);
+  }
+
+  walkNavigationPaused(): boolean {
+    return this.gameWalkOn && this.gameWalk.isNavigationPaused();
+  }
+
+  onWalkNavigationPausedChange(listener: (paused: boolean) => void): () => void {
+    this.walkNavigationPausedListeners.add(listener);
+    return () => this.walkNavigationPausedListeners.delete(listener);
+  }
+
+  /** Pick the frontmost visible native element under viewport coordinates during Walk. */
+  pickNativeInWalk(clientX: number, clientY: number): ElementId | null {
+    if (!this.gameWalkOn || this.disposed) return null;
+    const hit = this.pickNative(clientX, clientY);
+    return hit ? hit.elementId : null;
+  }
+
+  /** The 3D canvas element backing this viewer, for Walk selection click listeners. */
+  walkCanvasElement(): HTMLCanvasElement | null {
+    return this.disposed ? null : this.renderer.domElement;
+  }
+
+  /** Highlight a single native element intentionally selected during Walk Live Edit. */
+  setWalkSelectedElement(elementId: string | null): void {
+    if (!this.gameWalkOn) {
+      this.setHighlight(null);
+      return;
+    }
+    this.setHighlight(elementId ? new Set([elementId]) : null);
+    this.renderDirty = true;
+  }
+
+  /** Current first-person camera pose in Walk, or null outside Walk. */
+  walkCameraPose(): { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch: number; readonly eyeHeight: number } | null {
+    return this.gameWalkOn ? this.gameWalk.pose() : null;
+  }
+
+  /** Project only nearby cameras in sight. Test the indexed Walk geometry after culling. */
+  walkPhotoMarker(point: Point3): { x: number; y: number } | null {
+    if (!this.gameWalkOn) return null;
+    const eye = this.perspective;
+    const at = new THREE.Vector3(...kernelToScene(point.x, point.y, point.z));
+    const distance = at.distanceTo(eye.position);
+    const planes = this.renderer.clippingPlanes;
+    if (distance < 0.35 || distance > 12 || !keptByPlanes(planes, at)) return null;
+    const pixel = this.canvasPointOf(point.x, point.y, point.z);
+    const { width, height } = this.size();
+    if (!pixel || pixel.x < 18 || pixel.x > width - 18 || pixel.y < 18 || pixel.y > height - 18) return null;
+    const blocked = this.gameWalk.firstHit(at.sub(eye.position), distance, { near: eye.near, planes });
+    return blocked ? null : pixel;
+  }
+
+  /** The pose for a project photo. Use the drawn direction, even if the next mouse turn is already queued. */
+  walkPhotoPose(): WalkPhotoPose | null {
+    const pose = this.gameWalk.pose();
+    if (!pose || !this.gameWalkOn) return null;
+    const eyes = this.behind.eyesOf(this.perspective);
+    const turn = new THREE.Euler().setFromQuaternion(eyes.quaternion, "YXZ");
+    const result = walkPhotoPoseSchema.safeParse({
+      feetMm: sceneToPoint({ x: eyes.position.x, y: pose.y, z: eyes.position.z }),
+      eyeHeightMm: pose.eyeHeight / MM, yawRad: turn.y, pitchRad: THREE.MathUtils.clamp(turn.x, -WALK_MAX_PITCH_RAD, WALK_MAX_PITCH_RAD),
+      fovDeg: this.getFovDeg(), behind: this.walkBehind(),
+      flying: this.gameWalk.isFlying(), crouched: this.gameWalk.isCrouched(),
+    } satisfies WalkPhotoPose);
+    return result.success ? result.data : null;
+  }
+
+  /** Return to a photo in the current walk. Keep the session and respect this view's movement permissions. */
+  restoreWalkPhoto(pose: WalkPhotoPose): boolean {
+    if (!this.gameWalkOn || this.paused || this.disposed) return false;
+    const { feetMm, eyeHeightMm, yawRad, pitchRad, fovDeg, behind, flying, crouched } = pose;
+    const [x, y, z] = kernelToScene(feetMm.x, feetMm.y, feetMm.z);
+    if (!this.gameWalk.restorePose({
+      x, y, z, eyeHeight: eyeHeightMm * MM, yaw: yawRad, pitch: pitchRad,
+      ...(crouched && { stance: "crouch" }),
+    }, flying)) return false;
+    this.company.end();
+    this.pendingTeleport = null;
+    this.courseRun?.reset();
+    this.behind.recall(behind);
+    this.setFovDeg(fovDeg);
+    this.renderDirty = true;
+    return true;
   }
 
   /** See the walk from behind the walker, themselves in the picture, or from their own eyes. */
@@ -6074,6 +6276,13 @@ export class ModelViewer3D {
   /** Where in the picture the walker aims, told as it changes. */
   onWalkAim(listener: (aim: WalkAim) => void): () => void {
     return this.behind.onAim(listener);
+  }
+
+  /** Project a walk overlay while the camera is still at the pose used for the picture. */
+  onWalkFrame(listener: () => void): () => void {
+    this.walkFrames.add(listener);
+    this.requestRedraw();
+    return () => { this.walkFrames.delete(listener); };
   }
 
   /** Follow the local walker and only the people already sharing this walk. */
@@ -6184,6 +6393,7 @@ export class ModelViewer3D {
     const v = new THREE.Vector3();
     const start = elements && walkStart(elements, {
       place,
+      radiusMm: this.walkBody()?.radiusMm,
       shown: (id) => this.solidsById.has(id) && !this.hiddenElements.has(id),
       ...(planes.length > 0 ? { drawnAt: ({ x, y }, floorMm) => keptByPlanes(planes, v.set(x * MM, floorMm * MM + CROP_FLOOR_M, -y * MM)) } : {}),
       ...(zoomedIn ? { near: { x: target.x / MM, y: -target.z / MM } } : {}),
@@ -7601,22 +7811,23 @@ function shownInScene(object: THREE.Object3D): boolean {
 
 /** What only reads the viewer, or runs inside every frame. A call to anything else draws the picture again. */
 export const READS: ReadonlySet<string> = new Set([
+  "hasRealisticFrame", "renderInteractive", "walkPhotoPose", "walkPhotoMarker",
   // The shared walk decides during step whether a received pose changes the picture.
-  "updateWalker", "hearWalker", "tintSolidsOf", "tintedElements",
+  "updateWalker", "hearWalker", "tintSolidsOf", "tintedElements", "leavesOut",
   "requestRedraw", "tick", "walkBuffer", "restoreWalkBuffer", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "lookNear", "fileHost", "fileReady", "fileParts", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getDepthProfile", "syncDepthProfile", "litBy", "walkLight", "onWalkLightChange", "onWalkInside", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "walkShowHands", "onWalkShowHandsChange", "onWalkAim", "onWalkMap", "isCameraAerial", "floorBelow",
+  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkNavigationPaused", "onWalkNavigationPausedChange", "pickNativeInWalk", "walkCanvasElement", "walkCameraPose", "walkBehind", "onWalkBehindChange", "walkShowHands", "onWalkShowHandsChange", "onWalkAim", "onWalkFrame", "onWalkMap", "isCameraAerial", "floorBelow",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",
   "getPlanUp", "planEye", "ndc", "pickNative", "isSeeThroughPick", "markPlanFootprintsStale", "syncPlanFootprints", "pickPlanNearMiss",
   "pickNativeInFront", "pickPlanOverlaps", "pickNativeExact", "pick", "pickMarker", "verticalPointAt", "pickSurface", "pickSurfaceAsync",
   "surfaceSettledAt", "surfaceQuery", "nativeSurfaceAlong", "linkedSurfaceAlong", "viewPitchDeg", "facingPointAt", "planPointAt",
-  "selectedBoxMm", "pickBoxMm", "pointerClaimed", "walkPlace",
+  "selectedBoxMm", "pickBoxMm", "pointerClaimed", "walkPlace", "walkMeasurePoint",
   "shownLevel", "shownLevels", "viewLight", "walkBody", "viewSetsEyes", "walkColliders", "overFloor", "shapesAhead",
 ]);
 announceCalls(ModelViewer3D, READS, viewer => viewer.requestRedraw());

@@ -127,6 +127,8 @@ describe("civil pack contract", () => {
       "civil.utility_ground_profile",
       "civil.cad_utility_revision",
       "civil.cad_survey_regrade",
+      "civil.cad_survey_new_pipe",
+      "civil.cad_survey_join",
       "civil.site_constraints",
       "civil.site_evidence_pins",
       "civil.plant_list",
@@ -135,6 +137,7 @@ describe("civil pack contract", () => {
       "civil.massing_fit",
       "civil.massing_compare",
       "civil.zoning_envelope",
+      "civil.check_zoning",
       "civil.feature_line_exchange",
       "civil.road_report",
       "civil.road_points",
@@ -150,6 +153,8 @@ describe("civil pack contract", () => {
       "civil.site_compliance",
       "civil.esc_summary",
       "civil.clear_vision",
+      "civil.path_review",
+      "civil.plant_shade",
       "civil.plant_spread",
     ]);
     expect(inside.charts).toEqual(["civil.inlet_capacity_curve"]);

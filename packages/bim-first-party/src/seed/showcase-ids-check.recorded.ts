@@ -4,29 +4,50 @@ import type { IdsCheckRow } from "./showcase-ids-check";
 
 export const RECORDED_IDS_CHECKS: { readonly modelId: string; readonly revision: number; readonly schema: string; readonly rows: readonly IdsCheckRow[] } = {
   "modelId": "showcase-demo",
-  "revision": 10493,
+  "revision": 10840,
   "schema": "IFC4X3_ADD2",
   "rows": [
     {
       "ids": "Every door records which way it opens",
       "requirement": "MutinyBIM_Placement.OpensToward = +Y (IFCLABEL)",
       "status": "PASS",
-      "doors": "71 of 71",
+      "doors": "73 of 73",
       "result": "Every door has it."
     },
     {
       "ids": "Every door is existing work",
       "requirement": "MutinyBIM_Organization.Status = EXISTING (IFCLABEL)",
       "status": "FAIL",
-      "doors": "68 of 71",
+      "doors": "70 of 73",
       "result": "3 without it: missing-property (D-RENO-B, RS2, RS1)"
+    },
+    {
+      "ids": "Every door sits in a storey",
+      "requirement": "In IFCBUILDINGSTOREY (partOf)",
+      "status": "PASS",
+      "doors": "73 of 73",
+      "result": "Every door has it."
+    },
+    {
+      "ids": "Every door carries a material",
+      "requirement": "Any assigned IFC material",
+      "status": "FAIL",
+      "doors": "0 of 73",
+      "result": "73 without it: missing-material (D-RENO-B, D-RENO-C +71)"
     },
     {
       "ids": "Every door is classified",
       "requirement": "A classification in Uniclass 2015",
+      "status": "FAIL",
+      "doors": "0 of 73",
+      "result": "73 without it: missing-classification (D-RENO-B, D-RENO-C +71)"
+    },
+    {
+      "ids": "Every door name matches a pattern",
+      "requirement": "Name matches xs:pattern \"D-[0-9]+\"",
       "status": "NOT CHECKED",
       "doors": "—",
-      "result": "Classification facets aren't read yet (unsupported-ids)."
+      "result": "XSD pattern restriction (unsupported-ids)."
     }
   ]
 };

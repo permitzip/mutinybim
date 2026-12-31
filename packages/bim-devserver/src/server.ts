@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { WebSocketServer } from "ws";
 import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definitionTypes, demoSheetDefinition, documentIndex, elementValues, exampleRooftopUnit, executeCommand, isBranchId, isPartialApplySelection, parseBranchModelId, PICTURE_LIMITS, type Command, type DrawingItem, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { ROOT_LINEAGE_ID } from "@permitzip/bim-kernel/lineages";
 import { missingAddOnsPolicy } from "@permitzip/bim-kernel/packs";
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/bim-sheets";
@@ -60,6 +61,7 @@ import { createWinterSiteDemoModel } from "./winter-site-demo";
 import type { LocalFirmParts } from "./firm-parts";
 import type { localDrawingSets } from "./drawing-sets";
 import { createLocalLibraryHandler, localLookBringer } from "./local-library";
+import { createLocalPolicyStore } from "./local-policy";
 import { createLocalSiteContextHandler } from "./site-context";
 import { handleSkinFiles } from "./skin-files";
 import { figureFolder, withPeople } from "@permitzip/bim-library/node";
@@ -78,19 +80,25 @@ const ISSUE_DIR = process.env.BIM_ISSUE_DIR ?? "/tmp/mutinybim-issued/dev";
 const LOCAL_LIBRARY_DIR = process.env.BIM_DEV_LIBRARY_DIR ?? path.join(tmpdir(), "mutinybim-dev-library");
 const localLibraryHandler = createLocalLibraryHandler(LOCAL_LIBRARY_DIR);
 const localSiteContextHandler = createLocalSiteContextHandler();
+let refreshAllSchedulePolicies: () => void = () => {};
+let activeServedModelIds: () => readonly string[] = () => [];
+const localPolicyStore = createLocalPolicyStore(LOCAL_LIBRARY_DIR, {
+  defaultProjectForModel: (modelId) => parseBranchModelId(modelId)?.baseModelId ?? modelId,
+  onPolicyChange: () => refreshAllSchedulePolicies(),
+  activeModelIds: () => activeServedModelIds(),
+});
 
 /** 7301 Demo Site: the demo system placed inside the linked architecture (same origin as the feasibility site model). */
 const SITE_7301_ORIGIN = { x: 119_500, y: -26_000 } as const;
 /**
- * The demo with one routed run already invalid (tilted 5 mm), as an older
- * model or an import leaves it: edits elsewhere must still save (bug log #18,
- * e2e/building-model-open-issue.spec.ts).
+ * The demo with one routed run already invalid (a conduit tilted 5 mm), as an older
+ * model or an import leaves it: edits elsewhere must still save (bug log #18).
  */
 function openIssueModel(): ModelState {
   let m = createDemoModel("f-a-demo");
   const steps: Command[] = [
     { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 },
-    { type: "route_run", idPrefix: "bad", levelId: "lvl-1", domain: "duct", size: { shape: "rect", width: 304.8, height: 203.2 }, elevationMm: 2743.2, system: { id: "sys-sa", kind: "supply_air", name: "Supply Air 1" }, points: [{ x: 0, y: 24_384 }, { x: 6096, y: 24_384 }] },
+    { type: "route_run", idPrefix: "bad", levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 19.05, conduitType: "emt" }, elevationMm: 2743.2, system: { id: "sys-pwr", kind: "power", name: "Power 1" }, points: [{ x: 0, y: 24_384 }, { x: 6096, y: 24_384 }] },
   ];
   for (const command of steps) {
     const r = executeCommand(m, command);
@@ -154,7 +162,8 @@ const localMerges = process.env.BIM_DEV_AUTHORITY_URL ? null : new LocalMerges(s
 let meshFiles: import("./mesh-files").LocalMeshFiles | null = null;
 const ownFigures = process.env.MUTINYBIM_FIGURES_DIR ? figureFolder(process.env.MUTINYBIM_FIGURES_DIR) : null;
 const figures = await figuresFrom(ownFigures, withPeople(ownFigures ?? undefined));
-const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator() }, localMerges, {
+const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator({ policyFor: (model) => localPolicyStore.policyFor(null, model.modelId) }) }, localMerges, {
+  ...(localMerges ? { reopenReview: localMerges.reopenReview } : {}),
   ...(modelSetupGate ? { modelSetupGate } : {}),
   // Somebody placed by name brings a file, kept with this computer's other mesh files.
   bringFiles: eachInTurn((modelId, digests) => figures.bring(digests, async (files) => {
@@ -177,6 +186,10 @@ if (process.env.BIM_DEV_MODEL === "showcase" && process.env.BIM_DEV_SHOWCASE_COP
 }
 const { sequencer, hub } = models.main;
 const mainModelId = startingModel.modelId;
+activeServedModelIds = () => [mainModelId];
+refreshAllSchedulePolicies = () => {
+  hub.refreshSchedulePolicy();
+};
 const proposalQueue = new DevProposalQueue(models);
 if (process.env.BIM_DEV_MODEL === "showcase" && process.env.BIM_DEV_SHOWCASE_PROPOSALS !== "0") {
   const seeded = await seedShowcaseProposals(proposalQueue, mainModelId);
@@ -422,6 +435,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     }
   }
   if (firmParts && ["/api/bim/library/part-types", "/api/bim/library/pictures"].includes(url.pathname)) return serveFirmParts(req, res, url, firmParts);
+  if (await localPolicyStore.handle(req, res, url)) return;
   if (await localLibraryHandler(req, res, url)) return;
   if (await localSiteContextHandler(req, res, url)) return;
   if (drawingSets && await drawingSets(req, res, url)) return;
@@ -743,7 +757,23 @@ async function main() {
   // Keep the standalone project's saved sets across starts, separate from other checkouts' demos.
   const drawingSetsDir = process.env.BIM_DEV_DRAWING_SETS_DIR ?? path.join(tmpdir(), "mutinybim-drawing-sets", createHash("sha256").update(root).digest("hex").slice(0, 16));
   const drawingSets = editor && !externalAuthority
-    ? (await import("./drawing-sets")).localDrawingSets(drawingSetsDir, mainModelId, (id) => models.open(id))
+    ? (await import("./drawing-sets")).localDrawingSets(
+        drawingSetsDir,
+        mainModelId,
+        (id) => models.open(id),
+        async (modelId) => {
+          const parsed = parseBranchModelId(modelId);
+          const lineageId = parsed ? parsed.branchId : ROOT_LINEAGE_ID;
+          const rows = await models.registry.rows(mainModelId);
+          const row = rows.find((r) => r.lineage.id === lineageId);
+          const versions = await models.registry.versions(modelId);
+          return {
+            lineageRole: row?.lineage.role ?? null,
+            lineageName: row?.lineage.name ?? null,
+            savedVersions: versions.map((v) => ({ name: v.name, revision: v.revision })),
+          };
+        },
+      )
     : null;
   // Linked IFC files and their 3D conversions, kept in one folder per checkout (BIM_DEV_LINKED_DIR to choose it).
   const linkedDir = process.env.BIM_DEV_LINKED_DIR ?? path.join(tmpdir(), "mutinybim-linked-models", createHash("sha256").update(root).digest("hex").slice(0, 16));

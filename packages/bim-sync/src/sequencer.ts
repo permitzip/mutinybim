@@ -1,4 +1,4 @@
-import { branchApprovalsOf, canonicalJson, filesNamedIn, filesToBring, INSTALL_STATUS_FEATURE, isModelSetupRecordId, modelSetupOf, resolveModelSetup, lookAddressesIn, managedRecordsChanged, meshFileNamed, privateRecordNotesDiffer, partTypeFeatureRefusal, PARTS_SAVED_SLIDER_FEATURE, planCommit, UNDERLAY_VECTORS_KIND, UNDERLAYS_VECTOR_RECORDS_FEATURE, type BranchWrite, type Changeset, type ManagedRecordChange, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type StoredFileInfo, type UpgradePolicy } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, canonicalJson, COORDINATION_POLICY_MANAGER_ONLY, coordinationPolicyEquals, coordinationPolicyOf, filesNamedIn, filesToBring, INSTALL_STATUS_FEATURE, isModelSetupRecordId, modelSetupOf, resolveModelSetup, lookAddressesIn, managedRecordsChanged, meshFileNamed, privateRecordNotesDiffer, partTypeFeatureRefusal, PARTS_SAVED_SLIDER_FEATURE, planCommit, UNDERLAY_VECTORS_KIND, UNDERLAYS_VECTOR_RECORDS_FEATURE, type BranchWrite, type Changeset, type ManagedRecordChange, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type StoredFileInfo, type UpgradePolicy } from "@permitzip/bim-kernel";
 import { missingAddOnsMessage, type Pack } from "@permitzip/bim-kernel/packs";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { isPipelinedStore, type DecidedCommit, type PipelinedCommitStore } from "./group-commit";
@@ -78,6 +78,8 @@ type SubmissionContext = ServerCommandContext & {
   /** Only the trusted pull request handler can attest to a reviewed landing.
    * Other internal landers may also supply records for merge_branch_part. */
   readonly reviewedMerge?: true;
+  /** Server-only initialization of a brand-new proposed reversal branch (#1488): never set on Main. */
+  readonly reversalBranchInit?: true;
   /** The person does not hold the manager role: an edit touching a manager-only record is refused, whatever command made it. */
   readonly managerRequired?: true;
   /** The host projects notes out of this editor's reads. Never accept blind replacements. */
@@ -98,8 +100,11 @@ type SubmissionContext = ServerCommandContext & {
 const UNKNOWN_WRITER: UpgradePolicy = () => false;
 
 /** What kind of write this is, for the gate. */
-const writeOf = (request: CommandRequest, server: SubmissionContext): BranchWrite => (request.command.type !== "merge_branch_part" ? "direct"
-  : server.reviewedMerge && server.mergeLanding && server.recheck ? "reviewed_merge" : "unreviewed_merge");
+const writeOf = (request: CommandRequest, server: SubmissionContext): BranchWrite => (
+  request.command.type !== "merge_branch_part" || (server.reversalBranchInit && request.command.reversesRevision !== undefined)
+    ? "direct"
+    : server.reviewedMerge && server.mergeLanding && server.recheck ? "reviewed_merge" : "unreviewed_merge"
+);
 
 /** How long an edit, and its sender's later ones, wait for a file to be put beside the model. */
 const FILE_WAIT_MS = 30_000;
@@ -491,6 +496,9 @@ export class Sequencer {
         const settings = decision.changeset.settings;
         if (settings && branchApprovalsOf(settings) !== branchApprovalsOf(head.settings)) {
           return { ok: false, error: { code: "forbidden", message: BRANCH_APPROVALS_MANAGER_ONLY, elementIds: [] } };
+        }
+        if (settings && !coordinationPolicyEquals(coordinationPolicyOf(settings), coordinationPolicyOf(head.settings))) {
+          return { ok: false, error: { code: "forbidden", message: COORDINATION_POLICY_MANAGER_ONLY, elementIds: [] } };
         }
       }
       if (decision.ok && this.setupGate && touchesModelSetup(decision.changeset)) {

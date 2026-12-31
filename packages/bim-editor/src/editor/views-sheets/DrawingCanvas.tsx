@@ -1,17 +1,17 @@
 'use client'
 
 import { AlignmentGuides } from './AlignmentGuides'
-import { sheetAlignmentGuides, snapSheetDelta, textBlockCorners, viewportFrameSize } from '@permitzip/bim-kernel'
+import { expandDetailGroups, sheetAlignmentGuides, snapSheetAxis, snapSheetDelta, textBlockCorners, viewportFrameSize } from '@permitzip/bim-kernel'
 import { DrawingScaleSelect } from './DrawingScaleSelect'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SheetTitle } from '../../contracts/building-model/sheet-title'
 import { toast } from 'sonner'
 import { escapeLeavesField, leftFieldHint } from '../escape-step'
-import { CircleHelp, Scan, ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
-import { MAX_NOTE_ABOUT_ELEMENTS, noteHasRefs, noteIn2dView, geometryAt, gridArcOf, viewPlacement, DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, isMarkupViewType, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, projectMarkupToPaper, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints, tagLines, graphicsProfileOf,
+import { CircleHelp, Scan, ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, ShieldAlert, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
+import { MAX_NOTE_ABOUT_ELEMENTS, noteAlignColumnFor, noteAlignGroupColumns, noteHasRefs, noteIn2dView, geometryAt, gridArcOf, viewPlacement, DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, isMarkupViewType, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, projectMarkupToPaper, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints, tagLines, graphicsProfileOf,
   tagLinkedDetail,
-  formatSeeDetailRef, withDrawingCapitals, drawingCaps, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewScaleText, viewTitleLook, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, gridHeadKey, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+  formatSeeDetailRef, withDrawingCapitals, drawingCaps, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewScaleText, viewTitleLook, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, viewModelLevel, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, gridHeadKey, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -58,6 +58,9 @@ import { SpacesPlanLayer, type DrawSpaceMode } from '../spaces/SpacesPlanLayer'
 import type { SeparatorLine } from '../spaces/separator-tool'
 import type { CeilingCanvasTool } from '../ceilings/use-ceiling-tool'
 import { QuestionPinsLayer } from '../questions/QuestionPinsLayer'
+import { computeRiskPlanOverlay } from '../coordination/risk-plan-overlay'
+import { RiskBucketsPlanLayer } from '../coordination/RiskBucketsPlanLayer'
+import { RiskBucketsLegend } from '../coordination/RiskBucketsLegend'
 import { FieldBlockProperties, type FieldBlockDraft } from '../blocks/FieldBlockProperties'
 import { DiagramLayer } from '../diagrams/DiagramLayer'
 import { AnnotationProperties } from './AnnotationProperties'
@@ -134,7 +137,7 @@ type Target = DrawingTarget
 type Selection = WireSelection | { readonly kind: 'viewport'; readonly id: string } | { readonly kind: 'item'; readonly id: string } | null
 
 type Drag =
-  | { readonly kind: 'move'; readonly id: string; readonly from: Vec2; readonly origin: Vec2; readonly to: Vec2; readonly wasSelected?: boolean; readonly extras?: readonly { readonly id: string; readonly origin: Vec2 }[] }
+  | { readonly kind: 'move'; readonly snapBox: Rect; readonly id: string; readonly from: Vec2; readonly origin: Vec2; readonly to: Vec2; readonly wasSelected?: boolean; readonly extras?: readonly { readonly id: string; readonly origin: Vec2 }[] }
   /** A viewport frame's edge or corner on a sheet: the view's crop follows. */
   | { readonly kind: 'frame'; readonly id: string; readonly handle: CropHandle; readonly from: Vec2; readonly start: Rect; readonly rect: Rect }
   /** The crop box of the open view's drawing. */
@@ -149,9 +152,9 @@ type Drag =
    * Placed linework, regions, components, dimensions or tags pressed with Select (or a note in a multi-pick):
    * a click selects, a drag past a few pixels moves them all with one Move command on release.
    */
-  | { readonly kind: 'items-move'; readonly ids: readonly string[]; readonly from: Vec2; readonly to: Vec2; readonly started: boolean; readonly collapseTo: string | null }
+  | { readonly kind: 'items-move'; readonly snapBox: Rect | null; readonly ids: readonly string[]; readonly from: Vec2; readonly to: Vec2; readonly started: boolean; readonly collapseTo: string | null }
   /** A grip on a selected dimension, tag or note leader. */
-  | { readonly kind: 'grip'; readonly id: string; readonly grip: Grip; readonly to: Vec2 }
+  | { readonly kind: 'grip'; readonly id: string; readonly grip: Grip; readonly from: Vec2; readonly to: Vec2 }
   /** A corner of a region or callout boundary being sketched (Edit Boundary), paper mm. */
   | { readonly kind: 'boundary-vertex'; readonly index: number; readonly to: Vec2 }
   /** A whole edge of a boundary being slid in or out (Edit Boundary), paper mm. */
@@ -277,6 +280,12 @@ interface Props {
   readonly suppressHint?: boolean
   /** Active trade-agnostic scalar heatmap overlay (space density, pressurization, velocity, critical path, or illuminance) projected onto 2D plan views. */
   readonly scalarHeatmap?: ScalarHeatmapOverlay | null
+  /** Opt-in interactive plan overlay of design risk buckets (#2282). Floor plans only; off by default; never printed. */
+  readonly riskOverlay?: { readonly open: boolean; readonly onToggle: () => void } | null
+  /** Reports whether the printed PDF preview is currently preparing or rasterizing. */
+  readonly onPreviewBusyChange?: (busy: boolean) => void
+  /** Reports whether the sheet note fonts are still loading. */
+  readonly onFontsLoadingChange?: (loading: boolean) => void
 }
 
 type ModelNudgeKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'PageUp' | 'PageDown'
@@ -362,6 +371,7 @@ const VIEW_DRAWING_TOOLS: ReadonlyArray<{ tool: Tool; label: string; icon: React
 const ANNOTATED_VIEW_TYPES: ReadonlySet<string> = new Set(['floor_plan', 'ceiling_plan', 'section', 'elevation'])
 /** How close a click must be to snap a dimension point, paper mm. */
 const SNAP_REACH_MM = 3
+const NOTE_EPS_MM = 1e-8
 /** How close a Tag click must be to an element, paper mm. */
 const TAG_REACH_MM = 8
 
@@ -379,7 +389,7 @@ interface PlacedFrame {
 }
 
 /** Sheet editor and detail-view drafting canvas: the printed drawing underneath, interaction on top. */
-export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes, modelCoverage = 'visible-slice', privatePartPositionPreview, historyChannel = null, onCompareRedline3D, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onSheetKey, onEditSheet, linkedRecords, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printBackgrounds, backgroundNotice, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, pdfProject, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false, scalarHeatmap = null }: Props) {
+export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes, modelCoverage = 'visible-slice', privatePartPositionPreview, historyChannel = null, onCompareRedline3D, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onSheetKey, onEditSheet, linkedRecords, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printBackgrounds, backgroundNotice, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, pdfProject, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false, scalarHeatmap = null, riskOverlay = null, onPreviewBusyChange, onFontsLoadingChange }: Props) {
   const [printStatus, setPrintStatus] = useState<HTMLDivElement | null>(null)
   const overlayRef = useRef<SVGSVGElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -422,6 +432,10 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
   /** Active graphics snap indicator while dragging callout grips, editing a boundary, or sketching a P-line. */
   const [activeSnap, setActiveSnap] = useState<GraphicsSnapHit | null>(null)
   const noteFonts = useNoteFonts()
+  useEffect(() => {
+    onFontsLoadingChange?.(noteFonts === 'loading')
+    return () => onFontsLoadingChange?.(false)
+  }, [noteFonts, onFontsLoadingChange])
   const [pdfDrop, setPdfDrop] = useState<{ file: File; at: Vec2; sheetId: string } | null>(null)
   const [dropHint, setDropHint] = useState(false)
   /** The viewport opened for editing in place on the sheet (double-click). If it leaves the sheet, sheet editing resumes. */
@@ -692,6 +706,10 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
   const snapReach = SNAP_REACH_MM / Math.max(zoom, 0.25)
   const snapTravel = (box: Rect, from: Vec2, to: Vec2): Vec2 => {
     const delta = snapSheetDelta(grid, box, { x: to.x - from.x, y: to.y - from.y }, snapReach)
+    // When sliding straight along the page, a nearby guide must not
+    // pull the stationary axis sideways. A drop has no travel and snaps both.
+    if (from.x === to.x && from.y !== to.y) return { x: from.x, y: from.y + delta.y }
+    if (from.y === to.y && from.x !== to.x) return { x: from.x + delta.x, y: from.y }
     return { x: from.x + delta.x, y: from.y + delta.y }
   }
   const noteCorner = (point: Vec2, altKey: boolean): Vec2 => {
@@ -739,6 +757,30 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
   const selectedWire = selection?.kind === 'wire' && selection.viewId === modelView?.view.id && tool === 'select' ? selection : undefined
   /** Spaces draw on floor plans only: the plan by itself, or its viewport opened on a sheet. */
   const floorPlanView = modelView && modelView.view.viewType === 'floor_plan' ? modelView : null
+  /** Interactive design risk buckets overlay (#2282): opt-in on standalone floor plan views only — never on sheets or prints. */
+  const riskPlanEligible = target.kind === 'detail' && floorPlanView !== null
+  const riskPlanLevel = useMemo(
+    () => (riskPlanEligible ? viewModelLevel(model, floorPlanView.view.props?.level, floorPlanView.view.props?.levelElevationMm) : null),
+    [riskPlanEligible, model, floorPlanView],
+  )
+  const riskOverlayActive = Boolean(riskPlanEligible && riskOverlay?.open && riskPlanLevel)
+  const [hoveredRiskRoomId, setHoveredRiskRoomId] = useState<string | null>(null)
+  const [pinnedRiskRoomId, setPinnedRiskRoomId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!riskOverlayActive) {
+      setHoveredRiskRoomId(null)
+      setPinnedRiskRoomId(null)
+    }
+  }, [riskOverlayActive, riskPlanLevel?.id])
+  const riskOverlayData = useMemo(
+    () => (riskOverlayActive && riskPlanLevel && floorPlanView ? computeRiskPlanOverlay(model, riskPlanLevel.id, { view: floorPlanView.view }) : null),
+    [riskOverlayActive, model, riskPlanLevel, floorPlanView],
+  )
+  const activeRiskRoom = useMemo(() => {
+    if (!riskOverlayData) return null
+    const id = pinnedRiskRoomId ?? hoveredRiskRoomId
+    return id ? (riskOverlayData.rooms.find((r) => r.roomId === id) ?? null) : null
+  }, [riskOverlayData, pinnedRiskRoomId, hoveredRiskRoomId])
   /** The Draw space tool owns the clicks (and Enter / Backspace / Esc) while it is on, over any drafting tool. */
   /** The Ceiling tool draws on ceiling plans only, and owns the clicks the same way while it is on. */
   const ceilingPlanView = modelView && modelView.view.viewType === 'ceiling_plan' ? modelView : null
@@ -867,6 +909,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     toStored,
     storedPerPaperMm: drawFrame ? drawFrame.scale : 1,
     reachMm: snapReach,
+    sheetGuides: grid,
     trackBaseDeg,
     anchors: snaps,
     graphicsIndex,
@@ -912,6 +955,8 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
    */
   const openPlaced = useCallback(
     (viewportId: string, at?: Vec2 | null) => {
+      // An outside press can fail to save. The ensuing double click must keep that draft.
+      if (noteEdit) return
       const entry = placed.find((p) => p.viewport.id === viewportId)
       if (entry && doubleClickOpensView(entry.view)) {
         if (openScheduleCellInline(viewportId, at ?? null)) return
@@ -920,20 +965,13 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       }
       activate(viewportId)
     },
-    [placed, openScheduleCellInline, activate, onOpenView],
+    [placed, openScheduleCellInline, activate, onOpenView, noteEdit],
   )
-
-  const finishEditing = useCallback(() => {
-    const was = active
-    setActiveId(null)
-    setTool('select')
-    setNoteEdit(null)
-    setSelection(was ? { kind: 'viewport', id: was.viewport.id } : null)
-  }, [active, setTool])
 
   /** Open a saved note in the in-place editor, unless someone else is editing it. */
   const editNote = useCallback(
     (item: DrawingItem) => {
+      if (noteEdit) return
       if (!canEdit) {
         toast.error(blockedReason)
         return
@@ -964,44 +1002,54 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       setSelection({ kind: 'item', id: item.id })
       setTool('select')
     },
-    [canEdit, blockedReason, locks, blocks, setTool, selfActorId, model],
+    [canEdit, blockedReason, locks, blocks, setTool, selfActorId, model, noteEdit],
   )
 
   /** Save the open note: one create, or one edit (plus a resize if its box changed while open). A refusal keeps the editor open with your text. */
   const commitNote = useCallback(
     (paragraphs: readonly NoteParagraph[]) => {
       const e = noteEdit
-      if (!e) return
+      if (!e) return true
       const content = normalizeParagraphs(paragraphs)
       const empty = noteText(content).trim().length === 0
       if (e.itemId === null) {
         if (empty) {
           setNoteEdit(null)
-          return
+          return true
         }
         const id = newId('note')
         if (send({ type: 'create_text_note', itemId: id, ownerId: e.ownerId, at: e.stored, width: e.width, height: e.height, textSize: e.size, paragraphs: paragraphsForCommand(content) }, 'add a note')) {
           setNoteEdit(null)
           setSelection({ kind: 'item', id })
+          return true
         }
-        return
+        return false
       }
       if (empty) {
         toast('A note needs some text. Type something, or press Delete after closing it to remove the note.')
-        return
+        return false
       }
       const saved = model.elements[e.itemId]
       const savedNote = saved?.kind === 'drawing_item' ? resolveNote(saved) : null
       const textChanged = canonicalJson(content) !== canonicalJson(normalizeParagraphs(e.initial))
-      const boxChanged = !savedNote || Math.abs(savedNote.note.box.width - e.width) > 1e-3 || savedNote.note.box.height !== e.height
+      const boxChanged = !savedNote || Math.abs(savedNote.note.box.width - e.width) > NOTE_EPS_MM || savedNote.note.box.height !== e.height
       const moved = e.stored !== e.startStored
       let ok = true
       if (textChanged && e.startedFrom) ok = send({ type: 'edit_text_note', itemId: e.itemId, expectedContent: e.startedFrom, paragraphs: paragraphsForCommand(content) }, 'edit the note')
       if (ok && (boxChanged || moved)) ok = send({ type: 'resize_text_note', itemId: e.itemId, width: e.width, height: e.height, ...(moved ? { at: e.stored } : {}) }, 'resize the note')
       if (ok) setNoteEdit(null)
+      return ok
     },
     [noteEdit, send, model],
   )
+
+  const finishEditing = useCallback(() => {
+    if (noteEdit && !commitNote(noteEdit.draft)) return
+    const was = active
+    setActiveId(null)
+    setTool('select')
+    setSelection(was ? { kind: 'viewport', id: was.viewport.id } : null)
+  }, [active, setTool, noteEdit, commitNote])
 
   const discardNote = useCallback(() => {
     if (noteEdit?.itemId === null || !noteEdit) {
@@ -1672,7 +1720,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       else {
         e.preventDefault()
         if (tool === 'line' || tool === 'rect') e.currentTarget.setPointerCapture(e.pointerId)
-        draftInput.down(at)
+        draftInput.down(at, e.altKey)
       }
       return
     }
@@ -1869,7 +1917,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       if (plineSketch) setPlineSketch((cur) => (cur ? { ...cur, hover: hit?.at ?? at } : cur))
       return
     }
-    draftInput.move(at)
+    draftInput.move(at, e.altKey)
     if (!drag) {
       if (activeSnap) setActiveSnap(null)
       return
@@ -1908,6 +1956,21 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         } else if (drag.grip.kind === 'callout-head') {
           setActiveSnap(null)
           setDrag({ ...drag, to: at })
+        } else if (drag.grip.kind === 'detail-end' && sheet?.kind === 'sheet' && !active) {
+          const point = draftInput.constrain(at, null)
+          // Object snaps take priority. A square alignment only locks its own axis.
+          const guide = point.snapKind === 'perpendicular' ? point.guideLine : null
+          if (point.snapKind && !guide) {
+            setDrag({ ...drag, to: point.at })
+            break
+          }
+          const coordinate = (axis: 'x' | 'y') => {
+            // The press may be off-centre. Keep a stationary axis fixed even when bypassing guides.
+            if (at[axis] === drag.from[axis]) return drag.grip.at[axis]
+            if (!grid || e.altKey || point.at[axis] !== at[axis] || guide?.[0][axis] === point.at[axis]) return point.at[axis]
+            return at[axis] + (snapSheetAxis(grid, axis, [at[axis]], 0, snapReach) ?? 0)
+          }
+          setDrag({ ...drag, to: { x: coordinate('x'), y: coordinate('y') } })
         } else {
           setDrag({ ...drag, to: drag.grip.kind === 'dim-point' || retargeting ? (nearestSnap(snaps, at, snapReach)?.at ?? at) : drag.grip.kind === 'dim-offset' || drag.grip.kind === 'dim-text' ? at : draftInput.constrain(at, null).at })
         }
@@ -1949,7 +2012,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         setDrag({ ...drag, b: noteCorner(at, e.altKey) })
         break
       case 'move': {
-        const box = grid && !e.altKey && dragStarted(drag.from, at, pxPerMm) ? placed.find(p => p.viewport.id === drag.id)?.rect : null
+        const box = grid && !e.altKey && dragStarted(drag.from, at, pxPerMm) ? drag.snapBox : null
         setDrag({ ...drag, to: box ? snapTravel(box, drag.from, at) : at })
         break
       }
@@ -1958,6 +2021,11 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         if (!canEdit) {
           toast.error(blockedReason)
           setDrag(null)
+          break
+        }
+        // Returning to the press point cancels the move, even beside a guide.
+        if (at.x === drag.from.x && at.y === drag.from.y) {
+          setDrag({ ...drag, to: drag.from })
           break
         }
         const orthoOn = draft.settings.ortho || e.shiftKey
@@ -1970,12 +2038,8 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
           else if (Math.abs(dx) < 1.5 && Math.abs(dy) > 3) snappedTo = { x: drag.from.x, y: snappedTo.y }
         }
         if (grid && !e.altKey) {
-          const firstId = drag.ids[0]
-          const item = firstId === undefined ? undefined : model.elements[firstId]
-          // A thin line's enlarged pointer target must never become a snap edge.
-          const box = item?.kind === 'drawing_item' && item.shape !== 'markup' ? itemHitBox(item, 0) : null
-          if (box) {
-            const snapped = snapTravel({ min: box, max: { x: box.x + box.w, y: box.y + box.h } }, drag.from, snappedTo)
+          if (drag.snapBox) {
+            const snapped = snapTravel(drag.snapBox, drag.from, snappedTo)
             if (!orthoOn || trackBaseDeg === 0) snappedTo = {
               x: orthoOn && snappedTo.x === drag.from.x ? drag.from.x : snapped.x,
               y: orthoOn && snappedTo.y === drag.from.y ? drag.from.y : snapped.y,
@@ -1991,12 +2055,38 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         setDrag({ ...drag, to: box ? snapTravel(box, drag.from, at) : at })
         break
       }
-      case 'note-size':
-        setDrag({ ...drag, frame: resizeFrame(drag.start, drag.edge, { x: at.x - drag.from.x, y: at.y - drag.from.y }) })
+      case 'note-size': {
+        const { start, edge, from } = drag
+        const delta = { x: at.x - from.x, y: at.y - from.y }
+        let exact = false
+        // Only a note edge parallel to a paper guide can coincide with it.
+        if (grid && !e.altKey && start.rotation % 90 === 0 && dragStarted(from, at, pxPerMm)) {
+          const grip = boxToPaper(start, {
+            x: edge === 'right' ? start.width : 0,
+            y: edge === 'bottom' ? start.height ?? start.contentHeight : 0,
+          })
+          const axis = (edge === 'bottom') === (start.rotation % 180 === 0) ? 'y' : 'x'
+          // A drag along the edge can cross the drag threshold without
+          // changing size. Don't let a nearby guide introduce that change.
+          const snap = Math.abs(delta[axis]) < NOTE_EPS_MM ? null
+            : snapSheetAxis(grid, axis, [grip[axis]], delta[axis], snapReach)
+          if (snap !== null) {
+            delta[axis] = snap
+            exact = true
+          }
+        }
+        const frame = resizeFrame(start, edge, delta, exact)
+        setDrag({ ...drag, frame })
         break
+      }
       case 'frame': {
         const grip = handlePoint(drag.start, drag.handle, false)
-        const delta = snapSheetDelta(e.altKey ? null : grid, { min: grip, max: grip }, { x: at.x - drag.from.x, y: at.y - drag.from.y }, snapReach)
+        // A guide beside a stationary edge must not resize the crop.
+        const dx = at.x - drag.from.x, dy = at.y - drag.from.y
+        const delta = {
+          x: grid && !e.altKey && dx !== 0 ? snapSheetAxis(grid, 'x', [grip.x], dx, snapReach) ?? dx : dx,
+          y: grid && !e.altKey && dy !== 0 ? snapSheetAxis(grid, 'y', [grip.y], dy, snapReach) ?? dy : dy,
+        }
         setDrag({ ...drag, rect: dragRect(drag.start, drag.handle, delta, MIN_FRAME_MM, false) })
         break
       }
@@ -2067,7 +2157,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     if (!d) {
       if (draftInput.active) {
         const at = paperOf(e)
-        if (at) draftInput.up(at)
+        if (at) draftInput.up(at, e.altKey)
       }
       return
     }
@@ -2156,6 +2246,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         }
         return
       }
+      if (d.to.x === d.from.x && d.to.y === d.from.y) return
       // One tag dragged away from what it tags gets an elbow leader; near it, the plain move.
       const lone = d.ids.length === 1 ? items.find((i) => i.id === d.ids[0]) : undefined
       const head = lone?.tag ? lone.points[0] : undefined
@@ -2220,8 +2311,8 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     }
     if (d.kind === 'note-size') {
       const f = d.frame
-      if (Math.abs(f.width - d.start.width) < 0.05 && f.height === d.start.height && f.origin.x === d.start.origin.x) return
-      const moved = Math.hypot(f.origin.x - d.start.origin.x, f.origin.y - d.start.origin.y) > 1e-3
+      if (Math.abs(f.width - d.start.width) < NOTE_EPS_MM && f.height === d.start.height) return
+      const moved = Math.hypot(f.origin.x - d.start.origin.x, f.origin.y - d.start.origin.y) > NOTE_EPS_MM
       if (noteEdit && noteEdit.itemId === d.id) {
         setNoteEdit({ ...noteEdit, width: f.width, height: f.height, origin: f.origin, stored: moved ? toStored(f.origin) : noteEdit.stored })
         return
@@ -2336,10 +2427,28 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
   /** A structural graphics profile keeps a whole number and its fraction on one line, on screen as in print. */
   const ownerView = model.elements[ownerId]
   const keepMeasures = ownerView?.kind === 'view' && graphicsProfileOf(model, ownerView) !== null
+  const modelUnits = unitSystemOf(model)
+  const ownerAlignColumns = useMemo(
+    () => withDrawingCapitals(printCapitals, () => noteAlignGroupColumns(items, ownerId, modelUnits)),
+    [printCapitals, items, ownerId, modelUnits],
+  )
+  const existingAlignGroups = useMemo(
+    () => [...new Set(items.flatMap((i) => (!i.deleted && i.shape === 'text' && i.alignGroup ? [i.alignGroup] : [])))].sort(),
+    [items],
+  )
+  const liveAlignColumnMm = useMemo(() => {
+    if (!noteEdit?.itemId) return undefined
+    const editingItem = items.find((i) => i.id === noteEdit.itemId)
+    if (!editingItem?.alignGroup) return undefined
+    return withDrawingCapitals(printCapitals, () => {
+      const overrides = new Map([[editingItem.id, { paragraphs: noteEdit.draft, size: noteEdit.size }]])
+      return noteAlignColumnFor(editingItem, noteAlignGroupColumns(items, ownerId, modelUnits, overrides))
+    })
+  }, [printCapitals, noteEdit, items, ownerId, modelUnits])
   /** The open, resizing, or dragging note, laid out from the live position/box by the same engine that prints it. */
   const liveBlock = useMemo<TextBlock | null>(() => withDrawingCapitals(printCapitals, () => {
     if (noteEdit) {
-      const layout = layoutDraft(noteEdit.draft, { box: { width: noteEdit.width, height: noteEdit.height, rotation: noteEdit.rotation }, lineSpacing: noteEdit.lineSpacing }, noteEdit.size, keepMeasures)
+      const layout = layoutDraft(noteEdit.draft, { box: { width: noteEdit.width, height: noteEdit.height, rotation: noteEdit.rotation }, lineSpacing: noteEdit.lineSpacing }, noteEdit.size, keepMeasures, liveAlignColumnMm)
       return { itemId: noteEdit.itemId ?? 'new-note', origin: noteEdit.origin, rotation: noteEdit.rotation, layout }
     }
     if (drag?.kind === 'note-move') {
@@ -2353,13 +2462,13 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     if (drag?.kind === 'note-size') {
       const item = items.find((i) => i.id === drag.id)
       const resolved = item ? resolveNote(item) : null
-      if (!resolved) return null
+      if (!item || !resolved) return null
       const f = drag.frame
       return {
         itemId: drag.id,
         origin: f.origin,
         rotation: f.rotation,
-        layout: layoutDraft(resolved.note.paragraphs, { box: { width: f.width, height: f.height, rotation: f.rotation }, lineSpacing: resolved.note.lineSpacing }, resolved.size, keepMeasures),
+        layout: layoutDraft(resolved.note.paragraphs, { box: { width: f.width, height: f.height, rotation: f.rotation }, lineSpacing: resolved.note.lineSpacing }, resolved.size, keepMeasures, noteAlignColumnFor(item, ownerAlignColumns)),
         ...(resolved.note.mask ? { mask: true } : {}),
       }
     }
@@ -2367,7 +2476,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       return blocks.get(drag.id) ?? null
     }
     return null
-  }), [printCapitals, noteEdit, drag, items, blocks, keepMeasures])
+  }), [printCapitals, noteEdit, drag, items, blocks, keepMeasures, liveAlignColumnMm, ownerAlignColumns])
 
   /** Live leader primitives (shoulder + diagonal + arrowhead) while moving/resizing a note or dragging its leader grips. */
   const liveNoteLeaderPrims = useMemo<Primitive[]>(() => {
@@ -2471,7 +2580,16 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       e.stopPropagation()
       return
     }
-    startDrag(e, { kind: 'items-move', ids: resolved.ids, from: at, to: at, started: false, collapseTo: resolved.collapseTo })
+    // Use the whole selection's paper bounds once per press. Include the
+    // same detail groups as Move and its ghost, excluding pick padding.
+    const snapBox = grid && polygonBounds(expandDetailGroups(items, resolved.ids).items.flatMap(item => {
+      if (item.shape === 'markup') return []
+      const block = item.shape === 'text' && blocks.get(item.id)
+      if (block) return [...textBlockCorners(block)]
+      const box = itemHitBox(item, 0)
+      return box ? [{ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }] : []
+    }))
+    startDrag(e, { kind: 'items-move', snapBox, ids: resolved.ids, from: at, to: at, started: false, collapseTo: resolved.collapseTo })
   }
 
   const grabNote = (item: DrawingItem, edge: NoteEdge, e: React.PointerEvent<SVGRectElement>) => {
@@ -2555,7 +2673,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       canEdit={canEdit}
       blockedReason={blockedReason}
       onSelect={(e) => {
-        if (tool !== 'select' || e.button !== 0) return
+        if (tool !== 'select' || e.button !== 0 || noteEdit) return
         e.stopPropagation()
         // Handle double-click directly on pointerdown before startDrag calls root.setPointerCapture(), which retargets dblclick to the parent <svg>.
         if (e.detail >= 2 && !e.shiftKey) {
@@ -2583,14 +2701,14 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         if (!canEdit) return
         const at = paperOf(e)
         if (!at) return
-        const extras = keepMulti
-          ? selectedViewportIds
-              .filter((id) => id !== entry.viewport.id)
-              .map((id) => placed.find((p) => p.viewport.id === id))
-              .filter((p): p is PlacedFrame => p !== undefined)
-              .map((p) => ({ id: p.viewport.id, origin: p.viewport.center }))
-          : undefined
-        startDrag(e, { kind: 'move', id: entry.viewport.id, from: at, origin: entry.viewport.center, to: at, wasSelected, ...(extras && extras.length > 0 ? { extras } : {}) })
+        // Snap the outside of the moving set, whichever view was grabbed.
+        const selected = keepMulti ? new Set(selectedViewportIds) : null
+        const others = selected ? placed.filter(p => p.viewport.id !== entry.viewport.id && selected.has(p.viewport.id)) : []
+        const extras = others.map(p => ({ id: p.viewport.id, origin: p.viewport.center }))
+        const snapBox = grid && others.length
+          ? polygonBounds([entry, ...others].flatMap(p => [p.rect.min, p.rect.max])) ?? entry.rect
+          : entry.rect
+        startDrag(e, { kind: 'move', snapBox, id: entry.viewport.id, from: at, origin: entry.viewport.center, to: at, wasSelected, ...(extras.length > 0 ? { extras } : {}) })
       }}
       onActivate={(e) => openPlaced(entry.viewport.id, paperAt(e.clientX, e.clientY))}
       onGrab={(handle, e) => {
@@ -2726,6 +2844,27 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                       </DropdownMenuGroup>
                     </DropdownMenuContent>
                   </DropdownMenu>
+                <Separator orientation="vertical" className="mx-0.5 h-4" />
+              </>
+            )}
+            {riskPlanEligible && riskOverlay && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant={riskOverlay.open ? 'secondary' : 'ghost'}
+                      size="sm"
+                      aria-pressed={riskOverlay.open}
+                      className={riskOverlay.open ? 'border border-(--mutiny-selection) bg-(--mutiny-accent-subtle) text-(--mutiny-text)' : undefined}
+                      onClick={riskOverlay.onToggle}
+                      data-testid="risk-overlay-toggle"
+                    >
+                      <ShieldAlert className="mr-1.5 size-3.5" />
+                      Risk buckets
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Shade rooms by finding density (counts &amp; density side by side, no score; on-screen only, printed sheets stay black on white).</TooltipContent>
+                </Tooltip>
                 <Separator orientation="vertical" className="mx-0.5 h-4" />
               </>
             )}
@@ -2923,6 +3062,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                   viewportRef={scrollRef}
                   paperRef={paperRef}
                   frame={`${zoomControl.paperStyle.left}:${zoomControl.paperStyle.top}:${zoomControl.paperStyle.width}`}
+                  onBusyChange={onPreviewBusyChange}
                 />
               </div>
             )}
@@ -2993,7 +3133,12 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                   fill="white"
                   fillOpacity={0.65}
                   data-testid="sheet-dim"
-                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    // The dimmer intercepts the canvas click-away handler. Save the
+                    // draft before leaving its view, keeping both open on refusal.
+                    if (noteEdit && e.button === 0) finishEditing()
+                  }}
                   onDoubleClick={finishEditing}
                 >
                   <title>Double-click outside the view to finish editing it</title>
@@ -3092,6 +3237,17 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                 />
               )}
               {modelEdit && modelView && tool === 'select' && !noteEdit && !placing && !tracing && <LevelLinesLayer model={model} view={modelView} bridge={modelEdit} paperOf={paperOf} paperMmPerPx={1 / (pxPerMm || 1)} />}
+              {riskOverlayData && floorPlanView && riskPlanLevel && (
+                <RiskBucketsPlanLayer
+                  data={riskOverlayData}
+                  view={floorPlanView}
+                  elevationMm={riskPlanLevel.elevationMm}
+                  activeRoomId={activeRiskRoom?.roomId ?? null}
+                  pinnedRoomId={pinnedRiskRoomId}
+                  onHoverRoom={setHoveredRiskRoomId}
+                  onSelectRoom={(roomId) => setPinnedRiskRoomId((cur) => (cur === roomId ? null : roomId))}
+                />
+              )}
               {(() => {
                 const diagramView = active?.view.props?.diagram ? active.view : target.kind === 'detail' && openView?.props?.diagram ? openView : null
                 const diagramFrame = active?.view.props?.diagram ? active.frame : frame
@@ -3631,7 +3787,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                         toast.error(blockedReason)
                         return
                       }
-                      startDrag(e, { kind: 'grip', id: selectedItem.id, grip: g, to: g.at })
+                      startDrag(e, { kind: 'grip', id: selectedItem.id, grip: g, from: paperOf(e) ?? g.at, to: g.at })
                     }
                     if (g.kind === 'callout-edge' || g.kind === 'callout-poly-edge') {
                       const w = g.axis === 'y' ? r * 3.0 : r * 1.4
@@ -3937,6 +4093,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                 pxPerMm={pxPerMm}
                 size={noteEdit.size}
                 lineSpacing={noteEdit.lineSpacing}
+                alignColumnMm={liveAlignColumnMm}
                 initial={noteEdit.initial}
                 overflow={liveBlock.layout.overflow}
                 onDraft={(draft) => setNoteEdit((cur) => (cur ? { ...cur, draft } : cur))}
@@ -3968,6 +4125,16 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
             />
           )}
         </div>
+        {riskOverlayData && riskOverlay && (
+          <RiskBucketsLegend
+            data={riskOverlayData}
+            activeRoom={activeRiskRoom}
+            pinnedRoomId={pinnedRiskRoomId}
+            onSelectRoom={(roomId) => setPinnedRiskRoomId((cur) => (cur === roomId ? null : roomId))}
+            onClearRoom={() => setPinnedRiskRoomId(null)}
+            onClose={riskOverlay.onToggle}
+          />
+        )}
         </div>
         {tool === 'keynote' ? <KeynotePicker value={keynoteKey} onChange={setKeynoteKey} /> : null}
         {toolHint && !idleSheet && !suppressHint && <ToolHintBar text={toolHint} testId="drawing-tool-hint" />}
@@ -4151,6 +4318,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
             blockedReason={blockedReason}
             lockedBy={selectedLock ? lockMessage(selectedLock, selfActorId) : null}
             editing={noteEdit?.itemId === selectedItem.id}
+            overflow={blocks.get(selectedItem.id)?.layout.overflow === true}
             fonts={noteFonts}
             canPickAbout={Boolean(annotatedView)}
             pickingAbout={draft.pending?.kind === 'note_about' && draft.pending.noteId === selectedItem.id}
@@ -4161,6 +4329,13 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
             }}
             onRotate={(rotation) => send({ type: 'move_text_note', itemId: selectedItem.id, rotation }, 'turn the note')}
             onMask={(mask) => send({ type: 'move_text_note', itemId: selectedItem.id, mask }, mask ? 'turn on note mask' : 'turn off note mask')}
+            existingAlignGroups={existingAlignGroups}
+            onAlignGroup={(group) =>
+              send(
+                { type: 'set_note_align_group', itemIds: [selectedItem.id], alignGroup: group, ownerId: selectedItem.ownerId },
+                group ? `align note in ${group}` : 'remove note from alignment group',
+              )
+            }
             onAddLeader={(elbow) => {
               setTool('select')
               draft.setPending({ kind: 'leader', noteId: selectedItem.id, elbow })
@@ -5085,13 +5260,16 @@ function ItemProperties({
   blockedReason,
   lockedBy,
   editing,
+  overflow,
   fonts,
   canPickAbout,
   pickingAbout,
+  existingAlignGroups,
   onEditText,
   onAutoHeight,
   onRotate,
   onMask,
+  onAlignGroup,
   onAddLeader,
   onLeaders,
   onDetachLeaders,
@@ -5106,19 +5284,23 @@ function ItemProperties({
   onLeaders: (leaders: NoteLeader[]) => void
   canPickAbout: boolean
   pickingAbout: boolean
+  existingAlignGroups: readonly string[]
   onPickAbout: () => void
   onAboutElements: (ids: string[]) => void
   canEdit: boolean
   blockedReason: string
   lockedBy: string | null
   editing: boolean
+  overflow?: boolean
   fonts: 'loading' | 'ready' | 'fallback'
   onEditText: () => void
   onAutoHeight: () => void
   onRotate: (rotation: number) => void
   onMask: (mask: boolean) => void
+  onAlignGroup: (group: string | null) => void
   onDelete: () => void
 }) {
+  const [alignInput, setAlignInput] = useState('')
   const label = item.shape === 'text' ? 'Note' : item.shape === 'cloud' ? 'Revision cloud' : item.shape === 'rect' ? 'Rectangle' : item.shape === 'dimension' ? 'Dimension' : 'Line'
   const resolved = item.shape === 'text' ? resolveNote(item) : null
   return (
@@ -5148,6 +5330,11 @@ function ItemProperties({
           <span className="text-xs text-muted-foreground">
             {(resolved.note.box.width / 25.4).toFixed(2)}&quot; wide, {resolved.note.box.height === null ? 'height grows with the text' : `${(resolved.note.box.height / 25.4).toFixed(2)}" tall (fixed)`}. Drag the side grips to re-wrap.
           </span>
+          {overflow && (
+            <span className="rounded-md bg-danger-50 px-2 py-1 text-xs text-danger-700 ring-1 ring-danger-300" role="status" data-testid="note-inspector-overflow">
+              Text overflows this box. Widen the box, drag the bottom edge down, or fit height to text.
+            </span>
+          )}
           {resolved.note.box.height !== null && (
             <Button variant="outline" size="sm" disabled={!canEdit} onClick={onAutoHeight}>
               Fit height to text
@@ -5174,6 +5361,68 @@ function ItemProperties({
           <Field orientation="horizontal">
             <FieldLabel htmlFor="note-mask">Opaque background mask</FieldLabel>
             <Switch id="note-mask" checked={resolved.note.mask === true} disabled={!canEdit} onCheckedChange={onMask} data-testid="note-mask" />
+          </Field>
+          <Field data-testid="note-align-group">
+            <FieldLabel htmlFor="note-align-group-input">Alignment group</FieldLabel>
+            {item.alignGroup ? (
+              <div className="flex items-center gap-2">
+                <span className="flex-1 text-sm font-medium" data-testid="note-align-group-name">
+                  {item.alignGroup}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!canEdit || Boolean(lockedBy)}
+                  onClick={() => onAlignGroup(null)}
+                  data-testid="note-align-group-clear"
+                >
+                  Remove
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Input
+                  id="note-align-group-input"
+                  value={alignInput}
+                  placeholder="e.g. general-notes"
+                  onChange={(e) => setAlignInput(e.target.value)}
+                  className="h-8"
+                  disabled={!canEdit || Boolean(lockedBy)}
+                  data-testid="note-align-group-input"
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!canEdit || Boolean(lockedBy) || !alignInput.trim()}
+                  onClick={() => {
+                    onAlignGroup(alignInput.trim())
+                    setAlignInput('')
+                  }}
+                  data-testid="note-align-group-apply"
+                >
+                  Join
+                </Button>
+              </div>
+            )}
+            {existingAlignGroups.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {existingAlignGroups.map((g) => (
+                  <Button
+                    key={g}
+                    type="button"
+                    variant={item.alignGroup === g ? 'secondary' : 'outline'}
+                    size="sm"
+                    className="h-6 px-2 text-xs"
+                    disabled={!canEdit || Boolean(lockedBy) || item.alignGroup === g}
+                    onClick={() => onAlignGroup(g)}
+                    data-testid={`note-align-group-pick-${g}`}
+                  >
+                    {g}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <FieldDescription>Aligns wrapped lines with other notes in this group within the same view. Each note stays independently editable.</FieldDescription>
           </Field>
           {noteHasRefs(item.note) && (
             <Button variant="outline" size="sm" disabled={!canEdit || Boolean(lockedBy) || editing} onClick={onDetachLeaders}>
@@ -5339,18 +5588,20 @@ function NoteAboutElements({
 }
 
 /** Width or fixed height of a note box after dragging one edge by `d` paper mm. */
-function resizeFrame(start: NoteFrame, edge: NoteEdge, d: Vec2): NoteFrame {
-  const r = (-start.rotation * Math.PI) / 180
-  const local = { x: d.x * Math.cos(r) - d.y * Math.sin(r), y: d.x * Math.sin(r) + d.y * Math.cos(r) }
+function resizeFrame(start: NoteFrame, edge: NoteEdge, d: Vec2, exact = false): NoteFrame {
+  // ARCH D clear margins can fall between the usual 0.1 mm increments.
+  const size = (mm: number) => exact ? mm : Math.round(mm * 10) / 10
+  const local = paperToBox({ rotation: start.rotation, origin: { x: 0, y: 0 } }, d)
+  // Returning to the same edge must not round a saved guide or make an auto height fixed.
+  if (Math.abs(edge === 'bottom' ? local.y : local.x) < NOTE_EPS_MM) return start
   const min = NOTE_LIMITS.minWidthMm
-  if (edge === 'right') return { ...start, width: Math.max(min, Math.round((start.width + local.x) * 10) / 10) }
+  if (edge === 'right') return { ...start, width: Math.max(min, size(start.width + local.x)) }
   if (edge === 'left') {
-    const width = Math.max(min, Math.round((start.width - local.x) * 10) / 10)
+    const width = Math.max(min, size(start.width - local.x))
     const shift = start.width - width
-    const a = (start.rotation * Math.PI) / 180
-    return { ...start, width, origin: { x: start.origin.x + shift * Math.cos(a), y: start.origin.y + shift * Math.sin(a) } }
+    return { ...start, width, origin: boxToPaper(start, { x: shift, y: 0 }) }
   }
-  const height = Math.max(NOTE_LIMITS.minHeightMm, Math.round(((start.height ?? start.contentHeight) + local.y) * 10) / 10)
+  const height = Math.max(NOTE_LIMITS.minHeightMm, size((start.height ?? start.contentHeight) + local.y))
   return { ...start, height }
 }
 

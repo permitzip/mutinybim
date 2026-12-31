@@ -1,5 +1,6 @@
 import type { CalcDomain, CalcReferenceSummary, RunRequest, RunResult } from "@permitzip/bim-calc";
 import {
+  DOCUMENTS_SHEET_NUMBERING_SCOPE_FEATURE,
   GRAPH_DETERMINATIONS_FEATURE,
   ROUTING_DRAG_GRADE_FEATURE,
   isReadonlyArray,
@@ -11,6 +12,7 @@ import {
   bcfFindingInputsSchema,
   type BcfFindingInput,
   type SurfaceCoverageConfirmation,
+  metricSectionsProblem,
   metricSetProblem,
   acceptGhostsCommand,
   commandIssueMessage,
@@ -54,12 +56,14 @@ import {
   type ProposerAnswer,
   type ProposerRequest,
   type RankedAnswer,
+  type ReviewDelegationLookup,
   type StorybookEntry,
   type StorybookIndex,
   type StorybookIndexOptions,
 } from "@permitzip/bim-kernel";
 import { exportRecordEvidenceIds } from "@permitzip/bim-kernel/formats";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { policyForModel, withModelPolicy } from "@permitzip/bim-kernel/policy";
 import { scriptSourceIssues, type ScriptKind, type ScriptValue } from "@permitzip/bim-library";
 import { activeLintRules, ruleSettingsEntryProblem } from "@permitzip/bim-lint";
 import { CalcModelKey } from "./calc-model-key";
@@ -68,6 +72,7 @@ import type { ScriptDefinition } from "./define";
 import { deterministicId, seededRandom, type RunSeed } from "./determinism";
 import {
   MAX_SCRIPT_ANALYSES,
+  MAX_SCRIPT_COORDINATION_ACTIONS,
   MAX_SCRIPT_EXPORTS,
   acceptsRecordEvidence,
   RECORD_EVIDENCE_SCOPE_ERROR,
@@ -91,6 +96,7 @@ import {
   pngExportOptionsSchema,
   type ScriptPngExportOptions,
   type ScriptAnalysisRequest,
+  type ScriptCoordinationAction,
   SHOWCASE_ALONE,
   type ShowcaseRequest,
   type ScriptBranchAction,
@@ -396,9 +402,13 @@ export interface RunScriptInput {
    * words stand.
    */
   readonly carriedAddOns?: readonly ScriptAddOn[];
+  /**
+   * Trusted-host callback for confirming delegated deliverable review responses against
+   * host-owned approval records. Never serialized or exposed to script code; omitted by default
+   * so scripts cannot verify delegations on their own.
+   */
+  readonly reviewDelegationLookup?: ReviewDelegationLookup;
 }
-
-/** Words for the first-party trades a slice's add-ons leave out ("" when it names them all, or names none). */
 function missingTradesWords(slice: ModelSlice): string {
   if (!slice.addOns) return "";
   const missing = FIRST_PARTY_PACK_IDS.filter((id) => !slice.addOns?.some((a) => a.id === id)).map((id) => firstPartyPackName(id) ?? id);
@@ -577,6 +587,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
   let branchAction: ScriptBranchAction | null = null;
+  const coordinationActions: ScriptCoordinationAction[] = [];
   const coverageConfirmations: SurfaceCoverageConfirmation[] = [];
   const BRANCH_MIXED_ERROR = "Create, switch, merge or close a branch in its own script first, then run your edit script on that branch.";
   let label = "";
@@ -608,7 +619,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let trial: { restore(): void; committedAt?: number } | undefined;
   const snapshot = () => {
     const model = working;
-    const queues = [steps, renders, refreshCrops, exportsList, analysesList, showcases].map(items => ({ items, length: items.length }));
+    const queues = [steps, renders, refreshCrops, exportsList, analysesList, showcases, coordinationActions].map(items => ({ items, length: items.length }));
     // Overflow can replace earlier entries with a notice, so length alone cannot restore reports.
     const savedReports = reports.slice();
     const sets = [touched, modifiedOrDeleted, deletedModelIds, recordedInRun, reportKeys(ctx)].map(set => ({ set, saved: [...set] }));
@@ -651,7 +662,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const ctx: ScriptContext = {
     history,
     kind,
-    model: sliceReader(input.slice, () => working),
+    model: sliceReader(input.slice, () => working, input.packs),
     partTravelContact(partId, positionId, target) {
       if (!input.slice.complete) return { kind: "not-checked", reason: "Travel needs the complete model. Request reads.all." };
       const part = working.elements[partId];
@@ -948,6 +959,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (pts.some((p) => !p || typeof p.name !== "string" || typeof p.code !== "string" || ![p.x, p.y, p.z].every((v) => typeof v === "number" && Number.isFinite(v)))) {
           throw new ScriptRunError("ctx.export points: each point needs a name, a code and a finite x, y and z in model millimetres.");
         }
+        if (pts.some((p) => p.anchorType !== undefined && (typeof p.anchorType !== "string" || !p.anchorType.trim() || p.anchorType.trim().length > 80 || /[\r\n]/.test(p.anchorType)))) {
+          throw new ScriptRunError("ctx.export points: anchorType must be 1 to 80 characters without line breaks.");
+        }
+        if (pts.some((p) => p.embedmentMm !== undefined && (typeof p.embedmentMm !== "number" || !Number.isFinite(p.embedmentMm) || p.embedmentMm <= 0))) {
+          throw new ScriptRunError("ctx.export points: embedmentMm must be a finite length greater than zero.");
+        }
       }
       if (request.zones !== undefined) {
         const zones = request.zones;
@@ -1000,6 +1017,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         const problem = withPackSet(input.packs, () => metricSetProblem(request.metrics));
         if (problem) throw new ScriptRunError(`ctx.export metrics: ${problem}.`);
       }
+      if (request.metricSections !== undefined) {
+        if (target !== "metrics-json") throw new ScriptRunError('ctx.export metricSections is for target "metrics-json" only.');
+        const problem = withPackSet(input.packs, () => metricSectionsProblem(request.metricSections));
+        if (problem) throw new ScriptRunError(`ctx.export metricSections: ${problem}.`);
+      }
       if (target === "bcf" && findings === undefined && !input.slice.complete && !input.slice.reads.all) {
         const plans = bcfTopicPlans(working, request.questions === undefined ? {} : { questions: request.questions });
         checkBcfReferences(input.slice, working, plans, "ctx.export (bcf)");
@@ -1007,7 +1029,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
       if (request.schema !== undefined) {
         if (target !== "ifc" || (request.schema !== "IFC4" && request.schema !== "IFC4X3_ADD2")) throw new ScriptRunError("Use schema IFC4 or IFC4X3_ADD2 with an IFC export.");
-        if (request.schema === "IFC4" && cleanScope.kind !== "model") throw new ScriptRunError("IFC4 requires the whole model.");
+        if (request.schema === "IFC4" && cleanScope.kind !== "model" && cleanScope.kind !== "level") throw new ScriptRunError("IFC4 requires the whole model or one level.");
       }
       if (request.include4d !== undefined) {
         if (typeof request.include4d !== "boolean") throw new ScriptRunError("ctx.export include4d is true or false.");
@@ -1059,12 +1081,19 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
         ...(request.zip === true ? { zip: true } : {}),
         ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
-        ...(request.points !== undefined ? { points: request.points.map(({ name, code, x, y, z }) => ({ name, code, x, y, z })) } : {}),
+        ...(request.points !== undefined ? {
+          points: request.points.map(({ name, code, x, y, z, anchorType, embedmentMm }) => ({
+            name, code, x, y, z,
+            ...(anchorType !== undefined ? { anchorType: anchorType.trim() } : {}),
+            ...(embedmentMm !== undefined ? { embedmentMm } : {}),
+          })),
+        } : {}),
         ...(request.columns !== undefined ? { columns: request.columns } : {}),
         ...(request.zones !== undefined ? { zones: request.zones.map(scriptSiteZoneCopy) } : {}),
         ...(request.questions !== undefined ? { questions: request.questions.map((q) => q.trim()) } : {}),
         ...(findings !== undefined ? { findings: structuredClone(findings) } : {}),
         ...(request.metrics !== undefined ? { metrics: structuredClone(request.metrics) } : {}),
+        ...(request.metricSections !== undefined ? { metricSections: structuredClone(request.metricSections) } : {}),
         ...(options !== undefined ? { options: structuredClone(options) } : {}),
         ...(render ? { render } : {}),
         ...(image ? { image } : {}),
@@ -1091,7 +1120,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({
         id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel || c.readsGivenModel === true,
         // Keep both levels of the registered summary private to the registry.
-        references: { count: c.references?.count ?? 0, kinds: { ...c.references?.kinds } },
+        references: { count: c.references?.count ?? 0, kinds: { ...c.references?.kinds }, ...(c.references?.edges ? { edges: c.references.edges } : {}) },
       }));
     },
     calc(asked) {
@@ -1162,10 +1191,14 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         const words = withPackSet(input.packs, () => pinnedReadMissingWords(id, input.slice, activePackSet(), input.carriedAddOns)) ?? `No add-on read "${id}" on this model. ctx.reads() lists them`;
         throw new ScriptRunError(`${words}${missingTradesWords(input.slice)}.`);
       }
-      const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
-        complete: input.slice.complete === true && !input.slice.areaOnly,
-        holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
-      }));
+      const policy = policyForModel(input.slice.policy, working.modelId);
+      const out: unknown = withModelPolicy(working.modelId, policy, () =>
+        withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
+          complete: input.slice.complete === true && !input.slice.areaOnly,
+          holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
+          ...(policy !== undefined ? { policy } : {}),
+        })),
+      );
       if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`);
       return out as T;
     },
@@ -1250,7 +1283,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (nearest) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${nearest}`), result.error, site);
         const switchWords = addOnSwitchWords(input.slice, input.carriedAddOns, step, result.error);
         if (switchWords) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${switchWords}`), result.error, site);
-        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${notOffered(step) ?? result.error.message}${missingTradesWords(input.slice)}`), result.error, site);
+        // A number clash names the existing sheet. A reused ID names the requested ID itself.
+        const [conflict] = result.error.elementIds;
+        const scopeHint = step.type === "create_sheet" && step.numberingScope === undefined &&
+          result.error.code === "already_exists" && conflict && conflict !== step.sheetId &&
+          serverReads(DOCUMENTS_SHEET_NUMBERING_SCOPE_FEATURE) && liveSheetById(working, conflict)
+          ? " To reuse a printed number across packages, give each package a distinct numberingScope on its sheets. Groups and sheet sets do not change numbering."
+          : "";
+        // Adding a trade cannot resolve an existing ID or number.
+        const hint = result.error.code === "already_exists" ? scopeHint : missingTradesWords(input.slice);
+        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${notOffered(step) ?? result.error.message}${hint}`), result.error, site);
       }
       if (step.type === "undo") {
         // What the undo puts back, by id (#1335): restored elements keep their original ids.
@@ -1343,7 +1385,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw error;
       }
     },
-    model: () => working, uneditedInput: () => steps.length || types.length || without !== null ? undefined : initialModel,
+    model: () => working, uneditedInput: () => steps.length || types.length || without !== null ? undefined : initialModel, baselineModel: () => initialModel,
     comparing: () => without !== null,
     withoutElements(ids, words, read) {
       if (without !== null) throw new ScriptRunError("checks.whichChanged can't run inside another whichChanged's result.");
@@ -1370,6 +1412,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
+    reviewDelegationLookup: input.reviewDelegationLookup,
     queuedRenderCount: () => renders.length,
     queueAutoCrop(request, crop, savedExport) {
       const index = renders.length;
@@ -1399,6 +1442,14 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw new ScriptBuildError("A script can emit at most one branch action per run. Create, switch, rebase, or merge a branch in separate scripts.");
       }
       branchAction = action;
+    },
+    recordCoordinationAction(action) {
+      readsOnly("Coordination actions");
+      if (branchAction !== null) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
+      if (coordinationActions.length >= MAX_SCRIPT_COORDINATION_ACTIONS) {
+        throw new ScriptBuildError(`A script can emit at most ${MAX_SCRIPT_COORDINATION_ACTIONS} coordination actions per run.`);
+      }
+      coordinationActions.push(action);
     },
     recordCoverageConfirmation(confirmation) {
       readsOnly("Coverage confirmations");
@@ -1436,11 +1487,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const renderPart = renders.length > 0 ? { renders } : {};
   const exportPart = exportsList.length > 0 ? { exports: exportsList } : {};
   const analysesPart = analysesList.length > 0 ? { analyses: analysesList } : {};
+  const coordinationPart = coordinationActions.length > 0 ? { coordinationActions } : {};
   const actionPart = reviewActions ? { reviewActions: true as const } : {};
   const publicNotePart = publicNote ? { publicNote } : {};
   const showcase = showcases[0];
   if (showcase) {
-    if (steps.length || branchAction || renders.length || exportsList.length || analysesList.length || reviewActions) {
+    if (steps.length || branchAction || renders.length || exportsList.length || analysesList.length || coordinationActions.length || reviewActions) {
       throw withReports(new ScriptBuildError(SHOWCASE_ALONE), reports);
     }
     return { kind: "edits", label: `Showcase release · ${showcase.action}`, steps: 0, batches: [], showcase, ...report, ...publicNotePart };
@@ -1471,6 +1523,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
               : "Rebase current branch from Main"
             : chosen.action === "approve_merge"
               ? `Approve and merge ${chosen.branch ? `branch "${chosen.branch}"` : "current branch"}${chosen.note ? `: ${chosen.note}` : ""}`
+              : chosen.action === "reverse_merge"
+                ? `Propose reversal of merge Rev ${chosen.revision}${chosen.name ? ` on "${chosen.name}"` : ""}${chosen.summary ? `: ${chosen.summary}` : ""}`
               : chosen.target
                 ? `Propose merge into "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
                 : chosen.summary
@@ -1489,16 +1543,18 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     return { kind: "part_types", types, ...report, ...renderPart, ...exportPart, ...analysesPart, ...publicNotePart };
   }
   if (steps.length === 0) {
-    if (reports.length === 0 && renders.length === 0 && exportsList.length === 0 && analysesList.length === 0) throw new ScriptRunError("The script made no edits. To see values, images, exports, or simulations without editing, call ctx.report, markups.renderSheet, documents.exportModel, or ctx.analyze.");
+    if (reports.length === 0 && renders.length === 0 && exportsList.length === 0 && analysesList.length === 0 && coordinationActions.length === 0) throw new ScriptRunError("The script made no edits. To see values, images, exports, or simulations without editing, call ctx.report, markups.renderSheet, documents.exportModel, or ctx.analyze.");
     const defaultLabel =
-      analysesList.length > 0
+      coordinationActions.length > 0
+        ? coordinationActionsLabel(coordinationActions)
+        : analysesList.length > 0
         ? `Requested ${analysesList.length} external analysis run${analysesList.length === 1 ? "" : "s"}`
         : exportsList.length > 0
           ? `Requested ${exportsList.length} file export${exportsList.length === 1 ? "" : "s"}`
           : renders.length > 0
             ? "Rendered sheet/view images"
             : "Nothing changed: reports only";
-    return { kind: "edits", label: label || defaultLabel, steps: 0, batches: [], ...report, ...renderPart, ...exportPart, ...analysesPart, ...publicNotePart, ...actionPart };
+    return { kind: "edits", label: label || defaultLabel, steps: 0, batches: [], ...report, ...renderPart, ...exportPart, ...analysesPart, ...coordinationPart, ...publicNotePart, ...actionPart };
   }
   const updatedStorybook = Boolean(publicNote) || recordedInRun.size > 0 || supersededInRun.size > 0;
   if (initialModel.settings.strictProvenance === true && hasSubstantiveModelEdit && !updatedStorybook) {
@@ -1577,11 +1633,28 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     ...renderPart,
     ...exportPart,
     ...analysesPart,
+    ...coordinationPart,
     ...actionPart,
     ...decisionImpactsPart,
     ...detailImpactsPart,
     ...publicNotePart,
   };
+}
+
+function coordinationActionsLabel(actions: readonly ScriptCoordinationAction[]): string {
+  const [first] = actions;
+  if (actions.length === 1 && first) {
+    switch (first.action) {
+      case "claim_work": return `Claim work: ${first.summary}`.slice(0, 160);
+      case "release_work": return `${first.status === "paused" ? "Pause" : first.status === "completed" ? "Complete" : "Release"} assignment ${first.assignmentId}`.slice(0, 160);
+      case "record_dependency": return `Record dependency on ${first.elementId}`.slice(0, 160);
+      case "remove_dependency": return `Resolve dependency ${first.dependencyId}`.slice(0, 160);
+      case "acknowledge_notices": return `Acknowledge coordination notices through #${first.upToSeq}`;
+      case "propose_question_resolution": return `Propose resolution for ${first.questionNumber ?? first.questionId}`.slice(0, 160);
+      case "confirm_question_resolution": return `${first.decision === "confirm" ? "Confirm" : "Reject"} question resolution ${first.proposalId}`.slice(0, 160);
+    }
+  }
+  return `Coordinate across branches (${actions.length} actions)`;
 }
 
 /** The report that stands in for those past the run's limit. */
