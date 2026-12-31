@@ -34,6 +34,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.confirmFloorFinishExclusion`](#checksconfirmfloorfinishexclusion): Attach an explicit exclusion or uncovered-strip confirmation bound to the confirmationDigest returned by checks.validateFloorFinishCoverage onto the script's emitted edit batch.
 - [`checks.floorFinishCoverageTargets`](#checksfloorfinishcoveragetargets): List all opted-in floor-finish coverage targets configured on the model (target room/zone, phaseId, finishIds, permanent exclusions, and tolerance).
 - [`checks.servicesIn`](#checksservicesin): What is inside or behind a wall, a floor or a ceiling before anyone cuts or cores it.
+- [`checks.compareScannedServices`](#checkscomparescannedservices): Compare a linked point-cloud scan (#2272) against the modeled hidden services in a cut or core zone (#2281) to show services that are not where the model says.
 - [`checks.servicesInLayoutPoints`](#checksservicesinlayoutpoints): Convert the hidden services found by checks.servicesIn in a wall, wall opening, floor slab, floor opening, ceiling plenum or 3D box into field stakeout layout points with model coordinates and `#2277` survey site coordinates (northing, easting, elevation in the saved projected CRS unit), ready for documents.exportModel in "layout-points-csv", "layout-points-dxf" or "layout-points-landxml".
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
@@ -78,7 +79,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.feasibility`](#checksfeasibility): Evaluate inherited edit locks and cross-trade checkpoint feasibility for the script's edits against its unedited input snapshot (#886).
 - [`checks.riskReport`](#checksriskreport): Where the design is weakest, read-only: every finding from the chosen sources (`"clashes"`, `"ruleset:documents"`, `"ruleset:constructability"`, or another lint rule set, `"questions:open"`) put once in the room or space it is in, else its level (`bucket: "level"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named.
 - [`checks.riskTrend`](#checksrisktrend): How design risk moves across milestones or saved versions, read-only: compares ordered `RiskReport` snapshots using the exact same `checks.riskReport` bucketing engine.
-- [`checks.compareOptions`](#checkscompareoptions): Design options side by side, read-only: the model as it stands (`baseline`) and one to four `ScenarioOverlay` options on energy, quantities, first cost, embodied carbon and annual maintenance, all from one model revision (`basis.revision`, plus a sha384 per option).
+- [`checks.compareOptions`](#checkscompareoptions): Design options side by side, read-only: the model as it stands (`baseline`) and one to four alternatives—either `ScenarioOverlay` options (`options`), design options stored as `option` lineage copies (`optionCopies`, with `role: "option"` via `reads.optionCopies: true | [idOrName, ...]`), or a mix of both—evaluated on energy, quantities, first cost, embodied carbon and annual maintenance from one model revision (`basis.revision`, `basis.overlayDigests`, and `basis.optionCopyRevisions`).
 
 ## checks.sprinklered
 
@@ -1431,6 +1432,47 @@ export default defineScript({
     ctx.report("Inside the wall, or within 4 in. of it, from the north face", wholeWall.items.map(row));
     ctx.report("Note", cut.note);
     ctx.label(`Plan a wall opening: it would cut ${cut.items.length} service item(s)`);
+  },
+});
+```
+
+</details>
+
+## checks.compareScannedServices
+
+Compare a linked point-cloud scan (#2272) against the modeled hidden services in a cut or core zone (#2281) to show services that are not where the model says. Pass `{ zone, scan, tolerance?, searchRadius?, minPoints? }`: `zone` takes the same wall, opening, floor, ceiling, or box spec as `checks.servicesIn`; `scan` is a linked point-cloud id from `building.scanLinks`; `tolerance` (default 1 in. / 25.4 mm) sets how close scan points must lie to a modeled service body to confirm it; `searchRadius` (default 300 mm, must be >= tolerance) searches for shifted/relocated runs; `minPoints` (default 5) filters stray noise points. Each modeled service is classified honestly as `confirmed` (with `pointCount`, `meanDeviation`, `maxDeviation`, `offset`), `shifted` (with `shiftDistance`, `offset`, `scannedCenter`, and a warning that the scanned service is not where the model says), or `unverified` (when fewer than `minPoints` scan points reach it — never assuming a concealed service is absent). Remaining dense scan clusters inside the cut/core zone (excluding host wall, floor, and ceiling face planes) are reported in `unmodeled` as possible unmodeled services. Preserves `notChecked` and the field-safety note. Strictly read-only. Requires `reads: { all: true, pointClouds: true }`.
+
+```ts
+compareScannedServices(ctx: ScriptContext, spec: CompareScannedServicesSpec): CompareScannedServicesResult
+```
+
+Topics: compare scanned services, scan comparison, point cloud, hidden services, shifted pipe, shifted duct, relocated service, unmodeled service, unverified service, as-built scan, before cutting, before coring, services in scan, point cloud deviation, servicesIn
+
+Search phrases: compare point cloud scan against hidden services, services not where the model says, shifted pipe from point cloud, unmodeled service in scan
+
+<details><summary>Example script</summary>
+
+```ts
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, pointClouds: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare a linked point-cloud scan against modeled hidden services in a cut zone." });
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("Scan comparison", "No linked point cloud on this model.");
+      return;
+    }
+    const cmp = checks.compareScannedServices(ctx, {
+      zone: { wall: "w-l1-wet", face: "left", region: { from: units.ft(1), to: units.ft(9), bottom: units.ft(0), top: units.ft(8) } },
+      scan: scan.link,
+      tolerance: units.mm(25),
+      searchRadius: units.mm(300),
+      minPoints: 5,
+    });
+    ctx.report("Scan comparison", { counts: cmp.counts, services: cmp.services, unmodeled: cmp.unmodeled, note: cmp.note });
   },
 });
 ```
@@ -3696,15 +3738,15 @@ export default defineScript({
 
 ## checks.compareOptions
 
-Design options side by side, read-only: the model as it stands (`baseline`) and one to four `ScenarioOverlay` options on energy, quantities, first cost, embodied carbon and annual maintenance, all from one model revision (`basis.revision`, plus a sha384 per option). Energy is `thermal.compareScenarios`, value for value (EUI, annual kWh, tariff cost, peaks, envelope UA); quantities are the quantity changes against the baseline; cost prices the baseline and each option's forked model with your own `CostSourceDef` (`cost: { source }`, never stored); embodied carbon applies your own attributed `carbon: { source }` factor set (never stored) across layered materials (`materialId` via layer areas, solid volumes, and `densityKgPerM3`) or QTO takeoff lines (`typeId` / `classId` / `classification` + `measure`), reporting `totalKgCo2e`, `totalTCo2e`, deltas, `coverage` (`complete` | `partial` | `unfactored`), `missingCount`, and `unfactored` items; maintenance reads handover fields (`expectedLifeYears` and `maintenance` tasks from `parts.setAssetCare`) and optional caller-supplied `maintenance: { currency, rates }` (never stored: `costPerOccurrenceMinor`, `annualCostMinor`, or `replacementCostMinor` annualized by modeled `expectedLifeYears`), reporting annual maintenance cost (or honest `schedule_only` task events and replacement cycles when only handover data is present), deltas and coverage gaps. A metric that can't run for a row is in `notCompared` with the reason, never a zero: missing book/factors/rates, missing density or `expectedLifeYears`, unreadable layer geometry, or an option that moves elements onto unpriced/unfactored/unrated types. Passing `carbon` or `maintenance` automatically includes that metric when `metrics` is omitted. `rankedBy` is per metric (`energy`, `cost`, `carbon`, `maintenance`), lowest first; there is no blended score. For comparing two room layout parameter sets alongside model options, see example `assistant-layout-compare`. Needs a complete read (`reads: { all: true }`).
+Design options side by side, read-only: the model as it stands (`baseline`) and one to four alternatives—either `ScenarioOverlay` options (`options`), design options stored as `option` lineage copies (`optionCopies`, with `role: "option"` via `reads.optionCopies: true | [idOrName, ...]`), or a mix of both—evaluated on energy, quantities, first cost, embodied carbon and annual maintenance from one model revision (`basis.revision`, `basis.overlayDigests`, and `basis.optionCopyRevisions`). Each row carries `sourceKind` (`"baseline" | "overlay" | "branch" | "option_copy"`) and `provenance` (`modelId`, `lineageId`, `lineageRole`, `parentModelId`, `baseRevision`, `headRevision`, `label`). Option copies are read through the caller's authorized host reader (private notes stripped fail-closed); missing, unauthorized, non-`option` role (e.g. `proposal` or `private_option`), wrong-parent, closed, or stale-base copies are refused fail-closed. Energy is `thermal.compareScenarios`, value for value (EUI, annual kWh, tariff cost, peaks, envelope UA); quantities are the quantity changes against the baseline; cost prices the baseline and each option's model with your own `CostSourceDef` (`cost: { source }`, never stored); embodied carbon applies your own attributed `carbon: { source }` factor set (never stored) across layered materials or QTO takeoff lines; maintenance reads handover fields (`expectedLifeYears` and `maintenance` tasks from `parts.setAssetCare`) and optional caller-supplied `maintenance: { currency, rates }` (never stored). A metric that can't run for a row is in `notCompared` with the reason, never a zero. Passing `carbon` or `maintenance` automatically includes that metric when `metrics` is omitted. `rankedBy` is per metric (`energy`, `cost`, `carbon`, `maintenance`), lowest first; there is no blended score. For comparing two room layout parameter sets alongside model options, see example `assistant-layout-compare`. Needs a complete read (`reads: { all: true }`, plus `optionCopies: true | [...]` when reading option copies).
 
 ```ts
 compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison
 ```
 
-Topics: design options, compare options, compare two layouts, layout comparison, options side by side, alternatives, value engineering, energy vs cost, first cost, annual energy cost, EUI, triple glazing, heat pump, scenario overlay, not compared, embodied carbon, kgCO2e, tCO2e, carbon factors, EPD, A1-A3, maintenance, annual maintenance cost, handover maintenance, expected life, replacement reserve, service life, O&M, no blended score
+Topics: design options, compare options, option copies, option copy, lineage option copy, role option, reads.optionCopies, compare two layouts, layout comparison, options side by side, alternatives, value engineering, energy vs cost, first cost, annual energy cost, EUI, triple glazing, heat pump, scenario overlay, not compared, embodied carbon, kgCO2e, tCO2e, carbon factors, EPD, A1-A3, maintenance, annual maintenance cost, handover maintenance, expected life, replacement reserve, service life, O&M, no blended score
 
-Search phrases: compare two layouts, compare layout options, compare two design options side by side, compare layout parameter sets
+Search phrases: compare two layouts, compare layout options, compare two design options side by side, compare layout parameter sets, compare option copies, compare design option copies
 
 <details><summary>Example script</summary>
 
