@@ -3199,6 +3199,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
   },
   {
+    name: "generator-sizing-nfpa110",
+    title: "Standby & emergency generator sizing (NFPA 110 / IEEE 446 / ISO 8528)",
+    builds: "Runs electrical.generator_sizing via electrical.generatorSizing on a 3-step healthcare standby load schedule (fire pump, 6-pulse UPS with harmonic oversizing, VFD chiller, 24-hr diesel tank), compares across-the-line vs VFD motor starting voltage dip with a 48-hr NFPA 110 diesel tank check, and places the live calculation block via electrical.generatorSizingBlock + documents.placeCalcBlock.",
+    topics: ["electrical calc", "generator", "generator sizing", "standby generator", "emergency generator", "nfpa 110", "ieee 446", "iso 8528", "step loading", "motor starting", "locked rotor", "nema code letter", "voltage dip", "subtransient reactance", "ups harmonics", "diesel fuel tank", "runtime", "electrical.generatorSizing", "electrical.generatorSizingBlock", "electrical.generator_sizing", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

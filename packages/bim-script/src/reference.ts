@@ -10143,6 +10143,212 @@ export interface AnnualDaylightStudyResult {
   readonly notes: readonly { readonly code: AnnualDaylightNoteCode; readonly message: string }[];
   readonly elapsedMs: number;
 }
+export type GeneratorDuty = "standby" | "prime";
+export type GeneratorFuel = "diesel" | "natural_gas";
+export type GeneratorAspiration = "turbocharged" | "naturally_aspirated";
+export type GeneratorFuelLoadBasis = "operating" | "full_load";
+export type GeneratorGoverningCriterion = "running_kw" | "peak_starting_kw" | "harmonic_kva" | "voltage_dip";
+export type NemaCodeLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "J" | "K" | "L" | "M" | "N" | "P" | "R" | "S" | "T" | "U" | "V";
+export type MotorStartingMethod = "across_the_line" | "wye_delta" | "autotransformer_65" | "soft_starter" | "vfd";
+export interface GeneratorXdSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface GeneratorResistiveLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "resistive_lighting";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+}
+export interface GeneratorGeneralLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "general_kva";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+}
+export interface GeneratorUpsLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "ups_nonlinear";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+  readonly harmonic_oversize_factor?: number;
+}
+export interface GeneratorMotorLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "motor";
+  readonly hp?: number;
+  readonly running_kw?: number;
+  readonly motor_efficiency?: number;
+  readonly running_pf?: number;
+  readonly nema_code_letter?: NemaCodeLetter;
+  readonly lra_kva_per_hp?: number;
+  readonly starting_method?: MotorStartingMethod;
+  readonly starting_kva_multiplier?: number;
+  readonly starting_pf?: number;
+  readonly harmonic_oversize_factor?: number;
+}
+export type GeneratorLoadSpec =
+  | GeneratorResistiveLoadSpec
+  | GeneratorGeneralLoadSpec
+  | GeneratorUpsLoadSpec
+  | GeneratorMotorLoadSpec;
+export interface GeneratorStepSpec {
+  readonly label?: string;
+  readonly loads: readonly GeneratorLoadSpec[];
+}
+export interface GeneratorSizingSpec {
+  readonly voltage_v: number;
+  readonly phases?: 1 | 3;
+  readonly duty?: GeneratorDuty;
+  readonly fuel?: GeneratorFuel;
+  readonly aspiration?: GeneratorAspiration;
+  readonly rated_pf?: number;
+  readonly max_voltage_dip_pct?: number;
+  readonly max_freq_dip_pct?: number;
+  readonly xd_double_prime_pu?: number | GeneratorXdSourcedInput;
+  readonly altitude_ft?: number;
+  readonly ambient_temp_f?: number;
+  readonly spare_capacity_pct?: number;
+  readonly selected_gen_kw?: number;
+  readonly selected_gen_skva?: number;
+  readonly runtime_hours?: number;
+  readonly fuel_load_basis?: GeneratorFuelLoadBasis;
+  readonly tank_unusable_margin_pct?: number;
+  readonly selected_tank_gal?: number;
+  readonly steps: readonly GeneratorStepSpec[];
+}
+export interface GeneratorLoadResult {
+  readonly id: string;
+  readonly label: string;
+  readonly loadKind: "resistive_lighting" | "motor" | "ups_nonlinear" | "general_kva";
+  readonly hp: number | null;
+  readonly runningKw: number;
+  readonly runningKvar: number;
+  readonly runningKva: number;
+  readonly runningPf: number;
+  readonly startingKw: number;
+  readonly startingKvar: number;
+  readonly startingKva: number;
+  readonly startingPf: number;
+  readonly harmonicOversizeFactor: number;
+  readonly harmonicExtraKva: number;
+  readonly nemaCodeLetter: NemaCodeLetter | null;
+  readonly lraKvaPerHp: number | null;
+  readonly startingMethod: MotorStartingMethod | null;
+  readonly startingMultiplier: number | null;
+}
+export interface GeneratorStepResult {
+  readonly stepNumber: number;
+  readonly label: string;
+  readonly loads: readonly GeneratorLoadResult[];
+  readonly stepRunningKw: number;
+  readonly stepRunningKvar: number;
+  readonly cumulativeRunningKw: number;
+  readonly cumulativeRunningKvar: number;
+  readonly cumulativeRunningKva: number;
+  readonly cumulativePf: number;
+  readonly cumulativeThermalKva: number;
+  readonly stepAddedStartKw: number;
+  readonly stepAddedStartKvar: number;
+  readonly stepAddedStartKva: number;
+  readonly stepPeakKw: number;
+  readonly stepPeakKvar: number;
+  readonly stepPeakSkva: number;
+  readonly voltageDipPct: number;
+  readonly voltageDipPass: boolean;
+  readonly estFreqDipPct: number;
+  readonly freqDipPass: boolean;
+}
+export interface GeneratorFuelResult {
+  readonly fuel: GeneratorFuel;
+  readonly runtimeHours: number | null;
+  readonly fuelLoadBasis: GeneratorFuelLoadBasis;
+  readonly operatingLoadKw: number;
+  readonly fullLoadKw: number;
+  readonly operatingFuelRateGph: number | null;
+  readonly fullLoadFuelRateGph: number | null;
+  readonly operatingFuelRateScfh: number | null;
+  readonly fullLoadFuelRateScfh: number | null;
+  readonly requiredUsableFuelGal: number | null;
+  readonly tankUnusableMarginPct: number | null;
+  readonly requiredGrossTankGal: number | null;
+  readonly totalGasVolumeScf: number | null;
+  readonly selectedTankGal: number | null;
+  readonly fuelTankPass: boolean | null;
+}
+export interface GeneratorSizingResult {
+  readonly voltageV: number;
+  readonly phases: 1 | 3;
+  readonly duty: GeneratorDuty;
+  readonly fuel: GeneratorFuel;
+  readonly aspiration: GeneratorAspiration;
+  readonly ratedPf: number;
+  readonly maxVoltageDipPct: number;
+  readonly maxFreqDipPct: number;
+  readonly xdDoublePrimePu: number;
+  readonly xdSource: string;
+  readonly xdDefaulted: boolean;
+  readonly altitudeFt: number;
+  readonly ambientTempF: number;
+  readonly altitudeDeratePct: number;
+  readonly altitudeFactor: number;
+  readonly ambientDeratePct: number;
+  readonly ambientFactor: number;
+  readonly siteDerateFactor: number;
+  readonly spareCapacityPct: number;
+  readonly totalRunningKw: number;
+  readonly totalRunningKvar: number;
+  readonly totalRunningKva: number;
+  readonly overallRunningPf: number;
+  readonly totalThermalKva: number;
+  readonly peakStartingKw: number;
+  readonly peakStepAddedSkva: number;
+  readonly peakTotalSkva: number;
+  readonly requiredSiteKw: number;
+  readonly requiredSiteKva: number;
+  readonly requiredSkva: number;
+  readonly requiredGenKvaForDip: number;
+  readonly requiredNameplateKw: number;
+  readonly requiredNameplateKva: number;
+  readonly governingCriterion: GeneratorGoverningCriterion;
+  readonly runningAmps: number;
+  readonly requiredGenAmps: number;
+  readonly selectedGenKw: number | null;
+  readonly selectedGenNameplateKva: number | null;
+  readonly selectedGenSiteDeratedKw: number | null;
+  readonly selectedGenSiteDeratedKva: number | null;
+  readonly selectedGenEffectiveSkva: number | null;
+  readonly maxVoltageDipActualPct: number;
+  readonly maxFreqDipActualPct: number;
+  readonly kwPass: boolean | null;
+  readonly kvaPass: boolean | null;
+  readonly voltageDipPass: boolean | null;
+  readonly freqDipPass: boolean | null;
+  readonly selectedGenPass: boolean | null;
+  readonly fuelSizing: GeneratorFuelResult;
+  readonly passes: boolean | null;
+  readonly steps: readonly GeneratorStepResult[];
+}
+export interface GeneratorSizingCheckResult {
+  readonly calc: "electrical.generator_sizing";
+  readonly passes: boolean | null;
+  readonly governingCriterion: GeneratorGoverningCriterion;
+  readonly detail: GeneratorSizingResult;
+  readonly calculation: RunResult;
+}
+export interface GeneratorSizingBlockSpec extends GeneratorSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface GeneratorSizingBlockOptions {
+  readonly template: "electrical.generator_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface TransformerCandidatesSpec {
   /** The board to feed, or a transformer already placed: its mark or id, or the placed part. */
   readonly panel: string | PlacedPart;

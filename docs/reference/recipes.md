@@ -621,6 +621,19 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Standby and emergency generator sizing (NFPA 110 / IEEE 446 / ISO 8528)
+
+Task: electrical design
+
+Size or verify a standby or prime generator across ordered NFPA 110 load steps with ISO 8528 altitude/ambient derating, motor locked-rotor starting voltage dip, UPS harmonic oversizing, and diesel tank runtime, then place the live calculation block on a sheet.
+
+1. Call electrical.generatorSizing(ctx, spec) with voltage_v, phases, duty (standby or prime), fuel (diesel or natural_gas), site altitude_ft and ambient_temp_f, optional xd_double_prime_pu (number or { value, source }), optional selected_gen_kw / selected_gen_skva, optional runtime_hours / selected_tank_gal, and ordered steps[].
+2. Model each step's loads by load_kind: resistive_lighting, general_kva, ups_nonlinear (with harmonic_oversize_factor), or motor (hp or running_kw, NEMA code letter A-V or explicit lra_kva_per_hp, starting_method across_the_line/wye_delta/autotransformer_65/soft_starter/vfd).
+3. Inspect detail.requiredNameplateKw, detail.governingCriterion, detail.siteDerateFactor, per-step cumulative kW/kVA, stepPeakSkva, voltageDipPct, and detail.fuelSizing.
+4. Place the live sheet block with const block = electrical.generatorSizingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options });.
+
+Uses: `electrical.generatorSizing`, `electrical.generatorSizingBlock`, `documents.placeCalcBlock`, `ctx.calc`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

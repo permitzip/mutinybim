@@ -20,6 +20,7 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import { generatorSizing, generatorSizingBlock } from "./kit-generator-sizing";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -42,6 +43,30 @@ export type {
   AnnualDaylightWeatherSummary,
   HourlySkyPoint,
 } from "./kit-annual-daylight";
+export type {
+  GeneratorAspiration,
+  GeneratorDuty,
+  GeneratorFuel,
+  GeneratorFuelLoadBasis,
+  GeneratorFuelResult,
+  GeneratorGeneralLoadSpec,
+  GeneratorGoverningCriterion,
+  GeneratorLoadResult,
+  GeneratorLoadSpec,
+  GeneratorMotorLoadSpec,
+  GeneratorResistiveLoadSpec,
+  GeneratorSizingBlockOptions,
+  GeneratorSizingBlockSpec,
+  GeneratorSizingCheckResult,
+  GeneratorSizingResult,
+  GeneratorSizingSpec,
+  GeneratorStepResult,
+  GeneratorStepSpec,
+  GeneratorUpsLoadSpec,
+  GeneratorXdSourcedInput,
+  MotorStartingMethod,
+  NemaCodeLetter,
+} from "./kit-generator-sizing";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -919,6 +944,8 @@ export const electrical = {
   utilityBoundary,
   transformerCandidates,
   annualDaylightStudy,
+  generatorSizing,
+  generatorSizingBlock,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);

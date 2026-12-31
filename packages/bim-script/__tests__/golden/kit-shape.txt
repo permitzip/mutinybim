@@ -950,6 +950,8 @@ electrical.deviceLoadVa :: deviceLoadVa(ctx: ScriptContext, partId: string): Mea
 electrical.enablePhotometricOverlay :: enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void
 electrical.exportRadiance :: exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
 electrical.exportRadianceFile :: exportRadianceFile(ctx: ScriptContext, spec?: RadianceExportFileSpec): ScriptExportRequest
+electrical.generatorSizing :: generatorSizing(ctx: ScriptContext, spec: GeneratorSizingSpec): GeneratorSizingCheckResult
+electrical.generatorSizingBlock :: generatorSizingBlock(spec: GeneratorSizingBlockSpec): GeneratorSizingBlockOptions
 electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult
 electrical.loadBasis :: loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport
 electrical.loadScenarios :: loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
