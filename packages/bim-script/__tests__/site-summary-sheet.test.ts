@@ -382,6 +382,15 @@ describe("site summary optional design risk block (#2282 / #2276)", () => {
     expect(() => documents.siteSummarySheet(ctx, { number: "G-011R", risk: { srouces: ["clashes"] } as never })).toThrow(/"srouces".*"sources"/);
     expect(() => documents.siteSummarySheet(ctx, { number: "G-011R", risk: "yes" as never })).toThrow(/risk must be true, false/);
     expect(() => documents.siteSummarySheet(ctx, { number: "G-011R", risk: { buckets: "bad" } as never })).toThrow(/risk must be true, false/);
+    const report = {
+      units: "metric", bucket: "room", areaUnit: "m²", densityPer: "100 m²",
+      sources: ["clashes"], totals: { clashes: 1 }, buckets: [], omittedBuckets: 1,
+      unlocated: { total: 0, counts: { clashes: 0 } }, outside: 0, repeated: 0, notChecked: 0,
+    };
+    for (const invalid of [{ areaUnit: "sf" }, { densityPer: "1,000 sf" }, { buckets: [null] },
+      { totals: { clashes: -1 } }, { sources: ["clashes", "clashes"] }]) {
+      expect(() => documents.siteSummarySheet(ctx, { number: "G-011R", risk: { ...report, ...invalid } as never })).toThrow(/risk must be true, false/);
+    }
     expect(read).not.toHaveBeenCalled();
   });
 });

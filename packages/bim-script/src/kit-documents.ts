@@ -6,6 +6,7 @@ export type { ExportApproximation, ExportClassCoverage, ExportScope, ExportSkipp
 import { buildFallHazardSheet, type FallHazardSheetSpec, type FallHazardSheetsResult } from "./kit-fall-hazards";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
+import { riskUnitsMeta, RISK_SOURCES } from "@permitzip/bim-lint";
 import { checks, runClashCheck, type RiskReport, type RiskReportSpec } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
@@ -2349,6 +2350,30 @@ export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec
 
 /** Optional design risk input for `documents.siteSummarySheet`: `true` (default `checks.riskReport`), `checks.riskReport` options, or a pre-computed `RiskReport`. Omitted or `false`: risk block is not included. */
 export type SiteSummaryRiskSpec = boolean | RiskReportSpec | RiskReport;
+
+/** A script can supply saved JSON, so verify the fields used to rank and label locations before any model read. */
+function isSummaryRiskRead(value: unknown): value is SiteSummaryRiskRead {
+  const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const nonnegative = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  const count = (v: unknown) => nonnegative(v) && Number.isSafeInteger(v);
+  if (!record(value) || (value.units !== "imperial" && value.units !== "metric")) return false;
+  const meta = riskUnitsMeta(value.units);
+  const { sources, unlocated, changes } = value;
+  if (!Array.isArray(sources) || new Set(sources).size !== sources.length ||
+      !sources.every(source => RISK_SOURCES.some(known => known === source))) return false;
+  const counts = (v: unknown) => record(v) && sources.every(source => count(v[source]));
+  return value.areaUnit === meta.areaUnit && value.densityPer === meta.densityPer &&
+    (value.bucket === "room" || value.bucket === "level") &&
+    (value.orderBy === undefined || value.orderBy === "density" || value.orderBy === "count") &&
+    counts(value.totals) && record(unlocated) && count(unlocated.total) && counts(unlocated.counts) &&
+    [value.omittedBuckets, value.outside, value.repeated, value.notChecked].every(count) &&
+    (changes === undefined || (record(changes) && typeof changes.label === "string" && count(changes.located) && count(changes.unlocated))) &&
+    Array.isArray(value.buckets) && value.buckets.every((row: unknown) => record(row) &&
+      typeof row.key === "string" && typeof row.levelId === "string" && typeof row.levelName === "string" &&
+      [row.roomId, row.roomName, row.roomNumber].every(field => field === undefined || typeof field === "string") &&
+      count(row.total) && counts(row.counts) && (row.area === null || nonnegative(row.area)) &&
+      (row.density === null || (record(row.density) && nonnegative(row.density.total) && row.area !== null)));
+}
 
 /** `documents.siteSummarySheet`'s input. The pro forma and carbon assumptions are the script's own and are never stored. */
 export interface SiteSummarySheetSpec {
@@ -5379,27 +5404,10 @@ export const documents = {
       } else if (!rawRisk || typeof rawRisk !== "object" || Array.isArray(rawRisk)) {
         throw new ScriptRunError("documents.siteSummarySheet: risk must be true, false, checks.riskReport options, or a checks.riskReport result.");
       } else if ("buckets" in rawRisk || "totals" in rawRisk || "unlocated" in rawRisk) {
-        const r = rawRisk as Record<string, unknown>;
-        const unloc = r.unlocated as Record<string, unknown> | null | undefined;
-        const valid =
-          (r.bucket === "room" || r.bucket === "level") &&
-          (r.units === "imperial" || r.units === "metric") &&
-          (r.areaUnit === "sf" || r.areaUnit === "m²") &&
-          (r.densityPer === "1,000 sf" || r.densityPer === "100 m²") &&
-          Array.isArray(r.sources) &&
-          r.totals !== null && typeof r.totals === "object" && !Array.isArray(r.totals) &&
-          Array.isArray(r.buckets) &&
-          typeof r.omittedBuckets === "number" &&
-          unloc !== null && typeof unloc === "object" && !Array.isArray(unloc) &&
-          typeof unloc.total === "number" &&
-          unloc.counts !== null && typeof unloc.counts === "object" && !Array.isArray(unloc.counts) &&
-          typeof r.outside === "number" &&
-          typeof r.repeated === "number" &&
-          typeof r.notChecked === "number";
-        if (!valid) {
+        if (!isSummaryRiskRead(rawRisk)) {
           throw new ScriptRunError("documents.siteSummarySheet: risk must be true, false, checks.riskReport options, or a checks.riskReport result.");
         }
-        precomputedRisk = rawRisk as SiteSummaryRiskRead;
+        precomputedRisk = rawRisk;
       } else {
         assertKnownOptions(rawRisk, SITE_SUMMARY_RISK_OPTIONS, "documents.siteSummarySheet risk");
         const opts = rawRisk as RiskReportSpec;
