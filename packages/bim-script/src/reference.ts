@@ -13707,6 +13707,12 @@ export interface PlanReadPoint {
 }
 /** Why a wall candidate was read: both faces found, a short break bridged, one line meeting walls at both ends (thickness assumed), or one line on a named wall layer (thickness assumed). */
 export type PlanWallConfidence = "paired" | "single_face" | "gap_closed" | "layer_only";
+/** How strong the drawing evidence is for a detected door or window. */
+export type PlanOpeningConfidence = "high" | "medium";
+/** What drawing evidence identified a door. */
+export type PlanDoorEvidence = "swing_arc" | "wall_break";
+/** What drawing evidence identified a window. */
+export type PlanWindowEvidence = "glazed_break" | "layered_break";
 export interface PlanReadWall {
   /** W1, W2... in reading order. */
   readonly id: string;
@@ -13721,21 +13727,51 @@ export interface PlanReadWall {
   readonly segmentIds: readonly string[];
 }
 export interface PlanReadDoor {
-  /** Arc centre: where the leaf turns. */
+  /** D1, D2... in reading order. */
+  readonly id: string;
+  /** Arc centre: where the leaf turns (or start jamb for wall_break). */
   readonly hinge: PlanReadPoint;
-  /** The far side of the opening: the end of the swing arc the leaf does not reach. */
+  /** The far side of the opening: the end of the swing arc the leaf does not reach (or end jamb for wall_break). */
   readonly strike: PlanReadPoint;
-  /** The free end of the leaf as drawn. */
+  /** The free end of the leaf as drawn (midpoint for wall_break). */
   readonly leafTip: PlanReadPoint;
-  /** Leaf length (the arc's radius). */
+  /** Leaf length (the arc's radius), or wall break width for wall_break. */
   readonly widthMm: number;
-  /** How far the drawn leaf stands open, in degrees. */
+  /** How far the drawn leaf stands open, in degrees (0 for wall_break). */
   readonly swingDeg: number;
   /** Index into walls of the wall the opening is in, or null when it is on none. */
   readonly wallIndex: number | null;
   /** Distance from the wall's start to the middle of the opening, or null when it is on no wall. */
   readonly centerAlongWallMm: number | null;
-  /** The swing arc's and the leaf's source segments. */
+  /** Host-wall placement coordinate (same as centerAlongWallMm): pass as along: units.mm(door.alongMm) to building.door. */
+  readonly alongMm: number | null;
+  /** Which jamb holds the hinge relative to walls[wallIndex] ("left" toward start, "right" toward end), or null when unhosted or undirected. */
+  readonly hingeSide: "left" | "right" | null;
+  /** Which face of walls[wallIndex] the leaf swings toward (1 = left normal, -1 = right normal), or null when unhosted or undirected. */
+  readonly swingSide: 1 | -1 | null;
+  readonly confidence: PlanOpeningConfidence;
+  readonly evidence: PlanDoorEvidence;
+  /** The swing arc's and the leaf's (or break's) source segments. */
+  readonly segmentIds: readonly string[];
+}
+export interface PlanReadWindow {
+  /** WIN1, WIN2... in reading order. */
+  readonly id: string;
+  /** Index into walls of the wall the window sits in. */
+  readonly wallIndex: number;
+  /** Distance from walls[wallIndex].start to the middle of the window, mm. */
+  readonly alongMm: number;
+  /** Opening width along the host wall between jambs, mm. */
+  readonly widthMm: number;
+  /** Middle of the window on the host wall's centreline, model mm. */
+  readonly center: PlanReadPoint;
+  /** First jamb point on the host wall's centreline (closer to wall.start), model mm. */
+  readonly from: PlanReadPoint;
+  /** Second jamb point on the host wall's centreline (closer to wall.end), model mm. */
+  readonly to: PlanReadPoint;
+  readonly confidence: PlanOpeningConfidence;
+  readonly evidence: PlanWindowEvidence;
+  /** The glazing, sill, frame and jamb source segments. */
   readonly segmentIds: readonly string[];
 }
 /** Something seen but not read, with its source segments (empty when it is only a count). */
@@ -13746,11 +13782,12 @@ export interface PlanReadNote {
 export interface PlanRead {
   readonly walls: readonly PlanReadWall[];
   readonly doors: readonly PlanReadDoor[];
+  readonly windows: readonly PlanReadWindow[];
   /** What was seen but not read, in plain words. */
   readonly notes: readonly PlanReadNote[];
 }
 export interface PlanFrame {
-  /** The plan window, in sheet units (PDF points). Only linework fully inside is read. */
+  /** The plan window, in sheet units (PDF points) or CAD units (DWG/DXF). Only linework fully inside is read. */
   readonly crop: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
   /** At least three: the first two set scale and bearing, one off their baseline checks them. */
   readonly controls: readonly { readonly sheet: PlanReadPoint; readonly modelMm: PlanReadPoint }[];
@@ -13758,9 +13795,17 @@ export interface PlanFrame {
   readonly toleranceMm: number;
   /** Layer names whose lines may be walls. Absent: every layer. */
   readonly layers?: readonly string[];
+  /** Optional layer names whose linework inside a wall break identifies a door without a swing arc (wall_break). */
+  readonly doorLayers?: readonly string[];
+  /** Optional layer names whose linework inside a wall break identifies a window (layered_break). */
+  readonly windowLayers?: readonly string[];
   /** Thinnest and thickest wall to read, mm. Default 50 to 600. */
   readonly wallThicknessMm?: readonly [number, number];
-  /** Longest break with no door bridged as gap_closed, mm. Default 300; 0 bridges none. */
+  /** Narrowest and widest door leaf to read, mm. Default 500 to 1500. */
+  readonly doorWidthMm?: readonly [number, number];
+  /** Narrowest and widest window break to read, mm. Default 300 to 5000. */
+  readonly windowWidthMm?: readonly [number, number];
+  /** Longest break with no opening bridged as gap_closed, mm. Default 300; 0 bridges none. */
   readonly maxGapMm?: number;
   /** Thickness given to a single_face or layer_only wall, mm. Default the middle paired thickness. */
   readonly assumedThicknessMm?: number;

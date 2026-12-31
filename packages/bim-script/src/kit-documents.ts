@@ -499,6 +499,23 @@ type DimOf = NonNullable<AddDrawingItem["dim"]>;
 const REVIEW_ASSIGNMENTS_OPTIONS = new Set(["template", "assignments", "deliveries", "evidence", "includeStored"]);
 const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arrivals", "responses"]);
 const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
+const CAD_UNIT_BY_MM: Readonly<Record<number, CadUnit>> = { 1: "mm", 10: "cm", 1000: "m", 25.4: "in", 304.8: "ft" };
+
+const PLAN_FRAME_OPTIONS = knownOptionKeys<PlanFrame>({
+  crop: true,
+  controls: true,
+  toleranceMm: true,
+  layers: true,
+  doorLayers: true,
+  windowLayers: true,
+  wallThicknessMm: true,
+  doorWidthMm: true,
+  windowWidthMm: true,
+  maxGapMm: true,
+  assumedThicknessMm: true,
+});
+const PLAN_CROP_OPTIONS = knownOptionKeys<PlanFrame["crop"]>({ minX: true, minY: true, maxX: true, maxY: true });
+const PLAN_CONTROL_OPTIONS = knownOptionKeys<PlanFrame["controls"][number]>({ sheet: true, modelMm: true });
 
 export type {
   AudienceCalendarInput,
@@ -9326,7 +9343,7 @@ export const documents = {
         segments,
         ...(texts && texts.length > 0 ? { texts } : {}),
         bounds: Number.isFinite(minX) ? { minX, minY, maxX, maxY } : { minX: 0, minY: 0, maxX: 0, maxY: 0 },
-        ...(input.unit ? { cadUnit: input.unit } : {}),
+        ...(input.unit ? { cadUnit: input.unit } : format !== "pdf" && spec.cadUnit ? { cadUnit: spec.cadUnit } : {}),
       };
     };
 
@@ -9497,12 +9514,22 @@ export const documents = {
     });
   },
   /**
-   * Reads wall candidates, doors and room labels from a checked window on a level-hosted vector PDF or CAD underlay.
-   * Read-only: places nothing. Each wall says why it was read (paired, gap_closed, single_face, layer_only) and which
-   * source segments it came from; anything else goes in notes with its segment ids. Place what the person accepts with
-   * building.wall and building.spaceInWalls.
+   * Reads wall candidates, doors, windows and room labels from a checked window on a level-hosted vector PDF or
+   * CAD (DWG/DXF) underlay. Read-only: places nothing. Each wall says why it was read (`paired`, `gap_closed`,
+   * `single_face`, `layer_only`) and which source segments it came from; doors report host-wall coordinates
+   * (`wallIndex`, `alongMm`, `widthMm`, `hingeSide`, `swingSide`, `confidence`, `evidence`) and windows report
+   * glazed or layered wall breaks (`wallIndex`, `alongMm`, `widthMm`, `center`, `from`, `to`, `confidence`,
+   * `evidence`). Ambiguous wall breaks, hatches and anything else unclear go in `notes` with their segment ids.
+   * Place what the person accepts with `building.wall`, `building.door`, `building.window` and `building.spaceInWalls`.
    */
   readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan & { readonly underlayId: string; readonly levelId: string } {
+    assertKnownOptions(frame, PLAN_FRAME_OPTIONS, "documents.readPlan");
+    if (frame.crop && typeof frame.crop === "object") assertKnownOptions(frame.crop, PLAN_CROP_OPTIONS, "documents.readPlan.crop");
+    if (Array.isArray(frame.controls)) {
+      frame.controls.forEach((control, index) => {
+        if (control && typeof control === "object") assertKnownOptions(control, PLAN_CONTROL_OPTIONS, `documents.readPlan.controls[${index}]`);
+      });
+    }
     return onWorking(ctx, "documents.readPlan", (model) => {
       const underlay = allUnderlays(model.elements).find(u => u.id === id);
       if (!underlay) throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
@@ -9511,7 +9538,13 @@ export const documents = {
       if (resolved.status === "none") throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
       if (underlay.placement && underlay.placement.kind !== "level")
         throw new ScriptRunError(`documents.readPlan: "${id}" is hosted on a ${underlay.placement.kind.replace("_", " ")}, not a level. Read a plan linked to a level.`);
-      return { ...readRegisteredPlan(resolved.vectors, frame, unitSystemOf(model)), underlayId: underlay.id, levelId: underlay.levelId };
+      // Carry the calibrated CAD unit into the reader when a DWG/DXF underlay omitted vectors.cadUnit.
+      const inferredCadUnit =
+        underlay.source.format !== "pdf" && !resolved.vectors.cadUnit
+          ? (underlay.calibration?.method === "cad_units" ? CAD_UNIT_BY_MM[underlay.calibration.mmPerUnit] : undefined) ?? "mm"
+          : undefined;
+      const vectors = inferredCadUnit ? { ...resolved.vectors, cadUnit: inferredCadUnit } : resolved.vectors;
+      return { ...readRegisteredPlan(vectors, frame, unitSystemOf(model)), underlayId: underlay.id, levelId: underlay.levelId };
     });
   },
   /**
