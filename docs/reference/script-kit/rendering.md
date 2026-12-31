@@ -1350,6 +1350,8 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    building.room(ctx, { level: "L1", number: "101", name: "Reception", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }] });
     const arrival = rendering.presentationTemplate(ctx, {
       template: "arrival",
       title: "Showcase Campus",
