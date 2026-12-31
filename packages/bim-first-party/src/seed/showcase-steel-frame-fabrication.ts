@@ -77,7 +77,7 @@ export function showcaseSteelFrameSheet(model: ModelState): readonly Command[] {
     { type: "create_view", viewId: "view-s546-schedule", name: "Steel Frame Members", viewType: "schedule", props: { discipline: "structure", scheduleV2: STEEL_FRAME_SCHEDULE } },
     { type: "create_sheet", sheetId: STEEL_FRAME_SHEET, number: "S-546", name: "STEEL FRAME EXPORT STEEL", discipline: "structure", group: "Structural", sortOrder: 368.95 },
     { type: "place_viewport", viewportId: "vp-s546-plan", sheetId: STEEL_FRAME_SHEET, viewId: plan, center: { x: 245, y: 400 } },
-    { type: "place_viewport", viewportId: "vp-s546-elevation", sheetId: STEEL_FRAME_SHEET, viewId: "view-s546-elevation", center: { x: 245, y: 150 } },
+    { type: "place_viewport", viewportId: "vp-s546-elevation", sheetId: STEEL_FRAME_SHEET, viewId: "view-s546-elevation", center: { x: 245, y: 140 } },
     { type: "place_viewport", viewportId: "vp-s546-schedule", sheetId: STEEL_FRAME_SHEET, viewId: "view-s546-schedule", center: { x: 620, y: 250 } },
     {
       type: "create_text_note", itemId: "note-s546-basis", ownerId: STEEL_FRAME_SHEET, at: { x: 495, y: 520 }, width: 250, textSize: 3,

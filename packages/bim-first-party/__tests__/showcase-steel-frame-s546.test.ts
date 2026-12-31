@@ -29,7 +29,7 @@ describe("Showcase S-546: the steel a frame fabrication job reads", () => {
     for (const mark of ["SF-C00", "SF-G1", "SF-B11", "SF-F0"]) expect(labels.filter((s) => s === mark)).toHaveLength(2);
     expect(labels).toEqual(expect.arrayContaining(["W18×35", "W12×26", "W10×33", "A992", `20'-0"`, `16'-0"`]));
     expect(sceneToSvg(scene).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")).toContain("THIS SHEET DRAWS NONE");
-    expect(sheetProof(model, STEEL_FRAME_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0 });
+    expect(sheetProof(model, STEEL_FRAME_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0, viewport_overlap: 0, viewport_overhang: 0 });
   });
 
   it("exports the whole job, with every joint found and ready", () => {
