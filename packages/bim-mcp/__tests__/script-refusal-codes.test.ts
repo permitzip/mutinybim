@@ -104,6 +104,19 @@ describe("script-refusal-codes: bim_run_script says what kind of refusal stopped
     await c.close();
   }, 180_000);
 
+  it("says the model has no such element only to a script that read all of it (#537)", async () => {
+    const c = await connect();
+    const whole = await run(c, script('    ctx.model.get("no-such-id");', "{ all: true }"), { all: true });
+    expect(whole).toMatchObject({ status: "stopped", code: "script_error", nothing_changed: true });
+    expect(String(whole.message)).toContain('There is no element "no-such-id" in the model this script read');
+    expect(JSON.stringify(whole)).not.toContain("reads.ids");
+    // level-1 is in the model, unread. The words don't say so.
+    const [there, absent] = [await run(c, script('    ctx.model.get("level-1");', "{}"), {}), await run(c, script('    ctx.model.get("level-x");', "{}"), {})];
+    expect(String(there.message)).toContain('Add "level-1" to reads.ids');
+    expect(String(there.message).replaceAll("level-1", "ID")).toBe(String(absent.message).replaceAll("level-x", "ID"));
+    await c.close();
+  }, 180_000);
+
   it("reports a kit error as script_error", async () => {
     const c = await connect();
     const stopped = await run(c, script('    ctx.edit({ type: "batch_edits", label: "nested", commands: [] });'));
