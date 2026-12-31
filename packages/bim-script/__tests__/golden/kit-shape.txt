@@ -1446,8 +1446,6 @@ structural.masonryWallOf :: masonryWallOf(ctx: ScriptContext, id: string): Mason
 structural.masonryWalls :: masonryWalls(ctx: ScriptContext): MasonryWallInfo[]
 structural.metalDeckChecks :: metalDeckChecks(ctx: ScriptContext, deckIds?: string | readonly string[]): MetalDeckCheck[]
 structural.ndsCodeOfRecord :: ndsCodeOfRecord(ctx: ScriptContext): NdsCodeOfRecordInfo
-structural.ndsTimberColumnBlock :: ndsTimberColumnBlock(spec: NdsTimberColumnBlockSpec): NdsTimberColumnBlockResult
-structural.ndsTimberColumnCheck :: ndsTimberColumnCheck(ctx: ScriptContext, spec: NdsTimberColumnCheckSpec): NdsTimberColumnCheckResult
 structural.padFootingAssembly :: padFootingAssembly(ctx: ScriptContext, input: PadFootingAssemblyInputSpec): PadFootingAssemblyResult
 structural.padFootingAssemblyFromModel :: padFootingAssemblyFromModel(ctx: ScriptContext, spec: PadFootingFromModelSpec): PadFootingFromModelResult
 structural.padFootingAssemblyStale :: padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult

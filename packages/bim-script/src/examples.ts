@@ -3098,6 +3098,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "timber", "lumber", "header", "joist", "beam", "built-up", "plies", "LVL", "NDS", "allowable stress design", "bending", "shear", "bearing", "deflection", "size a beam", "calculation block", "struct.wood_beam"],
   },
   {
+    name: "wood-timber-post",
+    title: "Solid timber post with wind on both axes (NDS)",
+    builds: "Checks a solid sawn timber post with struct.wood_beam_column: column stability on both axes and bending from wind on the strong and weak axes. The loads and design values are sample numbers: replace them with your Table 4D values.",
+    topics: ["structural", "wood", "timber", "post", "timber column", "6x6", "beam-column", "biaxial bending", "NDS", "struct.wood_beam_column"],
+  },
+  {
     name: "storm-layout",
     title: "Storm network",
     builds: "Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.",
@@ -3255,12 +3261,6 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)",
     builds: "Runs struct.asce7_seismic_drift via structural.seismicDriftCheck on a synthetic 3-story frame: amplified deflection δ_x = C_d·δ_xe/I_e (Eq. 12.8-15), story drift Δ_x and drift ratio Δ_x/h_sx against Table 12.12-1 allowable drift, and §12.8.7 P-Delta stability coefficient θ (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (not_required / amplify / potentially_unstable), and a_d = 1/(1-θ) amplification. Shows null + 'Not checked' warnings when allowable_drift_ratio or P_x/V_x are omitted, then places the live calculation block via structural.seismicDriftBlock + documents.placeCalcBlock.",
     topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
-  },
-  {
-    name: "nds-timber-column",
-    title: "NDS-2024 timber column buckling (CP) and combined bending (Eq. 3.9-3)",
-    builds: "Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 DF-Larch No. 1 ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.",
-    topics: ["structural calc", "timber column", "wood column", "glulam column", "sawn lumber", "column buckling", "column stability", "CP", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "ASD", "LRFD", "structural.ndsTimberColumnCheck", "structural.ndsTimberColumnBlock", "struct.nds_timber_column", "calc block"],
   },
   {
     name: "rc-beam-torsion",

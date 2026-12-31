@@ -645,19 +645,6 @@ export type {
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
 export type {
-  NdsTimberColumnBearingAdvisory,
-  NdsTimberColumnBlockResult,
-  NdsTimberColumnBlockSpec,
-  NdsTimberColumnCheckResult,
-  NdsTimberColumnCheckSpec,
-  NdsTimberColumnDesignBasis,
-  NdsTimberColumnGoverningAxis,
-  NdsTimberColumnMemberType,
-  NdsTimberColumnPresetId,
-  NdsTimberColumnResult,
-  NdsTimberColumnStatus,
-} from "./kit-nds-timber-column";
-export type {
   RcBeamTorsionBlockResult,
   RcBeamTorsionBlockSpec,
   RcBeamTorsionCheckResult,
