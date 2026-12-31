@@ -86,4 +86,6 @@ export * from "./street-reference";
 export * from "./pack";
 export * from "./bucket-cut";
 export * from "./bucket-replay";
+export * from "./pavement-design";
+export * from "./pavement-design-sheet";
 export { SITE_SAFETY_ZONE_SERIES_FORM, SITE_SAFETY_ZONES_FORM } from "./site-safety-form";

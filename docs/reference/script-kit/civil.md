@@ -36,6 +36,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.joinCadSurveyPipe`](#civiljoincadsurveypipe): Joins one named open end of a surveyed site pipe to one named open end of an existing site pipe (`civil.cad_survey_join`, then `connect_runs`).
 - [`civil.placeInletChart`](#civilplaceinletchart): Places a live printable FHWA HEC-22 Inlet Capacity Curve chart (`civil.inlet_capacity_curve`) onto a sheet.
 - [`civil.fireFlow`](#civilfireflow): ISO/IFC Appendix B fire flow, duration & storage (`civil.fire_flow`).
+- [`civil.aashtoPavementDesign`](#civilaashtopavementdesign): AASHTO 1993 flexible (HMA) and rigid (JPCP) pavement thickness design (`civil.aashto_pavement_design`): direct or compound-growth 18-kip ESALs, reliability ZR, exact required structural number SN_req with layered SN, base/subbase protection, and Table 3.1 minimum thickness checks (flexible), or exact required PCC slab thickness D_req with ESAL capacity, JPCP joint spacing (<= min(24*D, 15 ft)), and dowel bar recommendation (rigid).
+- [`civil.aashtoPavementDesignBlock`](#civilaashtopavementdesignblock): Build a live `civil.aashto_pavement_design` AASHTO 1993 pavement thickness design calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`civil.utilityDemand`](#civilutilitydemand): Potable water & Harmon sanitary GPD/GPM demand (`civil.utility_demand`).
 - [`civil.pressureHydraulics`](#civilpressurehydraulics): Hazen-Williams head loss, residual PSI & AWWA M41 thrust (`civil.pressure_hydraulics`).
 - [`civil.sanitaryHydraulics`](#civilsanitaryhydraulics): Ten States sanitary slope, Manning partial flow & velocity (`civil.sanitary_hydraulics`).
@@ -1020,6 +1022,84 @@ export default defineScript({
   run(ctx) {
     const ff = civil.fireFlow(ctx, { areaFt2: 18000, constructionType: "IIB", sprinklerReductionPct: 50 });
     ctx.report("Fire flow", ff);
+  },
+});
+```
+
+</details>
+
+## civil.aashtoPavementDesign
+
+AASHTO 1993 flexible (HMA) and rigid (JPCP) pavement thickness design (`civil.aashto_pavement_design`): direct or compound-growth 18-kip ESALs, reliability ZR, exact required structural number SN_req with layered SN, base/subbase protection, and Table 3.1 minimum thickness checks (flexible), or exact required PCC slab thickness D_req with ESAL capacity, JPCP joint spacing (<= min(24*D, 15 ft)), and dowel bar recommendation (rigid). Read-only.
+
+```ts
+aashtoPavementDesign(ctx: ScriptContext, spec: CivilAashtoPavementSpec): CivilAashtoPavementResult
+```
+
+Topics: civil, pavement, pavement design, pavement thickness, aashto, aashto 1993, flexible pavement, rigid pavement, hma, asphalt, jpcp, pcc slab, concrete pavement, structural number, esal, w18, resilient modulus, subgrade modulus, dowel bars, joint spacing, civil.aashto_pavement_design
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const flex = civil.aashtoPavementDesign(ctx, {
+      mark: "PV-FLEX-1",
+      pavement_type: "flexible",
+      design_esal_w18: 5_000_000,
+      reliability_pct: 95,
+      subgrade_mr_psi: 5_000,
+      base_mr_psi: 30_000,
+      layers: [
+        { name: "HMA Surface", role: "surface", thickness_in: 6.5, layer_coeff_a: 0.44 },
+        { name: "Crushed Base", role: "base", thickness_in: 10.0, layer_coeff_a: 0.14, drainage_coeff_m: 1.0 },
+        { name: "Granular Subbase", role: "subbase", thickness_in: 14.0, layer_coeff_a: 0.11, drainage_coeff_m: 1.0 },
+      ],
+    });
+    ctx.report("Flexible pavement", { status: flex.status, snReq: flex.detail.flexible?.snRequired, snProv: flex.detail.flexible?.snProvided });
+  },
+});
+```
+
+</details>
+
+## civil.aashtoPavementDesignBlock
+
+Build a live `civil.aashto_pavement_design` AASHTO 1993 pavement thickness design calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Supports both flexible (HMA layered section) and rigid (JPCP slab) pavement modes.
+
+```ts
+aashtoPavementDesignBlock(spec: CivilAashtoPavementSpec): CivilAashtoPavementBlockResult
+```
+
+Topics: civil, pavement, pavement design, pavement sheet block, aashto, aashto 1993, calc block, flexible pavement, rigid pavement, jpcp, hma, civil.aashto_pavement_design
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, civil, documents, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-502", name: "AASHTO 1993 Pavement Design", discipline: "civil" });
+    const block = civil.aashtoPavementDesignBlock({
+      mark: "PV-RIGID-1",
+      pavement_type: "rigid",
+      design_esal_w18: 5_100_000,
+      reliability_pct: 95,
+      pcc_modulus_rupture_sc_psi: 650,
+      pcc_elastic_modulus_ec_psi: 4_200_000,
+      subgrade_k_pci: 72,
+      load_transfer_j: 3.2,
+      drainage_coeff_cd: 1.0,
+      slab_thickness_in: 10.0,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "RIGID JPCP DESIGN", options: block.options });
   },
 });
 ```

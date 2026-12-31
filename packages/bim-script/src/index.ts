@@ -533,6 +533,20 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  CivilAashtoFlexibleDetail,
+  CivilAashtoFlexibleLayerResult,
+  CivilAashtoPavementBlockResult,
+  CivilAashtoPavementDetail,
+  CivilAashtoPavementResult,
+  CivilAashtoPavementSpec,
+  CivilAashtoRigidDetail,
+  CivilAashtoTrafficSummary,
+  CivilPavementDesignStatus,
+  CivilPavementLayerRole,
+  CivilPavementLayerSpec,
+  CivilPavementType,
+} from "./kit-pavement";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

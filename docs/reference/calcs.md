@@ -6,21 +6,22 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **31/134 calcs** (82 cases, 24 edge-of-range) — `civil`: 5/18 (12 cases, 5 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
-| `civil` | 4 / 17 | 8 | 4 |
+| `civil` | 5 / 18 | 12 | 5 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **30 / 133** | **78** | **23** |
+| **Total** | **31 / 134** | **82** | **24** |
 
 ## Calculations
 
 | Calc | Title | Domain | What it does | Checked against |
 | --- | --- | --- | --- | --- |
+| `civil.aashto_pavement_design` | AASHTO 1993 flexible (HMA) & rigid (JPCP) pavement thickness design | civil | Computes AASHTO 1993 required flexible structural number SN_req (with layered SN evaluation, base/subbase protection, and Table 3.1 minimum thicknesses) or rigid JPCP PCC slab thickness D_req (with ESAL capacity, joint spacing <= min(24*D, 15 ft), and dowel bar guidance) from direct ESALs or compound traffic growth. | 4 (4 hand; 1 edge) |
 | `civil.design_storm` | Alternating-block design storm | civil | Builds a design storm hyetograph from rainfall depths by duration, so each shorter duration inside the storm holds its published depth. | none yet |
 | `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented. | none yet |
 | `civil.earthwork_balance` | Earthwork balance and subgrade takeoff | civil | Construction-grade earthwork balance between existing and proposed grading TINs: topsoil stripping, polygonal subgrade stratum deductions (pavement, sidewalk, slab), cut shrink and fill swell conversion, cut/fill depth bands, and per-zone summaries in cubic yards and cubic metres. | none yet |

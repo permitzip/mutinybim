@@ -168,6 +168,11 @@ const CHECKS: readonly (readonly [string, string])[] = [
   // Only a sampled path has a station.
   ["SurfaceSample", 'Same<K.SurfaceSample, Omit<NonNullable<ReturnType<typeof R.building.surfaceElevation>>, "stationMm">>'],
   ["CivilImportLandXmlPipeNetworksSpec", "Same<K.CivilImportLandXmlPipeNetworksSpec, R.CivilImportLandXmlPipeNetworksSpec>"],
+  ["CivilAashtoPavementSpec", "Same<K.CivilAashtoPavementSpec, R.CivilAashtoPavementSpec>"],
+  ["CivilPavementLayerSpec", "Same<K.CivilPavementLayerSpec, R.CivilPavementLayerSpec>"],
+  ["CivilAashtoPavementDetail", "Same<K.CivilAashtoPavementDetail, R.CivilAashtoPavementDetail>"],
+  ["CivilAashtoPavementResult", 'Same<Omit<K.CivilAashtoPavementResult, "calculation">, Omit<R.CivilAashtoPavementResult, "calculation">>'],
+  ["CivilAashtoPavementBlockResult", "Same<K.CivilAashtoPavementBlockResult, R.CivilAashtoPavementBlockResult>"],
   ["HandoffAreaBasis", "Same<K.HandoffAreaBasis, G.HandoffAreaBasis>"],
   ["RunAngleConstraintsInput", "Same<K.RunAngleConstraintsInput, G.RunAngleConstraintsInput>"],
   ["DraftingCategory", "SameUnion<K.DraftingCategory, G.DraftingCategory>"],

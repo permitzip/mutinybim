@@ -3064,6 +3064,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "storm network", "pitched storm", "invert", "manhole", "catch basin"],
   },
   {
+    name: "civil-pavement-design",
+    title: "AASHTO 1993 flexible (HMA) and rigid (JPCP) pavement thickness design",
+    builds: "Evaluates a 3-layer flexible HMA arterial pavement section (compound traffic growth ESALs, exact SN_req, base protection, Table 3.1 minimum thicknesses) and a rigid JPCP concrete slab (exact D_req, ESAL capacity, max joint spacing, and dowel bar recommendation) using civil.aashtoPavementDesign and places both live calculation blocks onto Sheet C-502.",
+    topics: ["civil", "pavement", "pavement design", "pavement thickness", "aashto", "aashto 1993", "flexible pavement", "rigid pavement", "hma", "asphalt", "jpcp", "pcc slab", "structural number", "esal", "w18", "resilient modulus", "dowel bars", "joint spacing", "C-502", "civil.aashtoPavementDesign", "civil.aashtoPavementDesignBlock"],
+  },
+  {
     name: "civil-site",
     title: "Civil site grading, CRS & storm profile",
     builds: "Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1\" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1\" = 50' H, 1\" = 5' V).",

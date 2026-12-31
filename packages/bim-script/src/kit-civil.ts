@@ -55,6 +55,13 @@ import {
   type CivilStandardNarrativeSummary,
   type CivilStandardNarrativesFilter,
 } from "./kit-civil-library";
+import {
+  aashtoPavementDesign,
+  aashtoPavementDesignBlock,
+  type CivilAashtoPavementBlockResult,
+  type CivilAashtoPavementResult,
+  type CivilAashtoPavementSpec,
+} from "./kit-pavement";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -3385,5 +3392,25 @@ export const civil = {
     options?: CivilPlaceNarrativeBlockOptions,
   ): CivilPlacedNarrativeBlock {
     return placeNarrativeBlock(ctx, sheet, at, narrativeId, options);
+  },
+
+  /**
+   * Computes AASHTO 1993 flexible (HMA) or rigid (JPCP) pavement thickness design
+   * (`civil.aashto_pavement_design`): cumulative design 18-kip ESALs (direct or compound
+   * traffic growth), reliability normal deviate ZR, required structural number SN_req with
+   * layered SN / base-subbase protection / Table 3.1 minimum thickness checks (flexible),
+   * or required PCC slab thickness D_req with ESAL capacity, JPCP joint spacing, and dowel
+   * bar guidance (rigid). Read-only.
+   */
+  aashtoPavementDesign(ctx: ScriptContext, spec: CivilAashtoPavementSpec): CivilAashtoPavementResult {
+    return aashtoPavementDesign(ctx, spec);
+  },
+
+  /**
+   * Builds a live `civil.aashto_pavement_design` calculation sheet block spec (`{ template, options }`)
+   * ready for `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+   */
+  aashtoPavementDesignBlock(spec: CivilAashtoPavementSpec): CivilAashtoPavementBlockResult {
+    return aashtoPavementDesignBlock(spec);
   },
 };

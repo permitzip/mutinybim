@@ -19265,6 +19265,147 @@ export interface CivilFireFlowSpec {
   /** Floor on the required flow. Default 1,500 gpm, or 1,000 with a sprinkler reduction. */
   readonly minFireFlowGpm?: number;
 }
+export type CivilPavementType = "flexible" | "rigid";
+export type CivilPavementLayerRole = "surface" | "base" | "subbase";
+export type CivilPavementDesignStatus = "PASS" | "FAIL";
+export interface CivilPavementLayerSpec {
+  readonly name: string;
+  readonly role: CivilPavementLayerRole;
+  readonly thickness_in: number;
+  readonly layer_coeff_a: number;
+  readonly drainage_coeff_m?: number;
+}
+export interface CivilAashtoPavementSpec {
+  readonly mark?: string;
+  readonly pavement_type: CivilPavementType;
+  readonly design_esal_w18?: number;
+  readonly initial_aadt?: number;
+  readonly truck_pct?: number;
+  readonly truck_factor?: number;
+  readonly directional_distribution?: number;
+  readonly lane_distribution?: number;
+  readonly annual_growth_rate_pct?: number;
+  readonly design_life_years?: number;
+  readonly reliability_pct: number;
+  readonly overall_std_dev_s0?: number;
+  readonly initial_serviceability_p0?: number;
+  readonly terminal_serviceability_pt?: number;
+  readonly subgrade_mr_psi?: number;
+  readonly base_mr_psi?: number;
+  readonly subbase_mr_psi?: number;
+  readonly layers?: readonly CivilPavementLayerSpec[];
+  readonly pcc_modulus_rupture_sc_psi?: number;
+  readonly pcc_elastic_modulus_ec_psi?: number;
+  readonly subgrade_k_pci?: number;
+  readonly load_transfer_j?: number;
+  readonly drainage_coeff_cd?: number;
+  readonly slab_thickness_in?: number;
+}
+export interface CivilAashtoTrafficSummary {
+  readonly mode: "direct_esal" | "traffic_growth";
+  readonly designEsalW18: number;
+  readonly log10W18: number;
+  readonly initialAadt: number | null;
+  readonly truckPct: number | null;
+  readonly truckFactor: number | null;
+  readonly directionalDistribution: number | null;
+  readonly laneDistribution: number | null;
+  readonly annualGrowthRatePct: number | null;
+  readonly designLifeYears: number | null;
+  readonly firstYearEsal: number | null;
+  readonly growthFactor: number | null;
+}
+export interface CivilAashtoFlexibleLayerResult {
+  readonly name: string;
+  readonly role: CivilPavementLayerRole;
+  readonly thicknessIn: number;
+  readonly layerCoeffA: number;
+  readonly drainageCoeffM: number;
+  readonly snContribution: number;
+}
+export interface CivilAashtoFlexibleDetail {
+  readonly subgradeMrPsi: number;
+  readonly baseMrPsi: number | null;
+  readonly subbaseMrPsi: number | null;
+  readonly snRequired: number;
+  readonly layers: readonly CivilAashtoFlexibleLayerResult[];
+  readonly layersSupplied: boolean;
+  readonly snSurfaceProvided: number;
+  readonly snBaseProvided: number;
+  readonly snSubbaseProvided: number;
+  readonly snProvided: number;
+  readonly snMargin: number;
+  readonly snUtilization: number;
+  readonly capacityW18: number;
+  readonly esalDemandCapacityRatio: number;
+  readonly totalThicknessIn: number;
+  readonly surfaceThicknessIn: number;
+  readonly baseThicknessIn: number;
+  readonly minThicknessTier: string;
+  readonly minSurfaceThicknessIn: number;
+  readonly minBaseThicknessIn: number;
+  readonly minSurfaceOk: boolean;
+  readonly minBaseOk: boolean;
+  readonly sn1RequiredOverBase: number | null;
+  readonly baseProtectionOk: boolean | null;
+  readonly sn2RequiredOverSubbase: number | null;
+  readonly subbaseProtectionOk: boolean | null;
+  readonly overallSnOk: boolean;
+  readonly recommendedSurfaceIn: number;
+  readonly recommendedBaseIn: number | null;
+}
+export interface CivilAashtoRigidDetail {
+  readonly pccModulusRuptureScPsi: number;
+  readonly pccElasticModulusEcPsi: number;
+  readonly subgradeKPci: number;
+  readonly loadTransferJ: number;
+  readonly drainageCoeffCd: number;
+  readonly domainPoleIn: number;
+  readonly branchFloorIn: number;
+  readonly minimumGoverned: boolean;
+  readonly dRequiredIn: number;
+  readonly slabThicknessSupplied: boolean;
+  readonly dEvaluatedIn: number;
+  readonly dRecommendedIn: number;
+  readonly dMarginIn: number;
+  readonly thicknessUtilization: number;
+  readonly capacityW18: number;
+  readonly esalDemandCapacityRatio: number;
+  readonly slabThicknessOk: boolean;
+  readonly maxJointSpacingFt: number;
+  readonly jointSpacingFormula: string;
+  readonly dowelBarsRecommended: boolean;
+  readonly dowelBarReason: string;
+  readonly recommendedDowelDiameterIn: number | null;
+  readonly recommendedDowelLengthIn: number | null;
+  readonly recommendedDowelSpacingIn: number | null;
+}
+export interface CivilAashtoPavementDetail {
+  readonly mark: string | null;
+  readonly pavementType: CivilPavementType;
+  readonly status: CivilPavementDesignStatus;
+  readonly failedChecks: readonly string[];
+  readonly traffic: CivilAashtoTrafficSummary;
+  readonly reliabilityPct: number;
+  readonly zr: number;
+  readonly s0: number;
+  readonly p0: number;
+  readonly pt: number;
+  readonly deltaPsi: number;
+  readonly flexible: CivilAashtoFlexibleDetail | null;
+  readonly rigid: CivilAashtoRigidDetail | null;
+  readonly disclaimer: string;
+}
+export interface CivilAashtoPavementResult {
+  readonly calc: "civil.aashto_pavement_design";
+  readonly status: CivilPavementDesignStatus;
+  readonly detail: CivilAashtoPavementDetail;
+  readonly calculation: RunResult;
+}
+export interface CivilAashtoPavementBlockResult {
+  readonly template: "civil.aashto_pavement_design";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilUtilityDemandUseSpec {
   readonly label?: string;
   readonly useType: "office" | "warehouse" | "industrial_flex" | "retail" | "restaurant" | "assembly" | "residential" | "medical";
