@@ -87,11 +87,11 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
 
   const previewUrl = (model: string, file: string) => origin + "/models/" + model + "/cover-preview/" + file;
   const unavailable = () => new ReleaseRefusal(404, "This cover is unavailable.");
-  async function lookupCover(user: UserRow, model: string, target: Target) {
+  async function lookupCover(user: UserRow, model: string, target: Target, missing: () => ReleaseRefusal = unavailable) {
     const item = target.id === target.link
       ? (await releases.companyCovers(user.id, model)).find(r => r.link === target.link)
       : await releases.resolve(target.id, user.id);
-    if (!item || item.model !== model) throw unavailable();
+    if (!item || item.model !== model) throw missing();
     if (target.link !== item.link || target.coverVersion !== (item.coverVersion ?? "original")) {
       throw new ReleaseRefusal(409, "The cover, snapshot or access changed. Reload releases and check again.");
     }
@@ -149,8 +149,8 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
     if (request.source === "render" && (!file || !await eligibleRender(fileStore, file, item.model, item.revision))) throw stale;
     const confirm = async () => {
       await recheck();
-      const current = await lookup();
-      if (!current || current.id !== item.id || current.link !== item.link || current.details !== item.details) throw stale;
+      const current = await lookupCover(user, model, request, () => stale);
+      if (current.id !== item.id || current.link !== item.link || current.details !== item.details) throw stale;
     };
     if (!apply) {
       await confirm();
