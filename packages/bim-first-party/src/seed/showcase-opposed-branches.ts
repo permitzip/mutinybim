@@ -43,7 +43,7 @@ export function showcaseOpposedBranchesSheet(model: ModelState): readonly Comman
       props: { level: "Level 1", discipline: "fire_protection", scale: 32, viewTopMm: 12 * FT, showLineCodes: false, groupDisplay: { [GROUP]: "show" } } },
     ...ARMS.map((a) => tag(a.id, a.x + 3, a.side * 4)),
     tag("main", 11, 2),
-    { type: "create_sheet", sheetId: SHEET, number: "FP-612", name: "OPPOSED BRANCHES ON ONE CROSS", discipline: "fire_protection", group: "Fire protection", titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "FP-612", name: "SPRINKLER CROSSES", discipline: "fire_protection", group: "Fire protection", titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-fp612", sheetId: SHEET, viewId: PLAN, center: { x: 165, y: 95 }, scale: 32 },
     { type: "create_text_note", itemId: "note-fp612", ownerId: SHEET, at: { x: 28, y: 190 }, width: 285, textSize: 2.5,
       paragraphs: [
