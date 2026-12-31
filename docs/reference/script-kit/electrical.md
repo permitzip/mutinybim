@@ -44,6 +44,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setExtraConductors`](#electricalsetextraconductors): Replace all extra wires on one electrical link, or clear with [].
 - [`electrical.wirewayFill`](#electricalwirewayfill): Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366.
 - [`electrical.boxFill`](#electricalboxfill): Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition).
+- [`electrical.groundGridIeee80`](#electricalgroundgridieee80): Evaluate an AC substation or commercial grounding grid per IEEE Std 80-2013 (`electrical.ground_grid_ieee80`): surface layer derating Cs (Eq. 27), tolerable touch and step voltages (Eq. 29-34 for 50 kg or 70 kg), Onderdonk minimum conductor area (Eq. 37 / Table 1), Sverak grid resistance Rg (Eq. 57), ground potential rise GPR, and mesh (Em) and step (Es) voltages (Section 16.5, Eq. 85-97).
+- [`electrical.groundGridIeee80Block`](#electricalgroundgridieee80block): Build a live `electrical.ground_grid_ieee80` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock`, printing IEEE Std 80-2013 Sverak grid resistance Rg, GPR, tolerable vs computed touch/step voltages, Onderdonk conductor thermal check, and transferred potential advisories directly on a sheet.
 - [`electrical.supplyFromHost`](#electricalsupplyfromhost): Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`).
 - [`electrical.insertDisconnect`](#electricalinsertdisconnect): Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch.
 - [`electrical.removeDisconnect`](#electricalremovedisconnect): Removes a dedicated inline disconnect and restores the equipment connector to the existing panel circuit.
@@ -1728,6 +1730,155 @@ export default defineScript({
         issues: answer.run.issues.map((i) => i.message),
       });
     }
+  },
+});
+```
+
+</details>
+
+## electrical.groundGridIeee80
+
+Evaluate an AC substation or commercial grounding grid per IEEE Std 80-2013 (`electrical.ground_grid_ieee80`): surface layer derating Cs (Eq. 27), tolerable touch and step voltages (Eq. 29-34 for 50 kg or 70 kg), Onderdonk minimum conductor area (Eq. 37 / Table 1), Sverak grid resistance Rg (Eq. 57), ground potential rise GPR, and mesh (Em) and step (Es) voltages (Section 16.5, Eq. 85-97). Flags transferred potential when GPR exceeds Etouch and Rg > 5 ohm. Read only.
+
+```ts
+groundGridIeee80(ctx: ScriptContext, spec: GroundGridIeee80Spec): GroundGridIeee80CheckResult
+```
+
+Topics: grounding grid, ground grid, IEEE 80, IEEE Std 80-2013, substation grounding, touch voltage, step voltage, mesh voltage, ground potential rise, GPR, Sverak, Onderdonk, soil resistivity, surface layer derating, ground rods, electrical.ground_grid_ieee80
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, electrical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.groundGridIeee80(ctx, {
+      mark: "SUB-MAT-1",
+      lx_m: 20,
+      ly_m: 15,
+      d_m: 2.5,
+      h_m: 0.6,
+      n_rods: 8,
+      lr_m: 3.0,
+      rho_ohm_m: 100,
+      rho_s_ohm_m: 3000,
+      hs_m: 0.15,
+      if_a: 2500,
+      sf: 0.7,
+      xr_ratio: 15,
+      tf_s: 0.5,
+      body_weight: "50kg",
+      conductor_material: "copper_annealed",
+      cond_area_mm2: 107.2,
+      d_cond_mm: 13.4,
+    });
+    ctx.report("Grounding grid check", { status: res.status, rgOhm: res.detail.rgOhm, gprV: res.detail.gprV, emV: res.detail.emV, etouchV: res.detail.etouchV });
+  },
+});
+```
+
+</details>
+
+## electrical.groundGridIeee80Block
+
+Build a live `electrical.ground_grid_ieee80` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock`, printing IEEE Std 80-2013 Sverak grid resistance Rg, GPR, tolerable vs computed touch/step voltages, Onderdonk conductor thermal check, and transferred potential advisories directly on a sheet.
+
+```ts
+groundGridIeee80Block(spec: GroundGridIeee80Spec): GroundGridIeee80BlockResult
+```
+
+Topics: grounding grid block, ground grid sheet, IEEE 80 sheet, substation grounding calc block, touch and step voltage sheet, GPR calculation block, electrical.ground_grid_ieee80
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * IEEE Std 80-2013 substation & commercial grounding grid safety study.
+ *
+ * Evaluates a synthetic 20 m x 15 m commercial unit-substation grounding mat
+ * with eight 3.0 m perimeter rods and 0.15 m crushed-rock surfacing via
+ * `electrical.groundGridIeee80`, and places a live `electrical.ground_grid_ieee80`
+ * calculation block onto sheet E-705 via `electrical.groundGridIeee80Block` and
+ * `documents.placeCalcBlock`.
+ *
+ * Synthetic demonstration inputs only; verify field soil resistivity (IEEE Std 81)
+ * and utility fault studies before issue.
+ *
+ * Run it: `npm run example -- ground-grid-ieee80`.
+ */
+import { defineScript, documents, electrical, units, type GroundGridIeee80Spec } from "@permitzip/bim-script";
+
+const GRID_SPEC: GroundGridIeee80Spec = {
+  mark: "SUB-MAT-1",
+  lx_m: 20,
+  ly_m: 15,
+  d_m: 2.5,
+  h_m: 0.6,
+  n_rods: 8,
+  lr_m: 3.0,
+  rho_ohm_m: 100,
+  rho_s_ohm_m: 3000,
+  hs_m: 0.15,
+  if_a: 2500,
+  sf: 0.7,
+  xr_ratio: 15,
+  freq_hz: 60,
+  tf_s: 0.5,
+  cp: 1.0,
+  body_weight: "50kg",
+  conductor_material: "copper_annealed",
+  cond_area_mm2: 107.2,
+  d_cond_mm: 13.4,
+  ta_c: 40,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "viewport"] },
+  parameters: {},
+  notes: { publicNote: "Place live IEEE Std 80-2013 grounding grid calculation block on sheet E-705." },
+  run(ctx) {
+    const check = electrical.groundGridIeee80(ctx, GRID_SPEC);
+    const d = check.detail;
+    ctx.report("IEEE Std 80-2013 grounding grid", {
+      mark: d.mark,
+      status: check.status,
+      rgOhm: Number(d.rgOhm.toFixed(4)),
+      gprV: Number(d.gprV.toFixed(1)),
+      emV: Number(d.emV.toFixed(1)),
+      etouchV: Number(d.etouchV.toFixed(1)),
+      touchUtilization: Number(d.touchUtilization.toFixed(3)),
+      esV: Number(d.esV.toFixed(1)),
+      estepV: Number(d.estepV.toFixed(1)),
+      stepUtilization: Number(d.stepUtilization.toFixed(3)),
+      amm2Min: Number(d.amm2Min.toFixed(2)),
+      condAreaMm2: d.condAreaMm2,
+      conductorOk: d.conductorOk,
+      advisories: d.advisories,
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: "E-705",
+      name: "GROUNDING GRID CALCULATION (IEEE 80)",
+      discipline: "electrical",
+    });
+    const block = electrical.groundGridIeee80Block(GRID_SPEC);
+    const blockId = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      {
+        title: "SUB-MAT-1 GROUNDING GRID SAFETY (IEEE STD 80-2013)",
+        caption: "Live IEEE 80-2013 Sverak Rg, GPR, mesh & step voltage check",
+        options: block.options,
+      },
+    );
+    ctx.report("Sheet block", { sheetNumber: "E-705", blockId, template: block.template });
+    ctx.label(`Place IEEE 80-2013 grounding grid calc block on E-705 (${check.status})`);
   },
 });
 ```

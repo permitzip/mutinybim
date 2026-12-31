@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "ground-grid-ieee80", title: "IEEE Std 80-2013 substation & commercial grounding grid safety study",
+    builds: "Evaluates a synthetic 20 m x 15 m commercial unit-substation grounding mat with eight 3.0 m perimeter rods and crushed-rock surfacing via `electrical.groundGridIeee80`, and places a live `electrical.ground_grid_ieee80` calculation block onto sheet E-705 via `electrical.groundGridIeee80Block` and `documents.placeCalcBlock`.",
+    topics: ["grounding grid", "ground grid", "IEEE 80", "IEEE Std 80-2013", "substation grounding", "touch voltage", "step voltage", "mesh voltage", "ground potential rise", "GPR", "Sverak", "Onderdonk", "E-705", "electrical.groundGridIeee80", "electrical.groundGridIeee80Block", "electrical.ground_grid_ieee80"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

@@ -10,6 +10,7 @@ import { motorCircuit, motorCircuitInput } from "./motor";
 import { CIRCUIT_SYSTEMS, sizeCircuit, sizeCircuitInput } from "./size-circuit";
 import { serviceSize, serviceSizeInput } from "./service-size";
 import { faultCurrent, faultCurrentInput } from "./fault-current";
+import { GROUND_GRID_IEEE80_CALC } from "./ground-grid-ieee80";
 import { PHOTOMETRIC_CALCS } from "../photometrics/calcs";
 
 function nec(ctx: CalcContext): NecEdition {
@@ -334,7 +335,9 @@ export const faultCurrentCalc = defineCalc({
   run: (input) => faultCurrent(input),
 });
 
-export const ELECTRICAL_CALCS = [sizeCircuitCalc, demandLoadCalc, conductorAmpacityCalc, voltageDropCalc, egcCalc, conduitFillCalc, wirewayFillCalc, boxFillCalc, motorCircuitCalc, serviceSizeCalc, ...PHOTOMETRIC_CALCS] as const;
+export { GROUND_GRID_IEEE80_CALC };
+
+export const ELECTRICAL_CALCS = [sizeCircuitCalc, demandLoadCalc, conductorAmpacityCalc, voltageDropCalc, egcCalc, conduitFillCalc, wirewayFillCalc, boxFillCalc, motorCircuitCalc, serviceSizeCalc, GROUND_GRID_IEEE80_CALC, ...PHOTOMETRIC_CALCS] as const;
 
 /** Calcs that run only where the preview flag is on (bim_run_calc reads it). */
 export const PREVIEW_ELECTRICAL_CALCS = [faultCurrentCalc] as const;

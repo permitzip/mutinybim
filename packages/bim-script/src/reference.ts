@@ -16398,6 +16398,112 @@ export interface BoxFillSpec {
   /** Left out, the project's recorded electrical code decides. */
   readonly necEdition?: "2020" | "2023";
 }
+export type GroundGridBodyWeight = "50kg" | "70kg";
+export type GroundGridConductorMaterial = "copper_annealed" | "copper_clad_steel_40" | "copper_clad_steel_30";
+export type GroundGridStatus = "PASS" | "FAIL";
+/** Inputs for IEEE Std 80-2013 AC substation and commercial grounding grid evaluation (electrical.groundGridIeee80 / electrical.groundGridIeee80Block). */
+export interface GroundGridIeee80Spec {
+  readonly mark?: string;
+  readonly lx_m: number;
+  readonly ly_m: number;
+  readonly d_m: number;
+  readonly h_m: number;
+  readonly n_rods?: number;
+  readonly lr_m?: number;
+  readonly rho_ohm_m: number;
+  readonly rho_s_ohm_m?: number;
+  readonly hs_m?: number;
+  readonly if_a: number;
+  readonly sf?: number;
+  readonly df?: number;
+  readonly xr_ratio?: number;
+  readonly freq_hz?: 50 | 60;
+  readonly tf_s: number;
+  readonly cp?: number;
+  readonly body_weight?: GroundGridBodyWeight;
+  readonly conductor_material?: GroundGridConductorMaterial;
+  readonly d_cond_mm?: number;
+  readonly cond_area_mm2?: number;
+  readonly ta_c?: number;
+}
+export interface GroundGridIeee80Result {
+  readonly mark: string | null;
+  readonly status: GroundGridStatus;
+  readonly failedChecks: readonly string[];
+  readonly advisories: readonly string[];
+  readonly lxM: number;
+  readonly lyM: number;
+  readonly dM: number;
+  readonly hM: number;
+  readonly areaM2: number;
+  readonly perimeterM: number;
+  readonly nxConductors: number;
+  readonly nyConductors: number;
+  readonly lcM: number;
+  readonly nRods: number;
+  readonly lrSingleM: number;
+  readonly lrTotalM: number;
+  readonly ltM: number;
+  readonly rhoOhmM: number;
+  readonly rhoSOhmM: number;
+  readonly effectiveSurfaceRhoOhmM: number;
+  readonly hsM: number;
+  readonly cs: number;
+  readonly bodyWeight: GroundGridBodyWeight;
+  readonly kBody: number;
+  readonly tfS: number;
+  readonly etouchV: number;
+  readonly estepV: number;
+  readonly ifA: number;
+  readonly sf: number;
+  readonly cp: number;
+  readonly df: number;
+  readonly dfSource: "given" | "xr_ratio" | "default";
+  readonly xrRatio: number | null;
+  readonly freqHz: 50 | 60;
+  readonly taOffsetS: number | null;
+  readonly igA: number;
+  readonly conductorMaterial: GroundGridConductorMaterial;
+  readonly conductorMaterialLabel: string;
+  readonly taC: number;
+  readonly dCondMm: number;
+  readonly condAreaMm2: number;
+  readonly amm2Min: number;
+  readonly conductorUtilization: number;
+  readonly conductorOk: boolean;
+  readonly rgOhm: number;
+  readonly gprV: number;
+  readonly na: number;
+  readonly nb: number;
+  readonly nc: number;
+  readonly nd: number;
+  readonly nEffective: number;
+  readonly kii: number;
+  readonly kh: number;
+  readonly km: number;
+  readonly ki: number;
+  readonly lmM: number;
+  readonly emV: number;
+  readonly touchUtilization: number;
+  readonly touchOk: boolean;
+  readonly ks: number;
+  readonly lsM: number;
+  readonly esV: number;
+  readonly stepUtilization: number;
+  readonly stepOk: boolean;
+  readonly gprExceedsEtouch: boolean;
+  readonly rgExceeds5Ohm: boolean;
+}
+export interface GroundGridIeee80CheckResult {
+  readonly calc: "electrical.ground_grid_ieee80";
+  readonly status: GroundGridStatus;
+  readonly detail: GroundGridIeee80Result;
+  readonly calculation: RunResult;
+}
+export interface GroundGridIeee80BlockResult {
+  readonly template: "electrical.ground_grid_ieee80";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 /** Defaults: id disc-<equipment id>, mark SD-<equipment mark>, a non-fused NEMA 3R/1 switch for ratingA (30 A), 900 mm to the side of the equipment at its height. */
 export interface InsertDisconnectSpec {
   readonly disconnectId?: string; readonly mark?: string; readonly typeId?: string; readonly fused?: boolean;

@@ -20,6 +20,7 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import { groundGrid } from "./kit-ground-grid";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -42,6 +43,16 @@ export type {
   AnnualDaylightWeatherSummary,
   HourlySkyPoint,
 } from "./kit-annual-daylight";
+
+export type {
+  GroundGridBodyWeight,
+  GroundGridConductorMaterial,
+  GroundGridIeee80BlockResult,
+  GroundGridIeee80CheckResult,
+  GroundGridIeee80Result,
+  GroundGridIeee80Spec,
+  GroundGridStatus,
+} from "./kit-ground-grid";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -919,6 +930,7 @@ export const electrical = {
   utilityBoundary,
   transformerCandidates,
   annualDaylightStudy,
+  ...groundGrid,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);

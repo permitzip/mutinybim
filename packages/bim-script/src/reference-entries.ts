@@ -5993,6 +5993,20 @@ export default defineScript({
     topics: ["box fill", "junction box size", "outlet box volume", "device box", "cubic inches", "too many wires in a box", "NEC 314.16", "volume allowance", "nec.box_fill"],
   },
   {
+    name: "electrical.groundGridIeee80",
+    summary: "Evaluate an AC substation or commercial grounding grid per IEEE Std 80-2013 (`electrical.ground_grid_ieee80`): surface layer derating Cs (Eq. 27), tolerable touch and step voltages (Eq. 29-34 for 50 kg or 70 kg), Onderdonk minimum conductor area (Eq. 37 / Table 1), Sverak grid resistance Rg (Eq. 57), ground potential rise GPR, and mesh (Em) and step (Es) voltages (Section 16.5, Eq. 85-97). Flags transferred potential when GPR exceeds Etouch and Rg > 5 ohm. Read only.",
+    signature: "groundGridIeee80(ctx: ScriptContext, spec: GroundGridIeee80Spec): GroundGridIeee80CheckResult",
+    example: `import { defineScript, electrical } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = electrical.groundGridIeee80(ctx, {\n      mark: "SUB-MAT-1",\n      lx_m: 20,\n      ly_m: 15,\n      d_m: 2.5,\n      h_m: 0.6,\n      n_rods: 8,\n      lr_m: 3.0,\n      rho_ohm_m: 100,\n      rho_s_ohm_m: 3000,\n      hs_m: 0.15,\n      if_a: 2500,\n      sf: 0.7,\n      xr_ratio: 15,\n      tf_s: 0.5,\n      body_weight: "50kg",\n      conductor_material: "copper_annealed",\n      cond_area_mm2: 107.2,\n      d_cond_mm: 13.4,\n    });\n    ctx.report("Grounding grid check", { status: res.status, rgOhm: res.detail.rgOhm, gprV: res.detail.gprV, emV: res.detail.emV, etouchV: res.detail.etouchV });\n  },\n});\n`,
+    topics: ["grounding grid", "ground grid", "IEEE 80", "IEEE Std 80-2013", "substation grounding", "touch voltage", "step voltage", "mesh voltage", "ground potential rise", "GPR", "Sverak", "Onderdonk", "soil resistivity", "surface layer derating", "ground rods", "electrical.ground_grid_ieee80"],
+  },
+  {
+    name: "electrical.groundGridIeee80Block",
+    summary: "Build a live `electrical.ground_grid_ieee80` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock`, printing IEEE Std 80-2013 Sverak grid resistance Rg, GPR, tolerable vs computed touch/step voltages, Onderdonk conductor thermal check, and transferred potential advisories directly on a sheet.",
+    signature: "groundGridIeee80Block(spec: GroundGridIeee80Spec): GroundGridIeee80BlockResult",
+    example: kitExampleSource("ground-grid-ieee80"),
+    topics: ["grounding grid block", "ground grid sheet", "IEEE 80 sheet", "substation grounding calc block", "touch and step voltage sheet", "GPR calculation block", "electrical.ground_grid_ieee80"],
+  },
+  {
     name: "electrical.supplyFromHost",
     summary: "Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`). They are then on the circuit feeding the part they hang on, appear as supplied when the head has one power input and the host has a single branch circuit, and their load counts on that circuit and panel (`ctx.read(\"electrical.loads\")` lists them with `throughHost`). A head with a circuit of its own counts there instead. Circuit multi-input devices directly. For a passive rail, declare load_va as zero to distinguish it from a missing load. `on: false` clears it.",
     signature: "supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]",
