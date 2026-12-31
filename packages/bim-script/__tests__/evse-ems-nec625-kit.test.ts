@@ -45,7 +45,7 @@ describe("electrical.evseEmsNec625 and electrical.evseEmsNec625Block", () => {
     expect(summary.reference_cases).toBe(4);
     expect(summary.ev_l2_garage).toMatchObject({ status: "PASS", managed_ocpd_a: 400, unmanaged_ocpd_a: 1000 });
     expect(summary.ev_dc_hub).toMatchObject({ status: "PASS", branch_ocpd_a: 250, managed_ocpd_a: 1000, disconnect_required: true });
-    expect(summary.ev_unmanaged_deck).toMatchObject({ status: "FAIL", service_headroom_ok: false, ems_required: true, recommended_ems_setpoint_a: 232 });
+    expect(summary.ev_unmanaged_deck).toMatchObject({ status: "FAIL", service_headroom_ok: false, ems_required: true, recommended_ems_setpoint_a: 182 });
     expect(summary.ev_oversubscribed_edge).toMatchObject({ status: "FAIL", j1772_min_current_ok: false });
 
     const steps = out.batches.flatMap((b) => b.commands);

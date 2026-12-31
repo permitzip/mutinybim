@@ -36,6 +36,22 @@ describe("electrical.evse_ems_nec625 calculation engine", () => {
     }
   });
 
+  it("sizes the heaviest line for one, two and three single-phase circuits on a three-phase service", () => {
+    const spec = { service_voltage_v: 208, phase: 3, level: "level_2_ac", charger_output_amps: 48 } as const;
+    for (const [count, peak] of [[1, 48], [2, 48 * Math.sqrt(3)], [3, 48 * Math.sqrt(3)], [4, 48 * Math.sqrt(7)]] as const) {
+      const { detail } = runEvseEmsNec625({ ...spec, charger_count: count });
+      expect(detail.unmanagedFeederAmps).toBeCloseTo(peak, 2);
+      expect(detail.managedFeederKva).toBeCloseTo(208 * 48 * count / 1000, 2);
+      expect(detail.managedMinAmpacityA).toBeCloseTo(1.25 * peak, 2);
+      expect(detail.serviceHeadroomOk).toBeNull();
+    }
+    const one = { ...spec, charger_count: 1, existing_service_amps: 400 };
+    expect(() => runEvseEmsNec625(one)).toThrow(/existing_peak_demand_amps/);
+    const managed = runEvseEmsNec625({ ...one, existing_peak_demand_amps: 0, ems_mode: "static_setpoint", ems_setpoint_amps: 32 });
+    expect(managed.detail.minAmpsPerCharger).toBe(32);
+    expect(managed.detail.managedFeederKva).toBe(6.66);
+  });
+
   it("enforces NEC 220.57 7,200 VA minimum per Level 2 EVSE when nameplate is lower", () => {
     // 24 A @ 208 V = 4,992 VA < 7,200 VA floor
     const out = runEvseEmsNec625({
@@ -59,9 +75,9 @@ describe("electrical.evse_ems_nec625 calculation engine", () => {
     expect(out.detail.status).toBe("PASS");
   });
 
-  it("handles dynamic_load_management to avoid a service upgrade", () => {
-    // Same 20 x 40 A deck on 600 A service (250 A peak, 10% reserve -> 290 A avail -> 232 A setpoint)
-    const out = runEvseEmsNec625({
+  it("checks measured peak and per-port limits at the dynamic setpoint", () => {
+    // Same 20 x 40 A deck on 600 A service (250 A peak, 10% reserve -> 227.5 A avail -> 182 A setpoint)
+    const spec = {
       mark: "EV-DLM",
       service_voltage_v: 208,
       phase: 3,
@@ -74,16 +90,21 @@ describe("electrical.evse_ems_nec625 calculation engine", () => {
       service_reserve_pct: 10,
       min_guaranteed_amps: 16,
       feeder_length_ft: 80,
-    });
-    expect(out.detail.availableEvseAmpacityA).toBeCloseTo(290, 1);
-    expect(out.detail.managedFeederAmps).toBeCloseTo(232, 1);
-    expect(out.detail.managedMinAmpacityA).toBeCloseTo(290, 1);
-    expect(out.detail.managedOcpdA).toBe(300);
-    expect(out.detail.minAmpsPerCharger).toBeCloseTo(20.09, 2);
+    } as const;
+    const out = runEvseEmsNec625(spec);
+    expect(out.detail.availableEvseAmpacityA).toBeCloseTo(227.5, 1);
+    expect(out.detail.managedFeederAmps).toBeCloseTo(182, 1);
+    expect(out.detail.managedMinAmpacityA).toBeCloseTo(227.5, 1);
+    expect(out.detail.managedOcpdA).toBe(250);
+    expect(out.detail.minAmpsPerCharger).toBeCloseTo(15.01, 2);
     expect(out.detail.serviceHeadroomOk).toBe(true);
     expect(out.detail.emsRequired).toBe(true);
-    expect(out.detail.serviceUpgradeRequired).toBe(false);
-    expect(out.detail.status).toBe("PASS");
+    expect(out.detail.serviceUpgradeRequired).toBe(true);
+    expect(out.detail.status).toBe("FAIL");
+    expect(out.detail.failedChecks).toContain("min_guaranteed_current");
+    const achievable = runEvseEmsNec625({ ...spec, min_guaranteed_amps: 15 });
+    expect(achievable.detail.serviceUpgradeRequired).toBe(false);
+    expect(achievable.detail.status).toBe("PASS");
   });
 
   it("flags service upgrade required when existing peak exhausts service headroom", () => {
@@ -98,7 +119,7 @@ describe("electrical.evse_ems_nec625 calculation engine", () => {
       existing_peak_demand_amps: 380,
       service_reserve_pct: 10,
     });
-    expect(out.detail.availableEvseAmpacityA).toBe(-20);
+    expect(out.detail.availableEvseAmpacityA).toBe(-115);
     expect(out.detail.serviceHeadroomOk).toBe(false);
     expect(out.detail.serviceUpgradeRequired).toBe(true);
     expect(out.detail.status).toBe("FAIL");

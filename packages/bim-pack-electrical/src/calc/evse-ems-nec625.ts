@@ -16,6 +16,7 @@ import {
   type Citation,
   type ConductorSize,
 } from "@permitzip/bim-calc";
+import { rotatingLineLoads } from "./line-currents";
 import { z } from "zod";
 import { EVSE_EMS_NEC625_CALC_ID, EVSE_EMS_NEC625_CALC_VERSION } from "./evse-ems-nec625-id";
 import { EVSE_EMS_NEC625_REFERENCES } from "./evse-ems-nec625-references";
@@ -125,7 +126,7 @@ export const evseEmsNec625InputSchema = z
     ems_setpoint_amps: z.number().positive().max(6000).optional().describe("EMS feeder continuous current setpoint (A). Required for static_setpoint; optional cap for dynamic_load_management."),
     min_guaranteed_amps: z.number().min(6).max(200).default(12).describe("Minimum guaranteed charging current per active vehicle at peak occupancy (A, default 12 A; SAE J1772 floor is 6 A)."),
     existing_service_amps: z.number().positive().max(10000).optional().describe("Existing building service or distribution panel rating (A) for NEC 220.87 / 750.30 headroom check."),
-    existing_peak_demand_amps: z.number().min(0).max(10000).optional().describe("Existing 12-month peak demand or non-EVSE demand (A) on the serving panel/service."),
+    existing_peak_demand_amps: z.number().min(0).max(10000).optional().describe("Measured 12-month maximum demand on the most heavily loaded line in amps, before the NEC 220.87 factor."),
     service_reserve_pct: z.number().min(0).max(50).default(10).describe("Reserved service headroom margin (%, default 10%)."),
     feeder_length_ft: z.number().positive().max(5000).default(100).describe("One-way feeder length from distribution panel to EVSE subpanel/hub (ft, default 100 ft)."),
     branch_length_ft: z.number().positive().max(1000).default(50).describe("One-way branch circuit length from EVSE panel to farthest charger (ft, default 50 ft)."),
@@ -168,6 +169,13 @@ export const evseEmsNec625InputSchema = z
         code: "custom",
         path: ["existing_service_amps"],
         message: "existing_service_amps and existing_peak_demand_amps are required for dynamic_load_management.",
+      });
+    }
+    if (v.existing_service_amps !== undefined && v.existing_peak_demand_amps === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["existing_peak_demand_amps"],
+        message: "Provide existing_peak_demand_amps for the existing service. An unknown load is not zero.",
       });
     }
     if (v.existing_peak_demand_amps !== undefined && v.existing_service_amps === undefined) {
@@ -248,7 +256,7 @@ export interface EvseEmsNec625Result {
   readonly branchLengthFt: number;
   readonly branchOcpdOk: boolean;
   readonly feederAmpacityOk: boolean;
-  readonly serviceHeadroomOk: boolean;
+  readonly serviceHeadroomOk: boolean | null;
   readonly j1772MinCurrentOk: boolean;
   readonly minGuaranteedCurrentOk: boolean;
   readonly voltageDropOk: boolean;
@@ -330,7 +338,6 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
   const i = evseEmsNec625InputSchema.parse(rawInput);
 
   const voltageToGroundV = i.service_voltage_v === 480 ? 277 : 120;
-  const feederPhaseFactor = i.phase === 3 ? SQRT3 : 1;
   // Level 2 AC EVSEs are single-phase (L-L 208 V or 240 V); DCFC uses the feeder phase configuration.
   const branchPhases: 1 | 3 = i.level === "level_2_ac" ? 1 : i.phase;
   const branchPhaseFactor = branchPhases === 3 ? SQRT3 : 1;
@@ -372,17 +379,18 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
   // 3. Unmanaged feeder load (NEC 220.57 + 625.41 125% continuous duty)
   const unmanagedTotalVa = branchCircuitCount * chargerNecDemandVa;
   const unmanagedFeederKva = unmanagedTotalVa / 1000;
-  const unmanagedFeederAmps = unmanagedTotalVa / (feederPhaseFactor * i.service_voltage_v);
+  const pairs = i.phase === 3 && branchPhases === 1 ? rotatingLineLoads(branchCircuitCount) : null;
+  const lineFactor = pairs?.peakFactor ?? branchCircuitCount;
+  const unmanagedFeederAmps = lineFactor * chargerNecDemandVa / (branchPhaseFactor * i.service_voltage_v);
   const unmanagedMinAmpacityA = 1.25 * unmanagedFeederAmps;
   const unmanagedOcpdA = nextStandardRating(NEC_2023, unmanagedMinAmpacityA) ?? 6000;
 
   // 4. Existing service headroom analysis (NEC 220.87 / 750.30)
-  const hasServiceData = i.existing_service_amps !== undefined;
   const existingServiceAmps = i.existing_service_amps ?? null;
-  const existingPeakDemandAmps = hasServiceData ? (i.existing_peak_demand_amps ?? 0) : null;
+  const existingPeakDemandAmps = i.existing_peak_demand_amps ?? null;
   const usableServiceAmps = existingServiceAmps !== null ? existingServiceAmps * (1 - i.service_reserve_pct / 100) : null;
   const availableEvseAmpacityA =
-    usableServiceAmps !== null && existingPeakDemandAmps !== null ? usableServiceAmps - existingPeakDemandAmps : null;
+    usableServiceAmps !== null && existingPeakDemandAmps !== null ? usableServiceAmps - 1.25 * existingPeakDemandAmps : null;
   const recommendedEmsSetpointA =
     availableEvseAmpacityA !== null ? Math.max(0, Math.min(unmanagedFeederAmps, availableEvseAmpacityA / 1.25)) : null;
 
@@ -399,7 +407,9 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
     managedFeederAmps = Math.min(requested, unmanagedFeederAmps);
   }
 
-  const managedFeederVa = feederPhaseFactor * i.service_voltage_v * managedFeederAmps;
+  // Equal allocation per circuit. Convert the limiting line current back to
+  // total VA without treating an incomplete set of phase pairs as balanced.
+  const managedFeederVa = (managedFeederAmps / lineFactor) * branchCircuitCount * branchPhaseFactor * i.service_voltage_v;
   const managedFeederKva = managedFeederVa / 1000;
   const managedMinAmpacityA = 1.25 * managedFeederAmps;
   const managedOcpdRaw = managedMinAmpacityA > 0 ? nextStandardRating(NEC_2023, managedMinAmpacityA) : null;
@@ -433,7 +443,7 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
   const emsPerChargerAmps =
     i.ems_mode === "none"
       ? localSharedCapAmps
-      : managedFeederVa / (i.charger_count * branchPhaseFactor * i.service_voltage_v);
+      : managedFeederAmps / lineFactor / i.power_sharing_ratio;
   const minAmpsPerCharger = Math.max(0, Math.min(localSharedCapAmps, emsPerChargerAmps));
 
   const acKwPerChargerPeak = (branchPhaseFactor * i.service_voltage_v * minAmpsPerCharger * i.power_factor) / 1000;
@@ -445,7 +455,7 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
   // 8. Compliance flags
   const serviceHeadroomOk =
     availableEvseAmpacityA === null
-      ? true
+      ? null
       : availableEvseAmpacityA > 0 && managedMinAmpacityA <= availableEvseAmpacityA + 1e-6;
   const emsRequired =
     availableEvseAmpacityA !== null && unmanagedMinAmpacityA > availableEvseAmpacityA + 1e-6;
@@ -458,7 +468,7 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
   const failedChecks: string[] = [];
   if (!branchOcpdOk) failedChecks.push("branch_ocpd");
   if (!feederAmpacityOk) failedChecks.push("feeder_ampacity");
-  if (!serviceHeadroomOk) failedChecks.push("service_headroom");
+  if (serviceHeadroomOk === false) failedChecks.push("service_headroom");
   if (!j1772MinCurrentOk) failedChecks.push("sae_min_current");
   if (!minGuaranteedCurrentOk) failedChecks.push("min_guaranteed_current");
   if (!voltageDropOk) failedChecks.push("voltage_drop");
@@ -567,7 +577,7 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
       : []),
     { key: "branch_ocpd_ok", label: "Branch OCPD & conductor check", value: detail.branchOcpdOk, unit: null, cite: [CITE_625_41, CITE_240_6A] },
     { key: "feeder_ampacity_ok", label: "Feeder ampacity & OCPD check", value: detail.feederAmpacityOk, unit: null, cite: [CITE_625_42, CITE_310_16] },
-    { key: "service_headroom_ok", label: "Service headroom check", value: detail.serviceHeadroomOk, unit: null, cite: [CITE_220_87, CITE_750_30] },
+    { key: "service_headroom_ok", label: "Service headroom check", value: detail.serviceHeadroomOk ?? "not checked", unit: null, cite: [CITE_220_87, CITE_750_30] },
     { key: "sae_min_current_ok", label: "SAE J1772 6 A minimum current check", value: detail.j1772MinCurrentOk, unit: null, cite: [CITE_J1772] },
     { key: "min_guaranteed_current_ok", label: "Project minimum per-charger current check", value: detail.minGuaranteedCurrentOk, unit: null, cite: [CITE_750_30] },
     { key: "voltage_drop_ok", label: "Voltage drop check (<= 3% feeder, <= 5% total)", value: detail.voltageDropOk, unit: null, cite: [CITE_CH9_T9] },
@@ -586,7 +596,7 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
     },
     {
       label: "Unmanaged vs EMS managed feeder (NEC 220.57 / 625.42 / 750.30)",
-      detail: `Unmanaged = ${detail.unmanagedFeederKva} kVA (${detail.unmanagedFeederAmps} A, 125% = ${detail.unmanagedMinAmpacityA} A -> ${detail.unmanagedOcpdA} A OCPD); ${i.ems_mode} managed = ${detail.managedFeederKva} kVA (${detail.managedFeederAmps} A, 125% = ${detail.managedMinAmpacityA} A -> ${detail.managedOcpdA} A OCPD, saving ${detail.feederCapacitySavingsPct}% demand); feeder conductors: ${detail.feederConductor.sets} set(s) ${detail.feederConductor.label} 75 C Cu (${detail.feederConductor.totalAmpacityA} A), EGC ${detail.feederConductor.egcLabel} Cu`,
+      detail: `${pairs ? `AB/BC/CA = ${pairs.ab}/${pairs.bc}/${pairs.ca} circuits, peak line governs. ` : ""}Unmanaged = ${detail.unmanagedFeederKva} kVA (${detail.unmanagedFeederAmps} A, 125% = ${detail.unmanagedMinAmpacityA} A -> ${detail.unmanagedOcpdA} A OCPD); ${i.ems_mode} managed = ${detail.managedFeederKva} kVA (${detail.managedFeederAmps} A, 125% = ${detail.managedMinAmpacityA} A -> ${detail.managedOcpdA} A OCPD, saving ${detail.feederCapacitySavingsPct}% demand); feeder conductors: ${detail.feederConductor.sets} set(s) ${detail.feederConductor.label} 75 C Cu (${detail.feederConductor.totalAmpacityA} A), EGC ${detail.feederConductor.egcLabel} Cu`,
       cite: [CITE_220_57, CITE_625_42, CITE_750_30, CITE_310_16],
     },
     {
@@ -596,7 +606,7 @@ export function runEvseEmsNec625(rawInput: EvseEmsNec625Input): CalcOutput<EvseE
     },
     {
       label: "Service headroom & dwell-time performance",
-      detail: `${detail.availableEvseAmpacityA !== null ? `Service ${detail.existingServiceAmps} A (${i.service_reserve_pct}% reserve -> ${detail.usableServiceAmps} A usable) minus ${detail.existingPeakDemandAmps} A peak = ${detail.availableEvseAmpacityA} A headroom (max EMS setpoint ${detail.recommendedEmsSetpointA} A); ` : ""}Peak per-charger delivery = ${detail.minAmpsPerCharger} A (${detail.effectiveKwPerChargerAtPeak} kW, ${detail.milesPerHourAdded} mph, ${detail.kwhDeliveredInDwell} kWh in ${i.dwell_hours} hr)`,
+      detail: `${detail.availableEvseAmpacityA !== null ? `Service ${detail.existingServiceAmps} A (${i.service_reserve_pct}% reserve -> ${detail.usableServiceAmps} A usable) minus 125% of ${detail.existingPeakDemandAmps} A peak = ${detail.availableEvseAmpacityA} A headroom (max EMS setpoint ${detail.recommendedEmsSetpointA} A); ` : "Existing service not checked. "}Peak per-charger delivery = ${detail.minAmpsPerCharger} A (${detail.effectiveKwPerChargerAtPeak} kW, ${detail.milesPerHourAdded} mph, ${detail.kwhDeliveredInDwell} kWh in ${i.dwell_hours} hr)`,
       cite: [CITE_220_87, CITE_J1772, CITE_DWELL],
     },
   ];

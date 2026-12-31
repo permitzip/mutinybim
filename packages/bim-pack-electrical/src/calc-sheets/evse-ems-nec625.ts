@@ -193,7 +193,7 @@ export function evseEmsNec625SheetSpec(request: CalcSheetBuildRequest): CalcShee
 
   const feederRows: string[][] = [
     [
-      "Unmanaged feeder (220.57)",
+      "Unmanaged peak line (220.57)",
       `${fmt(r.unmanagedFeederKva, 1)} kVA; ${fmt(r.unmanagedFeederAmps, 1)} A`,
       `125% = ${fmt(r.unmanagedMinAmpacityA, 1)} A -> ${r.unmanagedOcpdA} A OCPD`,
       "Baseline",
@@ -207,12 +207,12 @@ export function evseEmsNec625SheetSpec(request: CalcSheetBuildRequest): CalcShee
     [
       "Service headroom (220.87 / 750.30)",
       r.existingServiceAmps !== null
-        ? `${r.existingServiceAmps} A svc (${fmt(r.serviceReservePct, 0)}% rsv) - ${fmt(r.existingPeakDemandAmps ?? 0, 1)} A peak`
+        ? `${r.existingServiceAmps} A svc (${fmt(r.serviceReservePct, 0)}% rsv) - 125% x ${fmt(r.existingPeakDemandAmps ?? 0, 1)} A peak`
         : "Not constrained by existing service",
       r.availableEvseAmpacityA !== null
         ? `Avail ${fmt(r.availableEvseAmpacityA, 1)} A; Rec EMS <= ${fmt(r.recommendedEmsSetpointA ?? 0, 1)} A`
         : "Dedicated / new service basis",
-      r.serviceHeadroomOk ? "PASS" : "FAIL",
+      r.serviceHeadroomOk === null ? "NOT CHECKED" : r.serviceHeadroomOk ? "PASS" : "FAIL",
     ],
   ];
 

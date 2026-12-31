@@ -11150,7 +11150,7 @@ export interface EvseEmsNec625Result {
   readonly branchLengthFt: number;
   readonly branchOcpdOk: boolean;
   readonly feederAmpacityOk: boolean;
-  readonly serviceHeadroomOk: boolean;
+  readonly serviceHeadroomOk: boolean | null;
   readonly j1772MinCurrentOk: boolean;
   readonly minGuaranteedCurrentOk: boolean;
   readonly voltageDropOk: boolean;

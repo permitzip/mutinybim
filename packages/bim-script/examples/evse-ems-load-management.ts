@@ -12,7 +12,7 @@
  * 2. Commercial DC Fast Charging hub (`EV-DC`: 4 x 150 kW DCFC @ 480 V 3-ph,
  *    94% eff, 0.98 PF, 720 A static EMS / 1000 A feeder, 120 ft) -> PASS
  * 3. Unmanaged parking deck (`EV-UNM`: 20 x 40 A @ 208 V 3-ph on 600 A service
- *    with 250 A existing peak demand) -> FAIL (recommends 232 A EMS setpoint)
+ *    with 250 A existing peak demand) -> FAIL (recommends 182 A EMS setpoint)
  * 4. Over-subscribed EMS edge (`EV-OVR`: 24 x 48 A @ 208 V 1-ph on 100 A
  *    setpoint -> 4.17 A < 6 A SAE J1772 floor) -> FAIL
  *

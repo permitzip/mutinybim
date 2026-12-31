@@ -114,7 +114,7 @@ export interface EvseEmsNec625Result {
   readonly branchLengthFt: number;
   readonly branchOcpdOk: boolean;
   readonly feederAmpacityOk: boolean;
-  readonly serviceHeadroomOk: boolean;
+  readonly serviceHeadroomOk: boolean | null;
   readonly j1772MinCurrentOk: boolean;
   readonly minGuaranteedCurrentOk: boolean;
   readonly voltageDropOk: boolean;
@@ -222,6 +222,9 @@ function validateBlockOptions(spec: EvseEmsNec625Spec): Record<string, string | 
     throw new ScriptRunError("electrical.evseEmsNec625Block: existing_service_amps and existing_peak_demand_amps are required for dynamic_load_management.");
   }
 
+  if (spec.existing_service_amps !== undefined && spec.existing_peak_demand_amps === undefined) {
+    throw new ScriptRunError("electrical.evseEmsNec625Block: existing_peak_demand_amps is required for existing service.");
+  }
   const options: Record<string, string | number | boolean> = {
     service_voltage_v: spec.service_voltage_v,
     phase: spec.phase,
