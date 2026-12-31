@@ -6,21 +6,22 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **34/137 calcs** (95 cases, 29 edge-of-range) — `civil`: 5/18 (12 cases, 5 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (49 cases, 6 edge).
+Reference case coverage: **35/138 calcs** (99 cases, 30 edge-of-range) — `civil`: 6/19 (16 cases, 6 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (49 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
-| `civil` | 5 / 18 | 12 | 5 |
+| `civil` | 6 / 19 | 16 | 6 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
 | `plumbing` | 5 / 17 | 12 | 6 |
 | `struct` | 14 / 64 | 49 | 6 |
-| **Total** | **34 / 137** | **95** | **29** |
+| **Total** | **35 / 138** | **99** | **30** |
 
 ## Calculations
 
 | Calc | Title | Domain | What it does | Checked against |
 | --- | --- | --- | --- | --- |
+| `civil.bioretention_basin` | Stormwater bioretention & infiltration basin sizing (WQv & Darcy) | civil | Water Quality Volume (WQv, CWP Simple Method), multi-layer ponding/media/stone storage, Modified Darcy filter area & draindown, native subsoil exfiltration, perforated underdrain Manning capacity, emergency overflow weir, and seasonal groundwater separation check. | 4 (4 hand; 1 edge) |
 | `civil.design_storm` | Alternating-block design storm | civil | Builds a design storm hyetograph from rainfall depths by duration, so each shorter duration inside the storm holds its published depth. | none yet |
 | `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented. | none yet |
 | `civil.earthwork_balance` | Earthwork balance and subgrade takeoff | civil | Construction-grade earthwork balance between existing and proposed grading TINs: topsoil stripping, polygonal subgrade stratum deductions (pavement, sidewalk, slab), cut shrink and fill swell conversion, cut/fill depth bands, and per-zone summaries in cubic yards and cubic metres. | none yet |

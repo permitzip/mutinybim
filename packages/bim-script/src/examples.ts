@@ -4652,6 +4652,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "bioretention-basin-sizing",
+    title: "Stormwater bioretention, rain garden & infiltration basin sizing (WQv & Darcy)",
+    builds: "Evaluates CWP Simple Method Water Quality Volume (WQv), multi-layer ponding/media/stone storage, Modified Darcy filter area, native subsoil draindown, perforated underdrain Manning capacity, sharp-crested emergency overflow weir, and seasonal groundwater separation via civil.bioretentionBasin, then places side-by-side live BIO-1 (full infiltration) and BIO-2 (underdrained urban planter) calculation blocks on sheet C-501.",
+    topics: ["civil calc", "bioretention", "rain garden", "infiltration basin", "water quality volume", "wqv", "darcy filter", "exfiltration", "draindown", "underdrain", "overflow weir", "groundwater separation", "stormwater bmp", "civil.bioretentionBasin", "civil.bioretentionBasinBlock", "civil.bioretention_basin"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

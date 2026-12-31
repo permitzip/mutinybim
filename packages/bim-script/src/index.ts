@@ -507,6 +507,15 @@ export * from "./kit-automation";
 export * from "./kit-thermal";
 export * from "./kit-use";
 export * from "./kit-civil";
+export type {
+  CivilBioretentionBasinBlockResult,
+  CivilBioretentionBasinBlockSpec,
+  CivilBioretentionBasinCheckResult,
+  CivilBioretentionBasinResult,
+  CivilBioretentionBasinSpec,
+  CivilBioretentionFacilityMode,
+  CivilBioretentionStatus,
+} from "./kit-bioretention-basin";
 export type { CivilPlantList, CivilPlantListSpec } from "./civil-plant-list";
 export type {
   CivilCoverageControl,
