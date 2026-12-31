@@ -1,5 +1,6 @@
 /** @jest-environment node */
-import { diagramHintsSchema, oneLineTextHeight } from "@permitzip/bim-kernel";
+import { diagramHintsSchema, oneLineTextHeight, ONE_LINE_TEXT_MM } from "@permitzip/bim-kernel";
+import { isLowVoltageControl, lightingZones } from "../src/controls/switch-groups";
 import { partTypeSnapshots } from "../../bim-kernel/__tests__/fixtures/part-type-snapshots";
 import { Building, loadType } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { layoutLightingControlsDiagram, lightingControlsDiagramGraph } from "../src/diagrams/controls-diagram";
@@ -102,7 +103,14 @@ it("keeps the supply serving only a low-voltage controller off the lighting home
 
 it.each(["ctrl", "lamp"])("omits unavailable %s types on the switching diagram and restores them", id => {
   const { model, graph, drawing } = separatelyPowered();
-  const { missing, deleted, restored } = partTypeSnapshots(model, id);
+  const { part, missing, deleted, restored } = partTypeSnapshots(model, id);
+  // An instance-level signal cannot supply a type that is no longer available.
+  for (const absent of [missing, deleted]) {
+    expect(isLowVoltageControl(absent.elements, part)).toBe(false);
+    expect(lightingZones(absent.elements).flatMap(z => [...z.controllers, ...z.loads])).not.toContain(part);
+  }
+  expect(isLowVoltageControl(restored.elements, part)).toBe(true);
+  expect(lightingZones(restored.elements)).toEqual(lightingZones(model.elements));
   const hints = diagramHintsSchema.parse({});
   function render({ elements }: typeof model) {
     const graph = lightingControlsDiagramGraph(elements, hints);
@@ -114,7 +122,8 @@ it.each(["ctrl", "lamp"])("omits unavailable %s types on the switching diagram a
   const labels = hidden.drawing.items.flatMap(item => item.shape === "text" ? item.lines.map(line => line.text) : []).join(" ");
   expect(labels).not.toContain(id === "ctrl" ? "OS-1" : "F-1");
   if (id === "ctrl") {
-    expect(labels).toContain("VERIFY CONTROL");
+    expect(labels).toContain("NO CONTROLLER");
+    expect(hidden.graph.roots[0]?.children[0]?.lines).toContainEqual({ text: "CTRL: NONE ASSIGNED" });
     expect(labels).not.toMatch(/UNSWITCHED|CONSTANT HOT/);
   }
   expect(render(restored)).toEqual({ graph, drawing });
@@ -124,7 +133,7 @@ it("keeps a wrapped circuit list above the zone card", () => {
   const { drawing } = controls(true, true, "NORTH-BUILDING-");
   const badge = drawing.items.find(item => item.nodeId === "zone:a" && item.shape === "text" && item.mask);
   if (badge?.shape !== "text") throw new Error("Missing circuit list");
-  const height = oneLineTextHeight(badge.lines, badge.widthMm);
-  expect(height).toBeGreaterThan(oneLineTextHeight([{ text: "LP-1" }]));
+  const height = oneLineTextHeight(badge.lines, badge.widthMm, ONE_LINE_TEXT_MM);
+  expect(height).toBeGreaterThan(oneLineTextHeight([{ text: "LP-1" }], badge.widthMm, ONE_LINE_TEXT_MM));
   expect(badge.at.y - height).toBeGreaterThan(drawing.entries!["zone:a"]!.y);
 });

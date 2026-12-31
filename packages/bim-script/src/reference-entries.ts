@@ -126,6 +126,7 @@ const FOLDING_POSITIONS = `${FOLDING_DOOR}
 const EDGE = (x0: number, x1: number) => `[{ x: units.ft(${x0}), y: units.ft(0) }, { x: units.ft(${x1}), y: units.ft(0) }, { x: units.ft(${x1}), y: units.ft(14) }, { x: units.ft(${x0}), y: units.ft(14) }]`;
 const UNIT = `    building.walls(ctx, { level: "L1", points: ${EDGE(0, 32)}, closed: true, thickness: units.in(6), height: units.ft(9) });\n    building.walls(ctx, { level: "L1", points: [{ x: units.ft(14), y: units.ft(0) }, { x: units.ft(14), y: units.ft(14) }], thickness: units.in(4), height: units.ft(9) });\n    const bedroom = building.room(ctx, { level: "L1", number: "101", name: "Bedroom", outline: ${EDGE(0, 14)} });\n    const living = building.room(ctx, { level: "L1", number: "102", name: "Living room", outline: ${EDGE(14, 32)} });`;
 const RECEPTACLES = `    const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: "2023" } });\n    ctx.acceptGhosts(proposal.ghosts, proposal.summary);`;
+const PROPOSE_READS = '{ levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] }';
 const PANEL = `    equipment.place(ctx, { level: "L1", type: "builtin:panelboard-125-208-1ph@3", at: { x: units.ft(1), y: units.ft(13) }, mark: "LP-1" });`;
 const TEMPLATE = `    ctx.edit({ type: "save_catalog_entry", entry: { type: "circuit_template", name: "Dwelling unit", description: "Bedroom and living room receptacles", rules: [{ room: "bedroom", devices: "receptacles" }, { room: "living", devices: "receptacles" }] } });\n    const circuits = ctx.read<{ command: unknown; message: string }>("electrical.circuit_template_plan", { template: "Dwelling unit", units: [{ panel: "LP-1", rooms: ["101", "102"] }] });\n    ctx.editSteps(circuits.command);`;
 const CIRCUITED = `${UNIT}\n${PANEL}\n${RECEPTACLES}\n${TEMPLATE}`;
@@ -544,7 +545,7 @@ export default defineScript({
   },
   {
     name: "cost.auditIntegrity",
-    summary: "Compare the model with a pinned price in its original phase or across the whole job. Pricing Integrity Lint flags added, modified, deleted, reclassified, rephased and restaged elements with quantity deltas, optional live cost delta and visualDiff IDs.",
+    summary: "Compare the model with a pinned price in its original phase or across the whole job. Pricing Integrity Lint flags added, modified, deleted, reclassified, rephased and restaged elements with quantity deltas, optional live cost delta and visualDiff IDs. If repriced.costDelta is absent, check repriced.notCompared for missing rates or repriced.notRecorded for an incomplete baseline. See rate-table-pricing.",
     signature: "auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
     topics: ["cost", "pricing integrity", "lint", "baseline", "drift", "visual diff", "change order", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
@@ -564,7 +565,7 @@ export default defineScript({
   },
   {
     name: "cost.captureBaseline",
-    summary: "Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.",
+    summary: "Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Store the full baseline, including unpriced, pricedBy and covered, outside the model. The audit needs all three to compare prices.",
     signature: "captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline",
     topics: ["cost", "baseline", "pricing integrity", "snapshot", "reliance", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
@@ -682,7 +683,7 @@ export default defineScript({
   },
   {
     name: "cost.proForma",
-    summary: "A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary. Pass groups: [groupId] to read only one massing or site instead of the whole model. The rents, costs, cap rate and land are the script's own and are never written to the model. Needs reads: { all: true }.",
+    summary: "A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. Hard cost covers only what the job builds: floors, units and stalls in the Existing phase or an earlier one count toward area and rent, add no hard cost, and are named in `warnings` and totalled in `existing`. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary. Pass groups: [groupId] to read only one massing or site instead of the whole model. The rents, costs, cap rate and land are the script's own and are never written to the model. Needs reads: { all: true }.",
     signature: "proForma(ctx: ScriptContext, input: ProFormaInput): ProFormaReport",
     topics: ["pro forma", "proforma", "development pro forma", "feasibility", "yield on cost", "residual land value", "land residual", "noi", "net operating income", "cap rate", "stabilized value", "gross potential rent", "vacancy", "opex", "total development cost", "tdc", "soft cost", "hard cost per sf", "cost per unit", "cost per stall", "rent per unit", "dwelling units", "unit count", "unit mix", "parking stalls", "gsf", "gross floor area", "mixed-use", "residential", "parking garage", "phase", "phasing", "construction stage", "developer", "5d"],
     searchPhrases: ["development pro forma", "residual land value", "yield on cost by phase", "pro forma from the model"],
@@ -2130,8 +2131,15 @@ export default defineScript({
     topics: ["part type", "type parameter", "shared type", "instance impact", "every instance", "which instances", "edit type", "set_parameters", "type values", "change type value", "preview type change"],
   },
   {
+    name: "parts.addFpInlet",
+    summary: "Gives a sprinkler head type that has no ports its fire protection inlet, so a branch can end on it and the wet reads count it. Heads already placed keep their id, mark, place and values. `at` is the end of the head's thread in the part's own frame, `facing` looks toward its pipe (`\"top\"` for a pendent, `\"bottom\"` for an upright). Ratings left out stay unknown. Refused: a type that has a port already or isn't a pipe accessory; change those heads to a library type with equipment.changeType. New heads need none of this: place `builtin:fp-sprinkler-pendent@1`, `-upright@1` or `-sidewall@1`.",
+    signature: "addFpInlet(ctx: ScriptContext, partTypeRef: string, spec: FpInletSpec): { readonly typeId: string }",
+    example: kitExampleSource("sprinkler-head-inlets"),
+    topics: ["sprinkler head", "generic sprinkler", "no connector", "missing connector", "pendent", "upright", "sidewall", "sprinkler inlet", "fire protection", "FP-611"],
+  },
+  {
     name: "parts.fpDeviceType",
-    summary: "Declare a pipe accessory with a single fire protection load inlet. Pass K and minimum pressure as measures. Missing ratings stay unknown. Use documents.formSchedule with kind fp_minimum_demand bound to the wet system for per-outlet flow from stored links. No system balancing or physical fit check.",
+    summary: "Declare a pipe accessory with a single fire protection load inlet. A library head (`builtin:fp-sprinkler-pendent@1`) takes its ratings this way. Pass K and minimum pressure as measures. Missing ratings stay unknown. Use documents.formSchedule with kind fp_minimum_demand bound to the wet system for per-outlet flow from stored links. No system balancing or physical fit check.",
     signature: "fpDeviceType(base: PartTypeDefinition, kind: FpDeviceKind, k?: Measure, pressure?: Measure): PartTypeDefinition",
     example: kitExampleSource("fp-minimum-demand"),
     topics: ["fire protection", "sprinkler", "fp_minimum_demand", "K factor", "minimum pressure", "outlet demand"],
@@ -3039,6 +3047,20 @@ export default defineScript({
     signature: "rcBeamBlock(spec: RcBeamCheckSpec): RcBeamBlockResult",
     example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const block = structural.rcBeamBlock({\n      mark: "B-101",\n      bw_in: 14,\n      h_in: 24,\n      d_in: 21.5,\n      fc_psi: { value: 4000, source: "Synthetic structural notes" },\n      fy_psi: { value: 60000, source: "ASTM A615 Grade 60" },\n      tension_bars: { count: 4, bar_size: "#8" },\n      stirrups: { legs: 2, bar_size: "#3", spacing_in: 8 },\n      mu_kip_ft: 240,\n      vu_kip: 45,\n    });\n    const sheet = documents.sheet(ctx, { number: "S-710", name: "RC BEAM CALCULATION" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(30), y: units.mm(30) }, { title: "RC BEAM B-101 (ACI 318-19)", options: block.options });\n  },\n});\n`,
     topics: ["structural", "concrete", "rc beam", "t-beam", "ACI 318-19", "calc block", "live block", "sheet", "placeCalcBlock", "struct.rc_beam"],
+  },
+  {
+    name: "structural.rcBeamTorsion",
+    summary: "Check a reinforced concrete rectangular or flanged L/T-spandrel beam for combined torsion and shear per ACI 318-19 §22.7, §9.5.4, §9.6.4, §9.7.5, and §9.7.6.3 (`struct.rc_beam_torsion`): threshold torsion Tth, cracking torsion Tcr, equilibrium vs compatibility torsion redistribution to phi*Tcr (§22.7.3.2), §9.2.4.4 flange overhang cap, solid-section crushing interaction (§22.7.7.1(a)), thin-walled tube closed transverse stirrups At/s + Av/(2s), smax = min(ph/8, 12 in), and longitudinal torsional steel Al with Al,min (§9.6.4.3). Read-only.",
+    signature: "rcBeamTorsion(ctx: ScriptContext, spec: RcBeamTorsionSpec): RcBeamTorsionCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.rcBeamTorsion(ctx, {\n      mark: "SP-1",\n      web_width_in: 18,\n      total_depth_in: 30,\n      effective_depth_in: 27.5,\n      fc_psi: 5000,\n      vu_kips: 45,\n      tu_kip_ft: 35,\n      torsion_type: "equilibrium",\n      provided_stirrup_spacing_in: 6,\n      provided_stirrup_leg_area_in2: 0.2,\n      provided_al_in2: 2.2, provided_al_bar_dia_in: 0.5, provided_al_spacing_in: 9,\n    });\n    ctx.report("RC beam torsion", { status: res.status, crushingDc: res.detail.section_crushing_dc, alReqIn2: res.detail.al_req_in2 });\n  },\n});\n`,
+    topics: ["structural", "concrete", "concrete beam torsion", "rc beam torsion", "spandrel beam", "torsion", "combined torsion and shear", "ACI 318", "ACI 318-19", "22.7", "threshold torsion", "cracking torsion", "compatibility torsion", "equilibrium torsion", "closed stirrups", "thin-walled tube", "longitudinal torsional steel", "section crushing", "struct.rc_beam_torsion"],
+  },
+  {
+    name: "structural.rcBeamTorsionBlock",
+    summary: "Build a live `struct.rc_beam_torsion` ACI 318-19 §22.7 RC beam combined torsion and shear calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates web/flange geometry, concrete/steel strengths, shear/torsion demands, and closed stirrup / longitudinal torsion reinforcement upfront.",
+    signature: "rcBeamTorsionBlock(spec: RcBeamTorsionBlockSpec): RcBeamTorsionBlockResult",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const block = structural.rcBeamTorsionBlock({\n      mark: "SP-1",\n      web_width_in: 18,\n      total_depth_in: 30,\n      effective_depth_in: 27.5,\n      fc_psi: 5000,\n      vu_kips: 45,\n      tu_kip_ft: 35,\n      torsion_type: "equilibrium",\n      provided_stirrup_spacing_in: 6,\n      provided_stirrup_leg_area_in2: 0.2,\n      provided_al_in2: 2.2, provided_al_bar_dia_in: 0.5, provided_al_spacing_in: 9,\n    });\n    const sheet = documents.sheet(ctx, { number: "S-797", name: "RC BEAM TORSION & SHEAR" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(32), y: units.mm(30) }, { title: block.title, options: block.options });\n    ctx.report("RC beam torsion block", { template: block.template, title: block.title });\n  },\n});\n`,
+    topics: ["structural", "concrete", "concrete beam torsion", "rc beam torsion", "spandrel beam", "torsion", "ACI 318-19", "calc block", "live block", "sheet", "placeCalcBlock", "struct.rc_beam_torsion"],
   },
   {
     name: "structural.ndsTimberColumnCheck",
@@ -4470,8 +4492,8 @@ export default defineScript({
   },
   {
     name: "equipment.hostOnLinkedWall",
-    summary: "Snap existing parts to the nearest wall face in a specific linked IFC instance. Use linkedModelId from ctx.model.linkedWalls(), optional wall globalId, toward for room side, and maxDistance (default 1500 mm). Keeps each ID and height. Stores a linked_wall_face snapshot. A part seated there is no hard or soft clash with that wall while its body stays between the wall's faces, ends, base and top. A body that comes out of the wall is a hard clash, and so is a recessed one that is off the face or whose wall moved. Review and rehost after a link update. Check openings and field clearances separately. See example linked-wall-receptacle.",
-    signature: "hostOnLinkedWall(ctx: ScriptContext, partIds: string | readonly string[], opts: { linkedModelId: string; globalId?: string; toward?: PlanPoint; maxDistance?: Measure }): readonly { partId: string; linkedModelId: string; globalId: string; side: 1 | -1; stationMm: number; distanceMm: number }[]",
+    summary: "Snap existing parts to the nearest wall face in a specific linked IFC instance. Set frontAxis to the local family axis that faces the room, e.g. +x for a recessed box built facing +X. Rehosting preserves a saved axis by default. Use +y to reset. The same option works in equipment.place onLinkedWall. Use linkedModelId from ctx.model.linkedWalls(), optional wall globalId, toward for room side, and maxDistance (default 1500 mm). Keeps each ID and height. Stores a linked_wall_face snapshot. A part seated there is no hard or soft clash with that wall while its body stays between the wall's faces, ends, base and top. A body that comes out of the wall is a hard clash, and so is a recessed one that is off the face or whose wall moved. Review and rehost after a link update. Check openings and field clearances separately. See example linked-wall-receptacle.",
+    signature: "hostOnLinkedWall(ctx: ScriptContext, partIds: string | readonly string[], opts: { linkedModelId: string; globalId?: string; toward?: PlanPoint; maxDistance?: Measure; frontAxis?: \"+x\" | \"-x\" | \"+y\" | \"-y\" }): readonly { partId: string; linkedModelId: string; globalId: string; side: 1 | -1; stationMm: number; distanceMm: number }[]",
     example: layout(`    const device = ctx.model.ofKind("part").find(p => p.mark === "R-IFC");
     if (!device || !ctx.model.linkedWalls({ modelId: "showcase-architecture" }).length) {
       ctx.report("IFC seat", "Open Showcase with the linked studio IFC.");
@@ -4480,7 +4502,7 @@ export default defineScript({
     ctx.report("IFC seat", equipment.hostOnLinkedWall(ctx, device.id, {
       linkedModelId: "showcase-architecture", maxDistance: units.in(6),
     }));`, '{ levels: true, linked: true, kinds: ["part", "part_type"] }'),
-    topics: ["linked wall", "IFC wall", "snap outlet", "rehost", "linked wall face", "receptacle", "switch", "mount existing parts", "linked_wall_face", "hostOnLinkedWall", "linked host clash", "clash with its own linked wall"],
+    topics: ["frontAxis", "front axis", "linked wall facing", "recessed washer box", "linked wall", "IFC wall", "snap outlet", "rehost", "linked wall face", "receptacle", "switch", "mount existing parts", "linked_wall_face", "hostOnLinkedWall", "linked host clash", "clash with its own linked wall"],
   },
   {
     name: "documents.previewPublicationMetadata",
@@ -5289,17 +5311,17 @@ export default defineScript({
   },
   {
     name: "documents.tag",
-    summary: "For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a section or elevation, the leader of a wall, roof, railing or other body ends at the nearest place the view shows it, and a tag placed on its element draws none. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`\"center\"`, `\"top\"`, `\"bottom\"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.",
-    signature: "tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: \"auto\" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string",
+    summary: "Use `freeEnd: { x, y }` in the same view coordinates as `at` to place a leader tip anywhere while the tag still reads its element. For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a section or elevation, the leader of a wall, roof, railing or other body ends at the nearest place the view shows it, and a tag placed on its element draws none. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`\"center\"`, `\"top\"`, `\"bottom\"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.",
+    signature: "tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: \"auto\" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; freeEnd?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string",
     example: layout(`${WALLS}\n${PLAN}\n    documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) }, showDetailRef: true });`),
     topics: ["tag", "tags", "label", "mark", "annotate", "see detail", "leader anchor", "plan tag", "stacked run tags", "tag leader", "pipe size tag", "anchorT", "tag in 3d view", "isometric tag", "locked 3d view", "anchor3d"],
   },
   {
     name: "documents.updateTag",
-    summary: "Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).",
-    signature: "updateTag(ctx: ScriptContext, tagId: string, changes: { element?: string; at?: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[] | null; styleId?: string | null; leader?: boolean; leaderOverride?: boolean | null; mask?: boolean | null; textSizeMm?: number | null; elbow?: \"auto\" | { x: Measure; y: Measure } | null; anchorT?: number | null; anchorPoint?: { x: Measure; y: Measure } | null; showDetailRef?: boolean; detailViewId?: string | null }): void",
-    example: layout(`${WALLS}\n${PLAN}\n    const t = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });\n    documents.updateTag(ctx, t, { showDetailRef: true, leader: true, elbow: "auto" });`),
-    topics: ["update tag", "reassign tag", "tag style", "see detail", "leader anchor", "retarget tag"],
+    summary: "Set `freeEnd: { x, y }` to move the leader tip independently of the element, head and elbow. The tip stays fixed in the view. Use `freeEnd: null` to restore the previous host attachment. Reconfigure a tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).",
+    signature: "updateTag(ctx: ScriptContext, tagId: string, changes: { element?: string; at?: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[] | null; styleId?: string | null; leader?: boolean; leaderOverride?: boolean | null; mask?: boolean | null; textSizeMm?: number | null; elbow?: \"auto\" | { x: Measure; y: Measure } | null; anchorT?: number | null; anchorPoint?: { x: Measure; y: Measure } | null; freeEnd?: { x: Measure; y: Measure } | null; showDetailRef?: boolean; detailViewId?: string | null }): void",
+    example: layout(`${WALLS}\n${PLAN}\n    const t = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });\n    documents.updateTag(ctx, t, { showDetailRef: true, leader: true, elbow: "auto", freeEnd: { x: units.ft(8), y: units.in(1) } });`),
+    topics: ["update tag", "free end leader", "free end leaders", "free leader end", "leader endpoint", "move leader tip", "drag leader dot", "freeEnd", "reattach leader", "reassign tag", "tag style", "see detail", "leader anchor", "retarget tag"],
   },
   {
     name: "documents.retargetTags",
@@ -5472,8 +5494,8 @@ export default defineScript({
   },
   {
     name: "equipment.controlZone",
-    summary: "Binds switches (single-pole, 3-way/4-way travelers), scene keypads, 0-10V dimmers, occupancy or daylight sensors to the lighting fixtures or controlled receptacles they govern under one lowercase switch-leg letter (`\"a\"`, `\"b\"`), control wiring protocol (`\"line_voltage\"`, `\"0-10v\"`, `\"dali\"`, `\"low_voltage\"`, `\"wireless\"`), and optional emergency lighting mode (`\"none\"`, `\"unswitched\"`, `\"switched\"` UL 924). Give custom electrical devices that control lighting the `device_role` value `lighting_control`. A keypad without a role needs both a switch leg and a protocol. Writes declared `instanceParams` and automatically falls back to `electrical.switch_leg` / `electrical.control_type` / `electrical.control_emergency_mode` pack parameters so custom or firm part types never lose control-zone metadata. Turning emergency on keeps a stated `electrical.emergency_mode` and never writes a guessed one: without a stated source the calc shows an inferred source (lighting inverter on the branch, else a battery pack) and gives no egress credit until a source is declared (the same rule as the editor). When enabling emergency power on a fixture with photometric settings, include its supply in reads.ids or read all parts so the source can be checked.",
-    signature: "controlZone(ctx: ScriptContext, spec: { leg: string; controllers: readonly (string | PlacedPart)[]; loads: readonly (string | PlacedPart)[]; protocol?: \"line_voltage\" | \"0-10v\" | \"dali\" | \"low_voltage\" | \"wireless\"; emergencyMode?: \"none\" | \"unswitched\" | \"switched\" }): void",
+    summary: "Group switches, keypads, dimmers, sensors, lights and controlled receptacles by switch leg and protocol. To control loads across power circuits, give all members the same leg and shared `signal` with `0-10v`, `dali` or `low_voltage`. An empty signal clears the assignment. Give custom electrical devices that control lighting the `device_role` value `lighting_control`. A keypad without a role needs both a switch leg and a protocol. Writes declared `instanceParams` and automatically falls back to `electrical.switch_leg` / `electrical.control_type` / `electrical.control_emergency_mode` pack parameters so custom or firm part types never lose control-zone metadata. Turning emergency on keeps a stated `electrical.emergency_mode` and never writes a guessed one: without a stated source the calc shows an inferred source (lighting inverter on the branch, else a battery pack) and gives no egress credit until a source is declared (the same rule as the editor). When enabling emergency power on a fixture with photometric settings, include its supply in reads.ids or read all parts so the source can be checked.",
+    signature: "controlZone(ctx: ScriptContext, spec: { leg: string; controllers: readonly (string | PlacedPart)[]; loads: readonly (string | PlacedPart)[]; protocol?: \"line_voltage\" | \"0-10v\" | \"dali\" | \"low_voltage\" | \"wireless\"; signal?: string; emergencyMode?: \"none\" | \"unswitched\" | \"switched\" }): void",
     example: layout(`    const sw = equipment.place(ctx, { level: "L1", type: "builtin:switch-dimmer@1", at: { x: units.ft(2), y: units.ft(0) }, mark: "SD-1" });\n    const lt = equipment.place(ctx, { level: "L1", type: "builtin:troffer-2x4-led@1", at: { x: units.ft(8), y: units.ft(8) }, mark: "F1" });\n    equipment.controlZone(ctx, { leg: "a", controllers: [sw], loads: [lt], protocol: "0-10v", emergencyMode: "switched" });`, '{ levels: true, kinds: ["part", "part_type"] }'),
     topics: ["switching", "switch leg", "scene keypad", "keypad", "0-10v", "dimmer", "occupancy sensor", "controls", "lighting control", "controlled receptacle", "emergency lighting", "ul 924"],
   },
@@ -6469,6 +6491,34 @@ export default defineScript({
     topics: ["vector PDF", "PDF plan", "DWG plan", "DXF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "windows from plan", "glazing break", "wall break", "hingeSide", "swingSide", "read plan", "takeoff from drawing", "plan tags", "plan fixtures", "drawing tags in plan", "fixture symbols in plan", "unified plan report", "matchedTag"],
   },
   {
+    name: "documents.readPlanSet",
+    summary: "Reads several level-hosted vector PDF or CAD (DWG/DXF) plan sheets in one read-only call, checking shared or per-level grid controls and returning a grid residual per level (maxMm, rmsMm, perPointMm, withinLimit, limitMm), per-level wall/door/window/room candidates ordered by elevation, summary counts with exceededLevelIds and worstResidualMm, and cross-level verticalAlignment comparing stacked vs offset high-confidence walls between adjacent levels. Places nothing. Refuses empty or >32 sets, duplicate levels or underlays, and sheets hosted on the wrong level.",
+    signature: "readPlanSet(ctx: ScriptContext, spec: PlanSetSpec): PlanSetRead",
+    example: layout(`    const l1 = building.level(ctx, { id: "PS-L1", name: "Plan Set Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { id: "PS-L2", name: "Plan Set Level 2", elevation: units.mm(3600) });
+    const box = [
+      { x1: -100, y1: -100, x2: 6100, y2: -100 }, { x1: 100, y1: 100, x2: 5900, y2: 100 },
+      { x1: -100, y1: 4100, x2: 6100, y2: 4100 }, { x1: 100, y1: 3900, x2: 5900, y2: 3900 },
+      { x1: -100, y1: -100, x2: -100, y2: 4100 }, { x1: 100, y1: 100, x2: 100, y2: 3900 },
+      { x1: 6100, y1: -100, x2: 6100, y2: 4100 }, { x1: 5900, y1: 100, x2: 5900, y2: 3900 },
+    ];
+    const u1 = documents.linkCad(ctx, { name: "A-101.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l1 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const u2 = documents.linkCad(ctx, { name: "A-102.dxf", format: "dxf", cadUnit: "mm", host: { kind: "level", level: l2 }, vectors: { layers: [{ name: "A-WALL" }], segments: box } });
+    const set = documents.readPlanSet(ctx, {
+      plans: [{ level: l1, underlayId: u1 }, { level: l2, underlayId: u2 }],
+      crop: { minX: -200, minY: -200, maxX: 6200, maxY: 4200 },
+      controls: [
+        { sheet: { x: 0, y: 0 }, modelMm: { x: 0, y: 0 } },
+        { sheet: { x: 6000, y: 0 }, modelMm: { x: 6000, y: 0 } },
+        { sheet: { x: 0, y: 4000 }, modelMm: { x: 0, y: 4000 } },
+      ],
+      maxResidualMm: 2,
+      stackToleranceMm: 150,
+    });
+    ctx.report("Multi-level plan read", { summary: set.summary, residuals: set.levels.map((lv) => [lv.levelName, lv.gridResidual]), alignment: set.verticalAlignment });`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["multi-level plan", "plan set", "readPlanSet", "several sheets", "one plan per level", "residual per level", "grid residual", "vertical alignment", "stacked walls", "shifted sheet", "misaligned floor", "multi-storey plan", "multi-story plan", "DWG plan set", "DXF plan set", "PDF plan set"],
+  },
+  {
     name: "documents.pcfLinework",
     summary: "Reads the straight PIPE records in a PCF (piping component file) the script supplies as text: end points as reference linework in model millimetres, nominal bore as written and in mm, pipeline reference and source line. Places nothing. The file's coordinate and bore units are reported separately and never assumed. Elbows, tees, valves, supports and straight pipes it can't read are counted in skipped by keyword and listed in notRead with their line and reason. A file it can't trust (no units, units after the pipeline, a control character, past the size, line or pipe limits) is refused with the line. With underlay, the pipes are placed through that calibrated linked drawing's frame (its calibration source origin, in mm, lands on its model origin; elevation follows its normal). documents.placePcfLinework puts the same read on a sheet as a live table.",
     signature: "pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead",
@@ -6801,7 +6851,7 @@ export default defineScript({
     name: "ctx.editSteps",
     summary: "Sends a plan's edit as an add-on read or proposer returned it (one edit, or a batch such as a room template's circuits or a rebalance's moves), step by step. One approval still covers them.",
     signature: "editSteps(command: unknown): void",
-    example: layout(CIRCUITED),
+    example: layout(CIRCUITED, PROPOSE_READS),
     topics: ["apply a plan", "send the plan", "batch", "rebalance", "room template"],
   },
   {
@@ -6829,14 +6879,14 @@ export default defineScript({
     name: "ctx.propose",
     summary: "Runs a proposer on rooms: ghost placements, each with the requirement it meets and the code clause, and a summary that says whether the rooms pass. Nothing is placed until ctx.acceptGhosts.",
     signature: "propose(proposerId: string, request: ProposerRequest): ProposerAnswer",
-    example: layout(`${UNIT}\n${RECEPTACLES}`),
+    example: layout(`${UNIT}\n${RECEPTACLES}`, PROPOSE_READS),
     topics: ["receptacles", "receptacle spacing", "outlets", "nec 210.52", "propose devices", "code spacing", "cleanouts"],
   },
   {
     name: "ctx.acceptGhosts",
     summary: "Places the ghosts kept (all, or a filtered list) as one edit on their level, each type pinned from the starter library when the model lacks it. Nothing is circuited or connected.",
     signature: "acceptGhosts(ghosts: readonly GhostPlacement[], label: string): void",
-    example: layout(`${UNIT}\n    const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: "2023" } });\n    ctx.acceptGhosts(proposal.ghosts.filter((g) => g.roomId === bedroom), "Bedroom receptacles");`),
+    example: layout(`${UNIT}\n    const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: "2023" } });\n    ctx.acceptGhosts(proposal.ghosts.filter((g) => g.roomId === bedroom), "Bedroom receptacles");`, PROPOSE_READS),
     topics: ["accept", "place proposed", "keep some", "receptacles"],
   },
   {
@@ -8290,10 +8340,10 @@ export default defineScript({
   },
   {
     name: "documents.diagram",
-    summary: "Creates a live diagram view derived from the model by any active pack (`\"one_line\"`, `\"electrical_riser\"`, `\"controls_diagram\"`, `\"air_schematic\"`, `\"plumbing_riser\"`, `\"plumbing_isometric\"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `orientation` (`\"vertical\"` | `\"horizontal\"` on one-lines), `hidden` (element, system, or level IDs to omit), `roots` (subset filter: source/unit/system IDs on electrical or air diagrams, or system IDs, named stack numbers/IDs from `plumbing.manageStack` such as `[\"B-01\"]` / `[\"CD-01\", \"CD-02\"]`, or source element IDs on `\"plumbing_riser\"` and `\"plumbing_isometric\"`), `systemKinds` (including `\"sanitary\"`, `\"vent\"`, `\"storm\"`, `\"condensate\"`, `\"grease_waste\"`, `\"indirect_waste\"`, `\"domestic_cold_water\"`, `\"domestic_hot_water\"`, `\"domestic_hot_water_return\"`, `\"natural_gas\"`), `pipeLabels` (`\"size\"`, `\"load\"`, `\"slope\"`, `\"invert\"`, `\"length\"`), `showCapacity`, `highlightCriticalPath`, `detail`, `showLoads`, `title`, `notes`, `systemScope`, `faultCurrent`, `lengthMode`, `minLoadRatingA`, and `phaseScope`. On a plumbing riser, `compact` and `maxWidthMm` hold for every system kind (including `\"condensate\"`), typical load points draw with their mark and load instead of OPEN END, nothing draws below the lowest level a pipe reaches, and level IDs in `hints.hidden` omit unused upper floors while keeping occupied and intermediate floors (see `fuel-gas-hybrid-pressure`). A stack named with `plumbing.manageStack` prints its number and size on the riser, matching its tag on the plans. On a domestic water riser, `hints: { detail: \"schematic\", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. On a `\"plumbing_isometric\"`, `hints: { azimuth: \"se\", showFloorDatums: true }` draws it seen from the southeast (`\"sw\"`, the default, `\"se\"`, `\"nw\"` or `\"ne\"`) and marks each floor, with its name and height, where a standing pipe passes it. `showCeilingLevels: true` adds ceiling levels to those marks and to a riser. Level IDs in `hints.hidden` leave those floors unmarked. From every corner, fixture names and pipe sizes print beside the pipes, or on a leader where there is no room. A size with no leader stands clearly nearer its own pipe than any other. Set `showLoads` in the hints to show or hide fixture loads independently. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `\"air_schematic\"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `\"electrical_riser\"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). For four equipment type views before placement use `mechanical.equipment_views` with `hints: { roots: [typeId] }` and a saved solid part. Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.",
+    summary: "Creates a live diagram view derived from the model by any active pack (`\"one_line\"`, `\"electrical_riser\"`, `\"controls_diagram\"`, `\"air_schematic\"`, `\"plumbing_riser\"`, `\"plumbing_isometric\"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `orientation` (`\"vertical\"` | `\"horizontal\"` on one-lines), `hidden` (element, system, or level IDs to omit), `roots` (subset filter: source/unit/system IDs on electrical or air diagrams, or system IDs, named stack numbers/IDs from `plumbing.manageStack` such as `[\"B-01\"]` / `[\"CD-01\", \"CD-02\"]`, or source element IDs on `\"plumbing_riser\"` and `\"plumbing_isometric\"`), `systemKinds` (including `\"sanitary\"`, `\"vent\"`, `\"storm\"`, `\"condensate\"`, `\"grease_waste\"`, `\"indirect_waste\"`, `\"domestic_cold_water\"`, `\"domestic_hot_water\"`, `\"domestic_hot_water_return\"`, `\"natural_gas\"`), `pipeLabels` (`\"size\"`, `\"load\"`, `\"slope\"`, `\"invert\"`, `\"length\"`), `showCapacity`, `highlightCriticalPath`, `detail`, `showLoads`, `title`, `notes`, `systemScope`, `faultCurrent`, `lengthMode`, `minLoadRatingA`, and `phaseScope`. On a plumbing riser, `compact` and `maxWidthMm` hold for every system kind (including `\"condensate\"`), typical load points draw with their mark and load instead of OPEN END, nothing draws below the lowest level a pipe reaches, and level IDs in `hints.hidden` omit unused upper floors while keeping occupied and intermediate floors (see `fuel-gas-hybrid-pressure`). A stack named with `plumbing.manageStack` prints its number and size on the riser, matching its tag on the plans. On a domestic water riser, `hints: { detail: \"schematic\", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. On a `\"plumbing_isometric\"`, `hints: { azimuth: \"se\", showFloorDatums: true }` draws it seen from the southeast (`\"sw\"`, the default, `\"se\"`, `\"nw\"` or `\"ne\"`) and marks each floor, with its name and height, where a standing pipe passes it. `showCeilingLevels: true` adds ceiling levels to those marks and to a riser. Level IDs in `hints.hidden` leave those floors unmarked. From every corner, fixture names and pipe sizes print beside the pipes, or on a leader where there is no room. A size with no leader stands clearly nearer its own pipe than any other. Set `showLoads` in the hints to show or hide water or drainage fixture loads independently of pipe labels. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `\"air_schematic\"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `\"electrical_riser\"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). For four equipment type views before placement use `mechanical.equipment_views` with `hints: { roots: [typeId] }` and a saved solid part. Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.",
     signature: "diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints): string",
     example: layout(`    const sld = documents.diagram(ctx, { name: "E-201 One-Line Diagram", kind: "one_line", compact: true, maxWidthMm: 780, hints: { orientation: "vertical", faultCurrent: true, lengthMode: "shortest", showLoads: true } });\n    const stackRiser = documents.diagram(ctx, { name: "P-201 Condensate Stack CD-01", kind: "plumbing_riser", compact: true, maxWidthMm: 700, hints: { systemKinds: ["condensate"], roots: ["CD-01"], pipeLabels: ["size", "load", "slope"], showCapacity: true } });\n    const sheet = documents.sheet(ctx, { number: "E-201", name: "Electrical Diagrams", discipline: "electrical", sortOrder: 502 });\n    documents.place(ctx, sheet, sld, { x: units.mm(300), y: units.mm(300) }, 1);\n    ctx.report("Created diagrams", { sld, stackRiser });`),
-    topics: ["diagram", "live diagram", "equipment type views", "equipment views", "part builder", "sheet view", "controls diagram", "lighting controls diagram", "one-line", "orientation", "hidden", "roots", "stack subset", "single stack riser", "condensate riser", "fault current", "afc", "feeder length", "riser", "water riser", "schematic water riser", "hide empty floors", "plumbing riser levels", "hide unused levels", "shorten riser", "riser height", "riser floor range", "stack number", "fixture marks", "fixture loads", "pipe labels", "showCapacity", "highlightCriticalPath", "isometric", "azimuth", "floor marks", "showFloorDatums", "showCeilingLevels", "air schematic", "multi-sheet", "fit to sheet", "maxWidthMm", "compact", "sheetIndex", "sheetCount", "diagram title", "diagram notes"],
+    topics: ["diagram", "live diagram", "equipment type views", "equipment views", "part builder", "sheet view", "controls diagram", "lighting controls diagram", "one-line", "orientation", "hidden", "roots", "stack subset", "single stack riser", "condensate riser", "fault current", "afc", "feeder length", "riser", "drain riser", "water riser", "schematic water riser", "hide empty floors", "plumbing riser levels", "hide unused levels", "shorten riser", "riser height", "riser floor range", "stack number", "fixture marks", "fixture loads", "pipe labels", "showCapacity", "highlightCriticalPath", "isometric", "azimuth", "floor marks", "showFloorDatums", "showCeilingLevels", "air schematic", "multi-sheet", "fit to sheet", "maxWidthMm", "compact", "sheetIndex", "sheetCount", "diagram title", "diagram notes"],
   },
   {
     name: "documents.setDiagram",
@@ -8304,10 +8354,10 @@ export default defineScript({
   },
   {
     name: "documents.setDiagramLabel",
-    summary: "Repositions a live diagram callout label (`textKey`) and/or customizes its leader `elbow` (with horizontal/vertical/45° snapping) and host-constrained `anchor` point (slides along the labeled pipe or equipment perimeter, in drawing mm). Pass `null` to reset back to automatic layout.",
-    signature: "setDiagramLabel(ctx: ScriptContext, viewRef: string, textKey: string, spec: null | { dx?: number; dy?: number; leader?: boolean; elbow?: { x: number; y: number } | null; anchor?: { x: number; y: number } | null }): void",
+    summary: "Use `freeEnd` for a fixed leader tip in drawing mm, or `freeEnd: null` to reattach. Repositions a live diagram callout label (`textKey`) and/or customizes its leader `elbow` (with horizontal/vertical/45° snapping) and host-constrained `anchor` point (slides along the labeled pipe or equipment perimeter, in drawing mm). Pass `null` to reset back to automatic layout.",
+    signature: "setDiagramLabel(ctx: ScriptContext, viewRef: string, textKey: string, spec: null | { dx?: number; dy?: number; leader?: boolean; elbow?: { x: number; y: number } | null; anchor?: { x: number | Measure; y: number | Measure } | null; freeEnd?: { x: number | Measure; y: number | Measure } | null }): void",
     example: layout(`    const riser = documents.diagram(ctx, { name: "Water Riser", kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water"] } });\n    documents.setDiagramLabel(ctx, riser, "pipe:cw-hdr:1#lbl#0", { dx: -14, dy: 8, elbow: { x: 42, y: 120 }, anchor: { x: 60, y: 112 } });`),
-    topics: ["diagram", "diagram label", "textOffsets", "leader", "elbow", "anchor", "riser", "one-line", "callout"],
+    topics: ["diagram", "diagram label", "diagram leader end", "riser leader tip", "textOffsets", "leader", "elbow", "anchor", "riser", "one-line", "callout"],
   },
   {
     name: "documents.oneLine",
@@ -8977,7 +9027,7 @@ export default defineScript({
     name: "plumbing.proposeCleanouts",
     summary: "Proposes the cleanouts the project's code asks for on sanitary and grease waste drains, and inserts them in line when `apply: true`. An empty `segments` list is refused. Omit `segments` to check the named system or all eligible drains. It proposes exactly what the `cleanout-required-missing` check flags, from the same rule: spacing (IPC 708.1.1), each change of direction over 45° (708.1.4, where the cleanout at the first change serves the changes in the next 40 ft), and the building drain/sewer junction (708.1.3). It adds the base of a stack (IPC 2015 708.3.4) or a drain's upper end (UPC 707.4) only when `plumbing.getCodeRules(ctx).cleanouts` asks for them. Those spots follow `codeBasis`, and the VPC 2021 asks for neither. Cleanout equivalents count (708.1.6): a water closet's integral trap, and a removable P-trap (a lavatory or sink) for drain piping up to one size larger than the trap (708.1.5 Exception 1). Neither counts at the sewer junction. Confirm removal without disturbing concealed piping on each fixture using `plumbing_gas.cleanout_access` (integral_trap or removable_trap) and verify `plumbing_gas.cleanout_first_turn_mm` along its horizontal drain. Without both, the first change needs a cleanout. The 40 ft grouping begins at that change. Condensate and storm drains are left out, with a note. `passes` is true only when nothing required is unserved. Include `service_catalog` in reads.kinds so the project's code rules are read.",
     signature: "proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult",
-    example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary", name: "Sanitary" }, height: units.ft(-2), slope: { rise: units.in(0.125), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(120), y: units.ft(0) }] });\n    const res = plumbing.proposeCleanouts(ctx, { system: "san-1", spacing: units.ft(100), apply: true });\n    ctx.report("Cleanouts", { summary: res.summary, placed: res.placedIds.length });`, '{ levels: true, kinds: ["service_catalog"] }'),
+    example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary", name: "Sanitary" }, height: units.ft(-2), slope: { rise: units.in(0.125), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(120), y: units.ft(0) }] });\n    const res = plumbing.proposeCleanouts(ctx, { system: "san-1", spacing: units.ft(100), apply: true });\n    ctx.report("Cleanouts", { summary: res.summary, placed: res.placedIds.length });`, '{ levels: true, kinds: ["service_catalog", "mep_system", "run_segment", "run_fitting", "part", "part_type"] }'),
     topics: ["plumbing", "cleanouts", "cleanout spacing", "drainage", "dwv", "ipc 708", "propose cleanouts", "cleanout equivalent", "708.1.6", "708.1.4", "708.1.3", "removable trap", "water closet", "base of stack", "vpc", "virginia"],
   },
   {
@@ -9374,6 +9424,99 @@ export default defineScript({
     searchPhrases: ["place Glaser condensation calc block on sheet", "wall condensation calculation sheet block"],
   },
   {
+    name: "mechanical.plateHeatExchanger",
+    summary: "AHRI Standard 400 / ASHRAE HVAC Systems & Equipment Ch. 44 / ASHRAE 90.1 §6.5.1.2 counterflow plate-and-frame liquid-to-liquid heat exchanger thermal and hydraulic sizing. Supports waterside economizer (2–3 degF approach), hydronic isolation, district energy, domestic hot water, and custom loops with water, ethylene glycol, and propylene glycol (0–60% ASHRAE Fundamentals Ch. 31 cp/SG/viscosity derating). Solves exact energy balance, refuses Second-Law temperature crossovers, computes counterflow LMTD (with L'Hopital limit), epsilon-NTU effectiveness, clean vs fouled overall U-value, required thermal and total plate counts, port nozzle sizing (<= 15 fps), and chevron channel hydraulic head loss (<= 25 ft default). Read-only. Put `mech.plate_heat_exchanger` in `reads.calc`.",
+    signature: "plateHeatExchanger(ctx: ScriptContext, spec: PlateHeatExchangerSpec): RunResult",
+    example: layout(`    const res = mechanical.plateHeatExchanger(ctx, {
+      application: "waterside_economizer",
+      mark: "HX-1",
+      dutyTons: 500,
+      hotFluid: "water",
+      hotEnteringTemp: units.of("temperature", 56, "degF"),
+      hotLeavingTemp: units.of("temperature", 44, "degF"),
+      coldFluid: "water",
+      coldEnteringTemp: units.of("temperature", 42, "degF"),
+      coldLeavingTemp: units.of("temperature", 54, "degF"),
+      hotFoulingRf: 0.0001,
+      coldFoulingRf: 0.00025,
+    });
+    ctx.report("Plate HX sizing", res.ok ? res.run.values : res.reason);`, '{ calc: ["mech.plate_heat_exchanger"] }'),
+    topics: ["mechanical", "hydronic", "plate heat exchanger", "heat exchanger", "plate and frame", "waterside economizer", "ahri 400", "ashrae 44", "lmtd", "ntu", "effectiveness", "glycol", "propylene glycol", "ethylene glycol", "fouling", "approach temperature", "plate count", "head loss", "mech.plate_heat_exchanger"],
+    searchPhrases: ["size a plate and frame heat exchanger AHRI 400", "waterside economizer heat exchanger approach temperature LMTD", "glycol to water heat exchanger sizing and plate count", "counterflow plate heat exchanger NTU effectiveness and head loss", "fouling factor plate heat exchanger surface area"],
+  },
+  {
+    name: "mechanical.plateHeatExchangerBlock",
+    summary: "Builds a live AHRI 400 / ASHRAE Ch. 44 plate-and-frame heat exchanger sizing calculation sheet block payload (`{ template: \"mech.plate_heat_exchanger\", options }`) for `documents.placeCalcBlock`. Validates entering/leaving temperatures, Second-Law crossover rules, fluid properties, and duty upfront so sheet output matches `mechanical.plateHeatExchanger` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "plateHeatExchangerBlock(spec: PlateHeatExchangerBlockSpec): PlateHeatExchangerBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-505", name: "PLATE HEAT EXCHANGER SIZING", discipline: "mechanical" });
+    const block = mechanical.plateHeatExchangerBlock({
+      application: "waterside_economizer",
+      mark: "HX-1",
+      dutyTons: 500,
+      hotEnteringTemp: 56,
+      hotLeavingTemp: 44,
+      coldEnteringTemp: 42,
+      coldLeavingTemp: 54,
+    });
+    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+    ctx.report("Placed plate HX block", { itemId });`, '{ kinds: ["sheet"] }'),
+    topics: ["mechanical", "hydronic", "plate heat exchanger", "heat exchanger", "waterside economizer", "ahri 400", "calc block", "live block", "sheet", "placeCalcBlock", "mech.plate_heat_exchanger"],
+    searchPhrases: ["place plate heat exchanger calc block on sheet", "plate heat exchanger calculation block AHRI 400"],
+  },
+  {
+    name: "mechanical.dataCenterCooling",
+    summary: "Sizes data center cooling by both sensible load and airflow for N, N+1, N+2 or 2N. Checks ASHRAE TC 9.9 (5th Ed.) A1–A4 limits at site elevation and the recommended range. The recommended RH ceiling rises from 50% to 70% with low corrosion evidence from silverCorrosionAngstromPerMonth or copperCorrosionAngstromPerMonth. Dew point still limits moisture. Reports containment bypass, tile count, surviving CRAC/CRAH capacity and airflow, chilled-water flow or DX heat rejection, design MLC, ELC and PUE. Use coolingKwPerTon or give fanKw, chillerOrDxKw and pumpTowerKw together, with zero for absent components. Edits nothing. Put `mech.data_center_cooling` in reads.calc.",
+    signature: "dataCenterCooling(ctx: ScriptContext, spec: DataCenterCoolingSpec): RunResult",
+    example: route(`    const res = mechanical.dataCenterCooling(ctx, {
+      hallName: "DH-1 Enterprise Data Hall",
+      itLoadKw: 500,
+      hallAreaSf: 4000,
+      rackCount: 60,
+      supplyAirTemp: units.of("temperature", 72, "degF"),
+      supplyRhPct: 45,
+      containmentType: "hot_aisle_containment",
+      serverDeltaTF: 22,
+      coolingSystemType: "crah_chw",
+      unitSensibleKw: 150,
+      unitAirflowCfm: 25000,
+      redundancyMode: "N+1",
+      chwDeltaTF: 12,
+      coolingKwPerTon: 0.85,
+      targetPue: 1.4,
+    });
+    if (res.ok) ctx.report("Data center cooling", res.run.values);`, '{ calc: ["mech.data_center_cooling"] }'),
+    topics: ["mechanical", "hvac", "data center", "data hall", "server room", "ashrae tc 9.9", "ashrae 90.4", "crac", "crah", "hot aisle containment", "cold aisle containment", "in-row cooling", "pue", "mlc", "uptime redundancy", "raised floor tiles", "mech.data_center_cooling"],
+    searchPhrases: ["data center cooling CRAC CRAH sizing ASHRAE TC 9.9", "hot aisle containment airflow and PUE calculation", "size CRAH units with N+1 redundancy for data hall", "data center raised floor perforated tile airflow at altitude"],
+  },
+  {
+    name: "mechanical.dataCenterCoolingBlock",
+    summary: "Builds a live ASHRAE TC 9.9 / ASHRAE 90.4 data center cooling & PUE calculation sheet block (`mech.data_center_cooling`) for `documents.placeCalcBlock`. Validates thermal envelope, airflow, redundancy, and efficiency options upfront and hands back `{ template, title, options }` ready for `documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.",
+    signature: "dataCenterCoolingBlock(spec: DataCenterCoolingBlockSpec): DataCenterCoolingBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-510", name: "DATA CENTER COOLING & PUE SIZING" });
+    const block = mechanical.dataCenterCoolingBlock({
+      mark: "DH-1",
+      hallName: "DH-1 Enterprise Data Hall",
+      itLoadKw: 500,
+      hallAreaSf: 4000,
+      rackCount: 60,
+      supplyAirTemp: units.of("temperature", 72, "degF"),
+      supplyRhPct: 45,
+      containmentType: "hot_aisle_containment",
+      serverDeltaTF: 22,
+      coolingSystemType: "crah_chw",
+      unitSensibleKw: 150,
+      unitAirflowCfm: 25000,
+      redundancyMode: "N+1",
+      chwDeltaTF: 12,
+      coolingKwPerTon: 0.85,
+      targetPue: 1.4,
+    });
+    const blockId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });
+    ctx.report("Data center calc block", { blockId, title: block.title });`, '{ kinds: ["sheet"] }'),
+    topics: ["mechanical", "data center", "crac", "crah", "pue", "ashrae tc 9.9", "calc block", "live block", "sheet", "placeCalcBlock", "mech.data_center_cooling"],
+    searchPhrases: ["place data center cooling calc block on sheet", "CRAC CRAH PUE calculation sheet block"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",
@@ -9617,6 +9760,20 @@ export default defineScript({
     signature: "detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult",
     example: kitExampleSource("civil-detention-closure"),
     topics: ["civil", "detention", "pond", "chamber", "tr-55", "curve number", "modified puls", "routing", "stormwater"],
+  },
+  {
+    name: "civil.bioretentionBasin",
+    summary: "Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin (`civil.bioretention_basin`, v1.0.0) per CWP / Maryland & Virginia Stormwater Design Manuals and FHWA HEC-22. Computes Simple Method Water Quality Volume (WQv = P·Rv·A/12), multi-layer surface ponding / engineered soil media / stone reservoir storage (with automatic bottom-area sizing when omitted), Modified Darcy required media filter area Af, surface and full-basin exfiltration draindown times, automatic underdrain requirement flag (fd < 0.50 in/h), perforated underdrain Manning capacity, optional sharp-crested emergency overflow weir capacity (Q = 3.33·L·H^1.5), and seasonal high groundwater separation (>= 2.0 ft). Read-only.",
+    signature: "bioretentionBasin(ctx: ScriptContext, spec: CivilBioretentionBasinSpec): CivilBioretentionBasinCheckResult",
+    example: layout(`    const res = civil.bioretentionBasin(ctx, { mark: "BIO-1", facility_mode: "bioretention_full_infiltration", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });\n    ctx.report("Bioretention basin", { status: res.status, wqvFt3: res.detail.requiredWqvFt3, providedFt3: res.detail.totalProvidedStorageFt3, drainHr: res.detail.totalDraindownHr });`, "{}"),
+    topics: ["civil", "bioretention", "rain garden", "infiltration basin", "water quality volume", "wqv", "darcy", "darcy filter", "exfiltration", "subsoil infiltration", "draindown", "underdrain", "perforated underdrain", "overflow weir", "groundwater separation", "stormwater bmp", "low impact development", "lid", "bioswale", "planting media", "civil.bioretention_basin"],
+  },
+  {
+    name: "civil.bioretentionBasinBlock",
+    summary: "Validates stormwater bioretention / rain garden / infiltration basin inputs and returns flat live calculation sheet block options (`template: \"civil.bioretention_basin\"`, `title`, `options`) ready for `documents.placeCalcBlock`.",
+    signature: "bioretentionBasinBlock(spec: CivilBioretentionBasinBlockSpec): CivilBioretentionBasinBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-501", name: "BIORETENTION BASIN SIZING", discipline: "civil" });\n    const block = civil.bioretentionBasinBlock({ mark: "BIO-1", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(22) }, { title: block.title, options: block.options });\n    ctx.report("Placed bioretention block", { template: block.template, title: block.title });`, "{}"),
+    topics: ["civil", "bioretention", "rain garden", "infiltration basin", "wqv", "calc block", "sheet block", "stormwater bmp", "civil.bioretention_basin", "documents.placeCalcBlock"],
   },
   {
     name: "civil.stormNetwork",
@@ -10704,7 +10861,7 @@ export default defineScript({
   },
   {
     name: "ifc.flex",
-    summary: "A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open). An IFC export writes the points as the flex's `Axis` polyline beside its tube and marks it FLEXIBLESEGMENT; an import rebuilds an editable flex only when that axis stays inside the tube, starts and ends on the flex's two round connection points and both state one size, and otherwise leaves it linked with the reason. Null for a rigid run. Read-only.",
+    summary: "A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open). An IFC export writes the points as the flex's `Axis` polyline beside its tube and marks it FLEXIBLESEGMENT; an import rebuilds an editable flex only when that axis stays inside the tube, starts and ends on the flex's two round connection points and both state one size, and otherwise leaves it linked with the reason. A flexible duct another tool draws only as a closed tube, with no axis, comes in when the file calls it flexible (its predefined type, or the word flex in its type's name) and every point of the tube's wall lies on one round tube: its `points` are then that tube's bend points. Null for a rigid run. Read-only.",
     signature: "flex(ctx: ScriptContext, runId: string): IfcFlexRead | null",
     example: kitExampleSource("ifc-flex"),
     searchPhrases: ["flex duct from the IFC file", "did the flex duct come back as flex", "imported flex duct path", "points along a flex duct", "flex duct round trip", "IFC axis of a flexible duct"],
@@ -11264,19 +11421,19 @@ const authoredRecipes = defineRecipes([
     summary: "Edit the shared catalog record by mark. Feeder schedules read the type, count its links and leave individual conductor overrides in place.",
     steps: [
       'Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.',
-      'Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.',
+      'Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits. Use conductors.groundRole = "egc" for an equipment grounding conductor or "ssbj" for a supply-side bonding jumper with groundSize. Keep neutralSize separate and leave a legacy role unspecified.',
       'For a two- or three-pole phase-only set, specify conductors.neutralCount = 0 and omit neutralSize. Blank alone stays unverified. A link conductor override replaces the entire set. See phase-only-fill and electrical.conduitReview for phaseOnlyLinkIds.',
       'Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks and {conductors_bracketed} for editable groups such as 2 sets of [4#250, #2 G].',
     ],
     uses: ["ctx.read", "ctx.edit", "documents.formSchedule"],
-    topics: ["feeder schedule", "feeder type", "add feeder type", "edit feeder type", "save_catalog_entry", "electrical catalog", "feeder remarks"],
+    topics: ["feeder schedule", "feeder type", "add feeder type", "edit feeder type", "save_catalog_entry", "electrical catalog", "feeder remarks", "ground role", "SSBJ", "bonding jumper", "EGC"],
     example: kitExampleSource("feeder-schedule"),
     needsModelContent: true,
   },
   {
     name: "Electrical panel and panel schedule",
     task: "electrical",
-    example: layout(`${CIRCUITED}\n    const loads = ctx.read<{ connectedVa: number; perPhase: readonly { phase: string; va: number }[] }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    ctx.label(\`LP-1: \${Math.round(loads.connectedVa)} VA (\${loads.perPhase.map((p) => \`\${p.phase} \${Math.round(p.va)}\`).join(", ")})\`);`),
+    example: layout(`${CIRCUITED}\n    const loads = ctx.read<{ connectedVa: number; perPhase: readonly { phase: string; va: number }[] }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    ctx.label(\`LP-1: \${Math.round(loads.connectedVa)} VA (\${loads.perPhase.map((p) => \`\${p.phase} \${Math.round(p.va)}\`).join(", ")})\`);`, PROPOSE_READS),
     summary: "A panelboard, receptacles by code spacing, circuits from a room template, and the panel's loads per phase, in one script.",
     steps: [
       "Read supplyFrom?.text on electrical.loads to identify the source and its protective device. For an enclosed breaker disconnect, set mains to e.g. 225A MCB. Use fuse_rating for a fused disconnect. The disconnect-protection example shows the difference between bus and breaker ratings. A static documents.oneLine diagram uses the breaker_disconnect kind for an enclosed breaker.",
@@ -11950,7 +12107,7 @@ const authoredRecipes = defineRecipes([
     steps: ["Rooms (building.room, or the model's); ctx.propose(\"electrical.receptacles\", { typeId, roomIds, options: { mode: \"dwelling\", edition } }); read proposal.summary (passes or not); ctx.acceptGhosts with the ghosts to keep. Circuiting is a separate step."],
     uses: ["building.room", "ctx.propose", "ctx.acceptGhosts"],
     topics: ["receptacles", "outlets", "receptacle spacing", "nec 210.52", "6 ft rule", "devices by code"],
-    example: layout(`${UNIT}\n${RECEPTACLES}`),
+    example: layout(`${UNIT}\n${RECEPTACLES}`, PROPOSE_READS),
   },
   {
     name: "Room and space schedules",
@@ -12005,7 +12162,7 @@ const authoredRecipes = defineRecipes([
     steps: ["ctx.read(\"electrical.rebalance_plan\", { panel }) returns the moves, before and after VA per phase, and the command (null when nothing helps); ctx.editSteps(plan.command) sends it."],
     uses: ["ctx.read", "ctx.editSteps"],
     topics: ["rebalance", "phase balance", "unbalance", "panel phases"],
-    example: layout(`${CIRCUITED}\n    const plan = ctx.read<{ command: unknown; message: string }>("electrical.rebalance_plan", { panel: "LP-1" });\n    ctx.label(plan.message);\n    if (plan.command) ctx.editSteps(plan.command);`),
+    example: layout(`${CIRCUITED}\n    const plan = ctx.read<{ command: unknown; message: string }>("electrical.rebalance_plan", { panel: "LP-1" });\n    ctx.label(plan.message);\n    if (plan.command) ctx.editSteps(plan.command);`, PROPOSE_READS),
   },
   {
     name: "Room circuit templates",
@@ -12014,7 +12171,7 @@ const authoredRecipes = defineRecipes([
     steps: ["Save the template (save_catalog_entry, type circuit_template) or use the model's; ctx.read(\"electrical.circuit_template_plan\", { template, units: [{ panel, rooms }] }); ctx.editSteps(plan.command). The script names each unit's panel: nothing picks one."],
     uses: ["ctx.edit", "ctx.read", "ctx.editSteps"],
     topics: ["circuit template", "room template", "dwelling units", "circuit apartments"],
-    example: layout(CIRCUITED),
+    example: layout(CIRCUITED, PROPOSE_READS),
   },
   {
     name: "Tag and dimension a plan",
