@@ -7,6 +7,7 @@ import { stairArrivalDependencies } from "./stair-reads";
 import { z } from "zod";
 import { scriptPullRequestSchema, type ScriptPullRequest } from "./pull-requests";
 import { sliceBranchQuestionsSchema, type SliceBranchQuestions } from "./branch-questions";
+import { sliceCoordinationSchema, type SliceCoordination } from "./branch-coordination";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
   COMPARE_TO_BASE_CATEGORIES,
@@ -39,6 +40,7 @@ import {
   parseContentDigest,
   LINT_SETTINGS_FIRM_ID,
   LINT_SETTINGS_PROJECT_ID,
+  matchesLinkedSource,
   MAX_PROTOCOL_FEATURES,
   ORGANIZATION_ROUTING_ZONES_ID,
   relianceOfRecord,
@@ -79,7 +81,7 @@ import { activePackSet, installedFirstPartyPacks, modelPackSet, modelStatePackSe
 import { policyContextSchema, policyForModel, type PolicyContext } from "@permitzip/bim-kernel/policy";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 import type { ScanCloud } from "@permitzip/bim-kernel";
-import type { MergeProposalChecks } from "@permitzip/bim-lint";
+import type { MergeProposalChecks, RiskTrendReport } from "@permitzip/bim-lint";
 
 /**
  * The slice of a model a script reads (SCRIPTING-PROPOSAL §5.1): only what
@@ -240,6 +242,8 @@ export interface ModelSlice {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`, as far as the caller may read. Absent on a host without branches or without this read. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** `reads.coordination`, filtered by the caller's branch and restricted-source access (#2793). */
+  readonly coordination?: SliceCoordination;
   /** Only the verdict crosses the sandbox. The caller supplied the pins. */
   readonly orderedVariants?: SliceVariantReview;
   /** `reads.compareToBase`: ids and changed field groups per option, as far as the caller may read each branch. */
@@ -274,6 +278,8 @@ export interface ModelSlice {
   readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: the construction stage of the named elements at saved revisions, read by the host, or why it couldn't be read (#2350). */
   readonly stageAt?: ScriptStageAt;
+  /** `reads.riskTrend`: the risk report trend across saved versions, read by the host, or why it couldn't be read (#2282). */
+  readonly riskTrend?: ScriptRiskTrend;
   /** Project/model-scoped read-only firm & project policy snapshot (lookup tables, design limits, lifecycle stage) attached by the host. */
   readonly policy?: PolicyContext;
 }
@@ -334,6 +340,11 @@ export type ScriptVersionDelta =
     }
   | { readonly refused: string };
 
+/** What `reads.riskTrend` gives a run: the computed `RiskTrendReport` across saved versions, or the host's reason in words that it couldn't be read (#2282). */
+export type ScriptRiskTrend =
+  | { readonly modelId: string; readonly trend: RiskTrendReport }
+  | { readonly refused: string };
+
 /** What `reads.asBuiltDifferences` gives a run: the two resolved versions and the kernel's `asBuiltDifferences` report, or why it couldn't be read (#2261). */
 export type ScriptAsBuiltDifferences =
   | {
@@ -379,6 +390,8 @@ export interface SliceModelOptions {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`: the elements its questions are pinned to that this model has join the slice, so a reply can be pinned to them. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** `reads.coordination`: cross-branch assignments, dependencies, notices, and question resolution proposals/decisions. */
+  readonly coordination?: SliceCoordination;
   /** Only the verdict crosses the sandbox. The caller supplied the pins. */
   readonly orderedVariants?: SliceVariantReview;
   /** `reads.compareToBase`: ids and changed field groups per option, as far as the caller may read each branch. */
@@ -408,6 +421,8 @@ export interface SliceModelOptions {
   readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: what the host read of the named elements' stages at saved revisions (or why it couldn't). */
   readonly stageAt?: ScriptStageAt;
+  /** `reads.riskTrend`: what the host read across saved versions for `checks.riskTrend` (or why it couldn't). */
+  readonly riskTrend?: ScriptRiskTrend;
   /** Project/model-scoped read-only firm & project policy snapshot attached by the host. */
   readonly policy?: PolicyContext;
 }
@@ -635,6 +650,7 @@ export const modelSliceSchema = z.object({
   branches: z.array(sliceBranchInfoSchema).max(500).optional(),
   pullRequests: z.array(scriptPullRequestSchema).optional(),
   branchQuestions: sliceBranchQuestionsSchema.optional(),
+  coordination: sliceCoordinationSchema.optional(),
   orderedVariants: variantReviewSchema.optional(),
   compareToBase: compareToBaseSchema.optional(),
   seedRevision: z.number().int().min(0).optional(),
@@ -706,6 +722,17 @@ export const modelSliceSchema = z.object({
         rows: z.array(stageAtRowSchema).max(40),
       })).max(10),
       notAssessed: z.array(z.string().min(1).max(200)).max(1000),
+    }),
+    z.object({ refused: z.string().min(1).max(2000) }),
+  ]).optional(),
+  riskTrend: z.union([
+    z.object({
+      modelId: z.string().min(1).max(200),
+      trend: z.custom<RiskTrendReport>((v) =>
+        typeof v === "object" && v !== null
+        && Array.isArray((v as { milestones?: unknown }).milestones)
+        && Array.isArray((v as { buckets?: unknown }).buckets)
+        && Array.isArray((v as { levels?: unknown }).levels)),
     }),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
@@ -1294,6 +1321,7 @@ function sliceNow(
     ...(options.orderedVariants ? { orderedVariants: options.orderedVariants } : {}),
     ...(options.compareToBase ? { compareToBase: options.compareToBase } : {}),
     ...(options.branchQuestions !== undefined ? { branchQuestions: options.branchQuestions } : {}),
+    ...(options.coordination !== undefined ? { coordination: options.coordination } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
     ...(options.moveLinkInventoryComplete ? { moveLinkInventoryComplete: true as const } : {}),
@@ -1307,6 +1335,7 @@ function sliceNow(
     ...(reads.versionDelta && options.versionDelta ? { versionDelta: options.versionDelta } : {}),
     ...(reads.asBuiltDifferences && options.asBuiltDifferences ? { asBuiltDifferences: options.asBuiltDifferences } : {}),
     ...(reads.stageAt && options.stageAt ? { stageAt: options.stageAt } : {}),
+    ...(reads.riskTrend && options.riskTrend ? { riskTrend: options.riskTrend } : {}),
     ...(options.policy ? { policy: policyForModel(options.policy, model.modelId) } : {}),
   };
 }
@@ -1612,7 +1641,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState, packs?
       const kindFilter = filter.kind?.trim().toLowerCase();
       const out: LinkedModelElement[] = [];
       for (const source of sources()) {
-        if (filter.modelId !== undefined && source.modelId !== filter.modelId) continue;
+        if (!matchesLinkedSource(source, filter.modelId)) continue;
         for (const el of source.elements) {
           if (clsFilter && el.ifcClass.toUpperCase() !== clsFilter) continue;
           if (kindFilter && el.kind.toLowerCase() !== kindFilter) continue;

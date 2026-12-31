@@ -10,12 +10,14 @@ import { clientOnly } from '../../client-only'
 import { Button, cn } from '@permitzip/bim-ui'
 import { typingInField } from '../input/typing-in-field'
 import type { AssistantTarget } from '../meet/Asks'
+import { PresentedCost } from '../cost/CostCard'
 import { MeetButton } from '../meet/MeetButton'
 import type { GuestInvite } from '../meet/use-guest-link'
 import { WalkControls } from '../WalkControls'
 import { WalkGames } from '../WalkGameHud'
 import { WalkInspection } from './WalkInspection'
 import { WalkInside } from './WalkInside'
+import { WalkLiveEdit } from './WalkLiveEdit'
 import { WalkMap } from './WalkMap'
 import { WalkStressPanel } from './WalkStressPanel'
 import { WalkTools } from './WalkTools'
@@ -50,6 +52,10 @@ type WalkHint = { text: string; usable: boolean; driving?: WalkDriving | undefin
 export function WalkShell({ walk, shown, units, link, invite, assistant, edit = null, alone = false, solo = false }: Props) {
   const { viewer, walking, meet } = walk
   const [hint, setHint] = useState<WalkHint>({ text: '', usable: false })
+  const [liveEditActive, setLiveEditActive] = useState(false)
+  useEffect(() => {
+    if (!walking || !shown || !edit) setLiveEditActive(false)
+  }, [walking, shown, edit])
   useEffect(() => {
     if (!walking || !viewer || !shown) return
     const stop = viewer.startWalkUse((text, usable, driving) => setHint({ text, usable, driving }), walk.me.id)
@@ -57,17 +63,19 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, edit = 
   }, [viewer, walking, shown, walk.me.id])
   return (
     <>
-      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} edit={edit} hint={hint} />}
+      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} edit={edit} hint={hint} liveEditActive={liveEditActive} />}
       {/* The keys take the height they need, more lines in a narrow window, and the panels end above them. */}
       <div className={cn('pointer-events-none absolute inset-0 pb-3 pt-12 z-30 flex flex-col @container/walk', alone && 'max-[32rem]:pt-32')} data-testid="walk-stack">
         {/* One column, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
         <div className={cn('ml-1 flex min-h-0 max-w-[calc(100%-0.5rem)] flex-1 flex-col items-start gap-2 self-start overflow-y-auto p-2', !walking && 'mb-23')} data-testid="walk-panels">
           {walking && viewer && shown && <WalkGames viewer={viewer} games={walk.games} units={units} />}
           {walking && viewer && shown && <WalkStressPanel viewer={viewer} />}
+          {meet.room && <PresentedCost room={meet.room} />}
           {meet.room && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} assistant={assistant} open={walk.panelOpen} onOpen={walk.openPanel} onClose={walk.closePanel} />}
         </div>
         {walking && viewer && shown && <WalkMap viewer={viewer} />}
         {walking && viewer && shown && <WalkInside viewer={viewer} units={units} />}
+        {walking && viewer && shown && <WalkLiveEdit viewer={viewer} edit={edit} units={units} active={liveEditActive} onActiveChange={setLiveEditActive} />}
         {walking && viewer && shown && <Keys viewer={viewer} walk={walk} hint={hint} units={units} />}
       </div>
       {alone && viewer && (
@@ -84,7 +92,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, edit = 
   )
 }
 
-function OnFoot({ viewer, edit, hint, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint; readonly edit: WalkEdit | null }) {
+function OnFoot({ viewer, edit, hint, liveEditActive, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint; readonly edit: WalkEdit | null; readonly liveEditActive: boolean }) {
   useEffect(() => viewer.nameWalker?.(me), [viewer, me])
 
   // Moved by hand: it can change every frame.
@@ -96,8 +104,8 @@ function OnFoot({ viewer, edit, hint, walk: { me, view } }: Pick<Props, 'walk'> 
     dot.current.dataset.seen = String(seen)
   }), [viewer])
 
-  const wall = useWallPull(viewer, edit)
-  const said = hint.text || wall
+  const wall = useWallPull(viewer, liveEditActive ? null : edit)
+  const said = liveEditActive ? '' : (hint.text || wall)
 
   const course = view?.props?.walkCourse
   const viewId = view?.id
@@ -106,6 +114,7 @@ function OnFoot({ viewer, edit, hint, walk: { me, view } }: Pick<Props, 'walk'> 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (liveEditActive) return
       if (e.key !== 'Escape' || e.defaultPrevented || typingInField(e.target)) return
       if (dialogOwnsWalkKey(e)) return
       e.preventDefault()
@@ -114,15 +123,17 @@ function OnFoot({ viewer, edit, hint, walk: { me, view } }: Pick<Props, 'walk'> 
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [viewer])
+  }, [viewer, liveEditActive])
 
   return (
     <>
-      <div
-        ref={dot}
-        data-testid="walk-aim"
-        className="pointer-events-none absolute left-1/2 top-1/2 z-20 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/70 bg-white shadow data-[seen=false]:size-2.5 data-[seen=false]:border-2 data-[seen=false]:border-white data-[seen=false]:bg-transparent"
-      />
+      {!liveEditActive && (
+        <div
+          ref={dot}
+          data-testid="walk-aim"
+          className="pointer-events-none absolute left-1/2 top-1/2 z-20 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/70 bg-white shadow data-[seen=false]:size-2.5 data-[seen=false]:border-2 data-[seen=false]:border-white data-[seen=false]:bg-transparent"
+        />
+      )}
       <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
         <div className="relative size-1.5">
           {said && (
