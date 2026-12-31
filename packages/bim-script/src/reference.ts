@@ -3880,6 +3880,39 @@ export interface NdsTimberColumnResult {
 }
 export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
 export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type SlabOnGradeLoadPosition = "interior" | "edge" | "corner" | "interior_and_edge";
+export type SlabOnGradeGoverningCase = "interior" | "edge" | "corner" | "uniform_aisle";
+export type SlabOnGradeComplianceStatus = "pass" | "fail";
+export interface SlabOnGradeDesignSpec {
+  readonly mark?: string; readonly basis?: string; readonly thickness_in: number; readonly fc_psi: number;
+  readonly modulus_of_rupture_psi?: number; readonly safety_factor?: number; readonly subgrade_modulus_pci: number;
+  readonly poisson_ratio?: number; readonly concrete_unit_weight_pcf?: number; readonly lambda_concrete?: number;
+  readonly wheel_load_lb: number; readonly contact_area_in2?: number; readonly plate_length_in?: number; readonly plate_width_in?: number;
+  readonly load_position?: SlabOnGradeLoadPosition; readonly load_transfer_factor?: number; readonly wheel_spacing_in?: number;
+  readonly uniform_load_psf?: number; readonly effective_depth_in?: number; readonly load_factor_punching?: number;
+  readonly joint_spacing_ft?: number; readonly subgrade_friction_factor?: number; readonly steel_fy_ksi?: number;
+}
+export interface SlabOnGradeDesignBlockSpec extends SlabOnGradeDesignSpec { readonly title?: string }
+export interface SlabOnGradeDesignDetail {
+  readonly mark: string | null; readonly basis: string | null; readonly status: SlabOnGradeComplianceStatus; readonly failedChecks: readonly string[];
+  readonly thicknessIn: number; readonly fcPsi: number; readonly modulusOfRupturePsi: number; readonly modulusOfRuptureDefaulted: boolean;
+  readonly safetyFactor: number; readonly allowableStressPsi: number; readonly subgradeModulusPci: number; readonly poissonRatio: number;
+  readonly concreteUnitWeightPcf: number; readonly lambdaConcrete: number; readonly concreteModulusPsi: number; readonly radiusOfRelativeStiffnessIn: number;
+  readonly wheelLoadLb: number; readonly contactGeometry: "circular" | "rectangular"; readonly contactAreaInSq: number;
+  readonly plateLengthIn: number | null; readonly plateWidthIn: number | null; readonly contactRadiusIn: number; readonly modifiedRadiusIn: number;
+  readonly loadPosition: SlabOnGradeLoadPosition; readonly loadTransferFactor: number; readonly wheelSpacingIn: number | null; readonly dualWheelFactor: number;
+  readonly interiorStressPsi: number; readonly edgeFreeStressPsi: number; readonly edgeStressPsi: number; readonly cornerStressPsi: number;
+  readonly uniformLoadPsf: number; readonly hetenyiLambdaPerIn: number; readonly uniformAisleMomentInLbPerIn: number; readonly uniformAisleStressPsi: number;
+  readonly governingFlexuralStressPsi: number; readonly governingLoadCase: SlabOnGradeGoverningCase; readonly flexuralDcr: number; readonly flexureOk: boolean;
+  readonly effectiveDepthIn: number; readonly punchingPerimeterIn: number; readonly aspectRatioBeta: number; readonly punchingCoeff: number;
+  readonly loadFactorPunching: number; readonly factoredPunchingLoadLb: number; readonly punchingCapacityLb: number; readonly punchingDcr: number; readonly punchingOk: boolean;
+  readonly governingDcr: number; readonly recommendedThicknessIn: number | null; readonly slabSelfWeightPsf: number;
+  readonly jointSpacingFt: number; readonly jointSpacingDefaulted: boolean; readonly minRecommendedJointSpacingFt: number;
+  readonly maxUnreinforcedJointSpacingFt: number; readonly jointSpacingUnreinforcedOk: boolean; readonly subgradeFrictionFactor: number;
+  readonly steelFyKsi: number; readonly steelAllowableStressPsi: number; readonly subgradeDragSteelInSqPerFt: number; readonly subgradeDragSteelRatio: number;
+}
+export interface SlabOnGradeDesignResult { readonly calc: "struct.slab_on_grade_design"; readonly status: SlabOnGradeComplianceStatus; readonly detail: SlabOnGradeDesignDetail; readonly calculation: RunResult }
+export interface SlabOnGradeDesignBlockResult { readonly template: "struct.slab_on_grade_design"; readonly title: string; readonly options: Readonly<Record<string, string | number>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }

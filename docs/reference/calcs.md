@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **34/137 calcs** (95 cases, 29 edge-of-range) — `civil`: 5/18 (12 cases, 5 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (49 cases, 6 edge).
+Reference case coverage: **35/138 calcs** (99 cases, 30 edge-of-range) — `civil`: 5/18 (12 cases, 5 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 15/65 (53 cases, 7 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **34/137 calcs** (95 cases, 29 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
 | `plumbing` | 5 / 17 | 12 | 6 |
-| `struct` | 14 / 64 | 49 | 6 |
-| **Total** | **34 / 137** | **95** | **29** |
+| `struct` | 15 / 65 | 53 | 7 |
+| **Total** | **35 / 138** | **99** | **30** |
 
 ## Calculations
 
@@ -137,6 +137,7 @@ Reference case coverage: **34/137 calcs** (95 cases, 29 edge-of-range) — `civi
 | `struct.shear_wall_from_model` | Modeled shear wall check (from modeled walls) | struct | Reads selected modeled wall elements (by wall_ids or level + axis line) and their hosted openings, subtracts openings to derive full-height solid shear wall piers, distributes line shear proportionally by counted segment length, and computes unit shear v = V / sum(L), aspect ratios h/L, overturning moments, dead-load counter-moments, factored uplift and net chord forces in the active or selected phase, and utilization against caller-supplied capacity. Also accepts explicit wall geometry for standalone hand-worked verification. | 5 (5 hand) |
 | `struct.shear_wall_unit_shear` | Shear wall unit shear and hold-down tension | struct | Segmented shear wall line statics: unit shear v = V/ΣL, overturning moment M_ot = v·L_i·h_i, aspect ratio h/L, uniform roof uplift M_u and stabilizing dead load M_r, hold-down tension T_hd = max(0, (M_ot + M_u - M_r)/a) using toe-to-anchor arm a, and optional shear and hold-down utilization against sourced capacities (null with a Not checked warning when omitted). | 4 (4 hand) |
 | `struct.simple_beam` | Simple beam | struct | End reactions, the largest bending moment and its utilisation for a simply supported beam under a uniform load and point loads (one service-level case); given E and I, or E and a verified Ix from an explicit structural lookup table, also the largest elastic deflection and where it is. | 3 (3 hand; 2 edge) |
+| `struct.slab_on_grade_design` | ACI 360R-10 / PCA industrial concrete slab-on-grade design | struct | Industrial slab-on-grade thickness and stress design per ACI 360R-10, PCA, and Westergaard: radius of relative stiffness, interior/edge/corner wheel and rack post flexural stresses with dowel joint load transfer and dual-wheel superposition, Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, and ACI 360R §6.2 subgrade drag temperature/shrinkage steel. | 4 (4 hand; 1 edge) |
 | `struct.spread_footing` | Spread footing (ACI 318-19) | struct | An isolated concentric rectangular footing under a concrete, masonry or base-plated steel column, to ACI 318-19: service soil pressure (with footing and soil weight) against the allowable, factored net pressure, two-way and one-way shear, flexure at the critical section with required and minimum steel, bar spacing, development length and column bearing; pass or fail per check. | none yet |
 | `struct.w_beam_design` | W-beam strength, serviceability, and candidate selection | struct | Model-linked W-shape candidate evaluation using explicit LRFD/ASD required strengths, verified catalogue properties, explicit service loads, and user-selected live and total deflection limits. The read-only calc distinguishes a proven lightest passing candidate from a provisional recommendation. | none yet |
 | `struct.w_beam_strength` | W-shape beam flexure and shear strength | struct | AISC 360-22 major-axis flexure and web shear strength checks for an intact, noncomposite W-shape with explicit LRFD or ASD demands, material, restraint and property-verified section data. | none yet |

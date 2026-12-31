@@ -12,6 +12,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.ndsTimberColumnCheck`](#structuralndstimbercolumncheck): Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda).
 - [`structural.ndsTimberColumnBlock`](#structuralndstimbercolumnblock): Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.slabOnGradeDesign`](#structuralslabongradedesign): Design and check an industrial concrete slab-on-grade per ACI 360R-10, PCA, and Westergaard (`struct.slab_on_grade_design`): concrete modulus Ec, modulus of rupture fr, radius of relative stiffness l, interior/edge/corner forklift wheel and rack post flexural stresses with dowel joint load transfer LT and dual-wheel superposition, Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, recommended minimum 0.5 in slab thickness, and ACI 360R §6.2 subgrade drag temperature/shrinkage steel with PCA 24h-36h joint spacing check.
+- [`structural.slabOnGradeDesignBlock`](#structuralslabongradedesignblock): Build a live `struct.slab_on_grade_design` ACI 360R-10 industrial concrete slab-on-grade calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
@@ -408,6 +410,92 @@ export default defineScript({
     });
     const sheet = documents.sheet(ctx, { number: "S-795", name: "NDS-2024 TIMBER COLUMN CHECK" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.slabOnGradeDesign
+
+Design and check an industrial concrete slab-on-grade per ACI 360R-10, PCA, and Westergaard (`struct.slab_on_grade_design`): concrete modulus Ec, modulus of rupture fr, radius of relative stiffness l, interior/edge/corner forklift wheel and rack post flexural stresses with dowel joint load transfer LT and dual-wheel superposition, Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, recommended minimum 0.5 in slab thickness, and ACI 360R §6.2 subgrade drag temperature/shrinkage steel with PCA 24h-36h joint spacing check. Read-only.
+
+```ts
+slabOnGradeDesign(ctx: ScriptContext, spec: SlabOnGradeDesignSpec): SlabOnGradeDesignResult
+```
+
+Topics: structural, slab on grade, slab-on-grade, industrial slab, concrete slab, warehouse floor, ACI 360R, ACI 360R-10, PCA, Westergaard, forklift, axle load, rack post, baseplate, subgrade modulus, radius of relative stiffness, dowel joint, load transfer, subgrade drag, temperature shrinkage steel, joint spacing, punching shear, struct.slab_on_grade_design
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.slabOnGradeDesign(ctx, {
+      mark: "SOG-1",
+      thickness_in: 8.0,
+      fc_psi: 4000,
+      subgrade_modulus_pci: 150,
+      safety_factor: 2.0,
+      wheel_load_lb: 8500,
+      contact_area_in2: 36,
+      load_position: "interior_and_edge",
+      load_transfer_factor: 0.25,
+      wheel_spacing_in: 42,
+      uniform_load_psf: 400,
+      joint_spacing_ft: 15,
+    });
+    ctx.report("Slab-on-grade design", {
+      status: res.status,
+      flexuralDcr: res.detail.flexuralDcr,
+      punchingDcr: res.detail.punchingDcr,
+      subgradeDragSteel: res.detail.subgradeDragSteelInSqPerFt,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.slabOnGradeDesignBlock
+
+Build a live `struct.slab_on_grade_design` ACI 360R-10 industrial concrete slab-on-grade calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates thickness, concrete strength, subgrade modulus k, wheel or rack post load, circular or rectangular contact patch, dowel load transfer, and joint spacing upfront.
+
+```ts
+slabOnGradeDesignBlock(spec: SlabOnGradeDesignBlockSpec): SlabOnGradeDesignBlockResult
+```
+
+Topics: structural, slab on grade, slab-on-grade, industrial slab, ACI 360R, ACI 360R-10, Westergaard, PCA, forklift, rack post, subgrade drag, calc block, live block, sheet, placeCalcBlock, struct.slab_on_grade_design
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.slabOnGradeDesignBlock({
+      mark: "SOG-1",
+      thickness_in: 8.0,
+      fc_psi: 4000,
+      subgrade_modulus_pci: 150,
+      wheel_load_lb: 8500,
+      contact_area_in2: 36,
+      load_position: "interior_and_edge",
+      load_transfer_factor: 0.25,
+      wheel_spacing_in: 42,
+      uniform_load_psf: 400,
+      joint_spacing_ft: 15,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-777", name: "INDUSTRIAL SLAB-ON-GRADE DESIGN" });
+    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: block.title, options: block.options });
+    ctx.report("Slab-on-grade block", { itemId, template: block.template });
   },
 });
 ```

@@ -367,6 +367,34 @@ export {
   ndsTimberColumnSheetSpec,
 } from "./nds-timber-column-sheet";
 export {
+  SLAB_ON_GRADE_DESIGN_CALC,
+  SLAB_ON_GRADE_DESIGN_CALC_ID,
+  SLAB_ON_GRADE_DESIGN_CALC_VERSION,
+  SLAB_ON_GRADE_DESIGN_EXAMPLE,
+  SLAB_ON_GRADE_DESIGN_INPUTS_NOTE,
+  SLAB_ON_GRADE_DESIGN_SCOPE_NOTE,
+  SLAB_ON_GRADE_LOAD_POSITIONS,
+  evaluateSlabOnGradeDesign,
+  runSlabOnGradeDesign,
+  slabOnGradeDesignInputSchema,
+  type SlabOnGradeComplianceStatus,
+  type SlabOnGradeDesignInput,
+  type SlabOnGradeDesignParsed,
+  type SlabOnGradeDesignResult,
+  type SlabOnGradeGoverningCase,
+  type SlabOnGradeLoadPosition,
+} from "./slab-on-grade-design";
+export { SLAB_ON_GRADE_DESIGN_REFERENCES } from "./slab-on-grade-design-references";
+export {
+  SLAB_ON_GRADE_DESIGN_NUMBER_FIELDS,
+  SLAB_ON_GRADE_DESIGN_SHEET,
+  SLAB_ON_GRADE_DESIGN_SHEET_ID,
+  SLAB_ON_GRADE_DESIGN_STRING_FIELDS,
+  slabOnGradeDesignInputsFromOptions,
+  slabOnGradeDesignSheetOptions,
+  slabOnGradeDesignSheetSpec,
+} from "./slab-on-grade-design-sheet";
+export {
   prestressedMember,
   prestressedMemberInputSchema,
   concreteModulusKsi,

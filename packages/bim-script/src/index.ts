@@ -604,6 +604,16 @@ export type {
   NdsTimberColumnResult,
   NdsTimberColumnStatus,
 } from "./kit-nds-timber-column";
+export type {
+  SlabOnGradeComplianceStatus,
+  SlabOnGradeDesignBlockResult,
+  SlabOnGradeDesignBlockSpec,
+  SlabOnGradeDesignDetail,
+  SlabOnGradeDesignResult,
+  SlabOnGradeDesignSpec,
+  SlabOnGradeGoverningCase,
+  SlabOnGradeLoadPosition,
+} from "./kit-slab-on-grade";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

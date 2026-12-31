@@ -3239,6 +3239,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "timber column", "wood column", "glulam column", "sawn lumber", "column buckling", "column stability", "CP", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "ASD", "LRFD", "structural.ndsTimberColumnCheck", "structural.ndsTimberColumnBlock", "struct.nds_timber_column", "calc block"],
   },
   {
+    name: "slab-on-grade-design",
+    title: "Industrial concrete slab-on-grade design (ACI 360R-10 / PCA / Westergaard)",
+    builds: "Runs struct.slab_on_grade_design via structural.slabOnGradeDesign for a passing 8.0 in warehouse forklift slab (SOG-1) and a failing 5.0 in undersized rack post slab (SOG-2), checking radius of relative stiffness, Westergaard interior/edge/corner stresses with dowel load transfer and dual-wheel interaction, Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, and ACI 360R §6.2 subgrade drag steel, then places side-by-side live blocks onto sheet S-777 via structural.slabOnGradeDesignBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "slab on grade", "slab-on-grade", "industrial slab", "warehouse floor", "ACI 360R", "ACI 360R-10", "PCA", "Westergaard", "forklift wheel load", "rack post", "baseplate", "subgrade modulus", "radius of relative stiffness", "dowel joint", "load transfer", "subgrade drag", "shrinkage reinforcement", "joint spacing", "punching shear", "structural.slabOnGradeDesign", "structural.slabOnGradeDesignBlock", "struct.slab_on_grade_design", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",
