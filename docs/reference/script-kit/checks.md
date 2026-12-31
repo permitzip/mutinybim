@@ -67,6 +67,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.checkOperations`](#checkscheckoperations): Check saved operations against the current model using exact continuous 3D swept-volume collision tests along every straight move segment (catching obstacles halfway along a step even when both endpoints are clear).
 - [`checks.listOperations`](#checkslistoperations): List every saved 3D move operation stored on placed parts in the model, or filter to one partId.
 - [`checks.removeOperation`](#checksremoveoperation): Remove a saved operation by its operationId from a placed part.
+- [`checks.ontologySchema`](#checksontologyschema): Return the versioned MutinyBIM engineering ontology schema table (`mutinybim.ontology/1`): 17 node types, 15 directed predicates (`feeds`, `serves`, `contains`, `hosts`, `passes_through`, `part_of`, `measures_at`, `applies_to`, `references`, `answers`, `cites`, `shows`, `performed`, `generated`, `includes`), inverses, source fields, named derivation rules, extension pattern, and exact/approximate/unmapped comparisons with Brick, Google Digital Buildings, and W3C PROV-O.
+- [`checks.ontologyGraph`](#checksontologygraph): Run a bounded, read-only engineering ontology graph query over authoritative native records (`mutinybim.ontology-graph/1`).
+- [`checks.changeImpact`](#checkschangeimpact): Run a bounded, read-only change-impact query answering which openings, runs, equipment, systems, zones, spaces, sensors, candidate requirements, coordination questions, engineering decisions, and drawing sheets to check if target elements move or change, and how each link is known (`recorded` vs `derived` rule).
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
 - [`checks.groupedClashReport`](#checksgroupedclashreport): Read-only lint findings on the script's native working model, grouped by rule and level.
 - [`checks.findingLedger`](#checksfindingledger): The finding ledger for some elements, read-only (#2261): each finding about them (clashes checked near them, the model's own sources such as blocking open questions and requirements, and every decision on file that names them), where it stands on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version` for a decision on an older check version, `lapsed`), who decided, when and why, a `retracted` field when the latest decision took an earlier one back (the finding reads open again), and the questions and determinations it links to: an RFI its decision's reason cites by number or id (whole word), one linked by a typed link to `{ kind: "finding", id }`, and a determination linked to a cited question. `found` is true when a source reported it this run, false when its source was read and didn't, null when its source wasn't read. `sources` picks source ids (`"lint_rule"` is the clash check; an unknown id is refused); `open: true` keeps only those still needing someone.
@@ -1987,15 +1990,15 @@ export default defineScript({
 
 ## checks.fallHazards
 
-A fall-hazard design review of slabs and roofs: walks every outer edge and opening edge, measures the drop to the surface below (the highest floor, roof deck or stair within reach outward, else grade), and finds what stands at the edge (walls, parapets, railings within band of it, stacked from the walking surface up). Reports each unguarded run where the drop is more than minDrop and nothing reaches guardHeight: surface, level, edge or opening, from/to points (mm), length, drop, guard none or low (with its height and ids), and nearby parts (rooftop units, disconnects) and other openings within nearEquipment. Openings report size, drop, covered (something modelled fills it), guarded all/partly/none and a hazard flag. surfaces gives each slab or roof its guarded and unguarded length. Where the model has construction stages, each run and opening also gets timing: permanent (open in the finished model) or construction_only (the finished model guards it, but with a piece in a later stage than the surface's own, such as a railing or curtain wall put up after the slab), with openWhile naming the surface's stage, the stage that finishes the guard and the later pieces; stages are compared by sequence order, a piece in no stage counts as there all along, and unstaged lists walked surfaces in no stage. Pass byStage: true to evaluate every construction stage in chronological order and return a per-stage timeline in stages (each stage's open edges, openings and unguarded length as built up through that stage); pass atStage (stage id or name) to evaluate the model as built through one specific stage. stages: false turns stage reading off. A roof laid on a slab replaces it in the finished totals. A slab built earlier is still checked for construction exposure. Exposure ends at the first stage with adequate protection, including a lower landing within the drop limit. guardHeight and minDrop are required: no height is assumed. Tags FH-n and FO-n are for a plan (documents.fallHazardSheet builds per-level plan sheets). The same check runs as the architecture.fall_hazard lint rule in the constructability rule set once guard_height_in and min_drop_in are set with checks.configureRules. Uses the same edge scan as the guard rule in checks.buildingCode, so the two agree. Needs reads: { all: true }. Read-only. It is a design review of what is modelled, not a code compliance check, a site safety plan or a safety certification.
+A fall-hazard design review of slabs and roofs: walks every outer edge and opening edge, measures the drop to the surface below (the highest floor, roof deck or stair within reach outward, else grade), and finds what stands at the edge (walls, parapets, railings within band of it, stacked from the walking surface up). Reports each unguarded run where the drop is more than minDrop and nothing reaches guardHeight: surface, level, edge or opening, from/to points (mm), length, drop, guard none or low (with its height and ids), and nearby parts (rooftop units, disconnects) and other openings within nearEquipment. Openings report size, drop, covered (something modelled fills it), guarded all/partly/none and a hazard flag. surfaces gives each slab or roof its guarded and unguarded length. Where the model has construction stages, each run and opening also gets timing: permanent (open in the finished model) or construction_only (the finished model guards it, but with a piece in a later stage than the surface's own, such as a railing or curtain wall put up after the slab), with openWhile naming the surface's stage, the stage that finishes the guard and the later pieces; stages are compared by sequence order, a piece in no stage counts as there all along, and unstaged lists walked surfaces in no stage. stages: false turns this off. A roof laid on a slab replaces it in the finished totals. A slab built earlier is still checked for construction exposure. Exposure ends at the first stage with adequate protection, including a lower landing within the drop limit. guardHeight and minDrop are required: no height is assumed. Tags FH-n and FO-n are for a plan. Uses the same edge scan as the guard rule in checks.buildingCode, so the two agree. Needs reads: { all: true }. Read-only. It is a design review of what is modelled, not a code compliance check, a site safety plan or a safety certification.
 
 ```ts
 fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport
 ```
 
-Topics: fall hazard, fall protection, unguarded edge, open edge, leading edge, slab edge, roof edge, parapet, low parapet, guard, guardrail, railing, floor opening, roof opening, roof hatch, skylight, drop, rooftop unit, rtu, safety review, design for safety, prevention through design, constructability, construction stage, temporary edge, temporary guardrail, open during construction, permanent or temporary, 4d, byStage, atStage, stage timeline, phasing, architecture.fall_hazard
+Topics: fall hazard, fall protection, unguarded edge, open edge, leading edge, slab edge, roof edge, parapet, low parapet, guard, guardrail, railing, floor opening, roof opening, roof hatch, skylight, drop, rooftop unit, rtu, safety review, design for safety, prevention through design, constructability, construction stage, temporary edge, temporary guardrail, open during construction, permanent or temporary, 4d, phasing
 
-Search phrases: unguarded roof edges, fall hazards near rooftop equipment, edges open only during construction, edges open at each 4d stage, fall hazards by construction stage, fall hazard at a 4d stage
+Search phrases: unguarded roof edges, fall hazards near rooftop equipment, edges open only during construction
 
 <details><summary>Example script</summary>
 
@@ -2006,28 +2009,21 @@ Search phrases: unguarded roof edges, fall hazards near rooftop equipment, edges
  * 12 ft over the ground: a 42 in glass railing south, a 3 ft parapet east, a
  * full-height wall west, nothing north, an open 4 x 4 ft floor opening and a
  * rooftop unit 3 ft in from the open edge. checks.fallHazards reports the open
- * north edge (with the unit near it), the low parapet, the opening and — with
- * `byStage: true` — the edges open at each 4D construction stage in turn.
+ * north edge (with the unit near it), the low parapet and the opening.
  *
  * The floor and walls go in a "frame" construction stage and the railing in a
- * later "guards" stage, so the south edge is open during the frame stage and
- * guarded once the guards stage is erected.
- *
- * In non-showcase mode it also configures the `architecture.fall_hazard` lint
- * rule in the `constructability` rule set (`checks.constructability`) and
- * generates a tagged per-level fall-hazard plan sheet with
- * `documents.fallHazardSheet`.
+ * later "guards" stage, so the south edge is guarded in the finished model but
+ * open while the frame goes up: it is listed with timing "construction_only".
  *
  * The guard height and the drop are the script's to supply: none is assumed.
  * This is a design review of what is modelled, not a code compliance check or
  * a safety certification.
  *
  * With `showcase` on, it builds nothing and reads the Showcase main building's
- * Level 2 floor, south terrace and east roof instead (including per-stage 4D
- * exposure).
+ * Level 2 floor, south terrace and east roof instead.
  * Run locally with `npm run example -- fall-hazards`.
  */
-import { building, checks, defineScript, documents, equipment, schedule, units } from "@permitzip/bim-script";
+import { building, checks, defineScript, equipment, schedule, units } from "@permitzip/bim-script";
 
 const { ft } = units;
 const inch = units.in;
@@ -2045,16 +2041,15 @@ export default defineScript({
     // The project's numbers: a 42 in guard wherever the drop is more than 30 in.
     const spec = { guardHeight: inch(42), minDrop: inch(30), nearEquipment: ft(10), minOpening: inch(12) };
     let ids: string[];
-    let upperLevelName = "Fall review deck";
     if (showcase) {
       ctx.label("Review fall hazards on the Showcase main building");
       ids = ["slab-l2-main", "slab-l2-terrace", "deck-roof-east", "roof-east-flat"];
     } else {
-      ctx.label("Build a sample upper floor, review fall hazards by 4D stage, run constructability and make a plan sheet");
-      ctx.note({ publicNote: "Add a sample upper floor with a staged railing, low parapet, open edge, opening and rooftop unit; report 4D stage exposure, constructability findings and a per-level fall-hazard plan sheet." });
+      ctx.label("Build a sample upper floor and review its fall hazards");
+      ctx.note({ publicNote: "Add a sample upper floor with a railing, a low parapet, an open edge, an opening and a rooftop unit, then list its unguarded edges." });
       const levels = ctx.model.levels();
       const ground = levels.find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
-      const upper = building.level(ctx, { name: upperLevelName, elevation: ft(12) });
+      const upper = building.level(ctx, { name: "Fall review deck", elevation: ft(12) });
       building.floor(ctx, { level: ground, points: rect(-10, -10, 40, 30), thickness: inch(6), mark: "FALL REVIEW GROUND" });
       const floor = building.floor(ctx, { level: upper, points: rect(0, 0, 30, 20), holes: [rect(20, 6, 24, 10)], thickness: inch(8), mark: "FALL REVIEW DECK" });
       const rail = building.railing(ctx, { level: upper, from: at(0, 0.25), to: at(30, 0.25), height: inch(42), style: "glass" });
@@ -2076,7 +2071,7 @@ export default defineScript({
       ids = [floor];
     }
 
-    const review = checks.fallHazards(ctx, { ...spec, ids, byStage: true });
+    const review = checks.fallHazards(ctx, { ...spec, ids });
     const inches = (mm: number) => Math.round(mm / 25.4);
     const feet = (mm: number) => Math.round((mm / 304.8) * 10) / 10;
     ctx.report("Fall hazards: unguarded edges", {
@@ -2088,28 +2083,9 @@ export default defineScript({
     ctx.report("Fall hazards: openings", review.openings.map((o) => ({
       tag: o.tag, surface: o.surfaceId, size_ft: `${feet(o.widthMm)} x ${feet(o.depthMm)}`, drop_ft: feet(o.dropMm), covered: o.covered, guarded: o.guarded, hazard: o.hazard, timing: o.timing ?? "never open",
     })));
-    ctx.report("Fall hazards: 4D stage exposure", (review.stages ?? []).filter((s) => s.checked.length > 0).map((s) => ({
-      stage: s.stage.name,
-      openRuns: s.summary.runs,
-      unguarded_ft: feet(s.summary.unguardedMm),
-      temporaryRuns: s.summary.constructionOnlyRuns,
-      openingHazards: s.summary.openingHazards,
-    })));
     ctx.report("Fall hazards: guarded length per surface", review.surfaces.map((s) => ({ surface: s.id, kind: s.kind, guarded_ft: feet(s.guardedMm), unguarded_ft: feet(s.unguardedMm), guards: s.guardIds.join(", ") })));
     if (review.skipped.length > 0) ctx.report("Fall hazards: left out", review.skipped);
     if (review.unstaged.length > 0) ctx.report("Fall hazards: surfaces in no construction stage", review.unstaged);
-
-    if (!showcase) {
-      // Configure the constructability lint rule with the project's heights (no height is assumed by default).
-      checks.configureRules(ctx, {
-        layer: "project",
-        rules: { "architecture.fall_hazard": { params: { guard_height_in: 42, min_drop_in: 30, near_equipment_ft: 10, min_opening_in: 12 } } },
-      });
-      const constructability = checks.constructability(ctx, { levels: [upperLevelName], categories: ["fall hazard"] });
-      ctx.report("Fall hazards: constructability lint findings", constructability.findings.map((f) => `${f.rule} | ${f.elementIds.join(", ")} | ${f.message}`));
-      const planSheets = documents.fallHazardSheet(ctx, { ...spec, number: "FH-101", level: upperLevelName, ids });
-      ctx.report("Fall hazards: plan sheets", planSheets.sheets.map((s) => ({ number: s.number, level: s.levelName, sheetId: s.sheetId, viewId: s.viewId })));
-    }
   },
 });
 ```
@@ -2118,15 +2094,15 @@ export default defineScript({
 
 ## checks.constructability
 
-The details that often turn into RFIs, read-only: the constructability rule set over the whole model, each finding counted once under a category and its level. Categories, in order: gap at structure (wall-top-structure-gap, wall-junction-coverage, wall-junction-clearance, wall-top-slab-clearance, wall-floor-junction-clearance), through the shell (ceiling-through-roof), opening conflict (slab-opening-invalid), no service clearance (clearance-intrusion, dedicated-space-intrusion), blocked door (architecture.door_clearance, architecture.exterior_door_landing), unsupported (floating-equipment, no-host), open end (open-run-end) and fall hazard (architecture.fall_hazard — runs once guard_height_in and min_drop_in are set with checks.configureRules; no height is assumed). A rule joins the set by naming a category, so an add-on can add one; checks.rules(ctx, { ruleset: "constructability" }) lists the set and checks.configureRules turns a rule off or sets parameters for the firm or project. Returns total, byCategory (every category, zero included), byLevel, findings (rule, category, severity, elementIds, level, message, at in feet; category order then worst first; maxFindings 0 to 1000, default 200, while the counts cover every finding), rules (each ran, turned off or not run with why), turnedOff, notChecked (elements a rule skipped because the model doesn't say enough, and checks that failed) and unread (solids no rule could measure), so a zero is never a pass. levels (names or ids) keeps those levels, with zero rows, and counts the rest in outside; categories and minSeverity narrow the list and counts. An empty levels or categories list, an unknown level or category and an unknown option are refused. Turn one finding into a question with documents.addQuestion(ctx, { text, elementIds: finding.elementIds }). Needs reads: { all: true }. Coordination and buildability findings, not a code check.
+The details that often turn into RFIs, read-only: the constructability rule set over the whole model, each finding counted once under a category and its level. Categories, in order: gap at structure (wall-top-structure-gap, wall-junction-coverage, wall-junction-clearance, wall-top-slab-clearance, wall-floor-junction-clearance), through the shell (ceiling-through-roof), opening conflict (slab-opening-invalid), no service clearance (clearance-intrusion, dedicated-space-intrusion, saved-operation-blocked), blocked door (architecture.door_clearance, architecture.exterior_door_landing), unsupported (floating-equipment, no-host, unsupported-run for horizontal runs longer than max_unsupported_span_mm default 3048 mm / 10 ft with no declared supportedRunId via routes.setSupport, and ceiling-no-structure-above for ceiling-mounted or suspended parts with no slab, roof or structural member within max_reach_mm default 3658 mm / 12 ft above) and open end (open-run-end). A rule joins the set by naming a category, so an add-on can add one; checks.rules(ctx, { ruleset: "constructability" }) lists the set and its parameters, and checks.configureRules tunes any constructability rule for the firm or project (enabled, severity, params such as max_unsupported_span_mm and max_reach_mm). Returns total, byCategory (every category, zero included), byLevel, findings (rule, category, severity, optional severityFrom and setBy when tuned, elementIds, level, message, at in feet; category order then worst first; maxFindings 0 to 1000, default 200, while the counts cover every finding), rules (each ran, turned off or not run with why), turnedOff, notChecked (elements a rule skipped because the model doesn't say enough, and checks that failed) and unread (solids no rule could measure), so a zero is never a pass. levels (names or ids) keeps those levels, with zero rows, and counts the rest in outside; categories and minSeverity narrow the list and counts. An empty levels or categories list, an unknown level or category and an unknown option are refused. Turn one finding into a question with documents.addQuestion(ctx, { text, elementIds: finding.elementIds }). Needs reads: { all: true }. Coordination and buildability findings, not a code check.
 
 ```ts
 constructability(ctx: ScriptContext, spec?: ConstructabilitySpec): ConstructabilityReview
 ```
 
-Topics: constructability, buildability, rfi, rfis, request for information, rfi risk, likely rfis, wall top gap, wall head gap, gap at structure, ceiling through roof, slab opening, service clearance, door clearance, blocked door, unsupported equipment, no hanger, open duct end, open pipe end, fall hazard, architecture.fall_hazard, unguarded edge, constructability ruleset, rule set, findings by category, findings by level, coordination review, preconstruction review
+Topics: constructability, buildability, rfi, rfis, request for information, rfi risk, likely rfis, wall top gap, wall head gap, gap at structure, ceiling through roof, slab opening, service clearance, door clearance, blocked door, unsupported equipment, unsupported run, unsupported-run, max_unsupported_span_mm, hanger spacing, no hanger, ceiling-no-structure-above, no structure above, max_reach_mm, suspended part, open duct end, open pipe end, constructability ruleset, tune constructability, rule set, findings by category, findings by level, coordination review, preconstruction review
 
-Search phrases: what is likely to cause an RFI, details that often become RFIs, constructability review by category, fall hazard lint rule in constructability
+Search phrases: what is likely to cause an RFI, details that often become RFIs, constructability review by category, unsupported run hanger spacing, ceiling part no structure above
 
 <details><summary>Example script</summary>
 
@@ -2135,10 +2111,10 @@ Search phrases: what is likely to cause an RFI, details that often become RFIs, 
 /**
  * The details that often turn into RFIs, counted by category and level. A
  * sample bay on a level of its own: a partition that stops 2 ft under the slab
- * over it, and a supply duct left open at one end. checks.constructability
- * runs the constructability rule set, counts each finding once, says which
- * rules ran and what it could not judge, and the script raises a question on
- * the first finding with documents.addQuestion.
+ * over it, and an 18 ft supply duct left open at one end with no declared
+ * support. checks.constructability runs the constructability rule set, counts
+ * each finding once, says which rules ran and what it could not judge, and the
+ * script raises a question on the first finding with documents.addQuestion.
  *
  * With `showcase` on, it builds nothing and reviews Level 1 of the Showcase
  * (sheet G-955 draws the same review live).
@@ -2619,13 +2595,13 @@ export default defineScript({
 
 ## checks.configureRules
 
-Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: "firm" }). Layers merge firm, then project, then the session's own settings; the later one wins rule by rule and part by part. Pass null for a rule to remove that layer's setting, null for a parameter to fall back to the layer below, and replace: true to make these the layer's only settings. It is one save_catalog_entry edit: nothing is saved until the person approves the bim_run_script preview with bim_apply_output, it is one undo, and a branch keeps its own until it merges. Only a model manager may change them: the model server refuses anyone else, an agent acting for an editor included, even after approval. Refuses a rule this model doesn't run and a parameter the rule doesn't declare. A stored 'on' undoes a lower layer's 'off'; it never adds a rule to a ruleset that leaves it out.
+Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: "firm" }). Works for every active rule including the constructability ruleset (e.g. unsupported-run max_unsupported_span_mm, ceiling-no-structure-above max_reach_mm, wall-top-structure-gap min_gap_in / max_gap_in). Layers merge firm, then project, then the session's own settings; the later one wins rule by rule and part by part. Pass null for a rule to remove that layer's setting, null for a parameter to fall back to the layer below, and replace: true to make these the layer's only settings. It is one save_catalog_entry edit: nothing is saved until the person approves the bim_run_script preview with bim_apply_output, it is one undo, and a branch keeps its own until it merges. Only a model manager may change them: the model server refuses anyone else, an agent acting for an editor included, even after approval. Refuses a rule this model doesn't run and a parameter the rule doesn't declare. A stored 'on' undoes a lower layer's 'off'; it never adds a rule to a ruleset that leaves it out.
 
 ```ts
 configureRules(ctx: ScriptContext, spec: ConfigureRulesSpec): ConfigureRulesResult
 ```
 
-Topics: configure rules, lint settings, rule settings, rule severity, disable rule, disable clash checks, turn off rule, enable rule, rule parameters, rule overrides, rule_overrides, lint_settings, project standard, firm standard, project lint, stored lint settings, change severity
+Topics: configure rules, lint settings, rule settings, rule severity, disable rule, disable clash checks, turn off rule, enable rule, rule parameters, rule overrides, rule_overrides, lint_settings, project standard, firm standard, project lint, stored lint settings, change severity, tune constructability, constructability ruleset, unsupported-run, ceiling-no-structure-above, max_unsupported_span_mm, max_reach_mm
 
 <details><summary>Example script</summary>
 
@@ -3263,6 +3239,92 @@ export default defineScript({
     if (!entry) { ctx.report("removed operation", "No saved operations in this model yet."); return; }
     checks.removeOperation(ctx, entry.partId, entry.operation.id);
     ctx.label("Remove saved operation");
+  },
+});
+```
+
+</details>
+
+## checks.ontologySchema
+
+Return the versioned MutinyBIM engineering ontology schema table (`mutinybim.ontology/1`): 17 node types, 15 directed predicates (`feeds`, `serves`, `contains`, `hosts`, `passes_through`, `part_of`, `measures_at`, `applies_to`, `references`, `answers`, `cites`, `shows`, `performed`, `generated`, `includes`), inverses, source fields, named derivation rules, extension pattern, and exact/approximate/unmapped comparisons with Brick, Google Digital Buildings, and W3C PROV-O.
+
+```ts
+ontologySchema(): OntologySchemaTable
+```
+
+Topics: ontology, engineering ontology, schema, predicates, Brick, Digital Buildings, PROV-O, knowledge graph, vocabulary, provenance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const schema = checks.ontologySchema();
+    ctx.report("ontology schema", { version: schema.schemaVersion, format: schema.exportFormat, predicates: schema.predicates.map((p) => p.id) });
+  },
+});
+```
+
+</details>
+
+## checks.ontologyGraph
+
+Run a bounded, read-only engineering ontology graph query over authoritative native records (`mutinybim.ontology-graph/1`). Supports forward, reverse, or bidirectional traversal from native element IDs or exact recorded portable aliases (`ifc:*`, `linked:*`, `external:*`), applies fail-closed caller visibility before traversal, marks every edge as `recorded` or `derived` (with named rule), detects cycles, and returns paths, model/branch/revision, evidence references, coverage, and truncation metadata. Never guesses topology from display names or proximity.
+
+```ts
+ontologyGraph(ctx: ScriptContext, spec?: OntologyGraphSpec): OntologyGraphExport
+```
+
+Topics: ontology, ontology graph, BIM graph, graph query, portable JSON, forward traversal, reverse traversal, provenance, aliases, evidence, feeds, serves, passes_through, Brick, PROV-O, visibility
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const wall = ctx.model.ofKind("wall")[0];
+    if (!wall) { ctx.report("ontology graph", "No walls in slice."); return; }
+    const g = checks.ontologyGraph(ctx, { startIds: [wall.id], direction: "both", maxDepth: 4, maxNodes: 40, maxEdges: 60, maxPaths: 20 });
+    ctx.report("ontology graph", { format: g.format, model: g.model, coverage: g.coverage, truncation: g.truncation, pathCount: g.paths.length });
+  },
+});
+```
+
+</details>
+
+## checks.changeImpact
+
+Run a bounded, read-only change-impact query answering which openings, runs, equipment, systems, zones, spaces, sensors, candidate requirements, coordination questions, engineering decisions, and drawing sheets to check if target elements move or change, and how each link is known (`recorded` vs `derived` rule). Applies fail-closed caller visibility before traversal, matches `elementCoordinationTrace` and `coordinationRecordsForSheet` for affected sheets and decisions, surfaces missing links and disconnected targets, and returns portable `mutinybim.ontology-graph/1` JSON.
+
+```ts
+changeImpact(ctx: ScriptContext, spec: ChangeImpactSpec): OntologyGraphExport
+```
+
+Topics: change impact, move wall, impact analysis, affected sheets, affected decisions, affected spaces, affected ducts, ontology, provenance, missing links, traceability, what breaks if I move
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const op = ctx.model.ofKind("opening")[0];
+    const target = op && typeof op.hostId === "string" ? op.hostId : ctx.model.ofKind("wall")[0]?.id;
+    if (!target) { ctx.report("change impact", "No wall target in slice."); return; }
+    const report = checks.changeImpact(ctx, { targetIds: [target], maxDepth: 6, maxNodes: 40, maxEdges: 60, maxPaths: 20 });
+    ctx.report("change impact", { format: report.format, model: report.model, impact: report.impact, coverage: report.coverage, truncation: report.truncation });
   },
 });
 ```
