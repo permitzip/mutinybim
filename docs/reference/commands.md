@@ -78,6 +78,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`create_view`](#create_view) | kernel |
 | [`create_view_template`](#create_view_template) | kernel |
 | [`create_zone`](#create_zone) | kernel |
+| [`decide_reference_duplicate`](#decide_reference_duplicate) | kernel |
 | [`decline_question`](#decline_question) | kernel |
 | [`delete_catalog_entry`](#delete_catalog_entry) | kernel |
 | [`delete_ceilings`](#delete_ceilings) | kernel |
@@ -203,6 +204,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_beam_depth`](#set_beam_depth) | kernel |
 | [`set_beam_end_cuts`](#set_beam_end_cuts) | kernel |
 | [`set_branch_approvals`](#set_branch_approvals) | kernel |
+| [`set_branch_review_rules`](#set_branch_review_rules) | kernel |
 | [`set_branch_system`](#set_branch_system) | kernel |
 | [`set_cast_in`](#set_cast_in) | kernel |
 | [`set_classification`](#set_classification) | kernel |
@@ -1011,6 +1013,18 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - spaceIds?: string[]
 - outline?: { levelId: string; outline: { x: number; y: number }[]; topMm?: number; bottomMm?: number }
 - servedBy?: string
+
+## decide_reference_duplicate
+
+- first: { underlayId: string; measurementId: string }
+- second: { underlayId: string; measurementId: string }
+- decision: "count_primary"|"exclude_duplicate"|"keep_both"|"reopen"
+- primary?: { underlayId: string; measurementId: string }
+- excluded?: { underlayId: string; measurementId: string }
+- reason: string
+- decidedBy?: string
+- citation?: string
+- expectedBasisDigest?: string
 
 ## decline_question
 
@@ -1928,6 +1942,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - approvals: "each_step"|"none" (each_step: every agent result on a branch asks a person; none: allow unattended work on verified development branches)
 - expected: "each_step"|"none" (The rule in force now (each_step on a model that never set it))
+
+## set_branch_review_rules
+
+- autoSubmitBranches: string[] (Source branch names or glob patterns (* and ?) allowed to submit and update merge reviews automatically; [] asks every time)
+- expected: string[] (The autoSubmitBranches list in force now ([] on an unconfigured model))
 
 ## set_branch_system
 
