@@ -66,6 +66,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("structural-serviceability-policy"),
   },
   {
+    name: "structural.steelShearTabCheck",
+    summary: "Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`. Evaluates bolt shear (§J3.6, Eq. J3-1), plate bolt bearing and tearout (§J3.10, Eq. J3-6a/b), plate shear yielding (§J4.2(a), Eq. J4-3), plate shear rupture (§J4.2(b), Eq. J4-4 with §B4.3b dh + 1/16 in), plate block shear rupture (§J4.3, Eq. J4-5), optional double-sided fillet weld shear (§J2.4, Eq. J2-4), and optional beam web bearing/tearout (§J3.10), plus AISC Manual Part 10 ductility (tp <= db/2 + 1/16 in) and eccentricity (a <= 3.5 in) checks. Material and fastener strengths require `{ value, source }` provenance; omitted optional checks return null with explicit Not checked warnings. Read only.",
+    topics: ["structural", "steel shear tab", "shear tab", "single-plate", "single plate", "shear connection", "bolted shear", "bolt shear", "bolt bearing", "tearout", "block shear", "plate shear yielding", "plate shear rupture", "fillet weld", "AISC 360-22", "AISC Chapter J", "AISC Manual Part 10", "LRFD", "ASD", "struct.steel_shear_tab"],
+    signature: "steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const check = structural.steelShearTabCheck(ctx, {\n      basis: "lrfd",\n      shear_kip: 40,\n      bolt_count: 3,\n      bolt_diameter_in: 0.75,\n      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },\n      bolt_spacing_in: 3.0,\n      edge_vertical_in: 1.5,\n      edge_horizontal_in: 1.5,\n      eccentricity_in: 3.0,\n      plate_thickness_in: 0.375,\n      plate_length_in: 9.0,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },\n      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },\n      weld_size_in: 0.25,\n      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },\n    });\n    ctx.report("Steel shear tab check", { governing: check.governingLimitState, capacityKip: check.governingAvailableKip, utilization: check.utilization, passes: check.passes });\n  },\n});\n`,
+  },
+  {
+    name: "structural.steelShearTabBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.steel_shear_tab\", options }`) for `documents.placeCalcBlock`. Flattens `{ value, source }` material/fastener inputs into `<key>` and `<key>_source` sheet options, refuses invalid geometry or missing sources upfront, and prints every AISC 360-22 Chapter J shear tab limit state, governing capacity, ductility checks, and explicit Not checked warnings live on the sheet.",
+    topics: ["structural", "steel shear tab", "shear tab", "single-plate", "calc block", "live block", "calculation sheet", "block shear", "bolt shear", "fillet weld", "AISC 360-22", "struct.steel_shear_tab", "placeCalcBlock"],
+    signature: "steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-501", name: "STEEL SHEAR TAB CALC", discipline: "structure" });\n    const block = structural.steelShearTabBlock({\n      mark: "ST-1",\n      basis: "lrfd",\n      shear_kip: 40,\n      bolt_count: 3,\n      bolt_diameter_in: 0.75,\n      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },\n      bolt_spacing_in: 3.0,\n      edge_vertical_in: 1.5,\n      edge_horizontal_in: 1.5,\n      eccentricity_in: 3.0,\n      plate_thickness_in: 0.375,\n      plate_length_in: 9.0,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },\n      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },\n      weld_size_in: 0.25,\n      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(30) }, { title: "STEEL SHEAR TAB (AISC 360-22)", options: block.options });\n  },\n});\n`,
+  },
+  {
     name: "structural.sheetSet",
     summary: "Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). Each level with structure on it gets a plan view on its sheet: architecture and MEP each in halftone or hidden (`background`; halftone when left out) with their labels off, view range for that level, one fitted scale for all plans, grid dimensions, and the plan's own beam, column and footing labels. Plans frame the largest group of structure; `notes` says what was left out. `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan sheet for named segments (those start empty). `levels` limits the levels, by live id or unambiguous name. A sheet whose number is taken keeps its saved number and title; an empty plan sheet with the planned title gets its plan. An unknown level or invalid sheet leaves the set unchanged. Elevation and detail sheets start empty. In the 3D view walls and decks show when their class is structural; ordinary slabs and site paving stay hidden. Declare `reads: { all: true }`.",
     topics: ["structural", "sheet set", "drawing set", "sheet order", "sheet index", "general notes", "foundation plan", "framing plan", "structural details", "base plate", "connection details", "CMU", "cold-formed steel", "overall 3D view"],
@@ -3584,6 +3598,98 @@ export interface StructuralServiceabilityReadResult {
   readonly tableReason: string | null;
   readonly codeOfRecord: { readonly key: string; readonly instrument: string; readonly edition: string; readonly sourceReference?: string; readonly adoptedAs?: string } | null;
   readonly beams: readonly BeamServiceabilityEvaluation[];
+}
+export type SteelShearTabBasis = "lrfd" | "asd";
+export type SteelShearTabLimitState =
+  | "bolt_shear"
+  | "plate_bearing"
+  | "plate_shear_yielding"
+  | "plate_shear_rupture"
+  | "plate_block_shear"
+  | "weld_shear"
+  | "beam_web_bearing";
+export interface SteelShearTabSourcedValue {
+  readonly value: number;
+  readonly source: string;
+}
+export interface SteelShearTabLimitCheck {
+  readonly limitState: SteelShearTabLimitState;
+  readonly label: string;
+  readonly clause: string;
+  readonly nominalKip: number;
+  readonly phi: number;
+  readonly omega: number;
+  readonly availableKip: number;
+  readonly utilization: number;
+  readonly passes: boolean;
+}
+export interface SteelShearTabWeldResult extends SteelShearTabLimitCheck {
+  readonly limitState: "weld_shear";
+  readonly weldSizeIn: number;
+  readonly effectiveThroatIn: number;
+  readonly fexxKsi: number;
+  readonly baseMetalShearRuptureNominalKip: number;
+  readonly baseMetalShearRuptureAvailableKip: number;
+  readonly minPlateThicknessForWeldIn: number;
+  readonly plateThicknessMeetsWeldBaseMetal: boolean;
+  readonly weldExceedsPlateShearYield: boolean;
+}
+export interface SteelShearTabBeamWebResult extends SteelShearTabLimitCheck {
+  readonly limitState: "beam_web_bearing";
+  readonly webThicknessIn: number;
+  readonly fuKsi: number;
+  readonly edgeBoltNominalKip: number;
+  readonly interiorBoltNominalKip: number;
+  readonly copedEdgeChecked: boolean;
+}
+export interface SteelShearTabCheckSpec {
+  readonly basis?: SteelShearTabBasis;
+  readonly shear_kip: number;
+  readonly bolt_count: number;
+  readonly bolt_diameter_in: number;
+  readonly bolt_fnv_ksi: SteelShearTabSourcedValue;
+  readonly hole_diameter_in?: number;
+  readonly bolt_spacing_in: number;
+  readonly edge_vertical_in: number;
+  readonly edge_horizontal_in: number;
+  readonly eccentricity_in?: number;
+  readonly plate_thickness_in: number;
+  readonly plate_length_in: number;
+  readonly plate_fy_ksi: SteelShearTabSourcedValue;
+  readonly plate_fu_ksi: SteelShearTabSourcedValue;
+  readonly deformation_considered?: boolean;
+  readonly weld_size_in?: number;
+  readonly weld_fexx_ksi?: SteelShearTabSourcedValue;
+  readonly beam_web_thickness_in?: number;
+  readonly beam_fy_ksi?: SteelShearTabSourcedValue;
+  readonly beam_fu_ksi?: SteelShearTabSourcedValue;
+  readonly beam_edge_vertical_in?: number;
+}
+export interface SteelShearTabCheckResult {
+  readonly calc: "struct.steel_shear_tab";
+  readonly basis: SteelShearTabBasis;
+  readonly demandKip: number;
+  readonly governingLimitState: SteelShearTabLimitState;
+  readonly governingLimitStateLabel: string;
+  readonly governingAvailableKip: number;
+  readonly utilization: number;
+  readonly passes: boolean;
+  readonly holeDiameterIn: number;
+  readonly plateDuctilityLimitIn: number;
+  readonly plateDuctilityOk: boolean;
+  readonly conventionalEccentricityOk: boolean | null;
+  readonly checks: readonly SteelShearTabLimitCheck[];
+  readonly weldShear: SteelShearTabWeldResult | null;
+  readonly beamWebBearing: SteelShearTabBeamWebResult | null;
+  readonly warnings: readonly string[];
+  readonly calculation: RunResult;
+}
+export interface SteelShearTabBlockSpec extends SteelShearTabCheckSpec {
+  readonly mark?: string;
+}
+export interface SteelShearTabBlock {
+  readonly template: "struct.steel_shear_tab";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 export interface EquipmentWeightInput {
   /** Operating mass. Exclude items counted below. */

@@ -1427,6 +1427,8 @@ structural.steelRoofs :: steelRoofs(ctx: ScriptContext): SteelDeckInfo[]
 structural.steelScrews :: steelScrews(input: SteelScrewInput): SteelScrewResult
 structural.steelSection :: steelSection(input: SteelSectionInput): SteelSectionResult
 structural.steelSections :: steelSections(input: SteelSectionsInput): SteelSectionOption[]
+structural.steelShearTabBlock :: steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock
+structural.steelShearTabCheck :: steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult
 structural.steelShearWall :: steelShearWall(input: SteelShearWallInput): SteelShearWallResult
 structural.steelSpans :: steelSpans(input: SteelSpansInput): SteelSpansResult
 structural.steelStrapWall :: steelStrapWall(input: SteelStrapWallInput): SteelStrapWallResult

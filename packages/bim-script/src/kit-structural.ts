@@ -1,12 +1,25 @@
 import {
+  STEEL_SHEAR_TAB_CALC_ID,
+  STEEL_SHEAR_TAB_SHEET_ID,
   steelJoistProperties,
+  steelShearTabInputSchema,
+  steelShearTabInputsFromOptions,
+  steelShearTabSheetOptions,
   equipmentOperatingMass,
   equipmentWeight,
   metalDeckChecks as checkMetalDecks,
   simpleBeamReactionBounds,
   type MetalDeckCheck,
+  type SteelShearTabBasis,
+  type SteelShearTabBeamWebResult,
+  type SteelShearTabInput,
+  type SteelShearTabLimitCheck,
+  type SteelShearTabLimitState,
+  type SteelShearTabResult,
+  type SteelShearTabWeldResult,
 } from "@permitzip/bim-pack-structural";
 import { building, type PlanPoint } from "./kit-building";
+import { ScriptRunError } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking } from "./working";
 export type {
@@ -25,6 +38,13 @@ export type {
   SimpleBeamReactionBoundsProvenance,
   SimpleBeamReactionBoundsResult,
   SimpleBeamReactionEnd,
+  SteelShearTabBasis,
+  SteelShearTabBeamWebResult,
+  SteelShearTabInput,
+  SteelShearTabLimitCheck,
+  SteelShearTabLimitState,
+  SteelShearTabResult,
+  SteelShearTabWeldResult,
 } from "@permitzip/bim-pack-structural";
 import type { ScriptContext } from "./context";
 import { padFooting } from "./kit-pad-footing";
@@ -324,5 +344,162 @@ function steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string {
   return building.beam(ctx, { ...placement, mark: mark.trim(), ...steelJoistProperties(role, totalLoad, liveLoad) });
 }
 
+export interface SteelShearTabSourcedValue {
+  readonly value: number;
+  readonly source: string;
+}
+
+export interface SteelShearTabCheckSpec {
+  readonly basis?: SteelShearTabBasis;
+  readonly shear_kip: number;
+  readonly bolt_count: number;
+  readonly bolt_diameter_in: number;
+  readonly bolt_fnv_ksi: SteelShearTabSourcedValue;
+  readonly hole_diameter_in?: number;
+  readonly bolt_spacing_in: number;
+  readonly edge_vertical_in: number;
+  readonly edge_horizontal_in: number;
+  readonly eccentricity_in?: number;
+  readonly plate_thickness_in: number;
+  readonly plate_length_in: number;
+  readonly plate_fy_ksi: SteelShearTabSourcedValue;
+  readonly plate_fu_ksi: SteelShearTabSourcedValue;
+  readonly deformation_considered?: boolean;
+  readonly weld_size_in?: number;
+  readonly weld_fexx_ksi?: SteelShearTabSourcedValue;
+  readonly beam_web_thickness_in?: number;
+  readonly beam_fy_ksi?: SteelShearTabSourcedValue;
+  readonly beam_fu_ksi?: SteelShearTabSourcedValue;
+  readonly beam_edge_vertical_in?: number;
+}
+
+export interface SteelShearTabCheckResult {
+  readonly calc: "struct.steel_shear_tab";
+  readonly basis: SteelShearTabBasis;
+  readonly demandKip: number;
+  readonly governingLimitState: SteelShearTabLimitState;
+  readonly governingLimitStateLabel: string;
+  readonly governingAvailableKip: number;
+  readonly utilization: number;
+  readonly passes: boolean;
+  readonly holeDiameterIn: number;
+  readonly plateDuctilityLimitIn: number;
+  readonly plateDuctilityOk: boolean;
+  readonly conventionalEccentricityOk: boolean | null;
+  readonly checks: readonly SteelShearTabLimitCheck[];
+  readonly weldShear: SteelShearTabWeldResult | null;
+  readonly beamWebBearing: SteelShearTabBeamWebResult | null;
+  readonly warnings: readonly string[];
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
+
+export interface SteelShearTabBlockSpec extends SteelShearTabCheckSpec {
+  readonly mark?: string;
+}
+
+export interface SteelShearTabBlock {
+  readonly template: "struct.steel_shear_tab";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+
+const STEEL_SHEAR_TAB_CHECK_KEYS = knownOptionKeys<SteelShearTabCheckSpec>({
+  basis: true,
+  shear_kip: true,
+  bolt_count: true,
+  bolt_diameter_in: true,
+  bolt_fnv_ksi: true,
+  hole_diameter_in: true,
+  bolt_spacing_in: true,
+  edge_vertical_in: true,
+  edge_horizontal_in: true,
+  eccentricity_in: true,
+  plate_thickness_in: true,
+  plate_length_in: true,
+  plate_fy_ksi: true,
+  plate_fu_ksi: true,
+  deformation_considered: true,
+  weld_size_in: true,
+  weld_fexx_ksi: true,
+  beam_web_thickness_in: true,
+  beam_fy_ksi: true,
+  beam_fu_ksi: true,
+  beam_edge_vertical_in: true,
+});
+
+const STEEL_SHEAR_TAB_BLOCK_KEYS = knownOptionKeys<SteelShearTabBlockSpec>({
+  basis: true,
+  shear_kip: true,
+  bolt_count: true,
+  bolt_diameter_in: true,
+  bolt_fnv_ksi: true,
+  hole_diameter_in: true,
+  bolt_spacing_in: true,
+  edge_vertical_in: true,
+  edge_horizontal_in: true,
+  eccentricity_in: true,
+  plate_thickness_in: true,
+  plate_length_in: true,
+  plate_fy_ksi: true,
+  plate_fu_ksi: true,
+  deformation_considered: true,
+  weld_size_in: true,
+  weld_fexx_ksi: true,
+  beam_web_thickness_in: true,
+  beam_fy_ksi: true,
+  beam_fu_ksi: true,
+  beam_edge_vertical_in: true,
+  mark: true,
+});
+
+/**
+ * Evaluate an AISC 360-22 Chapter J conventional single-plate bolted shear
+ * connection (shear tab) in LRFD or ASD through `struct.steel_shear_tab`.
+ */
+function steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult {
+  const call = "structural.steelShearTabCheck";
+  assertKnownOptions(spec, STEEL_SHEAR_TAB_CHECK_KEYS, call);
+  const calculation = ctx.calc({ calc: STEEL_SHEAR_TAB_CALC_ID, inputs: spec });
+  if (!calculation.ok) throw new ScriptRunError(`${call}: ${calculation.reason}`);
+  const detail = calculation.run.detail as SteelShearTabResult;
+  return {
+    calc: STEEL_SHEAR_TAB_CALC_ID,
+    basis: detail.basis,
+    demandKip: detail.shearKip,
+    governingLimitState: detail.governingLimitState,
+    governingLimitStateLabel: detail.governingLimitStateLabel,
+    governingAvailableKip: detail.governingAvailableKip,
+    utilization: detail.utilization,
+    passes: detail.passes,
+    holeDiameterIn: detail.holeDiameterIn,
+    plateDuctilityLimitIn: detail.plateDuctilityLimitIn,
+    plateDuctilityOk: detail.plateDuctilityOk,
+    conventionalEccentricityOk: detail.conventionalEccentricityOk,
+    checks: detail.checks,
+    weldShear: detail.weldShear,
+    beamWebBearing: detail.beamWebBearing,
+    warnings: calculation.run.issues.filter((issue) => issue.severity === "warning").map((issue) => issue.message),
+    calculation,
+  };
+}
+
+/**
+ * Build a validated live calculation sheet block payload (`{ template, options }`)
+ * for `documents.placeCalcBlock` using `struct.steel_shear_tab`.
+ */
+function steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock {
+  const call = "structural.steelShearTabBlock";
+  assertKnownOptions(spec, STEEL_SHEAR_TAB_BLOCK_KEYS, call);
+  const { mark, ...calcInputs } = spec;
+  const parsed = steelShearTabInputSchema.safeParse(calcInputs as SteelShearTabInput);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new ScriptRunError(`${call}: ${first ? `${first.path.join(".") || "input"}: ${first.message}` : "invalid inputs"}`);
+  }
+  const options = steelShearTabSheetOptions({ ...(calcInputs as SteelShearTabInput), ...(mark !== undefined ? { mark } : {}) });
+  const roundTrip = steelShearTabInputsFromOptions(options);
+  if ("refused" in roundTrip) throw new ScriptRunError(`${call}: ${roundTrip.refused}`);
+  return { template: STEEL_SHEAR_TAB_SHEET_ID, options };
+}
+
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });
+export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, steelShearTabCheck, steelShearTabBlock, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });

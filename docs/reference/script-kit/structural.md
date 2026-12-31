@@ -10,6 +10,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
+- [`structural.steelShearTabCheck`](#structuralsteelsheartabcheck): Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`.
+- [`structural.steelShearTabBlock`](#structuralsteelsheartabblock): Build a validated live calculation sheet block payload (`{ template: "struct.steel_shear_tab", options }`) for `documents.placeCalcBlock`.
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
 - [`structural.equipmentMass`](#structuralequipmentmass): Read the effective operating mass of one modeled part using the structural frame's parameter rules.
 - [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
@@ -342,6 +344,94 @@ export default defineScript({
         governing: b.governing,
       })),
     });
+  },
+});
+```
+
+</details>
+
+## structural.steelShearTabCheck
+
+Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`. Evaluates bolt shear (§J3.6, Eq. J3-1), plate bolt bearing and tearout (§J3.10, Eq. J3-6a/b), plate shear yielding (§J4.2(a), Eq. J4-3), plate shear rupture (§J4.2(b), Eq. J4-4 with §B4.3b dh + 1/16 in), plate block shear rupture (§J4.3, Eq. J4-5), optional double-sided fillet weld shear (§J2.4, Eq. J2-4), and optional beam web bearing/tearout (§J3.10), plus AISC Manual Part 10 ductility (tp <= db/2 + 1/16 in) and eccentricity (a <= 3.5 in) checks. Material and fastener strengths require `{ value, source }` provenance; omitted optional checks return null with explicit Not checked warnings. Read only.
+
+```ts
+steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult
+```
+
+Topics: structural, steel shear tab, shear tab, single-plate, single plate, shear connection, bolted shear, bolt shear, bolt bearing, tearout, block shear, plate shear yielding, plate shear rupture, fillet weld, AISC 360-22, AISC Chapter J, AISC Manual Part 10, LRFD, ASD, struct.steel_shear_tab
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const check = structural.steelShearTabCheck(ctx, {
+      basis: "lrfd",
+      shear_kip: 40,
+      bolt_count: 3,
+      bolt_diameter_in: 0.75,
+      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },
+      bolt_spacing_in: 3.0,
+      edge_vertical_in: 1.5,
+      edge_horizontal_in: 1.5,
+      eccentricity_in: 3.0,
+      plate_thickness_in: 0.375,
+      plate_length_in: 9.0,
+      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },
+      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },
+      weld_size_in: 0.25,
+      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },
+    });
+    ctx.report("Steel shear tab check", { governing: check.governingLimitState, capacityKip: check.governingAvailableKip, utilization: check.utilization, passes: check.passes });
+  },
+});
+```
+
+</details>
+
+## structural.steelShearTabBlock
+
+Build a validated live calculation sheet block payload (`{ template: "struct.steel_shear_tab", options }`) for `documents.placeCalcBlock`. Flattens `{ value, source }` material/fastener inputs into `<key>` and `<key>_source` sheet options, refuses invalid geometry or missing sources upfront, and prints every AISC 360-22 Chapter J shear tab limit state, governing capacity, ductility checks, and explicit Not checked warnings live on the sheet.
+
+```ts
+steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock
+```
+
+Topics: structural, steel shear tab, shear tab, single-plate, calc block, live block, calculation sheet, block shear, bolt shear, fillet weld, AISC 360-22, struct.steel_shear_tab, placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "S-501", name: "STEEL SHEAR TAB CALC", discipline: "structure" });
+    const block = structural.steelShearTabBlock({
+      mark: "ST-1",
+      basis: "lrfd",
+      shear_kip: 40,
+      bolt_count: 3,
+      bolt_diameter_in: 0.75,
+      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },
+      bolt_spacing_in: 3.0,
+      edge_vertical_in: 1.5,
+      edge_horizontal_in: 1.5,
+      eccentricity_in: 3.0,
+      plate_thickness_in: 0.375,
+      plate_length_in: 9.0,
+      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },
+      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },
+      weld_size_in: 0.25,
+      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(30) }, { title: "STEEL SHEAR TAB (AISC 360-22)", options: block.options });
   },
 });
 ```
