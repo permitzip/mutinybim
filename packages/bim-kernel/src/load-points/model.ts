@@ -2,13 +2,13 @@ import { declaredConnectionType } from "../catalog/key";
 export { declaredConnectionType } from "../catalog/key";
 import { catalogKey, connectionTypeOf, loadTemplateOf } from "../catalog/model";
 import type { ConnectionTypeEntry } from "../catalog/types";
-import type { SystemKind } from "../parts";
+import { livePartType, type SystemKind } from "../parts";
 import { isQuantityKey, mergeBags, totalsOf, type QuantityBag, type QuantityKey, type QuantityTotals } from "../quantities";
 import type { RunPoint } from "../routing/types";
 import { devicePartOf, legacyLoadId, runEndOf, type LoadRecord } from "../requirements/anchor";
 import { loadIndexOf } from "../requirements/load-index";
 import { primaryQuantityKeyOf, serviceById } from "../services/registry";
-import { elementValues } from "../store";
+import { elementValues, isLiveElement } from "../store";
 import type { BimElement, ElementId } from "../types";
 import { templateBagFor } from "./template";
 import type { LoadPointElement } from "./types";
@@ -131,8 +131,8 @@ export function loadPointSystemKind(elements: Elements, lp: LoadRecord): SystemK
 function joinedSystemKind(elements: Elements, lp: LoadRecord): SystemKind | null {
   const by = lp.joinedTo;
   const part = by ? elements[by.elementId] : undefined;
-  const type = part?.kind === "part" ? elements[part.typeId] : undefined;
-  if (!by || type?.kind !== "part_type") return null;
+  const type = part?.kind === "part" ? livePartType(elements, part) : undefined;
+  if (!by || !type) return null;
   return type.definition.connectors.find((c) => c.id === by.port)?.systemKind ?? null;
 }
 
@@ -256,6 +256,6 @@ export function partConnectionTypeName(elements: Elements, part: { readonly type
   const own = declaredConnectionType(part.values.connection_type, null);
   if (own) return own;
   const type = elements[part.typeId];
-  const starter = type?.kind === "part_type" ? declaredConnectionType(undefined, type.definition.typeValues.default_connection_type) : null;
+  const starter = type?.kind === "part_type" && isLiveElement(type) ? declaredConnectionType(undefined, type.definition.typeValues.default_connection_type) : null;
   return starter && connectionTypeOf(elements, starter) ? starter : null;
 }

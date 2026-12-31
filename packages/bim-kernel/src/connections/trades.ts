@@ -1,7 +1,7 @@
 import { connectionTypeOf } from "../catalog/model";
 import type { CatalogTrade } from "../catalog/types";
 import { loadPointTotals, partConnectionTypeName } from "../load-points/model";
-import { disciplineOfCategory, paramValue, resolveConnectors } from "../parts";
+import { disciplineOfCategory, livePartType, paramValue, resolveConnectors } from "../parts";
 import { serviceById } from "../services/registry";
 import { connectionTypeTrades, loadSectionsPresent, type LoadSection } from "../requirements/facets";
 import { loadIndexOf } from "../requirements/load-index";
@@ -72,8 +72,7 @@ function stated(value: unknown): boolean {
 
 /** Every discipline the part takes part in, its class's own first, each once. */
 export function partDisciplines(elements: Elements, part: PartInstance): Discipline[] {
-  const type = elements[part.typeId];
-  const def = type?.kind === "part_type" ? type.definition : null;
+  const def = livePartType(elements, part)?.definition;
   const out: Discipline[] = [part.partition?.discipline ?? (def ? disciplineOfCategory(def.category) : "architecture")];
   const add = (d: Discipline | null | undefined): void => {
     if (d && !out.includes(d)) out.push(d);
@@ -86,10 +85,10 @@ export function partDisciplines(elements: Elements, part: PartInstance): Discipl
   if (def) {
     for (const c of resolveConnectors(def, part.values)) add(c.domain === "duct" ? "mechanical" : c.domain === "electrical" ? "electrical" : systemDiscipline(c.systemKind));
     for (const [param, section] of Object.entries(NAMEPLATE_SECTIONS)) if (stated(paramValue(def, part.values, param))) add(SECTION_DISCIPLINE[section]);
-  }
-  for (const trade of SERVICE_TRADES) {
-    const adapter = tradeAdapter(trade);
-    if (adapter && (adapter.connectors(elements, part).length > 0 || adapter.source(elements, part) !== null)) add(trade);
+    for (const trade of SERVICE_TRADES) {
+      const adapter = tradeAdapter(trade);
+      if (adapter && (adapter.connectors(elements, part).length > 0 || adapter.source(elements, part) !== null)) add(trade);
+    }
   }
 
   const designator = partConnectionTypeName(elements, part);

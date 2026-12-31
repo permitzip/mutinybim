@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { refuse, type AuthoredWrite } from "../command-core";
+import { isLiveElement } from "../store";
 import type { TrackedReader } from "../model";
 import type { BimElement, ElementId } from "../types";
 import { add3, round3 } from "./geometry";
@@ -22,6 +23,7 @@ export function carryCappedEnd(
     refuse("unsupported_geometry", "Carrying a cap needs a free inline part directly on the selected end", [seg.id]);
   }
   const type = reader.get(part.typeId);
+  if (!isLiveElement(type)) refuse("element_not_found", `Element ${part.typeId} does not exist`, [part.typeId]);
   const back = part.links[first.port];
   const exits = Object.entries(part.links).filter(([port]) => port !== first.port);
   if (type.kind !== "part_type" || type.definition.connectors.length !== 2 ||

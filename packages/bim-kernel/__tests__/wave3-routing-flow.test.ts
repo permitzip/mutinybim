@@ -16,20 +16,29 @@ import {
   DEFAULT_SETTINGS,
   PIPE_RUN_CHECK_POINT,
   asElementId,
+  connectorLoadOf,
   connectorRoleOf,
+  declaredConnectorDemand,
   executeCommand,
   insertPartOnRun,
+  integrityPortsOf,
   isConnectIntoRefusal,
   isFullyDerived,
   isGravity,
   isPumpedDischargeConnector,
   isPumpedEndpoint,
   isPumpedSegment,
+  isSource,
+  partConnector,
   partNode,
+  partOpenConnectors,
   planCommit,
   planConnectInto,
+  portInfo,
   runNeighbours,
+  runNodeConnected,
   slopeInPerFt,
+  terminalFlowOf,
   validateModel,
   withUpgradePolicy,
   type BimElement,
@@ -40,6 +49,7 @@ import {
   type PipeRunCheckDef,
   type RunSegment,
 } from "../src";
+import { partTypeSnapshots } from "./fixtures/part-type-snapshots";
 import { PUMPED_SEGMENT_KEY } from "../src/connections/regimes";
 import { PackSet, contribute, definePack, withPackSet } from "../src/packs";
 
@@ -220,9 +230,9 @@ function damperType(opts: {
   };
 }
 
-function buildDuctWithDamper(damperDef: PartTypeDefinition): ModelState {
+function buildDuctWithDamper(damperDef: PartTypeDefinition, unit = ahuType()): ModelState {
   let m = baseModel("wave3-871");
-  m = commit(m, { type: "place_part", partId: "ahu-1", typeId: "pt-ahu", partType: ahuType(), levelId: "lvl-1", position: { x: 0, y: 0 }, mark: "AHU-1" });
+  m = commit(m, { type: "place_part", partId: "ahu-1", typeId: "pt-ahu", partType: unit, levelId: "lvl-1", position: { x: 0, y: 0 }, mark: "AHU-1" });
   m = commit(m, { type: "place_part", partId: "diff-1", typeId: "pt-diff", partType: diffuserType(450), levelId: "lvl-1", position: { x: 12 * FT, y: 0 }, mark: "SD-1" });
   m = commit(m, {
     type: "route_run",
@@ -250,6 +260,41 @@ function buildDuctWithDamper(damperDef: PartTypeDefinition): ModelState {
   for (const cmd of plan) m = commit(m, cmd);
   return m;
 }
+
+it("reads only available types along the route from a scheduled source through a damper to a terminal", () => {
+  const unit = ahuType();
+  const m = buildDuctWithDamper(damperType({ flowIn: "in", flowOut: "out" }), {
+    ...unit, connectors: unit.connectors.map(c => ({ ...c, flow: 450 })),
+  });
+  const source = partTypeSnapshots(m, "ahu-1");
+  const terminal = partTypeSnapshots(m, "diff-1");
+  const damper = partTypeSnapshots(m, "dmp-part");
+  const read = (model: ModelState) => terminalFlowOf(model.elements, source.part, "supply");
+  expect(read(m)).toMatchObject({ scheduledFlow: 450, scheduledFrom: "connector", connectedFlow: 450, state: "matches" });
+  for (const snapshot of [source.deleted, source.missing]) {
+    expect(isSource(snapshot.elements, source.part)).toBe(false);
+    expect(connectorRoleOf(snapshot.elements, source.part, "supply")).toBe("load");
+    expect(read(snapshot)).toMatchObject({ scheduledFlow: null, scheduledFrom: "not_set", state: "unknown" });
+    expect(terminalFlowOf(snapshot.elements, source.part, "supply", 500)).toMatchObject({ scheduledFlow: 500, scheduledFrom: "given" });
+  }
+  for (const { elements } of [terminal.deleted, terminal.missing]) {
+    expect(declaredConnectorDemand(elements, terminal.part, "inlet")).toBeNull();
+    expect(connectorLoadOf(elements, terminal.part, "inlet")).toEqual({ role: "load", value: 0, known: false });
+    expect(runNodeConnected(elements, partNode(terminal.part.id, "inlet"))).toBe(false);
+    expect(portInfo(elements, { elementId: terminal.part.id, port: "inlet" })).toBeNull();
+    expect(integrityPortsOf(elements, terminal.part)).toEqual([]);
+    expect(read({ ...m, elements })).toMatchObject({ connectedFlow: 0, unknownTerminals: 1, state: "unknown" });
+  }
+  for (const snapshot of [damper.deleted, damper.missing]) {
+    expect(runNeighbours(snapshot.elements, partNode(damper.part.id, "in"))).toEqual(["sa-s1"]);
+    // The join remains, but the missing damper definition cannot carry flow through to the diffuser.
+    expect(read(snapshot)).toMatchObject({ state: "unknown", unknownTerminals: 1,
+      terminals: [{ partId: damper.part.id, connector: "in", flow: null }] });
+  }
+  expect(runNodeConnected(terminal.restored.elements, partNode(terminal.part.id, "inlet"))).toBe(true);
+  expect(integrityPortsOf(terminal.restored.elements, terminal.part)).toHaveLength(1);
+  for (const snapshot of [source.restored, terminal.restored, damper.restored]) expect(read(snapshot)).toEqual(read(m));
+});
 
 describe("#871 generalized inline accessory flow pass-through", () => {
   it("passes flow upstream through a directional duct_accessory damper (in/out)", () => {
@@ -617,6 +662,31 @@ function modelWithOverheadGravityMain(modelId = "wave3-839"): ModelState {
 }
 
 describe("#839 pumped / lifted discharge routing on gravity systems", () => {
+  it("cannot lift a discharge into a routed main from an unavailable pump type", () => {
+    withPackSet(TEST_GRAVITY_SET, () => {
+      const m = commit(modelWithOverheadGravityMain(), {
+        type: "place_part", partId: "pump", typeId: "pt-pump", partType: sumpPumpType({ withPumpParam: true }),
+        levelId: "lvl-1", position: { x: 10 * FT, y: 2 * FT }, mark: "SP",
+      });
+      const { part, missing, deleted, restored } = partTypeSnapshots(m, "pump");
+      const request = { from: [{ elementId: part.id, port: "discharge" }], into: "main-s1", idPrefix: "lift" };
+      const plan = (model: ModelState) => withUpgradePolicy(() => true, () => planConnectInto(model, request));
+      for (const snapshot of [m, restored]) {
+        expect(isPumpedDischargeConnector(snapshot.elements, part, "discharge")).toBe(true);
+        expect(partOpenConnectors(snapshot.elements, part)).toHaveLength(1);
+        expect(plan(snapshot).sources).toMatchObject([{ slope: null }]);
+      }
+      const removed = deleted.elements[part.typeId];
+      if (removed?.kind !== "part_type") throw new Error("Missing pump type record");
+      expect(partConnector(part, removed, "discharge")).toBeNull();
+      for (const snapshot of [deleted, missing]) {
+        expect(isPumpedDischargeConnector(snapshot.elements, part, "discharge")).toBe(false);
+        expect(partOpenConnectors(snapshot.elements, part)).toEqual([]);
+        expect(plan(snapshot)).toMatchObject({ sources: [{ refused: expect.stringMatching(/no part type/) }], commands: [] });
+      }
+    });
+  });
+
   it("explicit pumped: true rises to an overhead gravity main, stamps flow.pumped, and skips gravity checks while gravity rules stay active on the main", () => {
     withPackSet(TEST_GRAVITY_SET, () => {
       let m = modelWithOverheadGravityMain("wave3-839-explicit");

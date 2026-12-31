@@ -10,6 +10,8 @@
  */
 import { accumulateBelow, resolveField, sumMonoid, type Command } from "@permitzip/bim-kernel";
 import { CONNECTED_LOAD_ONLY, demandLoads, ELECTRICAL_SCRIPT_READS, electricalConnections, ElectricalLoadEngine, proposeLinksFromText, type ElectricalNodeReport } from "@permitzip/bim-pack-electrical";
+import { electricalLoadOf } from "../src/connections/loads";
+import { partTypeSnapshots } from "../../bim-kernel/__tests__/fixtures/part-type-snapshots";
 import { Building, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 function report(engine: ElectricalLoadEngine, b: Building, id: string): ElectricalNodeReport {
@@ -75,6 +77,15 @@ describe("electrical loads: the reference building, connected", () => {
     expect(r.rules.placeholder).toBe(true);
     expect(r.demand.notes.join(" ")).toMatch(/not a code calculation/);
   });
+});
+
+it("requires an available device type to interpret the power connector and its load", () => {
+  const b = new Building();
+  b.place("device", "receptacle", { voltage: 120, load_va: 180 });
+  const { missing, deleted, restored } = partTypeSnapshots(b.head, "device");
+  const load = (model: Building["head"]) => electricalLoadOf(model.elements, {}, { elementId: "device", connector: "power" }, "Device");
+  for (const model of [b.head, restored]) expect(load(model)).toMatchObject({ va: 180, from: "connector", loadClass: "receptacle" });
+  for (const model of [deleted, missing]) expect(load(model)).toMatchObject({ va: 0, from: "none", loadClass: "other" });
 });
 
 it.each([false, true])("keeps an entered zero distinct from an unknown load (connected: %s)", (connected) => {

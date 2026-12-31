@@ -5,7 +5,7 @@ import { z } from "zod";
 import { lengthText, unitSystemOf } from "../display-units";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { KernelError, TrackedReader } from "../model";
-import { draftElements } from "../store";
+import { draftElements, isLiveElement } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
 import { partTypeDefinitionSchema } from "../parts";
 import { partTypeFor, retypeParts } from "../part-retype";
@@ -498,6 +498,7 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
       }
       if (other.kind === "part") {
         const type = current(ctx, other.typeId);
+        if (!isLiveElement(type)) refuse("element_not_found", `Element ${other.typeId} does not exist`, [other.typeId]);
         if (type.kind !== "part_type") continue;
         const conn = partConnector(other, type, link.port);
         if (!conn) continue;
