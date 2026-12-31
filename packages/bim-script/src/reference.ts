@@ -101,6 +101,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("structural-reaction-bounds-handover"),
   },
   {
+    name: "structural.seismicDriftCheck",
+    summary: "Run ASCE/SEI 7-22 §12.8.6 story drift (δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable` / `not_checked`), and amplified drift check a_d = 1/(1-θ) via `struct.asce7_seismic_drift`. Every code coefficient (`cd`, `ie`, optional `allowable_drift_ratio`, optional `beta`) carries `{ value, source }`; omitted `beta` defaults explicitly to 1.0 per §12.8.7; omitted `allowable_drift_ratio` or per-story P_x/V_x returns null / `not_checked` with explicit Not checked warnings. Refuses non-monotonic elastic displacements and unknown options. Read only.",
+    topics: ["structural", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "ASCE 7-22", "ASCE 7", "12.8.6", "12.8.7", "Table 12.12-1", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "struct.asce7_seismic_drift", "drift ratio", "lateral", "read only"],
+    signature: "seismicDriftCheck(ctx: ScriptContext, spec: SeismicDriftCheckSpec): SeismicDriftCheckResult",
+    example: kitExampleSource("seismic-drift-pdelta"),
+  },
+  {
+    name: "structural.seismicDriftBlock",
+    summary: "Validate ASCE/SEI 7-22 §12.8.6–12.8.7 story drift & P-Delta inputs and build flat sheet block options (`template: \"struct.asce7_seismic_drift\"`, `title`, `options`, chunking `stories_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.",
+    topics: ["structural", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "calc block", "sheet block", "ASCE 7-22", "12.8.6", "12.8.7", "struct.asce7_seismic_drift", "documents.placeCalcBlock"],
+    signature: "seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOptions",
+    example: kitExampleSource("seismic-drift-pdelta"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -3667,6 +3681,85 @@ export interface SimpleBeamReactionBoundsResult {
   readonly startReactionN: readonly [number, number];
   readonly endReactionN: readonly [number, number];
   readonly provenance: SimpleBeamReactionBoundsProvenance;
+}
+export type PDeltaStatus = "not_required" | "amplify" | "potentially_unstable" | "not_checked";
+export interface SeismicDriftSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface SeismicDriftStorySpec {
+  readonly name: string;
+  readonly story_height_ft: number;
+  readonly elastic_displacement_in: number;
+  readonly gravity_load_px_kip?: number;
+  readonly story_shear_vx_kip?: number;
+}
+export interface SeismicDriftCheckSpec {
+  readonly cd: SeismicDriftSourcedInput;
+  readonly ie: SeismicDriftSourcedInput;
+  readonly allowable_drift_ratio?: SeismicDriftSourcedInput;
+  readonly beta?: SeismicDriftSourcedInput;
+  readonly stories: readonly SeismicDriftStorySpec[];
+}
+export interface SeismicDriftStoryResult {
+  readonly index: number;
+  readonly name: string;
+  readonly storyHeightFt: number;
+  readonly storyHeightIn: number;
+  readonly elasticDisplacementIn: number;
+  readonly amplifiedDisplacementIn: number;
+  readonly driftIn: number;
+  readonly driftRatio: number;
+  readonly gravityLoadPxKip: number | null;
+  readonly storyShearVxKip: number | null;
+  readonly theta: number | null;
+  readonly pdeltaStatus: PDeltaStatus;
+  readonly amplificationFactor: number | null;
+  readonly amplifiedDriftIn: number | null;
+  readonly designDriftIn: number;
+  readonly designDriftRatio: number;
+  readonly allowableDriftIn: number | null;
+  readonly driftUtilization: number | null;
+  readonly driftPass: boolean | null;
+}
+export interface SeismicDriftResult {
+  readonly cd: number;
+  readonly ie: number;
+  readonly beta: number;
+  readonly betaDefaulted: boolean;
+  readonly allowableDriftRatio: number | null;
+  readonly thetaMaxUncapped: number;
+  readonly thetaMax: number;
+  readonly thetaMaxCapped: boolean;
+  readonly driftChecked: boolean;
+  readonly pdeltaCheckedCount: number;
+  readonly pdeltaUncheckedCount: number;
+  readonly maxDriftIn: number;
+  readonly maxDriftRatio: number;
+  readonly maxDriftUtilization: number | null;
+  readonly maxTheta: number | null;
+  readonly maxAmplificationFactor: number | null;
+  readonly governingPDeltaStatus: PDeltaStatus;
+  readonly driftPasses: boolean | null;
+  readonly pdeltaPasses: boolean | null;
+  readonly passes: boolean | null;
+  readonly stories: readonly SeismicDriftStoryResult[];
+}
+export interface SeismicDriftCheckResult {
+  readonly calc: "struct.asce7_seismic_drift";
+  readonly passes: boolean | null;
+  readonly governingPDeltaStatus: PDeltaStatus;
+  readonly detail: SeismicDriftResult;
+  readonly calculation: RunResult;
+}
+export interface SeismicDriftBlockSpec extends SeismicDriftCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface SeismicDriftBlockOptions {
+  readonly template: "struct.asce7_seismic_drift";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
 }
 /** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
 export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }
@@ -8519,11 +8612,57 @@ export interface StyledGanttReview {
 }
 export interface PdfGanttPageRegion { readonly kind: "pdf_page"; readonly page: number; readonly region: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } }
 export type PdfGanttEndpoint = { readonly state: "confirmed"; readonly locator: PdfGanttPageRegion; readonly date: string } | { readonly state: "pending"; readonly locator: PdfGanttPageRegion };
+export interface PdfGanttSource { readonly underlayId: string; readonly name: string; readonly page: number; readonly sourceDigest: string | null }
 export interface PdfGanttReview {
-  readonly source: { readonly underlayId: string; readonly name: string; readonly page: number; readonly sourceDigest: string | null };
+  readonly source: PdfGanttSource;
   readonly confirmedCount: number; readonly pendingCount: number; readonly invalidCount: number;
   /** One per layout row, in order. A confirmed row has both dates; a pending row names the endpoints still waiting; an invalid row says why. */
   readonly rows: readonly { readonly index: number; readonly id: string | null; readonly label: string | null; readonly status: "confirmed" | "pending" | "invalid"; readonly start?: string; readonly endExclusive?: string; readonly pending?: readonly ("start" | "endExclusive")[]; readonly reason?: string; readonly startAt?: PdfGanttPageRegion; readonly endExclusiveAt?: PdfGanttPageRegion }[];
+  readonly summary: string;
+  readonly scope: "person_confirmed_dates_only";
+}
+export interface SuggestPdfGanttBandsOptions { readonly layers?: readonly string[]; readonly maxBands?: number }
+export interface PdfGanttSuggestedBand {
+  readonly index: number; readonly id: string; readonly label: string | null;
+  readonly bar: PdfGanttPageRegion;
+  readonly start: { readonly state: "pending"; readonly locator: PdfGanttPageRegion };
+  readonly endExclusive: { readonly state: "pending"; readonly locator: PdfGanttPageRegion };
+  readonly geometry: "rectangle" | "parallel_edges";
+  readonly rowBand: number;
+  readonly layer?: string;
+}
+export type PdfGanttBandSuggestion =
+  | { readonly status: "ready"; readonly source: PdfGanttSource; readonly pageBounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }; readonly bands: readonly PdfGanttSuggestedBand[]; readonly truncated: boolean; readonly truncationNote: string | null; readonly summary: string; readonly scope: "unconfirmed_bar_geometry_only" }
+  | { readonly status: "unavailable"; readonly source: PdfGanttSource | null; readonly reason: string; readonly bands: readonly []; readonly summary: string; readonly scope: "unconfirmed_bar_geometry_only" };
+export interface ApplyPdfGanttStagesOptions {
+  readonly stagePrefix?: string;
+  readonly onUnconfirmed?: "refuse" | "skip";
+  readonly updateExisting?: boolean;
+  readonly linkSequential?: boolean;
+  readonly phaseId?: string;
+  readonly startOrder?: number;
+}
+export interface PdfGanttStageCitation {
+  readonly underlayId: string; readonly underlayName: string; readonly page: number; readonly sourceDigest: string | null;
+  readonly startAt?: PdfGanttPageRegion; readonly endExclusiveAt?: PdfGanttPageRegion;
+  readonly note: string;
+}
+export interface AppliedPdfGanttStage {
+  readonly stageId: string; readonly rowId: string; readonly name: string; readonly action: "created" | "updated";
+  readonly order: number; readonly plannedStart: string; readonly plannedFinish: string;
+  readonly predecessorId?: string; readonly citation: PdfGanttStageCitation;
+}
+export interface SkippedPdfGanttRow {
+  readonly index: number; readonly id: string | null; readonly label: string | null; readonly status: "pending" | "invalid";
+  readonly pending?: readonly ("start" | "endExclusive")[]; readonly reason?: string;
+}
+export interface ApplyPdfGanttStagesResult {
+  readonly source: PdfGanttSource;
+  readonly appliedCount: number; readonly createdCount: number; readonly updatedCount: number; readonly skippedCount: number;
+  readonly staged: readonly AppliedPdfGanttStage[];
+  readonly skipped: readonly SkippedPdfGanttRow[];
+  readonly citations: readonly string[];
+  readonly endConvention: "exclusive";
   readonly summary: string;
   readonly scope: "person_confirmed_dates_only";
 }
@@ -9527,6 +9666,8 @@ export interface PlanViewSpec {
   stackedRunSpacingMm?: number;
   stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[];
+  /** Which other disciplines' members print their automatic labels. */
+  referenceLabels?: readonly string[];
   symbolScale?: number;
   hide?: string[];
   /** A loadPointId from documents.planLabels hides its circle and name in this plan, preserving demand. Supply the whole hidden list. */
@@ -9581,6 +9722,7 @@ export interface ViewChanges {
   stackedRunSpacingMm?: number;
   stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[];
+  referenceLabels?: readonly string[] | null;
   symbolScale?: number;
   hide?: string[];
   /** A loadPointId from documents.planLabels hides its circle and name in this plan, preserving demand. Supply the whole hidden list. */
@@ -9686,7 +9828,7 @@ export interface ViewTemplateSpec {
   cutPattern?: "cross" | "solid" | "hatch"; cutFill?: "solid" | "material"; embeddedBeyond?: boolean;
   lineWeights?: Readonly<Record<string, { readonly cut?: SystemLineWeight; readonly projection?: SystemLineWeight }>>;
   showLineCodes?: boolean; offsetStackedRuns?: boolean; stackedRunSpacingMm?: number; stackedRunCallout?: boolean;
-  showReferenceDisciplines?: readonly string[]; symbolScale?: number;
+  showReferenceDisciplines?: readonly string[]; referenceLabels?: readonly string[] | null; symbolScale?: number;
   hide?: string[]; showClearanceOutlines?: boolean; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
   /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. null marks every part again. */
   partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] } | null;
@@ -9927,6 +10069,79 @@ export interface PhotometricsRunSpec {
 export interface DaylightAnalysisSpec extends Omit<PhotometricsRunSpec, "daylight"> {
   skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number; sunAzimuthDeg?: number;
   sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
+}
+export interface HourlySkyPoint {
+  readonly month: number; readonly day: number; readonly hour: number;
+  readonly dniWm2: number; readonly dhiWm2: number;
+}
+export interface AnnualDaylightSiteSpec {
+  readonly latitudeDeg: number; readonly longitudeDeg: number;
+  readonly trueNorthDeg?: number; readonly tzOffsetHours?: number;
+}
+export interface AnnualDaylightOccupiedHoursSpec {
+  readonly start: number; readonly end: number;
+}
+export interface AnnualDaylightThresholdsSpec {
+  readonly targetLux?: number; readonly targetFraction?: number;
+  readonly aseLux?: number; readonly aseHours?: number;
+}
+export interface AnnualDaylightStudySpec {
+  readonly rooms?: readonly string[]; readonly level?: string;
+  readonly epw?: string; readonly hourly?: readonly HourlySkyPoint[];
+  readonly source?: string; readonly location?: string;
+  readonly site?: AnnualDaylightSiteSpec;
+  readonly occupiedHours?: AnnualDaylightOccupiedHoursSpec;
+  readonly thresholds?: AnnualDaylightThresholdsSpec;
+  readonly gridSpacing?: Measure | number; readonly workplaneHeight?: Measure | number;
+}
+export type AnnualDaylightNoteCode = "time_zone_assumed" | "time_zone_from_epw" | "epw_site_mismatch" | "partial_year_weather";
+export interface AnnualDaylightWeatherSummary {
+  readonly format: "epw" | "hourly"; readonly source: string; readonly location: string;
+  readonly totalHoursRead: number; readonly occupiedHoursCount: number; readonly sunlitOccupiedHoursCount: number;
+  readonly peakDniWm2: number; readonly peakDhiWm2: number;
+}
+export interface AnnualDaylightSiteSummary {
+  readonly source: "explicit" | "model"; readonly latitudeDeg: number; readonly longitudeDeg: number;
+  readonly tzOffsetHours: number; readonly tzAssumed: boolean; readonly trueNorthDeg: number;
+}
+export interface AnnualDaylightRoomResult {
+  readonly ask: string; readonly roomId: string; readonly kind: "space" | "room";
+  readonly number: string; readonly name: string; readonly levelId: string | null; readonly levelName: string | null;
+  readonly areaMm2: number; readonly workplaneElevationMm: number;
+  readonly glazedWallIds: readonly string[]; readonly roofLight: boolean;
+  readonly roofApertureCount: number; readonly borrowedApertureCount: number;
+  readonly sources: readonly DaylightSourceKind[];
+  readonly sensorCount: number; readonly occupiedHoursCount: number;
+  readonly sdaPct: number; readonly asePct: number;
+  readonly meanOccupiedLux: number; readonly meanDaylightFactor: number;
+  readonly sdaPassingSensors: number; readonly aseExceedingSensors: number;
+}
+export interface AnnualDaylightUnstudiedRoom {
+  readonly ask: string; readonly roomId: string | null; readonly kind: "space" | "room" | null;
+  readonly number: string; readonly name: string; readonly levelId: string | null; readonly levelName: string | null;
+  readonly reasons: readonly { readonly code: DaylightRoomReason; readonly message: string }[];
+}
+export interface AnnualDaylightStudyResult {
+  readonly methodology: "IES LM-83-12 / LM-83-23 climate-based annual daylight study";
+  readonly site: AnnualDaylightSiteSummary;
+  readonly occupiedHours: { readonly start: number; readonly end: number; readonly count: number };
+  readonly thresholds: {
+    readonly targetLux: number; readonly targetFraction: number;
+    readonly aseLux: number; readonly aseHours: number;
+    readonly sdaLabel: string; readonly aseLabel: string;
+  };
+  readonly workplaneMm: number; readonly gridMm: number;
+  readonly weatherSummary: AnnualDaylightWeatherSummary;
+  readonly rooms: readonly AnnualDaylightRoomResult[];
+  readonly unstudied: readonly AnnualDaylightUnstudiedRoom[];
+  readonly summary: {
+    readonly studiedRooms: number; readonly unstudiedRooms: number; readonly totalSensors: number;
+    readonly areaWeightedSdaPct: number | null; readonly areaWeightedAsePct: number | null;
+    readonly meanOccupiedLux: number | null;
+  };
+  readonly assumptions: readonly string[];
+  readonly notes: readonly { readonly code: AnnualDaylightNoteCode; readonly message: string }[];
+  readonly elapsedMs: number;
 }
 export interface TransformerCandidatesSpec {
   /** The board to feed, or a transformer already placed: its mark or id, or the placed part. */
@@ -10629,6 +10844,108 @@ export interface VerificationCoverageSpec {
   readonly skipRules?: readonly string[];
   readonly onlyRules?: readonly string[];
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
+}
+
+export type WallSlabContactEnd = "base" | "top";
+export type WallSlabContactFace = "top" | "underside";
+export type WallSlabContactIntent = "contact_required" | "elevation_only";
+export type WallSlabContactStatus = "clear" | "gap" | "not_required" | "not_verified";
+export type WallSlabContactGapKind = "beyond_edge" | "over_opening" | "vertical_gap";
+export type WallSlabContactBindingKind =
+  | "named_elevation_binding"
+  | "implicit_elevation_binding"
+  | "other_surface_binding"
+  | "unbound";
+
+export interface WallSlabContactSpanSpec {
+  readonly from: Measure;
+  readonly to: Measure;
+}
+
+export interface WallSlabContactRequirementSpec {
+  readonly wall: string;
+  readonly slab: string;
+  readonly end?: WallSlabContactEnd;
+  readonly face?: WallSlabContactFace;
+  readonly offset?: Measure;
+  readonly span?: "full" | WallSlabContactSpanSpec;
+  readonly intent?: WallSlabContactIntent;
+  readonly tolerance?: Measure;
+}
+
+export interface WallSlabContactSpec {
+  readonly wall?: string;
+  readonly slab?: string;
+  readonly end?: WallSlabContactEnd;
+  readonly face?: WallSlabContactFace;
+  readonly offset?: Measure;
+  readonly span?: "full" | WallSlabContactSpanSpec;
+  readonly intent?: WallSlabContactIntent;
+  readonly tolerance?: Measure;
+  readonly requirements?: readonly WallSlabContactRequirementSpec[];
+}
+
+export interface WallSlabContactUnsupportedSpan {
+  readonly startMm: number;
+  readonly endMm: number;
+  readonly lengthMm: number;
+  readonly kind: WallSlabContactGapKind;
+  readonly maxGapMm: number;
+  readonly signedDeltaMm?: number;
+  readonly summary: string;
+}
+
+export interface WallSlabContactWitness {
+  readonly kind: WallSlabContactGapKind;
+  readonly stationMm: number;
+  readonly point: { readonly x: number; readonly y: number };
+  readonly wallElevationMm: number;
+  readonly offAxis: boolean;
+  readonly spanStartMm: number;
+  readonly spanEndMm: number;
+  readonly spanLengthMm: number;
+  readonly gapMm: number;
+  readonly signedDeltaMm?: number;
+  readonly message: string;
+}
+
+export interface WallSlabContactItem {
+  readonly wallId: string;
+  readonly slabId: string;
+  readonly end: WallSlabContactEnd;
+  readonly face: WallSlabContactFace;
+  readonly offsetMm: number;
+  readonly intent: WallSlabContactIntent;
+  readonly bindingKind: WallSlabContactBindingKind;
+  readonly status: WallSlabContactStatus;
+  readonly toleranceMm: number;
+  readonly spanStartMm: number | null;
+  readonly spanEndMm: number | null;
+  readonly requiredLengthMm: number | null;
+  readonly supportedLengthMm: number | null;
+  readonly unsupportedLengthMm: number | null;
+  readonly coverageRatio: number | null;
+  readonly unsupportedSpans: readonly WallSlabContactUnsupportedSpan[];
+  readonly witnesses: readonly WallSlabContactWitness[];
+  readonly reason?: string;
+  readonly note?: string;
+  readonly message: string;
+}
+
+export interface WallSlabContactSummary {
+  readonly total: number;
+  readonly clear: number;
+  readonly gap: number;
+  readonly not_required: number;
+  readonly not_verified: number;
+  readonly complete: boolean;
+  readonly allClear: boolean;
+}
+
+export interface WallSlabContactReport {
+  readonly unitSystem: "imperial" | "metric";
+  readonly summary: WallSlabContactSummary;
+  readonly items: readonly WallSlabContactItem[];
 }
 export type RegisterCell = string | number | boolean | null | undefined;
 export type RegisterRow = Readonly<Record<string, RegisterCell>>;
@@ -14105,6 +14422,21 @@ export interface UnderlayAlignmentItem {
   readonly nearestLayer: string | null;
   readonly hint: string;
 }
+export interface OpeningInterfaceCenterSpec {
+  readonly x: Measure;
+  readonly y: Measure;
+  readonly z?: Measure;
+}
+export interface OpeningInterfaceRequestSpec {
+  readonly equipmentId?: string;
+  readonly runId?: string;
+  readonly passingElementIds?: readonly string[];
+  readonly center?: OpeningInterfaceCenterSpec;
+  readonly width?: Measure;
+  readonly height?: Measure;
+  readonly diameter?: Measure;
+  readonly tolerance: Measure;
+}
 export interface OpeningReviewSpec {
   readonly id?: string;
   readonly openingId: string;
@@ -14114,14 +14446,29 @@ export interface OpeningReviewSpec {
   readonly disposition: "proposed" | "accepted";
   readonly drawingId?: string;
   readonly relatedElementIds?: readonly string[];
+  readonly interfaceRequest?: OpeningInterfaceRequestSpec;
+  readonly sleeveOwner?: string;
+  readonly firestopOwner?: string;
   readonly replaces?: string;
+}
+export interface ReviewedOpeningInterfaceRequest {
+  readonly equipmentId: string | null;
+  readonly runId: string | null;
+  readonly passingElementIds: readonly string[];
+  readonly centerMm: { readonly x: number; readonly y: number; readonly z?: number } | null;
+  readonly widthMm: number | null;
+  readonly heightMm: number | null;
+  readonly diameterMm: number | null;
+  readonly toleranceMm: number;
 }
 export interface OpeningReviewSchedule {
   readonly modelRevision: number;
   readonly accepted: readonly {
     readonly reviewId: string; readonly openingId: string; readonly hostId: string; readonly levelId: string; readonly mark: string;
     readonly widthMm: number; readonly heightMm: number; readonly centerMm: { readonly x: number; readonly y: number };
-    readonly owner: string; readonly decidedBy: string; readonly inputIds: readonly string[]; readonly reviewedRevision: number;
+    readonly owner: string; readonly sleeveOwner: string | null; readonly firestopOwner: string | null;
+    readonly interfaceRequest: ReviewedOpeningInterfaceRequest | null;
+    readonly decidedBy: string; readonly inputIds: readonly string[]; readonly reviewedRevision: number;
   }[];
   readonly withheld: readonly {
     readonly reviewId: string; readonly openingId: string | null;
@@ -14336,6 +14683,166 @@ export interface DrawingScheduleRead {
   /** Rows in descending source y, then cells in increasing x. */
   readonly rows: readonly { readonly y: number; readonly cells: readonly string[] }[];
   readonly notes: readonly string[];
+}
+/** A rectangular box on a PDF page in PDF points (y up). */
+export interface CitedPdfRegion {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+export interface ProposeCitedPdfHeadingsSpec {
+  /** Id or unique source name of a linked vector PDF drawing_underlay. */
+  readonly underlayId: string;
+  readonly scheduleRegion?: CitedPdfRegion;
+  readonly legendRegion?: CitedPdfRegion;
+  readonly layers?: readonly string[];
+  readonly rowTolerancePt?: number;
+  readonly columnGapPt?: number;
+}
+export interface CitedPdfSource {
+  readonly underlayId: string;
+  readonly sourceName: string;
+  readonly sourceRef: string;
+  readonly page: number;
+  readonly sourceDigest?: string;
+  readonly sourceFileDigest?: string;
+  readonly vectorsDigest?: string;
+  readonly sourceUnit: "pdf-point";
+}
+export interface CitedPdfItemCitation {
+  readonly underlayId: string;
+  readonly sourceName: string;
+  readonly sourceRef: string;
+  readonly page: number;
+  readonly sourceDigest?: string;
+  readonly sourceFileDigest?: string;
+  readonly bounds: CitedPdfRegion;
+}
+export type CitedProposalConfidence = "high" | "medium" | "low";
+export type CitedProposalWarningCode =
+  | "truncated_vectors"
+  | "rotated_text_skipped"
+  | "duplicate_heading"
+  | "short_heading"
+  | "merged_heading"
+  | "clamped_heading"
+  | "column_limit_exceeded"
+  | "no_schedule_detected"
+  | "duplicate_legend_code"
+  | "orphan_legend_code"
+  | "unparsed_legend_line"
+  | "no_legend_detected";
+export interface CitedPdfProposalWarning {
+  readonly code: CitedProposalWarningCode;
+  readonly message: string;
+  readonly bounds?: CitedPdfRegion;
+}
+export interface ProposedScheduleHeading {
+  readonly key: string;
+  readonly label: string;
+  readonly index: number;
+  readonly bounds: CitedPdfRegion;
+  readonly textIndices: readonly number[];
+  readonly layer: string;
+  readonly confidence: CitedProposalConfidence;
+  readonly warnings: readonly string[];
+  readonly citation: CitedPdfItemCitation;
+}
+export interface ProposedLegendEntry {
+  readonly code: string;
+  readonly description: string;
+  readonly rowIndex: number;
+  readonly bounds: CitedPdfRegion;
+  readonly textIndices: readonly number[];
+  readonly layer: string;
+  readonly confidence: CitedProposalConfidence;
+  readonly warnings: readonly string[];
+  readonly citation: CitedPdfItemCitation;
+}
+export interface ProposedScheduleSection {
+  readonly detected: boolean;
+  readonly region?: CitedPdfRegion;
+  readonly headings: readonly ProposedScheduleHeading[];
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly citationLine: string;
+}
+export interface ProposedLegendSection {
+  readonly detected: boolean;
+  readonly region?: CitedPdfRegion;
+  readonly entries: readonly ProposedLegendEntry[];
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly citationLine: string;
+}
+export type CitedPdfUnavailableCode =
+  | "missing_underlay"
+  | "not_pdf"
+  | "missing_vectors"
+  | "no_vectors"
+  | "no_text"
+  | "invalid_region"
+  | "invalid_layers"
+  | "invalid_options"
+  | "empty_region"
+  | "nothing_detected";
+export interface CitedPdfHeadingsProposed {
+  readonly status: "proposed";
+  readonly citation: CitedPdfSource;
+  readonly schedule: ProposedScheduleSection;
+  readonly legend: ProposedLegendSection;
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly summary: string;
+}
+export interface CitedPdfHeadingsUnavailable {
+  readonly status: "unavailable";
+  readonly code: CitedPdfUnavailableCode;
+  readonly reason: string;
+}
+export type CitedPdfHeadingsProposal = CitedPdfHeadingsProposed | CitedPdfHeadingsUnavailable;
+export interface CitedScheduleHeadingInput {
+  readonly key?: string;
+  readonly label: string;
+  readonly align?: "left" | "center" | "right";
+  readonly widthMm?: number;
+}
+export interface CitedScheduleApplySpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly headings?: readonly CitedScheduleHeadingInput[];
+  readonly rows?: readonly Readonly<Record<string, string | number | boolean | null | undefined>>[];
+  readonly footerNotes?: readonly string[];
+  readonly graphics?: SheetTableGraphics;
+}
+export interface CitedLegendEntryInput {
+  readonly code: string;
+  readonly description: string;
+  readonly citation?: string | CitedPdfItemCitation;
+}
+export interface CitedLegendApplySpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly entries?: readonly CitedLegendEntryInput[];
+  readonly includeCitationColumn?: boolean;
+  readonly footerNotes?: readonly string[];
+  readonly graphics?: SheetTableGraphics;
+}
+export interface ApplyCitedPdfHeadingsSpec extends ProposeCitedPdfHeadingsSpec {
+  readonly schedule?: CitedScheduleApplySpec | false;
+  readonly legend?: CitedLegendApplySpec | false;
+  readonly sheet?: string;
+  readonly scheduleAt?: { readonly x: Measure; readonly y: Measure };
+  readonly legendAt?: { readonly x: Measure; readonly y: Measure };
+}
+export interface ApplyCitedPdfHeadingsResult {
+  readonly citation: CitedPdfSource;
+  readonly proposal: CitedPdfHeadingsProposed;
+  readonly scheduleViewId?: string;
+  readonly scheduleViewportId?: string;
+  readonly scheduleHeadingCount: number;
+  readonly legendViewId?: string;
+  readonly legendViewportId?: string;
+  readonly legendEntryCount: number;
+  readonly warnings: readonly CitedPdfProposalWarning[];
 }
 /** \`documents.pcfLinework\`: the PCF's text, and optionally a calibrated linked drawing whose frame places the pipes (absent: model mm equal the file's mm). */
 export interface PcfLineworkSpec { readonly text: string; readonly underlay?: string }
@@ -14893,7 +15400,7 @@ export interface ViewTemplateSummary {
 }
 /** A view's settings after its view template. null: not set. Heights in mm. */
 export interface ViewSettingsReport {
-  readonly hideUnplacedMarks: boolean; readonly showInDisciplines: readonly string[] | null;
+  readonly hideUnplacedMarks: boolean; readonly showReferenceDisciplines: readonly string[] | null; readonly referenceLabels: readonly string[] | null; readonly showInDisciplines: readonly string[] | null;
   readonly id: string; readonly name: string; readonly viewType: ViewKind;
   readonly viewTemplateId: string | null; readonly viewTemplateName: string | null; readonly lockedGroups: readonly ViewTemplateLockKey[];
   readonly level: string | null; readonly discipline: string | null; readonly scale: number | null;
@@ -14911,7 +15418,7 @@ export interface ViewSettingsReport {
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
 }
 export interface StandardNoteSetSummary {
-  readonly id: string; readonly discipline: "electrical" | "mechanical" | "plumbing" | "fire_protection" | "architecture" | "structure";
+  readonly id: string; readonly discipline: "electrical" | "mechanical" | "plumbing" | "fire_protection" | "architecture" | "structure" | "civil";
   readonly title: string; readonly codeBasis: string; readonly noteCount: number; readonly firstNote: string;
 }
 /** excludeNumbers: 1-based numbers of the set's notes to leave out. */
@@ -16108,6 +16615,8 @@ export interface RoofDrainageSpec {
   readonly addedArea?: Measure;
   /** Instead of the storm system's design rainfall. */
   readonly rainfallInPerHr?: number;
+  /** The top of the parapet above the roof's lowest point. Water stands no deeper than this, and to it when there is no overflow. */
+  readonly parapetHeight?: Measure;
 }
 export interface RoofDrainageReview {
   readonly roof: string;
@@ -16123,9 +16632,20 @@ export interface RoofDrainageReview {
   }[];
   /** Depth of water when this overflow starts to run: at the lowest primary drain (zero or less: it runs first), and at the roof's lowest point. */
   readonly overflows: readonly { readonly id: string; readonly mark: string; readonly kind: "drain" | "scupper"; readonly standsAtDrain: Measure | null; readonly deepest: Measure | null }[];
+  /**
+   * The water with every drain blocked and only the named scuppers running. A null depth is unknown, and unknown says why.
+   * depth is at the roof's lowest point and load is its weight. rainfallInPerHr is the rate used, the highest where drains differ.
+   */
+  readonly standingWater: {
+    readonly flow: Measure | null; readonly rainfallInPerHr: number | null; readonly depth: Measure | null; readonly load: Measure | null;
+    readonly heldBy: "scuppers" | "parapet" | null;
+    /** aboveSill is the water over that sill. A weir runs part full, an orifice is covered, and dry means the water is below it. */
+    readonly scuppers: readonly { readonly id: string; readonly sizedBy: string; readonly aboveSill: Measure; readonly runs: "weir" | "orifice" | "dry" }[];
+    readonly unknown: string | null;
+  };
   readonly problems: readonly {
     readonly problem: "no_drain" | "no_overflow" | "not_on_roof" | "area_missing" | "area_from_type" | "area_short" | "area_over" | "overflow_area_short"
-      | "role_not_stated" | "not_piped" | "shared_system" | "inlet_unknown" | "overflow_too_low" | "above_low_point" | "no_rainfall";
+      | "role_not_stated" | "not_piped" | "shared_system" | "inlet_unknown" | "overflow_too_low" | "above_low_point" | "no_rainfall" | "over_parapet";
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
@@ -19764,6 +20284,94 @@ export interface CivilZoningRequirementsSpec {
   readonly heightCap?: Measure; readonly heightCapBasis?: string; readonly recordedLotArea?: Measure;
   readonly valueBasis?: ValueBasisInput | Readonly<Partial<Record<CivilZoningRequirementField, ValueBasisInput | null>>>;
 }
+export type CivilDetailCategory = "pavement" | "site_work" | "accessibility" | "utilities" | "esc";
+export type CivilDetailParamUnit = "mm" | "pct" | "count";
+export interface CivilDetailParameterSpec {
+  readonly key: string; readonly label: string; readonly unit: CivilDetailParamUnit;
+  readonly defaultValue: number; readonly min: number; readonly max: number;
+  readonly integer?: boolean; readonly description: string;
+}
+export type CivilStandardDetailId =
+  | "builtin:detail_assembly:civil_pavement_section"
+  | "builtin:detail_assembly:civil_curb_and_gutter"
+  | "builtin:detail_assembly:civil_sidewalk_section"
+  | "builtin:detail_assembly:civil_dumpster_pad"
+  | "builtin:detail_assembly:civil_bollard"
+  | "builtin:detail_assembly:civil_ada_sign"
+  | "builtin:detail_assembly:civil_hydrant_valve_box"
+  | "builtin:detail_assembly:civil_utility_trench_bedding"
+  | "builtin:detail_assembly:civil_sanitary_cleanout"
+  | "builtin:detail_assembly:civil_esc_silt_fence"
+  | "builtin:detail_assembly:civil_esc_construction_entrance"
+  | "builtin:detail_assembly:civil_esc_inlet_protection";
+export interface CivilStandardDetailSummary {
+  readonly id: CivilStandardDetailId; readonly revision: number; readonly discipline: "civil";
+  readonly category: CivilDetailCategory; readonly name: string; readonly description: string;
+  readonly defaultScale: number; readonly parameters: readonly CivilDetailParameterSpec[];
+}
+export interface CivilStandardDetailsFilter { readonly category?: CivilDetailCategory; readonly search?: string; }
+export interface CivilSheetPoint { readonly x: Measure; readonly y: Measure; }
+export interface CivilPlaceStandardDetailOptions {
+  readonly parameters?: Readonly<Record<string, Measure | number>>;
+  readonly scale?: number; readonly title?: "show" | "when_many" | "none";
+  readonly viewName?: string; readonly viewId?: string; readonly idPrefix?: string; readonly rotationDeg?: number;
+}
+export interface CivilPlacedStandardDetail {
+  readonly detailId: CivilStandardDetailId; readonly revision: number; readonly name: string;
+  readonly viewId: string; readonly viewportId: string; readonly sheetId: string; readonly scale: number;
+  readonly itemIds: readonly string[]; readonly itemCount: number; readonly parameters: Readonly<Record<string, number>>;
+  readonly atMm: { readonly x: number; readonly y: number };
+  readonly paperWidthMm: number; readonly paperHeightMm: number;
+}
+export type CivilNarrativeCategory = "general_notes" | "utilities" | "esc" | "certification";
+export type CivilNarrativeKind = "spec_sheet" | "table";
+export type CivilNarrativeId =
+  | "civil_general_notes"
+  | "civil_utility_notes"
+  | "civil_esc_sequence"
+  | "civil_esc_seeding_table"
+  | "civil_certification_block";
+export type CivilQuantityKey =
+  | "disturbedAreaM2" | "imperviousAreaM2" | "parcelAreaM2" | "seedingAreaM2"
+  | "stormPipeLengthM" | "sanitaryPipeLengthM" | "waterPipeLengthM" | "firePipeLengthM"
+  | "siltFenceLengthM" | "curbLengthM" | "constructionEntranceCount" | "inletProtectionCount";
+export interface CivilNarrativeQuantities {
+  readonly disturbedAreaM2?: number; readonly imperviousAreaM2?: number; readonly parcelAreaM2?: number; readonly seedingAreaM2?: number;
+  readonly stormPipeLengthM?: number; readonly sanitaryPipeLengthM?: number; readonly waterPipeLengthM?: number; readonly firePipeLengthM?: number;
+  readonly siltFenceLengthM?: number; readonly curbLengthM?: number; readonly constructionEntranceCount?: number; readonly inletProtectionCount?: number;
+}
+export interface CivilBoundQuantityRow {
+  readonly key: CivilQuantityKey; readonly label: string; readonly rawValue: number | null;
+  readonly formatted: string; readonly modeled: boolean;
+}
+export interface CivilStandardNarrativeSummary {
+  readonly id: CivilNarrativeId; readonly revision: number; readonly discipline: "civil";
+  readonly category: CivilNarrativeCategory; readonly kind: CivilNarrativeKind;
+  readonly name: string; readonly defaultTitle: string; readonly description: string;
+  readonly supportedQuantities: readonly CivilQuantityKey[];
+}
+export interface CivilStandardNarrativesFilter {
+  readonly category?: CivilNarrativeCategory; readonly kind?: CivilNarrativeKind; readonly search?: string;
+}
+export interface CivilPlaceNarrativeBlockOptions {
+  readonly id?: string; readonly title?: string; readonly columns?: 2 | 3 | 4;
+  readonly width?: Measure; readonly maxHeight?: Measure; readonly columnGap?: Measure; readonly textSize?: Measure;
+  readonly bindQuantities?: boolean; readonly quantities?: CivilNarrativeQuantities;
+  readonly projectName?: string; readonly preparedBy?: string; readonly jurisdictionNote?: string;
+  readonly extraNotes?: readonly string[]; readonly tableName?: string; readonly graphics?: SheetTableGraphics;
+}
+export type CivilPlacedNarrativeBlock =
+  | {
+      readonly kind: "spec_sheet"; readonly narrativeId: CivilNarrativeId; readonly revision: number;
+      readonly title: string; readonly sheetId: string; readonly itemId: string;
+      readonly atMm: { readonly x: number; readonly y: number }; readonly boundQuantities: readonly CivilBoundQuantityRow[];
+    }
+  | {
+      readonly kind: "table"; readonly narrativeId: CivilNarrativeId; readonly revision: number;
+      readonly title: string; readonly sheetId: string; readonly viewId: string; readonly viewportId: string;
+      readonly atMm: { readonly x: number; readonly y: number };
+      readonly paperWidthMm: number; readonly paperHeightMm: number; readonly boundQuantities: readonly CivilBoundQuantityRow[];
+    };
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
 export interface StageSegment { readonly start: string; readonly finish: string; readonly label?: string; }
@@ -19899,7 +20507,24 @@ export interface AssetIntakeReview {
   readonly notChecked: readonly string[];
 }
 
-/** One asset. assetId: the part's element id (stable). missing: the fields with no value, in register order. */
+/** Ordering urgency for an asset row when includeProcurement is enabled. */
+export type AssetProcurementUrgency = "late" | "order_now" | "at_risk" | "ok" | "scheduled" | "no_need_date" | "no_lead_time";
+/** Opt-in procurement enrichment options for schedule.assetRegister, schedule.assetHandover and documents.assetRegisterSchedule. */
+export interface AssetRegisterProcurementOptions { readonly longLeadOverWeeks?: number; readonly statusDate?: string; readonly atRiskWindowDays?: number }
+/** Row-level procurement status fed from the bill of materials and long-lead timeline. */
+export interface AssetRegisterRowProcurement {
+  readonly selectionState: ProductSelectionState; readonly leadTimeWeeks: number | null; readonly leadTimeSource: string | null; readonly longLead: boolean;
+  readonly cutSheet: string | null; readonly submittalCount: number; readonly earliestNeedStage: string | null; readonly needDate: string | null;
+  readonly orderByDate: string | null; readonly floatDays: number | null; readonly urgency: AssetProcurementUrgency;
+}
+/** Register-level procurement rollup across the filtered asset rows. statusDate is omitted unless supplied. */
+export interface AssetRegisterProcurementSummary {
+  readonly bySelectionState: { readonly selected: number; readonly allowance: number; readonly generic: number };
+  readonly longLeadCount: number; readonly withCutSheetCount: number; readonly missingLeadTimeCount: number;
+  readonly byUrgency: { readonly late: number; readonly orderNow: number; readonly atRisk: number; readonly ok: number; readonly scheduled: number; readonly noNeedDate: number; readonly noLeadTime: number };
+  readonly thresholdWeeks: number | null; readonly atRiskWindowDays: number; readonly statusDate?: string;
+}
+/** One asset. assetId: the part's element id (stable). missing: the fields with no value, in register order. procurement: present when includeProcurement is enabled. */
 export interface AssetRegisterRow {
   readonly assetId: string; readonly elementId: string; readonly mark: string | null;
   readonly type: { readonly id: string; readonly family: string; readonly typeName: string; readonly label: string; readonly category: string };
@@ -19910,12 +20535,13 @@ export interface AssetRegisterRow {
   readonly warrantyStart: AssetValue<string>; readonly warrantyYears: AssetValue<number>; readonly warrantyEnd: AssetValue<string>;
   readonly expectedLifeYears: AssetValue<number>; readonly maintenance: AssetValue<readonly MaintenanceTask[]>;
   readonly missing: readonly AssetRegisterField[];
+  readonly procurement?: AssetRegisterRowProcurement;
 }
 export interface AssetRegisterProblem { readonly elementId: string; readonly message: string }
-/** missing: rows lacking each field (all listed). summary: one sentence per field some rows lack. notPlaced: parts the filter takes that aren't placed yet. */
-export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[] }
-/** schedule.assetRegister / documents.assetRegisterSchedule filter. Each list: omitted takes all, an empty list none. spaces: space or room ids. */
-export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[] }
+/** missing: rows lacking each field (all listed). summary: one sentence per field some rows lack. notPlaced: parts the filter takes that aren't placed yet. procurement: present when includeProcurement is enabled. */
+export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[]; readonly procurement?: AssetRegisterProcurementSummary }
+/** schedule.assetRegister / schedule.assetHandover / documents.assetRegisterSchedule options. Each list: omitted takes all, an empty list none. spaces: space or room ids. includeProcurement: true or { longLeadOverWeeks, statusDate, atRiskWindowDays }. */
+export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[]; readonly includeProcurement?: boolean | AssetRegisterProcurementOptions }
 /** schedule.assetHandover cell: text, or a number a spreadsheet can add up. */
 export type AssetHandoverCell = string | number;
 /** One handover workbook sheet: its tab name, column names and rows of cells in column order. */
@@ -22542,11 +23168,15 @@ export interface CoordinationTraceWithFindings extends ElementCoordinationTrace 
 export interface SubmittalBasisSpec { readonly elementIds?: readonly string[]; readonly typeIds?: readonly string[]; readonly requirementRefs?: readonly string[]; }
 /** documents.submittalCoverage scope: what should be submitted (#2303). Any mix; at least one list. Categories and classes read an element with a type by its type. A requirement is met only by a submittal naming the key itself. */
 export interface SubmittalCoverageScope { readonly typeIds?: readonly string[]; readonly elementIds?: readonly string[]; readonly categories?: readonly string[]; readonly classes?: readonly string[]; readonly requirementRefs?: readonly string[]; }
+/** documents.submittalCoverage input (#2303). Pass longLeadOver: { weeks } to link stored bill-of-materials lead times. */
+export interface SubmittalCoverageInput { readonly scope: SubmittalCoverageScope; readonly longLeadOver?: { readonly weeks: number }; }
+/** documents.submittalCoverageSchedule input (#2303). Filter placed product types by typeIds, categories, classes or families; pass longLeadOver: { weeks } to flag long-lead procurement risks. */
+export interface SubmittalCoverageScheduleInput { readonly typeIds?: readonly string[]; readonly categories?: readonly PartCategory[]; readonly classes?: readonly string[]; readonly families?: readonly string[]; readonly longLeadOver?: { readonly weeks: number }; readonly name?: string; readonly id?: string; }
 export type SubmittalCoverageRef = { readonly typeId: string } | { readonly elementId: string } | { readonly requirementRef: string };
 /** One current submittal item naming an in-scope entry. itemId is absent when the submittal as a whole names it. */
 export interface SubmittalCoverageNaming { readonly submittalId: string; readonly title: string; readonly revision: string; readonly itemId?: string; readonly label: string; readonly state: string; readonly via: "type" | "element" | "requirement"; }
-/** One in-scope type, element or requirement. covered: named by a current submittal, only by an approved substitution, or null. approved: a naming item is approved (as noted), or a substitution names it. */
-export interface SubmittalCoverageEntry { readonly ref: SubmittalCoverageRef; readonly label: string; readonly elementIds: readonly string[]; readonly covered: "submittal" | "divergence" | null; readonly submittals: readonly SubmittalCoverageNaming[]; readonly divergenceIds: readonly string[]; readonly approved: boolean; }
+/** One in-scope type, element or requirement. covered: named by a current submittal, only by an approved substitution, or null. approved: a naming item is approved (as noted), or a substitution names it. leadTime and longLead mirror billOfMaterials. */
+export interface SubmittalCoverageEntry { readonly ref: SubmittalCoverageRef; readonly label: string; readonly elementIds: readonly string[]; readonly covered: "submittal" | "divergence" | null; readonly submittals: readonly SubmittalCoverageNaming[]; readonly divergenceIds: readonly string[]; readonly approved: boolean; readonly leadTime: BillLeadTime | null; readonly longLead: boolean; }
 /** A submittal (no itemId) or item naming ids the model doesn't have, or nothing in scope. */
 export interface SubmittalNotInDesign { readonly submittalId: string; readonly revision: string; readonly itemId?: string; readonly label: string; readonly names: SubmittalBasisSpec; readonly missing: readonly string[]; readonly why: "not_in_model" | "not_in_scope"; readonly words: string; }
 export interface SubmittalNotReviewed { readonly submittalId: string; readonly title: string; readonly revision: string; readonly itemId: string; readonly label: string; readonly state: string; }
@@ -22554,7 +23184,7 @@ export interface SubmittalNotReviewed { readonly submittalId: string; readonly t
 export interface SubmittalDroppedItem { readonly submittalId: string; readonly fromRevision: string; readonly itemId: string; readonly label: string; readonly lastState: string; readonly laterSubmittalIds: readonly string[]; readonly toRevision: string; readonly names: SubmittalBasisSpec; }
 /** A sent-back item matched on a later revision by a shared type or requirement only: a person checks the mapping. */
 export interface SubmittalResubmittalToCheck { readonly submittalId: string; readonly fromRevision: string; readonly itemId: string; readonly laterSubmittalId: string; readonly toRevision: string; readonly laterItemId: string; readonly matchedBy: "type" | "requirement"; }
-/** documents.submittalCoverage: which in-scope products and requirements have a submittal, and which items are open, out of the design or dropped. Reads only. */
+/** documents.submittalCoverage: which in-scope products and requirements have a submittal, which long-lead products lack a submittal or approval, and which items are open, out of the design or dropped. Reads only. */
 export interface SubmittalCoverage {
   readonly totals: { readonly inScope: number; readonly submitted: number; readonly approved: number; readonly open: number; readonly notSubmitted: number };
   readonly entries: readonly SubmittalCoverageEntry[]; readonly notSubmitted: readonly SubmittalCoverageEntry[];
@@ -22562,6 +23192,12 @@ export interface SubmittalCoverage {
   readonly droppedOnResubmittal: readonly SubmittalDroppedItem[]; readonly resubmittalsToCheck: readonly SubmittalResubmittalToCheck[];
   /** Submittals a later revision supersedes (a supersedes link). Their items count only while no later revision resends them. */
   readonly supersededIds: readonly string[]; readonly scopeNotInModel: readonly string[];
+  /** Long-lead threshold used, weeks; null when none was given. */
+  readonly longLeadOverWeeks: number | null;
+  /** Long-lead in-scope entries with no submittal or approved substitution. */
+  readonly longLeadWithoutSubmittal: readonly SubmittalCoverageEntry[];
+  /** Long-lead in-scope entries that have a submittal, but none is approved yet. */
+  readonly longLeadOpen: readonly SubmittalCoverageEntry[];
 }
 /** documents.submittalLineReview: what the design needs of one line, read at the review's design condition. Give atLeast, atMost or both. */
 export interface SubmittalLineNeed { readonly metric: ComponentMetric; readonly atLeast?: CatalogMeasure; readonly atMost?: CatalogMeasure; }
