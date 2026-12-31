@@ -1909,6 +1909,7 @@ describe("createShowcaseDemoModel", () => {
       "C-136",
       "C-138",
       "C-140",
+      "C-141",
       "C-142",
       "C-143",
       pathReviewSheet,
