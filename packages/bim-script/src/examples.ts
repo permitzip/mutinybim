@@ -3199,6 +3199,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
   },
   {
+    name: "plumbing-water-heater-sizing",
+    title: "Commercial DHW water heater & storage tank sizing (ASHRAE Ch. 50 / ASPE Vol. 2)",
+    builds: "Runs plumbing.water_heater_sizing via plumbing.waterHeaterSizing for an office building (ASHRAE Ch. 50 Table 7 fixture count + condensing gas), a hotel with N+1 redundancy and 160 °F -> 120 °F mixing valve dilution (ASSE 1017 scald warning), and an electric resistance fixed-tank check with recirculation piping heat loss and 480 V 3-phase amps, then places live calculation blocks on a plumbing sheet via plumbing.placeWaterHeaterSizing.",
+    topics: ["plumbing", "water heater", "dhw", "domestic hot water", "storage tank", "recovery rate", "ashrae", "chapter 50", "table 7", "aspe", "first hour rating", "fhr", "mixing valve", "legionella", "scald", "recirculation loss", "redundancy", "n+1", "plumbing.waterHeaterSizing", "plumbing.placeWaterHeaterSizing", "plumbing.water_heater_sizing", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

@@ -80,6 +80,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "CAD drafting detail views": { stage: "document" },
   "Sheet review markups": { stage: "document" },
   "Civil LandXML grading and cut/fill": { stage: "model", packs: ["civil"] },
+  "Commercial DHW water heater & storage tank sizing (ASHRAE Ch. 50 / ASPE Vol. 2)": { stage: "check", packs: ["plumbing_gas"] },
   "Commercial plumbing and fuel gas kit": { stage: "model", packs: ["plumbing_gas"] },
   "Mechanical HVAC kit": { stage: "model", packs: ["mechanical"] },
   "Under-slab plumbing plan views (viewBottom vs viewDepth)": { stage: "document", packs: ["plumbing_gas"] },

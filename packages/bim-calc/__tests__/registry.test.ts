@@ -184,6 +184,7 @@ describe("the catalogue", () => {
       "plumbing.size_water",
       "plumbing.water_friction",
       "plumbing.water_heater",
+      "plumbing.water_heater_sizing",
       "plumbing.water_meter",
       // Round 14: Structural is first-party.
       "struct.arm_stress",

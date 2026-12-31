@@ -38,6 +38,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.outfallReport`](#plumbingoutfallreport): Audits every gravity drainage branch reaching one or all sewer outfalls (`plumbing.outfall_audit`): slope, invert clearance (IPC 712.1), per-branch fixture flood-level rim vs. manhole rim, and IPC 715.1 backwater valve protection (excluding vents and cleanout/VTR terminals).
 - [`plumbing.requiredFixtures`](#plumbingrequiredfixtures): Required plumbing fixtures for an occupant load, from a table the person supplies with its source, against the fixtures modelled.
 - [`plumbing.serviceDemand`](#plumbingservicedemand): Water and sewer demand for a utility service-availability letter (`plumbing.service_demand`) from a unit mix (`{ "1BR": 120, "2BR": 80 }`, or the model's unit spaces) and amenities (pool, clubhouse, fitness, retail): total WSFU, peak gpm on a demand curve, average-day gpd, meter and service size, sewer average gpd by bedroom and use, peak factor and peak flow, every rate cited and overridable (the utility's rates govern). `table` places a Utility demand summary on a sheet.
+- [`plumbing.waterHeaterSizing`](#plumbingwaterheatersizing): Commercial domestic hot water (DHW) heater recovery & storage tank sizing (`plumbing.water_heater_sizing`) per ASHRAE Applications Chapter 50 Table 7 and ASPE PEDH Vol. 2.
+- [`plumbing.placeWaterHeaterSizing`](#plumbingplacewaterheatersizing): Places a live commercial DHW water heater & storage tank sizing calculation block (`plumbing.water_heater_sizing`) on a sheet at `at`, validated through the exact same ASHRAE Ch. 50 / ASPE Vol. 2 schema and solver as `plumbing.waterHeaterSizing`.
 - [`plumbing.connectCombustionVent`](#plumbingconnectcombustionvent): Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.
 - [`plumbing.getCodeRules`](#plumbinggetcoderules): Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, trap to vent distance by trap size (IPC Table 909.1), back-to-back water closets and pumped-discharge restrictions on short-pattern double sanitary tees (IPC 706.3: backToBackWcMinIn, doubleSanitaryTeeProhibitPumped), dry vent rise above the flood level rim, air admittance valve limits, water velocities & PRV, drainage slopes).
 - [`plumbing.configureCodeRules`](#plumbingconfigurecoderules): Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards). venting takes the limits the venting lint rules read: trapToVentMaxFtByTrapIn (IPC Table 909.1; replaces the table whole), trapArmMaxFallDiameters (909.2), backToBackWcMinIn (706.3 exception: back-to-back water closets on a double sanitary tee; 0 for none), doubleSanitaryTeeProhibitPumped (706.3: prohibit pumped-discharge fixtures, appliances or lifted runs on a short-pattern double sanitary tee; default true), fixtureOutletToTrapMaxIn (1002.1), wetVentMaxUpstreamFixtures (912.2.1), dryVentMinRiseAboveFloodRimIn (905.4 / 905.5), aavMinAboveDrainIn, aavStackMinAboveFloodRimIn, aavRequireSameFloor and aavRequireOpenAirVent (918), ventUpsizeOverFt (906.2).
@@ -1715,6 +1717,272 @@ export default defineScript({
       amenities: [{ kind: "pool", persons: 40, fixtures: { HB: 1 } }, { kind: "retail", area: 2400, fixtures: { "WC-FT": 1, LAV: 1 } }],
     });
     ctx.report("Utility demand", { peakGpm: demand.water.peakGpm, meter: demand.water.meter?.size, service: demand.water.service?.size, sewerGpd: demand.sewer.averageGpd, peakSewerGpd: demand.sewer.peakGpd, notes: demand.notes });
+  },
+});
+```
+
+</details>
+
+## plumbing.waterHeaterSizing
+
+Commercial domestic hot water (DHW) heater recovery & storage tank sizing (`plumbing.water_heater_sizing`) per ASHRAE Applications Chapter 50 Table 7 and ASPE PEDH Vol. 2. Accepts Mode A (`buildingType` + `fixtures`) or Mode B (`peakDemandGph` / `demandProfile`), balanced or fixed-storage / fixed-recovery sizing, mixing-valve dilution (`deliveryTempF < storageTempF`), Legionella/scald warnings, recirculation & standby losses, gas/electric/heat-pump/indirect fuel sizing (MBH, CFH, kW, A), N / N+1 / 2x67% / 3x50% redundancy, and optional `proposed` pass/fail verification. Read-only; runs through `ctx.calc`.
+
+```ts
+waterHeaterSizing(ctx: ScriptContext, spec: WaterHeaterSizingSpec): WaterHeaterSizingReport
+```
+
+Topics: plumbing, water heater, water heater sizing, dhw, domestic hot water, storage tank, recovery rate, gph, first hour rating, fhr, ashrae, chapter 50, table 7, aspe, mixing valve, legionella, scald, recirculation loss, standby loss, redundancy, n+1, heat pump water heater, condensing gas, plumbing.water_heater_sizing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook — HVAC Applications Ch. 50 Table 7 & ASPE PEDH Vol. 2
+ * commercial domestic hot water (DHW) heater recovery & storage tank sizing
+ * (`plumbing.water_heater_sizing`) via `plumbing.waterHeaterSizing` and
+ * `plumbing.placeWaterHeaterSizing`.
+ *
+ * Demonstrates:
+ * 1. Office building ASHRAE Table 7 fixture count with condensing gas heater.
+ * 2. Hotel peak shower demand with N+1 redundancy and 160 °F -> 120 °F mixing
+ *    valve dilution (ASSE 1017 scald-control warning).
+ * 3. Electric resistance fixed-tank check with recirculation piping heat loss
+ *    and 480 V 3-phase full-load current.
+ * 4. Placing live calculation blocks on a plumbing calculation sheet.
+ *
+ * Run it: `npm run example -- plumbing-water-heater-sizing`
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Sheet number for live DHW sizing blocks", default: "P-510", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Size commercial DHW heaters and place live sizing blocks");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 50 / ASPE Vol. 2 commercial DHW heater & storage tank sizing for an office building, a hotel with N+1 redundancy and mixing dilution, and an electric tank with recirculation loss, then place live calculation blocks on a plumbing sheet.",
+    });
+
+    const officeSpec = {
+      buildingType: "office" as const,
+      fixtures: [
+        { fixtureType: "lavatory_public" as const, quantity: 20 },
+        { fixtureType: "kitchen_sink" as const, quantity: 2 },
+        { fixtureType: "service_sink" as const, quantity: 2 },
+        { fixtureType: "shower" as const, quantity: 2 },
+      ],
+      coldWaterTempF: 50,
+      storageTempF: 140,
+      usableStorageFraction: 0.7,
+      fuelType: "gas_condensing" as const,
+      redundancy: "N" as const,
+    };
+    const office = plumbing.waterHeaterSizing(ctx, officeSpec);
+
+    const hotelSpec = {
+      buildingType: "hotel" as const,
+      fixtures: [
+        { fixtureType: "shower" as const, quantity: 40 },
+        { fixtureType: "lavatory_private" as const, quantity: 40 },
+        { fixtureType: "lavatory_public" as const, quantity: 4 },
+        { fixtureType: "service_sink" as const, quantity: 2 },
+        { fixtureType: "kitchen_sink" as const, quantity: 2 },
+        { fixtureType: "dishwasher" as const, quantity: 1 },
+      ],
+      coldWaterTempF: 50,
+      storageTempF: 160,
+      deliveryTempF: 120,
+      usableStorageFraction: 0.7,
+      fuelType: "gas_condensing" as const,
+      redundancy: "N+1" as const,
+      activeUnits: 2,
+    };
+    const hotel = plumbing.waterHeaterSizing(ctx, hotelSpec);
+
+    const electricCheck = plumbing.waterHeaterSizing(ctx, {
+      peakDemandGph: 150,
+      durationHours: 1,
+      storageTankGal: 100,
+      usableStorageFraction: 0.7,
+      coldWaterTempF: 50,
+      storageTempF: 140,
+      recirculationLossBtuh: 12000,
+      fuelType: "electric_resistance",
+      voltageV: 480,
+      phase: 3,
+      proposed: { storageGal: 100, inputKw: 24 },
+    });
+
+    ctx.report("Commercial DHW water heater sizing", {
+      office: {
+        probableMaxGph: office.detail.probableMaxDemandGph,
+        storageGal: office.detail.requiredStorageGal,
+        recoveryGph: office.detail.requiredRecoveryGph,
+        inputMbh: office.detail.totalInputMbh,
+        gasCfh: office.detail.gasInputCfh,
+      },
+      hotel: {
+        probableMaxGph: hotel.detail.probableMaxDemandGph,
+        hotWaterFraction: hotel.detail.hotWaterFraction,
+        storageDemandGph: hotel.detail.storageDemandGph,
+        storageGal: hotel.detail.requiredStorageGal,
+        units: hotel.detail.redundancy.totalUnits,
+        perUnitInputMbh: hotel.detail.redundancy.perUnitInputMbh,
+        warnings: hotel.warnings,
+      },
+      electricCheck: {
+        requiredRecoveryGph: electricCheck.detail.requiredRecoveryGph,
+        totalInputKw: electricCheck.detail.totalInputKw,
+        electricAmps: electricCheck.detail.electricAmps,
+        pass: electricCheck.pass,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DHW WATER HEATER SIZING" });
+    plumbing.placeWaterHeaterSizing(ctx, sheet, { x: units.mm(25), y: units.mm(20) }, officeSpec, {
+      mark: "WH-1 (Office)",
+    });
+    plumbing.placeWaterHeaterSizing(ctx, sheet, { x: units.mm(440), y: units.mm(20) }, hotelSpec, {
+      mark: "WH-2A/B/C (Hotel N+1)",
+    });
+  },
+});
+```
+
+</details>
+
+## plumbing.placeWaterHeaterSizing
+
+Places a live commercial DHW water heater & storage tank sizing calculation block (`plumbing.water_heater_sizing`) on a sheet at `at`, validated through the exact same ASHRAE Ch. 50 / ASPE Vol. 2 schema and solver as `plumbing.waterHeaterSizing`. Returns the placed block's id.
+
+```ts
+placeWaterHeaterSizing(ctx: ScriptContext, sheet: string, at: { readonly x: Measure; readonly y: Measure }, spec: WaterHeaterSizingSpec, options?: PlaceWaterHeaterSizingOptions): string
+```
+
+Topics: plumbing, water heater, dhw, storage tank, calc block, sheet block, ashrae, aspe, plumbing.water_heater_sizing, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook — HVAC Applications Ch. 50 Table 7 & ASPE PEDH Vol. 2
+ * commercial domestic hot water (DHW) heater recovery & storage tank sizing
+ * (`plumbing.water_heater_sizing`) via `plumbing.waterHeaterSizing` and
+ * `plumbing.placeWaterHeaterSizing`.
+ *
+ * Demonstrates:
+ * 1. Office building ASHRAE Table 7 fixture count with condensing gas heater.
+ * 2. Hotel peak shower demand with N+1 redundancy and 160 °F -> 120 °F mixing
+ *    valve dilution (ASSE 1017 scald-control warning).
+ * 3. Electric resistance fixed-tank check with recirculation piping heat loss
+ *    and 480 V 3-phase full-load current.
+ * 4. Placing live calculation blocks on a plumbing calculation sheet.
+ *
+ * Run it: `npm run example -- plumbing-water-heater-sizing`
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Sheet number for live DHW sizing blocks", default: "P-510", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Size commercial DHW heaters and place live sizing blocks");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 50 / ASPE Vol. 2 commercial DHW heater & storage tank sizing for an office building, a hotel with N+1 redundancy and mixing dilution, and an electric tank with recirculation loss, then place live calculation blocks on a plumbing sheet.",
+    });
+
+    const officeSpec = {
+      buildingType: "office" as const,
+      fixtures: [
+        { fixtureType: "lavatory_public" as const, quantity: 20 },
+        { fixtureType: "kitchen_sink" as const, quantity: 2 },
+        { fixtureType: "service_sink" as const, quantity: 2 },
+        { fixtureType: "shower" as const, quantity: 2 },
+      ],
+      coldWaterTempF: 50,
+      storageTempF: 140,
+      usableStorageFraction: 0.7,
+      fuelType: "gas_condensing" as const,
+      redundancy: "N" as const,
+    };
+    const office = plumbing.waterHeaterSizing(ctx, officeSpec);
+
+    const hotelSpec = {
+      buildingType: "hotel" as const,
+      fixtures: [
+        { fixtureType: "shower" as const, quantity: 40 },
+        { fixtureType: "lavatory_private" as const, quantity: 40 },
+        { fixtureType: "lavatory_public" as const, quantity: 4 },
+        { fixtureType: "service_sink" as const, quantity: 2 },
+        { fixtureType: "kitchen_sink" as const, quantity: 2 },
+        { fixtureType: "dishwasher" as const, quantity: 1 },
+      ],
+      coldWaterTempF: 50,
+      storageTempF: 160,
+      deliveryTempF: 120,
+      usableStorageFraction: 0.7,
+      fuelType: "gas_condensing" as const,
+      redundancy: "N+1" as const,
+      activeUnits: 2,
+    };
+    const hotel = plumbing.waterHeaterSizing(ctx, hotelSpec);
+
+    const electricCheck = plumbing.waterHeaterSizing(ctx, {
+      peakDemandGph: 150,
+      durationHours: 1,
+      storageTankGal: 100,
+      usableStorageFraction: 0.7,
+      coldWaterTempF: 50,
+      storageTempF: 140,
+      recirculationLossBtuh: 12000,
+      fuelType: "electric_resistance",
+      voltageV: 480,
+      phase: 3,
+      proposed: { storageGal: 100, inputKw: 24 },
+    });
+
+    ctx.report("Commercial DHW water heater sizing", {
+      office: {
+        probableMaxGph: office.detail.probableMaxDemandGph,
+        storageGal: office.detail.requiredStorageGal,
+        recoveryGph: office.detail.requiredRecoveryGph,
+        inputMbh: office.detail.totalInputMbh,
+        gasCfh: office.detail.gasInputCfh,
+      },
+      hotel: {
+        probableMaxGph: hotel.detail.probableMaxDemandGph,
+        hotWaterFraction: hotel.detail.hotWaterFraction,
+        storageDemandGph: hotel.detail.storageDemandGph,
+        storageGal: hotel.detail.requiredStorageGal,
+        units: hotel.detail.redundancy.totalUnits,
+        perUnitInputMbh: hotel.detail.redundancy.perUnitInputMbh,
+        warnings: hotel.warnings,
+      },
+      electricCheck: {
+        requiredRecoveryGph: electricCheck.detail.requiredRecoveryGph,
+        totalInputKw: electricCheck.detail.totalInputKw,
+        electricAmps: electricCheck.detail.electricAmps,
+        pass: electricCheck.pass,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DHW WATER HEATER SIZING" });
+    plumbing.placeWaterHeaterSizing(ctx, sheet, { x: units.mm(25), y: units.mm(20) }, officeSpec, {
+      mark: "WH-1 (Office)",
+    });
+    plumbing.placeWaterHeaterSizing(ctx, sheet, { x: units.mm(440), y: units.mm(20) }, hotelSpec, {
+      mark: "WH-2A/B/C (Hotel N+1)",
+    });
   },
 });
 ```

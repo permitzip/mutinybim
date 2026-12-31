@@ -65,6 +65,32 @@ export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePrevie
 import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type PlaceRoofScupperSpec } from "./kit-roof-scupper";
 export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
+import {
+  placeWaterHeaterSizing,
+  waterHeaterSizing,
+  type PlaceWaterHeaterSizingOptions,
+  type WaterHeaterSizingReport,
+  type WaterHeaterSizingSpec,
+} from "./kit-water-heater-sizing";
+export type {
+  PlaceWaterHeaterSizingOptions,
+  WaterHeaterBuildingType,
+  WaterHeaterDemandIntervalSpec,
+  WaterHeaterDemandMode,
+  WaterHeaterFixtureLine,
+  WaterHeaterFixtureSpec,
+  WaterHeaterFixtureType,
+  WaterHeaterFuelType,
+  WaterHeaterProfileIntervalResult,
+  WaterHeaterProposedCheck,
+  WaterHeaterProposedSpec,
+  WaterHeaterRedundancy,
+  WaterHeaterRedundancyBreakdown,
+  WaterHeaterSizingMode,
+  WaterHeaterSizingReport,
+  WaterHeaterSizingResult,
+  WaterHeaterSizingSpec,
+} from "./kit-water-heater-sizing";
 import { READ_FIXTURE_SYMBOLS_OPTIONS, readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
@@ -3512,6 +3538,34 @@ export const plumbing = {
    */
   serviceDemand(ctx: ScriptContext, spec: ServiceDemandSpec): ServiceDemandReport {
     return serviceDemand(ctx, spec);
+  },
+
+  /**
+   * Commercial domestic hot water (DHW) heater recovery & storage tank sizing
+   * (`plumbing.water_heater_sizing`) per ASHRAE HVAC Applications Ch. 50 Table 7
+   * and ASPE PEDH Vol. 2. Supports fixture-count and direct/multi-hour demand
+   * modes, mixing valve dilution, recirculation/standby heat losses, fuel &
+   * electric sizing, N/N+1/2x67%/3x50% redundancy, and proposed equipment checks.
+   * Read-only; runs through `ctx.calc`.
+   */
+  waterHeaterSizing(ctx: ScriptContext, spec: WaterHeaterSizingSpec): WaterHeaterSizingReport {
+    return waterHeaterSizing(ctx, spec);
+  },
+
+  /**
+   * Places a live DHW water heater & storage tank sizing calculation block
+   * (`plumbing.water_heater_sizing`) on a sheet. Stores flat sizing parameters
+   * and evaluates through the exact same schema and solver as
+   * `plumbing.waterHeaterSizing`. Returns the placed block's id.
+   */
+  placeWaterHeaterSizing(
+    ctx: ScriptContext,
+    sheet: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    spec: WaterHeaterSizingSpec,
+    options: PlaceWaterHeaterSizingOptions = {},
+  ): string {
+    return placeWaterHeaterSizing(ctx, sheet, at, spec, options);
   },
 
   /**

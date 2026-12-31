@@ -25,6 +25,7 @@ describe("p12-calc-templates-listed", () => {
       ["plumbing.appliance_vent", "Appliance vent", ["part"]],
       ["plumbing.expansion_tank", "Expansion tank", ["part"]],
       ["plumbing.hot_water_loop", "Hot water loop", ["part"]],
+      ["plumbing.water_heater_sizing", "Water heater & storage sizing", undefined],
     ]);
     expect(calcSheetRowProblems(PLUMBING_CALC_SHEET_TEMPLATES)).toEqual([]);
   });

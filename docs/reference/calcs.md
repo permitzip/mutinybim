@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
+Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 5/17 (12 cases, 5 edge), `struct`: 12/62 (40 cases, 4 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
-| `plumbing` | 4 / 16 | 8 | 4 |
+| `plumbing` | 5 / 17 | 12 | 5 |
 | `struct` | 12 / 62 | 40 | 4 |
-| **Total** | **29 / 132** | **74** | **22** |
+| **Total** | **30 / 133** | **78** | **23** |
 
 ## Calculations
 
@@ -90,6 +90,7 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `plumbing.size_water` | Water pipe sizing (allowable friction) | plumbing | Sizes each water segment as the smallest pipe whose Hazen–Williams friction stays within the allowable loss per 100 ft (available pressure over developed length plus fittings) and whose velocity stays within the limit, with Table 604.5 minimum fixture branch sizes. Fixture units become gpm on the chosen Hunter curve. | none yet |
 | `plumbing.water_friction` | Water pipe friction (Hazen–Williams) | plumbing | Friction loss per 100 ft and velocity for a water flow in a pipe of a given inside diameter and C factor. The same equation the pipe hydraulics report uses. | 2 (2 hand; 1 edge) |
 | `plumbing.water_heater` | Water heater capacity check | plumbing | Hot water demand (gal/h, from fixtures × the firm's per-fixture gph × demand factor) against a tank heater's recovery at the rise, or peak hot gpm against a gas or electric tankless heater's flow at the rise. Reports required capacity and pass/fail; never names a product. | none yet |
+| `plumbing.water_heater_sizing` | Commercial DHW water heater & storage tank sizing (ASHRAE Ch. 50 / ASPE Vol. 2) | plumbing | Sizes commercial domestic hot water (DHW) heater recovery rate (GPH), storage tank capacity (gal), thermal duty (BTU/h, MBH, kW), fuel/electric input (CFH, kW, A), and N / N+1 / 2x67% / 3x50% redundancy per ASHRAE HVAC Applications Chapter 50 Table 7 and ASPE PEDH Vol. 2. Supports fixture-count and direct/multi-hour demand modes, mixing-valve dilution, recirculation & standby losses, Legionella/scald warnings, and proposed tank/heater verification. | 4 (4 hand; 1 edge) |
 | `plumbing.water_meter` | Water meter pressure loss | plumbing | Pressure loss through a water meter at the design flow, from its loss curve or by the square law from its rated maximum flow and loss there (manufacturer / AWWA data the engineer gives). Feeds plumbing.pressure_report. | 2 (2 hand; 1 edge) |
 | `struct.arm_stress` | Stress in a jointed arm | struct | An excavator's or crane's arm holding a load still: the push or pull in each ram, its oil pressure, and the largest stress in each steel box and where it is. Give the arm's pins, rams and boxes and how far each link is turned. Not a rating. | none yet |
 | `struct.asce7_seismic_base_shear` | Seismic base shear, equivalent lateral force (ASCE 7-22 §12.8) | struct | Method 2 of §12.8.1.1: V = Cs·W with Cs from SDS, SD1, R and Ie, its upper limit by period (Ta = Ct·hn^x, or a computed period capped at Cu·Ta) and its lower limits. Site values and table coefficients are inputs with their sources; none are built in. | 3 (3 hand) |

@@ -894,6 +894,18 @@ Author feature lines, build Constrained Delaunay TIN grading surfaces, compute s
 
 Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.spotElevation`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, `civil.detentionRouting`, `civil.placeInletChart`, `documents.profileView`
 
+## Commercial DHW water heater & storage tank sizing (ASHRAE Ch. 50 / ASPE Vol. 2)
+
+Task: size commercial domestic hot water heater and storage tank
+
+Size commercial domestic hot water (DHW) heater recovery rate (GPH), nominal & usable storage tank volume (gal), thermal duty (BTU/h, MBH, kW), gas CFH or electric amps, and N / N+1 / 2x67% / 3x50% redundancy per ASHRAE Applications Chapter 50 Table 7 and ASPE PEDH Vol. 2 via `plumbing.waterHeaterSizing` and place live sheet blocks via `plumbing.placeWaterHeaterSizing`.
+
+1. Call `plumbing.waterHeaterSizing(ctx, spec)` with either Mode A (`buildingType` + `fixtures`) or Mode B (`peakDemandGph` / `demandProfile`), temperatures (`coldWaterTempF`, `storageTempF`, optional `deliveryTempF` for mixing-valve dilution), losses (`recirculationLossBtuh`, `standbyLossBtuh` / `standbyLossPct`), `fuelType`, and optional `redundancy` and `proposed` equipment check.
+2. Inspect `report.detail` (`requiredStorageGal`, `usableStorageGal`, `requiredRecoveryGph`, `totalOutputMbh`, `totalInputMbh`, `gasInputCfh`, `electricAmps`, `redundancy`, `proposedCheck`) and `report.warnings` (Legionella < 120 °F, ASSE 1017 scald > 140 °F).
+3. Place the live calculation block on a plumbing sheet with `plumbing.placeWaterHeaterSizing(ctx, sheet, at, spec, { mark })`.
+
+Uses: `plumbing.waterHeaterSizing`, `plumbing.placeWaterHeaterSizing`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Commercial plumbing and fuel gas kit
 
 Task: plumbing kit
@@ -905,7 +917,7 @@ Configure pipe system design (fuel gas, water flow test, DHWR, storm, drainage),
 3. Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack` (move one with `plumbing.moveStack`), set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.
 4. Route gas-fired water heater/boiler exhaust and combustion air intake with `plumbing.connectCombustionVent`.
 
-Uses: `plumbing.setSystemDesign`, `plumbing.sizeSystem`, `plumbing.placeAccessory`, `plumbing.proposeCleanouts`, `plumbing.manageStack`, `plumbing.moveStack`, `plumbing.setInsulationSchedule`, `plumbing.gasReport`, `plumbing.waterReport`, `plumbing.outfallReport`, `plumbing.serviceDemand`, `plumbing.connectCombustionVent`
+Uses: `plumbing.setSystemDesign`, `plumbing.sizeSystem`, `plumbing.placeAccessory`, `plumbing.proposeCleanouts`, `plumbing.manageStack`, `plumbing.moveStack`, `plumbing.setInsulationSchedule`, `plumbing.gasReport`, `plumbing.waterReport`, `plumbing.outfallReport`, `plumbing.serviceDemand`, `plumbing.waterHeaterSizing`, `plumbing.placeWaterHeaterSizing`, `plumbing.connectCombustionVent`
 
 ## Mechanical HVAC kit
 
