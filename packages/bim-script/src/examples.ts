@@ -3405,6 +3405,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["presentation template", "architectural presentation", "storytelling", "arrival", "plan to room", "plan_to_room", "presentationTheme", "editorial_light", "editorial_dark", "blueprint_minimal", "storyboard", "flythrough", "safe margin", "reduced motion", "rendering.presentationTemplate"],
   },
   {
+    name: "presentation-reveal-alternatives",
+    title: "Drawing-to-building reveal and design-alternatives storyboards",
+    fixture: "showcase",
+    builds: "Generates two editable presentation storyboards without modifying any native building elements: a Drawing-to-Building plan-cut reveal (hidden_line plan cut -> shaded_edges 3D expansion -> realistic finishes) and a Design-Alternatives before/after comparison on matched viewpoints with explicit revision/branch state badges.",
+    topics: ["drawing to building", "drawing_to_building", "design alternatives", "design_alternatives", "before after", "before and after", "section cut reveal", "material reveal", "finish reveal", "matched viewpoints", "compare revisions", "stateBadge", "presentation template", "storyboard", "rendering.presentationTemplate"],
+  },
+  {
     name: "presentation-render",
     title: "Rendered still and flythrough files",
     builds: "A synthetic pavilion on a site pad with dusk lights at its entry (uplights, string lights, a fire pit) and a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view at dusk, lit by the lights' glowing emissive materials, and a 2-second approach in late-afternoon sun as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",
