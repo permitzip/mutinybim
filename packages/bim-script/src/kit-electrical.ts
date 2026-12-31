@@ -28,6 +28,7 @@ import { comparePowerVariants } from "./kit-power-variants";
 import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
+import { annualDaylightStudy } from "./kit-annual-daylight";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -37,6 +38,19 @@ export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, P
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 export type { TransformerCandidateCheck, TransformerCandidatesResult, TransformerCandidatesSpec } from "./kit-transformer-candidates";
+export type {
+  AnnualDaylightNoteCode,
+  AnnualDaylightOccupiedHoursSpec,
+  AnnualDaylightRoomResult,
+  AnnualDaylightSiteSpec,
+  AnnualDaylightSiteSummary,
+  AnnualDaylightStudyResult,
+  AnnualDaylightStudySpec,
+  AnnualDaylightThresholdsSpec,
+  AnnualDaylightUnstudiedRoom,
+  AnnualDaylightWeatherSummary,
+  HourlySkyPoint,
+} from "./kit-annual-daylight";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -1046,6 +1060,7 @@ export const electrical = {
     }
     return { template: TRANSFORMER_SIZING_SHEET_ID, options };
   },
+  annualDaylightStudy,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);
