@@ -3648,6 +3648,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-148") {
         // One live block of fixture units and their sources, no views (showcase-fixture-unit-sources.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
+      } else if (sh.number === "M-713") {
+        // One live commissioning summary block by system, no views (showcase-commissioning.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-944") {
         // This sheet is a text report. Check the three IDS outcomes and their evidence on paper.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
