@@ -42,6 +42,8 @@ export interface LintRunOptions {
   readonly partial?: boolean;
   /** A limited check can confirm deletion of a target it read or edited. */
   readonly readOrEdited?: (id: string) => boolean;
+  /** On a partial script read, whether every element of `kind` is loaded in scope. */
+  readonly holdsAllKinds?: (kind: string) => boolean;
   readonly config: LintConfig;
   /** What the host knows of linked models it didn't give `build`: it couldn't read them whole, or the caller left them out. */
   readonly linkedGap?: LinkedGap;
@@ -976,6 +978,7 @@ export class LintEngine {
       config: opts.config,
       readIssue: opts.readIssue,
       mayBeUnread: opts.partial ? (id) => !opts.readOrEdited?.(id) : undefined,
+      ...(opts.holdsAllKinds ? { holdsAllKinds: opts.holdsAllKinds } : {}),
       partial: opts.partial,
       unreadBodies: state.unread,
       linked: this.linkedFor(opts.config),

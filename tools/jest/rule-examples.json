@@ -116,6 +116,7 @@
   ],
   "packages/bim-lint/__tests__/constructability-ruleset.test.ts": [
     "ceiling-no-structure-above",
+    "floor-opening-no-edge-framing",
     "unsupported-run"
   ],
   "packages/bim-lint/__tests__/duplicate-footprint.test.ts": [

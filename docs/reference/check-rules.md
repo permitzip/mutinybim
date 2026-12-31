@@ -113,6 +113,7 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `unsupported-run` | warning | 1 | `constructability` | [`max_unsupported_span_mm`](#unsupported-run) | A horizontal run longer than its support spacing with no declared support |
 | `ceiling-no-structure-above` | warning | 1 | `constructability` | [`max_reach_mm`](#ceiling-no-structure-above) | A ceiling-mounted or suspended part with no slab, roof or structural member within reach above it |
+| `floor-opening-no-edge-framing` | warning | 1 | `constructability` | [`min_opening_span_mm`](#floor-opening-no-edge-framing), [`edge_tolerance_mm`](#floor-opening-no-edge-framing), [`vertical_reach_mm`](#floor-opening-no-edge-framing) | An elevated floor or roof opening larger than the span limit with no structural edge framing |
 
 ## coordination
 
@@ -568,6 +569,16 @@ A ceiling-mounted or suspended part with no slab, roof or structural member with
 | Parameter | Type | Default | Unit | Range | What it changes |
 | --- | --- | --- | --- | --- | --- |
 | `max_reach_mm` | number | `3658` | mm | 300 to 30480 | Maximum vertical distance above a ceiling-mounted or suspended part to look for a slab, roof or structural member to hang from (default 3658 mm / 12 ft). |
+
+### floor-opening-no-edge-framing
+
+An elevated floor or roof opening larger than the span limit with no structural edge framing. Pack `constructability`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `min_opening_span_mm` | number | `300` | mm | 50 to 30480 | Minimum opening edge length checked for structural edge framing (default 300 mm / ~12 in.). Smaller core or sleeve penetrations are skipped. |
+| `edge_tolerance_mm` | number | `250` | mm | 25 to 3000 | Maximum horizontal distance from an opening edge to a beam, framing member or wall that supports it (default 250 mm / ~10 in.). |
+| `vertical_reach_mm` | number | `600` | mm | 50 to 3000 | Maximum vertical distance below the slab or roof underside within which framing members or walls support an opening edge (default 600 mm / ~24 in.). |
 
 ### wall-top-structure-gap
 

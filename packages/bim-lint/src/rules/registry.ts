@@ -35,6 +35,8 @@ export interface RuleContext {
   readonly readIssue?: (element: BimElement, end?: string) => string | undefined;
   /** An absent record can be outside a partial read rather than deleted. */
   readonly mayBeUnread?: (id: string) => boolean;
+  /** On a partial script read, whether every element of `kind` is loaded in scope. */
+  readonly holdsAllKinds?: (kind: string) => boolean;
   /** True when the run is over an incomplete/partial model slice. */
   readonly partial?: boolean;
   /** Elements whose solid bodies could not be read when indexing this model. */
