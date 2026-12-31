@@ -3599,6 +3599,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "fixtures", "tags", "marks", "fixture count", "underlay", "pdf", "plan read", "import"],
   },
   {
+    name: "dhw-recirculation-loop",
+    title: "DHW recirculation loop heat loss, circulator sizing & velocity check",
+    builds: "Calculates cylindrical radial heat loss, ASHRAE 90.1-2022 Table 6.8.3-1 / IECC C404.4 pipe insulation compliance, required circulator flow (gpm), Hazen–Williams index-circuit friction head loss and TDH, copper erosion-corrosion velocity, pump power, and annual standby energy loss for a 4-story hotel copper DHW loop via `plumbing.dhwRecirculationLoop`, then places the live calculation block via `plumbing.dhwRecirculationLoopBlock` on sheet P-509.",
+    topics: ["plumbing", "DHW recirculation", "hot water return", "circulator pump", "head loss", "friction head", "copper velocity", "erosion corrosion", "ASHRAE 90.1 insulation", "IECC C404.4", "ASHRAE 188", "standby heat loss", "plumbing.dhwRecirculationLoop", "plumbing.dhwRecirculationLoopBlock", "P-509"],
+  },
+  {
     name: "export-3d-object",
     title: "Export 3D object",
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",

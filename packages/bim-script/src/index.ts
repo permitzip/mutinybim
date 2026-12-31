@@ -406,6 +406,16 @@ export type { InstallCheckpointProblem, InstallCheckpointStatus, InstallOrderEdg
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";
+export type {
+  DhwRecircBlock,
+  DhwRecircBlockSpec,
+  DhwRecircInsulationThicknessIn,
+  DhwRecircNominalSizeIn,
+  DhwRecircPipeMaterial,
+  DhwRecircSegmentRole,
+  DhwRecircSegmentSpec,
+  DhwRecircSpec,
+} from "./kit-dhw-recirc";
 export * from "./kit-structural";
 export type { StructuralSheetMaterial, StructuralSheetSetResult, StructuralSheetSetSpec } from "./kit-structural-sheet-set";
 export { PAD_DESIGN_KEYS, type PadFootingAssemblyInputSpec, type PadFootingAssemblyDetail, type PadFootingAssemblyResult, type PadFootingFromModelSpec, type PadFootingFromModelResult, type PadFootingApplySpec, type PadFootingApplyResult, type PadFootingStaleResult } from "./kit-pad-footing";

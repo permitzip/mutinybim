@@ -8882,6 +8882,46 @@ export default defineScript({
     example: kitExampleSource("hot-water-loop-review"),
   },
   {
+    name: "plumbing.dhwRecirculationLoop",
+    summary: "ASPE Plumbing Engineering Design Handbook Vol. 2 / ASHRAE 90.1-2022 Table 6.8.3-1 / IECC C404.4 / ASHRAE 188 multi-segment domestic hot water (DHW) recirculation loop heat loss, circulator pump flow and head loss, pipe insulation compliance, and copper erosion-corrosion velocity check (1–12 segments: `copper_l`, `copper_k`, `pex`, `cpvc`, `stainless`). Computes exact cylindrical radial conduction + exterior convection/radiation heat loss (`h_o = 1.65 Btu/(hr·ft²·°F)` with bare-pipe fallback), verifies minimum ASHRAE 90.1 insulation (`1.0 in.` for pipe `< 1.5 in.`, `1.5 in.` for `>= 1.5 in.`), sizes required recirculation flow `Q = Q_loss / (C_w(T_avg) · ΔT_allow)` (gpm), evaluates Hazen–Williams index-circuit friction head loss plus balancing/static loss (TDH in ft w.c.), checks copper erosion-corrosion velocity (`<= 4.0 fps` for copper `> 120 °F`, `<= 3.0 fps` recommended `>= 140 °F`, `<= 5.0 fps` non-copper or `<= 120 °F`), estimates circulator power (W/hp) and annual standby heat loss (MMBtu/yr and kWh/yr), and flags ASHRAE 188 (`< 120 °F`), scald (`> 145 °F`), and ASHRAE 90.1 §6.5.4.1 / IECC C404.6.1.1 automatic pump control advisories. Edits nothing. Put `plumbing.dhw_recirculation_loop` in reads.calc.",
+    signature: "dhwRecirculationLoop(ctx: ScriptContext, spec: DhwRecircSpec): RunResult",
+    example: route(`    const res = plumbing.dhwRecirculationLoop(ctx, {
+      loopName: "4-Story Hotel DHW Loop A",
+      supplyTemp: units.of("temperature", 140, "degF"),
+      allowableDeltaTF: 10,
+      fittingAllowancePct: 30,
+      staticBalancingLoss: units.ft(5),
+      segments: [
+        { id: "S-MAIN", nominalSizeIn: 2, length: units.ft(250), pipeMaterial: "copper_l", insulationThicknessIn: 1.5, segmentRole: "supply_main" },
+        { id: "S-RISER", nominalSizeIn: 1.25, length: units.ft(150), pipeMaterial: "copper_l", insulationThicknessIn: 1, segmentRole: "supply_riser" },
+        { id: "R-RISER", nominalSizeIn: 0.75, length: units.ft(150), pipeMaterial: "copper_l", insulationThicknessIn: 1, segmentRole: "return_riser" },
+        { id: "R-MAIN", nominalSizeIn: 0.75, length: units.ft(250), pipeMaterial: "copper_l", insulationThicknessIn: 1, segmentRole: "return_main" },
+      ],
+    });
+    if (res.ok) ctx.report("DHW recirc", res.run.values);`, '{ calc: ["plumbing.dhw_recirculation_loop"] }'),
+    topics: ["plumbing", "DHW recirculation", "hot water return", "circulator pump", "head loss", "friction head", "copper velocity", "erosion corrosion", "ASHRAE 90.1 insulation", "IECC C404.4", "ASHRAE 188", "standby heat loss", "plumbing.dhw_recirculation_loop"],
+    searchPhrases: ["size DHW recirculation pump flow and head loss", "check copper hot water return velocity erosion corrosion", "ASHRAE 90.1 DHW pipe insulation heat loss calculation"],
+  },
+  {
+    name: "plumbing.dhwRecirculationLoopBlock",
+    summary: "Builds a live DHW recirculation loop calculation sheet block (`plumbing.dhw_recirculation_loop`) for `documents.placeCalcBlock`. Validates loop parameters and 1–12 pipe segments upfront and chunks `segments_json` automatically when longer than one block option. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "dhwRecirculationLoopBlock(spec: DhwRecircBlockSpec): DhwRecircBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "P-509", name: "DHW Recirculation Loop" });
+    const block = plumbing.dhwRecirculationLoopBlock({
+      mark: "RP-1",
+      loopName: "Hotel DHW Loop A",
+      supplyTemp: 140,
+      allowableDeltaTF: 10,
+      segments: [
+        { id: "S-MAIN", nominalSizeIn: 2, length: units.ft(250), pipeMaterial: "copper_l", insulationThicknessIn: 1.5, segmentRole: "supply_main" },
+        { id: "R-MAIN", nominalSizeIn: 0.75, length: units.ft(250), pipeMaterial: "copper_l", insulationThicknessIn: 1, segmentRole: "return_main" },
+      ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet"] }'),
+    topics: ["plumbing", "DHW recirculation", "hot water return", "circulator pump", "calc block", "live block", "sheet", "placeCalcBlock", "ASHRAE 90.1 insulation", "P-509", "plumbing.dhw_recirculation_loop"],
+    searchPhrases: ["place DHW recirculation loop calc block on sheet", "hot water circulator calculation sheet block"],
+  },
+  {
     name: "plumbing.reviewTrapArms",
     summary: "Read each plumbing fixture's trap arm length and fall along the drawn drain, from trap to vent. The project sets the length limit by trap size and the fall limit in trap diameters (IPC Table 909.1 and IPC 909.2 by default). Status is within when both checks pass, too_long for excess length, excessive_fall for excess fall alone, or drops_before_vent for a vertical drop before venting. If both limits fail, too_long takes priority and problems lists both findings. pipeIds names the measured pipes. Without a drain, vent or table row, or with only a vent connector on the fixture, expect not_known unless a check finds a problem. A self-siphoning trap has no_limit. Name fixtures, or leave it out for all of them. Read level, part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog.",
     signature: "reviewTrapArms(ctx: ScriptContext, spec?: TrapArmSpec): TrapArmReview",

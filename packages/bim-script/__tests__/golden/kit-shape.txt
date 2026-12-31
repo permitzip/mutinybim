@@ -1153,6 +1153,8 @@ parts.views :: views: readonly ("plan" | "front" | "side")[]
 plumbing.compressedAirLoop :: compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport
 plumbing.configureCodeRules :: configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved
 plumbing.connectCombustionVent :: connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult
+plumbing.dhwRecirculationLoop :: dhwRecirculationLoop(ctx: ScriptContext, spec: DhwRecircSpec): RunResult
+plumbing.dhwRecirculationLoopBlock :: dhwRecirculationLoopBlock(spec: DhwRecircBlockSpec): DhwRecircBlock
 plumbing.drainEave :: drainEave(ctx: ScriptContext, spec: EaveDrainSpec): EaveDrainResult
 plumbing.drainFall :: drainFall(ctx: ScriptContext, spec: DrainFallSpec): DrainFallReport
 plumbing.fixtureUnitSources :: fixtureUnitSources(ctx: ScriptContext, fixtures?: ReadonlyArray<string | PlacedPart>): FixtureUnitSourcesReport

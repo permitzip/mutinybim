@@ -17143,6 +17143,56 @@ export interface HotWaterLoopReview {
   readonly notChecked: readonly string[];
 }
 
+export type DhwRecircNominalSizeIn = 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 | 2.5 | 3 | 4;
+export type DhwRecircPipeMaterial = "copper_l" | "copper_k" | "pex" | "cpvc" | "stainless";
+export type DhwRecircInsulationThicknessIn = 0 | 0.5 | 1 | 1.5 | 2;
+export type DhwRecircSegmentRole = "supply_main" | "supply_riser" | "return_main" | "return_riser";
+
+/** One straight pipe segment in the DHW recirculation index circuit (1-12 segments). */
+export interface DhwRecircSegmentSpec {
+  readonly id: string;
+  readonly nominalSizeIn: DhwRecircNominalSizeIn;
+  /** Length Measure (e.g. units.ft(250)) or finite number in ft. */
+  readonly length: Measure | number;
+  readonly pipeMaterial: DhwRecircPipeMaterial;
+  readonly insulationThicknessIn: DhwRecircInsulationThicknessIn;
+  readonly insulationK?: number;
+  /** Temperature Measure or finite number in degF (default 70). */
+  readonly ambientTemp?: Measure | number;
+  readonly segmentRole?: DhwRecircSegmentRole;
+}
+
+/** Inputs for plumbing.dhwRecirculationLoop (ASPE Vol. 2 / ASHRAE 90.1 / IECC C404.4). */
+export interface DhwRecircSpec {
+  readonly loopName?: string;
+  readonly basis?: string;
+  /** Temperature Measure or finite number in degF (default 140). */
+  readonly supplyTemp?: Measure | number;
+  readonly allowableDeltaTF?: number;
+  readonly fittingAllowancePct?: number;
+  /** Length Measure or finite number in ft w.c. (default 5). */
+  readonly staticBalancingLoss?: Measure | number;
+  readonly pumpEfficiency?: number;
+  readonly operatingHoursPerDay?: number;
+  readonly returnPipeSizeIn?: DhwRecircNominalSizeIn;
+  readonly returnPipeMaterial?: DhwRecircPipeMaterial;
+  readonly providedPumpGpm?: number;
+  /** Length Measure or finite number in ft w.c. */
+  readonly providedPumpHead?: Measure | number;
+  readonly segments: readonly DhwRecircSegmentSpec[];
+}
+
+/** Inputs for plumbing.dhwRecirculationLoopBlock: same as DhwRecircSpec plus optional sheet mark. */
+export interface DhwRecircBlockSpec extends DhwRecircSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface DhwRecircBlock {
+  readonly template: "plumbing.dhw_recirculation_loop";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface TrapArmSpec {
   /** Placed fixtures' ids. Leave out to read every plumbing fixture. */
   readonly fixtures?: readonly string[];

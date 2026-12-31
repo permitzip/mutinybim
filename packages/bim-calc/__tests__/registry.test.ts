@@ -171,6 +171,7 @@ describe("the catalogue", () => {
       "nec.voltage_drop",
       "nec.wireway_fill",
       "plumbing.building_sewer",
+      "plumbing.dhw_recirculation_loop",
       "plumbing.gas_system",
       "plumbing.grease_interceptor",
       "plumbing.hunter_demand",

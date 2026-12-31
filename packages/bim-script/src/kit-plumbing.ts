@@ -1,7 +1,7 @@
 import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { fixtureUnitSources, setFixtureUnits } from "./kit-fixture-units";
 export type { FixtureUnitReading, FixtureUnitSourceSpec, FixtureUnitSourcesReport, FixtureUnitsSpec, FixtureUnitStatus } from "./kit-fixture-units";
-import { isIpc2021Basis, requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
+import { isIpc2021Basis, requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult, type RunResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
   storedField,
@@ -65,6 +65,13 @@ export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePrevie
 import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type PlaceRoofScupperSpec } from "./kit-roof-scupper";
 export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
+import {
+  dhwRecirculationLoop,
+  dhwRecirculationLoopBlock,
+  type DhwRecircBlock,
+  type DhwRecircBlockSpec,
+  type DhwRecircSpec,
+} from "./kit-dhw-recirc";
 import { READ_FIXTURE_SYMBOLS_OPTIONS, readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
@@ -1936,6 +1943,24 @@ export const plumbing = {
   reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview {
     assertKnownOptions(spec, HOT_WATER_LOOP_OPTIONS, "plumbing.reviewHotWaterLoop");
     return ctx.read<HotWaterLoopReview>("plumbing.review_hot_water_loop", spec);
+  },
+
+  /**
+   * ASPE Vol. 2 / ASHRAE 90.1-2022 Table 6.8.3-1 / IECC C404.4 / ASHRAE 188
+   * DHW recirculation loop cylindrical heat loss, circulator flow and TDH,
+   * pipe insulation compliance, and copper erosion-corrosion velocity check.
+   * Edits nothing. Needs `plumbing.dhw_recirculation_loop` in reads.calc.
+   */
+  dhwRecirculationLoop(ctx: ScriptContext, spec: DhwRecircSpec): RunResult {
+    return dhwRecirculationLoop(ctx, spec);
+  },
+
+  /**
+   * Builds a live DHW recirculation loop calculation sheet block
+   * (`plumbing.dhw_recirculation_loop`) ready for `documents.placeCalcBlock`.
+   */
+  dhwRecirculationLoopBlock(spec: DhwRecircBlockSpec): DhwRecircBlock {
+    return dhwRecirculationLoopBlock(spec);
   },
 
   /**
