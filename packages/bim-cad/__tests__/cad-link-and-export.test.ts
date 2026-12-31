@@ -579,8 +579,9 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         offCampus.push(wall.id);
       }
     }
-    // The wood framing studies (S-607 on) sit east of the campus DWG too, one to a line so each phase adds its own.
+    // These isolated level-one wall studies also sit east of the campus DWG.
     for (const [groupId, count] of [
+      ["group-a1195", 3],
       ["group-s607-wall-framing", 4],
       ["group-s608-wood-design", 1],
       ["group-s609-floor-framing", 3],
