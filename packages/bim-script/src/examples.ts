@@ -608,11 +608,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Sets the zone note on a grouped (itemize: false) schedule row of three markers, one of them locked. documents.editScheduleCells changes the two unlocked markers, leaves the locked one as it is, and returns the confirm text \"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\" On Showcase it edits sheet G-466's schedule; on a new model it builds the markers first.",
     topics: ["grouped schedule", "itemize false", "schedule edit", "editScheduleCells", "locked", "lock", "locked item", "skip locked", "set_element_locks", "partial edit", "confirm"] },
   { name: "schedule-csv-handoff", title: "Schedule cells from a pasted CSV",
-    builds: "Fills run lengths and notes on a schedule from a supplier's CSV pasted as text, matched by mark. Two chosen lines write (one in inches, stored in metres); the third is reported as not chosen. Every line gets a status, a length needs a unit, a blank cell is left alone and the text is never run as a formula. On Showcase it fills sheet G-467's schedule; on a new model it places four markers first.",
-    topics: ["csv", "paste csv", "import values", "spreadsheet", "supplier list", "schedule edit", "editScheduleCells", "match by mark", "unitFrom", "line status", "fill schedule"] },
+    builds: "Fills run lengths and notes on a schedule from a supplier's CSV pasted as text, matched by mark and pinned to the reviewed copy's `csvHash` via `expectedCsvHash`. Two chosen lines write (one in inches, stored in metres); the third is reported as not chosen. Every line gets a status, a length needs a unit, a blank cell is left alone and the text is never run as a formula. On Showcase it fills sheet G-467's schedule; on a new model it places four markers first.",
+    topics: ["csv", "paste csv", "import values", "spreadsheet", "supplier list", "schedule edit", "editScheduleCells", "match by mark", "unitFrom", "line status", "fill schedule", "expectedCsvHash", "csvHash", "csv hash", "csv digest", "pin csv", "reviewed copy"] },
   { name: "schedule-csv-dry-run", title: "Check a pasted CSV before choosing lines",
-    builds: "Checks a supplier's CSV against a schedule with documents.previewScheduleCsv, which writes nothing: each line gets a status (ready, invalid, no_row and so on) and `ready` lists the lines that would write. It then fills only those lines with documents.editScheduleCells. A length with no unit and a mark with no row are reported and never chosen. On Showcase it uses sheet G-467's schedule; on a new model it places four markers first.",
-    topics: ["csv", "paste csv", "dry run", "preview csv", "check csv", "line status", "ready lines", "choose lines", "previewScheduleCsv", "editScheduleCells", "supplier list", "fill schedule"] },
+    builds: "Checks a supplier's CSV against a schedule with documents.previewScheduleCsv, which writes nothing: each line gets a status (ready, invalid, no_row and so on), `csvHash` pins the reviewed copy, and `ready` lists the lines that would write. It then fills only those lines with documents.editScheduleCells passing `expectedCsvHash: check.csvHash`. A length with no unit and a mark with no row are reported and never chosen. On Showcase it uses sheet G-467's schedule; on a new model it places four markers first.",
+    topics: ["csv", "paste csv", "dry run", "preview csv", "check csv", "line status", "ready lines", "choose lines", "previewScheduleCsv", "editScheduleCells", "supplier list", "fill schedule", "expectedCsvHash", "csvHash", "csv hash", "csv digest", "pin csv", "reviewed copy"] },
   { name: "schedule-csv-export", title: "A schedule written as a CSV file",
     builds: "Writes an equipment schedule as CSV with documents.scheduleCsv: a heading line with the unit in brackets for a quantity, one line per row in the schedule's order, RFC 4180 quoting, UTF-8 with no byte-order mark, and formula text made inert. It reads the file straight back through documents.previewScheduleCsv by mark, checks that no value changes, then asks the host for the file with documents.exportModel(ctx, { format: \"csv\", scope: { view } }). On Showcase it writes sheet G-467's schedule (G-475 prints the file); on a new model it places four markers first.",
     topics: ["csv", "export csv", "csv export", "schedule export", "export schedule", "download schedule", "spreadsheet", "excel", "dealer", "ff&e", "round trip", "scheduleCsv", "exportModel", "previewScheduleCsv", "formula injection", "units in headings"] },
@@ -1226,7 +1226,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "install-sheet",
     title: "Install sheet for one assembly",
-    builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
+    builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, proposes a connection-based starter order with documents.proposeInstallSequence (surfacing disconnected items without guessing), creates a #2286 inspection checklist schedule linked to step checkpoints, reads the reviewed steps with documents.installSequence (parts lists, live checkpoint status, unassigned trap) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
     topics: ["install sheet", "install sequence", "installation steps", "assembly", "parts list", "staged view", "rooftop unit", "crew", "unassigned", "live block"],
   },
   {
@@ -1514,6 +1514,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Stretched scan calibration with independent X and Y scales",
     builds: "Links a synthetic scanned PDF stretched 4% vertically, calibrates X and Y axes separately with an independent diagonal check via documents.calibrateUnderlay, names a stretched detail inset via documents.calibrateReferenceRegion, and records a diagonal length and a floor area with a shaft deduction. Pending evidence only; model quantities are unchanged.",
     topics: ["reference measurement", "PDF takeoff", "stretched scan", "anisotropic scale", "X Y scale", "diagonal check", "mixed scale", "region scale", "calibrateUnderlay"],
+  },
+  {
+    name: "reference-revision-matchline",
+    title: "Align PDF sheet revisions and check adjacent sheet match lines",
+    builds: "Aligns two revisions of a linked PDF sheet from landmark pairs via documents.alignReferenceRevision (detecting shift and 2% vertical stretch while projecting an existing Rev A measurement outline onto Rev B without mutating it), then verifies both a flush and a shifted match line between adjacent calibrated plan sheets via documents.checkReferenceMatchLine.",
+    topics: ["reference measurement", "PDF revision", "align two revisions", "landmark alignment", "anisotropic stretch", "match line", "adjacent sheets", "gap overlap", "tie points"],
   },
   {
     name: "fire-evidence",
@@ -3437,8 +3443,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "count-vector-mark-copies",
     title: "Find every copy of a PDF symbol on the page or in a room",
     fixture: "showcase",
-    builds: "Searches Showcase G-959's linked E-602 PDF page, or room 102 of it, for every copy of exemplar mark A. Lists each copy's segments, transform and centre in page points and model millimetres, and counts what it compared and left out; tick a box to count turned, scaled or mirrored copies. Counts and places nothing.",
-    topics: ["pdf", "vector", "symbol", "mark", "copy", "find", "search", "count", "count symbols", "region", "room", "underlay", "G-959"],
+    builds: "Searches Showcase G-959's linked E-602 PDF page, or room 102 of it, for every copy of exemplar mark A. Lists each copy's segments, transform and centre in page points and model millimetres, and counts what it compared and left out; tick boxes to include copies touching a leader or other linework, or to count turned, scaled or mirrored copies. Counts and places nothing.",
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "find", "search", "count", "count symbols", "region", "room", "underlay", "attached", "leader", "subchain", "G-959"],
   },
   {
     name: "fixture-symbols",

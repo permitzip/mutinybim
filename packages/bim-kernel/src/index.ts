@@ -122,6 +122,7 @@ export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
 export { elementInCrop, elementsDrawnInView } from "./drawing/element-in-crop";
 export * from "./drawing/views";
+export * from "./drawing/staged-iso";
 export * from "./drawing/graphic-style";
 export * from "./drawing/graphics-profile";
 export { BREAKABLE_SHAPES, BREAK_CUT_SYMBOL } from "./drawing/break-cuts";
