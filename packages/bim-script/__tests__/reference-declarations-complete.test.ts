@@ -135,6 +135,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["StructuralSimpleBeamResult", 'Same<Omit<K.StructuralSimpleBeamFromCriteriaResult, "calculation">, Omit<R.StructuralSimpleBeamFromCriteriaResult, "calculation">>'],
   ["SimpleBeamReactionBoundsInput", "Same<Parameters<typeof K.structural.simpleBeamReactionBounds>[0], R.SimpleBeamReactionBoundsInput>"],
   ["SimpleBeamReactionBoundsResult", "Same<ReturnType<typeof K.structural.simpleBeamReactionBounds>, R.SimpleBeamReactionBoundsResult>"],
+  ["SeismicDriftCheckSpec", "Same<Parameters<typeof K.structural.seismicDriftCheck>[1], R.SeismicDriftCheckSpec>"],
+  ["SeismicDriftCheckResult", 'Same<Omit<K.SeismicDriftCheckResult, "calculation">, Omit<R.SeismicDriftCheckResult, "calculation">>'],
+  ["SeismicDriftBlockSpec", "Same<Parameters<typeof K.structural.seismicDriftBlock>[0], R.SeismicDriftBlockSpec>"],
+  ["SeismicDriftBlockOptions", "Same<ReturnType<typeof K.structural.seismicDriftBlock>, R.SeismicDriftBlockOptions>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],

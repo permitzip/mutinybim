@@ -1400,6 +1400,8 @@ structural.saveSteelFloor :: saveSteelFloor(ctx: ScriptContext, idOrFloor: strin
 structural.saveSteelRoof :: saveSteelRoof(ctx: ScriptContext, idOrRoof: string): { parts: string[]; replaced: number }
 structural.saveWallFraming :: saveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveWoodDesign :: saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo | SlopedMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string
+structural.seismicDriftBlock :: seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOptions
+structural.seismicDriftCheck :: seismicDriftCheck(ctx: ScriptContext, spec: SeismicDriftCheckSpec): SeismicDriftCheckResult
 structural.serviceContacts :: serviceContacts(ctx: ScriptContext, options?: ServiceContactsOptions): ServiceContactsInfo
 structural.serviceability :: serviceability(ctx: ScriptContext, spec?: StructuralServiceabilityInput): StructuralServiceabilityReadResult
 structural.setStudPacks :: setStudPacks(ctx: ScriptContext, framing: string, packs: readonly { readonly id: string; readonly at: Measure; readonly plies: number }[]): void

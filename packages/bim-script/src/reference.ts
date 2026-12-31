@@ -101,6 +101,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("structural-reaction-bounds-handover"),
   },
   {
+    name: "structural.seismicDriftCheck",
+    summary: "Run ASCE/SEI 7-22 §12.8.6 story drift (δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable` / `not_checked`), and amplified drift check a_d = 1/(1-θ) via `struct.asce7_seismic_drift`. Every code coefficient (`cd`, `ie`, optional `allowable_drift_ratio`, optional `beta`) carries `{ value, source }`; omitted `beta` defaults explicitly to 1.0 per §12.8.7; omitted `allowable_drift_ratio` or per-story P_x/V_x returns null / `not_checked` with explicit Not checked warnings. Refuses non-monotonic elastic displacements and unknown options. Read only.",
+    topics: ["structural", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "ASCE 7-22", "ASCE 7", "12.8.6", "12.8.7", "Table 12.12-1", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "struct.asce7_seismic_drift", "drift ratio", "lateral", "read only"],
+    signature: "seismicDriftCheck(ctx: ScriptContext, spec: SeismicDriftCheckSpec): SeismicDriftCheckResult",
+    example: kitExampleSource("seismic-drift-pdelta"),
+  },
+  {
+    name: "structural.seismicDriftBlock",
+    summary: "Validate ASCE/SEI 7-22 §12.8.6–12.8.7 story drift & P-Delta inputs and build flat sheet block options (`template: \"struct.asce7_seismic_drift\"`, `title`, `options`, chunking `stories_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.",
+    topics: ["structural", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "calc block", "sheet block", "ASCE 7-22", "12.8.6", "12.8.7", "struct.asce7_seismic_drift", "documents.placeCalcBlock"],
+    signature: "seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOptions",
+    example: kitExampleSource("seismic-drift-pdelta"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -3667,6 +3681,85 @@ export interface SimpleBeamReactionBoundsResult {
   readonly startReactionN: readonly [number, number];
   readonly endReactionN: readonly [number, number];
   readonly provenance: SimpleBeamReactionBoundsProvenance;
+}
+export type PDeltaStatus = "not_required" | "amplify" | "potentially_unstable" | "not_checked";
+export interface SeismicDriftSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface SeismicDriftStorySpec {
+  readonly name: string;
+  readonly story_height_ft: number;
+  readonly elastic_displacement_in: number;
+  readonly gravity_load_px_kip?: number;
+  readonly story_shear_vx_kip?: number;
+}
+export interface SeismicDriftCheckSpec {
+  readonly cd: SeismicDriftSourcedInput;
+  readonly ie: SeismicDriftSourcedInput;
+  readonly allowable_drift_ratio?: SeismicDriftSourcedInput;
+  readonly beta?: SeismicDriftSourcedInput;
+  readonly stories: readonly SeismicDriftStorySpec[];
+}
+export interface SeismicDriftStoryResult {
+  readonly index: number;
+  readonly name: string;
+  readonly storyHeightFt: number;
+  readonly storyHeightIn: number;
+  readonly elasticDisplacementIn: number;
+  readonly amplifiedDisplacementIn: number;
+  readonly driftIn: number;
+  readonly driftRatio: number;
+  readonly gravityLoadPxKip: number | null;
+  readonly storyShearVxKip: number | null;
+  readonly theta: number | null;
+  readonly pdeltaStatus: PDeltaStatus;
+  readonly amplificationFactor: number | null;
+  readonly amplifiedDriftIn: number | null;
+  readonly designDriftIn: number;
+  readonly designDriftRatio: number;
+  readonly allowableDriftIn: number | null;
+  readonly driftUtilization: number | null;
+  readonly driftPass: boolean | null;
+}
+export interface SeismicDriftResult {
+  readonly cd: number;
+  readonly ie: number;
+  readonly beta: number;
+  readonly betaDefaulted: boolean;
+  readonly allowableDriftRatio: number | null;
+  readonly thetaMaxUncapped: number;
+  readonly thetaMax: number;
+  readonly thetaMaxCapped: boolean;
+  readonly driftChecked: boolean;
+  readonly pdeltaCheckedCount: number;
+  readonly pdeltaUncheckedCount: number;
+  readonly maxDriftIn: number;
+  readonly maxDriftRatio: number;
+  readonly maxDriftUtilization: number | null;
+  readonly maxTheta: number | null;
+  readonly maxAmplificationFactor: number | null;
+  readonly governingPDeltaStatus: PDeltaStatus;
+  readonly driftPasses: boolean | null;
+  readonly pdeltaPasses: boolean | null;
+  readonly passes: boolean | null;
+  readonly stories: readonly SeismicDriftStoryResult[];
+}
+export interface SeismicDriftCheckResult {
+  readonly calc: "struct.asce7_seismic_drift";
+  readonly passes: boolean | null;
+  readonly governingPDeltaStatus: PDeltaStatus;
+  readonly detail: SeismicDriftResult;
+  readonly calculation: RunResult;
+}
+export interface SeismicDriftBlockSpec extends SeismicDriftCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface SeismicDriftBlockOptions {
+  readonly template: "struct.asce7_seismic_drift";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
 }
 /** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
 export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }
