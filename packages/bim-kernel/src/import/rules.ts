@@ -3629,7 +3629,8 @@ const component: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
-    const category = ctx.fields.category ?? standingCategoryNamed(p, ctx.options.category) ?? ctx.options.category;
+    const refinedMullion = p.entity === "IfcMember" && p.predefinedType?.toUpperCase() === "MULLION";
+    const category = ctx.fields.category ?? (refinedMullion ? "mullion" : undefined) ?? standingCategoryNamed(p, ctx.options.category) ?? ctx.options.category;
     if (typeof category !== "string") return fail(`${ctx.cls.label} doesn't say which kind of component it is`);
     const b = readableBounds(p);
     if (!b) return fail(SIZE_UNREAD);
@@ -3640,7 +3641,7 @@ const component: ImportRuleDef = {
     // shape parameters. Geometry remains authoritative without vendor properties.
     const { heightField, shapeField, boxValue, cylinderValue } = ctx.options;
     const parameterized = typeof heightField === "string";
-    const standing = keepsOwnHeight(category) || parameterized;
+    const standing = keepsOwnHeight(category) || parameterized || refinedMullion;
     const cylinderAllowed = parameterized && typeof shapeField === "string" && typeof cylinderValue === "string";
     const prism = cylinderAllowed ? prismFromEvidence(p.geometry, fileTurnDeg(p)) : null;
     const cylinder = prism && typeof prism !== "string" && !prism.lying && prism.shape.kind === "cylinder"
