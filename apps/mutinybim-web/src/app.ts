@@ -109,9 +109,9 @@ import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
 import type { LargeModelFile } from "./model-file-size";
 import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
-import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, exportModelPage, filesPage, forgotPage, forkPage, importModelPage, importResultPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { companyCoversPage, releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, exportModelPage, filesPage, forgotPage, forkPage, importModelPage, importResultPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
-import { assignableRole, permissions, rolePolicy } from "./organization-permissions";
+import { assignableRole, capabilities, permissions, rolePolicy } from "./organization-permissions";
 import { libraryRequest } from "./organization-library";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
@@ -1126,7 +1126,10 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
   /** Only the owner can see the roster, pending invitations and ownership offer. */
   async function shareView(user: UserRow, model: ModelRow, options: { email?: string; flash?: Flash; link?: { readonly email: string; readonly url: string } } = {}, access?: ModelAccess): Promise<string> {
-    if (model.owner_id !== user.id) return sharePage(config, user, model, [], { ...options, access, mail: mailer !== null });
+    if (model.owner_id !== user.id) {
+      const companyCovers = (await releaseActions.companyPage(user, model.id)).length > 0;
+      return sharePage(config, user, model, [], { ...options, access, companyCovers, mail: mailer !== null });
+    }
     const [shares, offer, invitations, teams, accepted, answered, files, directory] = await Promise.all([
       db.sharesOf(model.id), db.transfers.outgoing(model.id), db.invitations.outgoing(model.id, user.id), db.teamGrantsOf(model.id),
       db.invitations.accepted(model.id), db.invitations.answered(model.id, user.id, ANSWERED_WINDOW), db.files.of(model.id),
@@ -2296,10 +2299,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           change = { action, team, model, id, grant: grant === "remove" ? null : grant, previous };
         } else if (action === "roles") {
           const included = form.getAll("includedRole");
+          const tasks = form.getAll("includedCapability");
+          const current = Object.keys(capabilities);
           const policy = rolePolicy.safeParse(Object.fromEntries(assignableRole.options.map(role => [role, form.getAll(role)])));
           if (!team || !policy.success || included.length !== assignableRole.options.length ||
-              !assignableRole.options.every(role => included.includes(role))) {
-            throw new Refusal(400, "Review permissions for all three roles.");
+              !assignableRole.options.every(role => included.includes(role)) ||
+              tasks.length !== current.length || !current.every(task => tasks.includes(task))) {
+            throw new Refusal(400, "Reload the page and review all permissions for each role.");
           }
           change = { action, team, previous: submittedPolicy(form.get("previous")), policy: policy.data };
         } else if (action === "assignRole" || action === "permissions" || action === "remove" || action === "promote" || action === "demote") {
@@ -2839,10 +2845,10 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (coverRoute?.[1] && coverRoute[2]) {
       if (!user) throw new Refusal(401, "Sign in to manage covers.");
       const model = coverRoute[1], id = coverRoute[2], fileId = coverRoute[3];
-      await releaseActions.owner(user, model);
-      const item = await showcases.resolve(id, user.id);
-      if (!item || item.model !== model) throw new Refusal(404, NO_FILE);
       if (method === "GET" && fileId) {
+        await releaseActions.owner(user, model);
+        const item = await showcases.resolve(id, user.id);
+        if (!item || item.model !== model) throw new Refusal(404, NO_FILE);
         if (!releaseReads.allow(ipOf(req))) throw new Refusal(429, "Please try again later.");
         const file = await db.files.byId(fileId);
         const image = file && await renderCover(fileStore, file, model, item.revision);
@@ -2864,12 +2870,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const { "x-cover-action": source, "x-cover-version": coverVersion, "x-cover-link": key, "x-cover-file": file } = headers.data;
       if ((source === "render") !== !!file) throw new Refusal(400, "Select a render.");
       const link = key === "private" ? null : key;
+      if (id !== link) await releaseActions.owner(user, model);
+      else if (source === "render" || !(await releaseActions.companyPage(user, model)).some(r => r.link === link)) {
+        throw new Refusal(404, NO_FILE);
+      }
       const change = { action: "cover", id, link, coverVersion, consent: true } as const;
       const pixels = await readBodyBytes(req, source === "upload" ? 960 * 540 * 3 : 0).catch((error: unknown) => {
         if (error instanceof BodyTooLargeError) throw new Refusal(413, "Cover exceeds the image limit.");
         throw error;
       });
-      await releaseActions.cover(item, source === "upload" ? { ...change, source, pixels } : { ...change, source, file },
+      await releaseActions.cover(user, model, source === "upload" ? { ...change, source, pixels } : { ...change, source, file },
         true, async () => {});
       return send(res, 204, "text/plain", "");
     }
@@ -2878,6 +2888,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!user) throw new Refusal(401, "Sign in to manage releases.");
       const modelId = releaseRoute[1];
       if (method === "GET") {
+        const access = await db.accessTo(user.id, modelId);
+        if (access && access.access !== "owner") {
+          const listings = await releaseActions.companyPage(user, modelId);
+          if (!listings.length) throw new Refusal(403, "No public company covers available to manage on this model.");
+          return html(res, 200, companyCoversPage(config, user, access.model, listings));
+        }
         const { model, revision, files, groups, items, covers } = await releaseActions.options(user, modelId);
         return html(res, 200, releasesPage(config, user, model, revision, files, groups, items, covers));
       }
@@ -3357,9 +3373,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       };
     };
     if (user && pathname === "/approvals" && method === "GET") {
+      const started = performance.now();
       const { pending, waiting } = await approvals.forPage(user.id);
+      const queueTiming = `assistant;dur=${Math.round(performance.now() - started)}`;
       setWaitingApprovals(user.id, waiting);
-      if (!options.approvalProvider) return html(res, 200, approvalsPage(config, user, pending));
+      if (!options.approvalProvider) {
+        res.setHeader("Server-Timing", queueTiming);
+        return html(res, 200, approvalsPage(config, user, pending));
+      }
       try {
         const login = await checkpointSession();
         const provider = options.approvalProvider;
@@ -3369,19 +3390,34 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         }
         const after = provider.listPage && position.data?.[0];
         let hosted: ReturnType<typeof parseHostedApprovalPage>;
+        const reading = performance.now();
+        // Only expose durations and fixed labels, never provider text or account data.
+        let failure = "read failed";
+        const timings = () => `${queueTiming}, checkpoints;dur=${Math.round(performance.now() - reading)}`;
         try {
-          hosted = provider.listPage
-            ? parseHostedApprovalPage(await provider.listPage(login.target, after), after)
-            : { items: parseHostedApprovalList(await provider.list(login.target)) };
+          if (provider.listPage) {
+            const page = await provider.listPage(login.target, after);
+            failure = "invalid response";
+            hosted = parseHostedApprovalPage(page, after);
+          } else {
+            const list = await provider.list(login.target);
+            failure = "invalid response";
+            hosted = { items: parseHostedApprovalList(list) };
+          }
         } catch {
+          const timing = timings();
           await login.recheck();
+          res.setHeader("Server-Timing", `${timing};desc="${failure}"`);
           return html(res, 503, approvalsPage(config, user, pending, [], true), { "cache-control": "no-store" });
         }
+        const timing = timings();
         await login.recheck();
-        const cards = hosted.items.filter(item => !pending.some(existing => existing.id === item.id));
+        res.setHeader("Server-Timing", timing);
+        const pendingIds = new Set(pending.map(item => item.id));
+        const cards = hosted.items.filter(item => !pendingIds.has(item.id));
         return html(res, 200, approvalsPage(config, user, after ? [] : pending, cards, false, { back: !!after, next: hosted.next }), { "cache-control": "no-store" });
       } catch {
-        return html(res, 503, messagePage(config, user, "Approvals unavailable", "Your project checkpoints could not be read. Reload this page to try again.", { href: "/approvals", label: "Reload approvals" }), { "cache-control": "no-store" });
+        return html(res, 503, messagePage(config, null, "Approvals unavailable", "Your project checkpoints could not be read. Reload this page to try again.", { href: "/approvals", label: "Reload approvals" }), { "cache-control": "no-store" });
       }
     }
     if (user && approvalRoute?.[1]) {
