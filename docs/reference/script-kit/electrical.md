@@ -2512,13 +2512,13 @@ export default defineScript({
 
 ## electrical.arcFlashIeee1584
 
-Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations. Computes intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7), incident energy (cal/cm² and J/cm²), and 1.2 cal/cm² arc-flash boundary (Tables 3–5) at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 PPE category. Fails closed outside IEEE 1584-2018 §4.2 validity bounds and warns when reduced_arc_duration_ms is omitted. Read only.
+Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations. Computes intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7), incident energy (cal/cm² and J/cm²), and 1.2 cal/cm² arc-flash boundary (Tables 3–5) at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 incident-energy-based minimum arc rating. Fails closed outside IEEE 1584-2018 §4.2 validity bounds and warns when reduced_arc_duration_ms is omitted. Read only.
 
 ```ts
 arcFlashIeee1584(ctx: ScriptContext, spec: ArcFlashIeee1584Spec): ArcFlashIeee1584Result
 ```
 
-Topics: arc flash, arc-flash, IEEE 1584, IEEE 1584-2018, NFPA 70E, NFPA 70E-2024, incident energy, cal/cm2, arc flash boundary, AFB, PPE category, arcing current, VarCf, enclosure correction factor, VCB, VCBB, HCB, VOA, HOA, electrical.arc_flash_ieee1584
+Topics: arc flash, arc-flash, IEEE 1584, IEEE 1584-2018, NFPA 70E, NFPA 70E-2024, incident energy, cal/cm2, arc flash boundary, AFB, minimum arc rating, arcing current, VarCf, enclosure correction factor, VCB, VCBB, HCB, VOA, HOA, electrical.arc_flash_ieee1584
 
 <details><summary>Example script</summary>
 
@@ -2527,7 +2527,7 @@ Topics: arc flash, arc-flash, IEEE 1584, IEEE 1584-2018, NFPA 70E, NFPA 70E-2024
 /**
  * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
  * reduced arcing current variation (VarCf), enclosure size correction factor
- * (CF), arc-flash boundary (AFB), and PPE category (`electrical.arc_flash_ieee1584`)
+ * (CF), arc-flash boundary (AFB), and minimum arc rating (`electrical.arc_flash_ieee1584`)
  * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
  * plus live calculation blocks placed on a new electrical sheet.
  *
@@ -2587,9 +2587,10 @@ export default defineScript({
         enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
         governing_case: lvMcc.governingCase,
         incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
-        afb_mm: Math.round(lvMcc.afbMm),
-        ppe_category: lvMcc.ppeCategory,
-        passes: lvMcc.passes,
+        afb_mm: Math.ceil(lvMcc.afbMm),
+        minimum_arc_rating_cal_cm2: lvMcc.minimumArcRatingCalCm2,
+        rating_decision: lvMcc.ratingDecision,
+        project_limit_status: lvMcc.projectLimitStatus,
       },
       mv_switchgear: {
         equipment: mvSwgr.detail.equipmentLabel,
@@ -2598,9 +2599,10 @@ export default defineScript({
         enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
         governing_case: mvSwgr.governingCase,
         incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
-        afb_mm: Math.round(mvSwgr.afbMm),
-        ppe_category: mvSwgr.ppeCategory,
-        passes: mvSwgr.passes,
+        afb_mm: Math.ceil(mvSwgr.afbMm),
+        minimum_arc_rating_cal_cm2: mvSwgr.minimumArcRatingCalCm2,
+        rating_decision: mvSwgr.ratingDecision,
+        project_limit_status: mvSwgr.projectLimitStatus,
       },
     });
 
@@ -2639,7 +2641,7 @@ Topics: arc flash, arc-flash, calc block, sheet block, IEEE 1584, IEEE 1584-2018
 /**
  * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
  * reduced arcing current variation (VarCf), enclosure size correction factor
- * (CF), arc-flash boundary (AFB), and PPE category (`electrical.arc_flash_ieee1584`)
+ * (CF), arc-flash boundary (AFB), and minimum arc rating (`electrical.arc_flash_ieee1584`)
  * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
  * plus live calculation blocks placed on a new electrical sheet.
  *
@@ -2699,9 +2701,10 @@ export default defineScript({
         enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
         governing_case: lvMcc.governingCase,
         incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
-        afb_mm: Math.round(lvMcc.afbMm),
-        ppe_category: lvMcc.ppeCategory,
-        passes: lvMcc.passes,
+        afb_mm: Math.ceil(lvMcc.afbMm),
+        minimum_arc_rating_cal_cm2: lvMcc.minimumArcRatingCalCm2,
+        rating_decision: lvMcc.ratingDecision,
+        project_limit_status: lvMcc.projectLimitStatus,
       },
       mv_switchgear: {
         equipment: mvSwgr.detail.equipmentLabel,
@@ -2710,9 +2713,10 @@ export default defineScript({
         enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
         governing_case: mvSwgr.governingCase,
         incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
-        afb_mm: Math.round(mvSwgr.afbMm),
-        ppe_category: mvSwgr.ppeCategory,
-        passes: mvSwgr.passes,
+        afb_mm: Math.ceil(mvSwgr.afbMm),
+        minimum_arc_rating_cal_cm2: mvSwgr.minimumArcRatingCalCm2,
+        rating_decision: mvSwgr.ratingDecision,
+        project_limit_status: mvSwgr.projectLimitStatus,
       },
     });
 

@@ -386,7 +386,7 @@ export default defineScript({
 
 ## Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)
 
-Runs IEEE Std 1584-2018 arc-flash calculations (electrical.arcFlashIeee1584) for a 480 V LV MCC (VCB) and a 4.16 kV MV switchgear bus (HCB), checking both 100% nominal I_arc and reduced I_arc_min (VarCf), enclosure size correction factor (CF), arc-flash boundary at 1.2 cal/cm², and NFPA 70E-2024 PPE categories, and places live calculation blocks on sheet E-702 via electrical.arcFlashIeee1584Block.
+Runs IEEE Std 1584-2018 arc-flash calculations (electrical.arcFlashIeee1584) for a 480 V LV MCC (VCB) and a 4.16 kV MV switchgear bus (HCB), checking both 100% nominal I_arc and reduced I_arc_min (VarCf), enclosure size correction factor (CF), arc-flash boundary at 1.2 cal/cm², and NFPA 70E-2024 incident-energy-based minimum arc ratings, and places live calculation blocks on sheet E-702 via electrical.arcFlashIeee1584Block.
 
 Run it: `npm run example -- arc-flash-ieee1584`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/arc-flash-ieee1584.ts`](../../packages/bim-script/examples/arc-flash-ieee1584.ts).
 
@@ -395,7 +395,7 @@ Run it: `npm run example -- arc-flash-ieee1584`, or paste it to an assistant con
 /**
  * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
  * reduced arcing current variation (VarCf), enclosure size correction factor
- * (CF), arc-flash boundary (AFB), and PPE category (`electrical.arc_flash_ieee1584`)
+ * (CF), arc-flash boundary (AFB), and minimum arc rating (`electrical.arc_flash_ieee1584`)
  * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
  * plus live calculation blocks placed on a new electrical sheet.
  *
@@ -455,9 +455,10 @@ export default defineScript({
         enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
         governing_case: lvMcc.governingCase,
         incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
-        afb_mm: Math.round(lvMcc.afbMm),
-        ppe_category: lvMcc.ppeCategory,
-        passes: lvMcc.passes,
+        afb_mm: Math.ceil(lvMcc.afbMm),
+        minimum_arc_rating_cal_cm2: lvMcc.minimumArcRatingCalCm2,
+        rating_decision: lvMcc.ratingDecision,
+        project_limit_status: lvMcc.projectLimitStatus,
       },
       mv_switchgear: {
         equipment: mvSwgr.detail.equipmentLabel,
@@ -466,9 +467,10 @@ export default defineScript({
         enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
         governing_case: mvSwgr.governingCase,
         incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
-        afb_mm: Math.round(mvSwgr.afbMm),
-        ppe_category: mvSwgr.ppeCategory,
-        passes: mvSwgr.passes,
+        afb_mm: Math.ceil(mvSwgr.afbMm),
+        minimum_arc_rating_cal_cm2: mvSwgr.minimumArcRatingCalCm2,
+        rating_decision: mvSwgr.ratingDecision,
+        project_limit_status: mvSwgr.projectLimitStatus,
       },
     });
 
@@ -77202,7 +77204,7 @@ Run it: `npm run example -- evse-ems-load-management`, or paste it to an assista
  * 2. Commercial DC Fast Charging hub (`EV-DC`: 4 x 150 kW DCFC @ 480 V 3-ph,
  *    94% eff, 0.98 PF, 720 A static EMS / 1000 A feeder, 120 ft) -> PASS
  * 3. Unmanaged parking deck (`EV-UNM`: 20 x 40 A @ 208 V 3-ph on 600 A service
- *    with 250 A existing peak demand) -> FAIL (recommends 232 A EMS setpoint)
+ *    with 250 A existing peak demand) -> FAIL (recommends 182 A EMS setpoint)
  * 4. Over-subscribed EMS edge (`EV-OVR`: 24 x 48 A @ 208 V 1-ph on 100 A
  *    setpoint -> 4.17 A < 6 A SAE J1772 floor) -> FAIL
  *
