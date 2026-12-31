@@ -105,6 +105,7 @@ import {
   type ScriptAsBuiltDifferences,
   type ScriptStageAt,
   type ScriptMetricsSeries,
+  type SliceSavedVersionGuard,
   type ScriptRiskTrend,
   type SelfClashReport,
   MAX_SLICE_UNREAD_LINKS,
@@ -112,7 +113,7 @@ import {
   MAX_SLICE_AS_BUILT_DIFFERENCES,
 } from "@permitzip/bim-script";
 import { keepingShapes, KeptShapes, type Steps } from "@permitzip/bim-lint";
-import { PROTOCOL_FEATURES, readSavedAsBuiltDifferences, readSavedMetricsSeries, readSavedStageAt, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
+import { PROTOCOL_FEATURES, readSavedAsBuiltDifferences, readSavedMetricsSeries, readSavedStageAt, readSavedVersionDelta, readSavedVersionEditGuard, type AgentSession } from "@permitzip/bim-sync";
 import { readSavedRiskTrend } from "./saved-risk-trend";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
@@ -168,7 +169,7 @@ import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed, type ScriptApprovalPolicy } from "./tier";
 import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
-import { readCompareToBaseForScript } from "../compare-to-base";
+import { readCompareToBaseForScript, readCompareToBaseWithSnapshotsForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import {
   changedAssumptionsForApply,
@@ -1452,9 +1453,13 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const orderedVariants = script.reads.orderedVariants && branchesAvailable
       ? await readOrderedVariants(helpers, extra, args.project_id, head.modelId, script.reads.orderedVariants)
       : undefined;
-    const compareToBase = script.reads.compareToBase && branchesAvailable
-      ? await readCompareToBaseForScript(helpers, extra, args.project_id, head.modelId, script.reads.compareToBase)
+    const compareToBaseRead = script.reads.compareToBase && branchesAvailable
+      ? (script.reads.compareToBase.metrics
+        ? await readCompareToBaseWithSnapshotsForScript(helpers, extra, args.project_id, head.modelId, script.reads.compareToBase)
+        : { review: await readCompareToBaseForScript(helpers, extra, args.project_id, head.modelId, script.reads.compareToBase) })
       : undefined;
+    const compareToBase = compareToBaseRead?.review;
+    const compareToBaseSnapshots = compareToBaseRead?.snapshots;
     const asked = script.reads.branchQuestions !== undefined && branchesAvailable
       ? await readBranchQuestions(helpers, extra, args, session, liveBranches, script.reads.branchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS)
       : undefined;
@@ -1468,6 +1473,9 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const asBuiltDifferences = script.reads.asBuiltDifferences ? await readAsBuiltDifferences(session, script.reads.asBuiltDifferences, branchesAvailable) : undefined;
     const stageAt = script.reads.stageAt ? await readStageAt(session, script.reads.stageAt, branchesAvailable) : undefined;
     const metricsSeries = script.reads.metricsSeries ? await readMetricsSeries(session, script.reads.metricsSeries, branchesAvailable) : undefined;
+    const savedVersionGuard = script.reads.savedVersionGuard
+      ? await readSavedVersionGuard(session, script.reads.savedVersionGuard, branchRef ?? session.branch?.() ?? null, branchesAvailable)
+      : undefined;
     const riskTrend = script.reads.riskTrend ? await readRiskTrend(session, script.reads.riskTrend, branchesAvailable) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
@@ -1487,10 +1495,12 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(asBuiltDifferences ? { asBuiltDifferences } : {}),
         ...(stageAt ? { stageAt } : {}),
         ...(metricsSeries ? { metricsSeries } : {}),
+        ...(savedVersionGuard ? { savedVersionGuard } : {}),
         ...(riskTrend ? { riskTrend } : {}),
         ...(pullRequests ? { pullRequests } : {}),
         ...(orderedVariants ? { orderedVariants } : {}),
         ...(compareToBase ? { compareToBase } : {}),
+        ...(compareToBaseSnapshots ? { compareToBaseSnapshots } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
         ...(script.reads.coordination === true && coordinationState ? { coordination: coordinationState } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals, session.actorId?.()) : {}),
@@ -1613,6 +1623,39 @@ async function readMetricsSeries(
     return await readSavedMetricsSeries(session, spec as Parameters<typeof readSavedMetricsSeries>[1]);
   } catch (err) {
     return { refused: `The model server didn't answer the saved-version metrics read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
+}
+
+/**
+ * `reads.savedVersionGuard` (#2353 / #3485): verifies on the current option
+ * branch that no other actor committed edits between the previous saved
+ * version (or fork base) and the declared saved version.
+ */
+async function readSavedVersionGuard(
+  session: AgentSession,
+  spec: NonNullable<ScriptReads["savedVersionGuard"]>,
+  branch: { readonly branchId: string; readonly name: string; readonly baseRevision: number } | null,
+  branchesAvailable: boolean,
+): Promise<SliceSavedVersionGuard> {
+  if (!branchesAvailable || typeof session.request !== "function") {
+    return {
+      status: "refused",
+      reason: "unavailable",
+      message: "This model server doesn't keep saved versions or branch history, so intervening edits cannot be checked.",
+    };
+  }
+  try {
+    return await readSavedVersionEditGuard({
+      request: (msg) => session.request(msg),
+      model: () => session.model(),
+      branch: () => branch,
+    }, spec);
+  } catch (err) {
+    return {
+      status: "refused",
+      reason: "unavailable",
+      message: `The model server didn't answer the saved-version edit guard read (${err instanceof Error ? err.message : String(err)}). Try again.`,
+    };
   }
 }
 
