@@ -125,7 +125,7 @@ export function parseStructuredBlockTable(rawText: string, explicitTitle?: strin
   }
 
   if (rows.length === 0) return null;
-  const validSections = sections.filter((s) => s.headers.length >= 2 && s.rows.length > 0);
+  const validSections = sections.filter((s) => s.headers.length >= 1 && s.rows.length > 0);
   return {
     title,
     headers,
