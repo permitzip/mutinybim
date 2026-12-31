@@ -314,6 +314,7 @@ import { showcaseComposition, showcaseCompositionMoves } from "./showcase-compos
 import { showcaseSharedOnlySheet } from "./showcase-shared-only";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseSillFromLevel } from "./showcase-sill-from-level";
+import { showcaseRoomLabels } from "./showcase-room-labels";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
 import { showcasePlanReadSetup, showcasePlanReadSheet } from "./showcase-plan-read";
@@ -9727,6 +9728,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseOpeningSills());
   // A-1162: sills on a wall that starts below its level, one given from the level and one from the wall's base.
   m = runCmds(m, showcaseSillFromLevel());
+  // A-1191: two rooms on four plans, labelled in each format.
+  m = runCmds(m, showcaseRoomLabels());
   // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
   m = runCmds(m, showcaseDoorHoles());
   // A-1260: walls read from a linked vector PDF plan beside the read's report; rooms are traced on a copy only.
