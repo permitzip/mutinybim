@@ -497,8 +497,8 @@ export const ifc = {
    * reads: { all: true }. It walks the whole model like an export does, so call it once and keep the result.
    */
   exportReport(ctx: ScriptContext, options?: IfcExportReportOptions): IfcExportReportRead {
+    if (options !== undefined) assertKnownOptions(options, IFC_EXPORT_REPORT_OPTIONS, "ifc.exportReport");
     return onCompleteWorking(ctx, "ifc.exportReport", (model) => {
-      if (options !== undefined) assertKnownOptions(options, IFC_EXPORT_REPORT_OPTIONS, "ifc.exportReport");
       const schema = options?.schema;
       if (schema !== undefined && schema !== "IFC4" && schema !== "IFC4X3_ADD2") {
         throw new ScriptRunError('ifc.exportReport: schema must be "IFC4" or "IFC4X3_ADD2".');
