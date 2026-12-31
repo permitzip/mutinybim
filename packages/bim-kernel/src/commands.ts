@@ -11,10 +11,18 @@ import { translatedFlatLine } from "./placement/line-face";
 import { isKernelElementKind } from "./registry/element-kinds";
 import { connectorEndsTable } from "./kinds/ends";
 import { hostedAt } from "./kinds/hosted";
-import { asElementId, branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, coordinationPolicyWords, type BranchApprovals, type ModelState, branchApprovalPolicyChanged } from "./types";
+import { asElementId, branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, coordinationPolicyWords, type BranchApprovals, type ModelState } from "./types";
 import { COORDINATION_POLICY_ON_MAIN_ONLY, coordinationPolicySchema } from "./branches/coordination";
-import { branchApprovalsSchema, branchReviewRulesOf, branchReviewRulesSchema, sameBranchReviewRules } from "./branch-review";
 import { parseBranchModelId } from "./branches/types";
+import {
+  BRANCH_REVIEW_RULES_ON_MAIN_ONLY,
+  MAX_BRANCH_REVIEW_PATTERN_LENGTH,
+  MAX_BRANCH_REVIEW_PATTERNS,
+  branchReviewRulesOf,
+  branchReviewRulesWords,
+  normalizeBranchReviewPatterns,
+  sameBranchReviewRules,
+} from "./branches/review-rules";
 
 /** Why `set_branch_approvals` is refused on a branch: the rule belongs to Main and its owner. */
 export const BRANCH_APPROVALS_ON_MAIN_ONLY = "The branch approval rule is set on Main by the model's owner, not on a branch. Switch to Main to change it.";
@@ -99,6 +107,7 @@ const profileSchema = z.discriminatedUnion("shape", [
   z.object({ shape: z.literal("round"), diameter: z.number().positive() }),
 ]);
 const unitSystemSchema = z.enum(["imperial", "metric"]);
+const branchApprovalsSchema = z.enum(["each_step", "none"]);
 
 /** Every intent command that is one edit on its own (no batches): what a `batch_edits` step may be. */
 const editStepOptions = strictCommands([
@@ -115,8 +124,17 @@ const editStepOptions = strictCommands([
     type: z.literal("set_branch_approvals"),
     approvals: branchApprovalsSchema.describe("each_step: every agent result on a branch asks a person; none: allow unattended work on verified development branches"),
     expected: branchApprovalsSchema.describe("The rule in force now (each_step on a model that never set it)"),
-    reviewRules: branchReviewRulesSchema.optional().describe("Replace the ordered source name rules for pull request submission. Omit to preserve them."),
-    expectedReviewRules: branchReviewRulesSchema.optional().describe("The current list in order. Required when replacing reviewRules."),
+  }),
+  z.object({
+    type: z.literal("set_branch_review_rules"),
+    autoSubmitBranches: z
+      .array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH))
+      .max(MAX_BRANCH_REVIEW_PATTERNS)
+      .describe("Source branch names or glob patterns (* and ?) allowed to submit and update merge reviews automatically; [] asks every time"),
+    expected: z
+      .array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH))
+      .max(MAX_BRANCH_REVIEW_PATTERNS)
+      .describe("The autoSubmitBranches list in force now ([] on an unconfigured model)"),
   }),
   z.object({
     type: z.literal("set_coordination_policy"),
@@ -653,9 +671,6 @@ registerConnectIntoExecutor((model, command) => executeCommand(model, command));
  */
 export function executeCommand(model: ModelState, command: Command | PackCommand, context: CommandContext = {}): ExecuteResult {
   const result = executeCommandInternal(model, command, context, true, true);
-  if (result.ok && command.type === "undo" && parseBranchModelId(model.modelId) && branchApprovalPolicyChanged(model.settings, result.model.settings)) {
-    return { ok: false, error: { code: "forbidden", message: BRANCH_APPROVALS_ON_MAIN_ONLY, elementIds: [] } };
-  }
   const refused = result.ok ? refuseWrittenMeshFiles(model, command.type, result.model, result.changedIds) : null;
   if (refused) return { ok: false, error: { code: "forbidden", message: refused, elementIds: [] } };
   return result.ok && context.storedFiles ? withBroughtFiles(result, context.storedFiles) : result;
@@ -695,6 +710,7 @@ function executeCommandInternal(
     command.type === "record_issued_artifact" ||
     command.type === "set_model_unit_system" ||
     command.type === "set_branch_approvals" ||
+    command.type === "set_branch_review_rules" ||
     command.type === "set_coordination_policy" ||
     command.type === "set_strict_provenance"
   ) {
@@ -738,31 +754,61 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
       return { ok: false, error: { code: "forbidden", message: BRANCH_APPROVALS_ON_MAIN_ONLY, elementIds: [] } };
     }
     const current = branchApprovalsOf(model.settings);
-    const rules = command.reviewRules;
-    const expected = command.expectedReviewRules;
-    if ((rules === undefined) !== (expected === undefined)) {
-      return { ok: false, error: { code: "invalid_value", message: "Supply reviewRules and expectedReviewRules together.", elementIds: [] } };
-    }
-    if (current !== command.expected || (expected && !sameBranchReviewRules(branchReviewRulesOf(model.settings), expected))) {
+    if (current !== command.expected) {
       return { ok: false, error: { code: "conflict", message: "The branch approval rule changed meanwhile. Read it again and choose again.", elementIds: [] } };
     }
-    const settings = {
-      ...model.settings,
-      ...(current !== command.approvals ? { branchApprovals: command.approvals } : {}),
-      ...(rules ? { branchReviewRules: rules } : {}),
-    };
-    if (!branchApprovalPolicyChanged(model.settings, settings)) {
-      return { ok: false, error: { code: "invalid_value", message: "The branch approval rules are already set that way.", elementIds: [] } };
+    if (current === command.approvals) {
+      return { ok: false, error: { code: "invalid_value", message: `Branches already ${branchApprovalsWords(current)}.`, elementIds: [] } };
     }
     return guard(() => ({
       ok: true as const,
-      model: { ...model, settings },
+      model: { ...model, settings: { ...model.settings, branchApprovals: command.approvals } },
       changedIds: [], removedIds: [], addedConnections: [], removedConnections: [],
       readSet: {}, authored: [], intents: [], [directEdits]: [],
-      summary: [
-        ...(current !== command.approvals ? [`Branches now ${branchApprovalsWords(command.approvals)}`] : []),
-        ...(rules ? [`Pull request submission rules in order: ${rules.map(r => `${r.pattern} (${r.approvals})`).join(", ") || "always ask"}`] : []),
-      ],
+      summary: [`Branches now ${branchApprovalsWords(command.approvals)}`],
+    }));
+  }
+  if (command.type === "set_branch_review_rules") {
+    if (parseBranchModelId(model.modelId)) {
+      return { ok: false, error: { code: "forbidden", message: BRANCH_REVIEW_RULES_ON_MAIN_ONLY, elementIds: [] } };
+    }
+    const nextChecked = normalizeBranchReviewPatterns(command.autoSubmitBranches);
+    if (!nextChecked.ok) {
+      return { ok: false, error: { code: "invalid_value", message: nextChecked.message, elementIds: [] } };
+    }
+    const expectedChecked = normalizeBranchReviewPatterns(command.expected);
+    if (!expectedChecked.ok) {
+      return { ok: false, error: { code: "invalid_value", message: expectedChecked.message, elementIds: [] } };
+    }
+    const current = branchReviewRulesOf(model.settings);
+    const expectedRules = { autoSubmitBranches: expectedChecked.patterns };
+    const nextRules = { autoSubmitBranches: nextChecked.patterns };
+    if (!sameBranchReviewRules(current, expectedRules)) {
+      return {
+        ok: false,
+        error: {
+          code: "conflict",
+          message: "The branch review submission rule changed meanwhile. Read it again and choose again.",
+          elementIds: [],
+        },
+      };
+    }
+    if (sameBranchReviewRules(current, nextRules)) {
+      return {
+        ok: false,
+        error: {
+          code: "invalid_value",
+          message: `Branches already ${branchReviewRulesWords(current)}.`,
+          elementIds: [],
+        },
+      };
+    }
+    return guard(() => ({
+      ok: true as const,
+      model: { ...model, settings: { ...model.settings, branchReviewRules: nextRules } },
+      changedIds: [], removedIds: [], addedConnections: [], removedConnections: [],
+      readSet: {}, authored: [], intents: [], [directEdits]: [],
+      summary: [`Branch reviews now ${branchReviewRulesWords(nextRules)}`],
     }));
   }
   if (command.type === "set_coordination_policy") {

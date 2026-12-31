@@ -35,7 +35,7 @@ async function setup() {
   const members = new InMemoryModelMemberStore();
   members.set(MODEL, MANAGER, "manager");
   members.set(MODEL, EDITOR, "editor");
-  return { hub, sequencer, members, authorizer: new NativeModelAuthorizer(members) };
+  return { hub, sequencer, authorizer: new NativeModelAuthorizer(members) };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
@@ -92,34 +92,6 @@ describe("the branch approval rule is the model owner's to change (#1402)", () =
     await settle();
     expect(editor.outcomes[2]).toMatchObject({ status: "rejected", error: { message: BRANCH_APPROVALS_MANAGER_ONLY } });
     expect(branchApprovalsOf((await env.sequencer.head()).settings)).toBe("none");
-  });
-
-  it("protects review-only changes, including a batch and an undo after losing manager access", async () => {
-    const env = await setup();
-    const reviewRules = [{ pattern: "sample/*", approvals: "none" }] as const;
-    const command = {
-      type: "set_branch_approvals", expected: "each_step", approvals: "each_step",
-      reviewRules, expectedReviewRules: [],
-    } as const;
-    const editor = await page(env, human(EDITOR, "Editor"), EDITOR, "editor");
-    editor.client.submit({ type: "batch_edits", commands: [command] });
-    await settle();
-    expect(editor.outcomes[0]).toMatchObject({ status: "rejected", error: { message: BRANCH_APPROVALS_MANAGER_ONLY } });
-
-    const manager = await page(env, human(MANAGER, "Manager"), MANAGER, "manager");
-    manager.client.submit(command);
-    await settle();
-    expect(manager.outcomes[0]?.status).toBe("committed");
-    const saved = await env.sequencer.head();
-    expect(saved.settings.branchReviewRules).toEqual(reviewRules);
-
-    env.members.set(MODEL, MANAGER, "editor");
-    const demoted = await page(env, human(MANAGER, "Manager"), MANAGER, "demoted");
-    expect(await demoted.client.readUndoHistory(saved.revision)).toBeNull();
-    expect(demoted.client.submit({ type: "undo", revision: saved.revision }).ok).toBe(true);
-    await settle();
-    expect(demoted.outcomes[0]).toMatchObject({ status: "rejected", error: { message: BRANCH_APPROVALS_MANAGER_ONLY } });
-    expect((await env.sequencer.head()).settings.branchReviewRules).toEqual(reviewRules);
   });
 
   it("is set on Main only, against the rule in force", () => {

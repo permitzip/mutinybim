@@ -479,6 +479,18 @@ coordinates, so record any placement adjustments separately.
 Main is the model everyone shares. A branch is a copy you can try changes in
 without touching Main. A version is a saved point you can come back to.
 
+**Keep an open review current.** On Main, a model manager can open
+**Branch approvals** and enter names or patterns under **Automatic review
+submissions and updates**. For example, `work/*` matches `Work/Lighting`.
+Leave the field blank to require confirmation.
+
+When the review author or model owner saves a matching shared branch in the
+hosted editor, its open review updates in the background. The discussion stays in place, checks run again,
+and reviewers must approve the new revision. A save never opens a new review
+or merges the branch. Drafts, closed reviews and private copies stay unchanged.
+If checks fail to run or access changes, compare the submitted revision with
+the branch head before refreshing manually.
+
 **Find your branch.** Open the **Branch: Main** menu above the model.
 **My branches** lists open branches you or your assistant started, followed
 by **Other branches**. When the host shares a creator’s name, it appears
@@ -501,27 +513,6 @@ beside** compares the branch with Main.
 To bring a branch's changes into Main, use **Propose merge to Main**.
 Main changes only when the approved parts land. If the model server does
 not merge branches yet, the editor says so.
-
-**Submit for review.** On hosted Main, a model manager can open **Branch
-approvals** and choose **Add rule**. Enter the source name and choose
-**Ask each time** or **Auto-submit**. Add exceptions first. In this example,
-`work/private` still asks, and agents can submit `work/lighting` without a
-prompt. Select **Save rules** to apply both choices.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/branch-approvals-dark.png">
-  <img alt="Branch approvals asks for work/private before allowing automatic submission from work/*" src="images/branch-approvals-light.png" width="512">
-</picture>
-
-Names are case-sensitive. `*` matches any text including slashes, and `?`
-matches one character. The first matching rule wins. Unmatched branches
-ask each time. Only open development branches qualify.
-
-With **Auto-submit**, new saves update the open review and rerun its checks.
-Comments stay in place. Reviewers must approve the updated work before it
-can land on Main. A draft, a closed review or a failed check for access
-will not update automatically. The setting for ordinary agent edits is
-separate.
 
 **Versions.** **Manage › Versions & sign-off › Versions** lists saved
 versions and issued sets. Type a name (for example "Before VE") and press

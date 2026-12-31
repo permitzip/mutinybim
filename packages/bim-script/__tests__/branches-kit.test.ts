@@ -63,37 +63,6 @@ describe("bim-script branches kit (#672)", () => {
     ]);
   });
 
-  it("replaces review rules independently and pins both prior settings for apply", async () => {
-    const reviewRules = [{ pattern: "sample/*", approvals: "none" }] as const;
-    const script = defineScript({
-      kind: "layout", reads: {}, parameters: {},
-      run(ctx) {
-        branches.setApprovals(ctx, { approvals: branches.approvals(ctx), reviewRules });
-        branches.setApprovals(ctx, { approvals: "each_step", reviewRules });
-        ctx.report("Staged", branches.reviewRules(ctx));
-      },
-    });
-    const run = (branch: SliceBranchInfo | null) => runScript(script, {
-      slice: sliceModel(baseModel(), {}, [], [], {}, { branch, branches: KNOWN_BRANCHES }),
-      values: {}, scriptHash: "sha256:branch-review",
-    });
-    const out = await run(null);
-    expect(out.kind === "edits" && out.batches.flatMap(b => b.commands)).toEqual([{
-      type: "set_branch_approvals", expected: "each_step", approvals: "each_step",
-      reviewRules, expectedReviewRules: [],
-    }]);
-    expect(out.report).toEqual([{ label: "Staged", value: reviewRules }]);
-    await expect(run(KNOWN_BRANCHES[0]!)).rejects.toThrow(/set on Main/);
-  });
-
-  it.each([
-    ["branch review rules", "branches.reviewRules"],
-    ["allow unattended pull requests", "branches.setApprovals"],
-    ["automatic pull request refresh", "branches.reviewRules"],
-  ])("finds %s", (query, expected) => {
-    expect(searchReference(query, 3).map(hit => hit.name)).toContain(expected);
-  });
-
   it("only checks a fork revision against a model it starts from", () => {
     const check = (modelId: string, from: string) => checkScriptOutput({ ...baseModel(2), modelId }, {
       kind: "branch_action", label: "Start review",
@@ -452,5 +421,64 @@ describe("bim-script branches kit (#672)", () => {
     expect(dts).toContain("BranchRebaseFromMainSpec");
     expect(dts).toContain("BranchCloseSpec");
     expect(dts).toContain("close(ctx: ScriptContext, spec: BranchCloseSpec): void;");
+    expect(dts).toContain("BranchReviewRulesSpec");
+    expect(dts).toContain("setReviewRules(ctx: ScriptContext, spec: BranchReviewRulesSpec): void;");
+  });
+
+  it("supports branches.reviewRules, branches.setReviewRules, confirm on proposeMerge, and rank 1-2 discovery (#4417)", async () => {
+    const mainSlice = sliceModel(baseModel(), {}, [], [], {}, { branch: null, branches: KNOWN_BRANCHES });
+    const setScript = defineScript({
+      kind: "layout",
+      reads: {},
+      parameters: {},
+      run(ctx) {
+        ctx.report("before", branches.reviewRules(ctx));
+        branches.setReviewRules(ctx, { autoSubmitBranches: ["agent/*", "Option ?"] });
+      },
+    });
+    const setOut = await runScript(setScript, { slice: mainSlice, values: {}, scriptHash: "sha256:rev-rules" });
+    expect(setOut.kind).toBe("edits");
+    expect(setOut.report).toEqual([{ label: "before", value: { autoSubmitBranches: [] } }]);
+    if (setOut.kind === "edits") {
+      expect(setOut.batches[0]?.commands).toEqual([
+        { type: "set_branch_review_rules", autoSubmitBranches: ["agent/*", "Option ?"], expected: [] },
+      ]);
+    }
+
+    // Refused on a branch
+    const branchSlice = sliceModel(baseModel(), {}, [], [], {}, {
+      branch: { id: "br-1", name: "agent/one", state: "open", baseRevision: 1 },
+      branches: KNOWN_BRANCHES,
+    });
+    await expect(runScript(setScript, { slice: branchSlice, values: {}, scriptHash: "sha256:rev-branch" })).rejects.toThrow(
+      "the rule is set on Main",
+    );
+
+    // confirm: true on proposeMerge is preserved in branchAction output
+    const confirmPropose = defineScript({
+      kind: "layout",
+      reads: {},
+      parameters: {},
+      run(ctx) {
+        branches.proposeMerge(ctx, { summary: "Ask first", confirm: true });
+      },
+    });
+    const proposeOut = await runScript(confirmPropose, { slice: branchSlice, values: {}, scriptHash: "sha256:confirm" });
+    expect(proposeOut).toMatchObject({
+      kind: "branch_action",
+      branchAction: { action: "propose_merge", summary: "Ask first", confirm: true },
+    });
+
+    // Natural queries find branches.setReviewRules at rank 1-2
+    for (const query of [
+      "auto submit branch review",
+      "automatic review submission",
+      "branch review rules",
+      "update review automatically",
+      "submit review without confirmation",
+    ]) {
+      const top2 = searchReference(query, 2).map((h) => h.name);
+      expect(top2).toContain("branches.setReviewRules");
+    }
   });
 });

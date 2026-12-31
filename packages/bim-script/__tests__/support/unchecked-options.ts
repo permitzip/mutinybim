@@ -8,7 +8,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
   automation: `
     configure drawings review simulate`,
   branches: `
-    checkout close create discardChanges mergeInto questions rebase rebaseFromMain undo`,
+    checkout close create discardChanges mergeInto questions rebase rebaseFromMain setApprovals undo`,
   building: `
     anchor annotateBeam annotateColumn buttFooting compareMaterialFlowAlternatives
     compareWallAlternatives foundationType hollowRectangle layoutSpaceRegion
@@ -37,7 +37,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     detailAssemblies dimension drawDesignOptionPair editStaticTable editUnderlay
     formSchedule gridHeads hideLinkedElements keynoteList keynoteTag linkCad linkRecords mapConstructionActivities moveTag oneLine packSheet
     placeCalcBlock placeChart placeDetailAssembly placeImage placeLegend placePdf placeSpecSheet placeStandardNotes planPicks
-    previewPublicationMetadata profileView proofSheet readDrawingSchedule recordDivergence recordIssuedArtifact recordOpeningReview
+    previewPublicationMetadata profileView proofSheet readDrawingSchedule recordDivergence recordIssuedArtifact
     reloadCad renderSheet renderView replyQuestion reviewClarificationEvidence reviewNativeStageDateRebase
     reviewReferenceMeasurement reviewUnderlayOpeningImpacts schedule setCircuitGraphics
     setDiagramLabel setHomeRun setTagStyle setTextStyle sheetContentLibrary sheets

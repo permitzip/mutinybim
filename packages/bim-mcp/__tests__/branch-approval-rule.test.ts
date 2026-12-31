@@ -4,13 +4,12 @@
  * Model managers can explicitly enable unattended work on verified open
  * development branches. Main, policy changes and closure stay gated.
  */
-import { coordinationPolicyAutoApplies } from "../src/approvals";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { BRANCH_APPROVALS_ON_MAIN_ONLY } from "@permitzip/bim-kernel";
-import { branchRuleApplies, BRANCH_RULE_NOTE, LOCAL_SCHEMAS, createBimToolServer, sessionBranchActions, type BranchActions, elicitationApproval, type ApprovalGate, type ApprovalProposal } from "@permitzip/bim-mcp";
+import { branchRuleApplies, BRANCH_RULE_NOTE, LOCAL_SCHEMAS, createBimToolServer, elicitationApproval, type ApprovalGate, type ApprovalProposal } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import type { MergeApprovalSource } from "@permitzip/bim-sync";
 
@@ -40,7 +39,6 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
   const proposals: ApprovalProposal[] = [];
   let asked = 0;
   let says: "approved" | "declined" = "approved";
-  let targetHead = 0;
   let copyRole: "proposal" | "private" | "unsupported" = "proposal";
   let withdrawAtGate = false;
   let withdrawn = false;
@@ -69,7 +67,7 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
       session.reportAsk = async () => true;
       if (args.branch === "main" && !session.branch() && copyRole !== "unsupported") {
         const model = session.model.bind(session);
-        session.model = () => withdrawn ? { ...model(), settings: { ...model().settings, branchApprovals: "each_step", branchReviewRules: [] } } : model();
+        session.model = () => withdrawn ? { ...model(), settings: { ...model().settings, branchApprovals: "each_step" } } : model();
         session.lineageRequest = async () => {
           const listed = await session.request({ type: "branch_list" });
           if (listed.type !== "branches") throw new Error("no branch list");
@@ -82,17 +80,7 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
       }
       return work(session);
     });
-    const actions = sessionBranchActions();
-    const branches: BranchActions = async (extra, project) => ({
-      ...await actions(extra, project),
-      async planProposal({ session }) {
-        const b = session.branch()!;
-        return { status: "planned", plan: { branchId: b.branchId, branchName: b.name, baseRevision: b.baseRevision,
-          branchHead: session.model().revision, targetHead, targetName: "Main", parts: [], conflicts: [] } };
-      },
-      async proposeMerge() { return { status: "proposed", proposalId: "pull-a", message: "Saved for review." }; },
-    });
-    const server = createBimToolServer({ host: { ...local, branches, withModel, approvals: gate }, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
+    const server = createBimToolServer({ host: { ...local, withModel, approvals: gate }, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
     client = new Client({ name: "branch-approval-rule", version: "1.0.0" });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
@@ -302,44 +290,6 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     const propose = await preview(script('branches.proposeMerge(ctx, { summary: "A to Main" });'), { branch: "Architect A" });
     expect(propose).not.toHaveProperty("lands_without_approval");
     expect((await applyCounting(propose)).asked).toBe(true);
-  }, 240_000);
-
-  it("checks source-name rules for proposals separately from editing and rechecks at dispatch", async () => {
-    const configure = (rules: string) => preview(script(`branches.setApprovals(ctx, {approvals:"none",reviewRules:${rules}});`), {branch:"main"});
-    const review = () => preview(script("branches.proposeMerge(ctx);"), {branch:"Architect A"});
-    const change = await configure('[{pattern:"Architect *", approvals:"none"}]');
-    expect(await applyCounting(change)).toMatchObject({ asked: true, result: {status: "saved"} });
-    expect(proposals.at(-1)).toMatchObject({changesBranchApprovals:true, summary:expect.stringContaining("Architect *")});
-    expect(proposals.at(-1)?.summary).toContain("Submitting a branch for review follows the separate review rules.");
-    try {
-      copyRole = "private";
-      expect(await review()).not.toHaveProperty("lands_without_approval");
-      copyRole = "proposal";
-      const stale = await review();
-      targetHead += 1;
-      expect(await applyCounting(stale)).toMatchObject({ asked: false, result: { status: "stale_preview", nothing_changed: true } });
-      const ready = await review();
-      expect(ready).toMatchObject({lands_without_approval:true, message:expect.stringContaining("without")});
-      expect(await applyCounting(ready)).toMatchObject({ asked:false, result:{status:"saved", approved_by:"branch_rule"} });
-      const grant = proposals.at(-1)!;
-      expect(branchRuleApplies({...grant, approvesBranchMerge:true})).toBe(false);
-      expect(branchRuleApplies({...grant, confirmsQuestionDecision:true})).toBe(false);
-      expect(branchRuleApplies({...grant, coordinationAutoAllowed:true})).toBe(false);
-      expect(coordinationPolicyAutoApplies({...grant, coordinationAutoAllowed:true})).toBe(false);
-      expect(branchRuleApplies({...grant, proposesBranchMerge:undefined})).toBe(false);
-      const explicit = await review();
-      const args = (explicit.apply_with as {args:Body}).args;
-      const before = asked;
-      await call("bim_apply_output",{...args,ask_first:true});
-      expect(asked).toBe(before+1);
-      withdrawAtGate = true;
-      expect(await apply(await review())).toMatchObject({status:"refused", nothing_changed:true});
-    } finally {
-      copyRole = "proposal";
-      withdrawAtGate = withdrawn = false;
-      await apply(await configure("[]"));
-    }
-    expect(await review()).not.toHaveProperty("lands_without_approval");
   }, 240_000);
 
   it("keeps asking when the copy role is unknown or private and refuses a revoked dispatch", async () => {

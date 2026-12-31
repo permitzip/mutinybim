@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, type BranchApprovals, type CoordinationPolicy, canonicalJson, describedRecordWords, executeCommand, isLiveElement, parseBranchModelId, recordsDescribing, withUpgradePolicy, type BranchBase, type CommandContext, type ModelState, type StoryRead, branchApprovalPolicyChanged, branchReviewRulesOf, sameBranchReviewRules } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, type BranchApprovals, type CoordinationPolicy, canonicalJson, describedRecordWords, executeCommand, isLiveElement, parseBranchModelId, recordsDescribing, withUpgradePolicy, type BranchBase, type CommandContext, type ModelState, type StoryRead, branchReviewRulesOf, type BranchReviewRules, sameBranchReviewRules } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { applyConsequences, landingOf, type ApplyConsequences, type ModelSlice, type ScriptOutput } from "@permitzip/bim-script";
 import { ADDITIVE_ROUTING_ELEMENT_KINDS, scriptApprovalTier, type ScriptApprovalPolicy, type ScriptApprovalTier, type ScriptChangeSummary } from "./tier";
@@ -50,8 +50,9 @@ export interface ScriptEditChangeReport extends ScriptChangeReport {
 export interface ScriptChangeReport {
   /** Derived from the checked model transition, independently of the script label. */
   readonly branchApprovalChange?: BranchApprovals;
+  /** Derived from the checked model transition when Main's branch review submission rules change (#4417). */
+  readonly branchReviewRulesChange?: BranchReviewRules;
   readonly coordinationPolicyChange?: CoordinationPolicy;
-  readonly reviewRuleChange?: string;
   readonly resolvedStoreys?: readonly StoryRead[];
   /** Records about something a step deletes that the script did not read, so its own report couldn't name them. */
   readonly unreadRecords?: readonly string[];
@@ -156,15 +157,12 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
       if (head.elements[id] && !Object.hasOwn(slice.elements, id)) outside = true;
     }
     const nextRule = branchApprovalsOf(model.settings);
-    const policyChanged = branchApprovalPolicyChanged(head.settings, model.settings);
-    const rules = branchReviewRulesOf(model.settings);
-    const reviewRuleChange = sameBranchReviewRules(branchReviewRulesOf(head.settings), rules) ? undefined
-      : rules.length === 0 ? "Remove all review rules. Ask before submitting any branch for review."
-      : "Replace review rules. First matching source name wins. Automatic submission also updates open reviews. " +
-        rules.map(r => JSON.stringify(r.pattern) + (r.approvals === "none" ? " auto-submit" : " ask")).join(", ") + ". Other branches ask.";
+    const policyChanged = nextRule !== branchApprovalsOf(head.settings);
+    const nextReviewRules = branchReviewRulesOf(model.settings);
+    const reviewRulesChanged = !sameBranchReviewRules(nextReviewRules, branchReviewRulesOf(head.settings));
     const nextCoordPolicy = coordinationPolicyOf(model.settings);
     const coordPolicyChanged = !coordinationPolicyEquals(nextCoordPolicy, coordinationPolicyOf(head.settings));
-    const touchesSignoffs = policyChanged || coordPolicyChanged || output.batches.some((b) => b.commands.some((c) => isSignoffStep(c.type)));
+    const touchesSignoffs = policyChanged || reviewRulesChanged || coordPolicyChanged || output.batches.some((b) => b.commands.some((c) => isSignoffStep(c.type)));
     const onBranch = parseBranchModelId(head.modelId) !== null;
     const summary: ScriptChangeSummary = {
       creates,
@@ -184,6 +182,6 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
       before: head, after: model, changedIds: changed, previewedElements: slice.elements, exports: output.exports ?? [],
       operations: output.batches.flatMap((b) => b.commands.map((c) => c.type)),
     });
-    return { summary, tier: scriptApprovalTier(summary, policy), changedIds: [...changed], consequences, after: model, alternate, ...(unreadRecords.size > 0 ? { unreadRecords: [...unreadRecords] } : {}), ...(policyChanged ? { branchApprovalChange: nextRule, ...(reviewRuleChange ? { reviewRuleChange } : {}) } : {}), ...(coordPolicyChanged ? { coordinationPolicyChange: nextCoordPolicy } : {}), ...(resolvedStoreys.length ? { resolvedStoreys } : {}) };
+    return { summary, tier: scriptApprovalTier(summary, policy), changedIds: [...changed], consequences, after: model, alternate, ...(unreadRecords.size > 0 ? { unreadRecords: [...unreadRecords] } : {}), ...(policyChanged ? { branchApprovalChange: nextRule } : {}), ...(reviewRulesChanged ? { branchReviewRulesChange: nextReviewRules } : {}), ...(coordPolicyChanged ? { coordinationPolicyChange: nextCoordPolicy } : {}), ...(resolvedStoreys.length ? { resolvedStoreys } : {}) };
   });
 }

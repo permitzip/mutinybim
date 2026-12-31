@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  branchModelId, branchReviewApprovalsFor, parseBranchModelId, canonicalJson, disciplineLabel, projectModelForAudience, timedWork, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
+  branchModelId, branchNameMatchesReviewRules, parseBranchModelId, canonicalJson, disciplineLabel, projectModelForAudience, timedWork, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
   MODEL_SETTINGS_MERGE_ID, summarizeMergeConflicts, type MergeConflictSummary,
 } from "@permitzip/bim-kernel";
 import { ProposalCheckReuse, keptProposalChecks, mergeProposalChecksAsync, proposalChecksNeverRan, type ProposalCheckRunner } from "@permitzip/bim-lint";
@@ -942,9 +942,6 @@ export class HostedMerges {
     const r = this.read().reviews.find(row => row.preview.branchId === branchId);
     if (!(await this.scope(branchId, person.id, false, undefined, this.recordedTarget(r)))?.editable) return undefined;
     if (!r) return null;
-    // Never tell the assistant to resubmit while this save is already being checked.
-    if (this.updates.has(branchId) &&
-        branchReviewApprovalsFor((await this.models.head(this.modelId)).settings, r.preview.branchName) === "none") return undefined;
     const mine = r.proposedBy === person.id || (!!r.pull && owner === person.id);
     return mine && statusOf(r) !== "merged" && (r.pull?.state ?? "open") === "open" ? r.preview.branchHead : undefined;
   }
@@ -1550,7 +1547,7 @@ export class HostedMerges {
     };
   }
 
-  private readonly updates = new Map<string, { revision: number; done: Promise<void> }>();
+  private readonly updates = new Map<string, { revision: number; editorId: string; done: Promise<void> }>();
   private readonly unsubscribe = new Map<string, () => void>();
 
   /** Shutdown drains durable edits first, then the reviews their saves started. */
@@ -1566,7 +1563,7 @@ export class HostedMerges {
     if (!member || member.access === "view") return null;
     const copy = await this.models.copyAdmission(this.modelId, sourceId, r.proposedBy, true);
     if (!copy?.openProposalLine || !copy.canWrite ||
-        branchReviewApprovalsFor((await this.models.head(this.modelId)).settings, copy.name) !== "none") return null;
+        !branchNameMatchesReviewRules(copy.name, (await this.models.head(this.modelId)).settings.branchReviewRules)) return null;
     const scope = await this.scope(r.preview.branchId, r.proposedBy, false, undefined, this.recordedTarget(r));
     if (!scope?.editable || targetMoved(r, scope) || scope.targetBaseRevision !== r.targetBaseRevision) return null;
     if (scope.targetId && !(await this.models.copyAdmission(this.modelId,
@@ -1574,12 +1571,11 @@ export class HostedMerges {
     return { scope, owner: member.model.owner_id };
   }
 
-  private async followSaved(session: Session, branchId: string, revision: number) {
-    const { settings } = await this.models.head(this.modelId);
-    if (!settings?.branchReviewRules?.length) return;
+  private async followSaved(session: Session, branchId: string, revision: number, editorId: string) {
     const initial = this.read().reviews.find(r => r.preview.branchId === branchId);
-    if (!initial || (initial.pull?.state ?? "open") !== "open" || statusOf(initial) === "merged" ||
-        branchReviewApprovalsFor(settings, initial.preview.branchName) !== "none") return;
+    if (!initial || (initial.pull?.state ?? "open") !== "open" || statusOf(initial) === "merged") return;
+    const { settings } = await this.models.head(this.modelId);
+    if (!branchNameMatchesReviewRules(initial.preview.branchName, settings.branchReviewRules)) return;
     await this.withChecks(async turn => {
       // The comparison yields while checking. Never overwrite a discussion
       // edit, a closed or replaced proposal, or a newer source revision.
@@ -1591,10 +1587,12 @@ export class HostedMerges {
       const allowed = await this.followScope(r, session.branchModelId);
       if (!allowed) return;
       const { scope, owner } = allowed;
-      const { preview, checks } = await this.checkedPreview(branchId, owner, scope.targetId, turn, scope.targetBaseRevision);
-      if (preview.branchHead !== revision || preview.baseRevision !== r.preview.baseRevision) return;
       const pull = r.pull ?? legacyPull(r, { id: r.proposedBy,
         name: (await this.db.userById(r.proposedBy))?.display_name ?? "Model editor" }, records.reviews.indexOf(r) + 1);
+      // Saving an edit must not give a third party the author's refresh rights.
+      await this.checkRefresh({ ...r, pull }, editorId, owner, scope);
+      const { preview, checks } = await this.checkedPreview(branchId, owner, scope.targetId, turn, scope.targetBaseRevision);
+      if (preview.branchHead !== revision || preview.baseRevision !== r.preview.baseRevision) return;
       if ((await this.followScope(r, session.branchModelId))?.owner !== owner ||
           !await this.currentHeads(preview, scope.targetId, scope.targetBaseRevision)) return;
       // Preserve requests for changes on unchanged parts. Every approval
@@ -1607,20 +1605,21 @@ export class HostedMerges {
 
   /** A burst on one branch only queues its latest durable revision. The
    * source sequencer never waits on checks, which can take several seconds. */
-  private followSource(session: Session, branchId: string, revision: number) {
+  private followSource(session: Session, branchId: string, revision: number, editorId: string) {
     if (!this.read().reviews.length) return;
     const pending = this.updates.get(branchId);
     if (pending) {
       pending.revision = revision;
+      pending.editorId = editorId;
       return;
     }
-    const update = { revision, done: Promise.resolve() };
+    const update = { revision, editorId, done: Promise.resolve() };
     this.updates.set(branchId, update);
     update.done = (async () => {
       for (;;) {
         const latest = update.revision;
         try {
-          await this.followSaved(session, branchId, latest);
+          await this.followSaved(session, branchId, latest, update.editorId);
         } catch (err) {
           // A refused comparison stays stale and available for manual refresh.
           if (!(err instanceof MergeRefusal)) console.error("[mutinybim-web] automatic review update failed", errorSummary(err));
@@ -1636,7 +1635,14 @@ export class HostedMerges {
     const source = parseBranchModelId(session.branchModelId);
     if (source) {
       this.unsubscribe.get(source.branchId)?.();
-      this.unsubscribe.set(source.branchId, session.branch.onDurable(revision => this.followSource(session, source.branchId, revision)));
+      this.unsubscribe.set(source.branchId, session.branch.onDurable((revision, committed) => {
+        // MCP owns assistant saves, including ask_first. A grouped write may
+        // contain both kinds of actor. Only follow the actual durable head.
+        const last = committed.at(-1);
+        if (last?.revision === revision && last.actor.kind === "human") {
+          this.followSource(session, source.branchId, revision, last.actor.id);
+        }
+      }));
     }
     return this.handler(session);
   };

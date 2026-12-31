@@ -12,7 +12,7 @@ import { mergeRequest } from "../src/hosted-merges";
 import { ModelStore } from "../src/models";
 
 const projectId = "m-follow-source";
-const rules = [{ pattern: "work/*", approvals: "none" as const }];
+const patterns = ["WORK/*"];
 
 async function setup() {
   const dir = await mkdtemp(path.join(os.tmpdir(), "hosted-follow-"));
@@ -40,8 +40,7 @@ async function setup() {
   const policy = async (enabled: boolean) => {
     const result = await host.main.sequencer.submit({ idempotencyKey: randomUUID(), baseRevision: (await store.head(projectId)).revision,
       actor: { id: owner.userId, kind: "human", name: "Robin" },
-      command: { type: "set_branch_approvals", approvals: "each_step", expected: "each_step",
-        reviewRules: enabled ? rules : [], expectedReviewRules: enabled ? [] : rules } });
+      command: { type: "set_branch_review_rules", autoSubmitBranches: enabled ? patterns : [], expected: enabled ? [] : patterns } });
     expect(result).toMatchObject({ status: "committed" });
   };
   const pull = async (request: PullRequestAction, login = owner) => {
@@ -49,11 +48,11 @@ async function setup() {
     if (!("pull" in result) || !result.pull) throw new Error("Missing pull request");
     return result.pull;
   };
-  const edit = async (branchId: string) => {
+  const edit = async (branchId: string, kind: "agent" | "human" = "human", editorId = author.userId) => {
     const { sequencer } = (await host.open(branchModelId(projectId, branchId)))!;
     const baseRevision = (await sequencer.head()).revision;
     const result = await sequencer.submit({ idempotencyKey: randomUUID(), baseRevision,
-      actor: { id: author.userId, name: "Sam", kind: "human" },
+      actor: kind === "human" ? { id: editorId, name: "Sam", kind } : { id: agent.actorId, name: "Assistant", kind },
       command: { type: "create_level", name: "Study " + baseRevision, levelId: "test-floor-" + baseRevision, elevationMm: 4000 * (baseRevision + 1) } });
     expect(result).toMatchObject({ status: "committed" });
   };
@@ -64,7 +63,7 @@ async function setup() {
   };
   const create = (branchId: string, draft = false, targetId?: string) => pull({ action: "pullCreate", branchId, targetId, draft,
     title: "Levels", body: "Check heights", branchHead: 2, mainHead: 1, reviewerIds: [owner.userId] }, author);
-  return { db, host, owner, author, agent, book, policy, store, pull, edit, branch, create, dir,
+  return { db, host, owner, author, agent, signIn, book, policy, store, pull, edit, branch, create, dir,
     waitDuringChecks: (fn: () => Promise<void>) => { pause = fn; },
     cleanup: async () => { await store.flush(); await db.close(); await rm(dir, { recursive: true, force: true }); } };
 }
@@ -177,7 +176,7 @@ test("a burst of edits while checks run follows only the latest revision and kee
     f.waitDuringChecks(() => { checking.resolve(); return hold.promise; });
     await f.edit(branchId);
     await checking.promise;
-    expect(await f.book.submittedHeadForAgent(f.agent, branchId)).toBeUndefined();
+    expect(await f.book.submittedHeadForAgent(f.agent, branchId)).toBe(2);
     const comment = await f.pull({ action: "pullComment", id, version, body: "Keep this comment" });
     await f.edit(branchId);
     await f.edit(branchId);
@@ -189,4 +188,55 @@ test("a burst of edits while checks run follows only the latest revision and kee
     expect(updated.events.map(e => e.kind)).toEqual(["opened", "commented", "refreshed"]);
     expect(await f.book.submittedHeadForAgent(f.agent, branchId)).toBe(5);
   } finally { hold.resolve(); await f.cleanup(); }
+}, 60_000);
+
+test("agent saves leave the refresh decision to MCP, including explicit requests for confirmation", async () => {
+  const f = await setup();
+  try {
+    await f.policy(true);
+    const source = await f.branch("work/agent");
+    const { id, version } = await f.create(source);
+    const checked = f.book.checkWork.checked;
+    await f.edit(source, "agent");
+    await f.book.settleUpdates();
+    expect(f.book.checkWork.checked).toBe(checked);
+    expect(await f.book.submittedHeadForAgent(f.agent, source)).toBe(2);
+    expect(await f.pull({ action: "pullGet", id })).toMatchObject({ version, branchHead: 2, outdated: true });
+  } finally { await f.cleanup(); }
+}, 60_000);
+
+test("a later agent save cannot ride a pending editor refresh past the confirmation gate", async () => {
+  const f = await setup();
+  const hold = Promise.withResolvers<void>();
+  try {
+    await f.policy(true);
+    const source = await f.branch("Work/mixed");
+    const { id, version } = await f.create(source);
+    const checking = Promise.withResolvers<void>();
+    f.waitDuringChecks(() => { checking.resolve(); return hold.promise; });
+    await f.edit(source);
+    await checking.promise;
+    await f.edit(source, "agent");
+    hold.resolve();
+    await f.book.settleUpdates();
+    expect(await f.book.submittedHeadForAgent(f.agent, source)).toBe(2);
+    expect(await f.pull({ action: "pullGet", id })).toMatchObject({ version, branchHead: 2, outdated: true });
+  } finally { hold.resolve(); await f.cleanup(); }
+}, 60_000);
+
+test("another editor cannot refresh a review, but the owner can", async () => {
+  const f = await setup();
+  try {
+    await f.policy(true);
+    const editor = await f.signIn("Alex");
+    await f.db.share({ modelId: projectId, userId: editor.userId, invitedBy: f.owner.userId, role: "edit" });
+    const source = await f.branch("work/shared");
+    const { id, version } = await f.create(source);
+    await f.edit(source, "human", editor.userId);
+    await f.book.settleUpdates();
+    expect(await f.pull({ action: "pullGet", id })).toMatchObject({ version, branchHead: 2, outdated: true });
+    await f.edit(source, "human", f.owner.userId);
+    await f.book.settleUpdates();
+    expect(await f.pull({ action: "pullGet", id })).toMatchObject({ branchHead: 4, version: version + 1 });
+  } finally { await f.cleanup(); }
 }, 60_000);

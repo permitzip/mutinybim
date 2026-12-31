@@ -30,12 +30,12 @@ import {
   MAX_MERGE_RESOLUTIONS,
   undoneRevisions,
   type BranchApprovals,
-  branchReviewRulesOf,
-  branchReviewRulesSchema,
-  sameBranchReviewRules,
-  type BranchReviewRule,
   type QuantityDeltaEvidence,
   type ReaderParty,
+  branchReviewRulesOf,
+  normalizeBranchReviewPatterns,
+  sameBranchReviewRules,
+  type BranchReviewRules,
 } from "@permitzip/bim-kernel";
 import {
   compareDesignOptionModels, readDesignOptionCarbonInput, readDesignOptionMaintenanceInput, readDesignOptionMetrics,
@@ -128,11 +128,20 @@ export interface BranchApprovalsSpec {
    * the active development branch and rebases. Closure always asks.
    */
   readonly approvals: BranchApprovals;
-  /** Replace the ordered rules for submitting pull requests. Omit to preserve them, or pass [] to always ask. */
-  readonly reviewRules?: readonly BranchReviewRule[];
 }
 
-const APPROVAL_OPTIONS = knownOptionKeys<BranchApprovalsSpec>({ approvals: true, reviewRules: true });
+export interface BranchReviewRulesSpec {
+  /**
+   * Source branch names or glob patterns (`*`, `?`) allowed to submit and
+   * update merge reviews automatically without a separate confirmation (#4417).
+   * Pass `[]` to restore asking for confirmation on every review submission.
+   * Completely independent of `branches.setApprovals` and never approves or
+   * lands a merge.
+   */
+  readonly autoSubmitBranches: readonly string[];
+}
+
+const REVIEW_RULES_OPTIONS = knownOptionKeys<BranchReviewRulesSpec>({ autoSubmitBranches: true });
 
 export interface BranchUndoSpec {
   /** One of your own saved revisions; default: your newest one that isn't an undo and still stands. */
@@ -197,9 +206,11 @@ export interface BranchProposeMergeSpec {
   readonly summary?: string;
   /** Optional sibling open working branch sharing the same parent (id or exact name). Absent: the branch's parent (or Main). */
   readonly target?: string;
+  /** Set `true` to force an explicit human confirmation prompt even when the source branch matches Main's automatic review submission rule. */
+  readonly confirm?: boolean;
 }
 
-const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true, target: true });
+const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true, target: true, confirm: true });
 
 export interface BranchApproveMergeSpec {
   /**
@@ -860,8 +871,7 @@ export const branches = {
    * Requests a merge proposal into the parent branch or Main. Once the parent branch has merged into its own parent
    * (Main), the proposal goes there, compared from where this branch started: the parent's work is already there.
    * The author or owner can refresh a stale open pull request.
-   * A person approves submission unless Main allows it for this source name.
-   * Submitting for review never applies the merge.
+   * The person approves each apply; it never applies the merge.
    * Read hosted preview findings in `proposal.check_results`. The checks saved on
    * `branches.current(ctx)?.proposal` may cover an older source revision.
    */
@@ -875,10 +885,14 @@ export const branches = {
     if (spec?.target !== undefined) {
       target = validateBranchText(spec.target, "Merge target", 80);
     }
+    if (spec?.confirm !== undefined && typeof spec.confirm !== "boolean") {
+      throw new ScriptBuildError("branches.proposeMerge: confirm must be true or false.");
+    }
     recordBranchAction(ctx, "branches.proposeMerge", {
       action: "propose_merge",
       ...(target !== undefined ? { target } : {}),
       ...(summary !== undefined ? { summary } : {}),
+      ...(spec?.confirm === true ? { confirm: true } : {}),
     });
   },
 
@@ -1018,18 +1032,16 @@ export const branches = {
     return onWorkingIfAny(ctx, (model) => branchApprovalsOf(model.settings)) ?? branchApprovalsOf(undefined);
   },
 
-  /** Ordered rules for submitting branch work for review. Read on Main for current settings. */
-  reviewRules(ctx: ScriptContext): readonly BranchReviewRule[] {
-    return onWorkingIfAny(ctx, model => branchReviewRulesOf(model.settings)) ?? [];
-  },
-
   /**
-   * Main's owner sets the approval rule for development branch edits and,
-   * optionally, separate rules for submitting pull requests. Changing either
-   * always asks a person. Neither rule approves a merge into Main.
+   * Main's owner only (a model manager): turn per-step approval on branches
+   * on (default `"each_step"`) or off (`"none"`) for all eligible development branches. Run it
+   * on Main; a person approves it, it lands as one revision in Main's
+   * history, and anyone else is refused by the model server. No-op when the
+   * rule is already `approvals`. Sign-offs and locks, library writes, file
+   * exports, proposing a merge and closing a branch ask every time
+   * whatever the rule.
    */
   setApprovals(ctx: ScriptContext, spec: BranchApprovalsSpec): void {
-    if (spec && typeof spec === "object") assertKnownOptions(spec, APPROVAL_OPTIONS, "branches.setApprovals");
     const approvals = spec?.approvals;
     if (approvals !== "each_step" && approvals !== "none") {
       throw new ScriptBuildError('branches.setApprovals: approvals must be "each_step" (ask at each step) or "none" (no per-step approval on branches).');
@@ -1038,13 +1050,53 @@ export const branches = {
       throw new ScriptBuildError('branches.setApprovals: the rule is set on Main. Run this script with branch: "main".');
     }
     const current = branches.approvals(ctx);
-    const next = branchReviewRulesSchema.optional().safeParse(spec.reviewRules);
-    if (!next.success) throw new ScriptBuildError(`branches.setApprovals: invalid reviewRules. ${next.error.issues[0]?.message}`);
-    const expectedReviewRules = branches.reviewRules(ctx);
-    if (current === approvals && (!next.data || sameBranchReviewRules(expectedReviewRules, next.data))) return;
+    if (current === approvals) return;
+    ctx.edit({ type: "set_branch_approvals", approvals, expected: current });
+  },
+
+  /**
+   * The independent branch review submission rule in force (#4417), read on
+   * Main: `autoSubmitBranches` lists the source branch names or glob patterns
+   * (`*`, `?`) allowed to submit and update merge reviews automatically without
+   * a separate confirmation. Empty on unconfigured models (default: ask every
+   * time). On a branch this reads the snapshot Main had when the branch started;
+   * previews check Main's live rule.
+   */
+  reviewRules(ctx: ScriptContext): BranchReviewRules {
+    return onWorkingIfAny(ctx, (model) => branchReviewRulesOf(model.settings)) ?? branchReviewRulesOf(undefined);
+  },
+
+  /**
+   * Main's owner only (a model manager): choose which open development branches
+   * may submit and update merge reviews automatically by source branch name or
+   * glob pattern (`*`, `?`, #4417). Pass `{ autoSubmitBranches: [] }` to restore
+   * asking for confirmation on every review submission. Completely independent
+   * of `branches.setApprovals` (unattended edits) and never approves or lands a
+   * merge. Run on Main; a person approves the policy change itself, and it lands
+   * as one revision in Main's history. No-op when unchanged.
+   */
+  setReviewRules(ctx: ScriptContext, spec: BranchReviewRulesSpec): void {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+      throw new ScriptBuildError("branches.setReviewRules requires { autoSubmitBranches: [...] }.");
+    }
+    assertKnownOptions(spec, REVIEW_RULES_OPTIONS, "branches.setReviewRules");
+    if (!isReadonlyArray(spec.autoSubmitBranches)) {
+      throw new ScriptBuildError("branches.setReviewRules: autoSubmitBranches must be an array of branch names or patterns.");
+    }
+    if (workingSlice(ctx, "branches.setReviewRules")?.branch) {
+      throw new ScriptBuildError('branches.setReviewRules: the rule is set on Main. Run this script with branch: "main".');
+    }
+    const checked = normalizeBranchReviewPatterns(spec.autoSubmitBranches);
+    if (!checked.ok) {
+      throw new ScriptBuildError(`branches.setReviewRules: ${checked.message}`);
+    }
+    const current = branches.reviewRules(ctx);
+    const next: BranchReviewRules = { autoSubmitBranches: checked.patterns };
+    if (sameBranchReviewRules(current, next)) return;
     ctx.edit({
-      type: "set_branch_approvals", approvals, expected: current,
-      ...(next.data ? { reviewRules: next.data, expectedReviewRules } : {}),
+      type: "set_branch_review_rules",
+      autoSubmitBranches: [...next.autoSubmitBranches],
+      expected: [...current.autoSubmitBranches],
     });
   },
 

@@ -23,8 +23,8 @@
  * summary can be set. Filters such as onlyIds are refused. The
  * hosted preview submits nothing. Inspect proposal.check_results for the
  * source revision, counts, complete flag and top findings. Missing or null
- * means unavailable. Submission asks a person unless Main allows it for
- * this source branch. On hosted MutinyBIM applying saves the same proposal as Propose merge in the editor's
+ * means unavailable. A person approves every apply. On hosted MutinyBIM the
+ * approved apply saves the same proposal as Propose merge in the editor's
  * branch header, for the person, naming the assistant. Its reviewers see it
  * in Checklist › Merges waiting for you. On a stale open pull request, its
  * author or the owner can run "propose" again. Check proposal.refreshes and

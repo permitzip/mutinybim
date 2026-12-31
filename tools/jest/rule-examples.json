@@ -191,6 +191,9 @@
     "aic-below-available",
     "ocpd-ignitable-material"
   ],
+  "packages/bim-lint/__tests__/label-outside-room.test.ts": [
+    "label-outside-room"
+  ],
   "packages/bim-lint/__tests__/rules.test.ts": [
     "buried-equipment",
     "clash-self",
