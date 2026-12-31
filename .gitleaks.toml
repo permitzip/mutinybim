@@ -30,6 +30,8 @@ regexes = [
   '''^parkingRatioPer1000Sf$''',
   # A function name imported after linkedIndexesFromSources, which reads as "linkedIn" and an ID. Not a credential.
   '''^readLintConfig$''',
+  # IEEE C57.110 transformer derating calc sheet step key, not a credential.
+  '''^c57_derating$''',
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).
