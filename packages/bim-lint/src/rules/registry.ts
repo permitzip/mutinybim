@@ -212,6 +212,12 @@ export interface RuleDef {
     readonly fullScopeOn?: readonly LintElementKind[];
   };
   /**
+   * Strictly off by default in every ruleset (`default`, `coordination`, `documents`,
+   * `issue`, `constructability`) unless explicitly enabled via `rule_overrides[id].enabled = true`
+   * (or requested by name in `onlyRules` from a script).
+   */
+  readonly offByDefault?: boolean;
+  /**
    * Where the rule runs among the others, lower first (built-in groups are
    * 100–1200 in steps of 100). A rule without one runs after every ranked
    * rule, in the order it was contributed.
@@ -310,7 +316,7 @@ function membershipOf(ruleset: Ruleset): RulesetMembership {
 }
 
 export function ruleInRuleset(rule: RuleDef, ruleset: Ruleset): boolean {
-  return includedInRuleset(rule, membershipOf(ruleset));
+  return !rule.offByDefault && includedInRuleset(rule, membershipOf(ruleset));
 }
 
 function includedInRuleset(rule: RuleDef, { packs, withPackRules, byCategory }: RulesetMembership): boolean {
@@ -547,7 +553,7 @@ export function resolveRuleConfig(
   setBy?: readonly RuleSettingSource[],
 ): RuleConfigEntry {
   const off = new Set(config.disabled_rules);
-  const inRuleset = includedInRuleset(rule, membershipOf(config.ruleset));
+  const inRuleset = !rule.offByDefault && includedInRuleset(rule, membershipOf(config.ruleset));
   const override = config.rule_overrides?.[rule.id];
   const enabled =
     override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(rule.id);
@@ -606,7 +612,7 @@ export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig
   const out: RuleDef[] = [];
   for (const r of rules) {
     const override = overrides?.[r.id];
-    const inRuleset = includedInRuleset(r, membership);
+    const inRuleset = !r.offByDefault && includedInRuleset(r, membership);
     const enabled = override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(r.id);
     if (!enabled) continue;
     // A rule can escalate a finding above its declared severity. An explicit setting covers those findings;

@@ -9,11 +9,22 @@ import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifference
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
 import {
-  checkSubstitution,
   compareSubmittalRevisions,
-  draftBrandNeutralSpec,
   submittalCoverage,
+  submittalCoverageScheduleDefinition,
   submittalLineReview,
+  type PartCategory,
+  type SubmittalCoverage,
+  type SubmittalCoverageOptions,
+  type SubmittalCoverageScheduleOptions,
+  type SubmittalCoverageScope,
+  type SubmittalLineReview,
+  type SubmittalLineReviewInput,
+  type SubmittalPagePin,
+  type SubmittalRevisionCompareInput,
+  type SubmittalRevisionComparison,
+  checkSubstitution,
+  draftBrandNeutralSpec,
   type BrandNeutralSpecDraft,
   type BrandNeutralSpecDraftInput,
   type ProposedConnectionInput,
@@ -21,13 +32,6 @@ import {
   type SpecExpectedField,
   type SpecExplicitRequirement,
   type SpecTolerance,
-  type SubmittalCoverage,
-  type SubmittalCoverageScope,
-  type SubmittalLineReview,
-  type SubmittalLineReviewInput,
-  type SubmittalPagePin,
-  type SubmittalRevisionCompareInput,
-  type SubmittalRevisionComparison,
   type SubstitutionCheckInput,
   type SubstitutionCheckResult,
 } from "@permitzip/bim-kernel";
@@ -413,6 +417,7 @@ import {
   reviewStyledGantt as reviewWorkbookGantt,
   pdfGanttSourceOf,
   reviewPdfGantt as reviewPdfGanttLayout,
+  suggestPdfGanttBands as suggestPdfGanttBandsLayout,
   SCHEDULE_VARIES_TEXT,
   reviewNativeStageDateRebase,
   scheduleProfile,
@@ -443,7 +448,20 @@ import {
   type ScheduleBaselinePin,
   type ScheduleRebasePreview,
   type StyledGanttReview,
+  type PdfGanttBandSuggestion,
   type PdfGanttReview,
+  type SuggestPdfGanttBandsOptions,
+} from "@permitzip/bim-kernel/schedules";
+export type {
+  PdfGanttBandSuggestion,
+  PdfGanttEndpoint,
+  PdfGanttPageRegion,
+  PdfGanttReview,
+  PdfGanttRowReview,
+  PdfGanttRowStatus,
+  PdfGanttSource,
+  PdfGanttSuggestedBand,
+  SuggestPdfGanttBandsOptions,
 } from "@permitzip/bim-kernel/schedules";
 export type { ScheduleCsvExport, ScheduleCsvExportColumn, ScheduleCsvProtectedCell, ScheduleCsvSkippedColumn } from "@permitzip/bim-kernel/schedules";
 export type { ScheduleCsvCell, ScheduleCsvCheck, ScheduleCsvCheckLine, ScheduleCsvCheckSpec, ScheduleCsvCheckStatus, ScheduleCsvColumnMap, ScheduleCsvFillSpec, ScheduleCsvLine, ScheduleCsvLineStatus, ScheduleCsvReceipt } from "@permitzip/bim-kernel/schedules";
@@ -617,6 +635,7 @@ type DimOf = NonNullable<AddDrawingItem["dim"]>;
 const REVIEW_ASSIGNMENTS_OPTIONS = new Set(["template", "assignments", "deliveries", "evidence", "includeStored"]);
 const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arrivals", "responses"]);
 const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
+const SUGGEST_PDF_GANTT_BANDS_OPTIONS = knownOptionKeys<SuggestPdfGanttBandsOptions>({ layers: true, maxBands: true });
 const CAD_UNIT_BY_MM: Readonly<Record<number, CadUnit>> = { 1: "mm", 10: "cm", 1000: "m", 25.4: "in", 304.8: "ft" };
 
 const PLAN_FRAME_OPTIONS = knownOptionKeys<ReadPlanFrame>({
@@ -2292,11 +2311,16 @@ export interface PlanViewSpec {
   /**
    * Which vertical-view disciplines (`["architecture"]`, …) display their section/elevation callout markers on this plan;
    * absent or `["all"]`, every one, and `[]`, none.
-   * On a plan with a `discipline`, also which other disciplines' members (beams, columns, walls, slabs, footings) print their
-   * automatic labels (`["structure"]` prints the beam sizes on a mechanical plan); absent, they print as reference without them.
-   * It also brings back beams, columns and trusses above the plan's cut, which another discipline's plan leaves out.
+   * On a plan with a `discipline`, it also brings back listed disciplines' beams, columns and trusses above the plan's cut, and a
+   * discipline named here prints its members' automatic labels unless `referenceLabels` says otherwise. `"all"` prints no other labels.
    */
   readonly showReferenceDisciplines?: readonly string[];
+  /**
+   * On a plan with a `discipline`: which other disciplines' members (beams, columns, walls, slabs, footings) print their automatic
+   * labels (`["structure"]`; `["all"]`, every one; `[]`, none). Labels only: it never changes what shows. Absent, those named in
+   * `showReferenceDisciplines`.
+   */
+  readonly referenceLabels?: readonly string[];
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). Absent: 1. */
@@ -2413,6 +2437,8 @@ export interface ViewChanges {
   readonly stackedRunSpacingMm?: number;
   readonly stackedRunCallout?: boolean;
   readonly showReferenceDisciplines?: readonly string[];
+  /** Which other disciplines' members print their automatic labels; `null`: back to those named in `showReferenceDisciplines`. */
+  readonly referenceLabels?: readonly string[] | null;
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   /** Sections and elevations: discipline ids of plans on which this view's mark prints (`["architecture"]`, `["all"]`, `[]` to hide on every plan, or `null` to reset to all matching-level plans). */
@@ -2493,7 +2519,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
-  offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
+  offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, halftoneElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
 });
@@ -2882,6 +2908,8 @@ export interface ViewTemplateSpec {
   readonly stackedRunSpacingMm?: number;
   readonly stackedRunCallout?: boolean;
   readonly showReferenceDisciplines?: readonly string[];
+  /** Which other disciplines' members print their automatic labels; `null`: back to those named in `showReferenceDisciplines`. */
+  readonly referenceLabels?: readonly string[] | null;
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   readonly symbolScale?: number;
@@ -3016,6 +3044,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: spec.stackedRunSpacingMm } : {}),
     ...(spec.stackedRunCallout !== undefined ? { stackedRunCallout: spec.stackedRunCallout } : {}),
     ...(spec.showReferenceDisciplines !== undefined ? { showReferenceDisciplines: [...spec.showReferenceDisciplines] } : {}),
+    ...(spec.referenceLabels !== undefined ? { referenceLabels: spec.referenceLabels && [...spec.referenceLabels] } : {}),
     ...(spec.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: spec.hideUnplacedMarks } : {}),
     ...(spec.symbolScale !== undefined ? { symbolScale: spec.symbolScale } : {}),
     ...(spec.hide !== undefined ? { hiddenCategories: spec.hide } : {}),
@@ -3041,7 +3070,7 @@ const HIDE_LATER_NAMES = { ...HIDE_CATEGORY_NAMES, hide: HIDE_AFTER, hiddenCateg
 const PLAN_VIEW_KEYS = {
   level: true, name: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, equipmentBelowBottom: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
-  stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true, symbolScale: true, hide: true, hideElements: true,
+  stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true, symbolScale: true, hide: true, hideElements: true,
   showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, crop: true, cropPolygon: true, viewTemplate: true,
   id: true,
 } as const;
@@ -3077,7 +3106,7 @@ const VIEW_TEMPLATE_OPTIONS = knownOptionKeys<ViewTemplateSpec>({
   id: true, name: true, description: true, viewTypes: true, locks: true, discipline: true, browserGroup: true, scale: true, cutHeight: true,
   viewTop: true, viewTopRef: true, viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, detailLevel: true, visualStyle: true,
   surfaceColors: true, showHiddenLines: true, hiddenLineCategories: true, cutPattern: true, cutFill: true, embeddedBeyond: true, lineWeights: true,
-  showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true,
+  showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true,
   symbolScale: true, hide: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, packProps: true,
   sourceLibraryId: true,
 });
@@ -3136,6 +3165,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: spec.stackedRunSpacingMm } : {}),
     ...(spec.stackedRunCallout !== undefined ? { stackedRunCallout: spec.stackedRunCallout } : {}),
     ...(spec.showReferenceDisciplines ? { showReferenceDisciplines: [...spec.showReferenceDisciplines] } : {}),
+    ...(spec.referenceLabels ? { referenceLabels: [...spec.referenceLabels] } : {}),
     ...(spec.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: spec.hideUnplacedMarks } : {}),
     ...(spec.symbolScale !== undefined ? { symbolScale: spec.symbolScale } : {}),
     ...(spec.hide ? { hiddenCategories: spec.hide } : {}),
@@ -3435,9 +3465,47 @@ function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
     ...(b.requirementRefs?.length ? { requirementRefs: [...b.requirementRefs] } : {}),
   };
 }
-const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
+/** What `documents.submittalCoverage` takes. */
+export interface SubmittalCoverageInput {
+  readonly scope: SubmittalCoverageScope;
+  /** Flag an in-scope product type as long-lead when its stored, sourced lead time (from `parts.setLeadTime`) exceeds this. Absent: nothing is flagged long-lead. */
+  readonly longLeadOver?: { readonly weeks: number };
+}
+
+/** What `documents.submittalCoverageSchedule` takes. */
+export interface SubmittalCoverageScheduleInput {
+  /** Only these product type ids. Omitted: not filtered by type id. Empty list: no rows. */
+  readonly typeIds?: readonly string[];
+  /** Only these part categories. Omitted: every part category. Empty list: no rows. */
+  readonly categories?: readonly PartCategory[];
+  /** Only these object classes (and subclasses). Omitted: derived from `categories` or all part classes. */
+  readonly classes?: readonly string[];
+  /** Only these family names. Omitted: every family. Empty list: no rows. */
+  readonly families?: readonly string[];
+  /** Highlight long-lead types whose stored, sourced lead time exceeds this. Absent: no lead-time columns. */
+  readonly longLeadOver?: { readonly weeks: number };
+  readonly name?: string;
+  readonly id?: string;
+}
+
+const COVERAGE_THRESHOLD_OPTIONS = knownOptionKeys<{ readonly weeks: number }>({ weeks: true });
+const COVERAGE_OPTIONS = knownOptionKeys<SubmittalCoverageInput>({ scope: true, longLeadOver: true });
 const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
 const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true, pages: true });
+const COVERAGE_SCHEDULE_OPTIONS = knownOptionKeys<SubmittalCoverageScheduleInput>({ typeIds: true, categories: true, classes: true, families: true, longLeadOver: true, name: true, id: true });
+
+function coverageLongLeadWeeks(helper: string, longLeadOver: { readonly weeks: number } | undefined): number | undefined {
+  if (longLeadOver === undefined) return undefined;
+  if (typeof longLeadOver !== "object" || longLeadOver === null || Array.isArray(longLeadOver)) {
+    throw new ScriptRunError(`${helper}: longLeadOver must be { weeks: number }.`);
+  }
+  assertKnownOptions(longLeadOver, COVERAGE_THRESHOLD_OPTIONS, `${helper}.longLeadOver`);
+  const { weeks } = longLeadOver;
+  if (typeof weeks !== "number" || !Number.isFinite(weeks) || weeks < 0) {
+    throw new ScriptRunError(`${helper}: longLeadOver.weeks must be a number of weeks, 0 or more.`);
+  }
+  return weeks;
+}
 const LINE_OPTIONS = knownOptionKeys<SubmittalLineReviewInput["lines"][number]>({ id: true, label: true, partIds: true, typeId: true, variantId: true, quantity: true, need: true });
 const PAGE_PIN_OPTIONS = knownOptionKeys<SubmittalPagePin>({ page: true, digest: true, documentId: true, label: true, role: true });
 const REVISION_COMPARE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput>({ previous: true, current: true, reviewDate: true, selection: true, catalog: true, condition: true });
@@ -4202,6 +4270,8 @@ export interface ViewSettingsReport {
   readonly stackedRunCallout: boolean;
   /** Plans: whether section and elevation marks of views not placed on any sheet are hidden. */
   readonly hideUnplacedMarks: boolean;
+  readonly showReferenceDisciplines: readonly string[] | null;
+  readonly referenceLabels: readonly string[] | null;
   /** Sections and elevations: discipline ids whose plans show this view's mark, or null when unrestricted. */
   readonly showInDisciplines: readonly string[] | null;
   readonly hiddenCategories: readonly ViewCategory[];
@@ -4259,7 +4329,7 @@ export interface ExportModelSpec {
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
   readonly zip?: boolean;
-  /** `layout-points-csv`, `layout-points-dxf`, or `layout-points-landxml` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
+  /** `layout-points-csv`, `layout-points-dxf`, `layout-points-landxml`, `layout-points-geojson`, or `layout-points-gsi` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
@@ -4579,7 +4649,8 @@ export const documents = {
    * (`"column_center"` or `{ columns: ids }`), named parts' insertion points (code `part`), and run supports' ceiling
    * anchor drill points (`<support>-A1`, code `anchor`). Honours explicit stored `layout.point_name` values so point IDs
    * stay stable across re-exports and flags duplicates cleanly. Export them with `documents.exportModel` in
-   * `"layout-points-csv"`, `"layout-points-dxf"`, or `"layout-points-landxml"`, or plot a live field sheet with
+   * `"layout-points-csv"`, `"layout-points-dxf"`, `"layout-points-landxml"`, `"layout-points-geojson"`, or
+   * `"layout-points-gsi"`, or plot a live field sheet with
    * `documents.layoutPointsSheet`.
    */
   layoutPoints(ctx: ScriptContext, spec: LayoutPointsSpec): LayoutPointSet {
@@ -6305,6 +6376,7 @@ export const documents = {
           gridHeadOffsetsMm: Object.fromEntries(Object.entries(changes.gridHeadOffsets).map(([id, value]) => [id, mm(value, "Grid head paper offset")])),
         } : {}),
         ...(changes.showReferenceDisciplines !== undefined ? { showReferenceDisciplines: [...changes.showReferenceDisciplines] } : {}),
+        ...(changes.referenceLabels !== undefined ? { referenceLabels: changes.referenceLabels && [...changes.referenceLabels] } : {}),
         ...(changes.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: changes.hideUnplacedMarks } : {}),
         ...(sectionUpdate !== undefined ? { section: sectionUpdate } : {}),
         ...(changes.symbolScale !== undefined ? { symbolScale: changes.symbolScale } : {}),
@@ -6615,6 +6687,8 @@ export const documents = {
         stackedRunSpacingMm: props.stackedRunSpacingMm ?? 1.6,
         stackedRunCallout: props.stackedRunCallout === true,
         hideUnplacedMarks: props.hideUnplacedMarks === true,
+        showReferenceDisciplines: props.showReferenceDisciplines ? [...props.showReferenceDisciplines] : null,
+        referenceLabels: props.referenceLabels ? [...props.referenceLabels] : null,
         showInDisciplines: props.section?.showInDisciplines !== undefined ? [...props.section.showInDisciplines] : null,
         hiddenCategories: props.hiddenCategories ?? [],
         hiddenElementIds: props.hiddenElementIds ?? [],
@@ -7064,6 +7138,38 @@ export const documents = {
       catch (error) { throw new ScriptRunError(`documents.reviewPdfGantt: ${error instanceof Error ? error.message : String(error)}`); }
     });
   },
+  /**
+   * Read-only vector bar suggestion on a linked PDF Gantt page (#2357). Inspects extracted vector linework
+   * (inline or content-addressed `underlay_vectors` records) to locate horizontal rectangular or parallel-edge
+   * bars and match left-column row labels. Every suggested bar returns normalized `0..1` top-left page fractions
+   * with BOTH endpoints strictly `state: "pending"` (never guesses calendar dates). Fails closed
+   * (`status: "unavailable"`) on non-PDF underlays, raster/vectorless PDFs, missing vector records or missing
+   * page bounds.
+   */
+  suggestPdfGanttBands(ctx: ScriptContext, underlayId: string, options?: SuggestPdfGanttBandsOptions): PdfGanttBandSuggestion {
+    const helper = "documents.suggestPdfGanttBands";
+    if (options !== undefined) {
+      if (options === null || typeof options !== "object" || Array.isArray(options)) {
+        throw new ScriptRunError(`${helper}: options must be an object ({ layers?, maxBands? }).`);
+      }
+      assertKnownOptions(options, SUGGEST_PDF_GANTT_BANDS_OPTIONS, helper);
+      if (options.layers !== undefined) {
+        if (!Array.isArray(options.layers) || options.layers.length === 0 || options.layers.some((l) => typeof l !== "string" || l.trim() === "")) {
+          throw new ScriptRunError(`${helper}: layers must be a non-empty list of layer names.`);
+        }
+      }
+      if (options.maxBands !== undefined && (typeof options.maxBands !== "number" || !Number.isInteger(options.maxBands) || options.maxBands < 1 || options.maxBands > 1000)) {
+        throw new ScriptRunError(`${helper}: maxBands must be an integer between 1 and 1000.`);
+      }
+    }
+    if (typeof underlayId !== "string" || underlayId.trim() === "") {
+      throw new ScriptRunError(`${helper}: pass the linked PDF underlay id from documents.underlays.`);
+    }
+    return onWorking(ctx, helper, (model) => {
+      try { return suggestPdfGanttBandsLayout(model.elements, model.elements[underlayId], options); }
+      catch (error) { throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`); }
+    });
+  },
   /** Record a construction RFI, assumption, or field-verify question anchored to model elements or a plan point. */
   addQuestion(
     ctx: ScriptContext,
@@ -7243,23 +7349,73 @@ export const documents = {
    * Which products and requirements have a submittal (#2303). `scope` says what should be submitted: type ids, single
    * elements, part categories, classes, requirement keys, or any mix. Covered means named by a current submittal or
    * item, whatever its review says; the states are listed beside it, and an approved substitution reads
-   * `covered: "divergence"`. Also lists items naming nothing in the model or nothing in scope, items still pending,
-   * and items sent back on one revision that no later revision has (a revision supersedes the earlier record through
-   * a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
+   * `covered: "divergence"`. Pass `longLeadOver: { weeks }` to link stored bill-of-materials lead times
+   * (`parts.setLeadTime`) so `longLeadWithoutSubmittal` and `longLeadOpen` highlight long-lead products that still
+   * lack a submittal or approval. Also lists items naming nothing in the model or nothing in scope, items still
+   * pending, and items sent back on one revision that no later revision has (a revision supersedes the earlier record
+   * through a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
    */
-  submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage {
+  submittalCoverage(ctx: ScriptContext, spec: SubmittalCoverageInput): SubmittalCoverage {
     const helper = "documents.submittalCoverage";
     if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
     assertKnownOptions(spec, COVERAGE_OPTIONS, helper);
-    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs } }.`);
+    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs }, longLeadOver? }.`);
     assertKnownOptions(spec.scope, COVERAGE_SCOPE_OPTIONS, `${helper} scope`);
+    const longLeadOverWeeks = coverageLongLeadWeeks(helper, spec.longLeadOver);
+    const opts: SubmittalCoverageOptions = longLeadOverWeeks !== undefined ? { longLeadOverWeeks } : {};
     return onCompleteWorking(ctx, helper, (model) => {
       try {
-        return submittalCoverage(model.elements, spec.scope);
+        return submittalCoverage(model.elements, spec.scope, opts);
       } catch (error) {
         throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
       }
     });
+  },
+  /**
+   * Create a live submittal coverage schedule view (#2303): one row per in-scope placed product type, printing its
+   * count, coverage status (`SUBMITTED, APPROVED`, `SUBMITTED, OPEN`, `NOT SUBMITTED`, `APPROVED SUBSTITUTION`), and
+   * current submittals and review states directly from the live model. With `longLeadOver: { weeks }`, adds stored
+   * lead time and flags `LONG LEAD — NO SUBMITTAL` and `LONG LEAD — OPEN` so procurement risks stand out on sheets.
+   * Returns the view id.
+   */
+  submittalCoverageSchedule(ctx: ScriptContext, input: SubmittalCoverageScheduleInput = {}): string {
+    const helper = "documents.submittalCoverageSchedule";
+    if (typeof input !== "object" || input === null || Array.isArray(input)) throw new ScriptRunError(`${helper} takes an options object.`);
+    assertKnownOptions(input, COVERAGE_SCHEDULE_OPTIONS, helper);
+    const longLeadOverWeeks = coverageLongLeadWeeks(helper, input.longLeadOver);
+    const checkList = (name: string, value: unknown): readonly string[] | undefined => {
+      if (value === undefined) return undefined;
+      if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) throw new ScriptRunError(`${helper}: ${name} must be a list of strings.`);
+      return value as readonly string[];
+    };
+    const typeIds = checkList("typeIds", input.typeIds);
+    const categories = checkList("categories", input.categories) as readonly PartCategory[] | undefined;
+    const classes = checkList("classes", input.classes);
+    const families = checkList("families", input.families);
+    if (input.name !== undefined && (typeof input.name !== "string" || input.name.trim() === "")) {
+      throw new ScriptRunError(`${helper}: name must be non-empty text.`);
+    }
+    if (input.id !== undefined && (typeof input.id !== "string" || input.id.trim() === "")) {
+      throw new ScriptRunError(`${helper}: id must be non-empty text.`);
+    }
+    const opts: SubmittalCoverageScheduleOptions = {
+      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      ...(typeIds !== undefined ? { typeIds } : {}),
+      ...(categories !== undefined ? { categories } : {}),
+      ...(classes !== undefined ? { classes } : {}),
+      ...(families !== undefined ? { families } : {}),
+      ...(longLeadOverWeeks !== undefined ? { longLeadOverWeeks } : {}),
+    };
+    const definition = onWorking(ctx, helper, () => {
+      try {
+        return submittalCoverageScheduleDefinition(opts);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+    const viewId = input.id ?? ctx.id("submittal-coverage");
+    ctx.edit({ type: "create_view", viewId, name: definition.name, viewType: "schedule", props: { scheduleV2: definition } });
+    return viewId;
   },
   /**
    * One supplier submittal's bill lines against the selected parts and types, and each line's stated catalog variant
@@ -9760,9 +9916,14 @@ export const documents = {
     if (target === "png" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("view" in spec.scope)))) {
       throw new ScriptRunError('PNG requires scope: { sheet: "M-101" } or scope: { view: "Floor Plan - Level 1" }.');
     }
-    const isPointFile = target === "layout-points-csv" || target === "layout-points-dxf" || target === "layout-points-landxml";
+    const isPointFile =
+      target === "layout-points-csv"
+      || target === "layout-points-dxf"
+      || target === "layout-points-landxml"
+      || target === "layout-points-geojson"
+      || target === "layout-points-gsi";
     if (isPointFile && spec.points === undefined) throw new ScriptRunError(`A layout point file needs its points: documents.exportModel(ctx, { format: "${target}", points: documents.layoutPoints(ctx, { level, include }) }).`);
-    if (!isPointFile && spec.points !== undefined) throw new ScriptRunError('points is for format "layout-points-csv", "layout-points-dxf", or "layout-points-landxml" only.');
+    if (!isPointFile && spec.points !== undefined) throw new ScriptRunError('points is for format "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "layout-points-geojson", or "layout-points-gsi" only.');
     if (target !== "layout-points-csv" && spec.columns !== undefined) throw new ScriptRunError('columns is for format "layout-points-csv" only.');
     if (isPointFile && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError("A layout point file writes the points it is given, not a part of the model: leave scope out.");
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
