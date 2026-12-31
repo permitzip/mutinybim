@@ -18,7 +18,7 @@ import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contra
 import { folderChange } from "./upload-folders";
 import { z } from "zod";
 import { byteRange, canReadUpload, mediaType, uploadAudienceChange, uploadInput } from "./uploads";
-import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
+import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, importMeshFiles, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
@@ -69,7 +69,7 @@ import {
 } from "@permitzip/bim-pack-thermal";
 import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
-import { presenceSender, principalForAgentKey, readClientMessage, type ClientMessage, type HubConnection } from "@permitzip/bim-sync";
+import { presenceSender, principalForAgentKey, readClientMessage, type ClientMessage, type ConnectionPrincipal, type HubConnection } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
 import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { VIEW_ONLY_PROPOSE_REFUSAL, WebProposals, webProposalPreviewSchema, webProposalStartSchema, webProposalStopSchema, type WebLinkedReader } from "./ifc-proposals";
@@ -77,7 +77,7 @@ import { hostedEditorInputs } from "./editor-inputs";
 import { BODY_LIMIT } from "./body-limit";
 import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
 import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalPage, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
-import { ApprovalBook, approvalPicture, approvalTitle, hasPullPicture, needsReviewAccess } from "./assistant-approvals";
+import { ApprovalBook, approvalPicture, approvalTitle, hasReviewPicture, needsReviewAccess } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { modelAccessActions } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
@@ -571,11 +571,19 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const proposalStarts = new Throttle(20, 60_000);
   const proposalSource = ifc?.proposalSource;
   const importLandDeps = models.importLandDeps?.bind(models);
+  const hostedImportMeshes = content ? importMeshFiles({ content, db, accountQuota: Boolean(uploads) }) : undefined;
   const proposals = proposalSource && importLandDeps
     ? new WebProposals({
         source: (modelId, referenceId) => proposalSource(modelId, referenceId),
         mainHead: (modelId) => models.head(modelId),
-        landDeps: (modelId) => importLandDeps(modelId),
+        landDeps: (modelId) => {
+          const deps = importLandDeps(modelId);
+          if (!hostedImportMeshes) {
+            const { meshFiles: _omitted, ...withoutMeshes } = deps;
+            return withoutMeshes;
+          }
+          return deps.meshFiles ? deps : { ...deps, meshFiles: hostedImportMeshes };
+        },
         ...(options.ifcProposalReader ? { read: options.ifcProposalReader } : {}),
       })
     : null;
@@ -2896,6 +2904,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       return redirect(res, action === "cancel" ? `/models/${result.model_id}/share` : "/models");
     }
+    const coverPreview = pathname.match(/^\/models\/([a-z0-9-]+)\/cover-preview\/([a-f0-9-]{36})$/);
+    if (method === "GET" && coverPreview?.[1] && coverPreview[2]) {
+      if (!user) throw new Refusal(401, "Sign in to review this cover.");
+      if (!releaseReads.allow(ipOf(req))) throw new Refusal(429, "Please try again later.");
+      const image = await releaseActions.previewCover(user, coverPreview[1], coverPreview[2]);
+      return send(res, 200, "image/png", image, {
+        "cache-control": "private, no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin",
+      });
+    }
     const coverRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/releases\/([a-f0-9-]{36})\/cover(?:\/(f-[a-f0-9]{32}))?$/);
     if (coverRoute?.[1] && coverRoute[2]) {
       if (!user) throw new Refusal(401, "Sign in to manage covers.");
@@ -3543,7 +3560,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         // The editor's notice answers in the background and reads the result as JSON; a page form gets the page.
         const decision = form.get("decision");
         if (decision !== "approve" && decision !== "decline" && decision !== "return") throw new Refusal(400, "Choose Approve, Decline or Return for changes. Nothing changed.");
-        if (decision === "approve" && hasPullPicture(pending) && (form.get("pictureReview") !== pending.id || !approvalPicture(pending))) {
+        if (decision === "approve" && hasReviewPicture(pending) && (form.get("pictureReview") !== pending.id || !approvalPicture(pending))) {
           throw new Refusal(409, "Review the attached picture on the approval page before approving.");
         }
         if (decision !== "decline" && outdated) {
@@ -4196,7 +4213,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     readonly modelId: string;
     readonly userId: string;
     readonly access: ModelAccess;
-    readonly canWrite: boolean;
+    canWrite: boolean;
+    principal: ConnectionPrincipal;
     readonly auth: ConnectionAuth;
     active: boolean;
     readonly endpoint: ModelEndpoint;
@@ -4288,13 +4306,37 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     return rows.sort((a, b) => people(b) - people(a) || b.changed.localeCompare(a.changed));
   }
 
+  /**
+   * Reconcile a live branch connection against fresh copy admission.
+   * Keeps the socket open only when membership and read access still hold and either
+   * write rights are unchanged or the branch itself ended (merged/closed), downgrading
+   * the server principal to read-only in place so stale write rights never persist.
+   */
+  function reconcileCopyAdmission(entry: LiveModelConnection, copy: Awaited<ReturnType<WebModels["copyAdmission"]>>): boolean {
+    if (!entry.active || !copy) return false;
+    if (copy.canWrite === entry.canWrite) {
+      if (entry.hub.setPrincipal) {
+        entry.principal = { ...entry.principal, lineage: copy.lineage };
+        entry.hub.setPrincipal(entry.connectionId, entry.principal);
+      }
+      return true;
+    }
+    if (!copy.canWrite && entry.canWrite && copy.state !== "open" && entry.hub.setPrincipal) {
+      entry.canWrite = false;
+      entry.principal = { ...entry.principal, canWrite: false, lineage: copy.lineage };
+      entry.hub.setPrincipal(entry.connectionId, entry.principal);
+      return true;
+    }
+    return false;
+  }
+
   /** A copy grant changes only the live connections whose copy access changed. */
   async function refreshCopyAccess(modelId: string, userId: string): Promise<void> {
     await Promise.all([...(live.get(modelId) ?? [])].filter((entry) => entry.userId === userId && entry.modelId !== modelId)
       .map(async (entry) => {
         try {
           const next = await models.copyAdmission(modelId, entry.modelId, userId, entry.access !== "view");
-          if (next?.canWrite !== entry.canWrite) closeChanged(entry);
+          if (!reconcileCopyAdmission(entry, next)) closeChanged(entry);
         } catch (error) {
           closeChanged(entry);
           throw error;
@@ -4395,7 +4437,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (binding.active && access?.access === binding.access) {
           if (binding.modelId === binding.base) return true;
           const copy = await models.copyAdmission(binding.base, binding.modelId, person.id, access.access !== "view");
-          if (binding.active && copy?.canWrite === binding.canWrite) return true;
+          if (reconcileCopyAdmission(binding, copy)) return true;
         }
       } catch (err) {
         closeChanged(binding);
@@ -4468,7 +4510,21 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           if (!admitted) return deny("That branch was closed or no longer exists. Switch back to Main.");
           const hub = await models.hubFor(base, requested);
           if (!hub) return deny("That branch was closed or no longer exists. Switch back to Main.");
-          entry = { connectionId:conn.id, base, modelId: requested, userId: person.id, access: found.access, canWrite: admitted.canWrite, auth, active: true, endpoint, hub };
+          const verifiedNoteAccountId = requested === base && (resolvedActorId === person.id || parseAgentSubject(resolvedActorId)?.personSubject === person.id) ? person.id : undefined;
+          const principal: ConnectionPrincipal = {
+            actorId: resolvedActorId,
+            fileAccountId: person.id,
+            actorKind: resolvedActorKind,
+            displayName: person.display_name,
+            ...(canonicalActor ? { canonicalActor } : {}),
+            canWrite: admitted.canWrite,
+            canManage: found.access === "owner",
+            ...(found.access === "owner" ? {} : { privateNotesHidden: true }),
+            reportWriteAccess: true,
+            lineage: admitted.lineage,
+            ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}),
+          };
+          entry = { base, modelId: requested, userId: person.id, access: found.access, canWrite: admitted.canWrite, connectionId: conn.id, principal, auth, active: true, endpoint, hub };
           const set = live.get(base) ?? new Set();
           set.add(entry);
           live.set(base, set);
@@ -4480,20 +4536,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           }
           joined = hub;
           onJoined?.();
-          const verifiedNoteAccountId = requested === base && (resolvedActorId === person.id || parseAgentSubject(resolvedActorId)?.personSubject === person.id) ? person.id : undefined;
-          joined.join(conn, {
-            actorId: resolvedActorId,
-            fileAccountId: person.id,
-            actorKind: resolvedActorKind,
-            displayName: person.display_name,
-            ...(canonicalActor ? { canonicalActor } : {}),
-            canWrite: admitted.canWrite,
-            canManage: found.access === "owner",
-            ...(seesPrivateNotes() ? {} : { privateNotesHidden: true }),
-            reportWriteAccess: true,
-            lineage: admitted.lineage,
-            ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}),
-          });
+          joined.join(conn, entry.principal);
         } else if (entry) {
           const message = readClientMessage(raw);
           if (message.ok && !routine(message.message) && !(await current(entry))) return;
@@ -4531,6 +4574,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     keepCopyExportBasis: (modelId, revision) => models.keepExactCopyRevision(baseModelOf(modelId), modelId, revision),
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     showcase: releaseActions.run,
+    stageCover: releaseActions.stageCover,
     modelAccess: modelAccessActions({
       db, creator, modelLimit: owner => accountModelLimit(config, owner), origin: config.origin,
       refresh: id => refreshOrganizationAccess(undefined, id),
