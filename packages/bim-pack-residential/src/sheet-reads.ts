@@ -30,24 +30,16 @@ export function additionalReads() {
 const collected = new WeakMap<Set<ElementId>, Elements>();
 
 export function sheetDependency(id: string): BlockDependencyDef {
-  function applies(subject: BimElement | undefined, calc?: string) {
-    if (calc !== undefined) return calc === id;
-    if (!subject) return false;
-    if (subjectKinds.has(subject.kind)) return true;
-    return subject.kind === "component" && (/^(struct|residential)\./.test(subject.classId ?? "")
-      || Object.keys(subject.values ?? {}).some((key) => key.startsWith("residential.")));
-  }
   return {
     id,
-    collect(elements, subject, out, opts) {
-      if (!applies(elements[subject], opts?.calc)) return false;
+    collect(elements, _subject, out, opts) {
+      if (opts?.calc !== id) return false;
       if (collected.get(out) !== elements) {
         for (const read of sheetReads(elements)) out.add(read);
         collected.set(out, elements);
       }
       return true;
     },
-    couldRead: (elements, subject, candidate, opts) =>
-      applies(elements[subject], opts?.calc) && kinds().has(candidate.kind),
+    couldRead: (_elements, _subject, candidate, opts) => opts?.calc === id && kinds().has(candidate.kind),
   };
 }

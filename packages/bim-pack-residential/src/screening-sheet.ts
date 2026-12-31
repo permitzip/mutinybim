@@ -38,12 +38,16 @@ function statusOf(findings: readonly Finding[], count: number): typeof statuses[
 
 function screen(model: ModelState): CalcSheetSpec {
   const { audit, effectiveSnapshot: snapshot } = auditWithExtractedBase(model, false);
+  const skipped = new Map<string, number>();
   const targets = new Map<string, number>();
   const rules = RESIDENTIAL_RULES.map((rule): RuleDef => ({
     ...rule,
     run(ctx, el) {
       if (rule === ENVELOPE_THERMAL_CHECK_RULE) ctx.once(UA_AUDIT_CACHE_KEY, () => audit);
-      rule.run(ctx, el, () => targets.set(rule.id, (targets.get(rule.id) ?? 0) + 1));
+      rule.run(ctx, el, (outcome?: "unchecked") => {
+        const counts = outcome === "unchecked" ? skipped : targets;
+        counts.set(rule.id, (counts.get(rule.id) ?? 0) + 1);
+      });
     },
   }));
   const engine = new LintEngine(rules);
@@ -52,9 +56,11 @@ function screen(model: ModelState): CalcSheetSpec {
   const findings = engine.check({ config: DEFAULT_LINT_CONFIG });
   const rows = rules.map(({ id }) => {
     const count = targets.get(id) ?? 0;
+    const unchecked = skipped.get(id) ?? 0;
     const found = findings.filter((f) => f.rule === id);
-    const status = enabled.has(id) ? statusOf(found, count) : "not checked";
+    const status = enabled.has(id) ? statusOf(found, unchecked ? 0 : count) : "not checked";
     const scope = !enabled.has(id) ? "Disabled" : found.some(isNotChecked) ? "Check failed"
+      : unchecked ? `${count} checked, ${unchecked} unchecked`
       : found.some(incomplete) ? "Incomplete check"
       : !count ? "No applicable subjects" : `${count} subject${count === 1 ? "" : "s"}`;
     return [id, status, String(found.length), scope];
@@ -119,6 +125,7 @@ let drawingScreening = false;
 const memo = new WeakMap<ModelState, { packs: PackSet; spec: CalcSheetSpec }>();
 
 export function residentialScreeningSheetSpec(model: ModelState, request: CalcSheetBuildRequest = {}): CalcSheetSpec | PackRefusal {
+  if (model.partialRead) return { refused: "Residential screening needs the whole model. Set reads: { all: true }." };
   if (request.subjectId !== undefined && !isLiveElement(model.elements[request.subjectId])) {
     return { refused: "The selected screening subject is missing or deleted." };
   }

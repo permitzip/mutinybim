@@ -6,9 +6,9 @@ import {
 } from "@permitzip/bim-pack-structural";
 import { z } from "zod";
 import { computeDeckTakeoff, type DeckTakeoffDefaults } from "../decks";
-import { TakeoffDimensionError } from "../shared";
+import { IncompleteTakeoffError, TakeoffDimensionError } from "../shared";
 import { deckTakeoffInput } from "../decks/takeoff";
-import { readStringValue, retained } from "../geometry";
+import { readStringValue, retained, stands } from "../geometry";
 import { computeRemodelScope } from "../energy-remodel";
 import { computeModelEnvelopeTakeoff, type EnvelopeDefaults } from "../envelope";
 import { computeModelInteriorTakeoff, type InteriorTakeoffDefaults } from "../interiors";
@@ -73,9 +73,10 @@ function compareRows(a: MasterTakeoffRow, b: MasterTakeoffRow): number {
  * quantities into one unified takeoff manifest with zero overlap.
  */
 export function computeMasterTakeoff(
-  model: Pick<ModelState, "elements" | "connections" | "settings">,
+  model: Pick<ModelState, "elements" | "connections" | "settings" | "partialRead">,
   defaults: MasterTakeoffDefaults = {},
 ): MasterTakeoffResult {
+  if (model.partialRead) throw new IncompleteTakeoffError("This takeoff needs the whole model. Set reads: { all: true }.");
   const units = unitSystemOf(model);
   const rows: MasterTakeoffRow[] = [];
   const push = makeRowPusher(rows);
@@ -97,7 +98,10 @@ export function computeMasterTakeoff(
 
   rows.sort(compareRows);
 
-  const ownedSets = elementsOfKind(model.elements, "component")
+  // Structural indexes see all sets on a host. Filter their context as well as
+  // the requested IDs, leaving the remodel quantities on the original model.
+  const structuralElements = Object.fromEntries(Object.entries(model.elements).filter(([, el]) => stands(model.elements, el)));
+  const ownedSets = elementsOfKind(structuralElements, "component")
     .flatMap((el) => {
       if (!el.classId || !retained(el) || !isWoodSet(el)) return [];
       const key = isWallFraming(el) ? FRAMING_KEYS.wall : isFloorFraming(el) ? FLOOR_KEYS.floor : ROOF_KEYS.roof;
@@ -105,7 +109,7 @@ export function computeMasterTakeoff(
     })
     .sort((a, b) => a.id.localeCompare(b.id));
   const { lines, missing } = ownedSets.length
-    ? woodTakeoffOf(model.elements, ownedSets.map((set) => set.id), units)
+    ? woodTakeoffOf(structuralElements, ownedSets.map((set) => set.id), units)
     : { lines: [], missing: [] };
 
   return {
@@ -154,7 +158,7 @@ export const MASTER_TAKEOFF_READ: PackReadDef = {
     try {
       return computeMasterTakeoff(model, defaults);
     } catch (error) {
-      if (error instanceof TakeoffDimensionError) return { refused: error.message };
+      if (error instanceof TakeoffDimensionError || error instanceof IncompleteTakeoffError) return { refused: error.message };
       throw error;
     }
   },

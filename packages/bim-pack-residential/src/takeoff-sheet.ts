@@ -6,7 +6,7 @@ import { TAKEOFF_GROUP_LABELS } from "@permitzip/bim-pack-structural";
 import { qty, to } from "@permitzip/bim-units";
 import { RESIDENTIAL_TAKEOFF_SHEET_ID } from "./ids";
 import { additionalReads, sheetDependency, sheetReads } from "./sheet-reads";
-import { round2, TakeoffDimensionError } from "./shared";
+import { IncompleteTakeoffError, round2, TakeoffDimensionError } from "./shared";
 import { computeMasterTakeoff, type MasterTakeoffResult } from "./starters-takeoff/master-takeoff";
 
 export { RESIDENTIAL_TAKEOFF_SHEET_ID };
@@ -59,7 +59,7 @@ export function residentialTakeoffSheetSpec(model: ModelState, request: CalcShee
   try {
     result = computeMasterTakeoff(model);
   } catch (error) {
-    if (error instanceof TakeoffDimensionError) return { refused: error.message };
+    if (error instanceof TakeoffDimensionError || error instanceof IncompleteTakeoffError) return { refused: error.message };
     throw error;
   }
   const units = unitSystemOf(model);

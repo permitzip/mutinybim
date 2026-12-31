@@ -293,7 +293,7 @@ export const PROPERTY_LINE_SEPARATION_RULE: ScreeningRule = {
     if (readBooleanValue(elements, el, ARCH_SHARED_PARAM.isExternal) === false) return;
 
     const distMm = readNumberValue(elements, el, ENERGY_REMODEL_PARAM.fireSeparationDistanceMm);
-    if (distMm === undefined) return;
+    if (distMm === undefined) return screened?.("unchecked");
     screened?.();
     const sprinklered = readBooleanValue(elements, el, ENERGY_REMODEL_PARAM.sprinkleredDwelling) === true;
     const limits = resolveResidentialThresholds(ctx.model).separation;

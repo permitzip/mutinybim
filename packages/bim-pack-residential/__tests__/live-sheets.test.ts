@@ -46,6 +46,15 @@ const frame = (type: "floor" | "wall", host: string): Component => ({
       "struct.framing_top_plates": 2, "struct.framing_bearing": false },
 });
 
+it("does not report whole-house quantities or screening on a partial model, even with a complete scope", () => withPackSet(packs, () => {
+  const partial: ModelState = { ...cottage(), partialRead: true };
+  for (const answer of [
+    MASTER_TAKEOFF_READ.run(partial, {}, WHOLE_MODEL_READ_SCOPE),
+    RESIDENTIAL_TAKEOFF_SHEET.build(partial, {}),
+    RESIDENTIAL_SCREENING_SHEET.build(partial, {}),
+  ]) expect(answer).toMatchObject({ refused: expect.stringContaining("whole model") });
+}));
+
 it.each(["imperial", "metric"] as const)("prints both live blocks cleanly on %s RES-101", (units) => withPackSet(packs, () => {
   const model = cottage(units);
   const svg = draw(model);
@@ -153,7 +162,12 @@ it("registers both templates with matching dependencies", () => withPackSet(pack
     expect(out).toEqual(new Set(spec(template.build(model, {})).reads));
     const candidate = frame("wall", "res-wall-w");
     expect(template.additionalReads?.(model, {})(candidate)).toBe(true);
-    expect(dep?.couldRead?.(model.elements, asElementId("res-wall-w"), candidate)).toBe(true);
+    // A plain field on the same wall must not acquire every residential dependency.
+    const field = new Set<ReturnType<typeof asElementId>>();
+    expect(dep?.collect(model.elements, asElementId("res-wall-w"), field)).toBe(false);
+    expect(field.size).toBe(0);
+    expect(dep?.couldRead?.(model.elements, asElementId("res-wall-w"), candidate)).toBe(false);
+    expect(dep?.couldRead?.(model.elements, asElementId("res-wall-w"), candidate, opts)).toBe(true);
     expect(dep?.couldRead?.(model.elements, asElementId(sheet), candidate)).toBe(false);
     expect(dep?.couldRead?.(model.elements, asElementId("L1"), candidate, opts)).toBe(true);
   }
@@ -230,3 +244,30 @@ it("redraws on addition, modification and deletion of every material or screenin
     }
   }
 }), 60_000);
+
+it("does not pass a whole rule when one applicable exterior wall has no distance", () => withPackSet(packs, () => {
+  const model = cottage();
+  const walls = Object.values(model.elements).filter(w => w.kind === "wall");
+  const checked = walls.map(w => ({ ...w, values: { ...w.values, [ENERGY_REMODEL_PARAM.fireSeparationDistanceMm]: 6500 } }));
+  const complete = change(model, ...checked);
+  const status = (m: ModelState) => screening(m).flatMap(s => s.rows).find(row => row[0] === "residential.property_line_separation");
+  expect(status(complete)?.[1]).toBe("pass");
+  const west = model.elements["res-wall-w"];
+  if (!west || west.kind !== "wall") throw Error("Missing exterior wall");
+  const values = { ...west.values };
+  delete values[ENERGY_REMODEL_PARAM.fireSeparationDistanceMm];
+  const mixed = change(complete, { ...west, values });
+  expect(status(mixed)?.[1]).toBe("not checked");
+  expect(status(mixed)?.[3]).toMatch(/1 unchecked/);
+}));
+
+it("counts only the replacement framing on a wall with a demolished set", () => withPackSet(packs, () => {
+  const wall = frame("wall", "res-wall-w");
+  const old = { ...wall, id: asElementId("old"), phaseDemolished: "phase-new" };
+  const model = cottage();
+  const single = computeMasterTakeoff(change(model, wall)).structuralHandoff;
+  expect(single.lines.length).toBeGreaterThan(0);
+  for (const items of [[old, wall], [wall, old]]) {
+    expect(computeMasterTakeoff(change(model, ...items)).structuralHandoff).toEqual(single);
+  }
+}));
