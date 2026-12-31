@@ -43,8 +43,9 @@ describe("a script that read the whole model", () => {
   it("reads an element that is there", async () => {
     await run(whole, (ctx) => { expect(ctx.model.get("w-1").id).toBe("w-1"); expect(ctx.model.find("w-1")?.id).toBe("w-1"); });
   });
-  it.each(["no-such-wall", "w-gone"])("says the model has no element %s, and suggests no wider reads", async (id) => {
+  it.each(["no-such-wall", "w-gone", "constructor", "toString", "__proto__"])("says the model has no element %s, and suggests no wider reads", async (id) => {
     expect(whole.complete).toBe(true);
+    await run(whole, (ctx) => { expect(ctx.model.find(id)).toBeUndefined(); });
     const message = await stopped(whole, get(id));
     expect(message).toContain(`There is no element "${id}" in the model this script read (revision ${model.revision})`);
     expect(message).not.toMatch(ADD_READS);

@@ -72,6 +72,7 @@ import { callsIn, SessionWork } from "./session-work";
 import { isBearerExport, laterIssues, modelExportKind } from "./model-files";
 import type { SaveModelExportInput, SavedModelExport } from "./model-file-store";
 import type { HostedScripts } from "./script-sandbox";
+import { reconciliationScript, type ReconciliationHost } from "./reconciliation-script";
 import { uploadFolderScript, uploadFolderHelp, type UploadFolderHost } from "./upload-folder-script";
 import { coverUploadScript, coverHelp } from "./cover-upload-script";
 import { pdfUploads, pdfHelp, type PdfHost } from "./pdf-upload-script";
@@ -133,6 +134,7 @@ export interface AssistantToolsOptions {
   readonly ifcLink?: IfcLinkHost;
   readonly pdfUpload?: PdfHost;
   readonly uploadFolders?: UploadFolderHost;
+  readonly reconciliation?: ReconciliationHost;
   readonly ifcSurfaces?: ReturnType<typeof import("@permitzip/bim-mcp/linked-ifc").hostedSurfaces>;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
   readonly approvalWaitMs?: number;
@@ -1642,6 +1644,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const linkIfc = shared && ifcLink ? ifcLink({ ...shared, person }) : undefined;
     const coverUpload = !cli && options.stageCover ? coverUploadScript(options.stageCover, person, grant.grantId, HOSTED_PROJECT_ID) : undefined;
     const upload = shared && pdf ? pdf({ ...shared, user: person.id }) : undefined;
+    const reconciliation = shared && options.reconciliation ? reconciliationScript(options.reconciliation, {
+      ...shared, user: person.id, agent: grant.clientName, previews: accessPreviews,
+    }) : undefined;
     const folders = shared && options.uploadFolders ? uploadFolderScript(options.uploadFolders, {
       ...shared, user: person.id, previews: accessPreviews,
     }) : undefined;
@@ -1670,7 +1675,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           for (const id of approved) await approvals.settle(person.id, id, why === null, words, undefined, revision);
         };
         try {
-          const result: unknown = await approvedInCall.run(approved, () => modelAccess?.(name, args, extra) ?? folders?.(name, args, extra) ?? upload?.(name, args, extra) ?? placement?.(name, args, extra) ?? linkIfc?.(name, args, extra) ?? (routed as (a: unknown, e: unknown) => unknown)(args, extra));
+          const result: unknown = await approvedInCall.run(approved, () => reconciliation?.(name, args, extra) ?? modelAccess?.(name, args, extra) ?? folders?.(name, args, extra) ?? upload?.(name, args, extra) ?? placement?.(name, args, extra) ?? linkIfc?.(name, args, extra) ?? (routed as (a: unknown, e: unknown) => unknown)(args, extra));
           await sessionProvenance.observe(name, args, result);
           // Still running (bim_apply_output answered pending): what it approved is settled when it ends.
           if (isPendingAnswer(result) && typeof extra === "object" && extra !== null) {

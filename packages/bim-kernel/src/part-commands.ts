@@ -326,7 +326,7 @@ export interface CommandContext {
    */
   readonly mergeLanding?: MergeLanding;
   /** `import_elements` only: one chunk of a linked model's converted records, from the model server's own conversion (import/apply.ts). */
-  readonly importLanding?: { readonly records: readonly BimElement[] };
+  readonly importLanding?: { readonly records: readonly BimElement[] } | { readonly records?: never; readonly reconciliation: Pick<MergeLanding, "writes" | "add">; readonly revision: number };
   /** The files the deciding server has put beside the model for this edit, by digest (`part-model/brought-files.ts`). A client can't send them. */
   readonly storedFiles?: ReadonlyMap<string, StoredFileInfo>;
   /** Exact determination input read by the host after its human publication approval. */

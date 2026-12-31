@@ -17,6 +17,7 @@ import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
 import { folderChange } from "./upload-folders";
 import { z } from "zod";
+import { hostedReconciliation, reconcileModels, reconcileRequest, reconciliationRole } from "./reconciliation";
 import { byteRange, canReadUpload, mediaType, uploadAudienceChange, uploadInput } from "./uploads";
 import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, importMeshFiles, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
@@ -1846,6 +1847,39 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         return sendStored(res, stored, headers, range ? 206 : 200);
       }
       throw new Refusal(405, "Method not allowed.");
+    }
+
+    const nativeReview = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/reconcile$/);
+    if (nativeReview?.[1] && importLandDeps) {
+      const destination = nativeReview[1];
+      if (!user || req.headers.authorization !== undefined) throw new Refusal(401, "Sign in first.");
+      const grant = () => liveFileGrant(req, user, db.accessTo(user.id, destination));
+      const access = await grant();
+      if (!access || access.access === "view") throw new Refusal(403, "You need edit access to the destination.");
+      res.setHeader("cache-control", "private, no-store");
+      if (method === "GET") {
+        const own = await db.modelsOf(user.id);
+        return json(res, 200, { sources: own.filter(m => m.id !== destination).map(({ id, name }) => ({ id, name })) });
+      }
+      if (method !== "POST" || req.headers.origin !== config.origin ||
+          req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") throw new Refusal(403, "Open reconciliation in this app.");
+      if (!proposalStarts.allow(user.id)) throw new Refusal(429, "Wait a minute before comparing again.");
+      let body: unknown;
+      try { body = JSON.parse(await readBody(req, 512 * 1024)); } catch { throw new Refusal(400, "Check the selection."); }
+      const parsed = reconcileRequest.safeParse(body);
+      if (!parsed.success) throw new Refusal(400, "Check the source revision and selection.");
+      const actor = { id: user.id, name: user.display_name, kind: "human" as const };
+      try {
+        const reply = await reconcileModels(models, actor, destination, parsed.data, async () => {
+          // Reading a shared model alone does not confer permission to retain it.
+          const source = await liveFileGrant(req, user, db.accessTo(user.id, parsed.data.source));
+          const to = await grant();
+          return reconciliationRole(source?.access, to?.access);
+        });
+        return json(res, 200, reply);
+      } catch (err) {
+        return json(res, 409, { error: err instanceof Error ? err.message : "Check access and compare again." });
+      }
     }
 
     const proposeRoute = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/ifc-import\/(state|preview|start|stop|run\/([a-f0-9-]{36}))$/);
@@ -4039,7 +4073,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           branchReview = { version, id: detail.id, review, model: target, actions: detail.actions };
         } catch { return unavailable(); }
       }
-      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), canShareSavedVersions: pageAccess === "owner" && !!models.savedVersionSummary, accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), accountBranchReviewMarkers: !!(models.savedVersions && db.branchReviewMarker && db.setBranchReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, ifcImport: Boolean(proposals), quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
+      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), canShareSavedVersions: pageAccess === "owner" && !!models.savedVersionSummary, accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), accountBranchReviewMarkers: !!(models.savedVersions && db.branchReviewMarker && db.setBranchReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, ifcImport: Boolean(proposals), reconciliation: !!importLandDeps && pageAccess !== "view", quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
       const opening = branchReview && {
         title: branchReview.review.title, project: branchReview.review.project,
         mainRevision: branchReview.review.mainRevision, copyRevision: branchReview.model.revision,
@@ -4585,6 +4619,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     showcase: releaseActions.run,
     stageCover: releaseActions.stageCover,
+    ...(importLandDeps ? { reconciliation: hostedReconciliation(models, user => proposalStarts.allow(user)) } : {}),
     modelAccess: modelAccessActions({
       db, creator, modelLimit: owner => accountModelLimit(config, owner), origin: config.origin,
       refresh: id => refreshOrganizationAccess(undefined, id),

@@ -1801,7 +1801,9 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState, packs?
   // Ids this reader has handed out. Only the script's own edits change the working copy, so one that goes was removed by them.
   const handedOut = new Set<string>();
   const live = (id: string): BimElement | undefined => {
-    const el = current().elements[id];
+    const elements = current().elements;
+    if (!Object.hasOwn(elements, id)) return undefined;
+    const el = elements[id];
     if (!isLiveElement(el)) return undefined;
     handedOut.add(id);
     return el;

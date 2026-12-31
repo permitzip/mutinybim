@@ -54,6 +54,10 @@ describe("script-refusal-codes: bim_run_script says what kind of refusal stopped
     await models.seed(gasModel);
     await models.seed({ ...gasModel, modelId: "gas-pressure-removed" });
   });
+  // Preparing the real runner bundle is setup, outside the MCP client request deadline.
+  beforeAll(async () => {
+    await expect(runner.availability()).resolves.toMatchObject({ ok: true });
+  }, 180_000);
   afterAll(() => { runner.dispose(); return models.close(); });
 
   async function connect(options: Partial<LocalHostOptions> = {}) {
