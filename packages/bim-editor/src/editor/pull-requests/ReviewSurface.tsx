@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, ChevronLeft, ChevronRight, FileText, Maximize2, MessageSquarePlus, Search } from 'lucide-react'
 import {
   compareModels, findImpactedSheets, parseBranchModelId, unitSystemOf, type ModelState,
@@ -72,7 +72,7 @@ export function ReviewSurface(props: Props) {
 
 const pageSize = 75
 
-function Comparison({ pull, comment, before, after, selection, select, mode, setMode, expanded, setExpanded }: Props & Pair & {
+function Comparison({ pull, comment, before, after, initial, selection, select, mode, setMode, expanded, setExpanded }: Props & Pair & {
   expanded: boolean; setExpanded: (value: boolean) => void
   selection?: PullAnchor; select: (anchor: PullAnchor) => void
   mode: SheetDiffMode; setMode: (mode: SheetDiffMode) => void
@@ -107,6 +107,17 @@ function Comparison({ pull, comment, before, after, selection, select, mode, set
     sheets.filter(s => [s.number, s.name].join(' ').toLowerCase().includes(search)), [sheets, search, records])
   const changes = useMemo(() => !search || !records ? rows :
     rows.filter(r => [r.label, r.kind, r.status, r.id].join(' ').toLowerCase().includes(search)), [rows, search, records])
+  // A conversation link can arrive after the verified pair was mounted. Follow
+  // it once, retaining a matching filter and leaving manual page changes alone.
+  const followed = useRef<PullAnchor | undefined>(undefined)
+  useEffect(() => {
+    if (!initial || selection !== initial || followed.current === initial || !sheet) return
+    followed.current = initial
+    const position = records ? -1 : filtered.indexOf(sheet)
+    setRecords(false)
+    if (position < 0) setQuery('')
+    setPage(Math.floor((position < 0 ? index : position) / pageSize))
+  }, [initial, selection, sheet, records, filtered, index])
   const total = records ? changes.length : filtered.length
   const active = useMemo(() => sheet && (findImpactedSheets(before, after, diff, { sheetId: sheet.sheetId })[0] ?? sheet),
     [before, after, diff, sheet])

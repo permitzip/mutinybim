@@ -264,6 +264,42 @@ test('live comparisons page every sheet and keep the drawing mounted when filter
   expect(request).toHaveBeenCalledTimes(1)
 })
 
+test('returning from a comment follows the selected sheet without snapping back during manual paging', async () => {
+  const { model, pullRequest, onComment } = fixture()
+  const plan = model.elements.plan
+  if (plan?.kind !== 'sheet') throw new Error('Expected a plan')
+  const elements = Object.fromEntries(Array.from({ length: 81 }, (_, i) =>
+    [String(i), { ...plan, id: asElementId(String(i)), number: 'M-' + (100 + i) }]))
+  const before = { ...model, elements, modelId: 'hall~west', revision: asRevision(4) }
+  const after = { ...model, elements }
+  const request = jest.fn(async () => ({ pull: pullRequest, comparison: { before, after },
+    viewerId: 'editor', canConfigure: false, candidates: [], pulls: [pullRequest] }))
+  const props = { port: { live: true, request }, pull: pullRequest, comment: onComment }
+  const first = { kind: 'sheet' as const, id: '0', revision: 2, label: 'M-100' }
+  const last = { ...first, id: '80', label: 'M-180' }
+  const { rerender } = render(<ReviewSurface {...props} initial={first} />)
+  expect(await screen.findByTestId('impacted-sheet-M-100')).toHaveAttribute('aria-pressed', 'true')
+  // The conversation tab hides Comparison but retains the verified revisions.
+  rerender(<ReviewSurface {...props} visible={false} />)
+  rerender(<ReviewSurface {...props} initial={last} />)
+  expect(screen.getByText('81 of 81')).toBeVisible()
+  const range = screen.getByLabelText<HTMLSelectElement>('Sheet range')
+  expect(range.value).toBe('1')
+  expect(screen.getByTestId('impacted-sheet-M-180')).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.change(range, { target: { value: '0' } })
+  rerender(<ReviewSurface {...props} initial={last} pull={{ ...pullRequest, version: 2 }} />)
+  expect(range.value).toBe('0')
+  expect(screen.queryByTestId('impacted-sheet-M-180')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Find sheets'), { target: { value: 'M-10' } })
+  rerender(<ReviewSurface {...props} initial={first} />)
+  expect(screen.getByLabelText('Find sheets')).toHaveValue('M-10')
+  expect(screen.getByTestId('impacted-sheet-M-100')).toHaveAttribute('aria-pressed', 'true')
+  rerender(<ReviewSurface {...props} initial={last} />)
+  expect(screen.getByLabelText('Find sheets')).toHaveValue('')
+  expect(screen.getByTestId('impacted-sheet-M-180')).toHaveAttribute('aria-pressed', 'true')
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
 test('pinned comparisons keep element IDs that match inherited object keys', async () => {
   const { pullRequest, branchChannel } = fixture()
   const ids = ['__proto__', 'constructor', 'toString']
