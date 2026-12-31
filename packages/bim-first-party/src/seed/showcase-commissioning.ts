@@ -96,7 +96,7 @@ export function showcaseCommissioningSheet(): readonly Command[] {
     block(COMMISSIONING_FAN_BLOCK, 19, "FAN FUNCTIONAL CHECKLIST (LIVE)", SHOWCASE_FAN_CHECKLIST),
     block(COMMISSIONING_PUMP_BLOCK, 184, "PUMP FUNCTIONAL CHECKLIST (LIVE)", SHOWCASE_PUMP_CHECKLIST),
     // M-713: live commissioning summary grouped by system.
-    { type: "create_sheet", sheetId: SUMMARY, number: "M-713", name: "COMMISSIONING SUMMARY BY SYSTEM", discipline: "mechanical", group: "Mechanical", sortOrder: 713, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SUMMARY, number: "M-713", name: "COMMISSIONING SUMMARY", discipline: "mechanical", group: "Mechanical", sortOrder: 713, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-m713-commissioning-summary", ownerId: SUMMARY, at: { x: 19, y: 20 }, width: 318, textSize: 2.4,
       paragraphs: [
