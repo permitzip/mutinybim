@@ -1107,6 +1107,8 @@ mechanical.outdoorAirDelivery :: outdoorAirDelivery(ctx: ScriptContext, spec: Ou
 mechanical.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlaceMechanicalAccessorySpec): PlaceMechanicalAccessoryResult
 mechanical.placeDamper :: placeDamper(ctx: ScriptContext, spec: PlaceDamperSpec): PlaceMechanicalAccessoryResult
 mechanical.placeLoadReport :: placeLoadReport(ctx: ScriptContext, sheetRef: string, options: PlaceLoadReportOptions): string
+mechanical.plateHeatExchanger :: plateHeatExchanger(ctx: ScriptContext, spec: PlateHeatExchangerSpec): RunResult
+mechanical.plateHeatExchangerBlock :: plateHeatExchangerBlock(spec: PlateHeatExchangerBlockSpec): PlateHeatExchangerBlock
 mechanical.previewAirflowChange :: previewAirflowChange(ctx: ScriptContext, spec: AirflowChangeSpec): AirflowChangeImpact
 mechanical.psychrometrics :: psychrometrics(ctx: ScriptContext, spec: PsychrometricsSpec): PsychrometricsResult
 mechanical.roomCrosstalk :: roomCrosstalk(ctx: ScriptContext, spec: RoomCrosstalkSpec): RoomCrosstalkResult

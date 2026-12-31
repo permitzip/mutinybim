@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "plate-heat-exchanger-sizing", title: "Plate-and-frame liquid-to-liquid heat exchanger sizing (AHRI 400 / ASHRAE Ch. 44)",
+    builds: "Sizes a 500-ton waterside economizer (HX-1, 2.0 degF close approach) and a 1,200 MBH 30% propylene glycol snowmelt isolation heat exchanger (HX-2) using `mechanical.plateHeatExchanger`, records the thermal sizing basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet M-505 via `mechanical.plateHeatExchangerBlock` and `documents.placeCalcBlock`.",
+    topics: ["plate heat exchanger", "heat exchanger", "waterside economizer", "AHRI 400", "ASHRAE 44", "LMTD", "NTU", "glycol isolation", "propylene glycol", "fouling factor", "approach temperature", "plate count", "head loss", "mechanical.plateHeatExchanger", "mechanical.plateHeatExchangerBlock", "mech.plate_heat_exchanger"] },
   { name: "sheet-pile-wall-design", title: "Cantilever and anchored sheet pile wall design (USACE EM 1110-2-2504)",
     builds: "Designs a 12 ft cantilever retaining wall (SPW-1) in dry sand and an 18 ft anchored free-earth waterfront bulkhead (SPW-2) with 6 ft unbalanced water head using `civil.sheetPileWall`, records the geotechnical design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-509 via `civil.sheetPileWallBlock` and `documents.placeCalcBlock`.",
     topics: ["sheet pile wall", "sheet piling", "USACE EM 1110-2-2504", "cantilever sheet pile", "anchored bulkhead", "free earth support", "embedment depth", "tieback anchor force", "PZ22", "PZ27", "PZC13", "PZC26", "PZ35", "civil.sheetPileWall", "civil.sheetPileWallBlock", "civil.sheet_pile_wall", "hydraulic piping", "earth retention"] },

@@ -19001,6 +19001,55 @@ export interface CondensationRiskBlock {
   readonly options: Readonly<Record<string, string | number>>;
 }
 
+export type PlateHeatExchangerApplication =
+  | "waterside_economizer"
+  | "hydronic_isolation"
+  | "district_energy"
+  | "domestic_hot_water"
+  | "custom";
+
+export type PlateHeatExchangerFluid = "water" | "ethylene_glycol" | "propylene_glycol";
+
+/** Inputs for mechanical.plateHeatExchanger (AHRI 400 / ASHRAE Ch. 44). */
+export interface PlateHeatExchangerSpec {
+  readonly application?: PlateHeatExchangerApplication;
+  readonly hotFluid?: PlateHeatExchangerFluid;
+  readonly hotGlycolPct?: number;
+  readonly coldFluid?: PlateHeatExchangerFluid;
+  readonly coldGlycolPct?: number;
+  /** Temperature Measure or finite number in degF. */
+  readonly hotEnteringTemp: Measure | number;
+  readonly hotLeavingTemp?: Measure | number;
+  readonly coldEnteringTemp: Measure | number;
+  readonly coldLeavingTemp?: Measure | number;
+  readonly dutyMbh?: number;
+  readonly dutyTons?: number;
+  readonly hotGpm?: number;
+  readonly coldGpm?: number;
+  readonly cleanUBtuhSfF?: number;
+  readonly hotFoulingRf?: number;
+  readonly coldFoulingRf?: number;
+  readonly surfaceMarginPct?: number;
+  readonly effectiveAreaPerPlateSf?: number;
+  readonly providedSurfaceAreaSf?: number;
+  readonly hotNozzleIn?: number;
+  readonly coldNozzleIn?: number;
+  readonly maxHeadLossFt?: number;
+  readonly maxNozzleVelocityFps?: number;
+  readonly maxApproachF?: number;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+
+/** Inputs for mechanical.plateHeatExchangerBlock: same as PlateHeatExchangerSpec. */
+export type PlateHeatExchangerBlockSpec = PlateHeatExchangerSpec;
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PlateHeatExchangerBlock {
+  readonly template: "mech.plate_heat_exchanger";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

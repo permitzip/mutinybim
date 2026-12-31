@@ -9374,6 +9374,46 @@ export default defineScript({
     searchPhrases: ["place Glaser condensation calc block on sheet", "wall condensation calculation sheet block"],
   },
   {
+    name: "mechanical.plateHeatExchanger",
+    summary: "AHRI Standard 400 / ASHRAE HVAC Systems & Equipment Ch. 44 / ASHRAE 90.1 §6.5.1.2 counterflow plate-and-frame liquid-to-liquid heat exchanger thermal and hydraulic sizing. Supports waterside economizer (2–3 degF approach), hydronic isolation, district energy, domestic hot water, and custom loops with water, ethylene glycol, and propylene glycol (0–60% ASHRAE Fundamentals Ch. 31 cp/SG/viscosity derating). Solves exact energy balance, refuses Second-Law temperature crossovers, computes counterflow LMTD (with L'Hopital limit), epsilon-NTU effectiveness, clean vs fouled overall U-value, required thermal and total plate counts, port nozzle sizing (<= 15 fps), and chevron channel hydraulic head loss (<= 25 ft default). Read-only. Put `mech.plate_heat_exchanger` in `reads.calc`.",
+    signature: "plateHeatExchanger(ctx: ScriptContext, spec: PlateHeatExchangerSpec): RunResult",
+    example: layout(`    const res = mechanical.plateHeatExchanger(ctx, {
+      application: "waterside_economizer",
+      mark: "HX-1",
+      dutyTons: 500,
+      hotFluid: "water",
+      hotEnteringTemp: units.of("temperature", 56, "degF"),
+      hotLeavingTemp: units.of("temperature", 44, "degF"),
+      coldFluid: "water",
+      coldEnteringTemp: units.of("temperature", 42, "degF"),
+      coldLeavingTemp: units.of("temperature", 54, "degF"),
+      hotFoulingRf: 0.0001,
+      coldFoulingRf: 0.00025,
+    });
+    ctx.report("Plate HX sizing", res.ok ? res.run.values : res.reason);`, '{ calc: ["mech.plate_heat_exchanger"] }'),
+    topics: ["mechanical", "hydronic", "plate heat exchanger", "heat exchanger", "plate and frame", "waterside economizer", "ahri 400", "ashrae 44", "lmtd", "ntu", "effectiveness", "glycol", "propylene glycol", "ethylene glycol", "fouling", "approach temperature", "plate count", "head loss", "mech.plate_heat_exchanger"],
+    searchPhrases: ["size a plate and frame heat exchanger AHRI 400", "waterside economizer heat exchanger approach temperature LMTD", "glycol to water heat exchanger sizing and plate count", "counterflow plate heat exchanger NTU effectiveness and head loss", "fouling factor plate heat exchanger surface area"],
+  },
+  {
+    name: "mechanical.plateHeatExchangerBlock",
+    summary: "Builds a live AHRI 400 / ASHRAE Ch. 44 plate-and-frame heat exchanger sizing calculation sheet block payload (`{ template: \"mech.plate_heat_exchanger\", options }`) for `documents.placeCalcBlock`. Validates entering/leaving temperatures, Second-Law crossover rules, fluid properties, and duty upfront so sheet output matches `mechanical.plateHeatExchanger` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "plateHeatExchangerBlock(spec: PlateHeatExchangerBlockSpec): PlateHeatExchangerBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-505", name: "PLATE HEAT EXCHANGER SIZING", discipline: "mechanical" });
+    const block = mechanical.plateHeatExchangerBlock({
+      application: "waterside_economizer",
+      mark: "HX-1",
+      dutyTons: 500,
+      hotEnteringTemp: 56,
+      hotLeavingTemp: 44,
+      coldEnteringTemp: 42,
+      coldLeavingTemp: 54,
+    });
+    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+    ctx.report("Placed plate HX block", { itemId });`, '{ kinds: ["sheet"] }'),
+    topics: ["mechanical", "hydronic", "plate heat exchanger", "heat exchanger", "waterside economizer", "ahri 400", "calc block", "live block", "sheet", "placeCalcBlock", "mech.plate_heat_exchanger"],
+    searchPhrases: ["place plate heat exchanger calc block on sheet", "plate heat exchanger calculation block AHRI 400"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",
