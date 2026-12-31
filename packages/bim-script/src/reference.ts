@@ -3287,10 +3287,10 @@ export interface IndexCheckReport {
 /** The zoning controls a site summary lists, in print order. */
 export type SiteSummaryControl = "far" | "impervious" | "openSpace" | "parking" | "ada" | "setbacks" | "easements";
 export type SiteSummaryUnits = "imperial" | "metric";
-export type CarbonDeclaredUnit = "kg" | "m3" | "m2";
+export type SiteSummaryCarbonDeclaredUnit = "kg" | "m3" | "m2";
 /** One material's private A1–A3 embodied carbon factor, never stored in the model. */
 export interface SiteSummaryCarbonFactor {
-  readonly kgCO2ePerUnit: number; readonly declaredUnit: CarbonDeclaredUnit;
+  readonly kgCO2ePerUnit: number; readonly declaredUnit: SiteSummaryCarbonDeclaredUnit;
   readonly factorId?: string; readonly source?: string; readonly densityKgPerM3?: number;
 }
 /** Caller-supplied private factor set evaluated against layerTakeoff in memory only. */
