@@ -111,7 +111,7 @@ it("reports the same as from nothing, compared with the model the script was giv
 });
 
 it("shares one check between clashes and clashReport", async () => {
-  await run((ctx) => { checks.clashReport(ctx); checks.clashReport(ctx); });
+  await run((ctx) => { checks.clashes(ctx); checks.clashReport(ctx); });
   expect([builds.mock.calls.length, checked.mock.calls.length]).toEqual([1, 1]);
 });
 

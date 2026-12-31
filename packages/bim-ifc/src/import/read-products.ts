@@ -24,7 +24,7 @@ import { classificationRefsByObject } from "./classification-refs";
 import { readWorkSchedules } from "./work-schedule";
 import { isLayerMaterial, readMaterialLayers } from "./material-layers";
 import { readOneMaterial } from "./material-style";
-import { revitNominalMm, revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
+import { namedFlexible, revitNominalMm, revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm, writtenSizesMm } from "./revit-mep";
 
 /** Read as "its shape is …": a faced box whose stated length names none of its edges, or more than one. */
 const FACED_BOX_UNREAD = "a box of flat faces, and the file states no length that is one of its edges alone, so which way it runs is unknown";
@@ -1852,8 +1852,10 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     const widthIndex = ownIndex(entity, "OverallWidth");
     const heightIndex = ownIndex(entity, "OverallHeight");
     const flexible = entity === "IfcDuctSegment" && predefinedType === "FLEXIBLESEGMENT";
+    // The words settle only what the predefined type leaves open, on what the file already says is a duct.
+    const calledFlexible = entity === "IfcDuctSegment" && unset(predefinedType) && !ambiguousPredefinedType && namedFlexible(type ? str(type.args[2]) : null);
     // A flex duct's centreline is its own Axis representation, read only from a measured local placement: never inferred from the tube.
-    const flexCentreline = flexible && readsProjectLengths() && geo.readsLocalPlacement(placementRef) ? geo.readPolylineAxis(e.args[6], frame) : undefined;
+    const flexCentreline = (flexible || calledFlexible) && readsProjectLengths() && geo.readsLocalPlacement(placementRef) ? geo.readPolylineAxis(e.args[6], frame) : undefined;
     const ports = (portsOf.get(e.id) ?? []).flatMap((pid) => readPort(pid, flexible));
     const host = filledHost.get(e.id);
     const hostId = host !== undefined ? gid(host) : null;
@@ -1975,6 +1977,7 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     const stated = run ? statedRunLengthMm(ownRunValues, typeRunValues, lengthMetres) : undefined;
     if (stated === null) shape.unread ??= "a run with conflicting lengths in the file";
     const runLength = stated ?? undefined;
+    const statedDiameter = calledFlexible || flexible ? statedRunLengthMm(ownRunValues, typeRunValues, lengthMetres, "Diameter") : undefined;
     // A box read from flat faces runs along the one edge its stated length names; with no such edge, which way it runs is unknown.
     if (shape.facedBoxEdges && shape.facedBoxEdges.filter((edge) => matchesStatedRunLength(edge, runLength)).length !== 1) shape.unread ??= FACED_BOX_UNREAD;
     // A pipe the file names no material for, whose Revit properties do (`revitPipeMaterialOf`).
@@ -2043,6 +2046,10 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     const partExportClass = (evidence || pieces || mesh) && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
     const typeFamily = type?.type.endsWith("TYPE") ? str(type.args[TYPE_OWN_START - 1])?.trim() : null;
     const positioningAlignmentId = positioning.get(e.id);
+    // A bend whose surface isn't read: its section and arc, to compare with its openings.
+    const roundArc = !unresolved && shape.unread !== null && shape.points.length === 0 && ports.length === 2 ? geo.readRoundArc(e.args[6], frame) : null;
+    const ownSizes = run || roundArc ? writtenSizesMm(ownRunValues, lengthMetres) : [];
+    const writtenSizes = (run || roundArc) && ownSizes.length === 0 ? writtenSizesMm(typeRunValues, lengthMetres) : ownSizes;
     products.push({
       sourceId,
       entity,
@@ -2081,12 +2088,14 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       geometry: {
         extrusions: shape.extrusions,
         ...(flexCentreline ? { axis: flexCentreline } : {}),
+        ...((flexible || calledFlexible) && !flexCentreline && geo.hasAxis(e.args[6]) ? { axisUnread: true } : {}),
         ...(shape.sweptDisks.length > 0 ? { sweptDisks: shape.sweptDisks } : {}),
         ...(shape.meshes.length > 0 ? { meshes: shape.meshes } : {}),
         bounds: boundsOf(shape.meshWorldCorners.length ? shape.points.concat(shape.meshWorldCorners) : shape.points, shape.sweptDisks),
         ...(evidence ? { boxEvidence: evidence } : {}),
         ...(pieces ? { pieces } : {}),
         ...(mesh ? { mesh } : {}),
+        ...(roundArc ? { roundArc } : {}),
         unread: shape.unread ?? cutsUnread(shape),
       },
       ...(semanticAlignment ? { alignment: semanticAlignment } : {}),
@@ -2133,7 +2142,10 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       ...(materialLayers ? { materialLayers } : {}),
       ...(oneMaterial ? { oneMaterial } : {}),
       ...(runSizing ? { runSizing } : {}),
+      ...(writtenSizes.length > 0 ? { writtenSizesMm: writtenSizes } : {}),
       ...(runLength !== undefined ? { runLength } : {}),
+      ...(calledFlexible ? { calledFlexible } : {}),
+      ...(statedDiameter !== undefined ? { statedDiameter } : {}),
       ports,
       ...(parts.length > 0 ? { parts } : {}),
     });

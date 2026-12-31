@@ -985,6 +985,26 @@ describe("a panel that gives its own demand facts", () => {
     expect(read(b, { panel: "H1", nec_edition: "2023" }).demand.demandVa).toBeCloseTo(standard.demand.demandVa, 6);
   });
 
+  it("refuses a fact given with the read that its method doesn't read, by name", () => {
+    const b = referenceBuilding();
+    b.ok({ type: "save_catalog_entry", entry: BY_AREA } as never);
+    // Dropped in silence, the misspelled area would leave the saved 100 m2 in its place.
+    expect(read(b, { panel: "H1", profile: "project.by-area", facts: { flor_area: 40 } }).refused)
+      .toBe("Demand by floor area doesn't read flor_area. It reads floor_area.");
+    expect(read(b, { panel: "H1", nec_edition: "2023", method: "dwelling_optional", facts: { floor_area: 100, laundry_circuit: 2, bedrooms: 3 } }).refused)
+      .toMatch(/doesn't read laundry_circuit, bedrooms\. It reads .*\bfloor_area\b.*\blaundry_circuits\b/);
+    expect(read(b, { panel: "H1", nec_edition: "2023", profile: { id: "y", label: "Y", version: "1", base: "nec-2023", overrides: [] }, facts: { floor_area: 40 } }).refused)
+      .toBe("Y doesn't read floor_area. It reads no facts.");
+  });
+
+  it("notes a fact saved with the profile that the profile doesn't read", () => {
+    const b = referenceBuilding();
+    b.ok({ type: "save_catalog_entry", entry: { ...BY_AREA, facts: { floor_area: 100, bedrooms: 3 } } } as never);
+    const out = read(b, { panel: "H1", profile: "project.by-area" });
+    expect(out.demand.demandVa).toBeCloseTo(1000, 6);
+    expect(out.demand.notes).toContain("bedrooms is saved with Demand by floor area, which doesn't read it.");
+  });
+
   it("prints connected loads and the reason when a fact the panel's profile reads is malformed (#1098 review)", () => {
     const b = referenceBuilding();
     set(b, { "electrical.demand_profile": "nec-2023-dwelling-optional", "electrical.demand_profile_reason": "Synthetic test", "electrical.demand_facts": "floor_area=200; small_appliance_circuits=2; laundry_circuits=1" });
@@ -1359,8 +1379,12 @@ describe("load evidence in printed demand schedules", () => {
     b.place("unknown", "receptacle", { voltage: 120 });
     b.ok({ type: "create_service_link", linkId: "c-extra", sourceId: "l1", positions: [17], members: [{ elementId: "unknown" }] });
     expect(form("panel", "l1").grid.rows[8]).toContain("?");
-    for (const schedule of [form("panel", "l1"), form("switchboard", "mdp")]) {
-      expect(schedule.grid.rows.flat()).toContain("?");
+    // The transformer still contributes its recorded load to MDP's subtotal.
+    const board = form("switchboard", "mdp");
+    expect(board.grid.rows.find(row => row.includes("T1"))).toContain("12.24+?");
+    expect(board.grid.rows.find(row => row.includes("H1"))).toContain("60.50");
+    expect(board.totals.find(row => row.label === "RECORDED LOAD ONLY")?.value).toContain("72.74 kVA");
+    for (const schedule of [form("panel", "l1"), board]) {
       expect(schedule.footer).toContain("INCOMPLETE LOADS");
       const labels = schedule.totals.map((t) => t.label);
       expect(labels).toContain("RECORDED LOAD ONLY");
@@ -1369,6 +1393,7 @@ describe("load evidence in printed demand schedules", () => {
     }
     b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
     expect(form("panel", "l1").grid.rows[8]).toContain("0.00");
+    expect(form("switchboard", "mdp").grid.rows.find(row => row.includes("T1"))).toContain("12.24");
     for (const schedule of [form("panel", "l1"), form("switchboard", "mdp")]) {
       expect(schedule.footer).not.toContain("INCOMPLETE LOADS");
       expect(schedule.totals.map((t) => t.label)).toContain("TOTAL DEMAND LOAD");
