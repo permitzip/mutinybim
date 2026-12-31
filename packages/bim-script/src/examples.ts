@@ -622,6 +622,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "vent-dead-leg-trim", title: "Vent dead leg trim",
     builds: "Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.",
     topics: ["vent", "VTR", "vent through roof", "riser", "dead leg", "trim", "extend", "vertical run", "trim back to tee", "tee to elbow", "IPC 905.2", "axis", "routes.trimExtend"] },
+  { name: "drain-direction", title: "Drain falling the wrong way",
+    builds: "A tank and its 4 in. drain at 1/8 in. per ft that falls back to the tank. routes.slope at the same grade, with no direction given, reads which way it drains from the outlet it joins and turns it round: the end at the tank holds and the far end drops.",
+    topics: ["backward slope", "falls the wrong way", "wrong direction", "reverse slope", "branch drain", "drains away from the main", "already slopes", "flow direction", "toward", "set_slope", "routes.slope"] },
   { name: "cross-level-branch", title: "Drain joined to a trunk on another level",
     builds: "A 4 in. trunk on level B2 and two drains on B1 joined to it: one drawn from the trunk with routes.branch and no height given, one already there and joined with routes.connectInto by naming the trunk. Neither moves or changes level, and the report shows the trunk's height from B1.",
     topics: ["cross level", "another level", "different level", "level below", "B1", "B2", "basement", "trunk on another floor", "connect across levels", "branch", "drain", "routes.branch", "routes.connectInto"] },
@@ -2026,6 +2029,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["motor heat balance", "motor losses", "shaft power", "motor efficiency", "motor heat gain"],
   },
   {
+    name: "rack-heat-balance", title: "Balance a refrigeration rack's heat with the condenser outdoors, indoors or not placed", fixture: "showcase",
+    builds: "Balance the heat of a refrigeration rack at a stated operating point. The condenser gives off the case loads plus the compressor input, less any casing loss. Reports the watts into the selected room, below zero where the cases take out more than comes back. The room gain stays unknown until you say where the condenser gives its heat off.",
+    topics: ["refrigeration rack heat", "heat of rejection", "condenser heat", "compressor heat", "display cases", "room heat gain"],
+  },
+  {
     name: "energy-performance",
     title: "Client energy performance report",
     builds: "An annual energy report with monthly electricity and natural gas, cost, intensity, peak demand and end use shares. Adds a sample office only if the model has no spaces.",
@@ -2562,6 +2570,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A corner with a low hedge under the band, a tall wall that crosses the triangle's edge, a palm outside whose stored spread may reach in, and a hedge that is clear of it.",
     topics: ["clear vision", "sight triangle", "vision clearance", "corner", "driveway", "fence", "hedge", "tree", "civil.clearVision"],
   },
+  { name: "area-ground", title: "Check a flat planting bed against sloping ground", builds: "Imports a small sloping surface, lays two flat ground-cover beds on it, and reports the ground under each: its area in plan and on the slope, what is missing, and how far the bed floats or is buried.", topics: ["civil", "landscape", "ground cover", "terrain", "slope area", "missing terrain", "civil.areaGround", "civil.groundcover", "C-143"] },
   {
     name: "plant-spread",
     title: "Find plants whose mature spreads overlap or cross the parcel line",
@@ -3858,6 +3867,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Foundation pedestals on pad footings",
     builds: "Two pad footings, each with a 30 in. concrete pedestal (one 24 in. square, one 24 in. round) standing on its top, and a steel column on each pedestal. Pedestals stay out of the footing schedule, report their own concrete volume, and pass the column load to the footing below.",
     topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
+  },
+  {
+    name: "split-schedule",
+    title: "Split a schedule too tall for its sheet",
+    builds: "Places 170 floor drains and their schedule, fills the first sheet with it from top to bottom margin, then carries the rest on in a second column and on a second sheet with documents.continueSchedule. Adding 12 drains moves the rows along by themselves, and documents.scheduleSections reports how many each section prints.",
+    topics: ["split schedule", "schedule too long", "schedule too tall", "continue schedule", "schedule columns on sheet", "continued on next sheet", "schedule runs off sheet", "schedule overflow"],
   },
   {
     name: "keep-tags-on-replacement",
