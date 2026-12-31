@@ -14592,7 +14592,7 @@ export interface ViewSettingsReport {
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
 }
 export interface StandardNoteSetSummary {
-  readonly id: string; readonly discipline: "electrical" | "mechanical" | "plumbing" | "fire_protection" | "architecture" | "structure";
+  readonly id: string; readonly discipline: "electrical" | "mechanical" | "plumbing" | "fire_protection" | "architecture" | "structure" | "civil";
   readonly title: string; readonly codeBasis: string; readonly noteCount: number; readonly firstNote: string;
 }
 /** excludeNumbers: 1-based numbers of the set's notes to leave out. */
@@ -19418,6 +19418,94 @@ export interface CivilZoningRequirementsSpec {
   readonly frontSetback?: Measure | number; readonly sideSetback?: Measure | number; readonly rearSetback?: Measure | number;
   readonly heightCap?: Measure; readonly heightCapBasis?: string; readonly recordedLotArea?: Measure;
 }
+export type CivilDetailCategory = "pavement" | "site_work" | "accessibility" | "utilities" | "esc";
+export type CivilDetailParamUnit = "mm" | "pct" | "count";
+export interface CivilDetailParameterSpec {
+  readonly key: string; readonly label: string; readonly unit: CivilDetailParamUnit;
+  readonly defaultValue: number; readonly min: number; readonly max: number;
+  readonly integer?: boolean; readonly description: string;
+}
+export type CivilStandardDetailId =
+  | "builtin:detail_assembly:civil_pavement_section"
+  | "builtin:detail_assembly:civil_curb_and_gutter"
+  | "builtin:detail_assembly:civil_sidewalk_section"
+  | "builtin:detail_assembly:civil_dumpster_pad"
+  | "builtin:detail_assembly:civil_bollard"
+  | "builtin:detail_assembly:civil_ada_sign"
+  | "builtin:detail_assembly:civil_hydrant_valve_box"
+  | "builtin:detail_assembly:civil_utility_trench_bedding"
+  | "builtin:detail_assembly:civil_sanitary_cleanout"
+  | "builtin:detail_assembly:civil_esc_silt_fence"
+  | "builtin:detail_assembly:civil_esc_construction_entrance"
+  | "builtin:detail_assembly:civil_esc_inlet_protection";
+export interface CivilStandardDetailSummary {
+  readonly id: CivilStandardDetailId; readonly revision: number; readonly discipline: "civil";
+  readonly category: CivilDetailCategory; readonly name: string; readonly description: string;
+  readonly defaultScale: number; readonly parameters: readonly CivilDetailParameterSpec[];
+}
+export interface CivilStandardDetailsFilter { readonly category?: CivilDetailCategory; readonly search?: string; }
+export interface CivilSheetPoint { readonly x: Measure; readonly y: Measure; }
+export interface CivilPlaceStandardDetailOptions {
+  readonly parameters?: Readonly<Record<string, Measure | number>>;
+  readonly scale?: number; readonly title?: "show" | "when_many" | "none";
+  readonly viewName?: string; readonly viewId?: string; readonly idPrefix?: string; readonly rotationDeg?: number;
+}
+export interface CivilPlacedStandardDetail {
+  readonly detailId: CivilStandardDetailId; readonly revision: number; readonly name: string;
+  readonly viewId: string; readonly viewportId: string; readonly sheetId: string; readonly scale: number;
+  readonly itemIds: readonly string[]; readonly itemCount: number; readonly parameters: Readonly<Record<string, number>>;
+  readonly atMm: { readonly x: number; readonly y: number };
+  readonly paperWidthMm: number; readonly paperHeightMm: number;
+}
+export type CivilNarrativeCategory = "general_notes" | "utilities" | "esc" | "certification";
+export type CivilNarrativeKind = "spec_sheet" | "table";
+export type CivilNarrativeId =
+  | "civil_general_notes"
+  | "civil_utility_notes"
+  | "civil_esc_sequence"
+  | "civil_esc_seeding_table"
+  | "civil_certification_block";
+export type CivilQuantityKey =
+  | "disturbedAreaM2" | "imperviousAreaM2" | "parcelAreaM2" | "seedingAreaM2"
+  | "stormPipeLengthM" | "sanitaryPipeLengthM" | "waterPipeLengthM" | "firePipeLengthM"
+  | "siltFenceLengthM" | "curbLengthM" | "constructionEntranceCount" | "inletProtectionCount";
+export interface CivilNarrativeQuantities {
+  readonly disturbedAreaM2?: number; readonly imperviousAreaM2?: number; readonly parcelAreaM2?: number; readonly seedingAreaM2?: number;
+  readonly stormPipeLengthM?: number; readonly sanitaryPipeLengthM?: number; readonly waterPipeLengthM?: number; readonly firePipeLengthM?: number;
+  readonly siltFenceLengthM?: number; readonly curbLengthM?: number; readonly constructionEntranceCount?: number; readonly inletProtectionCount?: number;
+}
+export interface CivilBoundQuantityRow {
+  readonly key: CivilQuantityKey; readonly label: string; readonly rawValue: number | null;
+  readonly formatted: string; readonly modeled: boolean;
+}
+export interface CivilStandardNarrativeSummary {
+  readonly id: CivilNarrativeId; readonly revision: number; readonly discipline: "civil";
+  readonly category: CivilNarrativeCategory; readonly kind: CivilNarrativeKind;
+  readonly name: string; readonly defaultTitle: string; readonly description: string;
+  readonly supportedQuantities: readonly CivilQuantityKey[];
+}
+export interface CivilStandardNarrativesFilter {
+  readonly category?: CivilNarrativeCategory; readonly kind?: CivilNarrativeKind; readonly search?: string;
+}
+export interface CivilPlaceNarrativeBlockOptions {
+  readonly id?: string; readonly title?: string; readonly columns?: 2 | 3 | 4;
+  readonly width?: Measure; readonly maxHeight?: Measure; readonly columnGap?: Measure; readonly textSize?: Measure;
+  readonly bindQuantities?: boolean; readonly quantities?: CivilNarrativeQuantities;
+  readonly projectName?: string; readonly preparedBy?: string; readonly jurisdictionNote?: string;
+  readonly extraNotes?: readonly string[]; readonly tableName?: string; readonly graphics?: SheetTableGraphics;
+}
+export type CivilPlacedNarrativeBlock =
+  | {
+      readonly kind: "spec_sheet"; readonly narrativeId: CivilNarrativeId; readonly revision: number;
+      readonly title: string; readonly sheetId: string; readonly itemId: string;
+      readonly atMm: { readonly x: number; readonly y: number }; readonly boundQuantities: readonly CivilBoundQuantityRow[];
+    }
+  | {
+      readonly kind: "table"; readonly narrativeId: CivilNarrativeId; readonly revision: number;
+      readonly title: string; readonly sheetId: string; readonly viewId: string; readonly viewportId: string;
+      readonly atMm: { readonly x: number; readonly y: number };
+      readonly paperWidthMm: number; readonly paperHeightMm: number; readonly boundQuantities: readonly CivilBoundQuantityRow[];
+    };
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
 export interface StageSegment { readonly start: string; readonly finish: string; readonly label?: string; }

@@ -456,6 +456,8 @@ civil.placeFeatureLineExchange :: placeFeatureLineExchange(ctx: ScriptContext, s
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
 civil.placeMassingComparison :: placeMassingComparison(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: Omit<CompareMassingSpec, "proForma">, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeMassingFit :: placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
+civil.placeNarrativeBlock :: placeNarrativeBlock(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, narrativeId: string, options?: CivilPlaceNarrativeBlockOptions): CivilPlacedNarrativeBlock
+civil.placeStandardDetail :: placeStandardDetail(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, detailId: string, options?: CivilPlaceStandardDetailOptions): CivilPlacedStandardDetail
 civil.placeStreetReference :: placeStreetReference(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, referenceId: string, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
@@ -492,6 +494,8 @@ civil.siteUtilities :: siteUtilities(ctx: ScriptContext, options?: CivilSiteUtil
 civil.siteZone :: siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string
 civil.slopeTieIn :: slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn
 civil.spotElevation :: spotElevation(ctx: ScriptContext, spec: CivilSpotElevationSpec): string
+civil.standardDetails :: standardDetails(spec?: CivilStandardDetailsFilter): readonly CivilStandardDetailSummary[]
+civil.standardNarratives :: standardNarratives(spec?: CivilStandardNarrativesFilter): readonly CivilStandardNarrativeSummary[]
 civil.stormHydraulics :: stormHydraulics(ctx: ScriptContext, options?: CivilStormHydraulicsSpec): unknown
 civil.stormNetwork :: stormNetwork(ctx: ScriptContext, options?: { readonly elementId?: string }): unknown
 civil.streetReferences :: streetReferences(ctx: ScriptContext): readonly CivilStreetReference[]
