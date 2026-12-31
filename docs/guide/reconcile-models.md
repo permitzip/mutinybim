@@ -55,3 +55,11 @@ Use the same scalar filters in hosted `values`, the `branches.reconcileModel` re
 Select revision 0 of a personal fork to compare the exact shared snapshot. While the original grant and owners are still current, the host identifies the upstream model and revision. An accepted match on Main then follows that object across new authorized snapshots, even if it moves. Comparing the shared original directly uses the same matches in preview. Incoming edits to objects you also changed are conflicts. Older snapshots cannot replace newer decisions.
 
 Subsequent edits made inside a fork belong to that fork. A fork with a withdrawn share remains independent and does not provide access to newer revisions. Check the origin shown before selecting objects. The review branch always starts from destination Main.
+
+### Follow another model without copying it
+
+Compare a model you own or can edit. **Mark reviewed for me** remembers the two displayed revisions privately. This works between existing independent models, including a shared preview. It leaves all decisions open. The source owner keeps control of access. A withdrawn share stops producing status and impact reports.
+
+Open the model menu to check for updates. The picker highlights tracked sources with newer Main revisions. The comparison shows the latest upstream head, your last review, local revisions since review, and the range of per-object baselines actually accepted into Main. The upstream count starts at the newer of your review and latest accepted revision. These counts measure separate histories. Zero newer revisions can still leave deferred choices, local changes or conflicts.
+
+For BIM Script use `branches.reconciliationUpdates(ctx, destination)` or pass `{"updates":true}` to hosted `host.reconciliation`. Preview a marker with `{"source":"survey-example","revision":7,"destination":12,"markReviewed":true}`. Save it only through the returned personal approval. Omit branch names and choices for this action. To see conflicts after review compare again with `focus:"conflicts"`. For an authorized snapshot the marker refers to its original revision.

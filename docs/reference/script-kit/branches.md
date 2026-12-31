@@ -9,6 +9,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.current`](#branchescurrent): Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.
 - [`branches.list`](#brancheslist): Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `mine` (started by you or your assistant, absent on older hosts), `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell.
 - [`branches.reconcile`](#branchesreconcile): Compare independent native model objects with this slice before staging a reconciliation branch.
+- [`branches.reconciliationUpdates`](#branchesreconciliationupdates): List tracked upstreams for destination Main through hosted bim_run_script with values { updates: true }.
 - [`branches.reconcileModel`](#branchesreconcilemodel): Prepare arguments for hosted bim_run_script.
 - [`branches.compareToBase`](#branchescomparetobase): What each design option changed against the saved base it was branched from (#2353).
 - [`branches.compareToBaseMetrics`](#branchescomparetobasemetrics): Feeds saved design option branches from reads.compareToBase (with metrics: true) into the energy, quantities, first cost and EN 15978 A1–A3 embodied carbon comparison (#2353 / #2262).
@@ -138,9 +139,61 @@ export default defineScript({
 
 </details>
 
+## branches.reconciliationUpdates
+
+List tracked upstreams for destination Main through hosted bim_run_script with values { updates: true }. A personal review marker or accepted object matches connect existing models while edit access remains live. Read sync.head, reviewed, accepted, upstreamRevisions and localRevisions. Each revision count refers to its own history. Null means unknown. A zero count can still leave conflicts or deferred objects. Compare a source with branches.reconcileModel for engineering impacts.
+
+```ts
+reconciliationUpdates(ctx: ScriptContext, modelId: string): ReconciliationCall
+```
+
+Topics: branches, independent models, upstream, sync
+
+Search phrases: upstream synchronization, track another model, list tracked sources, cross model sync status, available model updates
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run these arguments separately on the connected account. Compare the actual
+// source first, then use its returned revisions and IDs for a branch preview.
+// A shared source with edit access returns a report with canStage false.
+// Only use bim_apply_output when the preview offers apply_with and the person approves.
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const source = "survey-example";
+    const destination = "design-example";
+    ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
+    ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, markReviewed: true,
+    }));
+    ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
+    }));
+    ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, name: "Survey review",
+      choices: [
+        { id: "datum", action: "keep", target: "level-1" },
+        { id: "screen", action: "adopt" },
+        { id: "post", action: "adopt", target: null },
+        { id: "routing", action: "defer" },
+      ],
+    }));
+  },
+});
+```
+
+</details>
+
 ## branches.reconcileModel
 
-Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "source-model-id" } to compare. Shared edit access supports preview only (reconciliation.canStage is false). Only an owned source can produce apply_with. Review rows, dependencies, conflicts, branch impacts and missing references. Filter rows by state, kind, query or focus (conflicts, edits, reference-only, dependencies, impacts, blocked). Compare counts with filteredCounts before paging in source ID order with offset and limit (1–50). Keep both pins and filters when using next_offset. Filters never change choices or branchImpacts. For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. This creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
+Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "source-model-id" } to compare. Shared edit access allows comparison and personal review markers. Only an owned source can create a branch. Use markReviewed: true with both revision pins and no choices or branch name to preview a private marker. Approving this marker leaves object decisions open. Inspect sync for the source head, last review and accepted range. Authorized original fork snapshots use the same upstream mappings. Review rows, dependencies, conflicts, branch impacts and missing references. Filter rows by state, kind, query or focus (conflicts, edits, reference-only, dependencies, impacts, blocked). Compare counts with filteredCounts before paging in source ID order with offset and limit (1–50). Keep both pins and filters when using next_offset. Filters never change choices or branchImpacts. For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. A named request creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
 
 ```ts
 reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall
@@ -168,6 +221,10 @@ export default defineScript({
     const source = "survey-example";
     const destination = "design-example";
     ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
+    ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, markReviewed: true,
+    }));
     ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
       source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
     }));

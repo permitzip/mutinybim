@@ -2,13 +2,14 @@
 import { z } from "zod";
 import { reconciliationSelection } from "@permitzip/bim-script";
 import { agentOnBehalfOf } from "@permitzip/bim-sync";
-import { planReconciliation, projectModelForAudience, reconciliationImpact, type Actor } from "@permitzip/bim-kernel";
+import { reconciliationBaselines, planReconciliation, projectModelForAudience, reconciliationImpact, type Actor } from "@permitzip/bim-kernel";
 import { stageReconciliation } from "@permitzip/bim-sync/import-land";
 import { forkOrigin } from "./fork-permissions";
 import type { Db } from "./db";
 import type { WebModels } from "./web-storage";
 
 export const reconcileRequest = reconciliationSelection.extend({
+  markReviewed: z.boolean().optional(),
   expectedOrigin: z.strictObject({ modelId: z.string(), revision: z.int().nonnegative() }).nullable().optional(),
 });
 
@@ -25,12 +26,58 @@ export const previewOnly = "Shared edit access allows comparison only. Use a sou
 export async function reconcileModels(models: WebModels, db: Db, actor: Actor, destination: string, request: z.infer<typeof reconcileRequest>,
   permission: RecheckRole) {
   const prepared = await prepareReconciliation(models, db, actor, destination, request, permission);
+  if (request.markReviewed) {
+    await prepared.markReviewed();
+    return { reviewed: true };
+  }
   if (request.name) return { branch: (await prepared.stage()).branchId };
   return prepared.review;
 }
 
 export function hostedReconciliation(models: WebModels, db: Db, allow: (user: string) => boolean) {
-  return { prepare: prepareReconciliation.bind(undefined, models, db), allow };
+  return { prepare: prepareReconciliation.bind(undefined, models, db), allow,
+    updates: reconciliationSources.bind(undefined, models, db) };
+}
+
+type Access = (id: string) => Promise<string | null>;
+type Marker = { revision: number; destinationRevision: number };
+type Accepted = { earliest: number; latest: number; objects: number };
+
+function syncStatus(head: number | null, main: number, reviewed?: Marker, accepted?: Accepted) {
+  const since = Math.max(reviewed?.revision ?? -1, accepted?.latest ?? -1);
+  return { head, reviewed: reviewed ?? null, accepted: accepted ?? null,
+    upstreamRevisions: head === null || since < 0 || head < since ? null : head - since,
+    localRevisions: !reviewed || main < reviewed.destinationRevision ? null : main - reviewed.destinationRevision };
+}
+
+async function readHead(models: WebModels, source: string) {
+  try { return (models.summaryOf ? await models.summaryOf(source) : await models.head(source)).revision; }
+  catch { return null; }
+}
+
+/** Resolve only previously reviewed or accepted links. A private marker never authorizes a read. */
+export async function reconciliationSources(models: WebModels, db: Db, reader: string, destination: string, access: Access, updatesOnly = true) {
+  const editable = async (id: string) => ["owner", "edit"].includes(await access(id) ?? "");
+  if (!await editable(destination)) throw Error("Destination access changed.");
+  const [own, shared, markers, main] = await Promise.all([db.modelsOf(reader), db.sharedWith(reader),
+    db.reconciliationReviews.list(reader, destination), models.head(destination)]);
+  const options = [...own.map(({ id, name }) => ({ id, name, canStage: true })),
+    ...shared.filter(m => m.role === "edit").map(({ id, name }) => ({ id, name, canStage: false }))].filter(m => m.id !== destination);
+  const pins = reconciliationBaselines(projectModelForAudience(main), options.map(m => m.id));
+  const sources: (typeof options[number] & { sync?: ReturnType<typeof syncStatus> })[] = [];
+  for (const option of options) {
+    const pin = pins.get(option.id), marker = markers.get(option.id);
+    if (!pin && !marker) {
+      if (!updatesOnly) sources.push(option);
+      continue;
+    }
+    if (!await editable(option.id)) continue;
+    const head = await readHead(models, option.id);
+    sources.push({ ...option, sync: syncStatus(head, main.revision, marker, pin) });
+  }
+  const live = await Promise.all(sources.map(m => m.sync ? editable(m.id) : true));
+  if (!await editable(destination)) throw Error("Destination access changed.");
+  return { destination: main.revision, sources: sources.filter((_, i) => live[i]) };
 }
 
 /** Both the browser and hosted scripts stage only the plan computed under the live host grant. */
@@ -39,6 +86,8 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
   const reader = actor.kind === "agent" ? agentOnBehalfOf(actor.id) ?? actor.id : actor.id;
   const role = await permission();
   if (!role || !models.importLandDeps || destination === request.source) throw Error("Choose different models you can edit.");
+  if (request.markReviewed && (request.name || request.choices.length || request.revision === null || request.destination === undefined))
+    throw Error("Mark a pinned comparison separately.");
   const main = await models.head(destination);
   if (request.destination !== undefined && request.destination !== main.revision) throw Error("Main changed. Compare again.");
   const result = models.readRevision ? await models.readRevision(request.source, null, request.revision, reader)
@@ -66,6 +115,16 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
   };
   if (await recheck()) throw Error("Access or Main changed. Compare again.");
   const plan = planReconciliation(projectModelForAudience(main), source, request.choices, upstream ?? undefined);
+  const tracked = upstream?.modelId ?? request.source;
+  const revision = upstream?.revision ?? source.revision;
+  const marker = (await db.reconciliationReviews.list(reader, destination)).get(tracked);
+  const head = !upstream && request.revision === null ? source.revision : await readHead(models, tracked);
+  const sync = syncStatus(head, main.revision, marker, reconciliationBaselines(projectModelForAudience(main), [tracked]).get(tracked));
+  const markReviewed = async () => {
+    if (!request.markReviewed || await recheck() ||
+        !await db.reconciliationReviews.save(reader, destination, tracked, revision, main.revision))
+      throw Error("Access or review changed. Compare again.");
+  };
   const canStage = role === "owner" || role === "edit";
   const stage = async () => {
     if (!canStage) throw Error(previewOnly);
@@ -90,8 +149,9 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
       if (!other) continue;
       const projected = projectModelForAudience(other);
       const counts = new Map<string, number>();
-      const affected = reconciliationImpact(projected, plan.changes).map(({ id, nearby }) => {
-        const kind = projected.elements[id]!.kind;
+      const affected = reconciliationImpact(projected, plan.changes).flatMap(({ id, nearby }) => {
+        const kind = projected.elements[id]?.kind;
+        if (!kind) return [];
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
         return { id, kind, nearby };
       });
@@ -107,8 +167,8 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
     if (open.length > 12) branches.push("Additional branches have not been checked.");
   }
   if (await recheck()) throw Error("Access or Main changed. Compare again.");
-  const review = { upstream, canStage, revision: source.revision, destination: main.revision, rows: plan.rows, problems: plan.problems,
+  const review = { sync, upstream, canStage, revision: source.revision, destination: main.revision, rows: plan.rows, problems: plan.problems,
     missing: plan.missing, removed: plan.removed, branches, branchCheck, branchImpacts, records: plan.writes.map(w => w.record) };
   const creates = plan.writes.filter(w => !main.elements[w.elementId]).length;
-  return { review, stage, role, connections: plan.add, changes: { creates, edits: plan.writes.length - creates, deletes: 0 } };
+  return { review, markReviewed, stage, role, connections: plan.add, changes: { creates, edits: plan.writes.length - creates, deletes: 0 } };
 }
