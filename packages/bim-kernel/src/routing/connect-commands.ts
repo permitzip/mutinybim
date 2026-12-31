@@ -24,7 +24,8 @@ import { sizeLabel, systemRules } from "./rules";
 import type { RunPoint, RunSegment, RunSize } from "./types";
 import { branchClearance, runLabel } from "./validate";
 import { systemKindLabelOf } from "./system-label";
-import { heightFrameOf, portInfoIn } from "./levels-across";
+import { uprightPaths } from "./facing-verticals";
+import { heightFrameOf, portInfoIn, runOnLevel } from "./levels-across";
 import { routingCommandSchemas } from "./commands";
 import { joinSegmentsAtCorner } from "./trim-align-commands";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
@@ -512,7 +513,8 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
   const segB = segment(model, cmd.b.elementId, "The second end");
   const upDownA = isVertical(ia.direction);
   const upDownB = isVertical(ib.direction);
-  if (upDownA && upDownB) refuse("unsupported_geometry", "Both ends face up or down; route on from one of them to a level run, then connect");
+  const upright = upDownA && upDownB ? uprightPaths(ia, ib, [{ x: ib.position.x, y: ia.position.y }, { x: ia.position.x, y: ib.position.y }]) : [];
+  if (upDownA && upDownB && upright.length === 0) refuse("unsupported_geometry", "Both ends face up or down; route on from one of them to a level run, then connect");
   const size = ia.size ?? segA.size;
   const clear = Math.max(model.settings.minStraightMm, across(size) * 1.5);
   // An end facing down (a part's outlet) or up leaves straight out of it to the other end's height, then runs level: the route takes that height.
@@ -531,6 +533,14 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
     to: { kind: "run_end" as const, elementId: cmd.b.elementId, port: cmd.b.port },
     ...(segA.domain === "duct" || segA.domain === "pipe" ? { insulation: segA.insulation ?? null } : {}),
   };
+  // One faces up and the other down above it: out of each, with a level leg between them.
+  let uprightWhy: string | null = null;
+  for (const { elevationMm, points } of upright) {
+    const r = exec(model, { ...base, elevationMm, points: [...points] });
+    if (r.ok) return { ...r, summary: [`Connected the two ends: ${sizeLabel(size)} ${systemKindLabelOf(model.elements, base.system.id, base.system.kind).toLowerCase()}`] };
+    uprightWhy ??= r.error.message;
+  }
+  if (uprightWhy) refuse("unsupported_geometry", `Those ends face each other up and down, but no route between them fits: ${uprightWhy}`);
   // Face to face already: the plain route joins them.
   const direct = exec(model, { ...base, points: [] });
   if (direct.ok) return { ...direct, summary: [`Connected the two ends: ${sizeLabel(size)} ${systemKindLabelOf(model.elements, base.system.id, base.system.kind).toLowerCase()}`] };
@@ -606,7 +616,8 @@ function stretchToSide(model: ModelState, cmd: Extract<ConnectCommand, { type: "
   if (!info) refuse("element_not_found", "That end isn't on a duct or pipe");
   if (info.link) refuse("already_exists", "That end is already connected");
   const piece = segment(model, cmd.from.elementId, "The dragged end");
-  const trunk = segment(model, cmd.onto, "What it was dragged onto");
+  // The trunk may be on another level: its heights here are measured from the dragged end's.
+  const trunk = runOnLevel(model.elements, segment(model, cmd.onto, "What it was dragged onto"), piece.levelId);
   if (trunk.id === piece.id) refuse("invalid_value", "A run can't tap into itself");
   // A sloped pipe (a drain at its fall) takes a branch on its side at its height where the branch meets it.
   const sloped = Math.abs(trunk.start.z - trunk.end.z) > 1;

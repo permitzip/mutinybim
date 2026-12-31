@@ -86,6 +86,10 @@ export interface ApprovalProposal {
   readonly changesBranchApprovals?: true;
   /** Approving and executing a hosted branch merge into Main or a parent branch always needs explicit human consent. */
   readonly approvesBranchMerge?: true;
+  /** Confirming a source-cited question resolution into a project decision always needs explicit human consent (#2793). */
+  readonly confirmsQuestionDecision?: true;
+  /** Routine cross-branch coordination permitted automatically by Main's coordination policy (#2793). */
+  readonly coordinationAutoAllowed?: true;
   /** Publishing the comparison never conveys permission to land it. */
   readonly proposesBranchMerge?: true;
   /**
@@ -133,7 +137,20 @@ export function branchRuleApplies(proposal: ApprovalProposal): boolean {
     grant.baseModelId === on.baseModelId && grant.branchId === on.branchId &&
     grant.forReview === proposal.proposesBranchMerge &&
     (!proposal.pullComment || (!grant.forReview && proposal.pullSourceBranchId === on.branchId)) &&
+    !proposal.confirmsQuestionDecision && !proposal.coordinationAutoAllowed &&
     !proposal.changesBranchApprovals && !proposal.approvesBranchMerge && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+}
+
+/** Routine coordination actions allowed without extra human prompts under Main's coordination policy (#2793). */
+export function coordinationPolicyAutoApplies(proposal: ApprovalProposal): boolean {
+  return proposal.coordinationAutoAllowed === true &&
+    !proposal.proposesBranchMerge && !proposal.branchRule &&
+    !proposal.confirmsQuestionDecision &&
+    !proposal.changesBranchApprovals &&
+    !proposal.approvesBranchMerge &&
+    !proposal.pullComment &&
+    !proposal.reviewedActionReceipt &&
+    !proposal.exportDetails?.length;
 }
 
 /** Said on a result that landed under the branch rule. */
@@ -242,6 +259,7 @@ export function elicitationApproval(): ApprovalGate {
   return {
     mode: "elicitation",
     async decide(_extra, proposal, io) {
+      if (coordinationPolicyAutoApplies(proposal)) return { approved: true, by: "coordination_policy" };
       if (branchRuleApplies(proposal)) return { approved: true, by: "branch_rule" };
       const rebased = proposal.rebasedOnto !== undefined && proposal.outputEvidence ? [rebasedWords(proposal.outputEvidence.baseRevision, proposal.rebasedOnto)] : [];
       const lines = proposalLines(proposal, rebased).join("\n");
@@ -285,17 +303,20 @@ export interface GateCall {
   readonly changesBranchApprovals?: boolean;
   /** The result approves and executes a hosted branch merge into Main or a parent branch (#850). */
   readonly approvesBranchMerge?: boolean;
+  /** The result confirms/rejects a question resolution proposal into a project decision (#2793). */
+  readonly confirmsQuestionDecision?: boolean;
 }
 
 /**
  * The gate that decides one apply. `--approve auto` lands changes without
  * asking, except a result that exports files, changes the branch approval
- * rule, or approves and executes a hosted branch merge: those ask the person.
+ * rule, approves and executes a hosted branch merge, or confirms a project
+ * question decision: those ask the person.
  * The apply asks this gate and the preview reports it (`approvalAsks`), so
  * the two can't disagree.
  */
 export function gateFor(gate: ApprovalGate, call: GateCall): ApprovalGate {
-  return (call.exportsFiles || call.changesBranchApprovals || call.approvesBranchMerge) && gate.mode === "auto" ? elicitationApproval() : gate;
+  return (call.exportsFiles || call.changesBranchApprovals || call.approvesBranchMerge || call.confirmsQuestionDecision) && gate.mode === "auto" ? elicitationApproval() : gate;
 }
 
 /**

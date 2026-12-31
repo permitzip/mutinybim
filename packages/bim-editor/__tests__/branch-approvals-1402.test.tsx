@@ -121,3 +121,26 @@ it('lets the manager publish only matching branches for review, separately from 
       reviewRules: [{ pattern: 'work/*', approvals: 'none' }] }],
   })
 })
+
+it('saves review rules and coordination permissions in one revision-checked edit', () => {
+  const { session, send } = connection()
+  render(<BranchApprovalDialog main={main} pending={false}
+    submit={(choice, rules, policy) => session.setBranchApprovals(main, choice, rules, policy)}
+    submitCoordinationPolicy={policy => session.setCoordinationPolicy(main, policy)} onClose={jest.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
+  fireEvent.change(screen.getByLabelText('Source branch 1'), { target: { value: 'work/*' } })
+  fireEvent.change(screen.getByLabelText('Review action 1'), { target: { value: 'none' } })
+  fireEvent.change(screen.getByLabelText('Work assignments'), { target: { value: 'require_approval' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save rules and coordination permissions' }))
+  expect(send).toHaveBeenCalledTimes(1)
+  const command = send.mock.calls[0]![0]
+  const reviewRules = [{ pattern: 'work/*', approvals: 'none' }]
+  expect(command).toMatchObject({ type: 'batch_edits', expectedHeadRevision: main.revision, commands: [
+    { type: 'set_branch_approvals', approvals: 'each_step', expectedReviewRules: [], reviewRules },
+    { type: 'set_coordination_policy', expected: { assignments: 'auto' }, policy: { assignments: 'require_approval' } },
+  ] })
+  const result = executeCommand(main, command)
+  if (!result.ok) throw new Error(result.error.message)
+  expect(result.model.settings).toMatchObject({ branchReviewRules: reviewRules, coordinationPolicy: { assignments: 'require_approval' } })
+  expect(branchApprovalsOf(result.model.settings)).toBe('each_step')
+})

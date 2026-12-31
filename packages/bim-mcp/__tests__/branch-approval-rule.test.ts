@@ -4,6 +4,7 @@
  * Model managers can explicitly enable unattended work on verified open
  * development branches. Main, policy changes and closure stay gated.
  */
+import { coordinationPolicyAutoApplies } from "../src/approvals";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -309,6 +310,7 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     const change = await configure('[{pattern:"Architect *", approvals:"none"}]');
     expect(await applyCounting(change)).toMatchObject({ asked: true, result: {status: "saved"} });
     expect(proposals.at(-1)).toMatchObject({changesBranchApprovals:true, summary:expect.stringContaining("Architect *")});
+    expect(proposals.at(-1)?.summary).toContain("Submitting a branch for review follows the separate review rules.");
     try {
       copyRole = "private";
       expect(await review()).not.toHaveProperty("lands_without_approval");
@@ -321,6 +323,9 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
       expect(await applyCounting(ready)).toMatchObject({ asked:false, result:{status:"saved", approved_by:"branch_rule"} });
       const grant = proposals.at(-1)!;
       expect(branchRuleApplies({...grant, approvesBranchMerge:true})).toBe(false);
+      expect(branchRuleApplies({...grant, confirmsQuestionDecision:true})).toBe(false);
+      expect(branchRuleApplies({...grant, coordinationAutoAllowed:true})).toBe(false);
+      expect(coordinationPolicyAutoApplies({...grant, coordinationAutoAllowed:true})).toBe(false);
       expect(branchRuleApplies({...grant, proposesBranchMerge:undefined})).toBe(false);
       const explicit = await review();
       const args = (explicit.apply_with as {args:Body}).args;

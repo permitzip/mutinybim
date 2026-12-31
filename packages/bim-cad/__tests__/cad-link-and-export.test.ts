@@ -725,11 +725,23 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     if (girtWall?.kind !== "wall") throw new Error("Missing S-602 wall W-1");
     expect(Math.min(girtWall.start.x, girtWall.end.x) - girtWall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     offCampus.push(girtWall.id);
+    // P-157 shows a detached room in two views. All four walls lie beyond the survey.
+    for (const id of ["p157-wall-1", "p157-wall-2", "p157-wall-3", "p157-wall-4"]) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall" || wall.groupId !== "group-p157-hide-categories") throw new Error(`Missing P-157 wall ${id}`);
+      expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+      offCampus.push(wall.id);
+    }
     // The roof overflow example on P-147 stands on a separate parapet east of the survey.
     const parapet = showcase.elements["p147-parapet-1"];
     if (parapet?.kind !== "wall" || parapet.groupId !== "group-p147") throw new Error("Missing P-147 parapet");
     expect(Math.min(parapet.start.x, parapet.end.x) - parapet.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     offCampus.push(parapet.id);
+    // The wall in the M-155 busway comparison also lies east of the survey.
+    const obstacle = showcase.elements["m155-wall"];
+    if (obstacle?.kind !== "wall" || obstacle.groupId !== "group-m155-route-compare") throw new Error("Missing M-155 obstacle");
+    expect(Math.min(obstacle.start.x, obstacle.end.x) - obstacle.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(obstacle.id);
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
@@ -757,7 +769,10 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     const rated = showcase.elements["rating-swap-wall"];
     if (rated?.kind !== "wall" || rated.groupId !== "group-a1140-rating-swap") throw new Error("Missing A-1140 rating sample");
     expect(align.items.find(item => item.elementId === rated.id)?.status).toBe("unmatched");
-    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id];
+    // A-1177 is a separate synthetic office. Its four walls have no counterpart in the base file.
+    const office = ["s", "e", "n", "w"].map(side => `a1177-wall-${side}`);
+    for (const id of office) expect(showcase.elements[id]).toMatchObject({ kind: "wall", groupId: "group-a1177" });
+    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id, ...office];
     expect(align.alignedCount).toBeGreaterThan(5);
     expect(align.alignedCount).toBe(align.checkedCount - expectedUnmatched.length);
     expect(align.shiftedCount).toBe(0);
