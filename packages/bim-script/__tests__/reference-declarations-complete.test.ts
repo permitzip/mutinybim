@@ -262,6 +262,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanAdjacentLevelAlignment", "Same<K.PlanAdjacentLevelAlignment, G.PlanAdjacentLevelAlignment>"],
   ["PlanVerticalAlignmentReport", "Same<K.PlanVerticalAlignmentReport, G.PlanVerticalAlignmentReport>"],
   ["PlanSetRead", "Same<K.PlanSetRead, G.PlanSetRead>"],
+  ["ProgressVsBaselineSpec", "Same<K.ProgressVsBaselineSpec, R.ProgressVsBaselineSpec>"],
+  ["ProgressVsBaselineResult", "Same<K.ProgressVsBaselineResult, R.ProgressVsBaselineResult>"],
   ["ReadPlanFrame", "Same<K.ReadPlanFrame, R.ReadPlanFrame>"],
   ["PlanReadNearestLabel", "Same<K.PlanReadNearestLabel, R.PlanReadNearestLabel>"],
   ["PlanReadTag", "Same<K.PlanReadTag, R.PlanReadTag>"],
