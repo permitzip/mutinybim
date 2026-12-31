@@ -24,7 +24,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     stairArrival whichChanged`,
   civil: `
     buildGradingSurface detentionRouting earthwork escTakeoff exportLandXml featureLine gradingDiagnostics hec22Hgl importLandXml
-    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart sanitaryHydraulics setZoningRequirements
+    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart sanitaryHydraulics
     siteCompliance siteConstraints siteStatistics siteZone spotElevation stormNetwork
     terrainWallContact timeOfConcentration`,
   controls: `

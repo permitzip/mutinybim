@@ -23169,6 +23169,110 @@ export default defineScript({
 });
 ```
 
+## How clashes and open questions trend across saved versions
+
+Reads the risk report trend across the saved versions named Issue 1 and Issue 2 with checks.riskTrend: per room, per level, and for unlocated findings, with counts by source, density per 1,000 sf, signed deltas and direction (down, up, unchanged, new, resolved). When the host has no saved versions, explains why and runs a self-contained two-milestone comparison on an isolated sample level with explicit snapshots. Counts side by side, no score.
+
+Run it: `npm run example -- design-risk-trend`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-risk-trend.ts`](../../packages/bim-script/examples/design-risk-trend.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How design risk moves across saved versions (#2282, Later Step 1).
+ *
+ * Save a version named "Issue 1" in the Versions panel, resolve or add work,
+ * then save "Issue 2". This script reads the risk trend across those saved
+ * versions with `checks.riskTrend`: per room, per level, and for unlocated
+ * findings, reporting counts by source, density (per 1,000 sf or per 100 m²),
+ * signed deltas (`deltaTotal`, `deltaBySource`, `deltaDensity`), and direction
+ * (`down`, `up`, `unchanged`, `new`, `resolved`). There is no single composite
+ * risk score: ranking stays the reader's call.
+ *
+ * When the model server has no saved versions (for example a fresh Showcase
+ * run), the script explains why and runs a self-contained two-milestone
+ * comparison on an isolated sample level using explicit `{ snapshots }`.
+ *
+ * Run locally with `npm run example -- design-risk-trend`.
+ */
+import { building, checks, defineScript, documents, routes, units, type RiskTrendReport } from "@permitzip/bim-script";
+
+const { ft } = units;
+const X0 = 1100;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+const square = (x: number, y: number) => [at(x, y), at(x + 20, y), at(x + 20, y + 20), at(x, y + 20)];
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"],
+    riskTrend: { versions: ["Issue 1", "Issue 2"] },
+  },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Track how clashes and open questions trend across milestones");
+    ctx.note({ publicNote: "Evaluated risk report counts, densities, and signed deltas across milestones with checks.riskTrend." });
+
+    let trend: RiskTrendReport;
+    try {
+      trend = checks.riskTrend(ctx, { versions: ["Issue 1", "Issue 2"] });
+      ctx.report("Saved versions", { read: true, milestones: trend.milestones.map((m) => ({ label: m.label, revision: m.revision, total: m.total })) });
+    } catch (err) {
+      ctx.report("Saved versions", { read: false, reason: err instanceof Error ? err.message : String(err) });
+      const level = building.level(ctx, { id: "risk-trend-level", name: "Risk trend sample level", elevation: ft(440) });
+      building.room(ctx, { level, number: "T-1", name: "Plant", outline: square(0, 0) });
+      building.room(ctx, { level, number: "T-2", name: "Store", outline: square(20, 0) });
+      building.room(ctx, { level, number: "T-3", name: "Office", outline: square(40, 0) });
+
+      const size = routes.rect(units.in(20), units.in(12));
+      const cross = (tag: string, x: number, y: number) => {
+        const supply = routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-trend-supply-${tag}`, kind: "supply_air", name: `Supply ${tag}` }, height: ft(9), points: [at(x - 4, y), at(x + 4, y)] });
+        const ret = routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-trend-return-${tag}`, kind: "return_air", name: `Return ${tag}` }, height: ft(9), points: [at(x, y - 4), at(x, y + 4)] });
+        return { supplySeg: supply.segment(1), returnSeg: ret.segment(1) };
+      };
+      const first = cross("a", 6, 6);
+      const second = cross("b", 14, 14);
+      documents.addQuestion(ctx, { id: "risk-trend-q1", text: "Can the supply duct drop 6 in. in the plant room?", askOf: "Mechanical", elementIds: [first.supplySeg] });
+      documents.addQuestion(ctx, { id: "risk-trend-q2", text: "Is the store ceiling at 9 ft?", askOf: "Architect", point: { levelId: level, position: { x: (X0 + 30) * 304.8, y: 10 * 304.8 } } });
+
+      // Milestone 1: Plant has 2 clashes + 1 question (3 total, 7.5/1,000 sf); Store has 1 question (2.5/1,000 sf); Office has 0.
+      const issue1 = checks.riskReport(ctx, { levels: [level], clashes: { types: ["hard"] } });
+
+      // Revision: resolve the second Plant crossing, answer the Store ceiling question, and open a new question in Office.
+      ctx.edit({ type: "delete_elements", ids: [second.supplySeg, second.returnSeg], policy: "refuse" });
+      ctx.edit({ type: "answer_question", questionId: "risk-trend-q2", answer: "Confirmed 9 ft AFF." });
+      documents.addQuestion(ctx, { id: "risk-trend-q3", text: "Confirm diffuser grid alignment in Office?", askOf: "Architect", point: { levelId: level, position: { x: (X0 + 50) * 304.8, y: 10 * 304.8 } } });
+
+      // Milestone 2: Plant drops to 1 clash + 1 question (2 total, 5.0/1,000 sf); Store resolves to 0; Office is new (1 total, 2.5/1,000 sf).
+      const issue2 = checks.riskReport(ctx, { levels: [level], clashes: { types: ["hard"] } });
+
+      trend = checks.riskTrend(ctx, {
+        snapshots: [
+          { label: "Sample Issue 1", revision: 1, report: issue1 },
+          { label: "Sample Issue 2", revision: 2, report: issue2 },
+        ],
+      });
+    }
+
+    ctx.report("Risk trend by room", {
+      milestones: trend.milestones.map((m) => ({ label: m.label, revision: m.revision, total: m.total, totals: m.totals })),
+      overall: trend.overall,
+      buckets: trend.buckets.map((b) => ({
+        where: b.roomNumber ? `${b.roomNumber} ${b.roomName}` : `${b.levelName} (no room)`,
+        status: b.status,
+        direction: b.direction,
+        latestTotal: b.latestTotal,
+        netDeltaTotal: b.netDeltaTotal,
+        latestDensity: b.latestDensity,
+        netDeltaDensity: b.netDeltaDensity,
+        netDeltaBySource: b.netDeltaBySource,
+      })),
+    });
+    ctx.report("Risk trend by level", trend.levels);
+  },
+});
+```
+
 ## Trace a clash to its RFI and the determination answering it
 
 A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.
@@ -44124,39 +44228,40 @@ export default defineScript({
 });
 ```
 
-## Buildable footprint of Parcel B-1 from its setbacks (C-117)
+## 3D zoning envelope and live massing check on Parcel B-1 (C-117)
 
-Derives Parcel B-1's buildable footprint from a setback per edge (front, side, rear) with their sources, one taken unverified from the parcel, checks the drawn setback zone against it, then shows a deeper front setback making that drawn zone stale. Reads only.
+Derives Parcel B-1's buildable footprint and 3D envelope prism from per-edge setbacks and a 35 ft height cap (above grade), checks the drawn setback zone, and runs civil.checkZoning on the real modeled buildings against the derived envelope, height cap, lot coverage, and FAR. Reads only.
 
 Run it: `npm run example -- zoning-envelope --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/zoning-envelope.ts`](../../packages/bim-script/examples/zoning-envelope.ts).
 
 ```ts
 /**
- * Zoning envelope on the Showcase's Parcel B-1: the buildable footprint its
- * setbacks leave, derived from the parcel outline instead of drawn by hand.
- * Each parcel edge gets a role, in outline order from the first point: the
- * south edge is the front, then the east side, the north rear and the west
- * side. The front and side setbacks are made up for this example and say so.
- * The rear setback is the 12 ft stored on the parcel and is not marked
- * verified, so the footprint is shown but the result stays not_checked, the
- * way the C-117 sheet shows it. A second run asks for a 25 ft front setback:
- * the setback zone drawn on C-100 no longer fits, and the read says by how
- * much. Reads only; writes nothing.
+ * Zoning envelope, 3D height cap, and live massing check on Showcase Parcel B-1:
+ * derives the buildable footprint and 3D envelope prism from per-edge setbacks
+ * and a 35 ft height cap (above grade), checks the drawn setback zone on C-100,
+ * and checks the real modeled buildings against the derived envelope (setbacks,
+ * height cap, lot coverage, and FAR) with `civil.checkZoning`.
+ *
+ * The front and side setbacks, height cap, lot coverage, and FAR are made-up
+ * Showcase controls marked verified; the rear setback is read from the parcel
+ * and left unverified so its check stays `not_checked` (never `pass`). A second
+ * run tests a tighter 25 ft front setback and 20 ft height cap to show a stale
+ * drawn setback zone and a failing height check. Reads only; writes nothing.
  *
  * Run: npm run example -- zoning-envelope --showcase
  */
-import { defineScript, civil, units, type CivilZoningEnvelopeSpec } from "@permitzip/bim-script";
+import { defineScript, civil, units, type CivilZoningCheckSpec } from "@permitzip/bim-script";
 
 const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
 const sf = (m: Parameters<typeof units.in_>[0] | null) => (m === null ? null : Math.round(units.in_(m, "ft2")));
 
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["zone"] },
+  reads: { levels: true, kinds: ["zone", "slab", "wall", "architecture.roof"] },
   parameters: {},
   run(ctx) {
-    ctx.label("Derive Parcel B-1's buildable footprint from its setbacks");
-    const spec: CivilZoningEnvelopeSpec = {
+    ctx.label("Derive Parcel B-1's 3D buildable envelope and check modeled buildings against it");
+    const spec: CivilZoningCheckSpec = {
       display: "imperial",
       edges: ["front", "side", "rear", "side"],
       setbacks: {
@@ -44164,22 +44269,42 @@ export default defineScript({
         side: { value: units.ft(10), source: table + ", side yard", verified: true },
         rear: { fromParcel: true },
       },
+      heightCap: { value: units.ft(35), basis: "grade", source: table + ", max height", verified: true },
+      maxLotCoverage: { value: 45, source: table + ", max lot coverage", verified: true },
+      maxFar: { fromParcel: true, source: table + ", max FAR (stored on parcel)", verified: true },
     };
     const env = civil.zoningEnvelope(ctx, "civil-parcel-1", spec);
-    ctx.report("Parcel B-1 envelope", {
+    ctx.report("Parcel B-1 3D envelope", {
       state: env.state,
       geometry: env.geometry,
+      approximate: env.approximate,
       parcelSf: sf(env.parcelArea),
       footprintSf: sf(env.footprintArea),
-      edges: env.edges.map((e) => `${e.index} ${e.role}: ${e.setback ? units.in_(e.setback, "ft") : "-"} ft (${e.source ?? "not stated"}${e.verified ? "" : ", unverified"})`),
+      maxEnvelopeVolumeM3: env.envelope3d ? Math.round(env.envelope3d.maxEnvelopeVolumeM3) : null,
+      topElevFt: env.envelope3d ? Math.round(units.in_(env.envelope3d.topElevation, "ft")) : null,
       drawn: env.drawn?.message ?? null,
-      reasons: env.reasons,
     });
     // Without the Showcase's parcel there is nothing to derive: the read says so.
     if (env.state === "blocked") return;
 
-    const deeper = civil.zoningEnvelope(ctx, "civil-parcel-1", { ...spec, setbacks: { ...spec.setbacks, front: { value: units.ft(25), source: "What-if: a deeper front yard", verified: true } } });
-    ctx.report("With a 25 ft front setback", { footprintSf: sf(deeper.footprintArea), drawn: deeper.drawn?.fit ?? null, message: deeper.drawn?.message ?? null });
+    const check = civil.checkZoning(ctx, "civil-parcel-1", spec);
+    ctx.report("Parcel B-1 massing check", {
+      overall: check.overall,
+      lotAreaBasis: check.lotArea.basis,
+      buildingHeightFt: check.building.height ? Math.round(units.in_(check.building.height, "ft") * 10) / 10 : null,
+      controls: check.controls.map((c) => `${c.control}: ${c.result} (${c.value} vs ${c.limit}, verified=${c.verified})`),
+    });
+
+    const tighter = civil.checkZoning(ctx, "civil-parcel-1", {
+      ...spec,
+      setbacks: { ...spec.setbacks, front: { value: units.ft(25), source: "What-if: deeper front yard", verified: true } },
+      heightCap: { value: units.ft(20), basis: "grade", source: "What-if: tighter 20 ft height cap", verified: true },
+    });
+    ctx.report("With tighter 25 ft front setback and 20 ft height cap", {
+      overall: tighter.overall,
+      drawnFit: tighter.envelope.drawn?.fit ?? null,
+      heightRow: tighter.controls.find((c) => c.control === "height"),
+    });
   },
 });
 ```
@@ -54073,6 +54198,118 @@ export default defineScript({
     }
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC BASE SHEAR (SYNTHETIC CASE)" });
     documents.placeCalcBlock(ctx, sheet, "struct.asce7_seismic_base_shear", { x: units.mm(40), y: units.mm(30) }, { title: "SEISMIC BASE SHEAR (SYNTHETIC CASE)", options: flat });
+  },
+});
+```
+
+## Seismic vertical force distribution, story shear, overturning and diaphragm Fpx (ASCE 7-22 §12.8.3)
+
+Runs struct.asce7_seismic_vertical_distribution with ctx.calc on a synthetic 3-story frame: exponent k (interpolated between 1.0 and 2.0), C_vx (Eq. 12.8-12), lateral forces F_x (Eq. 12.8-11), cumulative story shears V_x (§12.8.4), story and base overturning moments M_x and M_base (§12.8.5), and bounded diaphragm design forces F_px (§12.10.1.1). Shows null + 'Not checked' when sds_g and ie are omitted, then places the live calculation block on a new sheet.
+
+Run it: `npm run example -- seismic-vertical-distribution`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/seismic-vertical-distribution.ts`](../../packages/bim-script/examples/seismic-vertical-distribution.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Seismic vertical force distribution, cumulative story shear, overturning
+ * moment and diaphragm design force F_px per ASCE 7-22 §12.8.3, §12.8.4,
+ * §12.8.5 and §12.10.1.1 with `ctx.calc`, plus a live calculation sheet block
+ * on a new sheet.
+ *
+ * Every seismic parameter (V, T, optional S_DS and I_e) and every story weight
+ * w_x goes in with its explicit `{ value, source }`; none are built in. When
+ * S_DS and I_e are omitted, `f_px_kip` is returned as `null` with an explicit
+ * "Not checked" warning, never fabricated.
+ *
+ * Run it: `npm run example -- seismic-vertical-distribution`
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame basis (use project ELF calc & gravity takeoff)";
+const s = (value: number, note?: string) => ({ value, source: note ? `${BASIS}: ${note}` : BASIS });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-792", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Seismic vertical distribution and overturning on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 §12.8.3 vertical force distribution, §12.8.4 story shear, §12.8.5 overturning moment and §12.10.1.1 diaphragm F_px on synthetic story inputs, and place the live calculation block on a new sheet.",
+    });
+
+    const levels = [
+      { name: "Level 2", height_ft: 16, weight_kip: s(500, "Level 2 seismic weight") },
+      { name: "Level 3", height_ft: 36, weight_kip: s(500, "Level 3 seismic weight") },
+      { name: "Roof", height_ft: 64, weight_kip: s(500, "Roof seismic weight") },
+    ];
+    const inputs = {
+      base_shear_kip: s(396, "ASCE 7-22 §12.8.1 base shear V"),
+      period_s: s(1.5, "ASCE 7-22 §12.8.2 period T"),
+      sds_g: s(0.8, "site hazard report S_DS"),
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II (example value)" },
+      levels,
+    };
+
+    const res = ctx.calc({ calc: "struct.asce7_seismic_vertical_distribution", inputs });
+    if (!res.ok) throw new Error(res.reason);
+
+    const shown = (values: readonly { key: string; value: number | string | boolean | null; unit: string | null }[], key: string) => {
+      const v = values.find((x) => x.key === key);
+      if (!v) return "missing";
+      return v.value === null ? "not checked" : `${v.value}${v.unit && v.unit !== "ratio" ? ` ${v.unit}` : ""}`;
+    };
+
+    const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_vertical_distribution")?.references.count ?? 0;
+    ctx.report("Seismic vertical distribution (ASCE 7-22 §12.8.3)", {
+      k: shown(res.run.values, "k"),
+      total_weight: shown(res.run.values, "total_weight"),
+      base_shear: shown(res.run.values, "base_shear"),
+      story_forces: [shown(res.run.values, "level_1_fx"), shown(res.run.values, "level_2_fx"), shown(res.run.values, "level_3_fx")],
+      story_shears: [shown(res.run.values, "level_1_vx"), shown(res.run.values, "level_2_vx"), shown(res.run.values, "level_3_vx")],
+      overturning_moments: [shown(res.run.values, "level_1_mx"), shown(res.run.values, "level_2_mx"), shown(res.run.values, "level_3_mx")],
+      base_overturning_moment: shown(res.run.values, "base_overturning_moment"),
+      diaphragm_f_px: [shown(res.run.values, "level_1_f_px_kip"), shown(res.run.values, "level_2_f_px_kip"), shown(res.run.values, "level_3_f_px_kip")],
+      peak_f_px: shown(res.run.values, "f_px_kip"),
+      reference_cases: checked,
+    });
+
+    // Omit sds_g and ie: diaphragm design forces F_px are returned as null with a "Not checked" warning.
+    const { sds_g: _sds, ie: _ie, ...withoutDiaphragm } = inputs;
+    const noFpx = ctx.calc({ calc: "struct.asce7_seismic_vertical_distribution", inputs: withoutDiaphragm });
+    if (!noFpx.ok) throw new Error(noFpx.reason);
+    ctx.report("Without SDS and Ie", {
+      f_px_kip: shown(noFpx.run.values, "f_px_kip"),
+      warnings: noFpx.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
+    });
+
+    // Place the same calc as a live block on a new sheet (chunking levels_json if > 400 chars).
+    const flat: Record<string, string | number> = {
+      mark: "Synthetic 3-story frame",
+      base_shear_kip: inputs.base_shear_kip.value,
+      base_shear_kip_source: inputs.base_shear_kip.source,
+      period_s: inputs.period_s.value,
+      period_s_source: inputs.period_s.source,
+      sds_g: inputs.sds_g.value,
+      sds_g_source: inputs.sds_g.source,
+      ie: inputs.ie.value,
+      ie_source: inputs.ie.source,
+    };
+    const encoded = JSON.stringify(levels);
+    if (encoded.length <= 400) {
+      flat.levels_json = encoded;
+    } else {
+      for (let i = 0, p = 0; i < encoded.length; i += 400, p++) {
+        flat[`levels_json_${p}`] = encoded.slice(i, i + 400);
+      }
+    }
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC VERTICAL DISTRIBUTION (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, "struct.asce7_seismic_vertical_distribution", { x: units.mm(25), y: units.mm(20) }, {
+      title: "SEISMIC VERTICAL DISTRIBUTION & OVERTURNING (SYNTHETIC CASE)",
+      options: flat,
+    });
   },
 });
 ```
