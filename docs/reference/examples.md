@@ -2006,7 +2006,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -2022,6 +2022,7 @@ export default defineScript({
   parameters: {
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
+    withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
     maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
@@ -2029,13 +2030,13 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withRadiation, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withLiveJets, withRadiation, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withRadiation, withTerminals,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withLiveJets, withRadiation, withTerminals,
     }));
   },
 });
@@ -7531,6 +7532,58 @@ export default defineScript({
     if (open.length !== 5) throw new Error(`Expected five open ends (the trunk's two and three tap stubs), found ${open.length}.`);
     ctx.report("Flat-top trunk", { sizes, topOfDuctMm: Math.round(tops[0]!), reducers: made.map((f) => ({ id: f.id, flat: f.flat })), openEnds: open.length });
     ctx.label("Supply trunk stepping down three sizes, flat on top, taps on one side");
+  },
+});
+```
+
+## Opposed pipe branches on one cross
+
+Routes a 2" gas main and a 4" sprinkler main, each with two branches of different sizes leaving opposite sides at one point. The second branch turns the first one's tee into a cross, reported with both openings.
+
+Run it: `npm run example -- opposed-pipe-branches`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opposed-pipe-branches.ts`](../../packages/bim-script/examples/opposed-pipe-branches.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two pipe branches leaving opposite sides of a main at one point (#418).
+ *
+ * Route the first with `routes.branch`, then the second from the same point
+ * to the other side. The tee becomes the fitting that takes both: a cross on
+ * water, fuel gas and sprinkler mains, and a double sanitary fitting or double
+ * wye on drains (see `dwv-fitting-rules`). Either branch can come first, and
+ * the two can be different sizes. A service with no such fitting refuses the
+ * second branch and says why.
+ *
+ * Run it: `npm run example -- opposed-pipe-branches`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Join two opposed branches to a gas main and a sprinkler main, each pair on one cross." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const steel = (inches: number) => routes.pipe(units.in(inches), "black_steel");
+
+    const pair = (id: string, y: number, system: { id: string; kind: "natural_gas" | "fire_protection_wet"; name: string }, mainIn: number, northIn: number, southIn: number) => {
+      const base = { level, domain: "pipe" as const, system, height: ft(9) };
+      const main = routes.along(ctx, { ...base, id: `${id}-main`, size: steel(mainIn), points: [at(0, y), at(20, y)] });
+      const trunk = main.segment(1);
+      routes.branch(ctx, { ...base, id: `${id}-north`, trunk, size: steel(northIn), points: [at(10, y), at(10, y + 6)] });
+      // Same point, other side: the tee becomes a cross.
+      routes.branch(ctx, { ...base, id: `${id}-south`, trunk, size: steel(southIn), points: [at(10, y), at(10, y - 6)] });
+      return routes.hostedOn(ctx, trunk);
+    };
+
+    const gas = pair("opposed-gas", 0, { id: ctx.id("opposed-gas"), kind: "natural_gas", name: "Opposed gas branches" }, 2, 1, 0.75);
+    const wet = pair("opposed-wet", 20, { id: ctx.id("opposed-wet"), kind: "fire_protection_wet", name: "Opposed sprinkler branches" }, 4, 2, 1.5);
+    ctx.report("One fitting on each main", { gas, wet });
+    ctx.label("Opposed pipe branches on one cross");
   },
 });
 ```
@@ -16808,6 +16861,9 @@ export default defineScript({
     const source = "survey-example";
     const destination = "design-example";
     ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
+    }));
     ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
       source, revision: 7, destination: 12, name: "Survey review",
       choices: [
@@ -20849,6 +20905,63 @@ export default defineScript({
         }),
       });
     }
+  },
+});
+```
+
+## Check an existing elevated part at a candidate placement
+
+Creates a synthetic elevated box and two low obstructions. Checks that a proposed position can be clear while the path there is blocked, and refuses an unverified height change. Does not move the box.
+
+Run it: `npm run example -- check-placed-part-fit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-placed-part-fit.ts`](../../packages/bim-script/examples/check-placed-part-fit.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Create a small synthetic layout on a level, then check only static candidate
+ * positions of its original raised part. No saved pose is changed by the check.
+ * A complete link inventory is needed to say clear; otherwise it stays unknown.
+ * Run it: npm run example -- check-placed-part-fit
+ */
+import { building, checks, defineScript, equipment, parts, units, type PlacedPartFitSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check candidate placements of an existing raised part, not the route to them." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const { mm } = units;
+    const level = building.level(ctx, { name: "Synthetic fit study", elevation: mm(1000) });
+    const box = parts.part("Moving box", { type: "100 mm square", category: "generic" });
+    box.box({ length: mm(100), width: mm(100), height: mm(100) });
+    const low = parts.part("Low obstruction", { type: "12 mm high", category: "generic" });
+    low.box({ length: mm(50), width: mm(50), height: mm(12) });
+    const tall = parts.part("High obstruction", { type: "13 mm high", category: "generic" });
+    tall.box({ length: mm(50), width: mm(50), height: mm(13) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fit-moving", definition: box.build() },
+      { typeId: "example.fit-low", definition: low.build() },
+      { typeId: "example.fit-high", definition: tall.build() },
+    ] });
+    const moving = equipment.place(ctx, { level, type: "example.fit-moving", mark: "FIT-A", at: { x: mm(0), y: mm(0) }, height: mm(12.7) });
+    equipment.place(ctx, { level, type: "example.fit-low", mark: "LOW", at: { x: mm(500), y: mm(0) }, height: mm(0) });
+    const obstruction = equipment.place(ctx, { level, type: "example.fit-high", mark: "HIGH", at: { x: mm(1000), y: mm(0) }, height: mm(0) });
+    const pose = (x: number, height = 12.7): PlacedPartFitSpec => ({
+      partId: moving.id, at: { x: mm(x), y: mm(0) }, rotation: units.of("angle", 90, "deg"), height: mm(height),
+    });
+    for (const [label, spec] of [
+      ["Above low obstruction", pose(500)], ["At high obstruction", pose(1000)],
+      ["Far static destination", pose(1500)], ["Different height", pose(500, 0)],
+    ] as const) {
+      const result = await checks.placedPartFit(ctx, spec);
+      ctx.report(label, "candidate" in result
+        ? { state: result.state, staticOnly: result.staticOnly, contacts: result.check.contacts.map(c => c.obstacleId === obstruction.id ? "HIGH" : c.obstacleId), unresolved: result.check.unresolved, heightMm: result.candidate.offsetMm }
+        : { state: result.state, reason: result.reason });
+    }
+    const travel = await checks.move(ctx, { partId: moving.id, kind: "slide", localAxis: [1, 0, 0], from: mm(0), to: mm(1500) });
+    ctx.report("Straight route to far destination", { state: travel.state, meets: travel.contacts.map(c => c.obstacleId === obstruction.id ? "HIGH" : c.obstacleId) });
+    ctx.label("Static candidate fit is not delivery clearance");
   },
 });
 ```
@@ -26725,6 +26838,55 @@ export default defineScript({
 
     ctx.report("Water service", { rpz: rpz.partTypeId, valve: valve.family, returnPieces: own.elementIds.length, plan });
     ctx.label("4 in. water service and hot water return");
+  },
+});
+```
+
+## Give one overflow nozzle a 5 in. connection without editing its type
+
+Two overflow nozzles of one generic type through a parapet. One takes the type's 4 in. connection; the other states its own 5 in. connection and 8 in. projection, and a 5 in. leader joins it. As sheet P-167 shows.
+
+Run it: `npm run example -- overflow-nozzle-size`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/overflow-nozzle-size.ts`](../../packages/bim-script/examples/overflow-nozzle-size.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Give one overflow nozzle a 5 in. connection without editing its type.
+ *
+ * Two nozzles of the same generic type go through a parapet. The first takes
+ * the type's 4 in. connection. The second states its own connection and
+ * projection, so a 5 in. leader joins it. Nothing about the type or the first
+ * nozzle changes. Overflow height, flow and flashing aren't checked.
+ *
+ * To change a nozzle already placed, set `own_connection_size` (mm) on it with
+ * `set_parameters`, scope "instance"; null goes back to the type's.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- overflow-nozzle-size`.
+ */
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Two overflow nozzles of one type, 4 in. and 5 in., each with a leader its own size." });
+    const level = building.level(ctx, { name: "Roof overflow study", elevation: ft(440), buildingStory: false });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(10), height: inch(42) });
+    const overflow = { id: "nozzle-overflow", kind: "storm", name: "Overflow storm (study)" } as const;
+    const nozzle = (along: number, mark: string, size: number, own: { connection?: ReturnType<typeof inch>; projection?: ReturnType<typeof inch> }) => {
+      const placed = plumbing.placeRoofScupper(ctx, { level, wall, along: ft(along), outside: { x: ft(along), y: ft(-10) }, kind: "nozzle", height: inch(20), mark, ...own });
+      routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(size), "cast_iron"), system: overflow, to: placed.leader, points: [{ x: ft(along), y: ft(8) }, { x: ft(along), y: ft(5 / 12) }] });
+      return placed.id;
+    };
+    const asType = nozzle(5, "DN-1", 4, {});
+    const own = nozzle(14, "DN-2", 5, { connection: inch(5), projection: inch(8) });
+    ctx.report("Nozzles", { asType, own });
+    ctx.label("Overflow nozzles, 4 in. and 5 in., of one type");
   },
 });
 ```
@@ -38254,8 +38416,12 @@ Run it: `npm run example -- model-access`, or paste it to an assistant connected
 // With no model yet, start directly at bim_script_reference({ search: "model-access" }).
 // Send the reported arguments to bim_run_script. Review any proposed change
 // and use bim_apply_output with its apply_with.args only after approval.
-// Keep the same requestId and values for a creation retry. Check status again
-// on the returned Main id before changing or removing company access.
+// Keep the same requestId and values for a creation or fork retry. Use forkStatus
+// on the source Main first. A recipient must supply the permission for that revision.
+// Run forkStatus again on your copy to read modelAccess.upstream. Compare the
+// original revision and latest Main head. Neither model changes in this check.
+// Owners use outgoing on Main. Recipients use inbox with modelId "new".
+// Choose an invitationId from that account's response. Never paste an invitation link.
 import { branches, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -38269,10 +38435,33 @@ export default defineScript({
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
         { value: "share", label: "Change or remove company access" },
+        { value: "invite", label: "Invite one person to this model" },
+        { value: "outgoing", label: "Check invitations sent for this model" },
+        { value: "cancelInvite", label: "Cancel a pending invitation" },
+        { value: "inbox", label: "List invitations to my account" },
+        { value: "answerInvite", label: "Accept or decline an invitation" },
+        { value: "forkStatus", label: "Check fork permission or upstream changes" },
+        { value: "allowFork", label: "Allow a person to keep an independent copy" },
+        { value: "stopFork", label: "Stop future forks for this person" },
+        { value: "fork", label: "Make a private copy in My models" },
       ],
     },
     modelId: { type: "text", label: "Main model id or new", default: "new", maxLength: 120 },
-    requestId: { type: "text", label: "Unique creation request UUID", default: "", maxLength: 36 },
+    email: { type: "text", label: "Email of the person to invite", default: "", maxLength: 254 },
+    role: {
+      type: "choice", label: "Access after acceptance", default: "view",
+      choices: [{ value: "view", label: "View" }, { value: "edit", label: "Edit" }],
+    },
+    invitationId: { type: "text", label: "Invitation UUID from inbox or outgoing", default: "", maxLength: 36 },
+    answer: {
+      type: "choice", label: "Reply to this invitation", default: "choose",
+      choices: [{ value: "choose", label: "Choose a reply" }, { value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }],
+    },
+    requestId: { type: "text", label: "Creation or fork request UUID", default: "", maxLength: 36 },
+    revision: { type: "number", label: "Main revision or permission revision from forkStatus", default: -1 },
+    recipientId: { type: "text", label: "Recipient ID from forkStatus", default: "", maxLength: 120 },
+    grantId: { type: "text", label: "Direct share ID from forkStatus", default: "", maxLength: 120 },
+    permissionId: { type: "text", label: "Fork permission UUID for a recipient copy or stop", default: "", maxLength: 36 },
     name: { type: "text", label: "New model name", default: "Sample building", maxLength: 120 },
     sample: { type: "boolean", label: "Start with a sample building", default: false },
     organization: { type: "text", label: "Company UUID from status", default: "", maxLength: 36 },
@@ -38285,7 +38474,8 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant }) {
+  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+    email, role, invitationId, answer }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
     if (action === "create") {
@@ -38297,6 +38487,24 @@ export default defineScript({
     } else if (action === "share") {
       if (previous !== "none" && previous !== "view" && previous !== "edit") throw new Error("Check current access.");
       ctx.report(label, branches.modelAccess(ctx, { action, organization, previous, grant }, modelId));
+    } else if (action === "invite") {
+      if (role !== "view" && role !== "edit") throw new Error("Choose view or edit for this person.");
+      ctx.report(label, branches.modelAccess(ctx, { action, email, role }, modelId));
+    } else if (action === "cancelInvite") {
+      ctx.report(label, branches.modelAccess(ctx, { action, invitationId }, modelId));
+    } else if (action === "answerInvite") {
+      if (answer !== "accept" && answer !== "decline") throw new Error("Choose whether to accept or decline this invitation.");
+      ctx.report(label, branches.modelAccess(ctx, { action, invitationId, answer }, modelId));
+    } else if (action === "forkStatus" || action === "inbox" || action === "outgoing") {
+      ctx.report(label, branches.modelAccess(ctx, { action }, modelId));
+    } else if (action === "allowFork") {
+      ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, revision }, modelId));
+    } else if (action === "stopFork") {
+      ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, revision, permissionId }, modelId));
+    } else if (action === "fork") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, name, requestId, revision, ...(permissionId ? { permissionId } : {}),
+      }, modelId));
     } else {
       ctx.report(label, branches.modelAccess(ctx, { action: "status" }, modelId));
     }
