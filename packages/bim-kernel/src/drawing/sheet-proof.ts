@@ -9,6 +9,7 @@
  * - `collision`: two printed labels (tags, marks, space labels, dimension
  *   text, notes) land on top of each other (#718), or a sheet note covers
  *   a viewport title, north arrow, schedule text or words in a sheet table.
+ *   Full proof also reports overlapping sheet tables, once per pair.
  *   Their boxes cross by at least 1 mm both ways, or one is at least half
  *   covered. A sheet note also collides when the centerline of a printed
  *   line crosses at least 1 mm of a shaded 3D face. A solid horizontal
@@ -82,7 +83,7 @@ import { estimatedTextBox, printedTextWidthMm } from "./printed-text";
 import { draftingItemShown } from "../view-categories";
 import { calloutHead, HEAD_RADIUS_MM } from "../annotation/callouts";
 export { estimatedTextBox } from "./printed-text";
-import { buildSheetSceneFor, drawView, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
+import { buildSheetSceneFor, drawView, printedIntersection, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
 
 export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang" | "faces_unordered";
 
@@ -609,6 +610,23 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
     }
     for (const o of sheetViewportOverlaps(model, sheetId)) {
       findings.push({ kind: "viewport_overlap", ids: [...o.viewportIds, ...o.viewIds], at: round({ x: (o.box.min.x + o.box.max.x) / 2, y: (o.box.min.y + o.box.max.y) / 2 }), message: o.message });
+    }
+    // A table fills its entire printed rectangle. Check the same footprints as
+    // inspectSheetLayout, even without sheet notes or coincident cell text.
+    const tables = sheetItems.filter(p => !p.text && p.item.shape === "field_block")
+      .sort((a, b) => a.box.min.x - b.box.min.x);
+    for (const [i, a] of tables.entries()) {
+      for (let j = i + 1; j < tables.length; j++) {
+        const b = tables[j];
+        if (!b || b.box.min.x >= a.box.max.x) break;
+        const hit = printedIntersection([a.box], [b.box]);
+        if (!hit || Math.min(hit.max.x - hit.min.x, hit.max.y - hit.min.y) <= tol) continue;
+        findings.push({
+          kind: "collision", ids: [a.item.id, b.item.id],
+          at: round({ x: (hit.min.x + hit.max.x) / 2, y: (hit.min.y + hit.max.y) / 2 }),
+          message: `${blockName(a)} and ${blockName(b)} overlap on sheet ${sheet.number}. Move the tables apart.`,
+        });
+      }
     }
     for (const printed of sheetItems) {
       const side = sidePast(printed.box, area);
