@@ -9619,6 +9619,20 @@ export default defineScript({
     topics: ["civil", "detention", "pond", "chamber", "tr-55", "curve number", "modified puls", "routing", "stormwater"],
   },
   {
+    name: "civil.bioretentionBasin",
+    summary: "Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin (`civil.bioretention_basin`, v1.0.0) per CWP / Maryland & Virginia Stormwater Design Manuals and FHWA HEC-22. Computes Simple Method Water Quality Volume (WQv = P·Rv·A/12), multi-layer surface ponding / engineered soil media / stone reservoir storage (with automatic bottom-area sizing when omitted), Modified Darcy required media filter area Af, surface and full-basin exfiltration draindown times, automatic underdrain requirement flag (fd < 0.50 in/h), perforated underdrain Manning capacity, optional sharp-crested emergency overflow weir capacity (Q = 3.33·L·H^1.5), and seasonal high groundwater separation (>= 2.0 ft). Read-only.",
+    signature: "bioretentionBasin(ctx: ScriptContext, spec: CivilBioretentionBasinSpec): CivilBioretentionBasinCheckResult",
+    example: layout(`    const res = civil.bioretentionBasin(ctx, { mark: "BIO-1", facility_mode: "bioretention_full_infiltration", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });\n    ctx.report("Bioretention basin", { status: res.status, wqvFt3: res.detail.requiredWqvFt3, providedFt3: res.detail.totalProvidedStorageFt3, drainHr: res.detail.totalDraindownHr });`, "{}"),
+    topics: ["civil", "bioretention", "rain garden", "infiltration basin", "water quality volume", "wqv", "darcy", "darcy filter", "exfiltration", "subsoil infiltration", "draindown", "underdrain", "perforated underdrain", "overflow weir", "groundwater separation", "stormwater bmp", "low impact development", "lid", "bioswale", "planting media", "civil.bioretention_basin"],
+  },
+  {
+    name: "civil.bioretentionBasinBlock",
+    summary: "Validates stormwater bioretention / rain garden / infiltration basin inputs and returns flat live calculation sheet block options (`template: \"civil.bioretention_basin\"`, `title`, `options`) ready for `documents.placeCalcBlock`.",
+    signature: "bioretentionBasinBlock(spec: CivilBioretentionBasinBlockSpec): CivilBioretentionBasinBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-501", name: "BIORETENTION BASIN SIZING", discipline: "civil" });\n    const block = civil.bioretentionBasinBlock({ mark: "BIO-1", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(22) }, { title: block.title, options: block.options });\n    ctx.report("Placed bioretention block", { template: block.template, title: block.title });`, "{}"),
+    topics: ["civil", "bioretention", "rain garden", "infiltration basin", "wqv", "calc block", "sheet block", "stormwater bmp", "civil.bioretention_basin", "documents.placeCalcBlock"],
+  },
+  {
     name: "civil.stormNetwork",
     summary: "Reads per-pipe upstream and downstream inverts (mm), sump and orifice dimensions, chamber storage, storm runoff, Manning full-flow pipe capacity and upstream/downstream structure trace (`civil.storm_network`).",
     signature: "stormNetwork(ctx: ScriptContext, options?: { readonly elementId?: string }): unknown",
