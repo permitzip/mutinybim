@@ -8,6 +8,8 @@
  */
 const THIN = { w: 0.18 }, LINE = { w: 0.35 }, THICK = { w: 0.5 }, HIDDEN = { w: 0.18, dash: [1.5, 1] }, CENTER = { w: 0.13, dash: [4, 1, 0.6, 1] };
 const TEXT = 2.2, TITLE = 2.6, NEAR = 0.5, BACK = 50;
+/** The most room put between two views in a row and between two rows, paper mm. More than that and views that belong together drift apart. */
+const APART = { across: 24, down: 14 };
 const range = (vals) => [Math.min(...vals), Math.max(...vals)];
 const sorted = (vals) => [...vals].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > NEAR);
 /** Whichever of the scales, largest first, is the first to be that small or smaller. */
@@ -89,28 +91,36 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
   }
   /**
    * Views side by side from the top left, each row as high as its highest. Gives the smallest place left under them, or null
-   * when they do not fit, and then nothing is drawn.
+   * when they do not fit, and then nothing is drawn. With `apart` the room left over goes between the views and the rows.
    */
-  function shelve(items, views, area, gap = 9) {
-    const out = [];
+  function shelve(items, views, area, gap = 9, apart = null) {
+    const rows = [[]];
     let x = area.x0, top = area.y1, low = area.y1;
     for (const { items: own, box: b } of views) {
       const w = b.x1 - b.x0, h = b.y1 - b.y0;
-      if (x > area.x0 && x + w > area.x1) { x = area.x0; top = low - gap; }
+      if (x > area.x0 && x + w > area.x1) { x = area.x0; top = low - gap; rows.push([]); }
       if (x + w > area.x1 + 0.01 || top - h < area.y0 - 0.01) return null;
-      out.push(...own.map((it) => moved(it, x - b.x0, top - b.y1)));
+      rows[rows.length - 1].push({ own, dx: x - b.x0, dy: top - b.y1, right: x + w });
       x += w + gap; low = Math.min(low, top - h);
     }
-    items.push(...out);
-    return { x, top, low };
+    const down = apart ? Math.min(apart.down, (low - area.y0) / (rows.length + 1)) : 0;
+    let first = 0;
+    rows.forEach((row, r) => {
+      const free = row.length ? area.x1 - row[row.length - 1].right : 0, across = apart ? Math.min(apart.across, free / (row.length + 1)) : 0, start = r && row.length === 1 ? first : apart ? (free - across * (row.length - 1)) / 2 : 0;
+      if (!r) first = start;
+      row.forEach(({ own, dx, dy }, i) => items.push(...own.map((it) => moved(it, dx + start + across * i, dy - down * (r + 1)))));
+    });
+    return { x, top: top - down * rows.length, low: low - down * rows.length };
   }
   /** The views at the largest scale that lets all of them stand in the room, down from `most` times smaller than full size. `make` can be several ways to lay them out, the best first. */
   function shelveAll(items, make, area, most) {
     const steps = scaleSteps([1, 2, 5, 10, 20, 25, 50, 100, 200]);
-    for (const n of steps.filter((k) => k >= scaleAt(steps, most))) for (const way of [make].flat()) { const at = shelve(items, way(n), area); if (at) { last = n; return at; } }
+    for (const n of steps.filter((k) => k >= scaleAt(steps, most))) for (const way of [make].flat()) { const at = shelve(items, way(n), area, 9, area.apart ?? APART); if (at) { last = n; return at; } }
     throw new Error("the detail views do not fit on this sheet");
   }
 
+  /** A thickness as it is: a fraction of an inch where it is one, or its decimals. */
+  const thick = (mm) => { const v = mm / 25.4; return inInches(() => sizeText(mm)).includes("/") && Math.abs(v * 16 - Math.round(v * 16)) > 0.02 ? `${Number(v.toFixed(3))}"` : across(mm); };
   const inch = (mm) => inInches(() => lenText(mm)), across = (mm) => inInches(() => sizeText(mm));
   /** How many holes of each size, for a leader. */
   const sizesOf = (holes) => { const m = new Map(); for (const h of holes) m.set(h.d, (m.get(h.d) ?? 0) + 1); return [...m].map(([d, k]) => `${k} x Ø${across(d)}`); };
@@ -221,7 +231,9 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
         }
         // Its mark over it, or under it where the member's flange is just above.
         const under = Math.max(...q.v) < mv && V(mv - (main.profile.tf ?? 0)) - V(Math.max(...q.v)) < 5.5;
-        p.T(q.b.mark, upward ? U(cu) + 3 : (U(sg * face) + U(sg * outs[1])) / 2, upward ? V(sg * tip) - sg * 4 : under ? V(Math.min(...q.v)) - 3.6 : V(Math.max(...q.v)) + 1.6, TITLE, { bold: true, align: upward ? "left" : "center" });
+        // Beside it on the side away from the center line.
+        const leftOf = upward && cu < 0;
+        p.T(q.b.mark, upward ? U(cu) + (leftOf ? -3 : 3) : (U(sg * face) + U(sg * outs[1])) / 2, upward ? V(sg * tip) - sg * 4 : under ? V(Math.min(...q.v)) - 3.6 : (V(Math.max(...q.v)) > -6 && Math.max(...q.v) < 0 ? 0 : V(Math.max(...q.v))) + 1.6, TITLE, { bold: true, align: leftOf ? "right" : upward ? "left" : "center" });
       }
     }));
   }
@@ -254,9 +266,9 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
     },
     /** Everything of an assembly's sheet under its two long views. Returns where the free room starts. */
     assembly(S, G, { top, low, right, notes }) {
-      const ends = facts.rolled(G.main) ? ["start", "end"] : [], area = { x0: 18, x1: right, y0: low, y1: top };
+      const ends = facts.rolled(G.main) ? ["start", "end"] : [], area = { x0: 18, x1: right, y0: low, y1: top, apart: { across: APART.across, down: 5 } };
       const text = notesView("NOTES", notes, 118);
-      return shelveAll(S.items, (n) => [...groupsOf(G.boxes).map((g) => cut(G, g, n)), ...ends.flatMap((e) => memberEnd(G.main, e, n) ?? []), text], area, 4);
+      return shelveAll(S.items, (n) => [...groupsOf(G.boxes).map((g) => cut(G, g, n)), ...ends.flatMap((e) => memberEnd(G.main, e, n) ?? []), text], area, 2);
     },
     /** A member's own sheet under its elevation: its ends, its section and the notes. */
     member(items, part, { top, low, right, notes }) {
@@ -265,10 +277,16 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
         const w = s.width / 2 / n, d = s.depth / 2 / n;
         p.P([[-w - 3, 0], [w + 3, 0]], CENTER); p.P([[0, -d - 3], [0, d + 3]], CENTER);
         p.dimH(-w, w, -d - 8, -d - 1, s.width); p.dimV(-d, d, -w - 7, -w - 1, s.depth);
-        p.leader([`WEB ${across(s.tw)}`], [s.tw / 2 / n, -d / 3], [w + 4, -d / 3 - 4]); p.leader([`FLANGE ${across(s.tf)}`], [w * 0.7, d], [w + 4, d + 4]);
+        // Each kind by its own parts. A catalog's thickness is named as it is, to the sheet's own step.
+        if (s.kind === "I") { p.leader([`WEB ${across(s.tw)}`], [s.tw / 2 / n, -d / 3], [w + 4, -d / 3 - 4]); p.leader([`FLANGE ${across(s.tf)}`], [w * 0.7, d], [w + 4, d + 4]); }
+        else if (s.kind === "C") { p.leader([`WEB ${thick(s.tw)}`], [-w + s.tw / n, -d / 3], [w + 4, -d / 3 - 4]); p.leader([`FLANGE ${thick(s.tf)}`], [w * 0.7, d], [w + 4, d + 4]); }
+        else if (s.kind === "L") p.leader([`LEGS ${thick(s.t)}`], [-w + s.t / n, d / 3], [w + 4, d / 3 + 4]);
+        else if (s.kind === "RHS") p.leader([`WALL ${thick(s.t)}`, ...(s.ro ? [`OUTSIDE CORNER R${across(s.ro)}`] : [])], [w, d / 3], [w + 4, d / 3 + 4]);
+        else p.leader([`WALL ${thick(s.t)}`], [w * Math.cos(0.5), w * Math.sin(0.5)], [w + 4, w * Math.sin(0.5) + 4]);
+        if (s.r && s.kind !== "I" && s.kind !== "RHS") p.leader([`R${across(s.r)}`], s.kind === "L" ? [-w + (s.t + s.r * 0.29) / n, -d + (s.t + s.r * 0.29) / n] : [-w + (s.tw + s.r * 0.29) / n, d - (s.tf + s.r * 0.29) / n], [w + 4, s.kind === "L" ? 0 : d / 3 - 2]);
       }));
       const text = notesView("NOTES", notes, 118);
-      return shelveAll(items, (n) => [...["start", "end"].flatMap((e) => memberEnd(part, e, n) ?? []), section(n), text], { x0: 18, x1: right, y0: low, y1: top }, 4);
+      return shelveAll(items, (n) => [...["start", "end"].flatMap((e) => memberEnd(part, e, n) ?? []), section(n), text], { x0: 18, x1: right, y0: low, y1: top }, 2);
     },
     /** A plate's own sheet: its face, its edge beside it, its welded edge, its top and its holes. */
     plate(items, part, { top, low, right, notes }) {
@@ -298,7 +316,7 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
         }
         if (way?.top) { const x = way.top > 0 ? X(L) : 0, d = way.top; const y = up ? over - 4.6 : 3; p.T("TOP", x - d * 8.6, y, TEXT, { align: "center", bold: true }); p.P([[x - d * 5, y + 0.8], [x - d * 0.8, y + 0.8]], THIN); p.arrow([x - d * 0.6, y + 0.8], [x - d * 4, y + 0.8]); }
       }));
-      return shelveAll(items, (n) => [face(n), notesView("NOTES", notes, 118)], { x0: 18, x1: right, y0: low, y1: top }, scaleAt(scaleSteps([1, 2, 5, 10, 20]), Math.max(L / 170, b / 120)));
+      return shelveAll(items, (n) => [face(n), notesView("NOTES", notes, 118)], { x0: 18, x1: right, y0: low, y1: top }, 1);
     },
     /** The scale the views placed last came out at. */
     scale: () => last,

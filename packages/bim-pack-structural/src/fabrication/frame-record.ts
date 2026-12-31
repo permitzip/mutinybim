@@ -24,6 +24,8 @@ export const JOB_RECORD = z.strictObject({
   revisions: z.array(z.strictObject({ revision: z.string().max(3), date: z.iso.date(), note: z.string().max(60), modelRevision: count })).min(1).max(200),
   /** Every time each sheet was given out, oldest first. */
   sheets: z.array(SHEET).max(20_000), marks: z.array(MARK).max(20_000), members: z.array(MEMBER).max(1000), files: z.array(FILE).max(20_000),
+  /** Whether each joint's bolts had room to be put in and tightened, as this issue left it. Older records have none. */
+  boltAccess: z.array(z.strictObject({ joint: text, result: z.enum(["PASS", "FAIL", "NOT CHECKED"]), digest: z.string().max(16) })).max(2000).optional(),
 });
 export type JobRecord = z.infer<typeof JOB_RECORD>;
 export type SheetIssue = JobRecord["sheets"][number];
@@ -35,6 +37,8 @@ export interface JobChanges {
   readonly from: string; readonly to: string;
   readonly members: readonly { readonly id: string; readonly change: Change; readonly what: readonly string[] }[];
   readonly marks: readonly { readonly mark: string; readonly change: Change; readonly what: readonly string[] }[];
+  /** Joints whose bolts have another answer, or other room around them, than before. */
+  readonly boltAccess: readonly { readonly joint: string; readonly from: string; readonly to: string }[];
   /** Every sheet and machine file. `previous` is the revision that was given out before. */
   readonly files: readonly { readonly name: string; readonly change: Change; readonly revision: string | null; readonly previous: string | null }[];
 }
@@ -71,6 +75,7 @@ export function changesFrom(before: JobRecord, now: JobRecord): JobChanges {
     const what = !was || !is ? [] : [...(was.s !== is.s ? ["its steel"] : []), ...(was.ids.length !== is.ids.length ? [`${was.ids.length} to ${is.ids.length} of them`] : [])];
     return { mark: id.slice(id.indexOf(":") + 1), change: kind(was, is, what), what };
   });
+  const boltAccess = !before.boltAccess ? [] : both(before.boltAccess, now.boltAccess ?? [], (j) => j.joint).flatMap(([joint, was, is]) => (was?.result === is?.result && was?.digest === is?.digest ? [] : [{ joint, from: was?.result ?? "not in the job", to: is?.result ?? "not in the job" }]));
   const files = both(before.files, now.files, (f) => f.name).map(([name, was, is]) => ({ name, change: kind(was, is, was?.sha384 !== is?.sha384 ? ["content"] : []), revision: is?.rev ?? null, previous: was?.rev ?? null }));
-  return { from: before.revisions.at(-1)?.revision ?? "", to: now.revisions.at(-1)?.revision ?? "", members, marks, files };
+  return { from: before.revisions.at(-1)?.revision ?? "", to: now.revisions.at(-1)?.revision ?? "", members, marks, boltAccess, files };
 }

@@ -18,10 +18,11 @@ const PRINTED = new Map([[36, 1.8], [34, 1.7]]);
 const printOf = (width: number): number => PRINTED.get(Math.round(width / 25.4)) ?? 1;
 
 /** The words and lines of a page, in the layout's millimeters. */
-export function drawn(pdf: Uint8Array, k = 1): { readonly texts: readonly Drawn[]; readonly lines: readonly Line[] } {
-  const source = Array.from(pdf, (b) => String.fromCharCode(b)).join(""), lines: Line[] = [], texts: Drawn[] = [];
+export function drawn(pdf: Uint8Array, k = 1): { readonly texts: readonly Drawn[]; readonly lines: readonly Line[]; readonly weights: readonly number[] } {
+  const source = Array.from(pdf, (b) => String.fromCharCode(b)).join(""), lines: Line[] = [], weights: number[] = [], texts: Drawn[] = [];
+  let pen = 0;
   let first: readonly [number, number] | null = null, at: readonly [number, number] | null = null;
-  const point = (x = 0, y = 0): readonly [number, number] => [x / k, y / k], to = ([x, y]: readonly [number, number]) => { if (at) lines.push([at[0], at[1], x, y]); at = [x, y]; };
+  const point = (x = 0, y = 0): readonly [number, number] => [x / k, y / k], to = ([x, y]: readonly [number, number]) => { if (at) { lines.push([at[0], at[1], x, y]); weights.push(pen); } at = [x, y]; };
   for (const row of source.split("\n")) {
     const bold = /\/F2 1 Tf ([-\d. ]+) Tm/.test(row), item = row.startsWith("BT ") ? readSheet(Uint8Array.from(row, (c) => c.charCodeAt(0)))[0] : undefined;
     if (item?.text.trim()) {
@@ -30,10 +31,11 @@ export function drawn(pdf: Uint8Array, k = 1): { readonly texts: readonly Drawn[
       continue;
     }
     const n = row.split(" ").map(Number);
+    if (/^[\d.]+ w$/.test(row)) pen = (n[0] ?? 0) / k;
     if (row.endsWith(" m")) { at = point(n[0], n[1]); first = at; } else if (row.endsWith(" l")) to(point(n[0], n[1])); else if (row.endsWith(" c")) to(point(n[4], n[5]));
     else if (row.startsWith("h ") && first) to(first);
   }
-  return { texts, lines };
+  return { texts, lines, weights };
 }
 
 /** True when a line passes through some words, however they are turned. */
@@ -61,12 +63,12 @@ export function unreadable(pdf: Uint8Array): readonly string[] {
 }
 
 /** Each page's own drawing instructions. */
-function pagesOf(pdf: Uint8Array): readonly Uint8Array[] {
+export function pagesOf(pdf: Uint8Array): readonly Uint8Array[] {
   const source = Array.from(pdf, (b) => String.fromCharCode(b)).join(""), found = [...source.matchAll(/\nstream\n([^]*?)\nendstream/g)].map((m) => Uint8Array.from(m[1] ?? "", (c) => c.charCodeAt(0)));
   return found.length ? found : [pdf];
 }
 /** The layout's width and height in millimeters, and how much larger it is printed. */
-function paperSize(pdf: Uint8Array): { readonly width: number; readonly height: number; readonly print: number } {
+export function paperSize(pdf: Uint8Array): { readonly width: number; readonly height: number; readonly print: number } {
   const m = /MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(Array.from(pdf.subarray(0, 3000), (b) => String.fromCharCode(b)).join(""));
   const wide = (Number(m?.[1]) * 25.4) / 72, print = printOf(wide);
   return { width: wide / print, height: (Number(m?.[2]) * 25.4) / 72 / print, print };
@@ -91,7 +93,8 @@ export interface PrintedColumn {
   readonly problems: readonly string[];
 }
 /** How far the frame stands in from the paper's edge, and how near is on it. */
-const EDGE = 10, ON = 0.3;
+export const EDGE = 10;
+const ON = 0.3;
 /** The column at the right: the bill of materials at its top, the title block at its foot, and nothing of the drawing in it. */
 export function printedColumn(pdf: Uint8Array, number: string, rev: string): PrintedColumn {
   const { width, height, print } = paperSize(pdf), start = columnStart(width), wide = width - EDGE - start, problems: string[] = [], rows: (readonly string[])[] = [], pages = pagesOf(pdf);

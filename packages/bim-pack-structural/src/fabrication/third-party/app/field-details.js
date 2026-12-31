@@ -106,7 +106,7 @@ function finish(g, built) {
   const deep = Math.max(...parts.map((p) => Math.max(p.profile.depth, p.profile.width)));
   // each member's section where the joint is, so its whole depth shows
   for (const p of parts) { const x = Math.max(0, Math.min(p.length, dot(sub(o, p.frame.o), p.frame.x))); for (const u of [-1, 1]) for (const v of [-1, 1]) pts.push(toWorld(p.frame, x, u * p.profile.width / 2, v * p.profile.depth / 2, p.voff || 0)); }
-  const win = (v) => { const q = pts.map((p) => sub(p, o)), x = q.map((p) => dot(p, v.R)), y = q.map((p) => dot(p, v.U)), m = conn.type === 'splice' ? 60 : Math.max(60, 0.3 * deep); return [Math.min(...x) - m, Math.max(...x) + m, Math.min(...y) - m, Math.max(...y) + m]; };
+  const win = (v) => { const q = pts.map((p) => sub(p, o)), x = q.map((p) => dot(p, v.R)), y = q.map((p) => dot(p, v.U)), m = conn.type === 'splice' ? 60 : Math.max(60, 0.3 * deep); return Object.assign([Math.min(...x) - m, Math.max(...x) + m, Math.min(...y) - m, Math.max(...y) + m], { m }); };   // MutinyBIM change: `m`, how far past the joint it shows
   let side = null;
   const { R, U, N } = main;
   if (conn.type === 'endplate' || conn.type === 'mitre') {

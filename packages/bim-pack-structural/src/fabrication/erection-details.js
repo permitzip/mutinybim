@@ -157,7 +157,7 @@ export function erectionViews(views, { state, built, marks, toLocal, topOf, midd
         `Installation: ${f.installation ?? NONE.toLowerCase()}. Bolts go in at the site.`,
         ...(weld ? [`Shop weld: ${across(weld.size)} fillet, both sides, ${inch(plate.length)} long.`] : []),
         `Beam end to ${!reach ? "the face of the support" : p.copeL > 0 ? "the face of the support's web" : "the edge of the support's flange"} ${across(p.gap)}.${reach ? ` Bolt line to the edge of the support's flange ${across(Math.abs(clear))}${clear > 0 ? " clear" : " INSIDE"}.` : ""}`,
-        "Room to enter and tighten the bolts: not checked.",
+        ...(f.room ?? []),
       ];
     },
     /** The foot of an anchor rod plan: each pattern seen from above, its section on the concrete, and the notes. Returns how high it reaches. */
@@ -176,9 +176,10 @@ export function erectionViews(views, { state, built, marks, toLocal, topOf, midd
       }));
       const section = ({ g, mark, rodMark, level }, n) => views.view(`SECTION AT ${mark}`, n, (p) => {
         const { tp, grout, embed, projection, washerT, washerSize, rodD, width } = g.p, f = stated.get(g.c.id) ?? {}, wide = width / 2 / n, half = g.p.sy / 2 / n, up = 190 / n, Y = (z) => z / n, under = -tp, crete = -tp - grout, foot = crete - embed;
-        const bf = g.col.profile.width / 2 / n, tw = g.col.profile.tw / 2 / n;
+        const s = g.col.profile, bf = s.width / 2 / n, t = (s.tw ?? s.t) / n;
         for (const x of [-bf, bf]) p.P([[x, 0], [x, up]], LINE);
-        for (const x of [-tw, tw]) p.P([[x, 0], [x, up]], HIDDEN);
+        // A web behind the flange, or the far side of a wall or a leg.
+        for (const x of s.kind === "I" ? [-t / 2, t / 2] : s.kind === "RHS" || s.kind === "CHS" ? [t - bf, bf - t] : [t - bf]) p.P([[x, 0], [x, up]], HIDDEN);
         p.P([[-bf - 2, up], [-1, up], [-0.5, up + 1.2], [0.5, up - 1.2], [1, up], [bf + 2, up]], THIN);
         p.P([[-wide, 0], [wide, 0], [wide, Y(under)], [-wide, Y(under)]], { ...THICK, closed: true });
         if (grout) { p.P([[-wide, Y(under)], [-wide - 1.5, Y(crete)]], THIN); p.P([[wide, Y(under)], [wide + 1.5, Y(crete)]], THIN); }

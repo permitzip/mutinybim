@@ -3,6 +3,7 @@ import type { Vec2 } from "@permitzip/bim-kernel/types";
 import type { CoreResult } from "./core.js";
 import type { FabricationMembers } from "./members";
 import { printStep, SAME_MM, type ShearPlateRequest } from "./request";
+import type { SectionKind } from "./section-contour";
 
 /**
  * Checks on the finished files. The expected sizes are worked out here from the model and the request, never taken from
@@ -12,7 +13,8 @@ import { printStep, SAME_MM, type ShearPlateRequest } from "./request";
 export type PieceHole = Vec2 & { readonly diameter?: number };
 export interface ExpectedPiece {
   readonly lengthMm: number; readonly heightMm: number; readonly flangeMm: number; readonly flangeThicknessMm: number; readonly thicknessMm: number;
-  readonly profile: "I" | "B"; readonly grade: string; readonly quantity: number; readonly holeMm: number;
+  /** A piece of a rolled shape, or "B" for a plate. For an angle the height is its longer leg and the flange its other. */
+  readonly profile: "B" | SectionKind; readonly radiusMm?: number; readonly grade: string; readonly quantity: number; readonly holeMm: number;
   /** Along the piece and up its face, from the lower left corner. */
   readonly holes: readonly PieceHole[];
   /** Cut out of a beam's top corners: in from that end, down from its top, and the radius of the inside corner. */
@@ -141,7 +143,7 @@ export function readNc1(source: string): ReadNc1 {
   for (const line of body.slice(24)) {
     if (!line.startsWith(" ")) { close(); block = line; points = []; no(block !== "AK" && block !== "BO", `has a ${block} block that was not asked for`); continue; }
     const [face = "", x = "", y = "", v = "", ...more] = line.trim().split(/\s+/);
-    no(!/^[vou]$/.test(face) || (block === "BO" ? more.length !== 1 : more.length !== 0), `has a bad row "${line.trim()}"`);
+    no(!/^[vouh]$/.test(face) || (block === "BO" ? more.length !== 1 : more.length !== 0), `has a bad row "${line.trim()}"`);
     if (block === "AK") { points.push({ face, x: number(x), y: number(y), radius: number(v) }); }
     if (block === "BO") { holes.push({ face, x: number(x), y: number(y), diameter: number(v) }); no(number(more[0] ?? "") !== 0, "has a hole that does not go through"); }
   }
@@ -166,17 +168,22 @@ function outlineOf(e: ExpectedPiece, face: string, high: number): readonly Corne
 /** The same corners in the same order, wherever the list starts. */
 const sameLoop = (got: readonly Corner[], want: readonly Corner[]): boolean => got.length === want.length && got.some((_, from) => want.every((w, i) => { const g = got[(from + i) % got.length]; return !!g && near(g.x, w.x) && near(g.y, w.y) && near(g.radius, w.radius); }));
 
+/** The letter a machine file has for each kind of piece. */
+const NC1_KIND: Readonly<Record<ExpectedPiece["profile"], string>> = { I: "I", C: "U", L: "L", RHS: "M", CHS: "RO", B: "B" };
 export function checkNc1(source: string, e: ExpectedPiece, mark: string, label: string): Check {
   const f = readNc1(source), problems = [...f.problems], no = (bad: boolean, words: string) => { if (bad) problems.push(words); };
   const size = (name: string, got: number | undefined, want: number) => no(got === undefined || !near(got, want), `${name} is ${got}, not ${n3(want)}`);
-  no(f.order !== label, "is not labeled"); no(f.mark !== mark, "has the wrong mark"); no(f.grade !== e.grade, "has the wrong grade"); no(f.quantity !== e.quantity, "has the wrong quantity"); no(f.profile !== e.profile, "has the wrong kind of profile");
-  size("length", f.header[0], e.lengthMm); size("height", f.header[1], e.heightMm); size("flange width", f.header[2], e.flangeMm); size("flange thickness", f.header[3], e.flangeThicknessMm); size("thickness", f.header[4], e.thicknessMm);
+  no(f.order !== label, "is not labeled"); no(f.mark !== mark, "has the wrong mark"); no(f.grade !== e.grade, "has the wrong grade"); no(f.quantity !== e.quantity, "has the wrong quantity"); no(f.profile !== NC1_KIND[e.profile], "has the wrong kind of profile");
+  // An angle lies on its shorter leg, so that leg is face v and the header's height.
+  const angle = e.profile === "L";
+  size("length", f.header[0], e.lengthMm); size("height", f.header[1], angle ? e.flangeMm : e.heightMm); size("flange width", f.header[2], angle ? e.heightMm : e.flangeMm); size("flange thickness", f.header[3], e.flangeThicknessMm); size("thickness", f.header[4], e.thicknessMm);
+  if (e.radiusMm !== undefined) no(!near(f.header[5] ?? Number.NaN, e.radiusMm, 0.006), `radius is ${f.header[5]}, not ${n3(e.radiusMm)}`);
   no(f.header.slice(8, 12).some((v) => v !== 0), "has a skewed end");
-  const faces: Readonly<Record<string, number>> = e.profile === "I" ? { v: e.heightMm, o: e.flangeMm, u: e.flangeMm } : { v: e.heightMm };
+  const faces: Readonly<Record<string, number>> = e.profile === "I" || e.profile === "C" ? { v: e.heightMm, o: e.flangeMm, u: e.flangeMm } : e.profile === "RHS" ? { v: e.heightMm, h: e.heightMm, o: e.flangeMm, u: e.flangeMm } : angle ? { v: e.flangeMm, u: e.heightMm } : { v: e.heightMm };
   no(Object.keys(f.contours).sort().join() !== Object.keys(faces).sort().join(), "has outlines on the wrong faces");
   for (const [face, high] of Object.entries(faces)) no(!sameLoop(f.outlines[face] ?? [], outlineOf(e, face, high)), `has the wrong outline on face ${face}`);
   no(f.holes.some((h) => h.face !== "v" || !e.holes.some((w) => near(h.diameter, w.diameter ?? e.holeMm))), "has a hole of the wrong size or on the wrong face");
-  no(e.profile === "I" ? !samePoints(f.holes.map((h) => [h.x, h.y, h.diameter]), e.holes.map((h) => [h.x, h.y, h.diameter ?? e.holeMm])) : !sameUpToTurns(f.holes, e), "has a hole missing or out of place");
+  no(e.profile !== "B" ? !samePoints(f.holes.map((h) => [h.x, h.y, h.diameter]), e.holes.map((h) => [h.x, h.y, h.diameter ?? e.holeMm])) : !sameUpToTurns(f.holes, e), "has a hole missing or out of place");
   return { check: `NC1 file ${mark}: format, sizes, outlines and every hole, read back from the file, within 0.01 mm`, problems };
 }
 
@@ -246,13 +253,13 @@ function rows(items: readonly SheetText[], by: "x" | "y", turned: boolean, inche
   return [...lines.values()].map((line) => [...line].sort((a, b) => a[along] - b[along]).map((t) => t.text));
 }
 
-export function checkSheet(items: readonly SheetText[], nc1: string, e: ExpectedPiece, words: readonly string[], name: string, inches: boolean, also: readonly number[] = []): Check {
+export function checkSheet(items: readonly SheetText[], nc1: string | null, e: ExpectedPiece, words: readonly string[], name: string, inches: boolean, also: readonly number[] = []): Check {
   const problems: string[] = [], left = items.map((t) => t.text);
   for (const w of words) { const i = left.indexOf(w); if (i < 0) problems.push(`does not print "${w}"`); else left.splice(i, 1); }
   // The sheet is drawn the way the machine file lies, so its rows are read against that file's own holes, already checked.
-  const holes = readNc1(nc1).holes, step = printStep(inches ? "feet_inches" : "millimeters"), whole = (v: number) => Math.abs(v - Math.round(v / step) * step) < 1e-3;
+  const holes = nc1 === null ? [] : readNc1(nc1).holes, step = printStep(inches ? "feet_inches" : "millimeters"), whole = (v: number) => Math.abs(v - Math.round(v / step) * step) < 1e-3;
   const places = (vals: readonly number[], end: number) => [0, ...vals, end].sort((a, b) => a - b).filter((v, i, a) => i === 0 || v - (a[i - 1] ?? 0) > 0.5);
-  const spans: number[] = [...also, 0, e.lengthMm, e.heightMm, e.flangeMm, ...(e.profile === "B" ? [e.thicknessMm] : []), ...(e.copes ?? []).flatMap((c) => [c.length, c.depth])];
+  const spans: number[] = [...also, 0, e.lengthMm, e.heightMm, e.flangeMm, e.thicknessMm, e.flangeThicknessMm, ...(e.radiusMm ? [e.radiusMm] : []), ...(e.copes ?? []).flatMap((c) => [c.length, c.depth])];
   for (const [up, at, what] of [[false, places(holes.map((h) => h.x), e.lengthMm), "along"], [true, places(holes.map((h) => h.y), e.heightMm), "up"]] as const) {
     spans.push(...at.flatMap((v, i) => at.slice(0, i).map((u) => v - u)));
     // Spaces stand in one row beside the piece. Where one has no room, the running positions from the corner stand across that row.

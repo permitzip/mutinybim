@@ -327,7 +327,7 @@ export default defineScript({
 
 ## structural.checkSteelFrameFabrication
 
-Experimental. The to-do list before fabrication files for a steel frame of beams and columns, 250 members at most. Finds every beam end that meets a member of the job, its support and position (`column_flange`, `column_web` or `girder_web`), and says whether it is `ready`, a `missing_input` or `unsupported`, and why. Leave out `joints` to see what each one needs. It never refuses for a missing input and never assumes one. Wrong or contradictory values, unknown members and a design for another position are refused. A girder counts as a support only where the beam names it with `struct.start_support` or `struct.end_support`; one it only seems to meet is reported as a question. With `columnBases: "in_this_job"` it does the same for the base plate under each column. The design is taken as its document states it and is not checked. Nothing is released.
+Experimental. The to-do list before fabrication files for a steel frame of beams and columns, 250 members at most. Finds every beam end that meets a member of the job, its support and position (`column_flange`, `column_web` or `girder_web`), and says whether it is `ready`, a `missing_input` or `unsupported`, and why. Leave out `joints` to see what each one needs. It never refuses for a missing input and never assumes one. Wrong or contradictory values, unknown members and a design for another position are refused. A girder counts as a support only where the beam names it with `struct.start_support` or `struct.end_support`; one it only seems to meet is reported as a question. With `columnBases: "in_this_job"` it does the same for the base plate under each column. `plainEnds` names beams whose connections are not in this job. With `fastening.access` it also says for each joint whether its bolts have room to go in and be tightened (`boltAccess`: PASS, FAIL or NOT CHECKED). A single plate joins only an upright wide flange to a wide flange: at a channel, an angle or a tube the joint is `unsupported` and says why. The design is taken as its document states it and is not checked. Nothing is released.
 
 ```ts
 checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJob): SteelFrameFabricationReport
@@ -385,8 +385,14 @@ export default defineScript({
 
     // 3. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
     const design = { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" } as const;
+    // The room a bolt needs to go in and be tightened: a made-up tool and made-up hardware sizes, no real ones. Your shop or the
+    // tool's data sheet gives yours. Leave `access` out and every joint reads NOT CHECKED.
+    const access = {
+      headSide: "plate", headAcross: inch(1.5), headHeight: inch(0.5), nutAcross: inch(1.5), nutHeight: inch(0.75), washerAcross: inch(1.5), washerThickness: inch(0.125), insertClearance: inch(0.125), turned: "nut", steelInPlace: "whole_job",
+      tool: { source: { basis: "synthetic_example", document: "SYNTHETIC-TOOL-1", revision: "A" }, steps: [{ diameter: inch(2), length: inch(4) }, { diameter: inch(3), length: inch(6) }], radialClearance: inch(0.125), axialClearance: inch(0.5) },
+    } as const;
     // Hardware the design states. Whatever it leaves out is printed as not stated and listed as an exception.
-    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification" } as const;
+    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification", access } as const;
     const common = {
       kind: "single_plate", cope: "none", design, fastening,
       plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
@@ -431,6 +437,7 @@ export default defineScript({
     ctx.report("Assemblies", report.assemblies);
     ctx.report("Totals", report.totals);
     ctx.report("Drawings", report.drawings.map((d) => `${d.number} rev ${d.revision}: ${d.title}`));
+    ctx.report("Room for the bolts", report.joints.map((j) => ({ joint: j.id, result: j.boltAccess?.result ?? "NOT CHECKED", why: j.boltAccess?.answers.filter((a) => a.result !== "PASS").map((a) => a.why).join(". ") })));
     ctx.report("Exceptions", report.exceptions);
     ctx.report("Checks", report.checks.map((c) => c.check));
     ctx.report("Not covered", report.notCovered);
@@ -443,15 +450,15 @@ export default defineScript({
 
 ## structural.exportSteelFrameFabrication
 
-Experimental, NOT FOR FABRICATION. Queues one ZIP for a steel frame joined by single plates at column flanges, column webs and girder webs, with base plates under its columns: a drawing (PDF) and an NC1 file for each kind of piece, a DXF for each kind of plate, a drawing of each kind of welded assembly, erection plans, elevations on the grid lines, field connection details, an anchor rod setting plan, a 3D model (IFC4), the material, assembly, bolt and weld lists, registers of pieces, bolts, drawings, exceptions and checks (CSV), and `job-manifest.json`, which ties them together. Every sheet has its bill of materials at the top right, counted against the job, and its title block at the bottom right. `titleBlock` gives its project, job number and who drew it, which otherwise read NOT STATED. Plans give the top of steel of every beam, column and base plate. A plan or elevation that would be smaller than 1/8 in to the foot, or 1:100, goes on to as many sheets as it takes, with match lines and a key plan. The model gives the members and grid lines, so put `beam`, `column`, `grid` and `element_type` in reads. You give the connection and base plate designs, which one goes where, and the shop's preferences. `complete_job` writes nothing until everything is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. A failed check stops the whole job in both. A design can also state its `fastening` and `rodHardware`: hole type, nuts, washers and how they are put in. Anything it leaves out is printed as NOT STATED and listed in `exceptions`, never assumed. The plans show true north if the model has it (`set_true_north`, with `site` in reads). Without `issue`, marks are provisional and can change the next time. `issue` gives a revision, date and note, and `keepAs` names the job in the model: the script then adds one edit that keeps this issue there, and the next one goes on from it. Marks stay with their steel, a sheet that did not change is written again byte for byte, and `changes` says what did. A revision given out once is refused if the steel or the job is no longer as it was. `keepAs` needs steel that is already saved, and `struct.fabrication_issue` in reads. `previous` takes the `job-record.json` of a ZIP whose issue the model does not have. Slopes, skews, braces, splices, moment connections and other connection types are not covered. No strength is checked. Read `notCovered` and `exceptions` to the person.
+Experimental, NOT FOR FABRICATION. Queues one ZIP for a steel frame joined by single plates at column flanges, column webs and girder webs, with base plates under its columns: a drawing (PDF) and an NC1 file for each kind of piece, a DXF for each kind of plate, a drawing of each kind of welded assembly, erection plans, elevations on the grid lines, field connection details, an anchor rod setting plan, a 3D model (IFC4), the material, assembly, bolt and weld lists, registers of pieces, bolts, drawings, exceptions and checks (CSV), and `job-manifest.json`, which ties them together. Every sheet has its bill of materials at the top right, counted against the job, and its title block at the bottom right. `titleBlock` gives its project, job number and who drew it, which otherwise read NOT STATED. Plans give the top of steel of every beam, column and base plate. A plan or elevation that would be smaller than 1/8 in to the foot, or 1:100, goes on to as many sheets as it takes, with match lines and a key plan. The model gives the members and grid lines, so put `beam`, `column`, `grid` and `element_type` in reads. You give the connection and base plate designs, which one goes where, and the shop's preferences. `complete_job` writes nothing until everything is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. A failed check stops the whole job in both. A design can also state its `fastening` and `rodHardware`: hole type, nuts, washers and how they are put in. Anything it leaves out is printed as NOT STATED and listed in `exceptions`, never assumed. The plans show true north if the model has it (`set_true_north`, with `site` in reads). Without `issue`, marks are provisional and can change the next time. `issue` gives a revision, date and note, and `keepAs` names the job in the model: the script then adds one edit that keeps this issue there, and the next one goes on from it. Marks stay with their steel, a sheet that did not change is written again byte for byte, and `changes` says what did. A revision given out once is refused if the steel or the job is no longer as it was. `keepAs` needs steel that is already saved, and `struct.fabrication_issue` in reads. `previous` takes the `job-record.json` of a ZIP whose issue the model does not have. Members can be wide flanges, channels, angles, and rectangular, square and round tubes, or a made-up wide flange, each read from its own outline and label. `shapes` gives what the model lacks: a steel catalogue's rows, a name, or which wall a tube has. A shape known only from a table's row has one flange thickness, so its slope is not shown and that is listed. One whose corner curves are not known gets no machine file. `fastening.access` states the hardware sizes, the side the bolts go in from, the tool's own envelope with its source, and which steel is in place. Nothing is assumed: without it the answer is NOT CHECKED, a FAIL makes the joint `blocked` and stops `complete_job`, and every answer is in the bolt access register. Slopes, skews, braces, splices, moment connections and other connection types are not covered. No strength is checked. Read `notCovered` and `exceptions` to the person.
 
 ```ts
 exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFrameFabricationReport
 ```
 
-Topics: structural, steel, fabrication, shop drawing, assembly drawing, erection plan, erection elevation, anchor rod plan, base plate, cope, single plate, shear tab, NC1, DSTV, DXF, IFC, bolt list, weld list, bill of materials, title block, drawing register, revision, export, ZIP, PDF
+Topics: structural, steel, fabrication, shop drawing, assembly drawing, erection plan, erection elevation, anchor rod plan, base plate, cope, single plate, shear tab, NC1, DSTV, DXF, IFC, bolt list, weld list, channel, angle, HSS, tube, bolt access, wrench clearance, erectability, bill of materials, title block, drawing register, revision, export, ZIP, PDF
 
-Search phrases: shop drawings for a whole steel frame, shop drawings for a steel building, NC1 files for every beam and column, assembly drawings with welded plates, field bolt list for a steel frame, anchor rod setting plan, erection drawings for a steel building, reissue shop drawings after a change, DXF for connection plates
+Search phrases: shop drawings for a whole steel frame, shop drawings for a steel building, NC1 files for every beam and column, assembly drawings with welded plates, field bolt list for a steel frame, anchor rod setting plan, erection drawings for a steel building, reissue shop drawings after a change, DXF for connection plates, shop drawing of a channel or an angle, NC1 file for an HSS tube, is there room for the wrench at this bolt, bolt installation and tightening clearance
 
 <details><summary>Example script</summary>
 
@@ -501,8 +508,14 @@ export default defineScript({
 
     // 3. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
     const design = { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" } as const;
+    // The room a bolt needs to go in and be tightened: a made-up tool and made-up hardware sizes, no real ones. Your shop or the
+    // tool's data sheet gives yours. Leave `access` out and every joint reads NOT CHECKED.
+    const access = {
+      headSide: "plate", headAcross: inch(1.5), headHeight: inch(0.5), nutAcross: inch(1.5), nutHeight: inch(0.75), washerAcross: inch(1.5), washerThickness: inch(0.125), insertClearance: inch(0.125), turned: "nut", steelInPlace: "whole_job",
+      tool: { source: { basis: "synthetic_example", document: "SYNTHETIC-TOOL-1", revision: "A" }, steps: [{ diameter: inch(2), length: inch(4) }, { diameter: inch(3), length: inch(6) }], radialClearance: inch(0.125), axialClearance: inch(0.5) },
+    } as const;
     // Hardware the design states. Whatever it leaves out is printed as not stated and listed as an exception.
-    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification" } as const;
+    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification", access } as const;
     const common = {
       kind: "single_plate", cope: "none", design, fastening,
       plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
@@ -547,6 +560,7 @@ export default defineScript({
     ctx.report("Assemblies", report.assemblies);
     ctx.report("Totals", report.totals);
     ctx.report("Drawings", report.drawings.map((d) => `${d.number} rev ${d.revision}: ${d.title}`));
+    ctx.report("Room for the bolts", report.joints.map((j) => ({ joint: j.id, result: j.boltAccess?.result ?? "NOT CHECKED", why: j.boltAccess?.answers.filter((a) => a.result !== "PASS").map((a) => a.why).join(". ") })));
     ctx.report("Exceptions", report.exceptions);
     ctx.report("Checks", report.checks.map((c) => c.check));
     ctx.report("Not covered", report.notCovered);
@@ -617,8 +631,14 @@ export default defineScript({
 
     // 3. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
     const design = { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" } as const;
+    // The room a bolt needs to go in and be tightened: a made-up tool and made-up hardware sizes, no real ones. Your shop or the
+    // tool's data sheet gives yours. Leave `access` out and every joint reads NOT CHECKED.
+    const access = {
+      headSide: "plate", headAcross: inch(1.5), headHeight: inch(0.5), nutAcross: inch(1.5), nutHeight: inch(0.75), washerAcross: inch(1.5), washerThickness: inch(0.125), insertClearance: inch(0.125), turned: "nut", steelInPlace: "whole_job",
+      tool: { source: { basis: "synthetic_example", document: "SYNTHETIC-TOOL-1", revision: "A" }, steps: [{ diameter: inch(2), length: inch(4) }, { diameter: inch(3), length: inch(6) }], radialClearance: inch(0.125), axialClearance: inch(0.5) },
+    } as const;
     // Hardware the design states. Whatever it leaves out is printed as not stated and listed as an exception.
-    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification" } as const;
+    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification", access } as const;
     const common = {
       kind: "single_plate", cope: "none", design, fastening,
       plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
@@ -663,6 +683,7 @@ export default defineScript({
     ctx.report("Assemblies", report.assemblies);
     ctx.report("Totals", report.totals);
     ctx.report("Drawings", report.drawings.map((d) => `${d.number} rev ${d.revision}: ${d.title}`));
+    ctx.report("Room for the bolts", report.joints.map((j) => ({ joint: j.id, result: j.boltAccess?.result ?? "NOT CHECKED", why: j.boltAccess?.answers.filter((a) => a.result !== "PASS").map((a) => a.why).join(". ") })));
     ctx.report("Exceptions", report.exceptions);
     ctx.report("Checks", report.checks.map((c) => c.check));
     ctx.report("Not covered", report.notCovered);

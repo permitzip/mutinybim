@@ -127,10 +127,13 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [] }) 
 
   const profileDef = (p, voff) => {
     const pos = pos2(0, voff), nm = S(p.name);
+    // MutinyBIM change: a section the caller read has its own curves, and one with sloped flanges its own contour
+    const curve = (v) => (v > 0 ? R(v) : '$');
+    if (p.slope) return w.add('IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,' + nm + ',' + loopCurve(p.loops[0].map(([u, v]) => [u, v + voff])) + ')');
     switch (p.kind) {
-      case 'I': return w.add('IFCISHAPEPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + [p.bf, p.d, p.tw, p.tf].map(R).join(',') + ',' + (p.r > 0 ? R(p.r) : '$') + ',$,$)');
-      case 'C': return w.add('IFCUSHAPEPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + [p.d, p.bf, p.tw, p.tf].map(R).join(',') + ',$,$,$)');
-      case 'L': return w.add('IFCLSHAPEPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + [p.h ?? p.b, p.b, p.t].map(R).join(',') + ',$,$,$)');
+      case 'I': return w.add('IFCISHAPEPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + [p.bf, p.d, p.tw, p.tf].map(R).join(',') + ',' + (p.r > 0 ? R(p.r) : '$') + ',' + curve(p.toe) + ',$)');
+      case 'C': return w.add('IFCUSHAPEPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + [p.d, p.bf, p.tw, p.tf].map(R).join(',') + ',' + curve(p.r) + ',' + curve(p.toe) + ',$)');
+      case 'L': return w.add('IFCLSHAPEPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + [p.h ?? p.b, p.b, p.t].map(R).join(',') + ',' + curve(p.r) + ',' + curve(p.toe) + ',$)');
       case 'RHS': return w.add('IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + [p.b, p.h, p.t, p.ri, p.ro].map(R).join(',') + ')');
       case 'CHS': return w.add('IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + R(p.D / 2) + ',' + R(p.t) + ')');
       case 'PL': return w.add('IFCRECTANGLEPROFILEDEF(.AREA.,' + nm + ',' + pos + ',' + R(p.b) + ',' + R(p.t) + ')');

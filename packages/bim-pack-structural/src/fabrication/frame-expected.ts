@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ExpectedPiece } from "./checks";
-import { coreSection } from "./core.js";
 import type { BaseSpecification, FabricatorPreferences, PlateSpecification } from "./frame-request";
-import type { FootState, JobMember, JointState, Vec3 } from "./frame-joints";
+import { footOf, topOf, type FootState, type JobMember, type JointState, type Vec3 } from "./frame-joints";
+import { ringsApart } from "./section-contour";
 
 /**
  * Where every piece, hole, bolt and weld of a job has to be, worked out from the model and the stated designs alone. The
- * finished files are checked against this, so nothing here may come from the copied drawing code but its fillet radii.
+ * finished files are checked against this, so nothing here may come from the copied drawing code but a catalog wide flange's fillet.
  */
 export interface ExpectedJoint {
   readonly key: string; readonly beam: string; readonly support: string; readonly plateId: string; readonly spec: PlateSpecification;
@@ -39,7 +39,7 @@ const plus = (p: Vec3, ...more: readonly (readonly [Vec3, number])[]): Vec3 => m
 export const baseWeight = (b: BaseSpecification): number => b.plateThickness * b.plateLength * b.plateWidth * STEEL_KG_PER_MM3;
 export const washerWeight = (b: BaseSpecification): number => b.washerThickness * b.washerSize ** 2 * STEEL_KG_PER_MM3;
 /** The curve between a rolled piece's web and flange. */
-export const rootOf = (m: JobMember): number => coreSection(m.section.name)?.rootRadius ?? 0;
+export const rootOf = (m: JobMember): number => m.section.sizes.root;
 const clear = (m: JobMember): number => m.section.flangeThickness + rootOf(m);
 
 /** One joint's geometry, or why the stated sizes do not fit where they were put. */
@@ -54,9 +54,9 @@ export function expectedJoint(joint: JointState, beam: JobMember, support: JobMe
   const reach = b.webThickness / 2 + spec.plateThickness + spec.weldSize;
   if (support.kind === "column") {
     no(reach > (web ? s.depth / 2 - clear(support) : s.flangeWidth / 2), `the plate and its weld are wider than ${support.id}'s ${web ? "web between its flanges" : "flange"}`);
-    no(plateTop > support.origin[2] + support.modelLength || plateFoot < support.origin[2], `the plate runs past the end of ${support.id}`);
+    no(plateTop > footOf(support)[2] + support.modelLength || plateFoot < footOf(support)[2], `the plate runs past the end of ${support.id}`);
   } else {
-    const high = support.origin[2] + s.depth / 2, low = high - s.depth;
+    const high = topOf(support), low = high - s.depth;
     no(plateTop > high - clear(support) || plateFoot < low + clear(support), `the plate runs into ${support.id}'s flange, or the curve beside it`);
     if (coped) {
       const { copeLength = 0, copeDepth = 0 } = spec;
@@ -84,15 +84,14 @@ export function expectedJoint(joint: JointState, beam: JobMember, support: JobMe
 
 /** One column's foot, or why the stated sizes do not fit it. */
 export function expectedBase(foot: FootState, column: JobMember, b: BaseSpecification): { readonly expected: ExpectedBase } | { readonly problems: readonly string[] } {
-  const problems: string[] = [], no = (bad: boolean, words: string) => { if (bad) problems.push(words); }, s = column.section, r = rootOf(column);
+  const problems: string[] = [], no = (bad: boolean, words: string) => { if (bad) problems.push(words); }, s = column.section;
   no(b.plateLength < s.depth + 2 * b.weldSize || b.plateWidth < s.flangeWidth + 2 * b.weldSize, `the plate is too small for ${column.id} and the weld around it`);
   // A washer has to sit flat on the plate, clear of the steel and its weld.
-  const corner = b.rodSpacingAlongDepth / 2 - b.washerSize / 2, side = b.rodSpacingAcross / 2 - b.washerSize / 2, beyond = corner >= s.depth / 2 + b.weldSize, beside = side >= s.flangeWidth / 2 + b.weldSize;
-  const between = b.rodSpacingAlongDepth / 2 + b.washerSize / 2 <= s.depth / 2 - s.flangeThickness - b.weldSize && side >= s.webThickness / 2 + b.weldSize;
-  no(!beyond && !beside && !between, `the rods' washers run into ${column.id} or its weld`);
+  const w = b.washerSize / 2, washerAt = (u: number, v: number) => [[-w, -w], [w, -w], [w, w], [-w, w]].map(([p = 0, q = 0]) => ({ x: u + p, y: v + q }));
+  no([-1, 1].some((i) => [-1, 1].some((j) => ringsApart(washerAt((j * b.rodSpacingAcross) / 2, (i * b.rodSpacingAlongDepth) / 2), s.outline) < b.weldSize - 1e-6)), `the rods' washers run into ${column.id} or its weld`);
   no(b.rodSpacingAlongDepth / 2 + b.washerSize / 2 > b.plateLength / 2 || b.rodSpacingAcross / 2 + b.washerSize / 2 > b.plateWidth / 2, "the washers hang over the edge of the plate");
   if (problems.length) return { problems };
-  const under = column.origin[2] - (b.modelFoot === "plate_top" ? b.plateThickness : 0), foot3: Vec3 = [column.origin[0], column.origin[1], under], up: Vec3 = [0, 0, 1], along = column.axes.v, across = column.axes.u, half = [b.rodSpacingAlongDepth / 2, b.rodSpacingAcross / 2] as const;
+  const foot0 = footOf(column), under = foot0[2] - (b.modelFoot === "plate_top" ? b.plateThickness : 0), foot3: Vec3 = [foot0[0], foot0[1], under], up: Vec3 = [0, 0, 1], along = column.axes.v, across = column.axes.u, half = [b.rodSpacingAlongDepth / 2, b.rodSpacingAcross / 2] as const;
   const spots = [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const, at = (z: number) => spots.map(([i, j]) => plus(foot3, [along, i * half[0]], [across, j * half[1]], [up, z]));
   return { expected: {
     key: foot.key, column: column.id, plateId: plateId(foot.key), washerIds: spots.map((_, i) => `${foot.key}.w${i + 1}`), spec: b, axes: { along, across, up }, plateAt: plus(foot3, [up, b.plateThickness / 2]),
@@ -100,17 +99,17 @@ export function expectedBase(foot: FootState, column: JobMember, b: BaseSpecific
     washer: { lengthMm: b.washerSize, heightMm: b.washerSize, flangeMm: 0, flangeThicknessMm: 0, thicknessMm: b.washerThickness, profile: "B", grade: b.plateGrade, quantity: 1, holeMm: b.washerHole, holes: [{ x: b.washerSize / 2, y: b.washerSize / 2 }] },
     holes: at(b.plateThickness / 2), washersAt: at(b.plateThickness + b.washerThickness / 2), rodTops: at(b.plateThickness + b.rodProjection), rodLengthMm: b.rodProjection + b.plateThickness + b.groutThickness + b.rodEmbedment,
     cutBack: b.modelFoot === "plate_top" ? 0 : b.plateThickness,
-    // Around the section: four flange faces, both sides of the web, and four root curves in place of their corners.
-    weldLengthMm: 2 * s.depth + 4 * s.flangeWidth - 2 * s.webThickness - (8 - 2 * Math.PI) * r,
+    // Once around the outside of the section, along its curves.
+    weldLengthMm: s.aroundMm,
   } };
 }
 
 /** A member as it leaves the shop: cut back at each joint, with that joint's holes. */
 export function expectedMember(m: JobMember, joints: readonly ExpectedJoint[], bases: readonly ExpectedBase[] = []): ExpectedMember {
-  const own = m.kind === "beam" ? joints.filter((j) => j.beam === m.id) : [], cut = (end: string) => own.find((j) => j.key === `${m.id}:${end}`)?.cutBack ?? 0, startCut = m.kind === "column" ? bases.find((b) => b.column === m.id)?.cutBack ?? 0 : cut("start"), lengthMm = m.modelLength - startCut - cut("end");
+  const own = m.kind === "beam" ? joints.filter((j) => j.beam === m.id) : [], cut = (end: string) => own.find((j) => j.key === `${m.id}:${end}`)?.cutBack ?? 0, under = m.kind === "column" ? bases.find((b) => b.column === m.id)?.cutBack ?? 0 : 0, startCut = m.kind === "beam" ? cut("start") : m.axes.x[2] > 0 ? under : 0, lengthMm = m.modelLength - under - cut("start") - cut("end");
   const holes = own.flatMap((j) => j.beamHoles.map((h) => ({ h, diameter: j.spec.holeDiameter }))).map(({ h, diameter }) => { const d = [h[0] - m.origin[0], h[1] - m.origin[1], h[2] - m.origin[2]] as const, dot = (a: Vec3) => d[0] * a[0] + d[1] * a[1] + d[2] * a[2]; return { x: dot(m.axes.x) - startCut, y: dot(m.axes.v) + m.section.depth / 2, diameter }; });
   const copes = own.flatMap(({ spec: s, key }) => (s.cope === "top" ? [{ end: key.endsWith(":start") ? "start" as const : "end" as const, length: s.copeLength ?? 0, depth: s.copeDepth ?? 0, radius: s.copeRadius ?? 0 }] : []));
   return { member: m, startCut, weightKg: (m.section.massKgPerM * lengthMm) / 1000, piece: {
-    lengthMm, heightMm: m.section.depth, flangeMm: m.section.flangeWidth, flangeThicknessMm: m.section.flangeThickness, thicknessMm: m.section.webThickness, profile: "I", grade: m.grade, quantity: 1, holeMm: own[0]?.spec.holeDiameter ?? 0, holes, ...(copes.length ? { copes } : {}),
+    lengthMm, heightMm: m.section.depth, flangeMm: m.section.flangeWidth, flangeThicknessMm: m.section.flangeThickness, thicknessMm: m.section.webThickness, profile: m.section.kind, radiusMm: m.section.kind === "RHS" ? m.section.sizes.outside : rootOf(m), grade: m.grade, quantity: 1, holeMm: own[0]?.spec.holeDiameter ?? 0, holes, ...(copes.length ? { copes } : {}),
   } };
 }

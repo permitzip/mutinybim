@@ -90,17 +90,19 @@ export function checkFrameBuilt(core: FrameCoreResult, e: ExpectedJob, units: Un
   ];
 }
 
-/** Turned half round about its length, its width and its depth, a rolled piece is the same piece. */
+/** Turned half round about its length, its width and its depth, a wide flange or a tube is the same piece. */
 const TURNS = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]] as const;
-interface Shape { readonly key: string; readonly lengthMm: number; readonly points: readonly { readonly tag: string; readonly at: Vec3 }[] }
+/** A channel only end for end about its width, and an angle in no way. */
+const SAME_TURNS: Readonly<Record<ExpectedPiece["profile"], readonly (typeof TURNS)[number][]>> = { I: TURNS, RHS: TURNS, CHS: TURNS, B: TURNS, C: [TURNS[0], TURNS[2]], L: [TURNS[0]] };
+interface Shape { readonly key: string; readonly turns: readonly (typeof TURNS)[number][]; readonly lengthMm: number; readonly points: readonly { readonly tag: string; readonly at: Vec3 }[] }
 function sameShape(a: Shape, b: Shape, tolerance: number): boolean {
   if (a.key !== b.key || !near(a.lengthMm, b.lengthMm, tolerance) || a.points.length !== b.points.length) return false;
   const tags = [...new Set([...a.points, ...b.points].map((p) => p.tag))];
-  return TURNS.some(([x, u, v]) => tags.every((tag) => samePoints(
+  return a.turns.some(([x, u, v]) => tags.every((tag) => samePoints(
     a.points.filter((p) => p.tag === tag).map(({ at: [px, pu, pv] }) => [x > 0 ? px : a.lengthMm - px, pu * u, pv * v]), b.points.filter((p) => p.tag === tag).map((p) => p.at), tolerance)));
 }
-const plateShape = (p: ExpectedPiece): Shape => ({ key: JSON.stringify(["plate", p.thicknessMm, p.heightMm, p.grade]), lengthMm: p.lengthMm, points: p.holes.map((h) => ({ tag: `hole ${p.holeMm}`, at: [h.x, h.y - p.heightMm / 2, 0] })) });
-const memberShape = ({ member: m, piece }: ExpectedMember): Shape => ({ key: JSON.stringify([m.kind, m.section.name, m.grade]), lengthMm: piece.lengthMm, points: [
+const plateShape = (p: ExpectedPiece): Shape => ({ turns: TURNS, key: JSON.stringify(["plate", p.thicknessMm, p.heightMm, p.grade]), lengthMm: p.lengthMm, points: p.holes.map((h) => ({ tag: `hole ${p.holeMm}`, at: [h.x, h.y - p.heightMm / 2, 0] })) });
+const memberShape = ({ member: m, piece }: ExpectedMember): Shape => ({ turns: SAME_TURNS[m.section.kind], key: JSON.stringify([m.kind, m.section.digest, m.section.name.toUpperCase(), m.grade]), lengthMm: piece.lengthMm, points: [
   ...piece.holes.map((h) => ({ tag: `hole ${h.diameter ?? piece.holeMm}`, at: [h.x, 0, h.y - m.section.depth / 2] as const })),
   ...(piece.copes ?? []).map((c) => ({ tag: `cope radius ${c.radius}`, at: [c.end === "start" ? c.length : piece.lengthMm - c.length, 0, m.section.depth / 2 - c.depth] as const })),
 ] });

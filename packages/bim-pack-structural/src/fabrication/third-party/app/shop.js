@@ -127,20 +127,22 @@ function drawPart(part, info) {
 
   // scales
   const tpl = SHEET.template;   // MutinyBIM change: with the strip the caller's own, the view takes the drawing's whole width and its section stands under it
-  const X0 = 30; let Y0 = SHEET.h - (tpl && isPlate ? 160 : tpl ? 126 : 122 * k);                            // elevation: left end, bottom of part
+  let X0 = 30, Y0 = SHEET.h - (tpl && isPlate ? 160 : tpl ? 126 : 122 * k);                            // elevation: left end, bottom of part
   if (tpl?.plate && isPlate && !part.outline && !part.bends && !part.preps) {   // MutinyBIM change: the caller's own view of a plain plate, with its welded edge and its top
     tpl.plate(items, part, { top: SHEET.h - 40, low: 15, right: SHEET.w - 14, mark: info.mark, weld: info.weld });
     const hash = contentHash(items);
     heading(part, info, { SHEET, T });
     return { w: SHEET.w + SHEET.strip, h: SHEET.h, paper: SHEET.key, items, dims, hash, groups: track.groups, frames: track.frames, scale: tpl.scaleOf(part) };
   }
-  const own3 = tpl?.member && p.kind === 'I' && !flangeHoles.length ? tpl : null;   // MutinyBIM change: the caller's own ends, section and notes under the elevation, and that at one scale
-  const roomH = SHEET.h - 52 - Y0;                                  // up to the view title, under the sheet heading
-  let nx = pickScale(L, tpl ? SHEET.w - 30 - 44 : SHEET.w - 30 - 55 * k - 70);
+  const own3 = tpl?.member && !isPlate && !flangeHoles.length ? tpl : null;   // MutinyBIM change: the caller's own ends, section and notes under the elevation, and that at one scale
+  const roomH = Math.max(SHEET.h - 52 - Y0, own3 ? (SHEET.h - 67) * 0.4 : 0);   // up to the view title, under the sheet heading   // MutinyBIM change: with the caller's own views under it, two fifths of the drawing's height
+  let nx = pickScale(L, own3 ? SHEET.w - 30 - 30 : tpl ? SHEET.w - 30 - 44 : SHEET.w - 30 - 55 * k - 70);
   if (H / nx > roomH) nx = pickScale(H, roomH);                     // a wide plate: its height decides
   let ny = nx;
   if (!own3 && H / nx < 30 * Math.min(k, 1)) ny = pickScale(H, Math.min(60 * k, roomH));
-  if (tpl) Y0 = SHEET.h - 54 - H / ny;                                  // MutinyBIM change: the view hangs under its heading, whatever its height
+  if (tpl) Y0 = SHEET.h - 54 - H / ny;
+  if (own3) X0 += Math.max(0, (SHEET.w - 30 - 30 - L / nx) / 2);         // MutinyBIM change: in the middle of its room
+  // MutinyBIM change: the view hangs under its heading, whatever its height
   const sx = 1 / nx, sy = 1 / ny;
   const ex = (x) => X0 + x * sx, ey = (y) => Y0 + (y + H / 2) * sy;
   // a shaped plate (FX.852) is drawn at one scale, to its true outline

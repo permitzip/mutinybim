@@ -43,8 +43,14 @@ export default defineScript({
 
     // 3. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
     const design = { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" } as const;
+    // The room a bolt needs to go in and be tightened: a made-up tool and made-up hardware sizes, no real ones. Your shop or the
+    // tool's data sheet gives yours. Leave `access` out and every joint reads NOT CHECKED.
+    const access = {
+      headSide: "plate", headAcross: inch(1.5), headHeight: inch(0.5), nutAcross: inch(1.5), nutHeight: inch(0.75), washerAcross: inch(1.5), washerThickness: inch(0.125), insertClearance: inch(0.125), turned: "nut", steelInPlace: "whole_job",
+      tool: { source: { basis: "synthetic_example", document: "SYNTHETIC-TOOL-1", revision: "A" }, steps: [{ diameter: inch(2), length: inch(4) }, { diameter: inch(3), length: inch(6) }], radialClearance: inch(0.125), axialClearance: inch(0.5) },
+    } as const;
     // Hardware the design states. Whatever it leaves out is printed as not stated and listed as an exception.
-    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification" } as const;
+    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification", access } as const;
     const common = {
       kind: "single_plate", cope: "none", design, fastening,
       plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
@@ -89,6 +95,7 @@ export default defineScript({
     ctx.report("Assemblies", report.assemblies);
     ctx.report("Totals", report.totals);
     ctx.report("Drawings", report.drawings.map((d) => `${d.number} rev ${d.revision}: ${d.title}`));
+    ctx.report("Room for the bolts", report.joints.map((j) => ({ joint: j.id, result: j.boltAccess?.result ?? "NOT CHECKED", why: j.boltAccess?.answers.filter((a) => a.result !== "PASS").map((a) => a.why).join(". ") })));
     ctx.report("Exceptions", report.exceptions);
     ctx.report("Checks", report.checks.map((c) => c.check));
     ctx.report("Not covered", report.notCovered);

@@ -53,9 +53,9 @@ describe("a small steel frame", () => {
     expect(nc1("c1")).toMatchObject({ quantity: 6, holes: [], order: "NOT FOR FABRICATION" });
   });
 
-  it("writes 15 drawings, 7 NC1 files, 3 cutting files, the 3D model, the lists, 5 registers and the manifest, all labeled", () => {
+  it("writes 15 drawings, 7 NC1 files, 3 cutting files, the 3D model, the lists, 6 registers and the manifest, all labeled", () => {
     const names = whole.files.map((f) => f.name);
-    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([15, 7, 3, 1, 6, 1]);
+    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([15, 7, 3, 1, 7, 1]);
     for (const f of whole.files) {
       expect(f.name).toMatch(/^NOT-FOR-FABRICATION_/);
       expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(f.name.endsWith(".nc1") || f.name.endsWith(".ifc") ? /NOT FOR FABRICATION/ : /NOT FOR FABRICATION[^]*provisional/i);

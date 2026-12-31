@@ -3,6 +3,8 @@ import { z } from "zod";
 import { FABRICATION_TEXT, PLATE_SIZES, plateProblems, schemaProblems, SHEAR_PLATE_PAPERS, SHEAR_PLATE_UNITS, printStep, type PlateSizes, type ShearPlateUnits } from "./request";
 import { fineLengthText, type UnitSystem } from "@permitzip/bim-kernel";
 import { JOB_RECORD, type JobRecord } from "./frame-record";
+import { loadSteelCatalogue, type SteelCatalogue } from "../steel-catalogue/catalogue";
+import { TUBE_WALLS, type JobShapes } from "./section-profile";
 
 /**
  * What a frame fabrication job is asked for: the members, the connection designs somebody supplied, which design goes at
@@ -24,6 +26,31 @@ export interface Fastening {
   readonly washersPerBolt?: number | undefined; readonly washerGrade?: string | undefined;
   /** Where the washer goes, and how the bolt is tightened, in the document's own words. */
   readonly washerPlace?: string | undefined; readonly installation?: string | undefined;
+  readonly access?: BoltAccess | undefined;
+}
+export const TOOL_BASES = ["manufacturer_data", "shop_envelope", "synthetic_example"] as const;
+/** The room a tool takes: round spaces one behind the other, out from what it sits on, and the clearance wanted around and behind them. */
+export interface ToolEnvelope {
+  /** Only with the maker's own data. */
+  readonly name?: string | undefined;
+  readonly source: { readonly basis: (typeof TOOL_BASES)[number]; readonly document: string; readonly revision: string };
+  readonly steps: readonly { readonly diameter: number; readonly length: number }[];
+  readonly radialClearance: number; readonly axialClearance: number;
+}
+/** What the room around a bolt is checked for: the real sizes of its parts, the sides it is worked from, and the tool. Nothing here has a default. */
+export interface BoltAccess {
+  /** The side the bolt is pushed in from, where its head ends up. */
+  readonly headSide?: "plate" | "beam_web" | undefined;
+  /** Across the corners, so whichever way a head or nut turns. */
+  readonly headAcross?: number | undefined; readonly headHeight?: number | undefined; readonly nutAcross?: number | undefined; readonly nutHeight?: number | undefined;
+  readonly washerAcross?: number | undefined; readonly washerThickness?: number | undefined;
+  /** Free space wanted around and behind the bolt, nut and washers while they go in. */
+  readonly insertClearance?: number | undefined;
+  /** Which end the tool turns. */
+  readonly turned?: "nut" | "head" | undefined;
+  readonly tool?: ToolEnvelope | undefined;
+  /** Which of the job's steel is up when these bolts are put in and tightened. */
+  readonly steelInPlace?: "whole_job" | "this_joint" | undefined;
 }
 /** The nuts on each anchor rod, and how the plate is set and leveled. The plate washers are part of the base itself. */
 export interface RodHardware { readonly nutsPerRod?: number | undefined; /** Of these, how many go under the plate, to level it. */ readonly nutsUnderPlate?: number | undefined; readonly nutGrade?: string | undefined; readonly setting?: string | undefined }
@@ -86,7 +113,11 @@ export interface FrameJob {
   readonly issue: JobIssue | null; readonly previous: JobRecord | null;
   /** The name the model keeps this job's issues under, or null when the caller keeps the record. */
   readonly keepAs: string | null;
+  /** Beams cut square at the ends of their own line, with nothing joined to them in this job. */
+  readonly plainEnds: ReadonlySet<string>;
   readonly fabricator: FabricatorPreferences | null;
+  /** Where sections the model only names get their sizes. */
+  readonly shapes: JobShapes;
   readonly titleBlock: TitleBlock;
   readonly beamGrade: string | undefined; readonly columnGrade: string | undefined;
   readonly output: OutputMode | null;
@@ -101,7 +132,15 @@ export const baseKey = (column: string): string => `${column}:base`;
 const id = z.string().min(1).max(200), size = z.number().finite().positive();
 const sentence = z.string().trim().min(1).max(200);
 const DESIGN = z.strictObject({ basis: z.enum(["external_design", "synthetic_example"]), document: FABRICATION_TEXT, revision: FABRICATION_TEXT });
-const FASTENING = z.strictObject({ holeType: z.enum(["standard", "oversize"]).optional(), nutsPerBolt: z.number().int().min(1).max(2).optional(), nutGrade: FABRICATION_TEXT.optional(), washersPerBolt: z.number().int().min(0).max(2).optional(), washerGrade: FABRICATION_TEXT.optional(), washerPlace: FABRICATION_TEXT.optional(), installation: FABRICATION_TEXT.optional() });
+const TOOL = z.strictObject({
+  name: FABRICATION_TEXT.optional(), source: z.strictObject({ basis: z.enum(TOOL_BASES), document: FABRICATION_TEXT, revision: FABRICATION_TEXT }),
+  steps: z.array(z.strictObject({ diameter: size, length: size })).min(1).max(5), radialClearance: size.or(z.literal(0)), axialClearance: size.or(z.literal(0)),
+}).refine((t) => t.name === undefined || t.source.basis === "manufacturer_data", "a tool is named only with its maker's data as the source. Leave name out for an envelope");
+const ACCESS = z.strictObject({
+  headSide: z.enum(["plate", "beam_web"]).optional(), headAcross: size.optional(), headHeight: size.optional(), nutAcross: size.optional(), nutHeight: size.optional(), washerAcross: size.optional(), washerThickness: size.optional(),
+  insertClearance: z.number().finite().nonnegative().optional(), turned: z.enum(["nut", "head"]).optional(), tool: TOOL.optional(), steelInPlace: z.enum(["whole_job", "this_joint"]).optional(),
+});
+const FASTENING = z.strictObject({ access: ACCESS.optional(),  holeType: z.enum(["standard", "oversize"]).optional(), nutsPerBolt: z.number().int().min(1).max(2).optional(), nutGrade: FABRICATION_TEXT.optional(), washersPerBolt: z.number().int().min(0).max(2).optional(), washerGrade: FABRICATION_TEXT.optional(), washerPlace: FABRICATION_TEXT.optional(), installation: FABRICATION_TEXT.optional() });
 const ROD_HARDWARE = z.strictObject({ nutsPerRod: z.number().int().min(1).max(4).optional(), nutsUnderPlate: z.number().int().min(0).max(2).optional(), nutGrade: FABRICATION_TEXT.optional(), setting: FABRICATION_TEXT.optional() })
   .refine((h) => h.nutsUnderPlate === undefined || (h.nutsPerRod ?? 0) > h.nutsUnderPlate, "at least one of nutsPerRod goes over the plate, so nutsUnderPlate is smaller than nutsPerRod");
 const SPECIFICATION = z.strictObject({ kind: z.literal("single_plate"), support: z.enum(JOINT_POSITIONS), cope: z.enum(["none", "top", "coped"]), design: DESIGN, boltLineFromSupport: size, ...PLATE_SIZES, fastening: FASTENING.optional() });
@@ -114,6 +153,14 @@ const BASE = z.strictObject({
 });
 const ISSUE = z.strictObject({ revision: z.string().regex(/^[A-Z0-9]{1,3}$/, "a revision is one to three capital letters or digits, like A or 0"), date: z.iso.date(), note: z.string().trim().min(1).max(60).regex(/^[\x20-\x7e]+$/, "use plain letters, digits and signs") });
 const FABRICATOR = z.strictObject({ source: sentence, plateSide: z.enum(PLATE_SIDES), drawingUnits: z.enum(SHEAR_PLATE_UNITS), paper: z.enum(SHEAR_PLATE_PAPERS) });
+const SHAPES = z.strictObject({
+  /** A steel catalogue in Mutiny's own format, as `importSteelShapes` makes it. */
+  catalogue: z.unknown().optional(),
+  /** Members whose own record has no section name. */
+  members: z.record(id, FABRICATION_TEXT).optional(),
+  /** Which wall a tube named by its designation is made with. */
+  tubeWall: z.enum(TUBE_WALLS).optional(),
+});
 const TITLE_BLOCK = z.strictObject({ project: FABRICATION_TEXT.optional(), job: FABRICATION_TEXT.optional(), drawnBy: FABRICATION_TEXT.optional() });
 const JOB = z.strictObject({
   members: z.array(id).min(1).max(JOB_MEMBER_LIMIT, `a job holds ${JOB_MEMBER_LIMIT} members at most. Split the frame into more jobs`),
@@ -121,7 +168,7 @@ const JOB = z.strictObject({
   bases: z.array(z.strictObject({ column: id, specification: FABRICATION_TEXT })).max(JOB_MEMBER_LIMIT).optional(),
   issue: ISSUE.optional(), previous: JOB_RECORD.optional(), keepAs: FABRICATION_TEXT.optional(),
   joints: z.array(z.strictObject({ beam: id, end: z.enum(["start", "end"]), specification: FABRICATION_TEXT })).max(2 * JOB_MEMBER_LIMIT).optional(),
-  fabricator: FABRICATOR.partial().optional(), titleBlock: TITLE_BLOCK.optional(),
+  fabricator: FABRICATOR.partial().optional(), titleBlock: TITLE_BLOCK.optional(), shapes: SHAPES.optional(), plainEnds: z.array(id).max(JOB_MEMBER_LIMIT).optional(),
   columnBases: z.enum(["in_this_job", "not_in_this_job"]).optional(),
   beamGrade: FABRICATION_TEXT.optional(), columnGrade: FABRICATION_TEXT.optional(),
   output: z.enum(OUTPUT_MODES).optional(),
@@ -140,6 +187,16 @@ function unprintable(sizes: Readonly<Record<string, number | undefined>>, sheet:
   if (!sheet) return [];
   const step = printStep(sheet);
   return Object.entries(sizes).flatMap(([key, value = 0]) => { const off = Math.abs(value - Math.round(value / step) * step); return off > 1e-6 ? [`${key} is ${fineLengthText(off, units)} away from ${sheet === "feet_inches" ? "a sixteenth of an inch" : "a whole millimeter"}, so a sheet cannot print it exactly. Use another size or the other drawingUnits`] : []; });
+}
+
+/** Sizes no bolt, nut or tool can have together. */
+function accessProblems(p: PlateSpecification): readonly string[] {
+  const a = p.fastening?.access, out: string[] = [], no = (bad: boolean, words: string) => { if (bad) out.push(`fastening.access: ${words}`); }, d = p.boltDiameter;
+  if (!a) return out;
+  for (const [k, v] of [["headAcross", a.headAcross], ["nutAcross", a.nutAcross], ["washerAcross", a.washerAcross]] as const) no(v !== undefined && (v <= d || v > 4 * d), `${k} does not go with this bolt's diameter. Check the units`);
+  const inner = a.turned === "head" ? a.headAcross : a.turned === "nut" ? a.nutAcross : undefined, nose = a.tool?.steps[0];
+  no(inner !== undefined && nose !== undefined && nose.diameter <= inner, `the tool's first step is no wider than the ${a.turned} it goes over`);
+  return out;
 }
 
 function copeProblems(p: PlateSpecification, sheet: ShearPlateUnits | undefined, units: UnitSystem): readonly string[] {
@@ -192,9 +249,13 @@ export function readFrameJob(input: unknown, units: UnitSystem): { readonly job:
     if (missing.length || !all.success) { specifications.set(name, { name, support, status: "missing_input", missing }); continue; }
     const value: PlateSpecification = { ...all.data, cope: cut ? "top" : "none" };
     if (cut) problems.push(...copeProblems(value, sheet, units).map((p) => `specifications.${name}: ${p}`));
+    problems.push(...accessProblems(value).map((p) => `specifications.${name}: ${p}`));
     problems.push(...plateProblems(value, { name: "boltLineFromSupport", at: value.boltLineFromSupport }, sheet, units).map((p) => `specifications.${name}: ${p}`));
     specifications.set(name, { name, support: value.support, status: "ready", value });
   }
+  let catalogue: SteelCatalogue | null = null;
+  if (r.shapes?.catalogue !== undefined) try { catalogue = loadSteelCatalogue(r.shapes.catalogue); } catch (error) { problems.push(...(error instanceof z.ZodError ? schemaProblems(error).slice(0, 5) : [error instanceof Error ? error.message : "it cannot be read"]).map((p) => `shapes.catalogue: ${p}`)); }
+  for (const m of Object.keys(r.shapes?.members ?? {})) if (!r.members.includes(m)) problems.push(`shapes.members names ${m}, which is not in members`);
   const assigned = new Map<string, string>();
   for (const j of r.joints ?? []) {
     const key = jointKey(j.beam, j.end);
@@ -204,6 +265,7 @@ export function readFrameJob(input: unknown, units: UnitSystem): { readonly job:
     if (!r.members.includes(j.beam)) problems.push(`joints names ${j.beam}, which is not in members`);
     assigned.set(key, j.specification);
   }
+  for (const id of r.plainEnds ?? []) if (!r.members.includes(id)) problems.push(`plainEnds names ${id}, which is not in members`); else if (assigned.has(`${id}:start`) || assigned.has(`${id}:end`)) problems.push(`plainEnds names ${id}, and joints gives it a connection`);
   const bases = new Map<string, string>();
   for (const b of r.bases ?? []) {
     if (bases.has(b.column)) problems.push(`bases gives ${b.column} two specifications`);
@@ -217,5 +279,5 @@ export function readFrameJob(input: unknown, units: UnitSystem): { readonly job:
   if (r.keepAs && !r.issue) problems.push("keepAs is given without issue. Say which revision these files are");
   if (problems.length) return { problems };
   const missing = [...absent(FABRICATOR.shape, r.fabricator).map((k) => `fabricator.${k}`), ...(r.columnBases ? [] : ["columnBases: say \"in_this_job\" and give each column its base plate in bases, or \"not_in_this_job\" to leave every column's base detail out"])];
-  return { job: { members: r.members, specifications, baseSpecifications, assigned, bases: r.columnBases === "in_this_job" ? bases : null, issue: r.issue ?? null, previous: r.previous ?? null, keepAs: r.keepAs ?? null, fabricator: fabricator.success ? fabricator.data : null, titleBlock: r.titleBlock ?? {}, beamGrade: r.beamGrade, columnGrade: r.columnGrade, output: r.output ?? null, missing } };
+  return { job: { members: r.members, specifications, baseSpecifications, assigned, bases: r.columnBases === "in_this_job" ? bases : null, issue: r.issue ?? null, previous: r.previous ?? null, plainEnds: new Set(r.plainEnds), keepAs: r.keepAs ?? null, fabricator: fabricator.success ? fabricator.data : null, titleBlock: r.titleBlock ?? {}, shapes: { catalogue, named: new Map(Object.entries(r.shapes?.members ?? {})), tubeWall: r.shapes?.tubeWall ?? null, units }, beamGrade: r.beamGrade, columnGrade: r.columnGrade, output: r.output ?? null, missing } };
 }

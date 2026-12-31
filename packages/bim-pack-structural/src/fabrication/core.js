@@ -158,6 +158,15 @@ const weldKind = (w) => (w.allRound ? "fillet, all around" : "fillet, both sides
 
 const plateName = (p) => (p.loose ? "Plate washer" : p.conn.endsWith(":base") ? "Base plate" : "Single plate");
 
+/** The outside of a section for the fillet round it. Short pieces of a curve the caller drew are one run, no shorter than the fillet's leg. */
+function weldLine(profile, leg) {
+  const ring = profile.loops[0], far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  if (profile.source !== "model") return ring;
+  const out = [ring[0]];
+  ring.slice(1).forEach((p, i) => { if (far(p, out[out.length - 1]) >= leg || far(p, ring[(i + 2) % ring.length]) >= leg) out.push(p); });
+  return out;
+}
+
 /** Each fillet as straight runs in the model, for the solids in the IFC file: `leg` square, along `along`, from `at`. */
 function weldRuns(whole, drawn) {
   const runs = (w) => {
@@ -166,7 +175,7 @@ function weldRuns(whole, drawn) {
     if (w.allRound) {
       // Beside every straight side of the column's section, on top of its plate.
       const top = plate.start[2] + plate.profile.t / 2;
-      return main.profile.loops.flatMap((loop) => loop.flatMap((p, i) => {
+      return [weldLine(main.profile, size)].flatMap((loop) => loop.flatMap((p, i) => {
         const q = loop[(i + 1) % loop.length], a = toWorld(main.frame, 0, p[0], p[1], main.voff), b = toWorld(main.frame, 0, q[0], q[1], main.voff), length = Math.hypot(b[0] - a[0], b[1] - a[1]);
         if (length < size) return [];
         const along = [(b[0] - a[0]) / length, (b[1] - a[1]) / length, 0], side = [along[1], -along[0], 0];
@@ -223,8 +232,8 @@ function sheetViews(built, marks, job) {
     ...(p.loose || foot(p) ? [] : [`Hatching marks the welded edge. ${lies(p)?.top ? "TOP is the end that is up when the beam is in place. " : ""}Both faces are alike.`]),
     ...(p.loose ? ["Ships loose."] : [weldFor(p) && !foot(p) ? "Welded on in the shop, before its beam is bolted to it in the field." : "Welded on in the shop."]), "Edge preparation, hole making and flatness: not stated.", notStated,
   ];
-  const member = (p) => [`Dimensions along the piece run from its ${upright(p) ? "bottom" : "left end"}. Heights are from its edges.`, ...(p.holes.length ? ["The face shown is the near side of the web."] : ["No holes or cuts. What is welded on is on the assembly drawing."]), "Mill and cutting tolerances, camber and finish: not stated."];
-  const topOf = (p) => middleOf(p)[2] + (p.profile.depth ?? 0) / 2, site = erectionViews(views, { ...job, built, marks, toLocal, topOf, middleOf, levelText, lenText, sizeText, textWidth, hull, crosses: crossesBox, print: paperOf(job.paper).print ?? 1, metric: job.metric === true });
+  const member = (p) => [`Dimensions along the piece run from its ${upright(p) ? "bottom" : "left end"}. Heights are from its edges.`, ...(p.holes.length ? ["The face shown is the near side of the web."] : ["No holes or cuts. What is welded on is on the assembly drawing."]), ...(p.profile.inexact ? [`Drawn with square corners: ${p.profile.inexact}. No machine file is made from this shape.`] : []), ...(p.profile.simplified ? [`The section is drawn from its listed sizes: ${p.profile.simplified}.`] : []), "Mill and cutting tolerances, camber and finish: not stated."];
+  const topOf = (p) => middleOf(p)[2] + (Math.abs(p.frame.v[2]) * (p.profile.depth ?? 0) + Math.abs(p.frame.u[2]) * (p.profile.width ?? 0)) / 2, site = erectionViews(views, { ...job, built, marks, toLocal, topOf, middleOf, levelText, lenText, sizeText, textWidth, hull, crosses: crossesBox, print: paperOf(job.paper).print ?? 1, metric: job.metric === true });
   return {
     ...views, ...site, stripRoom: paperOf(job.paper).h < 300 ? 128 : 112,
     plate: (items, p, room) => views.plate(items, p, { ...room, notes: [...said(p, room.weld), ...plate(p)] }), member: (items, p, room) => views.member(items, p, { ...room, notes: [...said(p, room.weld), ...member(p)] }),
@@ -333,8 +342,8 @@ export function runFrameCore({ state, withheld, names, units, paper, label, note
   const sheets = drawn.map((s) => ({ id: s.sheet.id, kind: s.kind, name: s.name, number: s.number, title: s.sheet.title, scale: s.sheet.scale, rev: s.rev, changed: s.changed, date: s.day ? s.day.slice(0, 10) : "", rods: s.sheet.rods?.plates ?? null, bill: s.bill, pdf: pdf(s, s.day, s.from, s.rev, log.filter((x) => x.sheet === s.sheet.id)) }));
   const pieces = marks.parts.map((row) => {
     const part = built.byId.get(row.ids[0]), sheet = sheets.find((q) => q.id === `shop:${row.mark}`), refused = ncRefusal(part);
-    if (!sheet || refused) return { mark: row.mark, refused: refused || `no sheet for ${row.mark}` };
-    return { mark: row.mark, pdf: sheet.pdf, rev: sheet.rev, nc1: writeNc1(part, { order: label, mark: row.mark, count: row.count, comment: `${label} ${row.mark}` }), ...(part.profile.kind === "PL" ? { dxf: `999\r\n${footer}. ${row.mark}\r\n${plateDxf(part, row.mark)}` } : {}) };
+    if (!sheet) return { mark: row.mark, refused: `no sheet for ${row.mark}` };
+    return { mark: row.mark, pdf: sheet.pdf, rev: sheet.rev, ...(refused ? { nc1: null, refusedNc1: refused } : { nc1: writeNc1(part, { order: label, mark: row.mark, count: row.count, comment: `${label} ${row.mark}` }) }), ...(part.profile.kind === "PL" ? { dxf: `999\r\n${footer}. ${row.mark}\r\n${plateDxf(part, row.mark)}` } : {}) };
   });
   const lists = bomTables(marks, built.bolts), kinds = [...new Map(built.welds.map((w) => [`${weldKind(w)}|${w.size}`, w])).values()].sort((a, b) => weldKind(a).localeCompare(weldKind(b)) || a.size - b.size);
   const welds = [["Weld", "Size", "Places", "Total length"], ...kinds.map((k) => { const all = built.welds.filter((w) => w.size === k.size && weldKind(w) === weldKind(k)); return [weldKind(k), sizeText(k.size), String(all.length), lenText(all.reduce((n, w) => n + w.length, 0))]; })];

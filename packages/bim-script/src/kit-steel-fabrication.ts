@@ -98,6 +98,25 @@ export function exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlate
   return report;
 }
 
+/**
+ * How a joint's bolts go in and are tightened, as the shop or its tool's data sheet says. Nothing here has a default: a part of the
+ * check with an input missing reads NOT CHECKED. No wrench or socket is known to the kit, so never guess one.
+ */
+export interface BoltAccess {
+  /** The side the bolt is pushed in from, where its head ends up. */
+  readonly headSide?: "plate" | "beam_web";
+  /** Across the corners. */
+  readonly headAcross?: Measure; readonly headHeight?: Measure; readonly nutAcross?: Measure; readonly nutHeight?: Measure; readonly washerAcross?: Measure; readonly washerThickness?: Measure;
+  /** Free space wanted around and behind the bolt, nut and washers while they go in. */
+  readonly insertClearance?: Measure;
+  /** Which end the tool turns. */
+  readonly turned?: "nut" | "head";
+  /** The space the tool takes, from the end it turns outward, as up to five round lengths, and the free space it needs around and behind it. */
+  readonly tool?: { readonly name?: string; readonly source?: { readonly basis: "manufacturer_data" | "shop_envelope" | "synthetic_example"; readonly document: string; readonly revision: string }; readonly steps?: readonly { readonly diameter: Measure; readonly length: Measure }[]; readonly radialClearance?: Measure; readonly axialClearance?: Measure };
+  /** Which steel is up when these bolts go in. Without it, other steel in the way reads NOT CHECKED, since no erection sequence is assumed. */
+  readonly steelInPlace?: "whole_job" | "this_joint";
+}
+
 /** One single-plate design. Every size is needed before a joint is ready. What is left out is listed, never assumed. */
 export interface SinglePlateSpecification {
   /** Only `single_plate` is covered at a beam's end. Any other kind makes its joints `unsupported`. */
@@ -139,6 +158,8 @@ export interface SinglePlateSpecification {
     readonly holeType?: "standard" | "oversize"; readonly nutsPerBolt?: number; readonly nutGrade?: string; readonly washersPerBolt?: number; readonly washerGrade?: string;
     /** Which side the washer is on, and how the bolts are tightened, in the document's words. */
     readonly washerPlace?: string; readonly installation?: string;
+    /** What the check of the room to put the bolts in and tighten them needs. Without it every joint reads NOT CHECKED. */
+    readonly access?: BoltAccess;
   };
 }
 
@@ -192,6 +213,20 @@ export interface SteelFrameJob {
     readonly drawingUnits?: "feet_inches" | "millimeters";
     readonly paper?: "ARCH-D" | "ANSI-B" | "ANSI-C" | "ANSI-D" | "A3" | "A2";
   };
+  /**
+   * Members that are no wide flange from Mutiny's catalog need no more than an outline and a label: a channel, angle, tube or made-up wide
+   * flange drawn with its rounded corners is read from the model. This adds what a model lacks.
+   */
+  readonly shapes?: {
+    /** A steel catalogue in Mutiny's own format, with only the rows this job uses. It gives a labelled shape its published weight and the curves its outline lacks, and has to agree with the outline. */
+    readonly catalogue?: unknown;
+    /** A name for a member whose own record has none, by its ID. */
+    readonly members?: Readonly<Record<string, string>>;
+    /** Which wall a tube named only by its designation is made with. */
+    readonly tubeWall?: "design" | "nominal";
+  };
+  /** Beams made with plain ends, whose connections are not in this job. The report says so. */
+  readonly plainEnds?: readonly string[];
   /** `in_this_job` needs a base plate in `bases` for every column. `not_in_this_job` leaves every column's base detail out and says so. */
   readonly columnBases?: "in_this_job" | "not_in_this_job";
   /** Which base plate goes under which column. */
@@ -226,7 +261,13 @@ export interface SteelFrameFabricationReport {
   readonly joints: readonly {
     /** The beam and its end, such as `B1:start`. */
     readonly id: string; readonly beam: string; readonly end: "start" | "end"; readonly support: string | null; readonly position: string | null; readonly specification: string | null;
-    readonly geometry: "ready" | "missing_input" | "unsupported"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[];
+    readonly geometry: "ready" | "missing_input" | "unsupported" | "blocked"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[];
+    /** Whether the bolts have room to go in and be tightened, for the stated sizes only. A FAIL makes the joint `blocked`. Null until the joint has its geometry. */
+    readonly boltAccess: {
+      readonly result: "PASS" | "FAIL" | "NOT CHECKED"; readonly scenario: string; readonly method: string | null; readonly envelope: string | null;
+      /** The worst bolt's answer to each question. Room is in mm. */
+      readonly answers: readonly { readonly question: "fit" | "entry" | "nut" | "tool"; readonly bolt: number; readonly result: "PASS" | "FAIL" | "NOT CHECKED"; readonly why: string; readonly radial: { readonly required: number; readonly available: number; readonly atLeast: boolean } | null; readonly axial: { readonly required: number; readonly available: number; readonly atLeast: boolean } | null; readonly part: string | null; readonly side: "plate" | "beam_web" | null; readonly next: string | null }[];
+    } | null;
   }[];
   readonly members: readonly { readonly id: string; readonly name: string; readonly state: "included" | "withheld"; readonly reasons: readonly string[] }[];
   /** Without an issue, marks are provisional: they can change the next time the files are made. */
@@ -235,7 +276,7 @@ export interface SteelFrameFabricationReport {
   readonly bases: readonly { readonly id: string; readonly column: string; readonly specification: string | null; readonly geometry: "ready" | "missing_input" | "unsupported"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[] }[];
   readonly totals: { readonly pieces: number; readonly weightKg: number; readonly bolts: number; readonly anchorRods: number; readonly holes: number; readonly weldLengthMm: number };
   /** Every drawing with its number, revision and file. */
-  readonly drawings: readonly { readonly number: string; readonly title: string; readonly kind: string; readonly revision: string; readonly date: string; readonly state: string; readonly file: string }[];
+  readonly drawings: readonly { readonly number: string; readonly title: string; readonly kind: string; readonly revision: string; readonly date: string; readonly state: string; readonly file: string; /** The main view's scale and its share of the sheet's drawing room, measured on the PDF. */ readonly layout: { readonly scale: string; readonly width: number; readonly height: number; readonly verdict: string } }[];
   /** What a person has to know before using the files, each named by what it is about. */
   readonly exceptions: readonly { readonly kind: string; readonly about: string; readonly says: string }[];
   /** With `previous`: what is different from the files given out before. Otherwise null. */
@@ -243,6 +284,8 @@ export interface SteelFrameFabricationReport {
     readonly from: string; readonly to: string;
     readonly members: readonly { readonly id: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly what: readonly string[] }[];
     readonly marks: readonly { readonly mark: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly what: readonly string[] }[];
+    /** Joints whose bolts have another answer, or other room around them, than before. */
+    readonly boltAccess: readonly { readonly joint: string; readonly from: string; readonly to: string }[];
     readonly files: readonly { readonly name: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly revision: string | null; readonly previous: string | null }[];
   } | null;
   readonly checks: readonly { readonly check: string; readonly passed: true }[];
@@ -252,22 +295,35 @@ export interface SteelFrameFabricationReport {
   readonly files: readonly string[];
 }
 
-const JOB_KEYS = { members: true, specifications: true, joints: true, fabricator: true, columnBases: true, bases: true, titleBlock: true, issue: true, previous: true, keepAs: true, beamGrade: true, columnGrade: true } as const;
+const JOB_KEYS = { members: true, specifications: true, joints: true, fabricator: true, shapes: true, plainEnds: true, columnBases: true, bases: true, titleBlock: true, issue: true, previous: true, keepAs: true, beamGrade: true, columnGrade: true } as const;
 const FRAME_KEYS = knownOptionKeys<SteelFrameJob>(JOB_KEYS), FRAME_EXPORT_KEYS = knownOptionKeys<SteelFrameExport>({ ...JOB_KEYS, output: true, label: true, fileName: true });
 const FRAME_LENGTHS = new Set(["plateThickness", "plateWidth", "plateHeight", "plateTopBelowBeamTop", "boltDiameter", "holeDiameter", "boltLength", "boltPitch", "boltVerticalEdge", "boltLineFromSupport", "firstBoltBelowBeamTop", "weldSize", "beamEndGap", "copeLength", "copeDepth", "copeRadius",
   "plateLength", "rodDiameter", "rodSpacingAlongDepth", "rodSpacingAcross", "rodProjection", "rodEmbedment", "groutThickness", "washerSize", "washerThickness", "washerHole"]);
 const FRAME_CHECK = "structural.checkSteelFrameFabrication", FRAME_EXPORT = "structural.exportSteelFrameFabrication", FRAME_TARGET = "struct.steel_frame_fabrication";
 
 const isLength = (v: unknown): v is Measure => typeof v === "object" && v !== null && "kind" in v && v.kind === "length";
+const ACCESS_LENGTHS = new Set(["headAcross", "headHeight", "nutAcross", "nutHeight", "washerAcross", "washerThickness", "insertClearance", "diameter", "length", "radialClearance", "axialClearance"]);
+/** A bolt's hardware and tool in millimeters, however deep a size stands. */
+function accessInMm(value: unknown, where: string): unknown {
+  if (Array.isArray(value)) return value.map((v, i) => accessInMm(v, `${where}[${i}]`));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([key, v]) => {
+    if (!ACCESS_LENGTHS.has(key)) return [key, accessInMm(v, `${where}.${key}`)];
+    if (!isLength(v)) throw new ScriptRunError(`${where}.${key} is a length, e.g. units.in(1.5).`);
+    return [key, Number(measureIn(v, "mm").toFixed(6))];
+  }));
+}
 /** The job as plain data in millimeters. What was left out stays left out. */
 function frameInput(job: SteelFrameJob, call: string) {
-  const specifications = Object.fromEntries(Object.entries(job.specifications ?? {}).map(([name, spec]) => [name, Object.fromEntries(Object.entries(spec).filter(([, v]) => v !== undefined).map(([key, value]) => {
+  const specifications = Object.fromEntries(Object.entries(job.specifications ?? {}).map(([name, spec]) => [name, Object.fromEntries(Object.entries<unknown>({ ...spec }).filter(([, v]) => v !== undefined).map(([key, value]) => {
+    if (key === "fastening" && typeof value === "object" && value !== null && "access" in value) return [key, { ...value, access: accessInMm(value.access, `${call}: specifications.${name}.fastening.access`) }];
     if (!FRAME_LENGTHS.has(key)) return [key, value];
     if (!isLength(value)) throw new ScriptRunError(`${call}: specifications.${name}.${key} is a length, e.g. units.in(3).`);
     return [key, Number(measureIn(value, "mm").toFixed(6))];
   }))]));
   return {
     members: job.members, specifications, joints: job.joints ?? [], fabricator: job.fabricator ?? {},
+    ...(job.shapes === undefined ? {} : { shapes: job.shapes }), ...(job.plainEnds === undefined ? {} : { plainEnds: job.plainEnds }),
     ...(job.columnBases === undefined ? {} : { columnBases: job.columnBases }), ...(job.bases === undefined ? {} : { bases: job.bases }),
     ...(job.titleBlock === undefined ? {} : { titleBlock: job.titleBlock }), ...(job.issue === undefined ? {} : { issue: job.issue }), ...(job.previous === undefined ? {} : { previous: job.previous }), ...(job.keepAs === undefined ? {} : { keepAs: job.keepAs }),
     ...(job.beamGrade === undefined ? {} : { beamGrade: job.beamGrade }), ...(job.columnGrade === undefined ? {} : { columnGrade: job.columnGrade }),
@@ -277,7 +333,7 @@ function frameInput(job: SteelFrameJob, call: string) {
 /** An export's options hold short text only, so the request goes as JSON in plain letters, cut into pieces. */
 function inPieces(input: unknown): Record<string, string[]> {
   const text = JSON.stringify(input).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`), pieces = text.match(/.{1,200}/g) ?? [];
-  if (pieces.length > 3200) throw new ScriptRunError(`${FRAME_EXPORT}: this job and its record are too long for one export. Split the frame into more jobs.`);
+  if (pieces.length > 3200) throw new ScriptRunError(`${FRAME_EXPORT}: this job and its record are too long for one export. Split the frame into more jobs, and give shapes.catalogue only the rows it uses.`);
   return Object.fromEntries(Array.from({ length: Math.ceil(pieces.length / 100) }, (_, i) => [`request${i + 1}`, pieces.slice(i * 100, (i + 1) * 100)]));
 }
 

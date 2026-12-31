@@ -37,6 +37,7 @@ async function run(text: string) {
 
 it.each([
   ["shear-plate-fabrication", "NOT-FOR-FABRICATION_shear-plates.zip", "SHEAR_PLATE_OUT"], ["steel-frame-fabrication", "NOT-FOR-FABRICATION_steel-frame.zip", "STEEL_FRAME_OUT"],
+  ["mixed-profile-fabrication", "NOT-FOR-FABRICATION_mixed-profiles.zip", "MIXED_PROFILE_OUT"],
 ])("runs %s in the script process and exports the same ZIP twice", async (name, fileName, out) => {
   const source = example(name);
   const [first, second] = [await run(source), await run(source)];

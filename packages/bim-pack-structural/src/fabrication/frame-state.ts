@@ -1,21 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { CoreConnection, CoreLevel, CoreMember, CoreState } from "./core.js";
+import type { CoreConnection, CoreLevel, CoreMember, CoreProfile, CoreState } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
 import { rootOf } from "./frame-expected";
-import type { FrameRead, JobMember, MemberState, Vec3 } from "./frame-joints";
+import { topOf, type FrameRead, type JobMember, type MemberState, type Vec3 } from "./frame-joints";
+import type { MemberSectionMm } from "./section-profile";
 import type { FabricatorPreferences } from "./frame-request";
+
+const ring = (points: MemberSectionMm["outline"]): readonly (readonly [number, number])[] => points.map((p) => [p.x, p.y]);
+/** A section the drawing code has no row for: its own contour, sizes and weight, under the name the model gives it. */
+export function coreProfile(s: MemberSectionMm): CoreProfile {
+  const { kind, depth, width, web, flange, slope, root, toe, outside, inside } = s.sizes, curves = { ...(root ? { r: root } : {}), ...(toe ? { toe } : {}), ...(slope ? { slope } : {}) };
+  return {
+    name: s.name, kind, family: "model", source: "model", loops: [ring(s.outline), ...(s.hole ? [[...ring(s.hole)].reverse()] : [])], area: s.areaMm2, perimeter: s.aroundMm, massPub: s.massKgPerM, massFrom: s.massSource, digest: s.digest, ...(s.inexact.length ? { inexact: s.inexact.join(", ") } : {}), ...(s.simplified.length ? { simplified: s.simplified.join(", ") } : {}),
+    ...(kind === "I" || kind === "C" ? { d: depth, bf: width, tw: web, tf: flange, ...curves } : kind === "L" ? { h: depth, b: width, t: web, ...curves } : kind === "RHS" ? { h: depth, b: width, t: web, ro: outside, ri: inside } : { D: depth, t: web }),
+  };
+}
+
+/** How far a piece is turned about its own length from the way the copied code lays one: depth up, or along x where it stands. Degrees. */
+function turnOf(m: JobMember): number {
+  const { x, u } = m.axes, stands = Math.abs(x[2]) > 0.5, v0: Vec3 = stands ? [1, 0, 0] : [0, 0, 1], u0: Vec3 = [v0[1] * x[2] - v0[2] * x[1], v0[2] * x[0] - v0[0] * x[2], v0[0] * x[1] - v0[1] * x[0]], dot = (a: Vec3) => u[0] * a[0] + u[1] * a[1] + u[2] * a[2];
+  return (Math.atan2(dot(v0), dot(u0)) * 180) / Math.PI + 0;
+}
 
 /** The job as the copied code takes it: the model's own members and grid lines, and each stated design as settings. */
 export function coreState(members: readonly MemberState[], expected: ExpectedJob, grids: FrameRead["grids"], shop: FabricatorPreferences, name: string): CoreState {
   const byId = new Map(members.map((m) => [m.id, m.member]));
-  const plain = { phase: 1, holes: [], cuts: [] } as const, tops = [...new Set(members.flatMap((m) => (m.member?.kind === "beam" ? [m.member.origin[2] + m.member.section.depth / 2] : [])))].sort((a, b) => a - b);
+  const plain = { phase: 1, holes: [], cuts: [] } as const, tops = [...new Set(members.flatMap((m) => (m.member?.kind === "beam" ? [topOf(m.member)] : [])))].sort((a, b) => a - b);
   const add = (m: JobMember, along: number, up: number): Vec3 => [m.origin[0] + m.axes.x[0] * along, m.origin[1] + m.axes.x[1] * along, m.origin[2] + m.axes.x[2] * along + up];
   const steel = members.flatMap(({ member: m }): CoreMember[] => {
     if (!m) return [];
     // A base plate goes under the column's own foot, so where the model's foot is the top of the plate the column is given longer by it.
-    const base = expected.bases.find((b) => b.column === m.id), up = m.kind === "beam" ? m.section.depth / 2 : 0, down = base ? base.spec.plateThickness - base.cutBack : 0;
+    const base = expected.bases.find((b) => b.column === m.id), flat = m.kind === "beam" && !m.section.own, up = flat ? m.section.depth / 2 : 0, down = base ? base.spec.plateThickness - base.cutBack : 0, rises = m.axes.x[2] >= 0;
     // A column's depth runs along y at 0 degrees in Mutiny and along x in the copied code.
-    return [{ ...plain, id: m.id, type: m.kind, name: m.name, profile: m.section.name, material: m.grade, start: add(m, -down, up), end: add(m, m.modelLength, up), rotation: m.kind === "beam" ? 0 : (Math.atan2(m.axes.u[1], m.axes.u[0]) * 180) / Math.PI + 90, position: m.kind === "beam" ? "top" : "middle" }];
+    return [{ ...plain, id: m.id, type: m.kind, name: m.name, profile: m.section.name, material: m.grade, start: add(m, rises ? -down : 0, up), end: add(m, m.modelLength + (rises ? 0 : down), up), rotation: m.section.own ? turnOf(m) : m.kind === "beam" ? 0 : (Math.atan2(m.axes.u[1], m.axes.u[0]) * 180) / Math.PI + 90, position: flat ? "top" : "middle" }];
   });
   const plates = expected.joints.map((j): CoreConnection => {
     const p = j.spec, beam = byId.get(j.beam), support = byId.get(j.support), atStart = j.key.endsWith(":start"), depth = beam?.section.depth ?? 0, coped = p.cope === "top";
@@ -42,5 +59,5 @@ export function coreState(members: readonly MemberState[], expected: ExpectedJob
   });
   // One plan shows the beams whose tops are within a meter of each other.
   const levels = tops.reduce<number[]>((all, z) => (all.length && z - (all[0] ?? 0) <= 1000 ? all : [z, ...all]), []).reverse();
-  return { name, elevDepth: shop.drawingUnits === "feet_inches" ? 914.4 : 1000, members: steel, connections: [...plates, ...bases], footings: [], stairs: [], bolts: [], profiles: [], plant: [], levels: levels.map((z, i): CoreLevel => ({ name: levels.length > 1 ? `beam tops ${i + 1}` : "beam tops", z })), grids, phases: [{ n: 1, name: "" }], numbering: { perPhase: false }, issues: [], seq: 1 };
+  return { name, elevDepth: shop.drawingUnits === "feet_inches" ? 914.4 : 1000, members: steel, connections: [...plates, ...bases], footings: [], stairs: [], bolts: [], profiles: [...new Map(members.flatMap(({ member: m }) => (m?.section.own ? [[m.section.name.toUpperCase(), coreProfile(m.section)] as const] : []))).values()], plant: [], levels: levels.map((z, i): CoreLevel => ({ name: levels.length > 1 ? `beam tops ${i + 1}` : "beam tops", z })), grids, phases: [{ n: 1, name: "" }], numbering: { perPhase: false }, issues: [], seq: 1 };
 }

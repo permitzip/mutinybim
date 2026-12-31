@@ -148,6 +148,41 @@ describe("steel frame fabrication files from a script", () => {
     expect(cope.report?.joints[0]).toMatchObject({ geometry: "missing_input", reasons: [expect.stringMatching(/copeLength.*copeDepth.*copeRadius/)] });
   });
 
+  // Made-up hardware and tool, in inches here and in millimeters in the request.
+  const access = (tool: number): SinglePlateSpecification => ({
+    ...design, fastening: { holeType: "standard", nutsPerBolt: 1, washersPerBolt: 1, washerPlace: "under the nut", installation: "test", access: {
+      headSide: "plate", headAcross: inch(1.5), headHeight: inch(0.5), nutAcross: inch(1.5), nutHeight: inch(0.75), washerAcross: inch(1.5), washerThickness: inch(0.125), insertClearance: inch(0.125), turned: "nut", steelInPlace: "whole_job",
+      tool: { source: { basis: "synthetic_example", document: "TOOL-1", revision: "A" }, steps: [{ diameter: inch(tool), length: inch(4) }], radialClearance: inch(0.125), axialClearance: inch(0.5) },
+    } },
+  });
+
+  it("gives the bolt's hardware and tool in millimeters, and says whether there is room", async () => {
+    const r = await frame({ specifications: { A: access(2) } }, "complete_job"), none = await frame({}, "complete_job");
+    expect(r.error).toBeUndefined();
+    expect(r.report?.joints.map((j) => j.boltAccess?.result)).toEqual(["PASS", "PASS"]);
+    const [sent] = r.output && "exports" in r.output ? r.output.exports ?? [] : [];
+    expect(JSON.parse([sent?.options?.request1].flat().join(""))).toMatchObject({ specifications: { A: { fastening: { access: { headAcross: 38.1, tool: { steps: [{ diameter: 50.8, length: 101.6 }], axialClearance: 12.7 } } } } } });
+    expect(none.report?.joints.map((j) => j.boltAccess?.result)).toEqual(["NOT CHECKED", "NOT CHECKED"]);
+  });
+
+  it("queues nothing where the tool has no room, or a size is a bare number", async () => {
+    const wide = await frame({ specifications: { A: access(9) } }, "complete_job"), seen = await frame({ specifications: { A: access(9) } });
+    expect(wide.output).toBeUndefined();
+    expect(wide.error).toMatch(/not complete/);
+    expect(seen.report?.joints.map((j) => [j.geometry, j.boltAccess?.result])).toEqual([["blocked", "FAIL"], ["blocked", "FAIL"]]);
+    const bare = access(2), bad = { ...bare, fastening: { ...bare.fastening, access: { ...bare.fastening?.access, headHeight: 12 as never } } };
+    expect((await frame({ specifications: { A: bad } })).error).toMatch(/fastening\.access\.headHeight is a length/);
+  });
+
+  it("passes on beams with plain ends, and refuses a catalogue it cannot read", async () => {
+    const plain = await frame((beam) => ({ members: [beam], specifications: {}, joints: [], plainEnds: [beam] }), "complete_job"), clash = await frame((beam) => ({ specifications: {}, joints: [], plainEnds: [beam] }), "complete_job");
+    // Its plain ends lie inside the columns, so a job that holds all three is refused.
+    expect(clash.error).toMatch(/No piece runs into another/);
+    expect(plain.error).toBeUndefined();
+    expect(plain.report).toMatchObject({ complete: true, totals: { bolts: 0 }, joints: [] });
+    expect((await frame({ shapes: { catalogue: { format: "another" } } })).error).toMatch(/shapes\.catalogue/);
+  });
+
   it("puts PARTIAL in the saved file name when something is left out", async () => {
     const r = await frame({ specifications: { A: design }, joints: [] }, "ready_pieces"), one = await frame((beam) => ({ joints: [{ beam, end: "end", specification: "A" }] }), "ready_pieces");
     expect(r.output).toBeUndefined();

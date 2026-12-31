@@ -880,7 +880,7 @@ function sideRow(S, all, at, line, from, view) {
  * The whole assembly seen from its start, front and top, in the largest room left on the sheet; none when it would be too small to
  * help. Put on last, so nothing else moves, and left out of the sheet's content hash (the other views show what changes).
  */
-function view3d(S, G, back = false, most = Infinity) {
+function view3d(S, G, back = false, most = Infinity, cell = null, share = 1) {
   const { main, subs, face } = G, f = main.frame, [x, front, up] = face ? [f.x, f.v, f.u] : back ? [mul(f.x, -1), f.u, f.v] : [f.x, mul(f.u, -1), f.v];
   const N = norm(add(add(mul(x, -0.55), front), mul(up, 0.6))), U = norm(sub(up, mul(N, dot(up, N)))), R = cross(U, N), o = f.o;
   const solids = [main, ...subs].map(partSolid);   // as it leaves the shop: its bolts and rods are put in on site
@@ -893,13 +893,17 @@ function view3d(S, G, back = false, most = Infinity) {
     return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
   }).filter((b) => b.x1 - b.x0 < SHEET.w - 25 || b.y1 - b.y0 < SHEET.h - 25);   // not the sheet's own frame
   if (!SHEET.strip) boxes.push({ x0: SHEET.w - 282, x1: SHEET.w, y0: 0, y1: 54 });   // the title block and the revision table
-  const room = freeRoom(boxes, { x0: 13, y0: 13, x1: SHEET.w - 13, y1: SHEET.h - 13 }, (rw, rh) => { const n = scaleFor(rw, rh); return n && Math.max(w, h) / n >= 45 ? 1e6 / n + Math.min(rw * rh, 9e4) / 1e5 : 0; });
+  const inCell = cell && scaleFor(cell.x1 - cell.x0, cell.y1 - cell.y0), given = inCell && Math.max(w, h) / inCell >= 45;   // MutinyBIM change: `cell`, the place the caller's layout keeps for it
+  const room = given ? cell : freeRoom(boxes, { x0: 13, y0: 13, x1: SHEET.w - 13, y1: SHEET.h - 13 }, (rw, rh) => { const n = share > 1 ? Math.min(scaleFor(rw / share, rh) ?? Infinity, scaleFor(rw, rh / share) ?? Infinity) : scaleFor(rw, rh); return n && n < Infinity && Math.max(w, h) / n >= 45 ? 1e6 / n + Math.min(rw * rh, 9e4) / 1e5 : 0; });
   if (!room) return;
+  // MutinyBIM change: views that share the largest room each take an equal part of it
+  if (!given && share > 1) { const rw = room.x1 - room.x0, rh = room.y1 - room.y0; if ((scaleFor(rw / share, rh) ?? Infinity) <= (scaleFor(rw, rh / share) ?? Infinity)) room.x1 = room.x0 + rw / share; else room.y0 = room.y1 - rh / share; }
   const n = scaleFor(room.x1 - room.x0, room.y1 - room.y0), cx = (room.x0 + room.x1) / 2, cy = (room.y0 + room.y1) / 2 - 2.5, M = (p) => [cx + (p[0] - (x0 + x1) / 2) / n, cy + (p[1] - (y0 + y1) / 2) / n];
   const first = S.items.length, { lines } = viewOf(solids, { o, R, U, N, win: [x0 - 50, x1 + 50, y0 - 50, y1 + 50], step: Math.max(5, n) });
   for (const l of lines) S.P(l.map(M), STYLE.thin);
   S.T(t(back ? 'sheet.view.3d-far' : 'sheet.view.3d'), cx, cy + h / n / 2 + 3, 2.4, { bold: true, align: 'center' });
   for (let k = first; k < S.items.length; k++) S.items[k].ref = true;
+  return w / n + 0.01;
 }
 
 export function assemblySheet(built, marks, row, i, edgeWelds = []) {
@@ -927,7 +931,7 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
   let nv = nx, nu = nx;
   if (!tpl && (ev[1] - ev[0]) / nx < 20) nv = pickScale(ev[1] - ev[0], roomV);
   if (!tpl && (eu[1] - eu[0]) / nx < 15) nu = pickScale(eu[1] - eu[0], roomU);
-  const X0 = 28, X = (x) => X0 + (x - ex[0]) / nx;
+  const X0 = 28 + (tpl ? Math.max(0, (roomX - (ex[1] - ex[0]) / nx) / 2) : 0), X = (x) => X0 + (x - ex[0]) / nx;
   // front view: x across, v up; on sheets bigger than A3 it hangs from the top (under the assembly's heading)
   const yb = tpl ? Hs - (Hs > 300 ? 58 : 50) - (ev[1] - ev[0]) / nv : k > 1 ? Hs - 50 - (ev[1] - ev[0]) / nv : Hs - 105 * k, Yf = (v) => yb + (v - ev[0]) / nv;
   // dimensions along the length: the plates' edges and the holes in one row while every figure has room, else a row each
@@ -1214,7 +1218,8 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
   if (tpl && !face && boxes.length) notes.push('A plate seen on edge is dimensioned to its left or lower face.');   // MutinyBIM change: which face a single dimension goes to
   // above the title block (its top is at 52); what does not fit starts in a column of its own to the left, beside the part list
   if (tpl) S.items.splice(first);   // MutinyBIM change: these lists are in the caller's bill of materials
-  if (views) views.assembly(S, G, { top: Yt(eu[0]) - 12, low: 15, right: W - 14, notes: notes.slice(0, -2 + (boxes.length ? 0 : 1)) });
+  let laid = null;
+  if (views) laid = views.assembly(S, G, { top: Yt(eu[0]) - 12, low: 15, right: W - 14, notes: notes.slice(0, -2 + (boxes.length ? 0 : 1)) });
   else if (tpl) { const lines = notes.flatMap((n) => wrapped(n, W - 14 - nextX, 2.1)); S.T(t('sheet.notes'), nextX, band - 2, 2.6, { bold: true }); lines.forEach((n, i) => S.T(n, nextX, band - 6.5 - Math.min(4.2, (band - 20) / lines.length) * i, 2.1)); }
   const notesX = W - 165, colW = Math.max(...notes.map((n) => textWidth(n, 2.1))) + 6;
   const perCol = Math.max(1, Math.floor((band - 55) / 4.4)), wanted = Math.ceil(notes.length / perCol);
@@ -1226,7 +1231,7 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
 
   S.T(t('sheet.asm.title', { mark: asmMark }), 22, Hs - 18, 4.2, { bold: true });
   S.T(t('sheet.asm.sub', { role: main.role, profile: plateText(main.profileName), length: lenText(L), n: G.subs.length, count: row.count }), 22, Hs - 24, 2.6);
-  if (ASM_3D && G.subs.length) for (const [i, back] of (views ? views.sides(G) : [false]).entries()) view3d(S, G, back, views && !i && views.sides(G).length > 1 ? 150 : Infinity);   // MutinyBIM change: from each side of the web that has something on it
+  if (ASM_3D && G.subs.length) { let most = Infinity; for (const [i, back] of (views ? views.sides(G) : [false]).entries()) most = view3d(S, G, back, most, laid && { x0: 18 + i * (W - 32) / views.sides(G).length, x1: 18 + (i + 1) * (W - 32) / views.sides(G).length, y0: 15, y1: laid.low - 5 }, views ? views.sides(G).length - i : 1) ?? most; }   // MutinyBIM change: from each side of the web that has something on it
   return { id: 'assembly:' + asmMark, kind: 'assembly', title: t('sheet.asm.title', { mark: asmMark }), scale: nx !== nv ? ratio(nx) + ' / ' + ratio(nv) : ratio(nx), S, sortKey: i, asm: G };
 }
 
@@ -1408,7 +1413,7 @@ export function fieldSheets(state, built, marks, types = fieldTypes(state, built
     S.T(title, AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
     S.T(t(types.some((g) => g.shopWelds.length) ? 'sheet.field.sub.moment' : 'sheet.field.sub') + (types.some((g) => g.type === 'bolted') ? ' ' + t('sheet.field.alike') : ''), AREA.x0 + 2, AREA.y1 + 3.5, 2);
     types.slice(k * per, (k + 1) * per).forEach((g, i) => {
-      const x0 = AREA.x0 + (i % cols) * cw, y1 = AREA.y1 - 2 - Math.floor(i / cols) * ch, views = [g.main, g.side].filter(Boolean);
+      const x0 = AREA.x0 + (i % cols) * cw, y1 = AREA.y1 - 2 - Math.floor(i / cols) * ch, views = [g.main, g.side].filter(Boolean).map((v) => { const cutBack = SHEET.template?.field ? v.win.m - Math.max(40, 0.4 * v.win.m) : 0; return cutBack > 0 ? { ...v, win: v.win.map((q, i) => q + (i % 2 ? -1 : 1) * cutBack) } : v; });   // MutinyBIM change: less of the members past the joint, so the joint itself is larger
       const notes = [];
       const bolts = new Map();
       for (const b of g.bolts) if (!b.shop) { const q = [b.d, b.length, b.grade].join('|'); bolts.set(q, (bolts.get(q) || 0) + 1); }
@@ -1422,7 +1427,7 @@ export function fieldSheets(state, built, marks, types = fieldTypes(state, built
       for (const [m, n] of pl) notes.push(n + ' × ' + m);
       if (SHEET.template?.field) notes.push(...SHEET.template.field(g));   // MutinyBIM change: how it is bolted, from the caller
       const wide = views.reduce((w, v) => w + v.win[1] - v.win[0], 0), high = Math.max(...views.map((v) => v.win[3] - v.win[2]));
-      const most = g.shopWelds.length || SHEET.template?.field ? 9 : 5, foot = 3.4 * Math.min(most, notes.length) + 5, n = scaleSteps(METRIC_SCALES).find((q) => wide / q <= cw - 10 - 18 * views.length && high / q <= ch - 26 - foot) || scaleSteps(METRIC_SCALES).at(-1);
+      const most = SHEET.template?.field ? notes.length : g.shopWelds.length ? 9 : 5, foot = 3.4 * Math.min(most, notes.length) + 5, n = scaleSteps(METRIC_SCALES).find((q) => wide / q <= cw - 10 - 18 * views.length && high / q <= ch - 26 - foot) || scaleSteps(METRIC_SCALES).at(-1);
       scales.add(n);
       const name = 'D' + (k * per + i + 1), where = g.places.map((p) => p.a + '–' + p.b + (p.n > 1 ? ' ×' + p.n : ''));
       let list = '', shown = 0;
@@ -1433,10 +1438,12 @@ export function fieldSheets(state, built, marks, types = fieldTypes(state, built
       S.T(t('sheet.field.' + g.type) + '  ' + ratio(n), x0 + 12, y1 - 4, 3, { bold: true });
       S.T(t('sheet.field.places', { n: g.count }) + ': ' + list, x0 + 12, y1 - 8, 2.1);
       let x = x0 + 4;
-      const free = (cw - 8 - 18 * views.length - wide / n) / (views.length + 1), cy = y1 - 13 - (ch - 26 - foot) / 2;
+      const free = (cw - 8 - 18 * views.length - wide / n) / (views.length + 1), own = !!SHEET.template?.field, slack = Math.max(0, ch - 33 - foot - high / n), cy = own ? y1 - 15 - Math.min(8, slack / 2) - high / n / 2 : y1 - 13 - (ch - 26 - foot) / 2;   // MutinyBIM change: the views under their heading and the notes under the views
+      let under = cy - high / n / 2;
       views.forEach((v, j) => {
         x += free + 16;
         const w = (v.win[1] - v.win[0]) / n, r = detailView(S, g, v, x + w / 2, cy, n, marks, j === 0);
+        under = Math.min(under, r.low);
         if (j && v.cut) S.T(t('sheet.field.section'), x + w / 2, cy + (v.win[3] - v.win[2]) / 2 / n + 2, 2.1, { align: 'center', bold: true });
         else if (j) S.T(t(g.type === 'moment' && v.N[2] < 0.9999 ? 'sheet.view.normal' : 'sheet.view.top'), x + w / 2, cy + (v.win[3] - v.win[2]) / 2 / n + 2, 2.1, { align: 'center', bold: true });
         // clip angles welded to the column: one symbol at the edge of the angle, for the far angle too (the note says each)
@@ -1453,7 +1460,7 @@ export function fieldSheets(state, built, marks, types = fieldTypes(state, built
         if (!j) momentWelds(S, g, v, r);
         x += w;
       });
-      let y = y1 - ch + 4 + foot - 5;
+      let y = own ? Math.max(y1 - ch + 4 + foot - 5, under - 9) : y1 - ch + 4 + foot - 5;
       notes.slice(0, most).forEach((s, j) => { S.T(s, x0 + 4, y, 2.1); y -= 3.4; if (j === most - 1 && notes.length > most) S.T('…', x0 + 4, y + 1, 2.1); });
     });
     out.push({ id: 'field:' + (k + 1), kind: 'field', title, scale: scales.size === 1 ? ratio([...scales][0]) : t('sheet.field.scales'), S, sortKey: k, field: types.slice(k * per, (k + 1) * per).map((g) => ({ type: g.type, count: g.count, places: g.places })) });
@@ -1506,7 +1513,7 @@ export function anchorSheets(state, built, marks, i) {
   // marks: rods by (diameter, length, projection, embedment, grade); patterns by (sx, sy, plate size, rods)
   const same = (v) => Number(v.toFixed(3));   // MutinyBIM change: like bases stay one pattern whatever the last digit of a length, and the grout has a column
   const rodKey = (g) => [g.p.rodD, same(g.rods[0].length), g.p.projection, g.p.embed, g.p.grade, g.p.grout || 0].join('|');
-  const patKey = (g) => [g.p.sx, g.p.sy, g.plate.profileName, same(g.plate.length), g.rods.length, g.p.hole].join('|');
+  const patKey = (g) => [g.p.sx, g.p.sy, g.plate.profileName, same(g.plate.length), g.rods.length, g.p.hole, ...(g.col.profile.source === 'model' ? [g.col.profileName, g.col.profile.digest] : [])].join('|');
   const rodMark = new Map(), patMark = new Map();
   for (const g of groups) { if (!rodMark.has(rodKey(g))) rodMark.set(rodKey(g), 'R' + (rodMark.size + 1)); if (!patMark.has(patKey(g))) patMark.set(patKey(g), 'BP' + (patMark.size + 1)); }
   const gx = state.grids.x, gy = state.grids.y;

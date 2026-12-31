@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { printedName } from "./section-profile";
 import type { Check } from "./checks";
 import type { FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
@@ -24,7 +25,7 @@ interface Material { readonly mark: string; readonly profile: string; readonly l
 export function checkBills(sheets: readonly BilledSheet[], e: ExpectedJob, core: FrameCoreResult, words: BillWords): Check {
   const { size, across, inches } = words, problems: string[] = [], weight = (kg: number) => kg * (inches ? 2.2046226218 : 1), markOf = new Map(core.marks.flatMap((m) => m.ids.map((id) => [id, m.mark] as const)));
   const steel = new Map<string, Material>(), add = (id: string, m: Omit<Material, "mark">) => steel.set(id, { mark: markOf.get(id) ?? "", ...m });
-  for (const { member: m, piece, weightKg } of e.members) add(m.id, { profile: m.section.name.replace(/(?<=\d)X/g, "x"), length: size(piece.lengthMm), grade: piece.grade, kg: weightKg });
+  for (const { member: m, piece, weightKg } of e.members) add(m.id, { profile: printedName(m.section), length: size(piece.lengthMm), grade: piece.grade, kg: weightKg });
   const plate = (id: string, t: number, wide: number, long: number, grade: string, kg: number) => add(id, { profile: `PL${across(t)}x${across(wide)}`, length: across(long), grade, kg });
   for (const { plateId, spec: s } of e.joints) plate(plateId, s.plateThickness, s.plateWidth, s.plateHeight, s.plateGrade, plateWeight(s));
   for (const { plateId, washerIds, spec: s } of e.bases) { plate(plateId, s.plateThickness, s.plateWidth, s.plateLength, s.plateGrade, baseWeight(s)); for (const id of washerIds) plate(id, s.washerThickness, s.washerSize, s.washerSize, s.plateGrade, washerWeight(s)); }

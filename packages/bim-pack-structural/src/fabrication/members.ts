@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { elementPlacementOf, elementTypeValue, type PackReadScope } from "@permitzip/bim-pack/runtime";
-import { STANDARD_GRAVITY, to } from "@permitzip/bim-units";
 import { frameOf, steelSectionOf, type FrameBeam, type FrameColumn } from "../frame";
 import { SAME_MM } from "./request";
+import { catalogSection, readSection, type JobShapes, type MemberSectionMm } from "./section-profile";
 
 /**
  * The beam and its two columns as the model has them. The model is the only source of their place, section and grade.
  * Anything on them this package cannot carry onto a drawing is refused by name, so a cope, camber or roll is never
  * dropped without a word.
  */
-export interface MemberSectionMm { readonly name: string; readonly depth: number; readonly flangeWidth: number; readonly webThickness: number; readonly flangeThickness: number; readonly massKgPerM: number }
+export type { MemberSectionMm };
 export interface FabricationColumn { readonly id: string; readonly name: string; readonly section: MemberSectionMm; readonly grade: string; readonly at: Vec2; readonly baseZ: number; readonly topZ: number; readonly rotationDeg: number }
 export interface FabricationMembers {
   readonly beam: { readonly id: string; readonly name: string; readonly section: MemberSectionMm; readonly grade: string; readonly start: Vec2; readonly end: Vec2; readonly topZ: number };
@@ -31,8 +31,13 @@ const near = (a: number, b: number, t = SAME_MM): boolean => Math.abs(a - b) <= 
 const extra = (o: object, known: ReadonlySet<string>): string[] => Object.entries(o).filter(([k, v]) => v !== undefined && !known.has(k)).map(([k]) => k);
 
 export interface MemberRecord { readonly el: BimElement; readonly name: string; readonly section: MemberSectionMm; readonly grade: string }
-/** One member's own record: its section, grade and name, with everything about it that cannot be drawn added to `problems`. */
-export function readCommon(elements: ModelState["elements"], id: string, kind: "beam" | "column", given: string | undefined, problems: string[], notes: string[]): MemberRecord | null {
+/** Fields of a member that has a section of its own. */
+const SHAPED = new Set(["sectionOutline", "sectionHole"]);
+/**
+ * One member's own record: its section, grade and name, with everything about it that cannot be drawn added to `problems`,
+ * and what is only missing to `missing`. Without `shapes` only a wide flange from Mutiny's catalog is covered.
+ */
+export function readCommon(elements: ModelState["elements"], id: string, kind: "beam" | "column", given: string | undefined, problems: string[], notes: string[], shapes?: { readonly job: JobShapes; readonly missing: string[] }): MemberRecord | null {
   const no = (words: string): null => { problems.push(words); return null; };
   const el = Object.hasOwn(elements, id) ? elements[id] : undefined;
   if (el?.kind !== kind) return no(`${id} is not a ${kind} in the model`);
@@ -42,10 +47,11 @@ export function readCommon(elements: ModelState["elements"], id: string, kind: "
   const type = el.typeId === undefined ? undefined : elements[el.typeId];
   if (el.typeId !== undefined && type?.kind !== "element_type") no(`${id}'s type ${el.typeId} is not in the model`);
   const values = { ...(type?.kind === "element_type" ? type.values : {}), ...el.values };
-  const unknown = [...extra(el, FIELDS[kind]), ...extra(values, VALUES)];
+  const unknown = [...extra(el, FIELDS[kind]).filter((k) => !shapes || !SHAPED.has(k)), ...extra(values, VALUES)];
   if (unknown.length) no(`${id} has ${unknown.join(", ")}, which this package cannot put on a drawing`);
-  const s = steelSectionOf(elements, el);
-  if (!s) no(`${id}'s section is not a wide flange in Mutiny's catalog`);
+  const s = shapes ? null : steelSectionOf(elements, el), read = shapes ? readSection(elements, el, shapes.job) : null;
+  if (read) { if ("problem" in read) { no(read.problem); if (read.missing) shapes?.missing.push(read.problem); } else notes.push(...read.notes); }
+  else if (!s) no(`${id}'s section is not a wide flange in Mutiny's catalog`);
   else if ("stated" in s) no(`${id}'s section ${s.id} has its own typed dimensions. Only catalog sections are covered`);
   const inModel = elementTypeValue(elements, el, "struct.grade");
   const modelGrade = typeof inModel === "string" && inModel.trim() ? inModel.trim() : undefined;
@@ -57,24 +63,23 @@ export function readCommon(elements: ModelState["elements"], id: string, kind: "
   const mark = elementTypeValue(elements, el, "mark");
   const name = typeof mark === "string" && mark.trim() ? mark.trim() : id;
   if (name === id) notes.push(`${id} has no mark in the model, so the sheets name it by its ID`);
-  if (!s || grade === undefined || problems.length > before) return null;
-  return { el, name, grade, section: {
-    name: s.id, depth: to(s.depth, "mm"), flangeWidth: to(s.flangeWidth, "mm"), webThickness: to(s.webThickness, "mm"), flangeThickness: to(s.flangeThickness, "mm"), massKgPerM: to(s.weight, "N/m") / STANDARD_GRAVITY,
-  } };
+  const section = read && "section" in read ? read.section : s && !("stated" in s) ? catalogSection(s) : null;
+  if (!section || grade === undefined || problems.length > before) return null;
+  return { el, name, grade, section };
 }
 
 /** The top of a level, upright beam centered on its line, mm, or null. */
-export function readBeamTop(elements: ModelState["elements"], el: BimElement, beam: FrameBeam | undefined, problems: string[]): number | null {
+export function readBeamTop(elements: ModelState["elements"], el: BimElement, beam: FrameBeam | undefined, problems: string[], depth = beam?.verticalDepthMm ?? null): number | null {
   const id = el.id, no = (words: string): void => { problems.push(words); };
   const place = elementPlacementOf(elements, el)?.placement;
-  if (!beam || place?.kind !== "line" || beam.dropMm === null || beam.verticalDepthMm === null) { no(`${id} has no place on a level`); return null; }
+  if (!beam || place?.kind !== "line" || depth === null) { no(`${id} has no place on a level`); return null; }
   const odd = extra(place, BEAM_PLACE);
   if (odd.length) no(`${id}'s placement has ${odd.join(", ")}, which is not covered`);
   if (place.rollDeg !== undefined && place.rollDeg !== 0) no(`${id} is rolled ${place.rollDeg} degrees. Only an upright beam is covered`);
   if (place.lateral !== "center") no(`${id} is placed by its ${place.lateral}. Only a beam centered on its line is covered`);
   if (!near(beam.startZMm, beam.endZMm)) no(`${id} slopes. Only a level beam is covered`);
   if (beam.invalidStartSupport || beam.invalidEndSupport) no(`${id} names a support that is not an ID`);
-  return beam.startZMm - beam.dropMm + beam.verticalDepthMm;
+  return beam.startZMm + (place.vertical === "bottom" ? depth : place.vertical === "center" ? depth / 2 : 0);
 }
 
 /** An upright column's turn in plan, degrees, or null. */

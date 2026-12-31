@@ -16,6 +16,17 @@ type CoreSettings = Readonly<Record<string, number | string>>;
 export type CoreConnection =
   | { readonly id: string; readonly type: "sheartab"; readonly beam: string; readonly end: "start" | "end"; readonly column: string; readonly params: CoreSettings }
   | { readonly id: string; readonly type: "baseplate"; readonly column: string; readonly params: CoreSettings };
+/** A section the caller read: its own contour in the piece's axes, outside first and counter-clockwise, with the sizes its kind has. */
+export interface CoreProfile {
+  readonly name: string; readonly kind: string; readonly family: "model"; readonly source: "model"; readonly loops: readonly (readonly (readonly [number, number])[])[];
+  readonly area: number; readonly perimeter: number; readonly massPub: number; readonly massFrom: string; readonly digest: string;
+  /** What is not known of its real contour. No machine file is written with it. */
+  readonly inexact?: string;
+  /** What a published table leaves out of its contour, for the sheet to say. */
+  readonly simplified?: string;
+  readonly d?: number; readonly bf?: number; readonly tw?: number; readonly tf?: number; readonly h?: number; readonly b?: number; readonly t?: number; readonly D?: number;
+  readonly r?: number; readonly toe?: number; readonly slope?: number; readonly ro?: number; readonly ri?: number;
+}
 export interface CoreLevel { readonly name: string; readonly z: number }
 export interface CoreGrid { readonly label: string; readonly at: number }
 export interface CoreState {
@@ -24,7 +35,7 @@ export interface CoreState {
   /** How far to either side of its grid line an elevation shows members. */
   readonly elevDepth?: number;
   readonly members: readonly CoreMember[]; readonly connections: readonly CoreConnection[];
-  readonly footings: readonly never[]; readonly stairs: readonly never[]; readonly bolts: readonly never[]; readonly profiles: readonly never[]; readonly plant: readonly never[]; readonly levels: readonly CoreLevel[];
+  readonly footings: readonly never[]; readonly stairs: readonly never[]; readonly bolts: readonly never[]; readonly profiles: readonly CoreProfile[]; readonly plant: readonly never[]; readonly levels: readonly CoreLevel[];
   readonly grids: { readonly x: readonly CoreGrid[]; readonly y: readonly CoreGrid[] }; readonly phases: readonly { readonly n: 1; readonly name: string }[]; readonly numbering: { readonly perPhase: false }; readonly issues: readonly never[]; readonly seq: 1;
 }
 export interface CoreHole { readonly x: number; readonly y: number; readonly diameter: number; readonly face: string; readonly round: boolean; readonly world: CorePoint }
@@ -68,7 +79,7 @@ export interface FrameCoreRequest {
   /** What the request states for the title blocks. */
   readonly titleBlock: TitleBlockText;
   /** By connection: what its design states of its bolts or rods beside their size. */
-  readonly hardware: ReadonlyMap<string, Fastening & RodHardware>;
+  readonly hardware: ReadonlyMap<string, Fastening & RodHardware & { /** What the sheet says of the room around the bolts. */ readonly room?: readonly string[] }>;
   /** Degrees clockwise from plan north to true north, or null where the model does not say. */
   readonly north: number | null;
   readonly issue: { readonly revision: string; readonly date: string; readonly note: string } | null;
@@ -87,7 +98,7 @@ export interface FrameCoreResult extends Pick<CoreResult, "errors" | "warnings" 
   readonly clashes: readonly { readonly a: string; readonly b: string; readonly depthMm: number }[];
   readonly assemblies: readonly FrameCoreAssembly[];
   readonly copes: readonly { readonly id: string; readonly end: string; readonly side: string; readonly length: number; readonly depth: number; readonly radius: number }[];
-  readonly pieces: readonly ({ readonly mark: string; readonly pdf: Uint8Array; readonly rev: string; readonly nc1: string; readonly dxf?: string; readonly refused?: undefined } | { readonly mark: string; readonly refused: string })[];
+  readonly pieces: readonly ({ readonly mark: string; readonly pdf: Uint8Array; readonly rev: string; /** Null with `refusedNc1` where no machine file can be right. */ readonly nc1: string | null; readonly refusedNc1?: string; readonly dxf?: string; readonly refused?: undefined } | { readonly mark: string; readonly refused: string })[];
   /** Every sheet, the pieces' own too, without its drawing. */
   readonly drawings: readonly { readonly id: string; readonly kind: "piece" | FrameCoreSheet["kind"]; readonly name: string; readonly number: string; readonly title: string; readonly rev: string; readonly date: string; readonly changed: boolean; readonly bill: Bill }[];
   /** Every sheet but the pieces' own. */

@@ -2,7 +2,7 @@
 import { near, type Check } from "./checks";
 import type { FrameCoreAssembly, FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
-import type { FrameRead } from "./frame-joints";
+import { footOf, type FrameRead } from "./frame-joints";
 import { drawingOf, printedColumn, type Drawn } from "./frame-page";
 import { heightText } from "./frame-sheets";
 
@@ -100,7 +100,7 @@ export function checkHeights(sheets: readonly NumberedSheet[], e: ExpectedJob, c
   const rows = sheets.filter((s) => s.kind === "plan").flatMap((s) => printedColumn(s.pdf, s.number, s.rev).rows);
   if (rows.length) for (const { member: m } of e.members) {
     if (m.kind !== "column") continue;
-    const row = on(grids.y, m.origin[1]), line = on(grids.x, m.origin[0]), mark = core.assemblies.find((a) => a.ids.includes(m.id))?.mark ?? "", base = e.bases.find((b) => b.column === m.id), top = h(m.origin[2] + m.modelLength);
+    const row = on(grids.y, m.origin[1]), line = on(grids.x, m.origin[0]), mark = core.assemblies.find((a) => a.ids.includes(m.id))?.mark ?? "", base = e.bases.find((b) => b.column === m.id), top = h(footOf(m)[2] + m.modelLength);
     const own = rows.filter((r) => r[1] === mark && r[2] === top && (!row || !line || r[0] === `${row}/${line}`) && (!base || r[3] === h(base.plateAt[2] + base.spec.plateThickness / 2)));
     if (!own.length) problems.push(`no plan lists ${m.id} with its top at ${top}${base ? " and the top of its base plate" : ""}`);
   }

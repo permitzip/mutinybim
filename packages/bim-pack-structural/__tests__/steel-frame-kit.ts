@@ -64,6 +64,11 @@ export const BASE = {
 export const COPED = { ...common, support: "girder_web", cope: "top", copeLength: 3 * IN, copeDepth: 1.5 * IN, copeRadius: 0.5 * IN, plateWidth: 4.5 * IN, plateHeight: 8.5 * IN, boltRows: 3, boltPitch: 3 * IN, boltVerticalEdge: 1.25 * IN, boltLineFromSupport: 3 * IN, plateTopBelowBeamTop: 1.875 * IN, firstBoltBelowBeamTop: 3.125 * IN } as const;
 /** Made-up test specifications for the hardware nobody sized here. They show where the sheets print them, and are no engineer's choice. */
 export const FASTENING = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification" } as const;
+/** Made-up sizes for the room around a 3/4 in bolt: a head and nut 1.5 in across, a washer, and a tool 2 in across for 4 in, then 3 in across for 6 in. No maker's tool and no shop's requirement. */
+export const ACCESS = {
+  headSide: "plate", headAcross: 1.5 * IN, headHeight: 0.5 * IN, nutAcross: 1.5 * IN, nutHeight: 0.75 * IN, washerAcross: 1.5 * IN, washerThickness: 0.125 * IN, insertClearance: 0.125 * IN, turned: "nut", steelInPlace: "whole_job",
+  tool: { source: { basis: "synthetic_example", document: "SYNTHETIC-TOOL-1", revision: "A" }, steps: [{ diameter: 2 * IN, length: 4 * IN }, { diameter: 3 * IN, length: 6 * IN }], radialClearance: 0.125 * IN, axialClearance: 0.5 * IN },
+} as const;
 export const ROD_HARDWARE = { nutsPerRod: 2, nutsUnderPlate: 1, nutGrade: "A563 A heavy hex", setting: "leveling nuts, test specification" } as const;
 const withFastening = <T extends object>(s: T) => ({ ...s, fastening: FASTENING });
 /** The whole small building: bases under every column, and one of its two fillers coped. */

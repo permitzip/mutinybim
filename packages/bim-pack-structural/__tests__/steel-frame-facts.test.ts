@@ -105,7 +105,7 @@ function swap(data: Uint8Array, from: string | RegExp, to: string): Uint8Array {
 
 describe("errors planted in finished work", () => {
   const sheet = (number: string, from: string | RegExp, to: string): Tamper => (c) => { const id = c.drawings.find((d) => d.number === number)?.id; return { ...c, sheets: c.sheets.map((s) => (s.id === id ? { ...s, pdf: swap(s.pdf, from, to) } : s)) }; };
-  const piece = (mark: string, edit: (p: { readonly pdf: Uint8Array; readonly nc1: string }) => object): Tamper => (c) => ({ ...c, pieces: c.pieces.map((p) => (p.mark === mark && "nc1" in p ? { ...p, ...edit(p) } : p)) });
+  const piece = (mark: string, edit: (p: { readonly pdf: Uint8Array; readonly nc1: string }) => object): Tamper => (c) => ({ ...c, pieces: c.pieces.map((p) => (p.mark === mark && "nc1" in p && p.nc1 !== null ? { ...p, ...edit({ pdf: p.pdf, nc1: p.nc1 }) } : p)) });
   const part = (id: string, edit: (p: FrameCoreResult["parts"][number]) => object): Tamper => (c) => ({ ...c, parts: c.parts.map((p) => (p.id === id ? { ...p, ...edit(p) } : p)) });
   const ends = (text: string, from: string, to: string) => { if (!text.includes(from)) throw new Error(`the edit missed: ${from}`); return text.replace(from, to); };
 
