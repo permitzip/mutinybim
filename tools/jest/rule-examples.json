@@ -122,6 +122,9 @@
   "packages/bim-lint/__tests__/duplicate-footprint.test.ts": [
     "duplicate-footprint"
   ],
+  "packages/bim-lint/__tests__/submittal-missing-2303.test.ts": [
+    "submittal-missing"
+  ],
   "packages/bim-lint/__tests__/envelope-lint.test.ts": [
     "envelope-missing-space-height",
     "envelope-missing-thermal-data",

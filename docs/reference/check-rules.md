@@ -235,6 +235,7 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `open-part-connector` | warning | 1 | `issue` | none | A placed part with an unconnected MEP connector |
 | `question-open-on-issued-sheet` | warning | 1 | `issue` | none | A sheet issued while a question marked to hold it is still open, or past the phase the question had to close by |
+| `submittal-missing` | warning | 1 | only when a session turns it on | [`categories`](#submittal-missing), [`typeIds`](#submittal-missing), [`classes`](#submittal-missing), [`longLeadOverWeeks`](#submittal-missing) | An in-scope product or element type with no submittal (off by default) |
 | `stale-print-before-issue` | warning | 1 | `issue` | none | A sheet's live schedules changed since its last print, with an issue pending |
 
 ## struct
@@ -625,6 +626,17 @@ Feeder raceway missing, inconsistent with the schedule or unverified. Pack `elec
 | Parameter | Type | Default | Unit | Range | What it changes |
 | --- | --- | --- | --- | --- | --- |
 | `minimumTradeSizeIn` | number | `0` | in | 0 to … | Require a linked raceway at or above this nominal trade size. Zero turns off the project modeling requirement. Linked segments are still checked. |
+
+### submittal-missing
+
+An in-scope product or element type with no submittal (off by default). Pack `process`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `categories` | string list | none |  |  | Part categories whose placed types require a submittal (e.g. mechanical_equipment, electrical_equipment). Leave all scope lists empty to check every placed part type. |
+| `typeIds` | string list | none |  |  | Specific product or element type ids that require a submittal. |
+| `classes` | string list | none |  |  | Object class ids (and subclasses) whose placed types require a submittal. |
+| `longLeadOverWeeks` | number | `0` | weeks | 0 to 520 | Highlight long-lead urgency when a type's stored, sourced lead time exceeds this many weeks (0 disables the threshold). |
 
 ### struct.footing_step
 
