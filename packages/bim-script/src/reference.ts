@@ -6498,6 +6498,76 @@ export interface ReferenceRegionReading {
   readonly scale: string;
   readonly distanceMm: number;
 }
+/** Identifies one reference measurement on one linked drawing underlay. */
+export interface ReferenceMeasurementRef { readonly underlayId: string; readonly measurementId: string }
+export type ReferenceDuplicateChoice = "count_primary" | "exclude_duplicate" | "keep_both";
+export type ReferenceDuplicateStatus = "unresolved" | "resolved" | "stale";
+export interface ReferenceDuplicateSide {
+  readonly underlayId: string; readonly underlayName: string; readonly page: number;
+  readonly measurementId: string; readonly label: string; readonly kind: "area" | "length";
+  readonly quantity: Measure; readonly status: "pending" | "accepted" | "omitted" | "stale" | "unverified"; readonly excluded: boolean;
+}
+export interface ReferenceDuplicateDecisionState {
+  readonly decision: ReferenceDuplicateChoice;
+  readonly primary?: ReferenceMeasurementRef; readonly excluded?: ReferenceMeasurementRef;
+  readonly reason: string; readonly decidedBy?: string; readonly citation?: string;
+  readonly basisDigest: string; readonly validity: "current" | "stale";
+}
+export interface ReferenceDuplicatePair {
+  readonly pairId: string; readonly kind: "area" | "length";
+  readonly first: ReferenceDuplicateSide; readonly second: ReferenceDuplicateSide;
+  readonly overlap: Measure; readonly overlapRatioFirst: number; readonly overlapRatioSecond: number; readonly overlapRatio: number;
+  readonly status: ReferenceDuplicateStatus; readonly basisDigest: string;
+  readonly decision?: ReferenceDuplicateDecisionState;
+}
+export interface ReferenceDuplicateReport {
+  readonly pairs: readonly ReferenceDuplicatePair[];
+  readonly unresolvedCount: number; readonly resolvedCount: number; readonly staleDecisionCount: number;
+  readonly comparedUnderlayIds: readonly string[];
+  readonly unregisteredUnderlays: readonly { readonly underlayId: string; readonly name: string; readonly page?: number; readonly reason: "uncalibrated" | "missing_host_plane"; readonly measurementCount: number }[];
+  readonly notComparedMeasurements: readonly { readonly underlayId: string; readonly underlayName: string; readonly measurementId: string; readonly label: string; readonly kind: "area" | "length"; readonly reason: "unregistered_underlay" | "inset_region" | "stale_measurement" }[];
+  readonly complete: boolean;
+}
+export interface ReferenceDuplicatesSpec {
+  readonly minOverlapRatio?: number;
+  readonly lengthLateralTolerance?: Measure;
+  readonly lengthAngleToleranceDeg?: number;
+  readonly planeTolerance?: Measure;
+  readonly observedDigests?: Readonly<Record<string, string>>;
+}
+export interface DecideReferenceDuplicateInput {
+  readonly first: ReferenceMeasurementRef; readonly second: ReferenceMeasurementRef;
+  readonly decision: ReferenceDuplicateChoice | "reopen";
+  readonly primary?: ReferenceMeasurementRef; readonly excluded?: ReferenceMeasurementRef;
+  readonly reason: string; readonly decidedBy?: string; readonly citation?: string; readonly expectedBasisDigest?: string;
+}
+export interface QuantityHandoffSpec {
+  readonly observedDigests?: Readonly<Record<string, string>>;
+  readonly scope?: readonly { readonly label: string; readonly modelKey?: string; readonly reference?: ReferenceMeasurementRef; readonly tolerance?: number }[];
+  readonly duplicateOptions?: Omit<ReferenceDuplicatesSpec, "observedDigests">;
+}
+export interface QuantityHandoffReport {
+  readonly schema: "mutiny.quantity-handoff/1";
+  readonly capture: { readonly modelId: string; readonly revision: number; readonly kind: "working-snapshot" };
+  readonly scopeDeclared: boolean;
+  readonly scope: readonly { readonly label: string; readonly modelKey?: string; readonly reference?: ReferenceMeasurementRef; readonly variance?: number; readonly unit?: string; readonly tolerance?: number; readonly status: string }[];
+  readonly referenceCounts: Readonly<Record<"pending" | "accepted" | "omitted" | "stale" | "unverified", number>>;
+  readonly referenceSummary: {
+    readonly active: { readonly countEa: number; readonly lengthM: number; readonly areaM2: number };
+    readonly accepted: { readonly countEa: number; readonly lengthM: number; readonly areaM2: number };
+    readonly excludedByDuplicateDecision: { readonly count: number; readonly lengthM: number; readonly areaM2: number };
+    readonly hasUnresolvedDuplicates: boolean; readonly hasStaleDuplicateDecisions: boolean; readonly hasUnregisteredUnderlays: boolean;
+  };
+  readonly referenceDuplicates: {
+    readonly pairs: readonly unknown[];
+    readonly unresolvedCount: number; readonly resolvedCount: number; readonly staleDecisionCount: number;
+    readonly comparedUnderlayIds: readonly string[];
+    readonly unregisteredUnderlays: readonly unknown[]; readonly notComparedMeasurements: readonly unknown[];
+    readonly complete: boolean;
+  };
+  readonly modelQuantities: readonly unknown[];
+  readonly pdfMeasurements: readonly unknown[];
+}
 export interface AssemblyFireEvidenceItem {
   readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
   readonly assemblyReference: string; readonly performanceKind: FirePerformance["kind"];

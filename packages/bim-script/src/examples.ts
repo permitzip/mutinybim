@@ -1507,6 +1507,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "stretched scan", "anisotropic scale", "X Y scale", "diagonal check", "mixed scale", "region scale", "calibrateUnderlay"],
   },
   {
+    name: "reference-cross-sheet-duplicates",
+    title: "Cross-sheet duplicate detection and decisions across registered PDFs",
+    builds: "Links an overall floor plan PDF and a 4x enlarged plan PDF registered to the same level, records overlapping room areas (with shaft deductions) and wall lengths, flags the cross-sheet duplicates with documents.referenceMeasurementDuplicates, records explicit human decisions with documents.decideReferenceDuplicate (count_primary for area, keep_both for distinct linear scopes), and reads the updated documents.quantityHandoff totals without changing native model quantities.",
+    topics: ["reference measurement", "PDF takeoff", "duplicates", "cross-sheet duplicates", "overlapping sheets", "enlarged plan", "overall plan", "decideReferenceDuplicate", "quantityHandoff"],
+  },
+  {
     name: "fire-evidence",
     title: "Fire evidence for a handoff",
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",

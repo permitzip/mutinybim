@@ -4868,6 +4868,54 @@ export default defineScript({
     topics: ["PDF", "takeoff", "review reference measurement", "pending", "accepted", "omitted"],
   },
   {
+    name: "documents.referenceMeasurementDuplicates",
+    summary: "Detects overlapping area (multi-outline and deductions) and length reference measurements across different registered PDF underlays on the same model plane by projecting page points through each sheet's registration into shared model coordinates. Unregistered underlays, stale rows, and inset scale regions are listed explicitly instead of claiming zero duplicates. Never auto-drops a measurement or edits native model totals.",
+    signature: "referenceMeasurementDuplicates(ctx: ScriptContext, spec?: ReferenceDuplicatesSpec): ReferenceDuplicateReport",
+    example: layout(`    const report = documents.referenceMeasurementDuplicates(ctx, { lengthLateralTolerance: units.mm(150) });
+    ctx.report("Cross-sheet duplicates", {
+      unresolved: report.unresolvedCount,
+      resolved: report.resolvedCount,
+      stale: report.staleDecisionCount,
+      complete: report.complete,
+      unregistered: report.unregisteredUnderlays.length,
+    });`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "duplicates", "cross-sheet duplicates", "overlapping sheets", "enlarged plan", "overall plan", "registered PDF", "double count", "deduplicate"],
+    searchPhrases: ["detect duplicate pdf takeoff measurements across sheets", "find overlapping areas between overall plan and enlarged plan pdfs", "check registered pdf sheets for double counted measurements"],
+  },
+  {
+    name: "documents.decideReferenceDuplicate",
+    summary: "Records or reopens an explicit human decision (`\"count_primary\"`, `\"exclude_duplicate\"`, `\"keep_both\"`, or `\"reopen\"`) for two overlapping reference measurements on different registered PDF sheets, with a required reason and optional reviewer label, citation, and `expectedBasisDigest`. Persists across saves, invalidates automatically if either sheet's registration or measurement geometry changes, supports undo/redo, and omits the excluded side from active `quantityHandoff` PDF totals while preserving native model totals untouched.",
+    signature: "decideReferenceDuplicate(ctx: ScriptContext, input: DecideReferenceDuplicateInput): void",
+    example: layout(`    const report = documents.referenceMeasurementDuplicates(ctx);
+    const pair = report.pairs[0];
+    if (pair) {
+      documents.decideReferenceDuplicate(ctx, {
+        first: { underlayId: pair.first.underlayId, measurementId: pair.first.measurementId },
+        second: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        decision: "count_primary",
+        primary: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        reason: "Enlarged plan governs this room; exclude overall plan copy.",
+        decidedBy: "J. Reviewer",
+        expectedBasisDigest: pair.basisDigest,
+      });
+    }`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "duplicates", "decide duplicate", "exclude duplicate", "count primary", "keep both", "cross-sheet duplicates", "quantity handoff"],
+    searchPhrases: ["record human decision for overlapping pdf measurements", "exclude duplicate measurement on overall plan pdf", "resolve cross-sheet takeoff duplicate"],
+  },
+  {
+    name: "documents.quantityHandoff",
+    summary: "Reads the working quantity handoff snapshot for the current model state: native model quantities remain completely separate from PDF reference measurements, while `referenceDuplicates` and `referenceSummary` report unresolved cross-sheet overlap warnings, unregistered underlays, active PDF totals, and measurements explicitly excluded by current human duplicate decisions.",
+    signature: "quantityHandoff(ctx: ScriptContext, spec?: QuantityHandoffSpec): QuantityHandoffReport",
+    example: layout(`    const handoff = documents.quantityHandoff(ctx);
+    ctx.report("Quantity handoff", {
+      activeAreaM2: handoff.referenceSummary.active.areaM2,
+      excludedCount: handoff.referenceSummary.excludedByDuplicateDecision.count,
+      unresolvedDuplicates: handoff.referenceDuplicates.unresolvedCount,
+    });`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "quantity handoff", "duplicates", "reference summary", "active totals", "excluded duplicates"],
+    searchPhrases: ["read quantity handoff with cross-sheet duplicate decisions", "check pdf takeoff totals after excluding duplicates"],
+  },
+  {
     name: "documents.tag",
     summary: "For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a section or elevation, the leader of a wall, roof, railing or other body ends at the nearest place the view shows it, and a tag placed on its element draws none. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`\"center\"`, `\"top\"`, `\"bottom\"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.",
     signature: "tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: \"auto\" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string",

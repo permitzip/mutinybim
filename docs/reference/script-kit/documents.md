@@ -103,6 +103,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.calibrateReferenceRegion`](#documentscalibratereferenceregion): Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left.
 - [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its X scale (`mmPerUnit`) and optional Y scale (`mmPerUnitY`, null when uniform) in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
 - [`documents.reviewReferenceMeasurement`](#documentsreviewreferencemeasurement): Accept, omit, or reopen a reference PDF measurement with a reason.
+- [`documents.referenceMeasurementDuplicates`](#documentsreferencemeasurementduplicates): Detects overlapping area (multi-outline and deductions) and length reference measurements across different registered PDF underlays on the same model plane by projecting page points through each sheet's registration into shared model coordinates.
+- [`documents.decideReferenceDuplicate`](#documentsdecidereferenceduplicate): Records or reopens an explicit human decision (`"count_primary"`, `"exclude_duplicate"`, `"keep_both"`, or `"reopen"`) for two overlapping reference measurements on different registered PDF sheets, with a required reason and optional reviewer label, citation, and `expectedBasisDigest`.
+- [`documents.quantityHandoff`](#documentsquantityhandoff): Reads the working quantity handoff snapshot for the current model state: native model quantities remain completely separate from PDF reference measurements, while `referenceDuplicates` and `referenceSummary` report unresolved cross-sheet overlap warnings, unregistered underlays, active PDF totals, and measurements explicitly excluded by current human duplicate decisions.
 - [`documents.tag`](#documentstag): For a door or window, the `type` field prints the assigned type name used in its schedule.
 - [`documents.updateTag`](#documentsupdatetag): Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
 - [`documents.retargetTags`](#documentsretargettags): Keeps the tags on something you replace: points every tag on `from`, in every view, at `to`, and keeps each tag's place, style, hand-set words and leader.
@@ -5286,6 +5289,114 @@ export default defineScript({
     documents.reviewReferenceMeasurement(ctx, {
       underlayId, measurementId, review: "omitted",
       note: "The detail was superseded by a revised drawing.",
+    });
+  },
+});
+```
+
+</details>
+
+## documents.referenceMeasurementDuplicates
+
+Detects overlapping area (multi-outline and deductions) and length reference measurements across different registered PDF underlays on the same model plane by projecting page points through each sheet's registration into shared model coordinates. Unregistered underlays, stale rows, and inset scale regions are listed explicitly instead of claiming zero duplicates. Never auto-drops a measurement or edits native model totals.
+
+```ts
+referenceMeasurementDuplicates(ctx: ScriptContext, spec?: ReferenceDuplicatesSpec): ReferenceDuplicateReport
+```
+
+Topics: PDF, takeoff, duplicates, cross-sheet duplicates, overlapping sheets, enlarged plan, overall plan, registered PDF, double count, deduplicate
+
+Search phrases: detect duplicate pdf takeoff measurements across sheets, find overlapping areas between overall plan and enlarged plan pdfs, check registered pdf sheets for double counted measurements
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const report = documents.referenceMeasurementDuplicates(ctx, { lengthLateralTolerance: units.mm(150) });
+    ctx.report("Cross-sheet duplicates", {
+      unresolved: report.unresolvedCount,
+      resolved: report.resolvedCount,
+      stale: report.staleDecisionCount,
+      complete: report.complete,
+      unregistered: report.unregisteredUnderlays.length,
+    });
+  },
+});
+```
+
+</details>
+
+## documents.decideReferenceDuplicate
+
+Records or reopens an explicit human decision (`"count_primary"`, `"exclude_duplicate"`, `"keep_both"`, or `"reopen"`) for two overlapping reference measurements on different registered PDF sheets, with a required reason and optional reviewer label, citation, and `expectedBasisDigest`. Persists across saves, invalidates automatically if either sheet's registration or measurement geometry changes, supports undo/redo, and omits the excluded side from active `quantityHandoff` PDF totals while preserving native model totals untouched.
+
+```ts
+decideReferenceDuplicate(ctx: ScriptContext, input: DecideReferenceDuplicateInput): void
+```
+
+Topics: PDF, takeoff, duplicates, decide duplicate, exclude duplicate, count primary, keep both, cross-sheet duplicates, quantity handoff
+
+Search phrases: record human decision for overlapping pdf measurements, exclude duplicate measurement on overall plan pdf, resolve cross-sheet takeoff duplicate
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const report = documents.referenceMeasurementDuplicates(ctx);
+    const pair = report.pairs[0];
+    if (pair) {
+      documents.decideReferenceDuplicate(ctx, {
+        first: { underlayId: pair.first.underlayId, measurementId: pair.first.measurementId },
+        second: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        decision: "count_primary",
+        primary: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        reason: "Enlarged plan governs this room; exclude overall plan copy.",
+        decidedBy: "J. Reviewer",
+        expectedBasisDigest: pair.basisDigest,
+      });
+    }
+  },
+});
+```
+
+</details>
+
+## documents.quantityHandoff
+
+Reads the working quantity handoff snapshot for the current model state: native model quantities remain completely separate from PDF reference measurements, while `referenceDuplicates` and `referenceSummary` report unresolved cross-sheet overlap warnings, unregistered underlays, active PDF totals, and measurements explicitly excluded by current human duplicate decisions.
+
+```ts
+quantityHandoff(ctx: ScriptContext, spec?: QuantityHandoffSpec): QuantityHandoffReport
+```
+
+Topics: PDF, takeoff, quantity handoff, duplicates, reference summary, active totals, excluded duplicates
+
+Search phrases: read quantity handoff with cross-sheet duplicate decisions, check pdf takeoff totals after excluding duplicates
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const handoff = documents.quantityHandoff(ctx);
+    ctx.report("Quantity handoff", {
+      activeAreaM2: handoff.referenceSummary.active.areaM2,
+      excludedCount: handoff.referenceSummary.excludedByDuplicateDecision.count,
+      unresolvedDuplicates: handoff.referenceDuplicates.unresolvedCount,
     });
   },
 });

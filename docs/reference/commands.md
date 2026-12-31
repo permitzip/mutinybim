@@ -78,6 +78,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`create_view`](#create_view) | kernel |
 | [`create_view_template`](#create_view_template) | kernel |
 | [`create_zone`](#create_zone) | kernel |
+| [`decide_reference_duplicate`](#decide_reference_duplicate) | kernel |
 | [`decline_question`](#decline_question) | kernel |
 | [`delete_catalog_entry`](#delete_catalog_entry) | kernel |
 | [`delete_ceilings`](#delete_ceilings) | kernel |
@@ -1005,6 +1006,18 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - spaceIds?: string[]
 - outline?: { levelId: string; outline: { x: number; y: number }[]; topMm?: number; bottomMm?: number }
 - servedBy?: string
+
+## decide_reference_duplicate
+
+- first: { underlayId: string; measurementId: string }
+- second: { underlayId: string; measurementId: string }
+- decision: "count_primary"|"exclude_duplicate"|"keep_both"|"reopen"
+- primary?: { underlayId: string; measurementId: string }
+- excluded?: { underlayId: string; measurementId: string }
+- reason: string
+- decidedBy?: string
+- citation?: string
+- expectedBasisDigest?: string
 
 ## decline_question
 

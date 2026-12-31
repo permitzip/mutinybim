@@ -391,7 +391,33 @@ export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffRe
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { LINE_WEIGHTS, MAX_REFERENCE_HIDDEN_ELEMENTS, REFERENCE_DISPLAY_PRESETS, linkedGlobalIdSchema, referenceDisplaySchema, referencePresetDisplay, referenceSurfaceOf, withHiddenLinkedElements, withPens, withReferenceDisplay, type LineWeight, type ReferenceDisplay, type ReferenceDisplayPreset } from "@permitzip/bim-kernel";
-import { referenceRegionScaleText } from "@permitzip/bim-kernel";
+import {
+  detectReferenceMeasurementDuplicates,
+  quantityHandoff,
+  referenceRegionScaleText,
+  type HandoffAllowanceInput,
+  type HandoffScopeItem,
+  type NotComparedReferenceMeasurement,
+  type ReferenceDuplicateChoice,
+  type ReferenceDuplicateDecisionState,
+  type ReferenceDuplicatePair,
+  type ReferenceDuplicateReport,
+  type ReferenceDuplicateSide,
+  type ReferenceDuplicateStatus,
+  type ReferenceMeasurementRef,
+  type UnregisteredReferenceUnderlay,
+} from "@permitzip/bim-kernel";
+export type {
+  NotComparedReferenceMeasurement,
+  ReferenceDuplicateChoice,
+  ReferenceDuplicateDecisionState,
+  ReferenceDuplicatePair,
+  ReferenceDuplicateReport,
+  ReferenceDuplicateSide,
+  ReferenceDuplicateStatus,
+  ReferenceMeasurementRef,
+  UnregisteredReferenceUnderlay,
+};
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, SHEET_NUMBERING_SCOPE_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, duplicatePrintedSheetNumberMessage, parseContentDigest, sheetNumberingScopeKey, sheetNumberingScopeOf, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, setProof as kernelSetProof, type SetProofFinding, type SetProofKind, type SetProofSheet, sheetIndexCheck as kernelSheetIndexCheck, type SheetIndexCheckResult, type SheetIndexEntry, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
@@ -547,6 +573,34 @@ export interface ReferenceMeasurementReading {
   /** The named region of the page it was measured in, at that region's own scale. Null when the page's scale applied. */
   readonly region: { readonly id: string; readonly name: string; readonly mmPerUnit: number; readonly mmPerUnitY: number | null } | null;
 }
+
+/** Options for `documents.referenceMeasurementDuplicates`. */
+export interface ReferenceDuplicatesSpec {
+  /** Minimum overlap ratio `overlap / min(first, second)` in `[0, 1]` (default `0.05`). */
+  readonly minOverlapRatio?: number;
+  /** Maximum lateral offset between collinearly-close length segments (typed `Measure`, default `units.mm(150)`). */
+  readonly lengthLateralTolerance?: Measure;
+  /** Maximum angular difference in degrees between nearly-parallel length segments (default `5`). */
+  readonly lengthAngleToleranceDeg?: number;
+  /** Maximum perpendicular separation between coplanar sheets (typed `Measure`, default `units.mm(1)`). */
+  readonly planeTolerance?: Measure;
+  /** Optional host-observed source digests keyed by underlay id. */
+  readonly observedDigests?: Readonly<Record<string, string>>;
+}
+
+/** Input for `documents.decideReferenceDuplicate`. */
+export type DecideReferenceDuplicateInput = Omit<Extract<Command, { type: "decide_reference_duplicate" }>, "type">;
+
+/** Options for `documents.quantityHandoff`. */
+export interface QuantityHandoffSpec {
+  readonly observedDigests?: Readonly<Record<string, string>>;
+  readonly scope?: readonly HandoffScopeItem[];
+  readonly allowance?: HandoffAllowanceInput;
+  readonly duplicateOptions?: Omit<ReferenceDuplicatesSpec, "observedDigests">;
+}
+
+/** Frozen-ready quantity handoff snapshot returned by `documents.quantityHandoff`. */
+export type QuantityHandoffReport = ReturnType<typeof quantityHandoff>;
 
 /** A schedule of one v1 category (the older list format). */
 export interface ScheduleSpec {
@@ -1814,6 +1868,15 @@ const REFERENCE_REGION_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "
 });
 const RECORD_REFERENCE_MEASUREMENT_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "record_reference_measurement" }>, "type">>({
   underlayId: true, measurementId: true, label: true, expectedDigest: true, expectedMmPerUnit: true, expectedMmPerUnitY: true, kind: true, pageSize: true, points: true, outlines: true, deductions: true,
+});
+const REFERENCE_DUPLICATES_OPTIONS = knownOptionKeys<ReferenceDuplicatesSpec>({
+  minOverlapRatio: true, lengthLateralTolerance: true, lengthAngleToleranceDeg: true, planeTolerance: true, observedDigests: true,
+});
+const DECIDE_REFERENCE_DUPLICATE_OPTIONS = knownOptionKeys<DecideReferenceDuplicateInput>({
+  first: true, second: true, decision: true, primary: true, excluded: true, reason: true, decidedBy: true, citation: true, expectedBasisDigest: true,
+});
+const QUANTITY_HANDOFF_OPTIONS = knownOptionKeys<QuantityHandoffSpec>({
+  observedDigests: true, scope: true, allowance: true, duplicateOptions: true,
 });
 const TAG_AUDIT_OPTIONS = knownOptionKeys<TagAuditSpec>({ schedule: true, sheets: true, maxRows: true });
 
@@ -4764,6 +4827,65 @@ export const documents = {
   /** Reviews a measurement. Accept only with the current source digest verified by the host. */
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
+  },
+  /**
+   * Detects overlapping area and length reference measurements across different registered PDF underlays
+   * on the same model plane. Unregistered underlays, stale rows, and inset scale regions are surfaced
+   * explicitly rather than silently claimed duplicate-free. Include `"drawing_underlay"` in `reads.kinds`
+   * (or the underlay ids in `reads.ids`) and `levels: true` when reading existing sheets.
+   */
+  referenceMeasurementDuplicates(ctx: ScriptContext, spec: ReferenceDuplicatesSpec = {}): ReferenceDuplicateReport {
+    assertKnownOptions(spec, REFERENCE_DUPLICATES_OPTIONS, "documents.referenceMeasurementDuplicates");
+    const lengthLateralToleranceMm = spec.lengthLateralTolerance !== undefined ? measureIn(spec.lengthLateralTolerance, "mm") : undefined;
+    const planeToleranceMm = spec.planeTolerance !== undefined ? measureIn(spec.planeTolerance, "mm") : undefined;
+    const observedDigests = spec.observedDigests ? new Map(Object.entries(spec.observedDigests)) : undefined;
+    return onWorking(ctx, "documents.referenceMeasurementDuplicates", (model) =>
+      detectReferenceMeasurementDuplicates(model.elements, {
+        ...(spec.minOverlapRatio !== undefined ? { minOverlapRatio: spec.minOverlapRatio } : {}),
+        ...(lengthLateralToleranceMm !== undefined ? { lengthLateralToleranceMm } : {}),
+        ...(spec.lengthAngleToleranceDeg !== undefined ? { lengthAngleToleranceDeg: spec.lengthAngleToleranceDeg } : {}),
+        ...(planeToleranceMm !== undefined ? { planeToleranceMm } : {}),
+        ...(observedDigests ? { observedDigests } : {}),
+      }),
+    );
+  },
+  /**
+   * Records or reopens an explicit human decision for two overlapping reference measurements across
+   * different registered PDF sheets (`"count_primary"`, `"exclude_duplicate"`, `"keep_both"`, or `"reopen"`).
+   * Persists across saves, invalidates automatically if either sheet's registration or geometry changes,
+   * and never modifies native model quantities.
+   */
+  decideReferenceDuplicate(ctx: ScriptContext, input: DecideReferenceDuplicateInput): void {
+    assertKnownOptions(input, DECIDE_REFERENCE_DUPLICATE_OPTIONS, "documents.decideReferenceDuplicate");
+    ctx.edit({ ...input, type: "decide_reference_duplicate" });
+  },
+  /**
+   * Reads the working quantity handoff snapshot, keeping native model quantities separate from PDF reference
+   * evidence and reporting cross-sheet duplicate warnings, active PDF totals, and current human exclusions.
+   */
+  quantityHandoff(ctx: ScriptContext, spec: QuantityHandoffSpec = {}): QuantityHandoffReport {
+    assertKnownOptions(spec, QUANTITY_HANDOFF_OPTIONS, "documents.quantityHandoff");
+    if (spec.duplicateOptions) {
+      assertKnownOptions(spec.duplicateOptions, REFERENCE_DUPLICATES_OPTIONS, "documents.quantityHandoff.duplicateOptions");
+    }
+    const observedDigests = spec.observedDigests ? new Map(Object.entries(spec.observedDigests)) : undefined;
+    const dup = spec.duplicateOptions;
+    const duplicateOptions = dup
+      ? {
+          ...(dup.minOverlapRatio !== undefined ? { minOverlapRatio: dup.minOverlapRatio } : {}),
+          ...(dup.lengthLateralTolerance !== undefined ? { lengthLateralToleranceMm: measureIn(dup.lengthLateralTolerance, "mm") } : {}),
+          ...(dup.lengthAngleToleranceDeg !== undefined ? { lengthAngleToleranceDeg: dup.lengthAngleToleranceDeg } : {}),
+          ...(dup.planeTolerance !== undefined ? { planeToleranceMm: measureIn(dup.planeTolerance, "mm") } : {}),
+        }
+      : undefined;
+    return onWorking(ctx, "documents.quantityHandoff", (model) =>
+      quantityHandoff(model, {
+        ...(observedDigests ? { observedDigests } : {}),
+        ...(spec.scope ? { scope: spec.scope } : {}),
+        ...(spec.allowance ? { allowance: spec.allowance } : {}),
+        ...(duplicateOptions ? { duplicateOptions } : {}),
+      }),
+    );
   },
   /** Plan an as-built record set: the sheets, each page's sha384 fingerprint as it prints now, and what stops the issue. Signs nothing. */
   recordSetPlan: recordSetPlanRead,
