@@ -544,6 +544,18 @@ Turn the model's floor areas, dwelling units and parking stalls into development
 
 Uses: `cost.proForma`, `building.floor`, `building.room`, `schedule.addStage`, `documents.sheet`
 
+## Monthly development cash flow and IRR
+
+Task: cash flow
+
+Project monthly development outlays, lease-up NOI, exit sale proceeds, peak cash needed, equity multiple and unlevered annualized IRR from the model's construction stage planned dates and private script assumptions.
+
+1. Give each floor its use tag (building.floor occupancy, stored as struct.occupancy) and assign elements to construction stages with plannedStart and plannedFinish dates (schedule.addStage).
+2. Call cost.cashFlow(ctx, { currency, uses, capRate, vacancy, opex, softCostShare, land, timing: { landMonth, leaseUpMonths, holdMonthsAfterBuild, sellingCostShare, stageDates? } }) with reads: { all: true }.
+3. Inspect report.status and report.unscheduledStages (any stage with cost lacking planned dates is named rather than guessed), then read report.months and report.summary (totalCost, totalIncome, netSaleProceeds, totalProfit, peakCashNeeded, equityMultiple, annualIrr and irrReason). Nothing about money is written to the model.
+
+Uses: `cost.cashFlow`, `schedule.addStage`, `building.floor`
+
 ## IFC export
 
 Task: ifc export
@@ -657,6 +669,19 @@ Each stack's DFU once per row and total; floors are stories only.
 4. Why: every piece of a stack carries the stack's DFU, so a combined row and the total fold it once per stack (5 pieces of a 21 DFU stack read 21, not 105); a datum level ("U.S. 4TH FLOOR BEAM", "L1 Ceiling") is never a floor; a total on stack.size is refused.
 
 Uses: `documents.schedule`, `documents.scheduleRows`, `building.isBuildingStory`, `building.setBuildingStory`
+
+## Vent stack, vent header & VTR schedule
+
+Task: schedule values
+
+Schedule or tag stack.vented_dfu and the drainage stacks a vent stack, VPC 904.5 vent header, or VTR serves.
+
+1. documents.schedule(ctx, { classes: ["mep.pipe"], columns: ["pipe.size", { id: "served", kind: "aggregate", fn: "list", relationship: "vents_stacks", path: "stack.number", heading: "SERVES STACKS" }, { id: "vented_dfu", kind: "field", path: "stack.vented_dfu", heading: "VENTED DFU" }], filters: [{ path: "stack.vented_dfu", op: "present" }], itemize: false, showAutoCount: false }).
+2. For VTR terminals, use classes: ["mep.pipe_accessory"] with mark, stack.vented_dfu, and list(vents_stacks, {stack.number}) (or expand: vents_stacks to show child rows for each served drainage stack).
+3. Tags on a vent stack, header or VTR read {stack.vented_dfu} and {vents_stacks.stack.number} / {vents_stacks.stack.tag}.
+4. Why: stack.vented_dfu reads the served drainage stack's base DFU for a stack vent or vent stack, and the deduplicated sum over all connected drainage stacks for a VPC 904.5 vent header or VTR; disconnected vents and non-vent stacks return empty.
+
+Uses: `documents.schedule`, `documents.scheduleFields`, `documents.scheduleRows`, `plumbing.sizeSystem`
 
 ## Read a schedule's numbers
 
@@ -964,14 +989,15 @@ Create, switch, and propose merges for hosted model branches in dedicated script
 3. Run subsequent read and edit scripts on the new branch by passing its id or exact name as the optional `branch` parameter on core MCP tools. Creating a branch never moves the connection: other agents sharing it stay where they were. Land each preview with its `apply_with.args` unchanged; the saved answer's `landed_on` names the branch it landed on, and an apply whose line differs from its preview's is refused.
 4. Switch the connection's current branch with `branches.checkout(ctx, { target })` (branch id, exact name, or `"main"`; every agent on the connection then reads there when it names no branch), pull newer parent updates into the current branch with `branches.rebase(ctx)` (`branches.rebaseFromMain(ctx)` is the older name), and when work is ready for human review call `branches.proposeMerge(ctx, { summary })` in its own script.
 5. When an authorized engineer is ready to approve and land a hosted branch into Main (or its parent), call `branches.approveMerge(ctx, { branch, note })` in its own script: preview checks conflicts, policy blockers, and pinned revisions without changing Main, and `bim_apply_output` always asks a person for explicit approval before executing through the host's authorized merge handler.
-6. For trades that integrate before Main, start each trade's branch from a shared branch with `branches.create(ctx, { name, from })` and bring each into it with `branches.mergeInto(ctx, { source, target })`. The branch approval rule applies. mergeInto never targets Main, which only changes through `branches.proposeMerge` or `branches.approveMerge`.
-7. Leave a message for the agent on another branch by asking on your own: `documents.addQuestion` with `askOf` set to that branch's name. `bim_model_summary` tells each branch what is waiting for it; read it with `branches.questions(ctx)` and answer with `documents.replyQuestion`.
-8. To recover work, run branches.list(ctx) on Main. Pass the closed branch id to branches.reopen(ctx, { target }) in its own script. Reopening retains the original history. Review the differences before proposing a merge.
-9. When a branch is finished or abandoned, close it in its own script with `branches.close(ctx, { target, reason })`. A person approves the close; the branch keeps its history and becomes read-only (never deleted).
-10. To take back one of your own saved results on the branch, run `branches.undo(ctx)` (or `{ revision }`) alone in a script with `reads: { undo: true }`: it previews the restore and lands as one undo step after approval; elements keep their original ids.
-11. To throw away the branch's changes to particular elements (even after a rebase folded revisions together), run `branches.discardChanges(ctx, { ids, reason })` alone in a script: they go back to the parent’s version at the branch base (Main or a parent branch), original ids and connections included, in one approved step.
+6. To reverse a specific historical merge on Main while keeping later unrelated edits and the original merge history, call `branches.reverseMerge(ctx, { revision, name?, summary? })` in its own script: preview shows what changes, which later revisions stay untouched, and any conflicts; applying opens a new reversal branch forked from Main so Main stays unchanged until the reversal passes normal branch comparison, checks, and review.
+7. For trades that integrate before Main, start each trade's branch from a shared branch with `branches.create(ctx, { name, from })` and bring each into it with `branches.mergeInto(ctx, { source, target })`. The branch approval rule applies. mergeInto never targets Main, which only changes through `branches.proposeMerge` or `branches.approveMerge`.
+8. Leave a message for the agent on another branch by asking on your own: `documents.addQuestion` with `askOf` set to that branch's name. `bim_model_summary` tells each branch what is waiting for it; read it with `branches.questions(ctx)` and answer with `documents.replyQuestion`.
+9. To recover work, run branches.list(ctx) on Main. Pass the closed branch id to branches.reopen(ctx, { target }) in its own script. Reopening retains the original history. Review the differences before proposing a merge.
+10. When a branch is finished or abandoned, close it in its own script with `branches.close(ctx, { target, reason })`. A person approves the close; the branch keeps its history and becomes read-only (never deleted).
+11. To take back one of your own saved results on the branch, run `branches.undo(ctx)` (or `{ revision }`) alone in a script with `reads: { undo: true }`: it previews the restore and lands as one undo step after approval; elements keep their original ids.
+12. To throw away the branch's changes to particular elements (even after a rebase folded revisions together), run `branches.discardChanges(ctx, { ids, reason })` alone in a script: they go back to the parent’s version at the branch base (Main or a parent branch), original ids and connections included, in one approved step.
 
-Uses: `branches.current`, `branches.list`, `branches.questions`, `documents.addQuestion`, `documents.replyQuestion`, `branches.create`, `branches.checkout`, `branches.rebase`, `branches.rebaseFromMain`, `branches.mergeInto`, `branches.proposeMerge`, `branches.approveMerge`, `branches.close`, `branches.reopen`, `branches.ownRevisions`, `branches.undo`, `branches.discardChanges`, `branches.setApprovals`, `branches.approvals`
+Uses: `branches.current`, `branches.list`, `branches.questions`, `documents.addQuestion`, `documents.replyQuestion`, `branches.create`, `branches.checkout`, `branches.rebase`, `branches.rebaseFromMain`, `branches.mergeInto`, `branches.proposeMerge`, `branches.approveMerge`, `branches.reverseMerge`, `branches.close`, `branches.reopen`, `branches.ownRevisions`, `branches.undo`, `branches.discardChanges`, `branches.setApprovals`, `branches.approvals`
 
 ## Path of travel past furniture
 
@@ -990,29 +1016,56 @@ Uses: `building.pathOfTravel`, `building.furniture`, `documents.planView`, `draf
 
 Task: room layout
 
-Lay out furniture or fixtures in a room for a person to approve: read the room's constraints, place round them, then check your own result and report it in the preview.
+Lay out furniture or fixtures in a room for a person to approve: read the room's constraints, place round them, then run every post-layout check and report pass/fail in the preview.
 
 1. Declare reads: { all: true }. Take the room the person named or selected (a space's id or number).
 2. Run building.roomConstraints(ctx, { space }) and place nothing in an obstruction or a keepOut zone (door swings, door clear paths, part clearances).
 3. Place with building.furniture (generic boxes) or the parts the person chose.
-4. Check the result: building.pathOfTravel from every seat to room.doors, building.roomConstraints again (no new id in any keepOut standing), checks.doorClearance on the level.
-5. Report each check with ctx.report, so the preview says, for example, that every desk has a 36 in. route to an exit. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.
+4. Run post-layout checks: building.roomConstraints again (no new id in any keepOut standing and every part_clearance empty), building.pathOfTravel from every seat to room.doors, checks.doorClearance on the level, and checks.clashes on the level (hard, clearance, placement).
+5. Report each check with ctx.report, so the preview says, for example, that every desk has a 36 in. route to an exit and zero clashes. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.
 
-Uses: `building.roomConstraints`, `building.furniture`, `building.pathOfTravel`, `checks.doorClearance`
+Uses: `building.roomConstraints`, `building.furniture`, `building.pathOfTravel`, `checks.doorClearance`, `checks.clashes`
 
 ## Suggest a washroom fixture layout as a script
 
 Task: washroom layout
 
-Put plumbing fixtures in a washroom for a person to approve: read the room's constraints, place each fixture with its side spacing and clear floor clear of them, then check that every clear floor is empty and reachable.
+Put plumbing fixtures in a washroom for a person to approve: read the room's constraints, place each fixture with its side spacing and clear floor clear of them, then check that every clear floor is empty, clash-free and reachable.
 
 1. Declare reads: { all: true }. Take the room the person named or selected, and the wall the fixtures go on.
 2. Run building.roomConstraints(ctx, { space }). For each fixture, test a box round it: its side spacing (15 in. from its centre each side) and its clear floor in front. Skip any spot where that box meets an obstruction or a keepOut zone.
 3. Place the fixtures with equipment.place and the person's types, or the built-in starter fixtures (builtin:plumbing-wc-flushometer@1, builtin:plumbing-lavatory@1), which carry their clear floor as a part clearance.
-4. Check the result: building.roomConstraints again (no fixture id in a door's keepOut standing, and nothing standing in any fixture's part_clearance zone), building.pathOfTravel from the front of every clear floor to room.doors, checks.doorClearance on the level.
+4. Run post-layout checks: building.roomConstraints again (no fixture id in a door's keepOut standing, and nothing standing in any fixture's part_clearance zone), building.pathOfTravel from the front of every clear floor to room.doors, checks.doorClearance and checks.clashes on the level.
 5. Report each check with ctx.report, so the preview says every fixture keeps its clear floor and reaches the door. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.
 
-Uses: `building.roomConstraints`, `equipment.place`, `building.pathOfTravel`, `checks.doorClearance`
+Uses: `building.roomConstraints`, `equipment.place`, `building.pathOfTravel`, `checks.doorClearance`, `checks.clashes`
+
+## Suggest a plant room layout as a script
+
+Task: plant room layout
+
+Lay out mechanical equipment in a plant room for a person to approve: read room constraints, place units with service and headroom clearances, verify plan fit and equipment removal with documents.technicalRoomFit, and run post-layout checks.
+
+1. Declare reads: { all: true }. Read the plant room with building.roomConstraints(ctx, { space }) to locate door swings, door clear paths and columns.
+2. Place mechanical equipment (equipment.place) keeping each unit's footprint, inlet and service clearance inside the room and clear of obstructions and keepOut zones.
+3. Run documents.technicalRoomFit on the placed equipment (inletIds, clearanceIds such as service and headroom, and a removal path through the service door) comparing the laid-out room against a tight baseline region.
+4. Run post-layout checks: building.roomConstraints again (door keepOut and every equipment part_clearance empty), checks.clashes on the level, building.pathOfTravel from each service front to room.doors, and checks.doorClearance.
+5. Report pass/fail for every check with ctx.report, then preview with bim_run_script and land with bim_apply_output only after approval.
+
+Uses: `building.roomConstraints`, `equipment.place`, `documents.technicalRoomFit`, `checks.clashes`, `building.pathOfTravel`, `checks.doorClearance`
+
+## Compare two layout options side by side
+
+Task: compare layouts
+
+Evaluate two layout parameter sets (such as standard vs generous spacing) and model options on one revision with checks.compareOptions and documents.measureDesignOption, reporting every metric separately with no blended score.
+
+1. Declare reads: { all: true }. Read building.roomConstraints(ctx, { space }) once so both layout parameter sets are tested against the same doors, obstructions and keepOut zones.
+2. Compute station counts, aisle widths and floor footprint per parameter set without inventing a blended score; place the chosen parameter set and verify it with building.pathOfTravel, building.roomConstraints, checks.doorClearance and checks.clashes.
+3. Check space-program areas with documents.measureDesignOption and compare ScenarioOverlay alternatives on energy, quantities and first cost with checks.compareOptions (ranked per metric, with explicit notCompared reasons).
+4. Report all tables via ctx.report so the person sees every trade-off before approving a layout.
+
+Uses: `building.roomConstraints`, `building.pathOfTravel`, `checks.compareOptions`, `documents.measureDesignOption`, `checks.clashes`, `checks.doorClearance`
 
 ## A chart on a sheet
 
@@ -1054,7 +1107,7 @@ Assign PBR materials and multi-layer assemblies, attach GLB visual assets, and c
 6. Add site realism with `rendering.setSiteContext(ctx, { imageryDrape, surroundingMassing, scatterGroups })` and inspect true solar angles via `rendering.solarPosition(ctx, { localTimeHours, month, day })`.
 7. Create saved perspective views with `rendering.realisticView(ctx, { name, eye, target, fovDeg })` (activates physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, and GTAO) or eye-level room walkthroughs via `rendering.walkthroughPreset(ctx, { roomName, eyeHeight, lookDirectionDeg })`. Add course for a game with ordered checkpoints and an optional NPC guide.
 
-Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkMap`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.showcaseRelease`, `rendering.exportGlbSummary`
+Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkMap`, `rendering.walkStart`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.showcaseRelease`, `rendering.exportGlbSummary`
 
 ## Connector end types
 
@@ -1088,9 +1141,9 @@ Uses: `parts.systemKinds`, `PartBuilder.connector`, `PartBuilder.connectorAt`, `
 
 Task: lock categories
 
-Lock or unlock whole model categories with `building.lockCategory(ctx, category, locked)`. Validated against `building.lockableCategories()`: duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, sections, elevations, callouts.
+Lock or unlock whole model categories with `building.lockCategory(ctx, category, locked)`. Validated against `building.lockableCategories()`: duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, load_point, sections, elevations, callouts.
 
-1. Call `building.lockableCategories()` to list every canonical lockable category programmatically (duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, sections, elevations, callouts).
+1. Call `building.lockableCategories()` to list every canonical lockable category programmatically (duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, load_point, sections, elevations, callouts).
 2. Call `building.lockCategory(ctx, category, true)` to freeze a category against accidental edits or agent moves, or `false` to unlock it. Unknown spellings fail fast with a "Did you mean ...?" hint matching the kernel `lock_category` command.
 3. Display-only overlays (`tags`, `dimensions`, `rooms`, `insulation`, `opening_tags`, `run_labels`, `part_marks`, `space_labels`) are excluded from the quick-lock toolbar; view markers (`sections`, `elevations`, `callouts`) are first-class lockable categories.
 

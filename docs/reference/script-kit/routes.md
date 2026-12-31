@@ -6,7 +6,7 @@ Duct, pipe and conduit runs: sizes, systems, slopes, where a run starts and ends
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`routes.setSystemProduct`](#routessetsystemproduct): Store the product a system's runs are bought as (busway, cable tray, duct, pipe): manufacturer, model, cutSheet and leadTime { weeks, source (required: a lead time with no source is refused), basis }.
+- [`routes.setSystemProduct`](#routessetsystemproduct): Store the product a system's runs are bought as (busway, cable tray, duct, pipe): manufacturer, model, cutSheet, selectionState ("allowance" or "generic"), and leadTime { weeks, source (required: a lead time with no source is refused), basis }.
 - [`routes.rect`](#routesrect): A rectangular duct size.
 - [`routes.round`](#routesround): A round duct size.
 - [`routes.oval`](#routesoval): A flat-oval duct size.
@@ -22,19 +22,22 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.tracePath`](#routestracepath): Trace a physical conductor path through 1–128 ordered rigid segments and smooth bends on one level and system.
 - [`routes.setSupport`](#routessetsupport): Attach a support declaration to one straight run on the same level.
 - [`routes.supportedRun`](#routessupportedrun): Read the declared segment id on a support part, or null.
-- [`routes.anchorPoints`](#routesanchorpoints): List where to drill for each hanger, trapeze or rack that carries a run.
+- [`routes.anchorPoints`](#routesanchorpoints): List where to drill for each hanger, trapeze or rack that carries a run, plus per-run support spacing.
 - [`routes.placeAnchorPoints`](#routesplaceanchorpoints): Put a support's anchor points on a sheet, live: a field block listing its holes (the {anchor_points} field with the support as subject) at a top-left corner in paper mm, and, with view, that floor or ceiling plan ringing and numbering them A1, A2, ... (the anchorPoints view setting).
 - [`routes.proposeSpools`](#routesproposespools): Divide pipe segments into prefab spools for a person to review: walks each connected run from an end through elbows and reducers, starts a new spool at a branch (splitAtBranches, default true) or before the segments' centreline length would pass maxLength.
 - [`routes.makeSpools`](#routesmakespools): Store spool numbers on their pipe segments (the fab.spool value); fittings go with their host segment, or the segment at their first port.
+- [`routes.split`](#routessplit): Split a straight duct or pipe segment into two joined pieces at distance `at` from its start (the `split_run` command).
+- [`routes.setSpoolTakeouts`](#routessetspooltakeouts): Store (or clear with null) a fabricator fitting take-out table on a system (`fab.spool_takeouts`).
 - [`routes.clearSpools`](#routesclearspools): Take spool numbers off every segment that carries them.
 - [`routes.spoolNumbers`](#routesspoolnumbers): The spool numbers in the model in natural order (SP-2 before SP-10); with system, only spools with a segment on that system.
-- [`routes.spoolTakeoff`](#routesspooltakeoff): One spool's take-off, read from the model now: the cut list (one piece per straight run of pipe, mm, largest size first; a hosted tee or valve cuts its host in two and takes its own length out), the fittings, the joints (shop inside the spool, field where it meets other pipe, open at free ends, each counted once) and problems. cutRule "takeout" (default) is centre to centre less each fitting's take-out; "centre" is centre to centre.
+- [`routes.spoolTakeoff`](#routesspooltakeoff): One spool's take-off, read from the model now: the cut list (one piece per straight run of pipe with pieceMark P1.., mm, largest size first; a hosted tee or valve cuts its host in two and takes its own length out), the fittings (mark F1..), the joints (shop inside the spool, field where it meets other pipe, open at free ends, each counted once) and problems. cutRule "takeout" (default) is centre to centre less each fitting's model take-out (overridable via takeoutTable); "centre" is centre to centre; "fabricator" uses only takeoutTable (or the table stored on the system via routes.setSpoolTakeouts) and reports any missing entry as missing_takeout, never inventing numbers.
 - [`routes.serviceRuns`](#routesserviceruns): Read the run segment IDs assigned to a service link, including edits in this script.
 - [`routes.measureEnds`](#routesmeasureends): Measure between two chosen run ends, as the editor's 3D run-end measurement does: the straight 3D distance, its length in plan and the height between them, each end at its own level's height.
 - [`routes.reviewSelection`](#routesreviewselection): Review native route connections.
 - [`routes.reviewProposals`](#routesreviewproposals): Several ways to run one service, side by side, before any is drawn.
 - [`routes.useProposal`](#routesuseproposal): Draws the way a person picked from `routes.reviewProposals`.
 - [`routes.suggestConduit`](#routessuggestconduit): Level, square routes for one conduit between two known ends, for a person to choose from.
+- [`routes.comparePreview`](#routescomparepreview): Compare a few routes a person has in mind for one level, rectangular profile run: open cable tray (`electrical.data_tray`) or a busway envelope (`electrical.busway_path`).
 - [`routes.along`](#routesalong): Heights are above `level` and may be any number inside the building's reach: from 30 m below its lowest level to 30 m above its highest (example `high-pipe-branch`).
 - [`routes.conduit`](#routesconduit): A conduit size: trade size and type (`"emt" | "rmc" | "imc" | "pvc" | "fmc"`).
 - [`routes.ductBank`](#routesductbank): A duct bank: `rows` x `columns` conduits of one size at `spacing` centre to centre, routed side by side along a level centreline at `height` (negative: below grade).
@@ -69,13 +72,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## routes.setSystemProduct
 
-Store the product a system's runs are bought as (busway, cable tray, duct, pipe): manufacturer, model, cutSheet and leadTime { weeks, source (required: a lead time with no source is refused), basis }. Stored as values on the system; a field left out keeps what is stored, null clears it. The bill of materials by length reads it.
+Store the product a system's runs are bought as (busway, cable tray, duct, pipe): manufacturer, model, cutSheet, selectionState ("allowance" or "generic"), and leadTime { weeks, source (required: a lead time with no source is refused), basis }. Give size (for example '8"x5"') to store a different product for one nominal size within the system. Stored as values on the system; a field left out keeps what is stored, null clears it. Refuses "allowance" alongside a manufacturer or model. Read by schedule.billOfMaterials, schedule.longLeadTimeline and their live schedules.
 
 ```ts
 setSystemProduct(ctx: ScriptContext, systemId: string, input: RunProductInput): { readonly systemId: string }
 ```
 
-Topics: busway, cable tray, run product, system, manufacturer, cut sheet, lead time, long lead, bill of materials, procurement, by length
+Topics: busway, cable tray, run product, system, per size, size product, allowance, selection state, manufacturer, cut sheet, lead time, long lead, bill of materials, procurement, by length
 
 <details><summary>Example script</summary>
 
@@ -692,13 +695,13 @@ export default defineScript({
 
 ## routes.anchorPoints
 
-List where to drill for each hanger, trapeze or rack that carries a run. Each rod (a vertical cylinder up to 1-1/2 in. in the part type's geometry, else the insertion point) is projected up to the underside of the slab or deck above (deeper under a thickened slab edge), or to the bottom of a beam whose square-ended footprint holds it. Each point gives the support, its run, the host slab, the hole in model and shared site coordinates, the drop, and the distance to the slab edge, beams and openings. Flags: on_beam, near_beam, slab_edge, opening (default zone 6 in.). Points with nothing above go in unhosted, never in points. Layout data only: no anchor capacity, embedment or tendon check. Needs reads: { all: true }. To print the same points live on a sheet, use routes.placeAnchorPoints.
+List where to drill for each hanger, trapeze or rack that carries a run, plus per-run support spacing. Each rod (a vertical cylinder up to 1-1/2 in. in the part type's geometry, else the insertion point) is projected up to the underside of the slab or deck above (deeper under a thickened slab edge), or to the bottom of a beam whose square-ended footprint holds it. Each point gives the support, its run, the host slab and modeled slab thickness, optional anchorType and embedment / embedmentMm read from the support or its type (anchor_type, anchor_embedment; omitted when unstated, never guessed), the hole in model and shared site coordinates, the drop, and the distance to the slab edge, beams and openings. Flags: on_beam, near_beam, slab_edge, opening (default zone 6 in.), and over_embedment when a stated embedment reaches or exceeds the host slab's modeled thickness or leaves less than minSlabCover (geometric slab-thickness check only, not anchor capacity design). runSpacing reports consecutive support gaps and end distances along each carried straight run segment, flagging any exceeding caller-supplied maxSpacing, maxSpacingByRun or maxEndDistance (never defaulted to a code table). Points with nothing above go in unhosted, never in points. Needs reads: { all: true }. To print the same points live on a sheet, use routes.placeAnchorPoints.
 
 ```ts
 anchorPoints(ctx: ScriptContext, options?: AnchorPointsOptions): AnchorPointSet
 ```
 
-Topics: anchor points, drill points, hanger anchors, ceiling anchors, drilling robot, layout points, trapeze rods, hanger rods, slab underside, insert layout, point file, overhead drilling, beam hit, slab edge distance, anchor points on a sheet, live anchor list
+Topics: anchor points, drill points, hanger anchors, ceiling anchors, drilling robot, layout points, trapeze rods, hanger rods, slab underside, insert layout, point file, overhead drilling, beam hit, slab edge distance, anchor points on a sheet, live anchor list, anchor type, anchor embedment, embedment depth, over embedment, slab thickness, hanger spacing, support spacing, anchor spacing, maxSpacing, runSpacing
 
 <details><summary>Example script</summary>
 
@@ -707,11 +710,14 @@ Topics: anchor points, drill points, hanger anchors, ceiling anchors, drilling r
 /**
  * Where to drill the ceiling anchors for the run supports on Level 1: each
  * support's rods projected up to the underside of the slab above, in model
- * and site coordinates, with the distance to the slab edge, beams and
- * openings. On the Showcase, RS-1 (the HP-1 feeder saddle on E-104) hangs
- * from two rods; E-105 rings the two holes on a reflected ceiling plan and
- * lists them in a live block, both read from the model at every print.
- * Nothing in the model changes. Layout data, not anchor design.
+ * and site coordinates, with any anchor type and embedment recorded on the
+ * support or its type, the distance to the slab edge, beams and openings,
+ * and optional run support spacing against a caller-supplied maxSpacing. On
+ * the Showcase, RS-1 (the HP-1 feeder saddle on E-104) hangs from two rods;
+ * E-105 rings the two holes on a reflected ceiling plan and lists them in a
+ * live block, both read from the model at every print. Nothing in the model
+ * changes. Layout and geometric slab-thickness checks only, not anchor
+ * capacity design.
  *
  * Run it: `npm run example -- anchor-drill-points --showcase`, or paste it to
  * an assistant connected to the MutinyBIM tool server ("run this script").
@@ -723,11 +729,17 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     zoneIn: { type: "number", default: 6, min: 0, max: 48, label: "Flag holes closer than this to an edge, opening or beam, in." },
+    maxSpacingFt: { type: "number", default: 0, min: 0, max: 60, label: "Optional max support spacing along a run, ft (0 = do not flag against a limit)" },
     onSheet: { type: "boolean", default: false, label: "Also list each support's holes live on a new sheet (an edit to preview and approve)" },
   },
-  run(ctx, { zoneIn, onSheet }) {
+  run(ctx, { zoneIn, maxSpacingFt, onSheet }) {
     const zone = units.in(zoneIn);
-    const anchors = routes.anchorPoints(ctx, { levels: ["Level 1"], edgeZone: zone, beamZone: zone });
+    const anchors = routes.anchorPoints(ctx, {
+      levels: ["Level 1"],
+      edgeZone: zone,
+      beamZone: zone,
+      ...(maxSpacingFt > 0 ? { maxSpacing: units.ft(maxSpacingFt) } : {}),
+    });
     ctx.report("Anchor points", anchors.points.length ? anchors.points.map((p) => ({
       point: p.id,
       support: p.mark,
@@ -740,11 +752,24 @@ export default defineScript({
       edge_mm: p.edgeDistanceMm,
       beam_mm: p.beamDistanceMm,
       opening_mm: p.openingDistanceMm,
+      ...(p.anchorType !== undefined ? { anchorType: p.anchorType } : {}),
+      ...(p.embedmentMm !== undefined ? { embedment_mm: p.embedmentMm } : {}),
+      ...(p.embedmentWarning !== undefined ? { embedmentWarning: p.embedmentWarning } : {}),
       flags: p.flags.length ? p.flags : ["clear"],
     })) : anchors.unhosted.length
       ? "No drill points. See the supports listed under No structure above."
       : "No support on Level 1 declares the run it carries. Use routes.setSupport first.");
     ctx.report("No structure above", anchors.unhosted.length ? anchors.unhosted.map((u) => `${u.mark || u.supportId}: ${u.reason}`) : "none");
+    if (maxSpacingFt > 0) {
+      ctx.report("Run support spacing", anchors.runSpacing.map((r) => ({
+        segment: r.segmentId,
+        length_mm: r.segmentLengthMm,
+        supports: r.supportCount,
+        maxGap_mm: r.maxGapMm,
+        endGaps_mm: r.endGaps,
+        overMaxSpacing: r.overMaxSpacing.map((f) => f.message),
+      })));
+    }
     if (!anchors.siteDefined) ctx.report("Site", "This model has no site, so the site coordinates equal model coordinates.");
     const supports = [...new Set(anchors.points.map((p) => p.supportId))].slice(0, 6);
     if (onSheet && supports.length > 0) {
@@ -777,11 +802,14 @@ Topics: anchor points on a sheet, live anchor list, drill points on a sheet, rin
 /**
  * Where to drill the ceiling anchors for the run supports on Level 1: each
  * support's rods projected up to the underside of the slab above, in model
- * and site coordinates, with the distance to the slab edge, beams and
- * openings. On the Showcase, RS-1 (the HP-1 feeder saddle on E-104) hangs
- * from two rods; E-105 rings the two holes on a reflected ceiling plan and
- * lists them in a live block, both read from the model at every print.
- * Nothing in the model changes. Layout data, not anchor design.
+ * and site coordinates, with any anchor type and embedment recorded on the
+ * support or its type, the distance to the slab edge, beams and openings,
+ * and optional run support spacing against a caller-supplied maxSpacing. On
+ * the Showcase, RS-1 (the HP-1 feeder saddle on E-104) hangs from two rods;
+ * E-105 rings the two holes on a reflected ceiling plan and lists them in a
+ * live block, both read from the model at every print. Nothing in the model
+ * changes. Layout and geometric slab-thickness checks only, not anchor
+ * capacity design.
  *
  * Run it: `npm run example -- anchor-drill-points --showcase`, or paste it to
  * an assistant connected to the MutinyBIM tool server ("run this script").
@@ -793,11 +821,17 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     zoneIn: { type: "number", default: 6, min: 0, max: 48, label: "Flag holes closer than this to an edge, opening or beam, in." },
+    maxSpacingFt: { type: "number", default: 0, min: 0, max: 60, label: "Optional max support spacing along a run, ft (0 = do not flag against a limit)" },
     onSheet: { type: "boolean", default: false, label: "Also list each support's holes live on a new sheet (an edit to preview and approve)" },
   },
-  run(ctx, { zoneIn, onSheet }) {
+  run(ctx, { zoneIn, maxSpacingFt, onSheet }) {
     const zone = units.in(zoneIn);
-    const anchors = routes.anchorPoints(ctx, { levels: ["Level 1"], edgeZone: zone, beamZone: zone });
+    const anchors = routes.anchorPoints(ctx, {
+      levels: ["Level 1"],
+      edgeZone: zone,
+      beamZone: zone,
+      ...(maxSpacingFt > 0 ? { maxSpacing: units.ft(maxSpacingFt) } : {}),
+    });
     ctx.report("Anchor points", anchors.points.length ? anchors.points.map((p) => ({
       point: p.id,
       support: p.mark,
@@ -810,11 +844,24 @@ export default defineScript({
       edge_mm: p.edgeDistanceMm,
       beam_mm: p.beamDistanceMm,
       opening_mm: p.openingDistanceMm,
+      ...(p.anchorType !== undefined ? { anchorType: p.anchorType } : {}),
+      ...(p.embedmentMm !== undefined ? { embedment_mm: p.embedmentMm } : {}),
+      ...(p.embedmentWarning !== undefined ? { embedmentWarning: p.embedmentWarning } : {}),
       flags: p.flags.length ? p.flags : ["clear"],
     })) : anchors.unhosted.length
       ? "No drill points. See the supports listed under No structure above."
       : "No support on Level 1 declares the run it carries. Use routes.setSupport first.");
     ctx.report("No structure above", anchors.unhosted.length ? anchors.unhosted.map((u) => `${u.mark || u.supportId}: ${u.reason}`) : "none");
+    if (maxSpacingFt > 0) {
+      ctx.report("Run support spacing", anchors.runSpacing.map((r) => ({
+        segment: r.segmentId,
+        length_mm: r.segmentLengthMm,
+        supports: r.supportCount,
+        maxGap_mm: r.maxGapMm,
+        endGaps_mm: r.endGaps,
+        overMaxSpacing: r.overMaxSpacing.map((f) => f.message),
+      })));
+    }
     if (!anchors.siteDefined) ctx.report("Site", "This model has no site, so the site coordinates equal model coordinates.");
     const supports = [...new Set(anchors.points.map((p) => p.supportId))].slice(0, 6);
     if (onSheet && supports.length > 0) {
@@ -832,36 +879,36 @@ export default defineScript({
 
 ## routes.proposeSpools
 
-Divide pipe segments into prefab spools for a person to review: walks each connected run from an end through elbows and reducers, starts a new spool at a branch (splitAtBranches, default true) or before the segments' centreline length would pass maxLength. Segments are never cut: one longer than maxLength is its own spool with a longer_than_max problem. Numbers count up from startNumber (default SP-101), passing over numbers other segments already carry. Ids that aren't live pipe segments are named in problems. Writes nothing; store the result with routes.makeSpools.
+Divide pipe segments into prefab spools for a person to review: walks each connected run from an end through elbows and reducers, starts a new spool at a branch (splitAtBranches, default true) or before the segments' centreline length would pass maxLength. With splitLongSegments: true, over-long segments get legal field-joint split points in proposal.splits (clearing end fittings, hosted branches and minimum straight lengths) and are grouped into post-split spools; otherwise over-long segments stay whole with a longer_than_max problem. Numbers count up from startNumber (default SP-101), passing over numbers other segments already carry. Writes nothing; store the result with routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits }).
 
 ```ts
 proposeSpools(ctx: ScriptContext, segmentIds: readonly string[], options?: ProposeSpoolsOptions): SpoolProposal
 ```
 
-Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, field joint, shop weld
+Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, field joint, shop weld, split segment, over-long pipe, maxLength
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
  *
- * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
  * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
- * 32 ft that split at branches. The header and its tee and elbow become one
- * spool; the branch is its own, joined to the header's tee in the field. It
- * stores them, reads each spool's cut list (centre to centre, less each
- * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
  *
- * Each spool sheet also gets an isometric of the spool alone: a saved 3D view
- * cropped round the spool's pipe and fittings, with the other spool and
- * anything else in that box hidden in the view. Hiding needs the whole model,
- * so the script reads all of it; `isometric: false` leaves the block alone.
- *
- * Nothing on the sheets is typed in: each block reads the model at every
- * print, so stretching a leg or swapping a fitting changes the cut list, and
- * the isometric draws the spool's pipe from the model too.
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
  *
  * Outside the building in the Showcase demo, on a separate synthetic system.
  *
@@ -874,14 +921,14 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
     const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
     const header = routes.along(ctx, {
       level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
-      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
     });
     const branch = routes.branch(ctx, {
       level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
@@ -889,25 +936,37 @@ export default defineScript({
     });
 
     const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
-      maxLength: units.ft(32), startNumber: "EX-101",
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
     });
+    ctx.report("Planned splits", proposal.splits ?? []);
     ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
     ctx.report("Problems", proposal.problems);
-    routes.makeSpools(ctx, proposal.spools);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
 
     for (const s of proposal.spools) {
       const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
       ctx.report(`Spool ${s.number}`, {
-        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
-        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
         joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
-        problems: t.problems.map((p) => p.message),
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
       });
     }
 
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
-    ctx.label("Spool the example header and draw its shop sheets");
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
   },
 });
 ```
@@ -916,36 +975,36 @@ export default defineScript({
 
 ## routes.makeSpools
 
-Store spool numbers on their pipe segments (the fab.spool value); fittings go with their host segment, or the segment at their first port. Refuses, writing nothing, when a segment is already in another spool (clear it first) or a number is already on segments not listed. Every other value is kept. Takes routes.proposeSpools(...).spools as is. Returns the numbers stored.
+Store spool numbers on their pipe segments (the fab.spool value); fittings go with their host segment, or the segment at their first port. Pass { splits: proposal.splits } to apply planned field-joint splits from routes.proposeSpools(..., { splitLongSegments: true }) before tagging the resulting segments. Refuses, writing nothing, when a segment is already in another spool (clear it first) or a number is already on segments not listed. Every other value is kept. Returns the numbers stored.
 
 ```ts
-makeSpools(ctx: ScriptContext, spools: readonly { number: string; segmentIds: readonly string[] }[]): readonly string[]
+makeSpools(ctx: ScriptContext, spools: readonly { number: string; segmentIds: readonly string[] }[], options?: MakeSpoolsOptions): readonly string[]
 ```
 
-Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, field joint, shop weld
+Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, field joint, shop weld, split segment
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
  *
- * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
  * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
- * 32 ft that split at branches. The header and its tee and elbow become one
- * spool; the branch is its own, joined to the header's tee in the field. It
- * stores them, reads each spool's cut list (centre to centre, less each
- * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
  *
- * Each spool sheet also gets an isometric of the spool alone: a saved 3D view
- * cropped round the spool's pipe and fittings, with the other spool and
- * anything else in that box hidden in the view. Hiding needs the whole model,
- * so the script reads all of it; `isometric: false` leaves the block alone.
- *
- * Nothing on the sheets is typed in: each block reads the model at every
- * print, so stretching a leg or swapping a fitting changes the cut list, and
- * the isometric draws the spool's pipe from the model too.
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
  *
  * Outside the building in the Showcase demo, on a separate synthetic system.
  *
@@ -958,14 +1017,14 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
     const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
     const header = routes.along(ctx, {
       level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
-      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
     });
     const branch = routes.branch(ctx, {
       level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
@@ -973,25 +1032,229 @@ export default defineScript({
     });
 
     const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
-      maxLength: units.ft(32), startNumber: "EX-101",
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
     });
+    ctx.report("Planned splits", proposal.splits ?? []);
     ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
     ctx.report("Problems", proposal.problems);
-    routes.makeSpools(ctx, proposal.spools);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
 
     for (const s of proposal.spools) {
       const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
       ctx.report(`Spool ${s.number}`, {
-        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
-        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
         joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
-        problems: t.problems.map((p) => p.message),
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
       });
     }
 
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
-    ctx.label("Spool the example header and draw its shop sheets");
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
+  },
+});
+```
+
+</details>
+
+## routes.split
+
+Split a straight duct or pipe segment into two joined pieces at distance `at` from its start (the `split_run` command). Keeps the size, system, connections and hosted branches clear of the cut. Returns { headId, tailId }.
+
+```ts
+split(ctx: ScriptContext, segmentId: string, at: Measure, options?: SplitRunOptions): { headId: string; tailId: string }
+```
+
+Topics: split, split run, split pipe, field joint, spool, cut segment, routing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
+ *
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
+ * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
+ *
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
+ *
+ * Outside the building in the Showcase demo, on a separate synthetic system.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- spool-sheets`.
+ */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
+    const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
+    const header = routes.along(ctx, {
+      level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
+    });
+    const branch = routes.branch(ctx, {
+      level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
+      size: routes.pipe(units.in(2), "steel"), points: [ft(10, 0), ft(10, -5)],
+    });
+
+    const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
+    });
+    ctx.report("Planned splits", proposal.splits ?? []);
+    ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
+    ctx.report("Problems", proposal.problems);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
+
+    for (const s of proposal.spools) {
+      const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
+      ctx.report(`Spool ${s.number}`, {
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
+        joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
+      });
+    }
+
+    const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
+    ctx.report("Sheets", sheets);
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
+  },
+});
+```
+
+</details>
+
+## routes.setSpoolTakeouts
+
+Store (or clear with null) a fabricator fitting take-out table on a system (`fab.spool_takeouts`). Live `{spool_sheet.SP_101.fabricator}` blocks, `{spool_schedule.fabricator}` and `routes.spoolTakeoff(..., { cutRule: "fabricator" })` read this table; any fitting missing from the table is reported as `missing_takeout`, never invented.
+
+```ts
+setSpoolTakeouts(ctx: ScriptContext, systemId: string, table: SpoolTakeoutTableInput | null): { systemId: string }
+```
+
+Topics: spool, spools, take-out, takeout table, fabricator, cut rule, cut length, pipe fabrication, weld gap
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
+ *
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
+ * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
+ *
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
+ *
+ * Outside the building in the Showcase demo, on a separate synthetic system.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- spool-sheets`.
+ */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
+    const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
+    const header = routes.along(ctx, {
+      level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
+    });
+    const branch = routes.branch(ctx, {
+      level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
+      size: routes.pipe(units.in(2), "steel"), points: [ft(10, 0), ft(10, -5)],
+    });
+
+    const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
+    });
+    ctx.report("Planned splits", proposal.splits ?? []);
+    ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
+    ctx.report("Problems", proposal.problems);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
+
+    for (const s of proposal.spools) {
+      const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
+      ctx.report(`Spool ${s.number}`, {
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
+        joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
+      });
+    }
+
+    const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
+    ctx.report("Sheets", sheets);
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
   },
 });
 ```
@@ -1013,23 +1276,23 @@ Topics: spool, spools, prefab, clear spool, renumber spool
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
  *
- * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
  * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
- * 32 ft that split at branches. The header and its tee and elbow become one
- * spool; the branch is its own, joined to the header's tee in the field. It
- * stores them, reads each spool's cut list (centre to centre, less each
- * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
  *
- * Each spool sheet also gets an isometric of the spool alone: a saved 3D view
- * cropped round the spool's pipe and fittings, with the other spool and
- * anything else in that box hidden in the view. Hiding needs the whole model,
- * so the script reads all of it; `isometric: false` leaves the block alone.
- *
- * Nothing on the sheets is typed in: each block reads the model at every
- * print, so stretching a leg or swapping a fitting changes the cut list, and
- * the isometric draws the spool's pipe from the model too.
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
  *
  * Outside the building in the Showcase demo, on a separate synthetic system.
  *
@@ -1042,14 +1305,14 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
     const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
     const header = routes.along(ctx, {
       level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
-      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
     });
     const branch = routes.branch(ctx, {
       level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
@@ -1057,25 +1320,37 @@ export default defineScript({
     });
 
     const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
-      maxLength: units.ft(32), startNumber: "EX-101",
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
     });
+    ctx.report("Planned splits", proposal.splits ?? []);
     ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
     ctx.report("Problems", proposal.problems);
-    routes.makeSpools(ctx, proposal.spools);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
 
     for (const s of proposal.spools) {
       const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
       ctx.report(`Spool ${s.number}`, {
-        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
-        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
         joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
-        problems: t.problems.map((p) => p.message),
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
       });
     }
 
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
-    ctx.label("Spool the example header and draw its shop sheets");
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
   },
 });
 ```
@@ -1097,23 +1372,23 @@ Topics: spool, spools, prefab, spool list
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
  *
- * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
  * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
- * 32 ft that split at branches. The header and its tee and elbow become one
- * spool; the branch is its own, joined to the header's tee in the field. It
- * stores them, reads each spool's cut list (centre to centre, less each
- * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
  *
- * Each spool sheet also gets an isometric of the spool alone: a saved 3D view
- * cropped round the spool's pipe and fittings, with the other spool and
- * anything else in that box hidden in the view. Hiding needs the whole model,
- * so the script reads all of it; `isometric: false` leaves the block alone.
- *
- * Nothing on the sheets is typed in: each block reads the model at every
- * print, so stretching a leg or swapping a fitting changes the cut list, and
- * the isometric draws the spool's pipe from the model too.
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
  *
  * Outside the building in the Showcase demo, on a separate synthetic system.
  *
@@ -1126,14 +1401,14 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
     const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
     const header = routes.along(ctx, {
       level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
-      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
     });
     const branch = routes.branch(ctx, {
       level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
@@ -1141,25 +1416,37 @@ export default defineScript({
     });
 
     const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
-      maxLength: units.ft(32), startNumber: "EX-101",
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
     });
+    ctx.report("Planned splits", proposal.splits ?? []);
     ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
     ctx.report("Problems", proposal.problems);
-    routes.makeSpools(ctx, proposal.spools);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
 
     for (const s of proposal.spools) {
       const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
       ctx.report(`Spool ${s.number}`, {
-        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
-        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
         joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
-        problems: t.problems.map((p) => p.message),
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
       });
     }
 
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
-    ctx.label("Spool the example header and draw its shop sheets");
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
   },
 });
 ```
@@ -1168,36 +1455,36 @@ export default defineScript({
 
 ## routes.spoolTakeoff
 
-One spool's take-off, read from the model now: the cut list (one piece per straight run of pipe, mm, largest size first; a hosted tee or valve cuts its host in two and takes its own length out), the fittings, the joints (shop inside the spool, field where it meets other pipe, open at free ends, each counted once) and problems. cutRule "takeout" (default) is centre to centre less each fitting's take-out; "centre" is centre to centre. A fitting with no take-out to read is a missing_takeout problem, never a silent zero; a duct, flexible or zero-length segment is named and left out.
+One spool's take-off, read from the model now: the cut list (one piece per straight run of pipe with pieceMark P1.., mm, largest size first; a hosted tee or valve cuts its host in two and takes its own length out), the fittings (mark F1..), the joints (shop inside the spool, field where it meets other pipe, open at free ends, each counted once) and problems. cutRule "takeout" (default) is centre to centre less each fitting's model take-out (overridable via takeoutTable); "centre" is centre to centre; "fabricator" uses only takeoutTable (or the table stored on the system via routes.setSpoolTakeouts) and reports any missing entry as missing_takeout, never inventing numbers.
 
 ```ts
 spoolTakeoff(ctx: ScriptContext, number: string, options?: SpoolTakeoffOptions): SpoolTakeoff
 ```
 
-Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, field joint, shop weld
+Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, takeout table, fabricator, cut rule, weld gap, piece mark, field joint, shop weld
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
  *
- * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
  * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
- * 32 ft that split at branches. The header and its tee and elbow become one
- * spool; the branch is its own, joined to the header's tee in the field. It
- * stores them, reads each spool's cut list (centre to centre, less each
- * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
  *
- * Each spool sheet also gets an isometric of the spool alone: a saved 3D view
- * cropped round the spool's pipe and fittings, with the other spool and
- * anything else in that box hidden in the view. Hiding needs the whole model,
- * so the script reads all of it; `isometric: false` leaves the block alone.
- *
- * Nothing on the sheets is typed in: each block reads the model at every
- * print, so stretching a leg or swapping a fitting changes the cut list, and
- * the isometric draws the spool's pipe from the model too.
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
  *
  * Outside the building in the Showcase demo, on a separate synthetic system.
  *
@@ -1210,14 +1497,14 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
     const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
     const header = routes.along(ctx, {
       level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
-      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
     });
     const branch = routes.branch(ctx, {
       level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
@@ -1225,25 +1512,37 @@ export default defineScript({
     });
 
     const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
-      maxLength: units.ft(32), startNumber: "EX-101",
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
     });
+    ctx.report("Planned splits", proposal.splits ?? []);
     ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
     ctx.report("Problems", proposal.problems);
-    routes.makeSpools(ctx, proposal.spools);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
 
     for (const s of proposal.spools) {
       const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
       ctx.report(`Spool ${s.number}`, {
-        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
-        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
         joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
-        problems: t.problems.map((p) => p.message),
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
       });
     }
 
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
-    ctx.label("Spool the example header and draw its shop sheets");
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
   },
 });
 ```
@@ -1661,6 +1960,76 @@ export default defineScript({
 
 </details>
 
+## routes.comparePreview
+
+Compare a few routes a person has in mind for one level, rectangular profile run: open cable tray (`electrical.data_tray`) or a busway envelope (`electrical.busway_path`). Draws nothing. Give the level, system, size (`routes.rect` or `routes.openRect`), elevation, the two ends, the walls and parts to keep clear of (`obstacles`, their ids) and `minimumClearance`: none has a default. Each choice is `{ id, via }`, the points between the ends. The kernel builds each on a copy with the same ends, height, system and section, and its outside is measured against each obstruction named. Each choice gets a status: `refused` (the kernel won't build it, in its own words, such as a bend the busway has no fitting for), `blocked` (it runs into an obstruction), `too_close` (nearer than the clearance), `unknown` (an obstruction isn't in the model, isn't a wall or part, or can't be measured: never `clear`) or `clear`. Each built choice reports `length` along the centreline, `straightLength` and `fittings`. `ranked` lists the clear ones by length, then fitting count; `best` is the one ranked first, or null when none is clear or two tie. Only the obstructions named are measured, and openings aren't taken as a way through a wall. Pass the chosen one's `route` to `routes.along`. Set reads: { all: true }.
+
+```ts
+comparePreview(ctx: ScriptContext, spec: RouteCompareSpec): RouteComparison
+```
+
+Topics: routes, cable tray, busway, data hall, profile route, route options, compare routes, alternatives, detour, obstacle, wall, clearance, blocked, too close, rank, preview, M-155
+
+Search phrases: compare route options past a wall, which busway route is clear, try several tray routes before drawing one
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Compare four routes for a busway past a wall.
+ *
+ * Draws a synthetic wall across the straight line between a busway's two
+ * ends, then asks routes.comparePreview about four routes a person has in
+ * mind: straight through, a tight detour, a wider one and a diagonal. Each is
+ * built on a copy and measured against the wall. The example stages the wall
+ * in either mode. Set draw_best to also stage the first-ranked busway route.
+ */
+import { building, defineScript, routes, units, type RouteChoiceResult } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Draw a wall in a busway's way and compare four routes past it." },
+  reads: { all: true },
+  parameters: {
+    draw_best: { type: "boolean", label: "Draw the choice ranked first", default: false },
+  },
+  run(ctx, { draw_best }) {
+    if (ctx.model.find("example-compare-wall-1")) throw new Error("This model already has the example's wall. Use a fresh model.");
+    const at = (x: number, y: number) => ({ x: units.mm(-90_000 + x), y: units.mm(-90_000 + y) });
+    const detour = (y: number) => [at(1000, 0), at(1000, y), at(5000, y), at(5000, 0)];
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const wall = building.wall(ctx, { id: "example-compare-wall", level, from: at(3000, -1500), to: at(3000, 1500), height: units.mm(3600), thickness: units.mm(200) });
+
+    const compared = routes.comparePreview(ctx, {
+      level, system: { id: "example-compare-busway", kind: "electrical.busway_path", name: "Busway (compare example)" },
+      size: routes.rect(units.mm(200), units.mm(120)), elevation: units.mm(2800),
+      start: at(0, 0), end: at(6000, 0),
+      minimumClearance: units.mm(300), // The project's own figure goes here. The kit has no default.
+      obstacles: [wall],
+      choices: [
+        { id: "direct", via: [] },
+        { id: "shallow", via: detour(1700) },
+        { id: "north", via: detour(2500) },
+        { id: "diagonal", via: [at(1500, 0), at(3000, 2500), at(4500, 0)] },
+      ],
+    });
+    const row = (c: RouteChoiceResult) => ({
+      id: c.id, status: c.status, rank: c.rank, lengthM: c.length && Math.round(units.in_(c.length, "m") * 100) / 100,
+      straightM: c.straightLength && Math.round(units.in_(c.straightLength, "m") * 100) / 100, fittings: c.fittings, reasons: c.reasons,
+    });
+    ctx.report("Route options", { message: compared.message, best: compared.best, ranked: compared.ranked, choices: compared.choices.map(row), notChecked: compared.notChecked });
+
+    if (!draw_best) return;
+    const best = compared.choices.find((c) => c.id === compared.best);
+    if (!best) throw new Error("No single choice is ranked first, so nothing is drawn. Pick one and pass its route to routes.along.");
+    routes.along(ctx, { ...best.route, id: "example-compare-busway-run" });
+  },
+});
+```
+
+</details>
+
 ## routes.along
 
 Heights are above `level` and may be any number inside the building's reach: from 30 m below its lowest level to 30 m above its highest (example `high-pipe-branch`). For a box offset use riseStyle: 'vertices' (example box-offset). Give each point its own height, match the route height to the first point and connect open ends separately. An any-angle elbow family can mix plumb and level legs with slopes of 15°, 22½°, 30°, 45°, 60°, 67½° or 75°. Short straights, fitting space and turn limits still apply. For a new pipe system, system.planHeadings: "any" allows any straight heading without changing fitting turn limits. Existing systems are changed with plumbing.setSystemDesign. Set points[i].fitting to { family, params? } (or the family id alone) for one turn, or both bends at a height change there. It overrides the route's `fittings` and the system's choice. A point without a turn is refused. A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it (site drains too, level without one: `site-drain-slope`). Conduit bodies use the product outside diameter where known. IMC uses an upper bound. Where no diameter is listed, the body shows the trade size only. Check actual clearances separately. Pass `pumped: true` for lifted discharge on gravity systems (sets `flow.pumped: true`, takes no slope, skips slope checks; auto-detected when starting from a pump discharge connector or continuing a pumped run). Inline accessories (`duct_accessory`, `pipe_accessory`, or connectors with explicit `role: "passthrough"`) pass downstream flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit. Every leg is at least the shortest straight piece: the model's setting (150 mm by default) for duct and conduit, and for pipe one outside diameter when that is less (a close nipple, as in the 90 mm stub of 1-1/2" PVC in dwv-fitting-rules), as long as the fittings at its ends fit; the refusal gives the leg and the length it needs, and names the gentlest elbow that leaves room with its slot and parameters (round duct: a smooth elbow at r/D 1.5, then 1 and 0.75, or gored; rectangular: the radius elbow at r/W 1, then 0.75, then turning vanes; example `short-leg-elbows`). Every duct elbow's radius parameter is `r_over_w`, on round duct the centreline radius over the diameter (r/D): `fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }`. See `routes.fittingTypes` for valid parameters and limits. Unknown keys (such as `r_over_d` for duct elbows) or values outside those limits are refused. Suggestions check space only. Verify pressure loss for the turn. An unvaned mitred elbow is a last resort and adds a "Warning: step N … made a last-resort fitting" report to route and `swap_fitting` previews. `capEnd: true` adds an end cap to a free end. From one vertical end to another directly above or below it that faces back at it (a riser's open top, a part connector such as an air admittance valve's `vent_in`, or a top/bottom takeoff), pass `points: []` and no `height`: the run goes straight between them, with a reducer where the sizes differ (example `aav-trap-arm`, valve AAV-2). At a straight piece's open end (`from: routes.atRunEnd(…)`), continue straight or use `turnAtStart: true` for an elbow there. The option has no effect at other starts such as fitting ports. Too little room, a size change or a rectangular duct turning vertically can prevent that turn. To turn horizontally on a vertical pipe or round duct, omit `height` or match the riser end height. See `dwv-fitting-rules`. A height change uses `riseStyle: "vertical"` by default. Other options are `"60" | "45" | "22.5"` (60°, 45°, 22½°) where fittings allow, including 1/6 and 1/16 bends on PVC and cast iron drains. Set `points[i].riseStyle` (`"vertical" | "45" | "60" | "22.5"`) to override the route's `riseStyle` for one height change—for example a 45° drop under a beam and a vertical rise on the same run; absent uses the route's `riseStyle` (example `mixed-rise-styles`). For a short gravity drop, try `riseStyle: "45"` with both heights at one point. Two eighth bends take less room than two quarter bends. To join two fixed side ports through a bend, give the plan points without heights. The fall must match the sum of the plan leg lengths at the requested grade (example dwv-fitting-rules). Between fixed ends, the drop adjusts in length to preserve grade (see `condensate-short-drop`). When `from` or `to` is a side `run_branch` on a level trunk, the point at that end must be on the trunk in plan (see routes.branch). `fittings` names a family per slot over the system's defaults, and only slots the run fills (`routes.fittingSlots`): duct and conduit turns fill `elbow_rect` / `elbow_round` / `elbow_oval`; pressure pipe `pipe_elbow_90` / `pipe_elbow_45`; a gravity drain picks each turn by how the flow changes direction (`drain_turn_vh` is a vertical drop turning level, the turn under a water closet; `drain_turn_hv`, `drain_turn_hh`, `drain_turn_45`). Unused slots (`elbow_round` on pipe) and unknown keys (`elbow_pipe`) are refused with the valid choices. On drains, `pipe_elbow_90` and `pipe_elbow_45` set a family for compatible turns only, so a closet bend fills drops and level turns keep the system's sweep. A leg too short for its fittings is refused with the family whose take-out it used and, when one fits, the shorter family and its slot: `fittings: { drain_turn_vh: { family: "dwv.closet_bend" } }` routes a water closet's 16 in. leg that two long sweeps can't (example `wc-closet-bend`). A choice is `{ family, params? }`; a family's id alone is shorthand for `{ family }` at its default parameters (`fittings: { elbow_round: "duct.elbow.round_smooth" }`), and the refusal writes its suggestion in the object form a route takes. A duct that continues from a run end at a new size gets the system's transition there; `fittings: { transition: { family: "duct.transition.eccentric", params: { flat: "top" } } }` asks for an eccentric reducer that keeps one side flat (`top` | `bottom` | `left` | `right`, read looking from the duct already there into the new one; on a riser, the sides of its own section). The new run goes on the reducer's shifted centreline, so 30x16 to 24x14 flat on top lands 1 in. higher with the top of duct unchanged, and the preview says how far it moved; points already drawn on that centreline are kept. A run that can't move (its far end on a fixed part) refuses and names the part (example `flat-top-reducers`). Use `insulation: null` to model a bare run. For a continuous PEX water pipe field bend use `fittings: { pipe_elbow_90: { family: "pipe.water.pex_bend_90", params: { r_over_d: 8 } } }` or `pipe_elbow_45` with `pipe.water.pex_bend_45` (example `pipe-plan-offset`). The centreline bend radius is the ratio times the tube outside diameter. The example uses 8 as a starting value. Check the product, coil direction and required straight lengths. A field bend has no joint or take-out override. Supply a verified loss coefficient for pressure checks. Omitting the choice keeps the jointed elbow.
@@ -1859,13 +2228,13 @@ export default defineScript({
 
 ## routes.branch
 
-A perpendicular drag_run with reroute leaves straight duct between a fixed tap and the new elbow. In 3D, round straight and conical taps with fitting rims follow the cylinder when perpendicular (see `round-duct-saddle`). The main stays continuous. For an expanding round bellmouth use `fittings: { branch_round: { family: "duct.tap.bellmouth" } }` (see `duct-riser-opposed-branches`). Branches use a tap, tee or wye on a level run, sloped drain or round/rectangular riser. Start a side branch within the level trunk’s plan width, on centre for single-line pipe. Omit `height` to inherit the trunk elevation. On a vertical riser, start on centre and set `height` or inherit it from the `to` connector or open end. A sloped drain falls to a lower tee (see `riser-trap-arm`). A mismatched side connector reports its height and suggests omitting `height` only if that works. With `face: "top" | "bottom"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. Back-to-back fixtures: a pipe branch leaving the opposite side of the trunk at the same point as an existing single tee or wye merges into it, and the one fitting becomes its double (sanitary tee → double sanitary tee, wye → double wye, combination wye → double combination wye, water tee → cross), or the double named in `fittings` (`{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`, the long-turn pattern); two water closets back to back get the double fixture fitting by default (IPC 706.3 keeps them off a short-pattern double sanitary tee); its openings are `branch` and `branch_2` (`routes.hostedOn`). A second branch on the same side, a third, or one a little along the trunk is still refused as an overlap, and the refusal says how far apart the two are; taking one branch off leaves the single fitting the other needs. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. Tee `domestic_hot_water_return` off `domestic_hot_water` for separate sizing. Supply ends cannot become returns. See `domestic-water-recirc-pressure-loss`. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: "top", system: { id, kind: "vent" }, to: routes.atConnector(<valve>, "vent_in"), … })`, as the `aav-trap-arm` example does. On a vertical riser, `face: "top"` with `to` (no points) goes on up out of its top straight into the connector directly above: an open top rises straight up; a top that is a two-way elbow (the riser turning into its trap arm) first becomes the system's tee (`elbow_to_tee` with `runOn: "shortest"`, the riser running on 100 mm past the branch or farther to clear a larger tee), then the vent rises through a reducer where the sizes differ (valve AAV-3 in `aav-trap-arm`; the script reads `run_segment` and `run_fitting`). A top joined to anything else is refused in words. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: "vent" }, from: routes.atRunEnd(<stack segment>, "end"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: "nearest"` keeps to the end's own system. Take a dry vent off the top of a horizontal drain. A side or bottom takeoff is flagged under IPC 905.3 and cannot protect the trap. The `air-admittance-valve-check` rule checks the valve’s branch, floor, height, vent length and access to open air through the drainage system (IPC 918.3.1, 918.4, 918.7). Verify listing, access, ventilation and location separately (IPC 918.1, 918.5, 918.8). The `aav-trap-arm` example demonstrates the valve connection only. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: "duct.tee.rect_vanes" | "duct.tee.bullhead" | "duct.wye.pants" | "duct.tee.rect" } }`. Duct takeoff spacing (Model settings min tap spacing, 1'-11 5/8" by default) applies between takeoffs on the same face of a trunk: branches leaving opposite faces of a riser (or a main) may share a height or station, and branches on neighbouring faces may too where their bodies clear the corner; aligned perpendicular takeoffs on the same face must also clear each other’s rims, including flares. Same-face takeoffs closer than the spacing, overlapping aligned openings and neighbouring-face takeoffs that meet at the corner are refused (`tap_spacing`). Opposed side takeoffs on a level duct main are accepted with the Mechanical `duct-opposed-takeoffs` warning, as the `duct-riser-opposed-branches` example shows. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.
+A perpendicular drag_run with reroute leaves straight duct between a fixed tap and the new elbow. In 3D, round straight and conical taps with fitting rims follow the cylinder when perpendicular (see `round-duct-saddle`). The main stays continuous. For an expanding round bellmouth use `fittings: { branch_round: { family: "duct.tap.bellmouth" } }` (see `duct-riser-opposed-branches`). Branches use a tap, tee or wye on a level run, sloped drain or round/rectangular riser. Start a side branch within the level trunk’s plan width, on centre for single-line pipe. Omit `height` to inherit the trunk elevation. The trunk may be on another level: true heights are compared, and it keeps its place and level (see `cross-level-branch`). On a vertical riser, start on centre and set `height` or inherit it from the `to` connector or open end. A sloped drain falls to a lower tee (see `riser-trap-arm`). A mismatched side connector reports its height and suggests omitting `height` only if that works. With `face: "top" | "bottom"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. Back-to-back fixtures: a pipe branch leaving the opposite side of the trunk at the same point as an existing single tee or wye merges into it, and the one fitting becomes its double (sanitary tee → double sanitary tee, wye → double wye, combination wye → double combination wye, water tee → cross), or the double named in `fittings` (`{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`, the long-turn pattern); two water closets back to back get the double fixture fitting by default (IPC 706.3 keeps them off a short-pattern double sanitary tee); its openings are `branch` and `branch_2` (`routes.hostedOn`). A second branch on the same side, a third, or one a little along the trunk is still refused as an overlap, and the refusal says how far apart the two are; taking one branch off leaves the single fitting the other needs. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. Tee `domestic_hot_water_return` off `domestic_hot_water` for separate sizing. Supply ends cannot become returns. See `domestic-water-recirc-pressure-loss`. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: "top", system: { id, kind: "vent" }, to: routes.atConnector(<valve>, "vent_in"), … })`, as the `aav-trap-arm` example does. On a vertical riser, `face: "top"` with `to` (no points) goes on up out of its top straight into the connector directly above: an open top rises straight up; a top that is a two-way elbow (the riser turning into its trap arm) first becomes the system's tee (`elbow_to_tee` with `runOn: "shortest"`, the riser running on 100 mm past the branch or farther to clear a larger tee), then the vent rises through a reducer where the sizes differ (valve AAV-3 in `aav-trap-arm`; the script reads `run_segment` and `run_fitting`). A top joined to anything else is refused in words. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: "vent" }, from: routes.atRunEnd(<stack segment>, "end"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: "nearest"` keeps to the end's own system. Take a dry vent off the top of a horizontal drain. A side or bottom takeoff is flagged under IPC 905.3 and cannot protect the trap. The `air-admittance-valve-check` rule checks the valve’s branch, floor, height, vent length and access to open air through the drainage system (IPC 918.3.1, 918.4, 918.7). Verify listing, access, ventilation and location separately (IPC 918.1, 918.5, 918.8). The `aav-trap-arm` example demonstrates the valve connection only. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: "duct.tee.rect_vanes" | "duct.tee.bullhead" | "duct.wye.pants" | "duct.tee.rect" } }`. Duct takeoff spacing (Model settings min tap spacing, 1'-11 5/8" by default) applies between takeoffs on the same face of a trunk: branches leaving opposite faces of a riser (or a main) may share a height or station, and branches on neighbouring faces may too where their bodies clear the corner; aligned perpendicular takeoffs on the same face must also clear each other’s rims, including flares. Same-face takeoffs closer than the spacing, overlapping aligned openings and neighbouring-face takeoffs that meet at the corner are refused (`tap_spacing`). Opposed side takeoffs on a level duct main are accepted with the Mechanical `duct-opposed-takeoffs` warning, as the `duct-riser-opposed-branches` example shows. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.
 
 ```ts
 branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { trunk: string; face?: "top" | "bottom"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec["points"] }): RouteHandle
 ```
 
-Topics: branch, tee, tap, hot water return, hot water recirculation, return tee, DHWR, HWR, tap elbow clearance, duct jog, drag_run, bellmouth, duct.tap.bellmouth, wye, combo wye, 45 degree, angleDeg, takeoff, double sanitary tee, double fixture fitting, double wye, cross, back to back, back-to-back fixtures, opposite branch, vertical drop, top face, bottom face, bottom tap, top tap, face tap, rooftop duct, SMACNA, turning vanes, bullhead tee, pants wye, twin-elbow, rectangular riser, pumped, force main, vent off sanitary, vent off sanitary pipe, vent takeoff, air admittance valve, AAV, trap arm, island sink vent, riser top elbow, elbow to tee, sanitary tee on riser, vent up out of riser, branch it on that system, continue it on that system, stack vent, vent_in, NO SOURCE CONNECTED, tap spacing, tap_spacing, takeoff spacing, opposed takeoff, opposite faces, same height, shaft riser, duct-opposed-takeoffs
+Topics: branch, tee, tap, hot water return, hot water recirculation, return tee, DHWR, HWR, tap elbow clearance, duct jog, drag_run, bellmouth, duct.tap.bellmouth, wye, combo wye, 45 degree, angleDeg, takeoff, double sanitary tee, double fixture fitting, double wye, cross, back to back, back-to-back fixtures, opposite branch, vertical drop, top face, bottom face, bottom tap, top tap, face tap, rooftop duct, SMACNA, turning vanes, bullhead tee, pants wye, twin-elbow, rectangular riser, pumped, force main, vent off sanitary, vent off sanitary pipe, vent takeoff, air admittance valve, AAV, trap arm, island sink vent, riser top elbow, elbow to tee, sanitary tee on riser, vent up out of riser, branch it on that system, continue it on that system, stack vent, vent_in, NO SOURCE CONNECTED, another level, cross level, trunk on another level, tap spacing, tap_spacing, takeoff spacing, opposed takeoff, opposite faces, same height, shaft riser, duct-opposed-takeoffs
 
 <details><summary>Example script</summary>
 
@@ -2640,7 +3009,7 @@ export default defineScript({
 
 ## routes.moveRiser
 
-Moves a whole riser in plan (`to` a point or `by` a distance) with one `move_elements`: its plumb pieces on every level, takeoffs and open stubs go together. A branch from its foot to a sloped trunk keeps its slope: the takeoff slides along the trunk and follows its fall, and the plumb piece at the foot takes up the change in height. The kernel refuses with the reason when a connected branch cannot follow.
+Moves a whole riser in plan (`to` a point or `by` a distance) with one `move_elements`: its plumb pieces on every level, takeoffs and open stubs go together. A branch from its foot to a sloped trunk keeps its slope: the takeoff slides along the trunk and follows its fall, and the plumb piece at the foot takes up the change in height. A sloped branch anchored to a fixed part (single-leg along the move, or multi-leg L-shaped) stretches its legs on their slope and slides its takeoff on the riser. Pass `also` to move a connected fixture or terminal with the riser in the same edit when a single-leg branch runs square to the move. The kernel refuses with the reason when a connected branch cannot follow.
 
 ```ts
 moveRiser(ctx: ScriptContext, spec: MoveRiserSpec): MovedRiser
@@ -3214,7 +3583,7 @@ export default defineScript({
 
 ## routes.connectInto
 
-Join open ends to a run with its fittings and slope. For a drawn path, give one end, a named run and up to 100 points. Heights are above the run's level. The last leg meets it squarely (duct-dogleg). Name a riser to cross levels (riser-datum-taps). Nearest stays on the source level. Automatic routing can tap a level trunk above or below. Pump discharges and pumped runs skip gravity slope automatically, or set pumped: true.
+Join open ends to a run with its fittings and slope. For a drawn path, give one end, a named run and up to 100 points. Heights are above the run's level. The last leg meets it squarely (duct-dogleg). Name the run to cross levels: true heights are compared, nothing moves or changes level (cross-level-branch, riser-datum-taps). An outlet that faces up goes up, turns and goes over, and joins the open foot of a riser that starts above it (upward-outlets). Nearest stays on the source level, and never joins one outlet into another's riser; name that riser to do it. Automatic routing can tap a level trunk above or below. Pump discharges and pumped runs skip gravity slope automatically, or set pumped: true.
 
 ```ts
 connectInto(ctx: ScriptContext, spec: { from: readonly { elementId: string; port: string }[]; into: string; id?: string; pumped?: boolean; points?: readonly { x: Measure; y: Measure; height?: Measure }[] }): string

@@ -10,6 +10,8 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `bim_plumbing_catalog` | Pipe types, pipe systems' looks and sizing |
 | `bim_propose_links_from_text` | Circuits proposed from typed circuit numbers |
 | `bim_read_panel` | A panel's slots |
+| `civil.cad_survey_join` | Plan joining a surveyed site pipe end to one named open end of an existing site pipe when both ends are open, compatible, meet within tolerance, and face each other |
+| `civil.cad_survey_new_pipe` | Plan adding one new straight site pipe from a 3D line in a linked CAD survey, copying an existing pipe's size, material, service and OD, left unconnected |
 | `civil.cad_survey_regrade` | How one saved straight site pipe would be re-graded to its surveyed line in a linked CAD drawing: which end is held and the new fall |
 | `civil.cad_utility_revision` | Saved straight site pipes against one 3D line each in two linked CAD revisions: inverts, slope, shifts and end cover |
 | `civil.clear_vision` | What stands in a clear-vision triangle at a corner, for a triangle, height band and basis the caller gives |
@@ -21,7 +23,9 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.junction_report` | Read a road junction's corners, paving, quantities and what is wrong with it |
 | `civil.massing_compare` | Compare massing options (groups of slabs) on one parcel: gross area, storeys, height, lot coverage and envelope fit with the worst breach |
 | `civil.massing_fit` | Check one massing option (a group of slabs) against a parcel's zoning envelope: setbacks, height, coverage and FAR |
+| `civil.path_review` | A network of walks against a surface and its paving: joins, loose ends, slope along and across, missing surface or paving, and quantities |
 | `civil.plant_list` | Count the placed plants by key, species and size, and say what the list lacks |
+| `civil.plant_shade` | Site plants as upright bodies that cast shade, from each plant's stored height and mature spread |
 | `civil.plant_spread` | Where plants' stored mature spreads overlap each other or cross a parcel line, and the plants with no usable spread |
 | `civil.pool_report` | Read a pool's depths, water, finishes, steps, coping and deck |
 | `civil.replay_bucket_cuts` | Rebuild proposed terrain from the original uncut surface and its saved cuts |
@@ -34,7 +38,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.site_diagnostics` | Civil site CRS, terrain cover depth along runs, 3D utility crossings, and cross-service handoffs |
 | `civil.site_evidence_pins` | Capture exact native records for a site constraint review |
 | `civil.site_utilities` | Civil site utilities (water, fire main, sanitary, dry utilities): pipes, appurtenances, cover, separation, handoffs, and quantity takeoffs |
-| `civil.site_yield_study` | Work the most floor area and units a parcel's zoning envelope allows from stated controls |
+| `civil.site_yield_study` | Work the most floor area and units a parcel's zoning envelope allows from stated controls, unit mix and step-backs |
 | `civil.slope_tie_in` | Find where slopes from a graded edge meet a surface |
 | `civil.storm_hydraulics` | FHWA HEC-22 storm pipe capacity (Tc/IDF/CA) and HGL/EGL backwater results |
 | `civil.storm_network` | Civil storm network (follow the water: structures, catchments, pipes, runoff & findings) |
@@ -95,6 +99,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.sequence_starter` | Starter sequence of operation |
 | `mechanical.thermal_design_day_basis` | EnergyPlus compiler input digest, exact zone map, source units and missing design facts |
 | `plumbing.compressed_air_loop` | Dry compressed air loop pressure and flow |
+| `plumbing.fixture_unit_sources` | Where each fixture's supply and drainage fixture units come from |
 | `plumbing.review_appliance_vent` | Review an appliance's exhaust and combustion air pipes |
 | `plumbing.review_combustion_air` | Review the air a room gives its gas appliances |
 | `plumbing.review_expansion_tank` | Review a thermal expansion tank |

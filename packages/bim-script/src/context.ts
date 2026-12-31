@@ -1,5 +1,6 @@
 import type { CalcDomain, CalcReferenceSummary, RunRequest, RunResult } from "@permitzip/bim-calc";
 import {
+  DOCUMENTS_SHEET_NUMBERING_SCOPE_FEATURE,
   GRAPH_DETERMINATIONS_FEATURE,
   ROUTING_DRAG_GRADE_FEATURE,
   isReadonlyArray,
@@ -11,6 +12,7 @@ import {
   bcfFindingInputsSchema,
   type BcfFindingInput,
   type SurfaceCoverageConfirmation,
+  metricSectionsProblem,
   metricSetProblem,
   acceptGhostsCommand,
   commandIssueMessage,
@@ -651,7 +653,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const ctx: ScriptContext = {
     history,
     kind,
-    model: sliceReader(input.slice, () => working),
+    model: sliceReader(input.slice, () => working, input.packs),
     partTravelContact(partId, positionId, target) {
       if (!input.slice.complete) return { kind: "not-checked", reason: "Travel needs the complete model. Request reads.all." };
       const part = working.elements[partId];
@@ -948,6 +950,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (pts.some((p) => !p || typeof p.name !== "string" || typeof p.code !== "string" || ![p.x, p.y, p.z].every((v) => typeof v === "number" && Number.isFinite(v)))) {
           throw new ScriptRunError("ctx.export points: each point needs a name, a code and a finite x, y and z in model millimetres.");
         }
+        if (pts.some((p) => p.anchorType !== undefined && (typeof p.anchorType !== "string" || !p.anchorType.trim() || p.anchorType.trim().length > 80 || /[\r\n]/.test(p.anchorType)))) {
+          throw new ScriptRunError("ctx.export points: anchorType must be 1 to 80 characters without line breaks.");
+        }
+        if (pts.some((p) => p.embedmentMm !== undefined && (typeof p.embedmentMm !== "number" || !Number.isFinite(p.embedmentMm) || p.embedmentMm <= 0))) {
+          throw new ScriptRunError("ctx.export points: embedmentMm must be a finite length greater than zero.");
+        }
       }
       if (request.zones !== undefined) {
         const zones = request.zones;
@@ -999,6 +1007,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (target !== "metrics-json") throw new ScriptRunError('ctx.export metrics is for target "metrics-json" only.');
         const problem = withPackSet(input.packs, () => metricSetProblem(request.metrics));
         if (problem) throw new ScriptRunError(`ctx.export metrics: ${problem}.`);
+      }
+      if (request.metricSections !== undefined) {
+        if (target !== "metrics-json") throw new ScriptRunError('ctx.export metricSections is for target "metrics-json" only.');
+        const problem = withPackSet(input.packs, () => metricSectionsProblem(request.metricSections));
+        if (problem) throw new ScriptRunError(`ctx.export metricSections: ${problem}.`);
       }
       if (target === "bcf" && findings === undefined && !input.slice.complete && !input.slice.reads.all) {
         const plans = bcfTopicPlans(working, request.questions === undefined ? {} : { questions: request.questions });
@@ -1059,12 +1072,19 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
         ...(request.zip === true ? { zip: true } : {}),
         ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
-        ...(request.points !== undefined ? { points: request.points.map(({ name, code, x, y, z }) => ({ name, code, x, y, z })) } : {}),
+        ...(request.points !== undefined ? {
+          points: request.points.map(({ name, code, x, y, z, anchorType, embedmentMm }) => ({
+            name, code, x, y, z,
+            ...(anchorType !== undefined ? { anchorType: anchorType.trim() } : {}),
+            ...(embedmentMm !== undefined ? { embedmentMm } : {}),
+          })),
+        } : {}),
         ...(request.columns !== undefined ? { columns: request.columns } : {}),
         ...(request.zones !== undefined ? { zones: request.zones.map(scriptSiteZoneCopy) } : {}),
         ...(request.questions !== undefined ? { questions: request.questions.map((q) => q.trim()) } : {}),
         ...(findings !== undefined ? { findings: structuredClone(findings) } : {}),
         ...(request.metrics !== undefined ? { metrics: structuredClone(request.metrics) } : {}),
+        ...(request.metricSections !== undefined ? { metricSections: structuredClone(request.metricSections) } : {}),
         ...(options !== undefined ? { options: structuredClone(options) } : {}),
         ...(render ? { render } : {}),
         ...(image ? { image } : {}),
@@ -1250,7 +1270,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (nearest) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${nearest}`), result.error, site);
         const switchWords = addOnSwitchWords(input.slice, input.carriedAddOns, step, result.error);
         if (switchWords) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${switchWords}`), result.error, site);
-        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${notOffered(step) ?? result.error.message}${missingTradesWords(input.slice)}`), result.error, site);
+        // A number clash names the existing sheet. A reused ID names the requested ID itself.
+        const [conflict] = result.error.elementIds;
+        const scopeHint = step.type === "create_sheet" && step.numberingScope === undefined &&
+          result.error.code === "already_exists" && conflict && conflict !== step.sheetId &&
+          serverReads(DOCUMENTS_SHEET_NUMBERING_SCOPE_FEATURE) && liveSheetById(working, conflict)
+          ? " To reuse a printed number across packages, give each package a distinct numberingScope on its sheets. Groups and sheet sets do not change numbering."
+          : "";
+        // Adding a trade cannot resolve an existing ID or number.
+        const hint = result.error.code === "already_exists" ? scopeHint : missingTradesWords(input.slice);
+        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${notOffered(step) ?? result.error.message}${hint}`), result.error, site);
       }
       if (step.type === "undo") {
         // What the undo puts back, by id (#1335): restored elements keep their original ids.
@@ -1343,7 +1372,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw error;
       }
     },
-    model: () => working, uneditedInput: () => steps.length || types.length || without !== null ? undefined : initialModel,
+    model: () => working, uneditedInput: () => steps.length || types.length || without !== null ? undefined : initialModel, baselineModel: () => initialModel,
     comparing: () => without !== null,
     withoutElements(ids, words, read) {
       if (without !== null) throw new ScriptRunError("checks.whichChanged can't run inside another whichChanged's result.");
@@ -1471,6 +1500,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
               : "Rebase current branch from Main"
             : chosen.action === "approve_merge"
               ? `Approve and merge ${chosen.branch ? `branch "${chosen.branch}"` : "current branch"}${chosen.note ? `: ${chosen.note}` : ""}`
+              : chosen.action === "reverse_merge"
+                ? `Propose reversal of merge Rev ${chosen.revision}${chosen.name ? ` on "${chosen.name}"` : ""}${chosen.summary ? `: ${chosen.summary}` : ""}`
               : chosen.target
                 ? `Propose merge into "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
                 : chosen.summary

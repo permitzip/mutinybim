@@ -51,12 +51,14 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "IFC import (app step)": { stage: "exchange", access: "app" },
   "Calculations": { stage: "check" },
   "Schematic development pro forma from the model": { stage: "check" },
+  "Monthly development cash flow and IRR": { stage: "check" },
   "Concrete footings and columns (ACI 318-19)": { stage: "check", packs: ["struct"] },
   "Prestressed precast member check": { stage: "check", packs: ["struct"] },
   "Wood beam, header or joist check (NDS 2018 or 2024)": { stage: "check", packs: ["struct"] },
   "Receptacles by code spacing": { stage: "model", packs: ["electrical"] },
   "Room and space schedules": { stage: "document" },
   "Stack DFU schedule": { stage: "document", packs: ["plumbing_gas"] },
+  "Vent stack, vent header & VTR schedule": { stage: "document", packs: ["plumbing_gas"] },
   "Read a schedule's numbers": { stage: "document" },
   "Piece-mark schedule with summed quantities": { stage: "document", packs: ["struct"] },
   "Footing concrete volume": { stage: "document", packs: ["struct"] },
@@ -98,6 +100,8 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Path of travel past furniture": { stage: "check" },
   "Suggest a room layout as a script": { stage: "model" },
   "Suggest a washroom fixture layout as a script": { stage: "model" },
+  "Suggest a plant room layout as a script": { stage: "model", packs: ["mechanical"] },
+  "Compare two layout options side by side": { stage: "check" },
   "A chart on a sheet": { stage: "document" },
 } satisfies Record<AuthoredRecipeName, RecipePlanning>;
 

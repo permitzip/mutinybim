@@ -103,6 +103,7 @@ export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";
 export * from "./documents/metrics-package";
+export * from "./documents/change-summary";
 export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
@@ -131,6 +132,7 @@ export * from "./drawing/printed-items";
 export * from "./drawing/print-hash";
 export { STANDARD_SHEET_CAP_RATIO, sheetTextFamily, usesCourier } from "./drawing/printed-text";
 export * from "./drawing/title-block-definition";
+export * from "./drawing/title-block-bindings";
 export * from "./drawing/inline-picture";
 export * from "./drawing/title-block";
 export * from "./drawing/title-block-fit";
@@ -268,6 +270,7 @@ export * from "./organization/rules";
 export * from "./organization/existing-conditions";
 export { phaseOrderProblem, laterPhaseWork, laterPhaseWorkWarning, type PhaseWork } from "./organization/phase-order";
 export * from "./organization/commands";
+export * from "./organization/selection-scope";
 export * from "./organization/setup";
 export * from "./organization/interop";
 export * from "./site";
@@ -315,6 +318,7 @@ export * from "./use/usable";
 export * from "./play/face";
 export { sentOf, type Decided } from "./play/named";
 export { neverSeen } from "./play/values";
+export { isUnseen } from "./play/answer-record";
 export { playDisplayContext } from "./play/shown";
 export { GuestViewUnavailable } from "./play/shown";
 export { PLAY_MODEL_ID, makePlayCopy, playCopy, playStartView, updatePlayCopy, type PlayChange, type PlayCopy, type PlayLeftOut } from "./play/copy";
@@ -434,11 +438,13 @@ export * from "./registry/class-plan-graphics-point";
 export * from "./elements/section-parameter-point";
 export * from "./connections/run-faces";
 export * from "./elements/create-feature";
+export * from "./elements/type-reach";
 export * from "./datums/rows";
 export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type ReferencePlane as DatumReferencePlane } from "./datums/reference-plane";
 export * from "./datums/grid-labels";
 export * from "./datums/layout-points";
 export * from "./datums/site-zones";
+export * from "./datums/safety-zone-policy";
 export * from "./datums/grid-curve";
 export * from "./datums/grid-location";
 export { PLACEMENT_MAX_OFFSET_MM } from "./placement/geometric";
@@ -538,7 +544,7 @@ export {
 export {
   type SectionFrame3d, type SectionedStation, type SectionedSolidMesh, type AlignmentProfileStation,
   correspondingSectionProfiles, interpolateSectionProfile, triangulateProfileLoops, closedTriangleMeshVolumeM3,
-  computeTriangleMeshVolumeM3, signedTriangleMeshVolumeM3, tessellateSectionedSolid, sweepSectionAlongAlignment,
+  computeTriangleMeshVolumeM3, signedTriangleMeshVolumeM3, signedClosedTriangleMeshVolumeM3, tessellateSectionedSolid, sweepSectionAlongAlignment,
 } from "./math/sectioned-solid";
 export * from "./drawing/reviewed-title-block";
 export * from "./drawing/audience-issue";
@@ -550,6 +556,8 @@ export { inProcessModel } from "./graph/in-process-model";
 export * from "./drawing-setup";
 export * from "./model-change";
 export * from "./graph/model-diff";
+export * from "./graph/as-built-differences";
+export * from "./graph/feedback-log";
 export * from "./drawing/sheet-impact";
 export * from "./graph/unified-storybook";
 export { recordValidityOf, registerBedrockRelianceSources } from "./validity/record-reliance";
@@ -642,6 +650,9 @@ export * from "./flythrough";
 export * from "./drawing/spec-sheet";
 // Configurable spatial containment and routing-zone policy rules.
 export * from "./policy/routing-zones";
+// Inherited edit-lock policy, indirect write validation, and checkpoint feasibility evaluation.
+export * from "./policy/edit-locks";
+export * from "./policy/feasibility";
 export * from "./discard-branch-changes";
 export * from "./words";
 // Linked point clouds: a bounded LAS sample, a plan cut, wall candidates and a deviation check (#2272).

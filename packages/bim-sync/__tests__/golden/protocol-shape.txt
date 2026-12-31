@@ -12,6 +12,7 @@ annotationTextStyles = annotation:text_styles
 annotationViewTitleStyle = annotation:view_title_style
 asks = presence:asks
 beamsDepthSquare = beams:depth_square
+beamsEndCuts = beams:end_cuts
 blocksCalc = blocks:calc
 branchesDiscardChanges = branches:discard_changes
 branchesImport = branches:import
@@ -40,6 +41,7 @@ documentsSheetMarkups = documents:sheet_markups
 documentsSheetNumberingScope = documents:sheet_numbering_scope
 documentsSheetPdf = documents:sheet_pdf
 documentsSheetSets = documents:sheet_sets
+documentsTitleBlockBindings = documents:title_block_bindings
 documentsTitleBlockBorders = documents:title_block_borders
 documentsViewMarkups = documents:view_markups
 draftingCadStandards = drafting:cad_standards
@@ -180,6 +182,7 @@ spacesParameterRates = spaces:parameter_rates
 spacesReferenceAreaDeductions = spaces:reference-area-deductions
 spacesReferenceMeasurements = spaces:reference-measurements
 spacesReferenceRegions = spaces:reference-regions
+spacesReferenceStretchedScale = spaces:reference-stretched-scale
 spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
 submittalsRecords = submittals:records
@@ -218,6 +221,7 @@ viewsHashMarks = views:hash_marks
 viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
 viewsHideUnplacedMarks = views:hide_unplaced_marks
+viewsInstallStatusFilter = views:install_status_filter
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
@@ -260,6 +264,7 @@ annotation:tag_structural_styles
 annotation:text_styles
 annotation:view_title_style
 beams:depth_square
+beams:end_cuts
 blocks:calc
 columns:head_cut
 commands:exact-batch-copy-generation
@@ -282,6 +287,7 @@ documents:sheet_markups
 documents:sheet_numbering_scope
 documents:sheet_pdf
 documents:sheet_sets
+documents:title_block_bindings
 documents:title_block_borders
 documents:view_markups
 documents:viewport_north_arrow_offset
@@ -418,6 +424,7 @@ spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
 spaces:reference-regions
+spaces:reference-stretched-scale
 spaces:separators
 submittals:divergence
 submittals:records
@@ -440,6 +447,7 @@ views:hash_marks
 views:hatched_elements
 views:hidden_elements
 views:hide_unplaced_marks
+views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
@@ -480,6 +488,7 @@ annotation:tag_structural_styles
 annotation:text_styles
 annotation:view_title_style
 beams:depth_square
+beams:end_cuts
 blocks:calc
 branches:state_broadcast
 columns:head_cut
@@ -503,6 +512,7 @@ documents:sheet_markups
 documents:sheet_numbering_scope
 documents:sheet_pdf
 documents:sheet_sets
+documents:title_block_bindings
 documents:title_block_borders
 documents:view_markups
 documents:viewport_north_arrow_offset
@@ -642,6 +652,7 @@ spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
 spaces:reference-regions
+spaces:reference-stretched-scale
 spaces:separators
 submittals:divergence
 submittals:records
@@ -664,6 +675,7 @@ views:hash_marks
 views:hatched_elements
 views:hidden_elements
 views:hide_unplaced_marks
+views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter

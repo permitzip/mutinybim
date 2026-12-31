@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "open-web-steel-joists", title: "Open-web steel joists and joist girders",
+    builds: "Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.",
+    topics: ["structural.steelJoist", "open web steel joist", "joist girder", "SJI", "bar joist", "joist loads", "OWSJ"] },
   { name: "timber-joint-bevel", title: "Define, verify, and bevel a post head under a sloped rafter",
     builds: "Builds an 80 × 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise sloped rafter, explicitly defines a flush bearing joint, verifies the 47.4 mm overlap and 47.4 mm gap before cutting, previews the bevel geometry, applies the head bevel, and confirms zero gap/overlap in Coordination.",
     topics: ["timber joint", "post to rafter", "bevel post head", "flush bearing", "memberJoint", "verifyMemberJoint", "previewMemberJoint", "applyMemberJoint", "setColumnHeadCut", "sloped rafter", "gable framing", "notch"] },
@@ -344,8 +347,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads unclaimed and overlapping room area on three sample slabs: an L-shaped slab less its stair opening (62 m² net, 4 m² unclaimed, 8 m² claimed twice, the notch room off the slab), a slab with a diagonal edge (92 m², 16 m² unclaimed, 2 m² claimed twice) and a slab sloped 3 in 4 (50 m² in plan, 62.5 m² on its face). With showcase on it reads the saved Level 2 slab, its openings and the four Level 2 spaces on G-468, without editing.",
     topics: ["room coverage", "floor coverage", "unclaimed slab area", "room overlap", "slab openings", "L-shaped slab", "notched slab", "diagonal edge", "sloped slab", "surface area"] },
   { name: "floor-room-contact", title: "Compare plan coverage with modeled floor contact",
-    builds: "Builds a 30 m² mezzanine deck hosted on the ground level 2.7 m up, a workshop under it and two mezzanine rooms on it. Plan mode counts the workshop on the deck's level; horizontal_contact mode counts the two rooms whose floors are at the deck top (24 m², 6 m² unclaimed) and gives the workshop's 2700 mm gap. With showcase on it reads the saved Level 2 slab with the four Level 2 spaces and sp-103 on Level 1 below, in both modes, without editing.",
-    topics: ["floor contact", "horizontal contact", "room on slab", "mezzanine", "raised floor", "vertical separation", "room coverage", "stacked rooms"] },
+    builds: "Builds a 30 m² mezzanine deck hosted on the ground level 2.7 m up, a workshop under it and two mezzanine rooms on it, plus a 5% sloped ramp with a matching sloped room and a flat room. Plan mode counts the workshop on the deck's level; horizontal_contact mode counts the rooms whose modeled floors stand on the slab's top plane (both flat and sloped) and excludes separated or differently sloped rooms with verticalGap. With showcase on it reads the saved Level 2 slab with the four Level 2 spaces and sp-103 on Level 1 below, in both modes, without editing.",
+    topics: ["floor contact", "horizontal contact", "sloped contact", "sloped slab", "room on slab", "mezzanine", "raised floor", "vertical separation", "room coverage", "stacked rooms"] },
   { name: "floor-area-budget", title: "Check a slab against target room areas and a reserve",
     builds: "Builds an 80 m² floor with a 48 m² office and a 20 m² store and reads it with three budgets: 45 and 22 m² targets with an 8 m² reserve (within, 5 m² unprogrammed, the office 3 m² over its target), the same with a 55 m² office target (over allocated) and an office target only (underdetermined: the store has none). With showcase on it reads the saved Level 2 terrace slab and the balcony terrace (204) against a 78 ft² target and a 4 ft² reserve, as G-472 prints, without editing.",
     topics: ["area budget", "target area", "area reserve", "over allocated", "programme area", "room coverage", "floor area"] },
@@ -451,6 +454,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "high-pipe-branch", title: "A branch 33 m above the level its pipe belongs to",
     builds: "A cold water main 33,000 mm above Level 1 that still belongs to Level 1, and a branch joined to it at the same height. Run heights are checked against the building's lowest and highest levels, with 30 m to spare either way, not against a fixed 30 m from the run's own level.",
     topics: ["high-rise", "tall building", "30 m limit", "30000 mm", "height limit", "route height", "tower", "routes.branch", "high pipe", "run far above its level"] },
+  { name: "upward-outlets", title: "Take an outlet that faces up to its riser or header",
+    builds: "Three alike synthetic pumps with outlets on top: one straight up on its own riser, one joined to the open foot of the riser beside it with routes.connectInto and into: nearest, and one drawn up to a height and over. Reports the elbows.",
+    topics: ["upward outlet", "pump discharge", "outlet faces up", "straight up then elbow", "separate riser", "header", "nearest", "riser foot", "vertical connector", "routes.connectInto", "routes.along"] },
   { name: "cast-in-sleeve", title: "Cast a sleeve into a wall and run a pipe through it",
     builds: "A concrete wall with a pipe through it in a sleeve. Until the sleeve says which wall it is cast into (equipment.castIn) both it and the pipe are clashes with the wall. After, the pipe is a penetration to seal and a second pipe beside the sleeve is still a clash. A second sleeve stops 1 in. short of the far face: a cast-in-host error that says so, and its pipe still clashes.",
     topics: ["sleeve", "cast in", "equipment.castIn", "wall sleeve", "pipe through a wall", "penetration", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
@@ -556,6 +562,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "dwv-fitting-rules", title: "DWV fitting rules",
     builds: "Routes a sloped 3 in. drain with a 45 degree wye branch and a 3 1/2 in. close-nipple stub, then resizes the trunk to 6 in. while its branch fitting slides clear of the elbow. Set slide_hosted off to read the refusal that names the fitting, the direction and the distance. Then joins two back-to-back lavatories to one 2 in. riser: the second routes.branch, opposite the first at the same height, makes the sanitary tee a double sanitary tee (or, with long_turn, the double fixture fitting); routes.hostedOn shows the one fitting with both openings, and the trap-arm-length and common-vent rules see both lavatories on it.",
     topics: ["sanitary", "drain", "DWV", "wye", "45 degree", "angleDeg", "trap arm", "short stub", "shortest straight piece", "resize", "resize_stretch", "slideHosted", "slide branch", "refusal", "back to back", "back-to-back fixtures", "double sanitary tee", "sanitary cross", "double fixture fitting", "double wye", "cross", "opposite branches", "same height", "riser", "common vent", "IPC 911", "IPC 706.3", "routes.hostedOn"] },
+  { name: "pumped-discharge-double-fitting", title: "Pumped discharge on a double fitting (IPC 706.3)",
+    builds: "Marks a clothes washer as pumped discharge with plumbing.setPumpedDischarge and connects it opposite a lavatory on one 2 in. sanitary stack. Default routes.branch picks a long-turn dwv.double_fixture_fitting instead of a short-pattern dwv.double_sanitary_tee. Set force_sanitary_tee true to see the common-vent IPC 706.3 finding, or prohibit_pumped false to configure venting.doubleSanitaryTeeProhibitPumped.",
+    topics: ["pumped discharge", "pumping action", "clothes washer", "dishwasher", "ejector", "sump", "condensate pump", "double sanitary tee", "double fixture fitting", "double wye", "back to back", "common vent", "IPC 706.3", "plumbing.setPumpedDischarge", "doubleSanitaryTeeProhibitPumped", "plumbing.configureCodeRules"] },
   { name: "dwv-material-transition", title: "DWV material transition",
     builds: "Routes a 2 in. PVC drain and changes its middle 800 mm to cast iron at the same size, with a no-hub transition coupling named for each end (routes.resize with transition: { family: \"dwv.transition_coupling\" }). Then resizes the whole drain to 3 in. with keepMaterial, so the PVC stays PVC and the cast iron stays cast iron. Set coupling off to read the refusal, which says a material change needs a transition fitting made for that pair. The router never picks a material-change fitting for you, and a coupling is made for one pair of materials at one size.",
     topics: ["material", "change material", "pipe material", "PVC", "cast iron", "ABS", "transition", "transition coupling", "no-hub", "shielded coupling", "adapter", "resize", "resize_stretch", "routes.resize", "sanitary", "DWV", "drain", "refusal", "joins different materials"] },
@@ -574,6 +583,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "vent-dead-leg-trim", title: "Vent dead leg trim",
     builds: "Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.",
     topics: ["vent", "VTR", "vent through roof", "riser", "dead leg", "trim", "extend", "vertical run", "trim back to tee", "tee to elbow", "IPC 905.2", "axis", "routes.trimExtend"] },
+  { name: "cross-level-branch", title: "Drain joined to a trunk on another level",
+    builds: "A 4 in. trunk on level B2 and two drains on B1 joined to it: one drawn from the trunk with routes.branch and no height given, one already there and joined with routes.connectInto by naming the trunk. Neither moves or changes level, and the report shows the trunk's height from B1.",
+    topics: ["cross level", "another level", "different level", "level below", "B1", "B2", "basement", "trunk on another floor", "connect across levels", "branch", "drain", "routes.branch", "routes.connectInto"] },
   { name: "vent-header-slope", title: "Vent header slope",
     builds: "Draws a 3 in. PVC vent stack with two 2 in. dry-vent headers. One is routed graded at 1/8 in. per ft with routes.branch and slope; the other is drawn level, as found, then re-graded in place with routes.slope so it falls back to the stack while the lavatory vent riser at its far end stretches (IPC 905.2).",
     topics: ["vent", "vent header", "dry vent", "horizontal vent", "slope", "grade", "regrade", "set_slope", "drain back", "IPC 905.2", "routes.slope", "level vent", "drag_run", "grip"] },
@@ -649,6 +661,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "compressed-air-loop", title: "Dry compressed air pressure loss around a ring",
     builds: "Calculates split flows and outlet pressures for two simultaneous loads on the saved P-146 ring. In a blank model it builds the ring and three tees first. All shop inputs are synthetic.",
     topics: ["compressed air", "shop air", "pressure loss", "SCFM", "plumbing.compressedAirLoop", "P-146"] },
+  { name: "fixture-unit-sources", title: "Show where each fixture unit value comes from", builds: "Places three lavatories and a water closet, states a made-up project source for the lavatory's units, and prints a schedule and a report: stated, set on one fixture, and not stated.", topics: ["fixture units", "WSFU", "DFU", "source", "override", "fixture schedule", "plumbing.setFixtureUnits", "plumbing.fixtureUnitSources", "P-148"] },
   { name: "hot-water-loop-review", title: "Check a hot water return and the pipe to each tap", builds: "A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.", topics: ["recirculation", "hot water return", "dead leg", "circulating pump", "check valve", "hot water", "live block", "P-134"] },
   { name: "trap-arm-review", title: "Measure trap arms", builds: "Compare four sample sinks. One trap arm passes, one is too long, one has no drain and one falls too far in just 5 ft.", topics: ["trap arm", "trap arm length", "trap to vent", "IPC 909.1", "vent distance", "fixture drain"] },
   { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
@@ -671,12 +684,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
   { name: "showcase-release", title: "Publish or withdraw a showcase release",
-    builds: "Inspect hosted releases as the model owner. Save a private walk with an optional drawing set, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
-    topics: ["rendering.showcaseRelease", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
+    builds: "Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
+    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
-  { name: "walk-map", title: "Floor plan on the Walk minimap", fixture: "showcase", builds: "Reports the floor, bounds and number of outlines and wall runs at a chosen height in the building.", topics: ["walk map", "minimap", "floor plan", "walk together", "wayfinding", "meeting map"] },
+  { name: "walk-map", title: "Floor plan on the Walk minimap", fixture: "showcase", builds: "Reports two default Walk starts and headings, plus the floor, bounds and number of outlines and wall runs at a chosen height.", topics: ["walk map", "minimap", "floor plan", "walk together", "wayfinding", "meeting map"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-articulated-yard", title: "Replay a changing-articulation yard vehicle beside two posts", fixture: "showcase", builds: "G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.", topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "turning circle", "checks.articulatedYard", "G-473"] },
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
@@ -726,7 +739,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "storefront-panels", title: "Schedule a storefront's panes", builds: "A storefront with a door, its panes listed by size with the glass to order for a 12 mm bite, and the same list as a live block on a new sheet beside the elevation. It then moves a mullion and lists the panes again.", topics: ["storefront", "curtain wall", "glass schedule", "panel schedule", "pane", "glazing", "mullion", "glass bite", "live block", "A-1132"] },
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "window-glass", title: "Glass materials", builds: "Three windows and a glazed door: the usual glass, clear glass from the window type, a tinted glass saved in the model, and clear glass in the door. Each frame keeps its own finish.", topics: ["window", "glass material", "glazing", "clear glass", "tinted glass", "door", "materials"] },
-  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A manual vertical-lift dock door with straight 3 in tracks and a 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "manual dock door", "vertical lift", "overhead door", "clearance", "headroom", "duct", "coordination"] },
   { name: "the-garage", fixture: "showcase", title: "The Garage · moving door panels", builds: "Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.", topics: ["Moves", "Garage", "sectional door", "OH-1", "duct", "A-109"] },
   {
     name: "cross-sheet-keynotes",
@@ -849,6 +862,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Compare the design record with the as-built, gate to gate",
     builds: "Reads two existing gates without freezing a stage or changing the project. Compares the design record and as-built on Showcase G-963, or the first and last gates in another model. Reports the quantity changes and the live block definition.",
     topics: ["gate", "compare gates", "design record", "as built", "as-built", "frozen stage", "estimate versus actual", "quantities by basis", "traceability"],
+  },
+  {
+    name: "as-built-differences",
+    title: "As-built element differences with recorded reasons and live feedback log schedule",
+    builds: "Compares a baseline design snapshot against an as-built state with documents.asBuiltDifferences (classifying moved and resized elements, joining field-verify answers, and reporting \"no recorded reason\" on unexplained changes) and places a live status-filtered feedback log schedule on a sheet with documents.feedbackLogSchedule.",
+    topics: ["as-built", "as-built differences", "field changes", "moved", "resized", "retyped", "no recorded reason", "feedback log", "feedback log schedule", "status filter", "documents.asBuiltDifferences", "documents.feedbackLogSchedule", "field verify"],
   },
   {
     name: "check-rule-settings",
@@ -986,6 +1005,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["documents.titleBlocksInUse", "sheets", "title block", "office template", "firm standard", "match the set"],
   },
   {
+    name: "sheet-project-fields",
+    title: "Share project data across disciplines",
+    builds: "Two sheets with a shared project parameter and different discipline labels.",
+    topics: ["documents.setProjectParameters", "project information", "title block fields", "sheet discipline", "design conditions"],
+  },
+  {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
     builds: "Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.",
@@ -1044,6 +1069,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fixtures in a washroom, laid out round the room's constraints",
     builds: "A 6 m by 3.6 m washroom with an inswing door, a high window and a pipe riser column. Reads the room's constraints (building.roomConstraints), then places three wall-hung water closets and two lavatories along the wet wall, each 15 in. from its centre to a side wall or the next fixture and with its clear floor in front (24 in. and 30 in.), skipping spots that meet the door's swing or the riser. Checks the result for the preview: no fixture in the door's keep-clear zones, nothing standing in any fixture's clear floor, a 36 in. route from in front of every fixture to the door (building.pathOfTravel), and the door's clear floor (checks.doorClearance). A layout check, not a code determination.",
     topics: ["layout suggestion", "assistant layout", "washroom layout", "restroom layout", "toilet room", "plumbing fixtures", "fixture layout", "water closet", "lavatory", "clear floor space", "fixture spacing", "room constraints", "keep clear", "door swing", "path of travel"],
+  },
+  {
+    name: "assistant-plant-room-layout",
+    title: "Mechanical equipment in a plant room, laid out round constraints and checked with technicalRoomFit",
+    builds: "A 6.4 m by 4.6 m plant room with an inswing 1000 mm service door and a structural column. Reads the room's constraints (building.roomConstraints), places an air handler (inlet, front service clearance, top headroom) and a pump skid clear of the door swing, clear path and column, verifies plan fit and equipment removal through the door against a tight comparison alcove with documents.technicalRoomFit, then runs post-layout checks (building.roomConstraints again, checks.clashes, building.pathOfTravel, checks.doorClearance) and reports pass/fail before approval. A layout check, not a code determination.",
+    topics: ["layout suggestion", "assistant layout", "plant room layout", "mechanical room layout", "equipment layout", "technical room fit", "service clearance", "headroom", "equipment removal", "room constraints", "clashes", "path of travel", "door clearance", "checks to run after layout"],
+  },
+  {
+    name: "assistant-layout-compare",
+    title: "Compare two layout parameter sets and design options side by side (no blended score)",
+    builds: "A conditioned 10 m by 7 m studio room with windows, an inswing door and a column. Reads building.roomConstraints once, compares standard vs generous workstation spacing parameter sets separately per metric, places the chosen parameter set and runs post-layout verification (building.pathOfTravel, building.roomConstraints, checks.doorClearance, checks.clashes), checks the space program with documents.measureDesignOption, and compares glazing options side by side on energy, quantities and first cost via checks.compareOptions with per-metric rankings, explicit notCompared reasons and no blended score.",
+    topics: ["layout suggestion", "assistant layout", "compare two layouts", "compare layouts", "layout options", "layout parameters", "spacing options", "design options", "checks.compareOptions", "documents.measureDesignOption", "no blended score", "room constraints", "path of travel"],
   },
   {
     name: "audience-issue-review",
@@ -1167,9 +1204,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "install-status-filter",
-    title: "Installed-status view filter: the classes the editor colours by",
-    builds: "Draws four walls, puts three in a construction stage due done by 2027-01-29, records one installed and inspected and the fourth (in no stage) installed, then reads schedule.installStatusFilter on 2027-01-31: one inspected, one installed, two late. The editor's Colour by installed status colours the same classes. Places the key on a new sheet as a live block.",
-    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "late", "4d", "site", "legend"],
+    title: "Installed-status view filter: saved view filter, monochrome printed hatches, and live key",
+    builds: "Draws four walls, puts three in a construction stage due done by 2027-01-29, records one installed and inspected and the fourth (in no stage) installed, reads schedule.installStatusFilter on 2027-01-31, saves an installStatusFilter on a plan view for monochrome status hatches, and places both the hatched plan and live key block on a new sheet.",
+    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "printed hatch", "monochrome hatch", "late", "4d", "site", "legend"],
+  },
+  {
+    name: "earned-value",
+    title: "Earned value (PV, EV, SV, SPI) from priced installed quantity",
+    builds: "Draws walls and a column across two dated construction stages, records installs with schedule.setInstallStatus, imports a synthetic private rate book in memory with cost.sourceFromTable, and computes BAC, planned value (PV), earned value (EV), schedule variance (SV), and schedule performance index (SPI) with cost.earnedValue while reporting unpriced items transparently.",
+    topics: ["earned value", "pv", "ev", "sv", "spi", "planned value", "schedule variance", "schedule performance index", "installed", "progress", "cost", "4d", "5d", "rate table"],
   },
   {
     name: "install-sheet",
@@ -1200,6 +1243,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Long-lead timeline against the 4D stages",
     builds: "Places three switchboards and a generic fan, adds an early power stage and a later fit-out stage with planned starts, puts one switchboard in each, stores the switchboard's lead time with its source, then reads when it must be ordered against the stage that first needs it (checked against a status date) and creates a live long-lead timeline schedule.",
     topics: ["long lead", "lead time", "order by", "need by", "4D", "construction stage", "procurement", "timeline", "schedule"],
+  },
+  {
+    name: "long-lead-timeline-runs",
+    title: "Long-lead timeline with staged runs, per-size products and allowance items",
+    builds: "Places an allowance switchboard and routes one busway system with two nominal sizes carrying distinct products (8\"x5\" selected, 10\"x5\" marked as an explicit allowance), assigns them to a 4D construction stage, then reads schedule.longLeadTimeline with runs and creates a live longLeadTimelineSchedule showing order-by dates, summed lengths and allowance states without fabricating vendor names.",
+    topics: ["long lead", "lead time", "order by", "need by", "4D", "construction stage", "procurement", "timeline", "schedule", "busway", "cable tray", "runs", "per size", "allowance", "selection state"],
   },
   {
     name: "spool-sheets",
@@ -1261,6 +1310,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Conduit routes round a column, suggested and measured",
     builds: "Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.",
     topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
+  },
+  {
+    name: "route-options-compare",
+    title: "Busway routes past a wall, compared before one is drawn",
+    builds: "Draws a wall across the straight line between a 200 x 120 mm busway's two ends and asks routes.comparePreview about four routes: straight through (blocked), a tight detour (too close to the wall's end), a wider detour (clear, ranked first) and a diagonal (refused: the busway bend is 90 degrees only). Reports each one's length, straight length and fitting count. The wall is staged in either mode. Set draw_best to also stage the first-ranked busway route.",
+    topics: ["busway", "cable tray", "data hall", "profile route", "route options", "compare routes", "detour", "wall", "clearance", "blocked", "too close", "refused", "routes.comparePreview", "M-155"],
   },
   {
     name: "route-proposals",
@@ -1348,6 +1403,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "egress-routes", title: "Walk named ways out and measure them", builds: "A small two-story sample with a stair and three doors, two named ways out before and after cabinets are moved, and a live block that lists them on a new sheet.", topics: ["egress route", "exit route", "travel distance", "common path", "way out", "stair", "blocked exit", "live block", "A-1150"] },
   { name: "room-layout", title: "Try furniture in a room before placing it", builds: "A 5 m by 4 m office with a door and a column. Three pieces that don't fit are tried, moved and placed, and a live block on a new sheet lists them.", topics: ["furniture layout", "furniture preview", "furnishing", "collision", "door swing", "live block", "A-1154"] },
+  { name: "propose-room-layout", title: "Find places for furniture in a room", builds: "An office with a door and a column. Two desks, a cabinet and a table are placed where their clear floor stays open, and a count that can't fit is refused with why.", topics: ["furniture layout", "furniture preview", "arrange furniture", "room layout", "clear floor"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
   { name: "space-adjacency", title: "Check which rooms connect directly or through a corridor", builds: "Four sample rooms in a row (Reception, Corridor, Office, Store) checked for direct links, a 1-hop corridor link (`required_via_one`), and a prohibited link. With showcase on, it checks the Level 1 rooms on A-1165 (including 1-hop through Design Studio) and edits nothing.", topics: ["adjacency", "room relationships", "required adjacency", "prohibited adjacency", "corridor adjacency", "intermediate space", "shared wall", "door between rooms", "room separator", "brief", "A-1165"] },
@@ -1362,6 +1418,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "service-penetrations", title: "Coordinate pipe and riser penetrations through walls and floor slabs", builds: "One room with a door and a Level 2 slab, three 1 in. copper pipes (through the wall, through the door, and a riser through the slab), a penetration schedule before and after cutting wall and floor openings with building.penetration, and clash checks showing the wall and floor clear while the door crossing remains a hard clash.", topics: ["service penetration", "penetration schedule", "pipe through wall", "riser through floor", "pipe through door", "building.penetration", "building.penetrations", "wall opening", "floor opening", "clash-hard", "coordination"] },
   { name: "wet-areas", title: "Find where a shower has no membrane", builds: "A sample shower with a tiled wall that has no membrane, a report before and after one is added, the joints, open edges and pipe to look at, and a live block on a new sheet.", topics: ["wet area", "waterproofing", "shower", "membrane", "tub surround", "bathroom", "live block", "A-1183"] },
   { name: "sun-hours", title: "Count the direct sun on a terrace before and after a wall goes up", builds: "A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.", topics: ["sun hours", "shadow study", "shade", "solar access", "terrace", "live block", "A-1158"] },
+  { name: "sun-hours-context", title: "Count the sun a terrace loses to the ground, a tree and a neighbour", builds: "A terrace with a bench, a bank of ground, a tree with a stored size and a neighbouring block typed with its source. Winter sun is counted with each on its own and with all three, and a live block on a new sheet names what was counted.", topics: ["sun hours", "overshadowing", "neighbouring building shade", "tree shade", "hill shade", "live block", "A-1182"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -1401,8 +1458,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "rate-table-pricing",
     title: "Price with a pasted table of unit rates",
-    builds: "Reads an invented CSV table of unit rates into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, the table pinned by its digest. Then prices the model with it and lists the codes it has no rate for. Writes nothing.",
-    topics: ["cost", "unit rates", "price list", "rate table", "CSV", "spreadsheet", "import", "estimate", "price book"],
+    builds: "Reads an invented CSV table of unit rates with optional breakdown columns into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, SF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, breakdown gaps reported, coverage checked against the model (unmatched model codes and unused table rows), and the table pinned by its digest. Then prices the model with it. Writes nothing.",
+    topics: ["cost", "unit rates", "price list", "rate table", "CSV", "spreadsheet", "import", "estimate", "price book", "breakdown", "breakdownGaps", "coverage", "unused rows"],
   },
   {
     name: "reconcile-check-report",
@@ -1436,6 +1493,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the named regions of the Showcase's synthetic plan-and-detail page and records shaft S1's width inside Detail 3 at the detail's own scale, not the page's. A measurement across the detail's edge would be refused. The measurement stays pending and the model's quantities are unchanged.",
     fixture: "showcase",
     topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
+  },
+  {
+    name: "reference-stretched-scale",
+    title: "Stretched scan calibration with independent X and Y scales",
+    builds: "Links a synthetic scanned PDF stretched 4% vertically, calibrates X and Y axes separately with an independent diagonal check via documents.calibrateUnderlay, names a stretched detail inset via documents.calibrateReferenceRegion, and records a diagonal length and a floor area with a shaft deduction. Pending evidence only; model quantities are unchanged.",
+    topics: ["reference measurement", "PDF takeoff", "stretched scan", "anisotropic scale", "X Y scale", "diagonal check", "mixed scale", "region scale", "calibrateUnderlay"],
   },
   {
     name: "fire-evidence",
@@ -1485,6 +1548,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pro forma", "development pro forma", "yield on cost", "residual land value", "noi", "cap rate", "rent", "units", "parking stalls", "gsf", "mixed-use", "phasing", "developer", "feasibility"],
   },
   {
+    name: "development-cash-flow",
+    title: "Monthly development cash flow and unlevered IRR",
+    builds: "Draws a 24,000 SF residential building in a dated construction stage and compares a 12-month build against a 24-month build with cost.cashFlow: identical $7.0M total development cost ($1.0M land in month 0, $6.0M build spread evenly), $600k/yr stabilized NOI, 6-month linear lease-up and sale 18 months after build ends at a 6% cap rate ($10.0M value), showing ~24.1% vs ~18.1% annual unlevered IRR, peak cash needed, equity multiple and exact cent reconciliation. Placeholder assumptions stay in the script; nothing financial is stored in the model.",
+    topics: ["cash flow", "monthly cash flow", "irr", "unlevered irr", "equity multiple", "peak cash needed", "lease up", "pro forma", "development", "construction stage", "planned dates", "feasibility"],
+  },
+  {
     name: "utility-demand-letter",
     title: "Water and sewer demand for a utility service-availability letter",
     builds: "Draws eight dwelling units as spaces (Unit 1BR, Unit 2BR, Unit 3BR) with a pool and a clubhouse, saves each unit type's load template, then plumbing.serviceDemand reads the unit mix from the spaces and works total WSFU, peak gpm (ASHRAE Curve C), average-day gpd, the meter and service size, and the sewer flow by bedroom and use with its Harmon peak factor, every rate cited, and prints a preliminary utility demand summary on a sheet.",
@@ -1521,10 +1590,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bid leveling", "bid package", "bids per package", "trade", "scope", "scope gaps", "subcontractor", "hvac", "cost.compareBids", "cost.bidPackages"],
   },
   {
+    name: "bid-package-scope",
+    title: "Bid package scope cover sheet and furnish-and-install split",
+    builds: "Marks a deliberate furnish-and-install split across two packages with splitRole so shared elements land in deliberateSplits rather than doubleAssigned, reads one package's matching drawing sheets, unshown elements and open questions with cost.bidPackageScope, and places a live cover-sheet block on G-992 with cost.bidPackageScopeBlock and documents.placeCalcBlock. Quantities, drawings and open questions only; no amounts are stored or printed.",
+    topics: ["bid package", "bid package scope", "scope sheet", "cover sheet", "furnish and install", "deliberate split", "splitRole", "drawings index", "open questions", "unshown elements", "live block", "cost.bidPackageScope", "cost.bidPackageScopeBlock", "cost.bidPackages"],
+  },
+  {
     name: "version-delta",
     title: "Quantity change between two saved versions",
     builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",
     topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
+  },
+  {
+    name: "change-summary-sheet",
+    title: "Change summary sheet with opt-in pricing, carbon delta and drawing-set attachment",
+    builds: "Reads quantity changes, prices them privately with cost.priceDelta, computes embodied carbon A1-A3 deltas with cost.carbonDelta, builds a printable Change Summary sheet with documents.changeSummarySheet (amounts withheld unless showAmounts is true, unpriced and unfactored lines called out explicitly), attaches it to a saved drawing set, and verifies 0 collisions and 0 overhangs with documents.proofSheet.",
+    topics: ["change summary sheet", "change summary", "version delta", "opt-in pricing", "showAmounts", "embodied carbon", "carbon delta", "A1-A3", "kgCO2e", "cost.carbonDelta", "documents.changeSummarySheet", "drawing set", "sheet set", "print proof"],
   },
   {
     name: "stage-at",
@@ -1679,7 +1760,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "branch-approval-rule",
     title: "Branch approval rule",
-    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
+    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
     topics: ["branch", "branches", "approval", "approvals", "protected branch", "branch protection", "no approval on branch", "owner", "settings"],
   },
   {
@@ -1727,7 +1808,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-pull-requests",
     title: "Review a hosted model pull request",
-    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
+    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. Check lands_without_approval on the review’s own branch. The host records the assistant alongside the account holder.",
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {
@@ -2027,9 +2108,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "electrical-plan-symbols",
     title: "Review electrical symbols against the drawing legend",
-    builds: "Checks for wall receptacles that have no host or look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.",
+    builds: "Checks for wall switches, dimmers and receptacles without hosts, wall outlets that look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.",
     fixture: "showcase",
-    topics: ["wall-receptacle-host", "floating outlet", "unhosted receptacle", "electrical-plan-symbol-review", "wall receptacle", "boxed duplex", "floor box symbol", "GFCI symbol", "GFI dot", "square around outlet", "wall outlet symbol", "disconnect symbol", "boxed DS", "fixture symbols", "overlapping downlights", "reference legend", "checks.clashReport"],
+    topics: ["wall-control-host", "floating switch", "unhosted dimmer", "wall-receptacle-host", "floating outlet", "unhosted receptacle", "electrical-plan-symbol-review", "wall receptacle", "boxed duplex", "floor box symbol", "GFCI symbol", "GFI dot", "square around outlet", "wall outlet symbol", "disconnect symbol", "boxed DS", "fixture symbols", "overlapping downlights", "reference legend", "checks.clashReport"],
   },
   {
     name: "lighting-control-symbols",
@@ -2197,9 +2278,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "anchor-drill-points",
     title: "Ceiling anchor drill points",
-    builds: "List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with slab edge, beam and opening distances and flags. Changes nothing unless onSheet is on: then each support's holes go on a new sheet as a live list (routes.placeAnchorPoints).",
+    builds: "List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with any anchor type and embedment recorded on the support or its type, slab edge, beam and opening distances and flags, plus optional per-run support spacing against maxSpacingFt. Changes nothing unless onSheet is on: then each support's holes go on a new sheet as a live list (routes.placeAnchorPoints).",
     fixture: "showcase",
-    topics: ["anchor points", "drill points", "hanger anchors", "drilling robot", "layout points", "trapeze rods", "ceiling inserts", "slab underside", "anchor points on a sheet"],
+    topics: ["anchor points", "drill points", "hanger anchors", "drilling robot", "layout points", "trapeze rods", "ceiling inserts", "slab underside", "anchor points on a sheet", "anchor type", "anchor embedment", "hanger spacing", "support spacing"],
   },
   {
     name: "service-runs",
@@ -2353,6 +2434,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
   },
   { name: "plant-list", title: "Check a plant list against the plants", builds: "A small bed of grass and a palm, a count of what is planted with what each plant is missing, the blanks filled in, and the list as a live block on a new sheet.", topics: ["plant list", "count plants", "plant schedule", "landscape", "missing plant data", "duplicate plants", "live block", "C-124"] },
+  { name: "path-network", title: "Review a network of walks", builds: "A main walk with a branch over ground that isn't level, paved with slabs. The review finds the join, the loose ends, the length that is too steep for the limits given and the part with no paving, then the paving is widened and its quantity changes.", topics: ["civil.pathReview", "path network", "walkway", "hardscape", "running slope", "cross slope", "paving quantity"] },
   { name: "planting-along", title: "Plant beside a path", builds: "Two rows of a weighted mix beside a bent path, standing on sloping ground, with a bench kept clear and the places the ground doesn't reach left empty. A second run plants nothing. Then the mulch for one bed at a stated depth.", topics: ["civil.plantingAlong", "civil.mulch", "path planting", "plants along a path", "row of plants", "slope", "terrain", "mulch", "C-142"] },
   { name: "planting-mix", title: "Plant a bed with a weighted mix of plants", builds: "A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.", topics: ["planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant", "plant spacing", "groundcover", "C-128"] },
   { name: "slope-tie-in", title: "Slope a pad out to existing ground", builds: "A sample pad above level ground, its slopes out to the ground, the daylight line where they land, the graded surface and its fill, and a live table on a new sheet.", topics: ["daylight", "daylight line", "tie-in", "side slope", "embankment", "grading", "earthwork", "pad", "live block", "C-126"] },
@@ -2475,6 +2557,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
+  {
+    name: "site-yield-unit-mix",
+    title: "Site yield study with unit mix, step-backs and derived setbacks",
+    fixture: "showcase",
+    builds: "Works Parcel B-1's yield from setbacks derived off the parcel outline, with an upper-storey step-back inset and a 3-type residential unit mix (Studio, 1BR, 2BR) with per-type parking ratios, reporting per-storey gross/net areas and reconciled unit counts. Reads only.",
+    topics: ["civil.yieldStudy", "site yield", "unit mix", "step-backs", "upper-storey footprint", "derived setbacks", "zoning envelope", "parking ratio", "residual area"],
+  },
   { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",
@@ -2558,6 +2647,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Re-grade a sewer to a revised utility survey",
     builds: "Lays an 8\" sanitary pipe and links two DXF survey revisions; the second re-shoots it 40 mm lower downstream, drawn the other way. civil.regradeToCadSurvey holds the upstream end, which still matches, and grades the pipe with routes.slope so its downstream invert lands on the survey; plan position is kept. Reviews the pipe against the survey before and after.",
     topics: ["civil.regradeToCadSurvey", "civil.reviewCadUtilityRevision", "routes.slope", "re-grade", "regrade", "utility survey", "survey revision", "dxf", "invert", "sewer"],
+  },
+  {
+    name: "cad-survey-add-join-pipe",
+    title: "Add a new surveyed site pipe from CAD and join it to an open end",
+    builds: "Lays an existing 8\" PVC site water main and links a 3D DXF survey revision containing a new surveyed extension on layer W-NEW. civil.addCadSurveyPipe places the new pipe copying size, material, service/system and OD from the existing water pipe, records start and end inverts, and leaves both ends unconnected. civil.joinCadSurveyPipe then joins its matching collinear start end to the existing main's open end via connect_runs.",
+    topics: ["civil.addCadSurveyPipe", "civil.joinCadSurveyPipe", "connect_runs", "utility survey", "survey revision", "new pipe", "join pipe", "open end", "dxf", "water", "invert"],
   },
   {
     name: "terrain-wall-contact",
@@ -2980,6 +3075,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
   },
   {
+    name: "lateral-wind-diaphragm-shearwall",
+    title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
+    builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",
+    topics: ["structural calc", "wind", "wind pressure", "wind mwfrs", "mwfrs", "directional procedure", "asce 7", "asce 7-22", "velocity pressure", "qz", "qh", "gcpi", "diaphragm", "diaphragm shear", "chord force", "shear wall", "shear wall unit shear", "unit shear", "hold-down", "hold down", "hold-down tension", "overturning", "lateral load", "calc block", "S-702", "S-703"],
+  },
+  {
+    name: "geotech-bearing-settlement",
+    title: "Geotechnical bearing capacity, consolidation and immediate settlement",
+    builds: "Read-only: runs struct.geo_bearing_capacity_general (Vesic/Meyerhof with water table adjustment), struct.geo_consolidation_settlement (1D Terzaghi primary consolidation across layered OC/NC clay) and struct.geo_immediate_settlement (elastic half-space settlement) via ctx.calc on synthetic soil inputs carrying explicit sources, and shows null + 'Not checked' warnings when optional demand/allowable inputs are omitted.",
+    topics: ["geotechnical", "bearing capacity", "general bearing capacity", "vesic", "meyerhof", "hansen", "water table", "consolidation settlement", "primary consolidation", "layered clay", "terzaghi", "immediate settlement", "elastic settlement", "steinbrenner", "shallow foundation", "footing settlement", "soil", "ctx.calc"],
+  },
+  {
+    name: "modeled-shear-wall",
+    title: "Modeled shear wall check (from modeled walls and openings)",
+    builds: "Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, sourced dead load and uplift, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.",
+    topics: ["structural calc", "shear wall", "modeled shear wall", "shear_wall_from_model", "struct.shear_wall_from_model", "wall openings", "solid piers", "unit shear", "overturning", "hold-down", "hold down tension", "aspect ratio", "lateral load", "calc block", "ctx.calc"],
+  },
+  {
     name: "load-calculation-report",
     title: "Load calculation report on a sheet",
     fixture: "showcase",
@@ -3114,8 +3227,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "vent-header-stacks",
     title: "Vent header joining three stacks",
-    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, and plumbing.sizeSystem's vent proposal: each stack vent sized by Table 906.1 on its stack's DFU at the base and its developed length to the open air (906.1), the header on the sum of the stacks and the length from the base of the most distant stack (904.5), each pipe naming its ventKind.",
-    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "stack", "size system"],
+    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, plumbing.sizeSystem's vent proposal (Table 906.1 on each stack's base DFU and 904.5 on the sum of connected stacks), and a vent schedule reading stack.vented_dfu and the vents_stacks relationship (listing and counting the drainage stacks served).",
+    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "vented_dfu", "stack.vented_dfu", "vents_stacks", "vented_by", "vtr", "vent schedule", "stack", "size system"],
   },
   {
     name: "project-materials-assemblies",
@@ -3186,6 +3299,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Steps through the 4D schedule and lists, period by period, the construction stages planned on site and the site safety zones in force (a zone with its own window, or one that follows a stage's planned dates), then writes the GeoJSON zone file for the period that holds a chosen day, in the saved survey system (C-129 on Showcase). A model with no survey basis gets the periods and what to set, with no file.",
     topics: ["site safety", "safety zones", "4d", "4d schedule", "construction stage", "series", "period", "time window", "crane swing", "excavation", "worker tracking", "geofence", "geojson", "site-zones-geojson", "civil.safetyZoneSeries", "site_safety.stage", "C-129"],
+  },
+  {
+    name: "site-safety-zone-moves",
+    title: "Site-safety zones with time windows and audience rules checked against moves",
+    builds: "Creates a 22 t excavator's 2.83 m tail-swing circle (swing_sector, trigger slewing, excluding people while permitting a signaller) and a yard pedestrian route (excluding machines), then runs checks.safetyZones to report breaches with the zone as witness, permitted roles, and clearances outside the live time window.",
+    topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "move check", "reversing", "slewing", "Pset_Risk", "IfcSpatialZone", "civil.createSafetyZone", "checks.safetyZones"],
   },
   {
     name: "questions-bcf",
@@ -3403,8 +3522,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "see-inside",
     title: "What is inside this wall here",
-    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
-    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill"],
+    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe measured end to end and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
+    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill", "building.measureDistance", "walk measurement"],
   },
   {
     name: "wall-layer-joints",
@@ -3656,6 +3775,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["insulation fit example", "roof insulation example", "insulation", "lining", "air gap", "penetration"],
   },
   {
+    name: "cad-revision-pair-check",
+    title: "Check two CAD and vector PDF revision pairs",
+    fixture: "showcase",
+    builds: "Cross-checks the four saved synthetic A-101 underlays and reports a new CAD partition missing from the reissued PDF.",
+    topics: ["CAD", "DXF", "DWG", "PDF", "revision compare", "underlay", "Showcase"],
+  },
+  {
     name: "wall-top-slab-clearance",
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
@@ -3663,9 +3789,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "ceiling-crossings",
-    title: "Cut the ceiling opening a roof ladder needs",
-    builds: "Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8\" x 0'-2 1/2\", and leaves a 4 in. post alone because a cover plate hides that joint. Cutting the opening with 2 in. to spare all round clears it.",
-    topics: ["ceiling opening", "through the ceiling", "ladder through ceiling", "roof ladder", "ceiling-no-opening", "ceiling hatch", "part through ceiling", "ceiling penetration", "ceiling cutout", "lay-in ceiling", "hard clash", "clash", "checks.clashReport", "edit_ceiling", "cover_up_to_in"],
+    title: "Cut the ceiling opening a roof ladder needs, and raise a low VAV box",
+    builds: "Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8\" x 0'-2 1/2\", and leaves a 4 in. post alone because a cover plate hides that joint. It also reports a VAV box, a type that goes above the ceiling, for hanging 3 in. below the tiles. Cutting the opening with 2 in. to spare all round and raising the box 4 in. clears both.",
+    topics: ["ceiling opening", "through the ceiling", "ladder through ceiling", "roof ladder", "ceiling-no-opening", "ceiling hatch", "part through ceiling", "ceiling penetration", "ceiling cutout", "lay-in ceiling", "hard clash", "clash", "checks.clashReport", "edit_ceiling", "cover_up_to_in", "equipment below the ceiling", "VAV box hangs below ceiling", "above-ceiling equipment", "ceiling_space"],
   },
   {
     name: "shell-crossings",
@@ -4036,6 +4162,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["3d view", "printed 3d view", "wall seam", "line above door", "gable wall", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
   },
   {
+    name: "linked-objects-by-trade",
+    title: "See whose work each linked object is",
+    builds: "Lists every object of the linked IFC files under the disciplines it belongs to, counted by discipline, then the plumbing ones by name with what the file said of them: class, type's class, subtype and systems. An object the file doesn't tell of is listed under every discipline. Showcase G-964 tabulates a small services file read this way. Makes no edits; with no linked IFC it says so.",
+    topics: ["linked", "linked model", "ifc", "discipline", "trade", "whose work", "plumbing", "mechanical", "electrical", "fire protection", "IfcFlowTerminal", "IfcDistributionSystem", "predefined type", "coordination"],
+  },
+  {
     name: "hide-linked-elements",
     title: "Hide one linked element in a view",
     builds: "Finds an IFC class with two or more elements on a linked model (proxies first), makes a 3D view around them, hides the first by GlobalId with `documents.hideLinkedElements` and renders it: the hidden one is gone and its neighbours of the same category still print. On the Showcase with its linked IFC files it hides the Classroom's exterior wall of rooms.ifc, as G-918 does; with no linked IFC it changes nothing.",
@@ -4076,6 +4208,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check a stair at its upper slab",
     builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",
     topics: ["stair", "arrival", "slab", "opening", "junctions", "coordination"],
+  },
+  {
+    name: "stair-landing-continuity",
+    title: "Verify stair entry and exit landing continuity and verification coverage",
+    builds: "Binds both lower entry and upper exit slabs on a stair, measures continuous usable contact width and a 50 mm upper gap with 5 mm tolerance, restores the slab, exempts the lower entry as not_applicable, and reports structured verification coverage.",
+    topics: ["stair", "stair continuity", "landing continuity", "verification coverage", "entry slab", "arrival slab", "exempt", "not_applicable", "unknown", "junctions", "coordination"],
   },
   {
     name: "stair-given-sizes",
@@ -4178,9 +4316,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "daylight-study",
-    title: "Daylight study of three rooms, overcast and sunny",
-    builds: "A 16 m by 5 m block in three rooms: an office with a south window, a store with no glazing and a court with no roof. Under a CIE overcast sky (building.daylight) the office gets its mean and minimum daylight factor and the share of its workplane at or above a 2 % threshold the script supplies; the store and the court are listed as not checked, with why. Then a sunny sky places the sun from the site at noon on 21 March 2027 (a blank model gets a sample site first). A study, not a certification. Sheet A-1125 shows the same study live for Showcase Level 1.",
-    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
+    title: "Daylight study per room: windows, sloped skylight and borrowed light",
+    builds: "Five rooms in a row: an office with a south window, a windowless alcove borrowing daylight from the office through an open doorway, a studio lit by a skylight with explicit visible transmittance in a sloped shed roof, a closed store with no glazing, and a court with no roof. Under a CIE overcast sky (building.daylight) the office, alcove and studio get mean and minimum daylight factor, source breakdown and share above a 2 % threshold; the store and court are listed as not checked with why. Then a sunny sky places the sun from the site at noon on 21 March 2027. A study, not a certification. Sheet A-1125 shows the live study and DF hatch bands on Showcase Level 1.",
+    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "skylight", "sloped roof", "roof glazing", "borrowed light", "open doorway", "cased opening", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
   },
   {
     name: "staged-unit-run",
@@ -4277,6 +4415,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Independent sheet numbering scopes for separate drawing packages",
     builds: "Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.",
     topics: ["numbering scope", "sheet numbering scope", "numberingScope", "same sheet number", "duplicate sheet number", "independent packages", "drawing packages", "documents.sheet", "documents.sheets"],
+  },
+  {
+    name: "cross-trade-feasibility",
+    title: "Inherited edit locks and cross-trade checkpoint feasibility",
+    builds: "Places a panelboard protected by an inherited parent edit lock, routes a supply duct clearing solids into or around its NEC 110.26 working space, and evaluates checks.feasibility for pass, fail (citing both duct and panel IDs) or explicit unknown when links are unread.",
+    topics: ["feasibility", "inherited edit locks", "indirect write", "checkpoint policy", "working space", "panel clearance", "cross-trade", "baseline finding", "authorized exception", "missing link", "unknown evidence"],
   },
 ];
 

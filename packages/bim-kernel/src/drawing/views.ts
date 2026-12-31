@@ -118,7 +118,9 @@ import { sheetAnnotationReferenceProblems } from "./annotation-ref-check";
 import { BREAKABLE_SHAPES, breakCuts, cutPrimitive, cutsOfItem } from "./break-cuts";
 import type { EarthContacts } from "./material-graphics";
 import { graphicsProfileOf, profiledPrimitive, sheetGraphicsProfileProblems, type GraphicsProfile } from "./graphics-profile";
-import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines, itemPath } from "../annotation/detailing";
+import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines, itemPath, type HatchPattern } from "../annotation/detailing";
+import { INSTALL_STATUS_HATCHES, installStatusClassMap } from "../construction/install-status-filter";
+import { isPlannedDate } from "../construction/stage-dates";
 import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
 import type { SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
@@ -154,7 +156,7 @@ import { linkedContextSolids } from "./linked-3d";
 import { replacedGlobalIds } from "../import/replaced-links";
 import { importSourceOf } from "../import/source-of";
 import { drawViewGraphics } from "../layout/view-graphics-point";
-import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
+import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, sectionGridHeadXs, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, planMarkTest, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
 import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
 import { modelFills, proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
@@ -778,6 +780,12 @@ function nearWindow(model: ModelState, p: Pick<Painter, "min" | "max">): (el: Bi
 
 // ── Display settings ─────────────────────────────────────────────────────────
 
+/** Pattern and paper-space spacing for a hatched element face or cut. */
+interface ElementHatchSpec {
+  readonly pattern: HatchPattern;
+  readonly spacingMm: number;
+}
+
 /** What a view's display settings resolve to, with defaults applied. */
 interface Display {
   readonly style: VisualStyle;
@@ -792,11 +800,13 @@ interface Display {
   lookOf(owner: string, category: ViewCategory | null): CategoryLook;
   /** What each face is filled with; null in a style that fills none. */
   readonly inks: SurfaceInks | null;
-  /** Whether the view hatches this element's seen faces (`hatchedElementIds`); null when it hatches none. */
-  readonly hatched: ((owner: string) => boolean) | null;
+  /** Hatch pattern for an element's seen faces or cuts (`installStatusFilter` or `hatchedElementIds`); null when the view hatches none. */
+  readonly hatchOf: ((owner: string) => ElementHatchSpec | null) | null;
   /** Remember an element drawn as a solid, so its own category overrides reach its pens. */
   note(el: BimElement): void;
 }
+
+const DEFAULT_FACE_HATCH: ElementHatchSpec = { pattern: "diagonal", spacingMm: 3 };
 
 function displayOf(model: ModelState, view: ViewElement): Display {
   const props = view.props ?? {};
@@ -811,13 +821,27 @@ function displayOf(model: ModelState, view: ViewElement): Display {
     const chain = elementCategoryChain(model.elements, el);
     return resolveChain(view, category === null || chain.includes(category) ? chain : [...chain, category]);
   };
+  const statusFilter = props.installStatusFilter;
+  const statusClasses =
+    statusFilter && statusFilter.hatch !== false && isPlannedDate(statusFilter.on)
+      ? installStatusClassMap(model.elements, statusFilter.on)
+      : null;
+  const hasExplicitHatch = Boolean(props.hatchedElementIds?.length);
+  const hatchOf: ((owner: string) => ElementHatchSpec | null) | null =
+    statusClasses || hasExplicitHatch
+      ? (owner) => {
+          const cls = statusClasses?.get(owner);
+          if (cls !== undefined) return INSTALL_STATUS_HATCHES[cls];
+          return hasExplicitHatch && hatchedById(props, owner) ? DEFAULT_FACE_HATCH : null;
+        }
+      : null;
   return {
     style: props.visualStyle ?? "hidden_line",
     detail: props.detailLevel ?? "medium",
     cutPattern: props.cutPattern ?? "cross",
     inks: fillsFaces(props.visualStyle ?? "hidden_line") ? new SurfaceInks(model, props.surfaceColors === "gray", props.visualStyle === "realistic") : null,
     cutFill: props.cutFill ?? "solid",
-    hatched: props.hatchedElementIds?.length ? (owner) => hatchedById(props, owner) : null,
+    hatchOf,
     dashed: (c) => all || (c !== null && some.has(c)),
     pen: (c, kind, fallback, owner) => (owner !== undefined ? lookOf(owner, c) : c ? categoryLook(view, c) : DEFAULT_LOOK).lineWeights[kind] ?? fallback,
     lookOf,
@@ -947,8 +971,8 @@ function circleAt(c: Vec2, r: number, line: (a: Vec2, b: Vec2, pen: Pen) => void
 
 /**
  * A load point on a run element's open end: a small circle at the end and its designator beside it (the "nub").
- * The view hides one like any other element: by id (`hiddenElementIds`) or by its class, Load points
- * (`categoryOverrides["mep.load_point"]`, the view's or its template's) (#1119).
+ * The view hides one like any other element: by id (`hiddenElementIds`), by its view category (`hiddenCategories: ["load_point"]`
+ * or `categoryOverrides.load_point`), or by its class (`categoryOverrides["mep.load_point"]`), on the view or its template (#1119).
  */
 function* planLoadPoints(model: ModelState, view: ViewElement, hostId: string, shownAs: DisplayResolver, scaleMm: number) {
   for (const lp of loadPointsOnHost(model.elements, hostId)) {
@@ -1709,18 +1733,19 @@ function drawPlan(
       if (key && key.length > 0) planKeys.push({ el, key });
     }
     const graphics = planGraphicsOf(el, elGraphicsCtx);
+    const needsBody = body || display.hatchOf?.(el.id) != null;
     if (graphics) {
       // If a pack-contributed kind explicitly returns no plan graphics for this view's discipline
       // (e.g. a site grading TIN on an MEP/arch plan), skip it completely so its 3D solid never
       // acts as an invisible hidden-line occluder erasing under-slab or underground runs!
       if (graphics.length === 0) continue;
-      if (body) bodies.push(el);
+      if (needsBody) bodies.push(el);
       // Looking up, a roof overhead has no linework, but its body still hides what stands on it.
       if (aboveCut?.(el)) continue;
       drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
       continue;
     }
-    if (body) bodies.push(el);
+    if (needsBody) bodies.push(el);
     if (aboveCut?.(el)) continue;
     if (ownerNotLoaded(el)) {
       drawStoredOutline(el, lineToned("halftone"));
@@ -2056,7 +2081,7 @@ function drawPlan(
       }
     }
   }
-  if (!fillsFaces(style) && pending.length === 0 && pendingInline.length === 0 && rises.length === 0 && maskedRunOwners.size === 0) {
+  if (!fillsFaces(style) && pending.length === 0 && pendingInline.length === 0 && rises.length === 0 && maskedRunOwners.size === 0 && !display.hatchOf) {
     const idx = flushParts();
     emitRunLabels();
     drawPlanForegroundUnderlays();
@@ -2090,17 +2115,19 @@ function drawPlan(
       continue;
     }
     let nearest = -Infinity;
+    const isHatched = display.hatchOf?.(el.id) !== null && display.hatchOf !== null;
     for (const f of projectedFaces) {
       if (!inks?.seeThrough(f)) index.add(f);
-      // The index keeps every occluder. Only fills and run masks need a second list.
-      if (inks || maskedRunOwners.has(f.owner)) faces.push(f);
+      // The index keeps every occluder. Only fills, run masks and hatched faces need a second list.
+      if (inks || maskedRunOwners.has(f.owner) || isHatched) faces.push(f);
       for (const q of f.poly) nearest = Math.max(nearest, q.near);
     }
     top.set(el.id, nearest);
-    if (inks) tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
+    if (inks || isHatched) tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
   }
   if (inks) fillFaces(p, facesInSight(faces, inks.seeThrough), inks.ink, (o) => tones.get(o) ?? "ink");
   if (!drawsEdges(style)) {
+    if (display.hatchOf && !p.noHiddenLines) drawFaceHatch(p, faces, display.hatchOf, index, (o) => tones.get(o) ?? "ink", projector);
     const idx = flushParts();
     emitRunLabels();
     drawPlanForegroundUnderlays();
@@ -2139,6 +2166,9 @@ function drawPlan(
       const mark = p.prims[i];
       if (mark?.kind === "text") p.prims[i] = markBesideMasks(mark, masks);
     }
+  }
+  if (display.hatchOf && hidesEdges(style) && !p.noHiddenLines) {
+    drawFaceHatch(p, faces, display.hatchOf, index, (o) => tones.get(o) ?? "ink", projector);
   }
   const beforeRuns = p.prims.length;
   // Run masks must be painted before the rim and interior of a rise.
@@ -3369,19 +3399,18 @@ export function sectionStyleGaps(model: ModelState, view: ViewElement): string[]
   return gaps;
 }
 
-/** Paper distance between the hatch lines on a hatched element's faces: wider than a cut's poche, so the part reads as hatched, not filled. */
-const FACE_HATCH_SPACING_PAPER_MM = 3;
-
 /**
- * The faces of the elements a view hatches (`hatchedElementIds`), crossed with the drafting regions' diagonal
- * (`hatchSegments`) at paper size, so a part reads on a black and white print where colour or a grey would not. Each
+ * The faces of the elements a view hatches (`installStatusFilter` or `hatchedElementIds`),
+ * crossed with monochrome drafting hatches (`hatchSegments`) at paper size, so progress or
+ * selected parts read on a black and white print where colour or a grey would not. Each
  * stroke lies on its face and is hidden where a nearer face covers it, as an edge is; only the face itself is ignored.
  */
-function drawFaceHatch(p: Painter, faces: readonly Face[], hatched: (owner: string) => boolean, index: FaceIndex, toneOf: (owner: string) => Tone, projector: Projector): void {
+function drawFaceHatch(p: Painter, faces: readonly Face[], hatchOf: (owner: string) => ElementHatchSpec | null, index: FaceIndex, toneOf: (owner: string) => Tone, projector: Projector): void {
   const saved = p.dash;
   p.dash = undefined;
   for (const face of faces) {
-    if (!hatched(face.owner)) continue;
+    const spec = hatchOf(face.owner);
+    if (!spec) continue;
     drawing(p, { elementId: face.owner });
     const tone = toneOf(face.owner);
     const onFace = (q: Vec2): ProjPoint => {
@@ -3390,9 +3419,9 @@ function drawFaceHatch(p: Painter, faces: readonly Face[], hatched: (owner: stri
       return { u, v, near: face.a * u + face.b * v + face.c };
     };
     const ring = face.poly.map((q) => ({ x: q.u / p.scale, y: q.v / p.scale }));
-    for (const [a, b] of hatchSegments(ring, "diagonal", FACE_HATCH_SPACING_PAPER_MM)) {
+    for (const [a, b, dash] of hatchSegments(ring, spec.pattern, spec.spacingMm)) {
       const split = splitHidden(onFace(a), onFace(b), index, undefined, (f) => f === face, projector.minEdgeMm);
-      for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, "thin", tone);
+      for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, "thin", tone, dash);
     }
   }
   drawing(p);
@@ -3492,7 +3521,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
 
   drawing(p);
   // Every face in sight is hatched, glass too (it hides nothing, but it shows); only the hiding ones cover the strokes.
-  if (display.hatched && hidesEdges(style) && !p.noHiddenLines) drawFaceHatch(p, faces, display.hatched, index, toneOf, projector);
+  if (display.hatchOf && hidesEdges(style) && !p.noHiddenLines) drawFaceHatch(p, faces, display.hatchOf, index, toneOf, projector);
   if (contextIndex && drawsEdges(style) && !p.noHiddenLines) {
     const ci = contextIndex;
     p.dash = undefined;
@@ -3597,8 +3626,17 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
   // Pass 2: unified building cut poché fill over internal seam lines (preserves crisp outer heavy contours).
   for (const f of archCutFills) {
     drawing(p, { elementId: f.owner });
-    pocheIn(p, f.poly, CUT_GREY, f.tone);
-    if (f.materials && f.materials.length > 0) drawCutMaterials(p, f.poly, f.materials, f.tone);
+    const statusHatch = display.hatchOf?.(f.owner) ?? null;
+    if (statusHatch && !p.noHiddenLines) {
+      pocheIn(p, f.poly, 0.94, f.tone);
+      const ring = clipPolyToWindow(hull2(f.poly), p.min, p.max).map((q) => ({ x: q.x / p.scale, y: q.y / p.scale }));
+      for (const [a, b, dash] of hatchSegments(ring, statusHatch.pattern, statusHatch.spacingMm)) {
+        lineIn(p, { x: a.x * p.scale, y: a.y * p.scale }, { x: b.x * p.scale, y: b.y * p.scale }, "thin", f.tone, dash);
+      }
+    } else {
+      pocheIn(p, f.poly, CUT_GREY, f.tone);
+      if (f.materials && f.materials.length > 0) drawCutMaterials(p, f.poly, f.materials, f.tone);
+    }
   }
   drawStyledCuts(p, styledCuts);
   // What is inside the cut bodies, over their fill: outlines past the cut first, then the cut itself.
@@ -3934,24 +3972,37 @@ function drawSectionGridLines(model: ModelState, view: ViewElement, p: Painter, 
   const r = 3.8;
   const yBot = p.min.y + 1.5 * p.scale;
   const yTop = p.max.y - (r * 2 + 1.2) * p.scale;
+  const crossings = [];
   for (const g of grids) {
     if (hidden(model, view, g) || !shownAs(g).visible) continue;
     for (const u of sectionGridOffsets(g, cutStart, cutEnd, cutLen, p.min.x, p.max.x)) {
-      drawing(p, { elementId: g.id });
-      const pBot = p.toPaper({ x: u, y: yBot });
-      const pTop = p.toPaper({ x: u, y: yTop });
-      p.prims.push({ kind: "line", a: pBot, b: pTop, pen: "thin", tone: "halftone", dash: [6, 1.5, 1, 1.5] });
-      const c = { x: pTop.x, y: pTop.y - r };
-      const ring: Vec2[] = [];
-      for (let i = 0; i < 24; i++) {
-        const ang = (i / 24) * Math.PI * 2;
-        ring.push({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) });
-      }
-      p.prims.push({ kind: "fill", points: ring, grey: 1 });
-      forEachRingEdge(ring, (a, b) => p.prims.push({ kind: "line", a, b, pen: "thin" }));
-      p.prims.push({ kind: "text", at: { x: c.x, y: c.y + 1.0 }, text: g.label, size: 2.6, anchor: "middle", bold: true });
+      const top = p.toPaper({ x: u, y: yTop });
+      crossings.push({ id: g.id, label: g.label, x: top.x, top, bottom: p.toPaper({ x: u, y: yBot }) });
     }
   }
+  const heads = sectionGridHeadXs(crossings, r, p.toPaper(p.min).x, p.toPaper(p.max).x);
+  crossings.forEach((g, i) => {
+    drawing(p, { elementId: g.id });
+    const x = heads[i] ?? g.x;
+    // Start all jogs at the same height to keep adjacent leaders from crossing.
+    const room = Math.max(0, g.bottom.y - g.top.y);
+    const jog = x === g.x ? 0 : Math.min(8, room / 2);
+    const shoulder = { x: g.x, y: g.top.y + jog };
+    p.prims.push({ kind: "line", a: g.bottom, b: shoulder, pen: "thin", tone: "halftone", dash: [6, 1.5, 1, 1.5] });
+    if (jog) {
+      const elbow = { x, y: g.top.y + Math.min(jog / 2, GRID_HEAD_STUB_MM) };
+      p.prims.push({ kind: "line", a: shoulder, b: elbow, pen: "thin" }, { kind: "line", a: elbow, b: { x, y: g.top.y }, pen: "thin" });
+    }
+    const c = { x, y: g.top.y - r };
+    const ring: Vec2[] = [];
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
+      ring.push({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) });
+    }
+    p.prims.push({ kind: "fill", points: ring, grey: 1 });
+    forEachRingEdge(ring, (a, b) => p.prims.push({ kind: "line", a, b, pen: "thin" }));
+    p.prims.push({ kind: "text", at: { x: c.x, y: c.y + 1.0 }, text: g.label, size: 2.6, anchor: "middle", bold: true });
+  });
   drawing(p);
 }
 
@@ -5220,8 +5271,12 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
       }
       continue;
     }
+    const resolvedPlacedView = resolveViewElement(model.elements, view);
+    if (resolvedPlacedView.props?.installStatusFilter) {
+      readKinds.add("construction_stage");
+    }
     if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
-      const drawnView = resolveViewElement(model.elements, view);
+      const drawnView = resolvedPlacedView;
       offLevel ??= withDefaultModelStatePacks(model, drawnOffTheirLevel);
       for (const name of otherLevelFloors(model, view).keys()) levels.add(name);
       if (drawnView.props?.discipline) drawnPlanViews.push(drawnView);
