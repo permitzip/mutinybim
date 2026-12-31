@@ -13562,6 +13562,54 @@ export interface ExportModelSpec {
   /** Format "metrics-json" only: optional registered \`METRICS_SECTION_POINT\` sections attached to the metrics package. */
   readonly metricSections?: readonly MetricsSectionRequest[];
 }
+/** Resolved scope returned on \`documents.exportReport\`. */
+export type ExportScope =
+  | { readonly kind: "model" }
+  | { readonly kind: "level"; readonly levelId: string }
+  | { readonly kind: "elements"; readonly ids: readonly string[] }
+  | { readonly kind: "view"; readonly viewId: string }
+  | { readonly kind: "sheet"; readonly sheetId: string };
+/** Records an export target left out of its file, grouped by kind and reason. */
+export interface ExportSkippedKind { readonly kind: string; readonly label: string; readonly count: number; readonly reason: string }
+/** One element an export target approximates rather than writing verbatim, and why. */
+export interface ExportApproximation { readonly elementId: string; readonly entity: string; readonly kind: string; readonly why: string }
+/** Scope selector accepted by \`documents.exportReport\`. */
+export type ExportReportScopeSpec = "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string };
+/** Inputs for \`documents.exportReport\`: preflight report for any registered export format (\`"glb"\`, \`"obj"\`, \`"stl"\`, \`"usdz"\`, \`"dwg"\`, \`"dxf"\`, \`"ifc"\`, or \`"<pack>.<name>"\`). */
+export interface ExportReportSpec {
+  readonly format: string;
+  readonly scope?: ExportReportScopeSpec;
+  readonly levelId?: string;
+  readonly viewId?: string;
+  readonly sheetId?: string;
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
+  readonly include4d?: boolean;
+  readonly detail?: "fine" | "medium" | "coarse";
+  readonly centerAtOrigin?: boolean;
+  readonly unit?: "m" | "mm" | "in" | "ft";
+  readonly upAxis?: "y" | "z";
+  readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
+  readonly mode?: "3d" | "2d";
+  readonly scaleDenominator?: 1 | 10 | 20 | 30 | 50;
+  readonly options?: Readonly<Record<string, unknown>>;
+}
+/** Preflight export report returned by \`documents.exportReport\` from the writer itself, with no file written. */
+export interface ExportReportRead {
+  readonly target: string;
+  readonly targetLabel: string;
+  readonly modelId: string;
+  readonly revision: number;
+  readonly scope: ExportScope;
+  readonly summary: string;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly warnings: readonly string[];
+  readonly skipped: readonly ExportSkippedKind[];
+  readonly approximated: readonly ExportApproximation[];
+  readonly notes: readonly string[];
+  readonly schema?: string;
+  readonly byEntity?: Readonly<Record<string, number>>;
+  readonly coverage?: Readonly<Record<string, ExportClassCoverage>>;
+}
 /** \`documents.metricsPackage\` and format "metrics-json": built-in reads or registered add-on reads (such as \`"mech.design_value"\`). */
 export type MetricReadId = "quantity.total" | "elements.count" | "questions.count" | "analysis.value" | (string & {});
 /** One metric: an id unique in the set, the read it names and that read's options beside it. Unknown options are refused. */

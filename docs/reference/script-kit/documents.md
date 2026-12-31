@@ -158,6 +158,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by live ID, then number, then unique title, in that order).
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }), one standalone view (plan, section, elevation, 3D, detail, drafting, or schedule) as a review PDF sized to the view at its scale with `documents.exportModel(ctx, { format: "pdf", scope: { view: "Floor Plan - Level 1" } })`, one combined PDF in list order with `scope: { sheets: ["M-201", "M-101"] }` (unique saved sheet IDs or numbers), or a saved native sheet set in its authored print order with `scope: { sheetSet: "Permit Set" }` (by saved set ID or name; see `documents.sheetSet` and `sheet-sets`).
+- [`documents.exportReport`](#documentsexportreport): Preflight report for any registered export format (`glb`, `obj`, `stl`, `usdz`, `dwg`, `dxf`, `ifc`, or `<pack>.<name>`) that implements `report()`: runs the target's exact export pass without emitting bytes and returns `summary`, `counts`, `warnings`, `skipped` (records left out by kind and reason), `approximated` (elements simplified, flattened to 2D, using placeholder boxes, or omitting detailed 3D part models), `notes`, and format-specific `schema`, `byEntity`, and `coverage`.
 - [`documents.layoutPoints`](#documentslayoutpoints): Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall), wall sleeves (plain wall openings, code sleeve), floor sleeves and slab openings (`"floor_sleeve"`: slab holes, hosted slab voids, and parts cast into a slab, code floor_sleeve), column centres at column base elevation (`"column_center"` or `{ columns: ids }`, code column_center), the insertion point of named parts (`{ parts: ids }`, code part) and the ceiling anchor drill points of run supports (`"anchors"` or `{ anchors: supportIds }`, code anchor, carrying optional anchorType and embedmentMm / embedment when recorded; needs reads: { all: true }).
 - [`documents.setLayoutPointName`](#documentssetlayoutpointname): Store or clear an explicit stable total-station point ID (`layout.point_name`, 1 to 40 characters without commas, quotes or line breaks) on any element (column, wall, wall sleeve, slab, part, support) via set_element_values so field layout points keep the exact same point name (e.g. `PT-101`, `COL-A1`) across re-exports even when other elements are added or removed.
 - [`documents.layoutPointsSheet`](#documentslayoutpointssheet): Create a live field layout sheet on one level pairing a floor plan with crosshair point markers and collision-free point name labels alongside a live coordinate table (POINT, CODE, NORTHING, EASTING, ELEV. plus survey basis and model revision footer).
@@ -7237,6 +7238,37 @@ export default defineScript({
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.exportReport
+
+Preflight report for any registered export format (`glb`, `obj`, `stl`, `usdz`, `dwg`, `dxf`, `ifc`, or `<pack>.<name>`) that implements `report()`: runs the target's exact export pass without emitting bytes and returns `summary`, `counts`, `warnings`, `skipped` (records left out by kind and reason), `approximated` (elements simplified, flattened to 2D, using placeholder boxes, or omitting detailed 3D part models), `notes`, and format-specific `schema`, `byEntity`, and `coverage`. Accepts `scope` (`"model"`, `{ level }`, `{ elements }`, `{ view }`, or `{ sheet }`) or shorthand `levelId`, `viewId`, `sheetId`, plus format options (`detail`, `unit`, `upAxis`, `version`, `mode`, `centerAtOrigin`, `scaleDenominator`, `schema`, `include4d`, `options`). Strictly read-only: writes no file and makes no edit. Requires `reads: { all: true }`.
+
+```ts
+exportReport(ctx: ScriptContext, spec: ExportReportSpec): ExportReportRead
+```
+
+Topics: export report, export preflight, preflight export, glb, gltf, obj, stl, usdz, dwg, dxf, ifc, skipped, approximated, left out, omitted, detailed model, warnings, 3d export, cad export, mesh export, documents.exportReport
+
+Search phrases: what will a GLB export skip or approximate, GLB export report, DWG export report, DXF export report, preflight report for DWG or GLB export, what does a 3D mesh export leave out, check CAD export warnings and skipped elements, export report before exporting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const glb = documents.exportReport(ctx, { format: "glb", scope: "model", detail: "medium" });
+    const dxf = documents.exportReport(ctx, { format: "dxf", scope: "model", mode: "2d", unit: "in" });
+    ctx.report("GLB preflight", { summary: glb.summary, counts: glb.counts, skipped: glb.skipped, approximated: glb.approximated.slice(0, 10), warnings: glb.warnings });
+    ctx.report("DXF preflight", { summary: dxf.summary, counts: dxf.counts, skipped: dxf.skipped, approximated: dxf.approximated.slice(0, 10), warnings: dxf.warnings });
   },
 });
 ```

@@ -184,6 +184,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["CivilExportLandXmlFileSpec", "Same<K.CivilExportLandXmlFileSpec, NonNullable<Parameters<typeof R.civil.exportLandXmlFile>[1]>>"],
   ["RadianceExportFileSpec", "Same<K.RadianceExportFileSpec, NonNullable<Parameters<typeof R.electrical.exportRadianceFile>[1]>>"],
   ["ExportModelSpec", "Same<K.ExportModelSpec, NonNullable<Parameters<typeof R.documents.exportModel>[1]>>"],
+  ["ExportReportSpec", "Same<K.ExportReportSpec, Parameters<typeof R.documents.exportReport>[1]>"],
+  ["ExportReportRead", "Same<K.ExportReportRead, ReturnType<typeof R.documents.exportReport>>"],
   ["SheetLayoutItemBox", "Same<K.SheetLayoutItemBox, R.SheetLayoutItemBox>"],
   ["InsertDisconnectSpec", "Same<K.InsertDisconnectSpec, R.InsertDisconnectSpec>"],
   ["InsertDisconnectResult", "Same<K.InsertDisconnectResult, R.InsertDisconnectResult>"],

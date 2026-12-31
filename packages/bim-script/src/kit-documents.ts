@@ -1,5 +1,7 @@
 import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
+import { ExportTargetError, exportReportOf, type ExportApproximation, type ExportClassCoverage, type ExportScope, type ExportSkippedKind } from "@permitzip/bim-kernel/formats";
+export type { ExportApproximation, ExportClassCoverage, ExportScope, ExportSkippedKind };
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { runClashCheck } from "./kit-checks";
@@ -3406,6 +3408,24 @@ const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
   upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, designValue: true, metricSections: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true, options: true,
 });
+const EXPORT_REPORT_OPTIONS = knownOptionKeys<ExportReportSpec>({
+  format: true,
+  scope: true,
+  levelId: true,
+  viewId: true,
+  sheetId: true,
+  schema: true,
+  include4d: true,
+  detail: true,
+  centerAtOrigin: true,
+  unit: true,
+  upAxis: true,
+  version: true,
+  mode: true,
+  scaleDenominator: true,
+  options: true,
+});
+const EXPORT_REPORT_SCOPE_KEYS = new Set(["level", "elements", "view", "sheet"]);
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const CAD_OPENING_OPTIONS = knownOptionKeys<OpeningFromCadSpec>({
   underlay: true, line: true, wall: true, openingLayers: true, height: true, sill: true, tolerance: true, id: true, mark: true,
@@ -4165,6 +4185,66 @@ export interface ExportModelSpec {
   readonly metricSections?: readonly MetricsSectionRequest[];
   /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT` writers (for example LandXML `linearUnit`/`includeSurfaces`/`includeAlignments` or Radiance `skyModel`/`sunAzimuthDeg`/`sunElevationDeg`/`includeLuminaires`/`gridSpacingFt`/`workplaneHeightIn`). */
   readonly options?: Readonly<Record<string, unknown>>;
+}
+
+/** Scope selector for `documents.exportReport`. */
+export type ExportReportScopeSpec =
+  | "model"
+  | { readonly level: string }
+  | { readonly elements: readonly string[] }
+  | { readonly view: string }
+  | { readonly sheet: string };
+
+/** Inputs for `documents.exportReport`: what an export would write, skip, and approximate, without emitting bytes. */
+export interface ExportReportSpec {
+  /** Registered export format id (`"glb"`, `"obj"`, `"stl"`, `"usdz"`, `"dwg"`, `"dxf"`, `"ifc"`, or `"<pack>.<name>"`). */
+  readonly format: string;
+  /** Scope to inspect: `"model"` (default), `{ level }`, `{ elements }`, `{ view }`, or `{ sheet }`. Mutually exclusive with `levelId`, `viewId`, and `sheetId`. */
+  readonly scope?: ExportReportScopeSpec;
+  /** Shorthand for `scope: { level: levelId }`. */
+  readonly levelId?: string;
+  /** Shorthand for `scope: { view: viewId }`. */
+  readonly viewId?: string;
+  /** Shorthand for `scope: { sheet: sheetId }`. */
+  readonly sheetId?: string;
+  /** IFC only: `"IFC4"` or `"IFC4X3_ADD2"` (default). */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
+  /** IFC only, whole-model IFC4X3_ADD2: include construction stages as a work schedule. */
+  readonly include4d?: boolean;
+  /** Geometry detail level for 3D mesh and CAD exports (`"fine"` | `"medium"` | `"coarse"`). */
+  readonly detail?: "fine" | "medium" | "coarse";
+  /** Shift horizontal center to `(0, 0)` with base at `z = 0`. */
+  readonly centerAtOrigin?: boolean;
+  /** Linear unit for OBJ/STL/DWG/DXF exports (`"m"` | `"mm"` | `"in"` | `"ft"`). */
+  readonly unit?: "m" | "mm" | "in" | "ft";
+  /** Up-axis for OBJ exports (`"y"` | `"z"`). */
+  readonly upAxis?: "y" | "z";
+  /** File version for DWG/DXF exports (`"AC1015"` | `"AC1018"` | `"AC1024"` | `"AC1032"`). */
+  readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
+  /** CAD export mode for model/level/elements scopes: `"3d"` (default) or `"2d"`. */
+  readonly mode?: "3d" | "2d";
+  /** USDZ scale denominator (`1` | `10` | `20` | `30` | `50`). */
+  readonly scaleDenominator?: 1 | 10 | 20 | 30 | 50;
+  /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT`. */
+  readonly options?: Readonly<Record<string, unknown>>;
+}
+
+/** Preflight report returned by `documents.exportReport` from the target's own `report()` hook. */
+export interface ExportReportRead {
+  readonly target: string;
+  readonly targetLabel: string;
+  readonly modelId: string;
+  readonly revision: number;
+  readonly scope: ExportScope;
+  readonly summary: string;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly warnings: readonly string[];
+  readonly skipped: readonly ExportSkippedKind[];
+  readonly approximated: readonly ExportApproximation[];
+  readonly notes: readonly string[];
+  readonly schema?: string;
+  readonly byEntity?: Readonly<Record<string, number>>;
+  readonly coverage?: Readonly<Record<string, ExportClassCoverage>>;
 }
 
 /** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
@@ -9694,6 +9774,174 @@ export const documents = {
     });
     ctx.export(req);
     return req;
+  },
+  /**
+   * Read-only preflight export report for any registered export target that implements `report()`
+   * (`"glb"`, `"obj"`, `"stl"`, `"usdz"`, `"dwg"`, `"dxf"`, `"ifc"`, or `"<pack>.<name>"`):
+   * returns the exact `summary`, `counts`, `warnings`, `skipped`, `approximated`, `notes`,
+   * and (when the format provides them) `schema`, `byEntity`, and `coverage` that writing the
+   * file would produce, without emitting bytes or mutating the model. Requires `reads: { all: true }`.
+   */
+  exportReport(ctx: ScriptContext, spec: ExportReportSpec): ExportReportRead {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+      throw new ScriptRunError('documents.exportReport needs { format: "glb" | "obj" | "stl" | "usdz" | "dwg" | "dxf" | "ifc", ... }.');
+    }
+    assertKnownOptions(spec, EXPORT_REPORT_OPTIONS, "documents.exportReport");
+    if (typeof spec.format !== "string" || !spec.format.trim()) {
+      throw new ScriptRunError('documents.exportReport requires a non-empty format such as "glb", "obj", "stl", "usdz", "dwg", "dxf", or "ifc".');
+    }
+    const target = spec.format.trim().toLowerCase();
+    const scopeInputs = [
+      spec.scope !== undefined,
+      spec.levelId !== undefined,
+      spec.viewId !== undefined,
+      spec.sheetId !== undefined,
+    ].filter(Boolean).length;
+    if (scopeInputs > 1) {
+      throw new ScriptRunError("documents.exportReport: specify at most one of scope, levelId, viewId, or sheetId.");
+    }
+    if (spec.options !== undefined && (typeof spec.options !== "object" || spec.options === null || Array.isArray(spec.options))) {
+      throw new ScriptRunError("documents.exportReport: options must be a plain object.");
+    }
+    let rawScope: ExportReportScopeSpec = "model";
+    if (spec.levelId !== undefined) {
+      if (typeof spec.levelId !== "string" || !spec.levelId.trim()) throw new ScriptRunError("documents.exportReport: levelId must be a non-empty string.");
+      rawScope = { level: spec.levelId };
+    } else if (spec.viewId !== undefined) {
+      if (typeof spec.viewId !== "string" || !spec.viewId.trim()) throw new ScriptRunError("documents.exportReport: viewId must be a non-empty string.");
+      rawScope = { view: spec.viewId };
+    } else if (spec.sheetId !== undefined) {
+      if (typeof spec.sheetId !== "string" || !spec.sheetId.trim()) throw new ScriptRunError("documents.exportReport: sheetId must be a non-empty string.");
+      rawScope = { sheet: spec.sheetId };
+    } else if (spec.scope !== undefined) {
+      if (spec.scope !== "model") {
+        if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) {
+          throw new ScriptRunError('documents.exportReport: scope must be "model", { level }, { view }, { sheet }, or { elements }.');
+        }
+        assertKnownOptions(spec.scope, EXPORT_REPORT_SCOPE_KEYS, "documents.exportReport scope");
+        const scopeKeys = Object.keys(spec.scope);
+        if (scopeKeys.length !== 1) {
+          throw new ScriptRunError('documents.exportReport: scope object must specify exactly one of level, view, sheet, or elements.');
+        }
+      }
+      rawScope = spec.scope;
+    }
+
+    return onCompleteWorking(ctx, "documents.exportReport", (model) => {
+      const slice = sliceOf(ctx);
+      if (slice?.exportMeshLimit) {
+        throw new ScriptRunError("The model's imported meshes exceed this script runner's memory allowance for an accurate export report. Read the host's export report instead.");
+      }
+      let scope: ExportScope;
+      if (rawScope === "model") {
+        scope = { kind: "model" };
+      } else if ("level" in rawScope) {
+        const wanted = rawScope.level.trim();
+        const direct = model.elements[wanted];
+        let level = direct && direct.kind === "level" ? direct : undefined;
+        if (!level) {
+          const lower = wanted.toLowerCase();
+          for (const el of Object.values(model.elements)) {
+            if (el.kind === "level" && el.name.toLowerCase() === lower) {
+              level = el;
+              break;
+            }
+          }
+        }
+        if (!level) throw new ScriptRunError(`Level "${rawScope.level}" was not found.`);
+        scope = { kind: "level", levelId: level.id };
+      } else if ("view" in rawScope) {
+        const v = viewIn(model, rawScope.view, "exportReport");
+        scope = { kind: "view", viewId: v.id };
+      } else if ("sheet" in rawScope) {
+        const sheet = resolveSheetElement(ctx, model, rawScope.sheet);
+        scope = { kind: "sheet", sheetId: sheet.id };
+      } else {
+        if (!isReadonlyArray(rawScope.elements) || rawScope.elements.length === 0) {
+          throw new ScriptRunError("documents.exportReport elements scope requires at least one element id, part type id, or part mark.");
+        }
+        const resolvedIds: ElementId[] = [];
+        const seen = new Set<string>();
+        let byName: Map<string, string> | undefined;
+        for (const ref of rawScope.elements) {
+          const trimmed = ref.trim();
+          if (!trimmed) continue;
+          const direct = model.elements[trimmed];
+          if (direct && !("deleted" in direct && direct.deleted)) {
+            if (!seen.has(direct.id)) {
+              seen.add(direct.id);
+              resolvedIds.push(direct.id);
+            }
+            continue;
+          }
+          if (!byName) {
+            byName = new Map<string, string>();
+            for (const el of elementsOfKind(model.elements, "part", "part_type")) {
+              if ("deleted" in el && el.deleted) continue;
+              const name = (el.kind === "part" ? el.mark : el.definition.typeName).trim().toLowerCase();
+              if (!byName.has(name)) byName.set(name, el.id);
+            }
+          }
+          const finalId = byName.get(trimmed.toLowerCase()) ?? trimmed;
+          if (!seen.has(finalId)) {
+            seen.add(finalId);
+            resolvedIds.push(asElementId(finalId));
+          }
+        }
+        if (resolvedIds.length === 0) {
+          throw new ScriptRunError("documents.exportReport elements scope resolved no non-empty ids.");
+        }
+        scope = { kind: "elements", ids: resolvedIds };
+      }
+
+      const mergedOptions: Record<string, unknown> = {
+        ...(spec.options ?? {}),
+        ...(spec.schema !== undefined ? { schema: spec.schema } : {}),
+        ...(spec.include4d !== undefined ? { include4d: spec.include4d } : {}),
+        ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
+        ...(spec.centerAtOrigin !== undefined ? { centerAtOrigin: spec.centerAtOrigin } : {}),
+        ...(spec.unit !== undefined ? { unit: spec.unit } : {}),
+        ...(spec.upAxis !== undefined ? { upAxis: spec.upAxis } : {}),
+        ...(spec.version !== undefined ? { version: spec.version } : {}),
+        ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
+        ...(spec.scaleDenominator !== undefined ? { scaleDenominator: spec.scaleDenominator } : {}),
+      };
+
+      let row;
+      try {
+        row = exportReportOf(
+          target,
+          {
+            model,
+            project: { id: slice?.exportProjectId ?? (model.modelId || "model"), name: model.modelId || "Building Model" },
+            timeStamp: "1970-01-01T00:00:00.000Z",
+            scope,
+            ...(Object.keys(mergedOptions).length > 0 ? { options: mergedOptions } : {}),
+          },
+          slice?.exportUnavailableSurfaces,
+        );
+      } catch (err) {
+        if (err instanceof ExportTargetError) throw new ScriptRunError(`documents.exportReport: ${err.message}`);
+        throw err;
+      }
+
+      return {
+        target: row.target,
+        targetLabel: row.targetLabel,
+        modelId: row.modelId,
+        revision: row.revision,
+        scope: row.scope,
+        summary: row.summary,
+        counts: row.counts,
+        warnings: row.warnings,
+        skipped: row.skipped ?? [],
+        approximated: row.approximated ?? [],
+        notes: row.notes ?? [],
+        ...(row.schema !== undefined ? { schema: row.schema } : {}),
+        ...(row.byEntity !== undefined ? { byEntity: row.byEntity } : {}),
+        ...(row.coverage !== undefined ? { coverage: row.coverage } : {}),
+      };
+    }, "documents.exportReport reads the whole model, as an export writes it: set reads: { all: true } and run the script again.");
   },
   /** Lists every linked CAD (`.dwg` / `.dxf`), vector PDF, or image underlay on the model with its 3D host plane and layer table. */
   underlays(ctx: ScriptContext): readonly UnderlaySummary[] {
