@@ -12,6 +12,7 @@ import {
   kitchenHoodExhaustInputSchema,
   solveKitchenHoodExhaust,
   type KitchenHoodExhaustInput,
+  type KitchenHoodExhaustResult,
 } from "./kitchen-hood-exhaust";
 
 /**
@@ -139,6 +140,14 @@ function typed(
   };
 }
 
+const EXHAUST_BASIS: Record<KitchenHoodExhaustResult["exhaust"]["governingBasis"], string> = {
+  imc_table_507_12_1: "IMC §507 prescriptive",
+  ul_710_listed: "UL 710 listed rate",
+  type_ii_area_or_linear: "Type II area or length",
+  prescriptive_with_side_panels: "Prescriptive with side panels",
+  not_permitted: "Not permitted",
+};
+
 export function kitchenHoodExhaustSheetSpec(
   request: CalcSheetBuildRequest,
   _model?: ModelState,
@@ -158,14 +167,16 @@ export function kitchenHoodExhaustSheetSpec(
   const mark = typeof request.options?.mark === "string" && request.options.mark.trim() ? request.options.mark.trim() : null;
   const titleSuffix = mark ?? r.hoodName;
   const designCfm = r.exhaust.designExhaustCfm ?? 0;
+  const exhaustBasis = EXHAUST_BASIS[r.exhaust.governingBasis];
+  const pressureState = r.makeupAir.pressureState.replaceAll("_", " ");
   const totalMuaCfm = r.makeupAir.totalMuaCfm ?? 0;
   const directMuaCfm = r.makeupAir.directMuaCfm ?? 0;
 
   const inputs: CalcSheetInput[] = [
     typed("hood_len", "Hood length L", "ft", r.hood.lengthFt, `${r.hood.hoodTypeLabel}; depth ${fmt(r.hood.depthFt, 2)} ft (area ${fmt(r.hood.areaFt2, 2)} ft2)`, 2),
-    typed("design_cfm", "Governing design exhaust Q_exh", "cfm", designCfm, r.hood.permitted ? `Basis: ${r.exhaust.governingBasis}; required ${r.exhaust.requiredExhaustCfm !== null ? `${fmt(r.exhaust.requiredExhaustCfm, 0)} cfm` : "n/a"}` : "NOT PERMITTED per IMC §507", 0),
+    typed("design_cfm", "Governing design exhaust Q_exh", "cfm", designCfm, r.hood.permitted ? `Basis: ${exhaustBasis}; required ${r.exhaust.requiredExhaustCfm !== null ? `${fmt(r.exhaust.requiredExhaustCfm, 0)} cfm` : "n/a"}` : "NOT PERMITTED per IMC §507", 0),
     typed("direct_mua", "Direct outdoor makeup air Q_mua", "cfm", directMuaCfm, `Transfer air: ${fmt(r.makeupAir.transferAirCfm, 0)} cfm; target MUA: ${fmt(r.makeupAir.targetMakeupAirPct, 1)}%`, 0),
-    typed("total_mua", "Total replacement air (Direct + Transfer)", "cfm", totalMuaCfm, r.makeupAir.totalMuaPct !== null ? `${fmt(r.makeupAir.totalMuaPct, 1)}% of design exhaust (${r.makeupAir.pressureState})` : "Not evaluated", 0),
+    typed("total_mua", "Total replacement air (Direct + Transfer)", "cfm", totalMuaCfm, r.makeupAir.totalMuaPct !== null ? `${fmt(r.makeupAir.totalMuaPct, 1)}% of design exhaust (${pressureState})` : "Not evaluated", 0),
     ...(r.greaseDuct.providedVelocityFpm !== null
       ? [typed("duct_vel", "Provided grease duct velocity", "fpm", r.greaseDuct.providedVelocityFpm, `${r.greaseDuct.providedLabel ?? "Duct"} (A = ${fmt(r.greaseDuct.providedAreaFt2 ?? 0, 3)} ft2) -> ${r.greaseDuct.velocityStatus.toUpperCase()}`, 1)]
       : []),
@@ -187,7 +198,7 @@ export function kitchenHoodExhaustSheetSpec(
         ["Cooking duty", cleanText(r.hood.dutyCategoryLabel), r.hood.permitted ? "PERMITTED (IMC §507)" : "NOT PERMITTED (IMC §507)"],
         ["Geometry", `${fmt(r.hood.lengthFt, 2)} ft x ${fmt(r.hood.depthFt, 2)} ft (${fmt(r.hood.areaFt2, 2)} ft2)`, `${r.hood.effectiveSides} side(s); side panels: ${r.hood.sidePanels ? "Yes" : "No"}`],
         ["Prescriptive rate", r.exhaust.prescriptiveRateCfmPerFt !== null ? `${fmt(r.exhaust.prescriptiveRateCfmPerFt, 0)} cfm/ft` : "NOT PERMITTED", r.exhaust.prescriptiveExhaustCfm !== null ? `${fmt(r.exhaust.prescriptiveExhaustCfm, 0)} cfm prescriptive` : "Select permitted hood"],
-        ["Required exhaust", r.exhaust.requiredExhaustCfm !== null ? `${fmt(r.exhaust.requiredExhaustCfm, 0)} cfm` : "NOT PERMITTED", cleanText(r.exhaust.governingBasis)],
+        ["Required exhaust", r.exhaust.requiredExhaustCfm !== null ? `${fmt(r.exhaust.requiredExhaustCfm, 0)} cfm` : "NOT PERMITTED", exhaustBasis],
         ["Design exhaust", r.exhaust.designExhaustCfm !== null ? `${fmt(r.exhaust.designExhaustCfm, 0)} cfm` : "n/a", `Check: ${r.exhaust.exhaustCheckStatus.toUpperCase()}`],
       ],
     },
@@ -211,7 +222,7 @@ export function kitchenHoodExhaustSheetSpec(
       headers: ["Check", "Result", "Basis"],
       rows: [
         ["Overall status", r.status.toUpperCase(), r.basis ? cleanText(r.basis) : "IMC 2021 Ch. 5 / NFPA 96 / ASHRAE Ch. 34"],
-        ["Air balance", r.makeupAir.netNegativeCfm !== null ? `${fmt(r.makeupAir.netNegativeCfm, 0)} cfm neg (${fmt(r.makeupAir.netNegativePct ?? 0, 1)}%)` : "n/a", `${r.makeupAir.pressureState}; target 10-20% negative (80-90% MUA)`],
+        ["Air balance", r.makeupAir.netNegativeCfm !== null ? `${fmt(r.makeupAir.netNegativeCfm, 0)} cfm neg (${fmt(r.makeupAir.netNegativePct ?? 0, 1)}%)` : "n/a", `${pressureState}; target 10-20% negative (80-90% MUA)`],
         ["IMC 508.1.1 tempering", !r.makeupAir.directMuaCfm ? "N/A (no direct MUA)" : r.makeupAir.temperingCompliant ? "PASS (<= 10 degF diff)" : "WARNING (> 10 degF diff)", `Supply ${fmt(r.makeupAir.muaSupplyTempF, 1)} degF vs Kitchen ${fmt(r.makeupAir.kitchenSpaceTempF, 1)} degF (diff ${fmt(r.makeupAir.muaTempDiffF, 1)} degF)`],
         ...(r.makeupAir.heatingLoadMbh !== null
           ? [["Winter MUA heating", `${fmt(r.makeupAir.heatingLoadMbh, 2)} MBH`, `Outdoor winter ${fmt(r.makeupAir.outdoorWinterDbF ?? 0, 1)} degF -> ${fmt(r.makeupAir.muaSupplyTempF, 1)} degF`]]

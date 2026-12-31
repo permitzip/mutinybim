@@ -291,6 +291,8 @@ describe("mech.kitchen_hood_exhaust: IMC 2021 / NFPA 96 / ASHRAE Ch. 34 solver",
     expect(ev.values.design_cfm).toBe(3600);
     expect(ev.values.net_neg).toBe(540);
     expect(rendered.text).toContain("KH-1");
+    expect(rendered.text).toMatch(/IMC §507 prescriptive/i);
+    expect(rendered.text).not.toMatch(/imc_table_|negative_balanced/i);
     expect(rendered.text).toContain("PASS");
 
     const direct = solveKitchenHoodExhaust(

@@ -145,6 +145,9 @@ export function ashrae15RefrigerantRclInputsFromOptions(
   return { inputs };
 }
 
+// A narrow Unit column can wrap at spaces without splitting the denominator.
+const CONCENTRATION_UNIT = "lb / 1000 ft3";
+
 function typed(
   key: string,
   label: string,
@@ -358,7 +361,7 @@ export function ashrae15RefrigerantRclSheetSpec(
     typed(
       "rcl_base",
       "ASHRAE 34 base RCL",
-      "lb/1000ft3",
+      CONCENTRATION_UNIT,
       r.refrigerant.rclBaseLbPerKcf,
       `${r.refrigerant.id} (${fmt(r.refrigerant.rclBaseGPerM3, 1)} g/m3${r.refrigerant.lflLbPerKcf !== null ? `, LFL = ${fmt(r.refrigerant.lflLbPerKcf, 1)} lb/1000 ft3` : ""})`,
       2,
@@ -376,7 +379,7 @@ export function ashrae15RefrigerantRclSheetSpec(
     typed(
       "rcl_eff",
       "Effective allowable RCL",
-      "lb/1000ft3",
+      CONCENTRATION_UNIT,
       r.occupancy.effectiveRclLbPerKcf,
       `${fmt(r.occupancy.effectiveRclGPerM3, 1)} g/m3`,
       3,
@@ -394,7 +397,7 @@ export function ashrae15RefrigerantRclSheetSpec(
       key: "actual_conc",
       label: "Actual leaked concentration C = M_charge / (V_eff / 1000)",
       formula: "{charge_lb} / ({eff_vol_cf} / 1000)",
-      unit: "lb/1000ft3",
+      unit: CONCENTRATION_UNIT,
     },
     {
       key: "rcl_util",

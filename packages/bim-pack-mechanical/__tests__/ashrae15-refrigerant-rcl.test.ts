@@ -301,6 +301,11 @@ describe("mech.ashrae15_refrigerant_rcl live calculation sheet block", () => {
       const rendered = renderCalcSheet(spec, evaluated);
       expect(rendered.unresolved).toEqual([]);
       expect(rendered.text).toContain(mark);
+      if (idx !== 3) {
+        // Permit wrapping on either side of 1000 in the narrow unit column.
+        expect(rendered.text).toContain("lb / 1000 ft3");
+        expect(rendered.text).not.toContain("lb/1000ft3");
+      }
       expect(rendered.text.split("\n").length).toBeGreaterThan(10);
     }
   });
