@@ -5731,6 +5731,14 @@ export default defineScript({
     topics: ["daylight", "daylight factor", "cie sky", "solar", "glazing", "photometrics", "leed", "windows"],
   },
   {
+    name: "electrical.annualDaylightStudy",
+    summary: "Runs a climate-based annual daylight study (sDA 300/50%, ASE 1000,250h, and annual occupied illuminance per IES LM-83-12 / LM-83-23) from caller-supplied hourly sky/weather data: either standard EnergyPlus Weather text (`epw`) or explicit hourly `{ month, day, hour, dniWm2, dhiWm2 }` records (`hourly`), with explicit `source` / `location` attribution. Reuses the model's room sensor grids, exterior/roof/borrowed glazing apertures, 4-bounce diffuse daylight factors, and 3D occlusion (walls, overhangs, roofs, skylights) with NOAA solar position respecting site latitude, longitude, timezone, and `trueNorthDeg`. Fails closed on missing site coordinates or empty/malformed weather data; reports unstudied rooms honestly in `unstudied` with reasons and states blinds-off assumptions explicitly. Strictly read-only. Declare `reads: { all: true }`.",
+    signature: "annualDaylightStudy(ctx: ScriptContext, spec: AnnualDaylightStudySpec): AnnualDaylightStudyResult",
+    example: layout(`    const hourly = Array.from({ length: 365 }, (_, d) => Array.from({ length: 10 }, (_, i) => ({ month: Math.min(12, Math.floor(d / 30.44) + 1), day: Math.min(28, (d % 28) + 1), hour: 8 + i, dniWm2: 500, dhiWm2: 120 }))).flat();\n    const res = electrical.annualDaylightStudy(ctx, { level: "Level 1", hourly, source: "Caller hourly sky profile", site: { latitudeDeg: 37.54, longitudeDeg: -77.44, tzOffsetHours: -5 } });\n    ctx.report("Annual daylight (sDA / ASE)", { summary: res.summary, rooms: res.rooms.map((r) => ({ room: r.number, sdaPct: r.sdaPct, asePct: r.asePct, meanLux: r.meanOccupiedLux })) });`, "{ all: true }"),
+    topics: ["annual daylight", "sDA", "ASE", "sDA 300/50", "ASE 1000", "IES LM-83", "LM-83", "EPW", "weather file", "climate-based daylight", "daylight autonomy", "annual sunlight exposure", "DNI", "DHI", "LEED daylight", "glare", "occupied hours"],
+    searchPhrases: ["annual daylight sDA ASE", "compute sDA 300/50 and ASE 1000 250h from EPW weather file", "climate-based annual daylight study IES LM-83"],
+  },
+  {
     name: "electrical.exportRadiance",
     summary: "Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs. For a downloadable `.zip` archive written by the host from the saved model without `ctx.report` size limits, use `electrical.exportRadianceFile` (or `documents.exportModel` with `format: \"radiance\"`).",
     signature: "exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T",

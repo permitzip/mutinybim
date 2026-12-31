@@ -925,6 +925,7 @@ drafting.view :: view(ctx: ScriptContext, spec: DetailViewSpec): string
 effects.feeds :: feeds(ctx: ScriptContext, from: EffectHandleRef): readonly EffectPart[]
 effects.handles :: handles(ctx: ScriptContext, part?: string | PlacedPart): readonly EffectHandleInfo[]
 effects.simulate :: simulate(ctx: ScriptContext, steps: readonly EffectStep[]): EffectOutcome
+electrical.annualDaylightStudy :: annualDaylightStudy(ctx: ScriptContext, spec: AnnualDaylightStudySpec): AnnualDaylightStudyResult
 electrical.applyLibraryDemandProfile :: applyLibraryDemandProfile(ctx: ScriptContext, item: DemandProfileItem, spec?: { edition?: string; description?: string }): string
 electrical.boxFill :: boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult
 electrical.branchWireSettings :: branchWireSettings(ctx: ScriptContext): BranchWireSettings
