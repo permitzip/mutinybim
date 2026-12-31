@@ -9374,6 +9374,53 @@ export default defineScript({
     searchPhrases: ["place Glaser condensation calc block on sheet", "wall condensation calculation sheet block"],
   },
   {
+    name: "mechanical.labFumeHoodExhaust",
+    summary: "ANSI/ASSP Z9.5, NFPA 45, ASHRAE Laboratory Design Guide (2nd Ed.), and IMC §510 laboratory chemical fume hood exhaust calculation. Sizes single or multi-group fume hoods (`standard_vav`, `high_performance_low_flow`, `cav_bypass`, `walk_in`), checks face velocity (`60–120 fpm` band, `<= 150 fpm` turbulence limit) and `25 cfm/ft²` standby floor, applies VAV sash diversity, balances occupied/unoccupied room ACH and negative room pressurization makeup air offset (`negative_standard` -10%/-100 cfm, `negative_containment` -15%/-150 cfm, or `custom`) with optional winter heating MBH and summer cooling tons, checks hazardous exhaust header duct transport velocity (`>= 1,000 fpm`, target `1,500–2,000 fpm`), evaluates rooftop stack height (`>= 10 ft`), stack exit velocity (`>= 3,000 fpm` with optional high-plume bypass dilution air), Briggs momentum plume rise `Δh = 3·d_s·(V_e/U_wind)`, effective stack height `H_eff`, and exhaust fan BHP/motor HP with N+1 redundancy advisory. Edits nothing. Put `mech.lab_fume_hood_exhaust` in reads.calc.",
+    signature: "labFumeHoodExhaust(ctx: ScriptContext, spec: LabFumeHoodExhaustSpec): RunResult",
+    example: route(`    const res = mechanical.labFumeHoodExhaust(ctx, {
+      mark: "LAB-1",
+      labName: "Research Chemistry VAV Lab",
+      hoodGroups: [
+        { hoodType: "high_performance_low_flow", hoodCount: 6, nominalWidthFt: 6, designSashHeightIn: 18, faceVelocityFpm: 80 },
+      ],
+      diversityFactor: 0.75,
+      labAreaSf: 2400,
+      ceilingHeightFt: 10,
+      minOccupiedAch: 6,
+      roomPressureMode: "negative_standard",
+      stackHeightAboveRoofFt: 12,
+      stackDiameterIn: 12.5,
+      heatingDeltaTF: 55,
+      coolingDeltaTF: 20,
+    });
+    ctx.report("Lab fume hood exhaust", res.ok ? res.run.values : res.reason);`, '{ calc: ["mech.lab_fume_hood_exhaust"] }'),
+    topics: ["mechanical", "laboratory", "lab exhaust", "fume hood", "chemical fume hood", "ANSI Z9.5", "NFPA 45", "ASHRAE lab design guide", "IMC 510", "face velocity", "VAV sash diversity", "negative room pressurization", "makeup air offset", "hazardous exhaust duct", "rooftop exhaust stack", "stack exit velocity", "plume rise", "Briggs plume rise", "high-plume dilution fan", "bypass dilution", "exhaust fan BHP", "mech.lab_fume_hood_exhaust"],
+    searchPhrases: ["laboratory fume hood exhaust ANSI Z9.5 NFPA 45", "fume hood VAV sash diversity and makeup air offset", "lab exhaust stack exit velocity 3000 fpm plume rise", "chemical lab negative pressurization and ACH exhaust"],
+  },
+  {
+    name: "mechanical.labFumeHoodExhaustBlock",
+    summary: "Builds a live laboratory fume hood exhaust & rooftop stack plume calculation sheet block (`mech.lab_fume_hood_exhaust`) for `documents.placeCalcBlock`. Validates hood groups, room ACH, negative pressurization, duct, and stack options upfront and chunks `hood_groups_json` automatically when longer than one block option. Hand the returned `{ template, title, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.",
+    signature: "labFumeHoodExhaustBlock(spec: LabFumeHoodExhaustBlockSpec): LabFumeHoodExhaustBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-505", name: "Lab Fume Hood Exhaust", discipline: "mechanical" });
+    const block = mechanical.labFumeHoodExhaustBlock({
+      mark: "LAB-1",
+      labName: "Research Chemistry VAV Lab",
+      hoodType: "high_performance_low_flow",
+      hoodCount: 6,
+      nominalWidthFt: 6,
+      faceVelocityFpm: 80,
+      diversityFactor: 0.75,
+      labAreaSf: 2400,
+      ceilingHeightFt: 10,
+      stackHeightAboveRoofFt: 12,
+      stackDiameterIn: 12.5,
+    });
+    const blockId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { title: block.title, options: block.options });
+    ctx.report("Placed lab exhaust block", { sheet, blockId, template: block.template });`, '{ kinds: ["sheet"] }'),
+    topics: ["mechanical", "laboratory", "fume hood", "lab exhaust", "ANSI Z9.5", "NFPA 45", "stack plume", "calc block", "live block", "sheet", "placeCalcBlock", "mech.lab_fume_hood_exhaust"],
+    searchPhrases: ["place lab fume hood exhaust calc block on sheet", "laboratory exhaust stack calculation sheet block"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",

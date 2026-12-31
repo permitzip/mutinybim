@@ -19001,6 +19001,71 @@ export interface CondensationRiskBlock {
   readonly options: Readonly<Record<string, string | number>>;
 }
 
+export type LabHoodType = "standard_vav" | "high_performance_low_flow" | "cav_bypass" | "walk_in";
+export type LabRoomPressureMode = "negative_standard" | "negative_containment" | "custom";
+
+/** One group of identical chemical fume hoods inside a laboratory. */
+export interface LabHoodGroupSpec {
+  readonly label?: string;
+  readonly hoodType: LabHoodType;
+  readonly hoodCount: number;
+  readonly nominalWidthFt: number;
+  readonly clearSashWidthFt?: number;
+  readonly interiorDepthFt?: number;
+  readonly designSashHeightIn?: number;
+  readonly minSashHeightIn?: number;
+  readonly faceVelocityFpm?: number;
+}
+
+/** Inputs for mechanical.labFumeHoodExhaust (ANSI/ASSP Z9.5 / NFPA 45 / ASHRAE Lab Guide / IMC 510). */
+export interface LabFumeHoodExhaustSpec {
+  readonly mark?: string;
+  readonly labName?: string;
+  readonly basis?: string;
+  readonly hoodGroups?: readonly LabHoodGroupSpec[];
+  readonly hoodType?: LabHoodType;
+  readonly hoodCount?: number;
+  readonly nominalWidthFt?: number;
+  readonly clearSashWidthFt?: number;
+  readonly interiorDepthFt?: number;
+  readonly designSashHeightIn?: number;
+  readonly minSashHeightIn?: number;
+  readonly faceVelocityFpm?: number;
+  readonly diversityFactor?: number;
+  readonly auxGeneralExhaustCfm?: number;
+  readonly labAreaSf: number;
+  readonly ceilingHeightFt?: number;
+  readonly minOccupiedAch?: number;
+  readonly minUnoccupiedAch?: number;
+  readonly roomPressureMode?: LabRoomPressureMode;
+  readonly minMakeupOffsetCfm?: number;
+  readonly customOffsetPct?: number;
+  readonly suppliedMakeupCfm?: number;
+  readonly headerDuctDiameterIn?: number;
+  readonly targetDuctVelocityFpm?: number;
+  readonly stackHeightAboveRoofFt?: number;
+  readonly stackDiameterIn?: number;
+  readonly bypassDilutionAirCfm?: number;
+  readonly designWindMph?: number;
+  readonly fanTotalStaticPressureInWc?: number;
+  readonly fanEfficiency?: number;
+  readonly heatingDeltaTF?: number;
+  readonly coolingDeltaTF?: number;
+  readonly coolingEnthalpyDeltaBtuLb?: number;
+}
+
+/** Inputs for mechanical.labFumeHoodExhaustBlock: same as LabFumeHoodExhaustSpec plus optional block title. */
+export interface LabFumeHoodExhaustBlockSpec extends LabFumeHoodExhaustSpec {
+  readonly title?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface LabFumeHoodExhaustBlock {
+  readonly template: "mech.lab_fume_hood_exhaust";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

@@ -124,3 +124,7 @@ export * from "./condensation-risk-id";
 export * from "./condensation-risk";
 export * from "./condensation-risk-references";
 export * from "./condensation-risk-sheet";
+export * from "./lab-fume-hood-exhaust-id";
+export * from "./lab-fume-hood-exhaust";
+export * from "./lab-fume-hood-exhaust-references";
+export * from "./lab-fume-hood-exhaust-sheet";

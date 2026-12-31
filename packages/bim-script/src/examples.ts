@@ -3261,6 +3261,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["load calculation report", "load report", "loads", "manual n", "cooling load", "heating load", "unit peak hour", "assumptions", "sheet", "mechanical.loadCalculationReport", "mechanical.placeLoadReport", "M-310"],
   },
   {
+    name: "lab-fume-hood-exhaust",
+    title: "Laboratory fume hood exhaust, VAV diversity, makeup air & rooftop stack plume rise (ANSI Z9.5 / NFPA 45)",
+    builds: "Runs mech.lab_fume_hood_exhaust via mechanical.labFumeHoodExhaust for a Research Chemistry VAV lab (LAB-1: 6 x 6 ft high-performance low-flow hoods @ 80 fpm, 0.75 VAV sash diversity, -10% negative offset, 12 ft rooftop stack) and a High-Plume Dilution Stack lab (LAB-2: 4 x 6 ft standard VAV hoods @ 100 fpm, -15% containment offset, 2,000 cfm rooftop bypass dilution fan keeping unoccupied turndown stack exit velocity >= 3,000 fpm), then places both live calculation blocks side-by-side on mechanical sheet M-505 via mechanical.labFumeHoodExhaustBlock + documents.placeCalcBlock.",
+    topics: ["mechanical", "laboratory", "lab exhaust", "fume hood", "chemical fume hood", "ANSI Z9.5", "NFPA 45", "ASHRAE lab guide", "IMC 510", "face velocity", "VAV sash diversity", "negative pressurization", "makeup air offset", "rooftop exhaust stack", "stack exit velocity", "plume rise", "Briggs plume rise", "high-plume dilution fan", "bypass dilution", "mechanical.labFumeHoodExhaust", "mechanical.labFumeHoodExhaustBlock", "mech.lab_fume_hood_exhaust", "calc block", "M-505"],
+  },
+  {
     name: "plenum-return-coil-load",
     title: "Coil load with a ceiling plenum return",
     fixture: "showcase",

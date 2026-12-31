@@ -88,6 +88,13 @@ import {
   type CondensationRiskBlockSpec,
   type CondensationRiskSpec,
 } from "./kit-condensation-risk";
+import {
+  labFumeHoodExhaust,
+  labFumeHoodExhaustBlock,
+  type LabFumeHoodExhaustBlock,
+  type LabFumeHoodExhaustBlockSpec,
+  type LabFumeHoodExhaustSpec,
+} from "./kit-lab-fume-hood-exhaust";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
@@ -2779,6 +2786,27 @@ export const mechanical = {
    */
   condensationRiskBlock(spec: CondensationRiskBlockSpec): CondensationRiskBlock {
     return condensationRiskBlock(spec);
+  },
+
+  /**
+   * ANSI/ASSP Z9.5 / NFPA 45 / ASHRAE Laboratory Design Guide / IMC §510
+   * laboratory fume hood exhaust, VAV sash diversity, room negative
+   * pressurization makeup air offset, hazardous header duct transport velocity,
+   * rooftop stack exit velocity & Briggs momentum plume rise, and N+1 fan
+   * power calculation. Edits nothing. Needs `mech.lab_fume_hood_exhaust` in
+   * reads.calc.
+   */
+  labFumeHoodExhaust(ctx: ScriptContext, spec: LabFumeHoodExhaustSpec): RunResult {
+    return labFumeHoodExhaust(ctx, spec);
+  },
+
+  /**
+   * Live laboratory fume hood exhaust & rooftop stack plume calculation sheet
+   * block (`mech.lab_fume_hood_exhaust`) ready to hand to
+   * `documents.placeCalcBlock`.
+   */
+  labFumeHoodExhaustBlock(spec: LabFumeHoodExhaustBlockSpec): LabFumeHoodExhaustBlock {
+    return labFumeHoodExhaustBlock(spec);
   },
 
   /**
