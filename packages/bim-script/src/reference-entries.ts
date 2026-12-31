@@ -2994,6 +2994,20 @@ export default defineScript({
     topics: ["structural", "concrete", "rc beam", "t-beam", "ACI 318-19", "calc block", "live block", "sheet", "placeCalcBlock", "struct.rc_beam"],
   },
   {
+    name: "structural.eccentricWeldGroupCheck",
+    summary: "Analyze an in-plane eccentrically loaded fillet weld group per AISC Manual (16th Ed.) Part 8 and AISC 360-22 §J2.4 (`struct.eccentric_weld_group`): preset patterns (`single_vertical`, `two_vertical`, `c_shape`, `l_shape`, `box`) or arbitrary `segments`, exact Instantaneous Center of Rotation (ICR) with Eq. J2-5 directional strength increase and Lesik & Kennedy (1990) load-deformation curve, side-by-side Elastic Vector Method baseline, required weld size D_req, and optional Table J2.4 / §J2.2b / §J4.2 base metal checks. Read-only.",
+    signature: "eccentricWeldGroupCheck(ctx: ScriptContext, spec: EccentricWeldGroupCheckSpec): EccentricWeldGroupCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.eccentricWeldGroupCheck(ctx, {\n      mark: "BRK-W1",\n      shape: "c_shape",\n      l_in: 12,\n      kl_in: 6,\n      weld_size_sixteenths: 5,\n      electrode: "E70XX",\n      pu_kips: 75,\n      eccentricity_x_in: 10,\n    });\n    ctx.report("Eccentric weld", { status: res.status, cIcr: res.detail.cIcr, phiRnIcrKips: res.detail.phiRnIcrKips });\n  },\n});\n`,
+    topics: ["structural", "steel", "weld", "fillet weld", "eccentric weld", "weld group", "ICR", "instantaneous center", "AISC 360-22", "AISC Part 8", "Table 8-4", "Table 8-5", "Table 8-8", "directional strength", "elastic vector", "E70XX", "struct.eccentric_weld_group"],
+  },
+  {
+    name: "structural.eccentricWeldGroupBlock",
+    summary: "Build a live `struct.eccentric_weld_group` AISC 360-22 eccentric fillet weld group sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Supports preset AISC Part 8 shapes and custom weld segments with upfront option validation.",
+    signature: "eccentricWeldGroupBlock(spec: EccentricWeldGroupCheckSpec): EccentricWeldGroupBlockResult",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const block = structural.eccentricWeldGroupBlock({\n      mark: "BRK-W1",\n      shape: "c_shape",\n      l_in: 12,\n      kl_in: 6,\n      weld_size_sixteenths: 5,\n      electrode: "E70XX",\n      pu_kips: 75,\n      eccentricity_x_in: 10,\n    });\n    const sheet = documents.sheet(ctx, { number: "S-799", name: "ECCENTRIC WELD GROUP" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "ECCENTRIC WELD BRK-W1 (AISC 360-22)", options: block.options });\n  },\n});\n`,
+    topics: ["structural", "steel", "fillet weld", "eccentric weld", "weld group", "ICR", "AISC 360-22", "calc block", "live block", "sheet", "placeCalcBlock", "struct.eccentric_weld_group"],
+  },
+  {
     name: "building.annotateDeck",
     summary: "Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE \"B\"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.",
     signature: "annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void",

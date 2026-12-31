@@ -560,6 +560,22 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  EccentricWeldBaseMetalResult,
+  EccentricWeldBaseMetalSpec,
+  EccentricWeldBaseMetalState,
+  EccentricWeldDesignMethod,
+  EccentricWeldElectrode,
+  EccentricWeldGroupBlockResult,
+  EccentricWeldGroupCheckResult,
+  EccentricWeldGroupCheckSpec,
+  EccentricWeldGroupResult,
+  EccentricWeldGroupShape,
+  EccentricWeldOutputItem,
+  EccentricWeldPresetShape,
+  EccentricWeldSegmentSpec,
+  EccentricWeldStatus,
+} from "./kit-eccentric-weld-group";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

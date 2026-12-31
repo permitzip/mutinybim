@@ -10,6 +10,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.rcBeamCheck`](#structuralrcbeamcheck): Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax.
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.eccentricWeldGroupCheck`](#structuraleccentricweldgroupcheck): Analyze an in-plane eccentrically loaded fillet weld group per AISC Manual (16th Ed.) Part 8 and AISC 360-22 §J2.4 (`struct.eccentric_weld_group`): preset patterns (`single_vertical`, `two_vertical`, `c_shape`, `l_shape`, `box`) or arbitrary `segments`, exact Instantaneous Center of Rotation (ICR) with Eq.
+- [`structural.eccentricWeldGroupBlock`](#structuraleccentricweldgroupblock): Build a live `struct.eccentric_weld_group` AISC 360-22 eccentric fillet weld group sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
@@ -329,6 +331,79 @@ export default defineScript({
     });
     const sheet = documents.sheet(ctx, { number: "S-710", name: "RC BEAM CALCULATION" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(30), y: units.mm(30) }, { title: "RC BEAM B-101 (ACI 318-19)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.eccentricWeldGroupCheck
+
+Analyze an in-plane eccentrically loaded fillet weld group per AISC Manual (16th Ed.) Part 8 and AISC 360-22 §J2.4 (`struct.eccentric_weld_group`): preset patterns (`single_vertical`, `two_vertical`, `c_shape`, `l_shape`, `box`) or arbitrary `segments`, exact Instantaneous Center of Rotation (ICR) with Eq. J2-5 directional strength increase and Lesik & Kennedy (1990) load-deformation curve, side-by-side Elastic Vector Method baseline, required weld size D_req, and optional Table J2.4 / §J2.2b / §J4.2 base metal checks. Read-only.
+
+```ts
+eccentricWeldGroupCheck(ctx: ScriptContext, spec: EccentricWeldGroupCheckSpec): EccentricWeldGroupCheckResult
+```
+
+Topics: structural, steel, weld, fillet weld, eccentric weld, weld group, ICR, instantaneous center, AISC 360-22, AISC Part 8, Table 8-4, Table 8-5, Table 8-8, directional strength, elastic vector, E70XX, struct.eccentric_weld_group
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.eccentricWeldGroupCheck(ctx, {
+      mark: "BRK-W1",
+      shape: "c_shape",
+      l_in: 12,
+      kl_in: 6,
+      weld_size_sixteenths: 5,
+      electrode: "E70XX",
+      pu_kips: 75,
+      eccentricity_x_in: 10,
+    });
+    ctx.report("Eccentric weld", { status: res.status, cIcr: res.detail.cIcr, phiRnIcrKips: res.detail.phiRnIcrKips });
+  },
+});
+```
+
+</details>
+
+## structural.eccentricWeldGroupBlock
+
+Build a live `struct.eccentric_weld_group` AISC 360-22 eccentric fillet weld group sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Supports preset AISC Part 8 shapes and custom weld segments with upfront option validation.
+
+```ts
+eccentricWeldGroupBlock(spec: EccentricWeldGroupCheckSpec): EccentricWeldGroupBlockResult
+```
+
+Topics: structural, steel, fillet weld, eccentric weld, weld group, ICR, AISC 360-22, calc block, live block, sheet, placeCalcBlock, struct.eccentric_weld_group
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.eccentricWeldGroupBlock({
+      mark: "BRK-W1",
+      shape: "c_shape",
+      l_in: 12,
+      kl_in: 6,
+      weld_size_sixteenths: 5,
+      electrode: "E70XX",
+      pu_kips: 75,
+      eccentricity_x_in: 10,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-799", name: "ECCENTRIC WELD GROUP" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "ECCENTRIC WELD BRK-W1 (AISC 360-22)", options: block.options });
   },
 });
 ```

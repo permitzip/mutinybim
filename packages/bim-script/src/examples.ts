@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "eccentric-weld-group", title: "AISC 360-22 eccentric fillet weld group analysis (ICR & elastic) on a sheet",
+    builds: "Evaluates a synthetic C-shaped eccentrically loaded fillet weld group using the AISC Manual 16th Ed. Part 8 Instantaneous Center of Rotation (ICR) solver with Eq. J2-5 directional strength increase alongside the Elastic Vector Method baseline and base metal shear/size checks via `structural.eccentricWeldGroupCheck`, then places a live `struct.eccentric_weld_group` calculation block on sheet S-799.",
+    topics: ["eccentric weld", "fillet weld", "weld group", "instantaneous center", "ICR", "AISC 360-22", "AISC Part 8", "Table 8-4", "Table 8-5", "Table 8-8", "directional strength increase", "elastic vector method", "E70XX", "structural.eccentricWeldGroupCheck", "structural.eccentricWeldGroupBlock", "struct.eccentric_weld_group", "S-799"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

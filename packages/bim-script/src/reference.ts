@@ -3837,6 +3837,52 @@ export interface RcBeamResult {
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
 export interface RcBeamBlockResult { readonly template: "struct.rc_beam"; readonly options: Readonly<Record<string, string | number>> }
+export type EccentricWeldPresetShape = "single_vertical" | "two_vertical" | "c_shape" | "l_shape" | "box";
+export type EccentricWeldGroupShape = EccentricWeldPresetShape | "custom";
+export type EccentricWeldElectrode = "E70XX" | "E80XX" | "E90XX" | "E100XX";
+export type EccentricWeldDesignMethod = "LRFD" | "ASD";
+export type EccentricWeldStatus = "pass" | "fail";
+export type EccentricWeldBaseMetalState = "shear_yielding" | "shear_rupture";
+export interface EccentricWeldSegmentSpec { readonly x1_in: number; readonly y1_in: number; readonly x2_in: number; readonly y2_in: number }
+export interface EccentricWeldBaseMetalSpec { readonly t_min_in: number; readonly fu_ksi: number; readonly fy_ksi: number; readonly double_sided?: boolean }
+export interface EccentricWeldGroupCheckSpec {
+  readonly mark?: string; readonly shape?: EccentricWeldGroupShape; readonly l_in?: number; readonly kl_in?: number;
+  readonly segments?: readonly EccentricWeldSegmentSpec[]; readonly weld_size_sixteenths: number; readonly electrode: EccentricWeldElectrode;
+  readonly base_metal?: EccentricWeldBaseMetalSpec; readonly pu_kips: number; readonly load_angle_deg?: number;
+  readonly eccentricity_x_in: number; readonly eccentricity_y_in?: number; readonly design_method?: EccentricWeldDesignMethod;
+}
+export interface EccentricWeldOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface EccentricWeldBaseMetalResult {
+  readonly tMinIn: number; readonly tEffIn: number; readonly fuKsi: number; readonly fyKsi: number; readonly doubleSided: boolean;
+  readonly minWeldSizeSixteenths: number; readonly minWeldSizeIn: number; readonly minWeldSizeOk: boolean;
+  readonly maxWeldSizeIn: number; readonly maxWeldSizeOk: boolean;
+  readonly availShearYieldKipIn: number; readonly availShearRuptureKipIn: number; readonly availShearKipIn: number;
+  readonly governingState: EccentricWeldBaseMetalState; readonly tMinFullWeldIn: number;
+  readonly peakDemandKipIn: number; readonly shearUtilization: number; readonly shearOk: boolean;
+}
+export interface EccentricWeldGroupResult {
+  readonly status: EccentricWeldStatus; readonly failedChecks: readonly string[];
+  readonly shape: EccentricWeldGroupShape; readonly shapeLabel: string; readonly aiscTableRef: string | null;
+  readonly designMethod: EccentricWeldDesignMethod; readonly factorSymbol: "phi" | "Omega"; readonly resistanceFactor: number;
+  readonly electrode: EccentricWeldElectrode; readonly fExxKsi: number; readonly c1Electrode: number;
+  readonly weldSizeSixteenths: number; readonly weldSizeIn: number; readonly effectiveThroatIn: number;
+  readonly segmentCount: number; readonly elementCount: number; readonly segments: readonly EccentricWeldSegmentSpec[];
+  readonly lIn: number | null; readonly klIn: number | null; readonly referenceLengthIn: number; readonly lTotalIn: number;
+  readonly cgXIn: number; readonly cgYIn: number; readonly ixIn3: number; readonly iyIn3: number; readonly ipIn3: number;
+  readonly puKips: number; readonly loadAngleDeg: number; readonly eccentricityXIn: number; readonly eccentricityYIn: number;
+  readonly effectiveEccentricityIn: number; readonly isConcentric: boolean;
+  readonly icXIn: number | null; readonly icYIn: number | null; readonly icR0In: number | null;
+  readonly solverResidual: number; readonly solverIterations: number;
+  readonly cIcr: number; readonly rnIcrKips: number; readonly phiRnIcrKips: number;
+  readonly rnElasticKips: number; readonly phiRnElasticKips: number; readonly icrToElasticRatio: number;
+  readonly fMaxKipIn: number; readonly elasticUtilization: number; readonly peakIcrElementDemandKipIn: number;
+  readonly dReqExactSixteenths: number; readonly dReqSixteenths: number;
+  readonly utilization: number; readonly weldCapacityOk: boolean;
+  readonly baseMetal: EccentricWeldBaseMetalResult | null;
+  readonly outputs: Readonly<Record<string, EccentricWeldOutputItem>>;
+}
+export interface EccentricWeldGroupCheckResult { readonly calc: "struct.eccentric_weld_group"; readonly status: EccentricWeldStatus; readonly detail: EccentricWeldGroupResult; readonly calculation: RunResult }
+export interface EccentricWeldGroupBlockResult { readonly template: "struct.eccentric_weld_group"; readonly options: Readonly<Record<string, string | number>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
