@@ -99,6 +99,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
 - [`civil.sheetPileWall`](#civilsheetpilewall): USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever and anchored (free-earth support) steel sheet pile wall design (`civil.sheet_pile_wall`).
 - [`civil.sheetPileWallBlock`](#civilsheetpilewallblock): Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: "civil.sheet_pile_wall", options }`) for `documents.placeCalcBlock`.
+- [`civil.gravitySewer`](#civilgravitysewer): Ten States Standards (Ch. 30 & §11.243) and ASCE MOP 60 / WEF FD-5 sanitary gravity sewer sizing and partial-flow hydraulic check (`civil.gravity_sewer`).
+- [`civil.gravitySewerBlock`](#civilgravitysewerblock): Builds a live Ten States Standards / ASCE MOP 60 sanitary gravity sewer calculation sheet block payload (`{ template: "civil.gravity_sewer", options }`) for `documents.placeCalcBlock`.
 
 ## civil.importLandXml
 
@@ -4423,6 +4425,76 @@ export default defineScript({
       mark: "SPW-1",
     });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## civil.gravitySewer
+
+Ten States Standards (Ch. 30 & §11.243) and ASCE MOP 60 / WEF FD-5 sanitary gravity sewer sizing and partial-flow hydraulic check (`civil.gravity_sewer`). Computes Harmon peaking factor (`PF = 1 + 14 / (4 + sqrt(P))`, optional infiltration/inflow, or direct cfs/gpm/MGD peak flow), full-pipe Manning capacity and velocity, exact circular partial-flow central angle `theta`, normal depth ratio `d/D` (default max `0.75` for <= 15 in, `0.80` for > 15 in), peak partial-flow velocity (`>= 2.0` ft/s self-cleansing, `<= 15.0` ft/s abrasion limit), Froude number flow regime, boundary shear / tractive force (`tau = gamma_w * R * S >= 0.04` psf), Ten States minimum slope compliance, recommended standard pipe diameter, soil cover check, and `>= 2.0` ft drop manhole trigger. Read-only. Put `civil.gravity_sewer` in `reads.calc`.
+
+```ts
+gravitySewer(ctx: ScriptContext, spec: CivilGravitySewerSpec): RunResult
+```
+
+Topics: civil, gravity sewer, sanitary sewer, sewer sizing, ten states standards, asce mop 60, wef fd-5, harmon peaking factor, partial flow, manning, depth ratio, self-cleansing velocity, tractive force, scour, minimum slope, drop manhole, froude number, civil.gravity_sewer
+
+Search phrases: gravity sewer sizing Ten States Standards, sanitary sewer partial flow d/D and tractive force ASCE MOP 60, Harmon peaking factor sanitary gravity sewer, self-cleansing velocity and minimum slope gravity sewer, sanitary sewer drop manhole threshold check
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.gravity_sewer"] },
+  parameters: {},
+  run(ctx) {
+    const res = civil.gravitySewer(ctx, {
+      pipeDiameter: units.in(8),
+      slopeFtPerFt: 0.0045,
+      averageDailyFlowGpd: 120000,
+      manningN: 0.013,
+    });
+    if (res.ok) ctx.report("Gravity sewer sizing", res.run.values);
+  },
+});
+```
+
+</details>
+
+## civil.gravitySewerBlock
+
+Builds a live Ten States Standards / ASCE MOP 60 sanitary gravity sewer calculation sheet block payload (`{ template: "civil.gravity_sewer", options }`) for `documents.placeCalcBlock`. Validates diameter, slope/invert, flow, velocity, tractive force, cover, and drop manhole options upfront so sheet output matches `civil.gravitySewer` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+gravitySewerBlock(spec: CivilGravitySewerBlockSpec): CivilGravitySewerBlock
+```
+
+Topics: civil, gravity sewer, sanitary sewer, calc block, live block, sheet, placeCalcBlock, ten states, asce mop 60, civil.gravity_sewer
+
+Search phrases: place gravity sewer calc block on sheet, sanitary sewer calculation block Ten States
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-502", name: "SANITARY GRAVITY SEWER SIZING", discipline: "civil" });
+    const block = civil.gravitySewerBlock({
+      pipeDiameter: units.in(8),
+      slopeFtPerFt: 0.0045,
+      averageDailyFlowGpd: 120000,
+      mark: "SS-1",
+    });
+    const id = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+    ctx.report("Gravity sewer block", { sheet, id, template: block.template });
   },
 });
 ```

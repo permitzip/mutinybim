@@ -447,6 +447,8 @@ civil.featureLineExchange :: featureLineExchange(ctx: ScriptContext, spec?: Civi
 civil.fireFlow :: fireFlow(ctx: ScriptContext, spec: CivilFireFlowSpec): RunResult
 civil.gradeRoad :: gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string
 civil.gradingDiagnostics :: gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: "datum" | "project"; readonly minPondingDepthMm?: number }): unknown
+civil.gravitySewer :: gravitySewer(ctx: ScriptContext, spec: CivilGravitySewerSpec): RunResult
+civil.gravitySewerBlock :: gravitySewerBlock(spec: CivilGravitySewerBlockSpec): CivilGravitySewerBlock
 civil.groundcover :: groundcover(ctx: ScriptContext, spec: CivilGroundcoverSpec): string
 civil.hec22Hgl :: hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult
 civil.importLandXml :: importLandXml(ctx: ScriptContext, spec: CivilImportLandXmlSpec): void

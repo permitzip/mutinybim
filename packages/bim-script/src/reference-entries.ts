@@ -10169,6 +10169,22 @@ export default defineScript({
     topics: ["civil", "sheet pile", "sheet pile wall", "calc block", "live block", "sheet", "placeCalcBlock", "usace", "civil.sheet_pile_wall"],
   },
   {
+    name: "civil.gravitySewer",
+    summary: "Ten States Standards (Ch. 30 & §11.243) and ASCE MOP 60 / WEF FD-5 sanitary gravity sewer sizing and partial-flow hydraulic check (`civil.gravity_sewer`). Computes Harmon peaking factor (`PF = 1 + 14 / (4 + sqrt(P))`, optional infiltration/inflow, or direct cfs/gpm/MGD peak flow), full-pipe Manning capacity and velocity, exact circular partial-flow central angle `theta`, normal depth ratio `d/D` (default max `0.75` for <= 15 in, `0.80` for > 15 in), peak partial-flow velocity (`>= 2.0` ft/s self-cleansing, `<= 15.0` ft/s abrasion limit), Froude number flow regime, boundary shear / tractive force (`tau = gamma_w * R * S >= 0.04` psf), Ten States minimum slope compliance, recommended standard pipe diameter, soil cover check, and `>= 2.0` ft drop manhole trigger. Read-only. Put `civil.gravity_sewer` in `reads.calc`.",
+    signature: "gravitySewer(ctx: ScriptContext, spec: CivilGravitySewerSpec): RunResult",
+    example: layout(`    const res = civil.gravitySewer(ctx, {\n      pipeDiameter: units.in(8),\n      slopeFtPerFt: 0.0045,\n      averageDailyFlowGpd: 120000,\n      manningN: 0.013,\n    });\n    if (res.ok) ctx.report("Gravity sewer sizing", res.run.values);`, '{ calc: ["civil.gravity_sewer"] }'),
+    searchPhrases: ["gravity sewer sizing Ten States Standards", "sanitary sewer partial flow d/D and tractive force ASCE MOP 60", "Harmon peaking factor sanitary gravity sewer", "self-cleansing velocity and minimum slope gravity sewer", "sanitary sewer drop manhole threshold check"],
+    topics: ["civil", "gravity sewer", "sanitary sewer", "sewer sizing", "ten states standards", "asce mop 60", "wef fd-5", "harmon peaking factor", "partial flow", "manning", "depth ratio", "self-cleansing velocity", "tractive force", "scour", "minimum slope", "drop manhole", "froude number", "civil.gravity_sewer"],
+  },
+  {
+    name: "civil.gravitySewerBlock",
+    summary: "Builds a live Ten States Standards / ASCE MOP 60 sanitary gravity sewer calculation sheet block payload (`{ template: \"civil.gravity_sewer\", options }`) for `documents.placeCalcBlock`. Validates diameter, slope/invert, flow, velocity, tractive force, cover, and drop manhole options upfront so sheet output matches `civil.gravitySewer` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "gravitySewerBlock(spec: CivilGravitySewerBlockSpec): CivilGravitySewerBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-502", name: "SANITARY GRAVITY SEWER SIZING", discipline: "civil" });\n    const block = civil.gravitySewerBlock({\n      pipeDiameter: units.in(8),\n      slopeFtPerFt: 0.0045,\n      averageDailyFlowGpd: 120000,\n      mark: "SS-1",\n    });\n    const id = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });\n    ctx.report("Gravity sewer block", { sheet, id, template: block.template });`, '{ kinds: ["sheet"] }'),
+    searchPhrases: ["place gravity sewer calc block on sheet", "sanitary sewer calculation block Ten States"],
+    topics: ["civil", "gravity sewer", "sanitary sewer", "calc block", "live block", "sheet", "placeCalcBlock", "ten states", "asce mop 60", "civil.gravity_sewer"],
+  },
+  {
     name: "branches.current",
     summary: "Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.",
     signature: "current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null",

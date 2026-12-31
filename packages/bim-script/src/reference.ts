@@ -19775,6 +19775,36 @@ export interface CivilSheetPileWallBlock {
   readonly template: "civil.sheet_pile_wall";
   readonly options: Readonly<Record<string, string | number>>;
 }
+export interface CivilGravitySewerSpec {
+  readonly designPopulation?: number;
+  readonly perCapitaFlowGpcd?: number;
+  readonly averageDailyFlowGpd?: number;
+  readonly infiltrationInflowGpd?: number;
+  readonly peakingFactor?: number;
+  readonly peakDesignFlowCfs?: number;
+  readonly peakDesignFlowGpm?: number;
+  readonly peakDesignFlowMgd?: number;
+  readonly pipeDiameter: Measure | number;
+  readonly slopeFtPerFt?: number;
+  readonly manningN?: number;
+  readonly maxDepthRatio?: number;
+  readonly minVelocityFps?: number;
+  readonly maxVelocityFps?: number;
+  readonly minTractiveForcePsf?: number;
+  readonly upstreamInvert?: Measure | number;
+  readonly downstreamInvert?: Measure | number;
+  readonly runLength?: Measure | number;
+  readonly coverDepth?: Measure | number;
+  readonly minCover?: Measure | number;
+  readonly dropHeight?: Measure | number;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+export type CivilGravitySewerBlockSpec = CivilGravitySewerSpec;
+export interface CivilGravitySewerBlock {
+  readonly template: "civil.gravity_sewer";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilDetentionRoutingSpec {
   readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
   readonly tcMin: number; readonly dtMin?: number;

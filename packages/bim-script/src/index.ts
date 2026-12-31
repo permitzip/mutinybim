@@ -120,6 +120,11 @@ export type {
   CivilSheetPileWallSpec,
   CivilSheetPileWallType,
 } from "./kit-sheet-pile";
+export type {
+  CivilGravitySewerBlock,
+  CivilGravitySewerBlockSpec,
+  CivilGravitySewerSpec,
+} from "./kit-gravity-sewer";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
   CompareScanProgressElement,

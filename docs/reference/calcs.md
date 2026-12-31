@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **34/137 calcs** (95 cases, 29 edge-of-range) — `civil`: 5/18 (12 cases, 5 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (49 cases, 6 edge).
+Reference case coverage: **35/138 calcs** (99 cases, 30 edge-of-range) — `civil`: 6/19 (16 cases, 6 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (49 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
-| `civil` | 5 / 18 | 12 | 5 |
+| `civil` | 6 / 19 | 16 | 6 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
 | `plumbing` | 5 / 17 | 12 | 6 |
 | `struct` | 14 / 64 | 49 | 6 |
-| **Total** | **34 / 137** | **95** | **29** |
+| **Total** | **35 / 138** | **99** | **30** |
 
 ## Calculations
 
@@ -26,6 +26,7 @@ Reference case coverage: **34/137 calcs** (95 cases, 29 edge-of-range) — `civi
 | `civil.earthwork_balance` | Earthwork balance and subgrade takeoff | civil | Construction-grade earthwork balance between existing and proposed grading TINs: topsoil stripping, polygonal subgrade stratum deductions (pavement, sidewalk, slab), cut shrink and fill swell conversion, cut/fill depth bands, and per-zone summaries in cubic yards and cubic metres. | none yet |
 | `civil.esc_quantities` | Phased Erosion & Sediment Control (E&SC) quantity takeoff & soils summary | civil | Computes phase-filtered E&SC BMP quantities (LOD acres, silt fence/diversion dike LF, construction entrances, inlet protections, topsoil stockpile CY, temporary/permanent seeding & mulch acres), USDA soils summary, and inlet/perimeter compliance checks from construction_stage-tagged model elements. Preliminary: check it against the state's handbook and permit. | none yet |
 | `civil.fire_flow` | Needed fire flow and storage (ISO / IFC Appendix B) | civil | Computes ISO / IFC Appendix B needed fire flow F = 18·C·sqrt(A) rounded to nearest 250 gpm, applies optional sprinkler reduction (0–75%) and minimum floor, and returns required duration (2–4 hr) and storage volume (gal). | 2 (2 hand; 1 edge) |
+| `civil.gravity_sewer` | Sanitary gravity sewer sizing & partial-flow hydraulics (Ten States / ASCE MOP 60) | civil | Sizes and verifies sanitary gravity sewer pipes per Ten States Standards Ch. 30 and ASCE MOP 60 / WEF FD-5: Harmon peaking factor, infiltration/inflow, exact circular partial-flow Manning hydraulics (d/D, V_peak, Froude number), self-cleansing velocity (>= 2.0 fps), boundary tractive force (tau >= 0.04 psf), minimum slope, cover depth, and drop manhole checks. | 4 (4 hand; 1 edge) |
 | `civil.hec22_hgl` | HEC-22 storm HGL / EGL backwater | civil | Computes multi-segment storm drain hydraulic grade line (HGL), energy grade line (EGL), friction loss Sf·L, HEC-22 access-hole energy loss Ea, and rim freeboard marching upstream from outfall tailwater. | none yet |
 | `civil.inlet_capacity` | HEC-22 storm inlet capacity and gutter spread | civil | Evaluates FHWA HEC-22 on-grade or sag grate, curb-opening, and combination inlet interception, bypass flow, efficiency %, triangular gutter spread, and curb depth. | none yet |
 | `civil.landscape_compliance` | Site landscaping & buffer compliance + live plant schedule | civil | Computes interior parking landscape area %, peripheral parking / street-buffer tree count vs. abutting perimeter LF, and a live species-grouped Plant Schedule from model landscape beds and plant placements. Preliminary: check it against the local ordinance. | none yet |

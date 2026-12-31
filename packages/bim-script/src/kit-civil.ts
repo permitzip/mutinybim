@@ -48,6 +48,13 @@ import {
   type CivilSheetPileWallSpec,
 } from "./kit-sheet-pile";
 import {
+  gravitySewer,
+  gravitySewerBlock,
+  type CivilGravitySewerBlock,
+  type CivilGravitySewerBlockSpec,
+  type CivilGravitySewerSpec,
+} from "./kit-gravity-sewer";
+import {
   placeNarrativeBlock,
   placeStandardDetail,
   standardDetails,
@@ -3750,5 +3757,15 @@ export const civil = {
   /** Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: "civil.sheet_pile_wall", options }`) for `documents.placeCalcBlock`. */
   sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock {
     return sheetPileWallBlock(spec);
+  },
+
+  /** Runs Ten States Standards Ch. 30 & ASCE MOP 60 / WEF FD-5 sanitary gravity sewer sizing, Harmon peaking, exact circular partial-flow Manning hydraulics, self-cleansing velocity, boundary tractive force, minimum slope, cover, and drop manhole check (`civil.gravity_sewer`). Read-only. */
+  gravitySewer(ctx: ScriptContext, spec: CivilGravitySewerSpec): RunResult {
+    return gravitySewer(ctx, spec);
+  },
+
+  /** Builds a live Ten States / ASCE MOP 60 sanitary gravity sewer sizing calculation sheet block payload (`{ template: "civil.gravity_sewer", options }`) for `documents.placeCalcBlock`. */
+  gravitySewerBlock(spec: CivilGravitySewerBlockSpec): CivilGravitySewerBlock {
+    return gravitySewerBlock(spec);
   },
 };

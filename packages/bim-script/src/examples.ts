@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "gravity-sewer-sizing", title: "Sanitary gravity sewer sizing and partial-flow hydraulics (Ten States / ASCE MOP 60)",
+    builds: "Evaluates a compliant 8 in sanitary collector main (SS-1 at 0.45% slope, 120,000 gpd ADF + Harmon peaking) alongside a flat undersized 8 in reach (SS-2 at 0.20% slope, 90,000 gpd ADF + Harmon peaking) using `civil.gravitySewer`, records the Ten States / ASCE MOP 60 design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-502 via `civil.gravitySewerBlock` and `documents.placeCalcBlock`.",
+    topics: ["gravity sewer", "sanitary sewer sizing", "Ten States Standards", "ASCE MOP 60", "WEF FD-5", "Harmon peaking factor", "partial flow Manning", "self-cleansing velocity", "tractive force", "drop manhole", "civil.gravitySewer", "civil.gravitySewerBlock", "civil.gravity_sewer", "C-502"] },
   { name: "sheet-pile-wall-design", title: "Cantilever and anchored sheet pile wall design (USACE EM 1110-2-2504)",
     builds: "Designs a 12 ft cantilever retaining wall (SPW-1) in dry sand and an 18 ft anchored free-earth waterfront bulkhead (SPW-2) with 6 ft unbalanced water head using `civil.sheetPileWall`, records the geotechnical design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-509 via `civil.sheetPileWallBlock` and `documents.placeCalcBlock`.",
     topics: ["sheet pile wall", "sheet piling", "USACE EM 1110-2-2504", "cantilever sheet pile", "anchored bulkhead", "free earth support", "embedment depth", "tieback anchor force", "PZ22", "PZ27", "PZC13", "PZC26", "PZ35", "civil.sheetPileWall", "civil.sheetPileWallBlock", "civil.sheet_pile_wall", "hydraulic piping", "earth retention"] },
