@@ -107,6 +107,11 @@ export function isBathroom(elements: Elements, room: Room): boolean {
 
 const ft = (mm: number): number => to(qty("length", mm, "mm"), "ft");
 
+/** The optional observer counts actual subjects after the rule's own eligibility checks. */
+export interface ScreeningRule extends RuleDef {
+  run(ctx: RuleContext, el: BimElement, screened?: () => void): void;
+}
+
 export interface FindingSpec {
   readonly rule: string;
   readonly subject?: string;
