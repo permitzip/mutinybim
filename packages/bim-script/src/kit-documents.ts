@@ -1,5 +1,6 @@
 import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
+import { buildFallHazardSheet, type FallHazardSheetSpec, type FallHazardSheetsResult } from "./kit-fall-hazards";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { runClashCheck } from "./kit-checks";
@@ -7,7 +8,7 @@ import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type D
 import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
-import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalPagePin, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
+import { compareSubmittalRevisions, submittalCoverage, submittalCoverageScheduleDefinition, submittalLineReview, type PartCategory, type SubmittalCoverage, type SubmittalCoverageOptions, type SubmittalCoverageScheduleOptions, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalPagePin, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, viewInstallStatusFilterProblem, type PlanVisibilityReport, type ViewInstallStatusFilter } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -88,13 +89,16 @@ import {
   calloutSyncCommands,
   coordinationImpactsFor,
   coordinationRecordsForSheet,
+  alignReferenceRevision,
+  checkReferenceMatchLine,
   checkUnderlayAlignment,
   compareUnderlayLinework,
+  resolveLatestUnderlay,
   resolveUnderlayVectors,
   underlayTruncationOf,
   reviewUnderlayVectorMarks, type VectorMarkReview, type VectorMarkReviewSpec, type VectorMarkTransform,
   findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
-  readRegisteredPlan, type PlanFrame, type RegisteredPlan,
+  readRegisteredPlan, type PlanFrame,
   crossCheckUnderlayPair,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
@@ -208,6 +212,10 @@ import {
   viewCamera3d,
   viewCropBox3d,
   workingAngleOf,
+  ambiguousSheetReferenceMessage,
+  applyScenarioOverlay,
+  sheetReferenceMatches,
+  type DrawingItem,
   type Aabb3,
   type AudienceCalendarInput,
   type AudienceCalendarReview,
@@ -294,10 +302,35 @@ import {
   type TitleBlockOrientation,
   type TitleBlockRow,
   type TitleBlockSlot,
+  type AlignReferenceRevisionOptions,
+  type CheckReferenceMatchLineOptions,
+  type MappedReferenceMeasurement,
+  type MappedReferencePoint,
+  type MatchLineCheckDetail,
+  type MatchLineMetrics,
+  type MatchLineSeamKind,
+  type MatchLineSegment,
+  type MatchLineStatus,
+  type MatchLineTiePoint,
+  type MatchLineTiePointResidual,
+  type ReferenceMatchLineReport,
+  type ReferenceRevisionAlignment,
+  type ReferenceTransform2D,
+  type RevisionAlignmentCoordinateUnit,
+  type RevisionAlignmentMode,
+  type RevisionAlignmentStatus,
+  type RevisionLandmarkPair,
+  type RevisionLandmarkResidual,
+  type RevisionMapPointInput,
+  type RevisionMappingDirection,
   type UnderlayAlignmentOptions,
   type UnderlayAlignmentReport,
   type UnderlayLineworkComparison,
+  type LatestUnderlayOrder,
+  type LatestUnderlayResult,
+  type UnderlayRevisionEntry,
   type UnderlayPairCrossCheck,
+  type UnderlayTextCrossCheck,
   type UnderlayOpeningImpactReport,
   type UnderlayColorMode,
   type UnderlayDisplayMode,
@@ -358,6 +391,7 @@ import {
   reviewStyledGantt as reviewWorkbookGantt,
   pdfGanttSourceOf,
   reviewPdfGantt as reviewPdfGanttLayout,
+  suggestPdfGanttBands as suggestPdfGanttBandsLayout,
   SCHEDULE_VARIES_TEXT,
   reviewNativeStageDateRebase,
   scheduleProfile,
@@ -388,7 +422,20 @@ import {
   type ScheduleBaselinePin,
   type ScheduleRebasePreview,
   type StyledGanttReview,
+  type PdfGanttBandSuggestion,
   type PdfGanttReview,
+  type SuggestPdfGanttBandsOptions,
+} from "@permitzip/bim-kernel/schedules";
+export type {
+  PdfGanttBandSuggestion,
+  PdfGanttEndpoint,
+  PdfGanttPageRegion,
+  PdfGanttReview,
+  PdfGanttRowReview,
+  PdfGanttRowStatus,
+  PdfGanttSource,
+  PdfGanttSuggestedBand,
+  SuggestPdfGanttBandsOptions,
 } from "@permitzip/bim-kernel/schedules";
 export type { ScheduleCsvExport, ScheduleCsvExportColumn, ScheduleCsvProtectedCell, ScheduleCsvSkippedColumn } from "@permitzip/bim-kernel/schedules";
 export type { ScheduleCsvCell, ScheduleCsvCheck, ScheduleCsvCheckLine, ScheduleCsvCheckSpec, ScheduleCsvCheckStatus, ScheduleCsvColumnMap, ScheduleCsvFillSpec, ScheduleCsvLine, ScheduleCsvLineStatus, ScheduleCsvReceipt } from "@permitzip/bim-kernel/schedules";
@@ -432,10 +479,42 @@ import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { refuseExtraUnit } from "./length-option";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
-import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
+import { compareOptions, DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type CompareOptionsSpec, type DesignOptionComparison, type PlaceOptionComparisonSpec } from "./kit-design-options";
+import { readDesignOptions } from "@permitzip/bim-pack-thermal";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
 import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
-import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
+import {
+  CARBON_DECLARED_UNITS,
+  evaluateSiteSummaryCarbon,
+  SITE_SUMMARY_CONTROLS,
+  SITE_SUMMARY_UNITS,
+  siteSummary,
+  siteSummaryNoteCommands,
+  siteSummaryRefreshCommands,
+  type CarbonDeclaredUnit,
+  type ProFormaInput,
+  type SiteSummary,
+  type SiteSummaryCarbonFactor,
+  type SiteSummaryCarbonFactorSource,
+  type SiteSummaryCarbonRead,
+  type SiteSummaryControl,
+  type SiteSummaryOptionsRead,
+  type SiteSummarySource,
+  type SiteSummaryUnits,
+  type SiteSummaryZoningRead,
+} from "@permitzip/bim-pack-development";
+export type {
+  CarbonDeclaredUnit,
+  SiteSummary,
+  SiteSummaryCarbonFactor,
+  SiteSummaryCarbonFactorSource,
+  SiteSummaryCarbonRead,
+  SiteSummaryControl,
+  SiteSummaryOptionRow,
+  SiteSummaryOptionsRead,
+  SiteSummarySource,
+  SiteSummaryUnits,
+} from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { applyBcfImportIn, bcfFindingsForExport, bcfQuestionsForExport, previewBcfImportIn, readBcfFindingTopics, readBcfTopics, type BcfImportApplied, type BcfImportScriptOptions } from "./kit-bcf";
 import { pcfLinework, pcfLineworkBlock, type PcfLineworkRead, type PcfLineworkSpec, type PlacePcfLineworkOptions } from "./pcf-reads";
@@ -462,24 +541,55 @@ import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type Con
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
 import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
 import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
-import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+import { underlayControlReview, validateUnderlayControlReviewSpec, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+export type {
+  UnderlayControlPointInput,
+  UnderlayControlPointResult,
+  UnderlayControlPointStatus,
+  UnderlayControlResidual,
+  UnderlayControlReview,
+  UnderlayControlReviewSpec,
+  UnderlayHeldOutSummary,
+} from "./underlay-controls";
 import { asMeasure, planOpeningFromCad, type OpeningFromCadResult, type OpeningFromCadSpec } from "./underlay-opening";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
-import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
+import {
+  joinPlanTagsAndFixtures,
+  READ_DRAWING_TAGS_OPTIONS,
+  READ_FIXTURE_SYMBOLS_OPTIONS,
+  readDrawingTags,
+  type DrawingTagRead,
+  type ReadDrawingTagsSpec,
+  type ReadPlanFrame,
+  type RegisteredPlanReport,
+} from "./underlay-reads";
 import { billOfMaterialsSchedule, longLeadTimelineSchedule, runBillOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { ffeScheduleView } from "./kit-ffe";
 import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
-import { spoolSheets } from "./kit-spools";
+import { spoolInstallSequenceRead, spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
 import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
 import { checklistRead, checklistRollupBlock, checklistRollupRead, checklistSchedule } from "./kit-checklists";
-import { installSequenceRead, installSheet } from "./kit-install-sheet";
+import { installSequenceRead, installSheet, proposeInstallSequenceRead } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 import { checkedMetricSections, checkedMetricSet, metricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
 import type { MetricSet, MetricsSectionRequest } from "@permitzip/bim-kernel";
-export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
+export type {
+  DrawingTag,
+  DrawingTagRead,
+  PlanReadFixture,
+  PlanReadFixtures,
+  PlanReadFixtureTagMatch,
+  PlanReadNearestLabel,
+  PlanReadSummary,
+  PlanReadTag,
+  PlanReadTags,
+  ReadDrawingTagsSpec,
+  ReadPlanFrame,
+  RegisteredPlanReport,
+} from "./underlay-reads";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -499,6 +609,26 @@ type DimOf = NonNullable<AddDrawingItem["dim"]>;
 const REVIEW_ASSIGNMENTS_OPTIONS = new Set(["template", "assignments", "deliveries", "evidence", "includeStored"]);
 const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arrivals", "responses"]);
 const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
+const SUGGEST_PDF_GANTT_BANDS_OPTIONS = knownOptionKeys<SuggestPdfGanttBandsOptions>({ layers: true, maxBands: true });
+const CAD_UNIT_BY_MM: Readonly<Record<number, CadUnit>> = { 1: "mm", 10: "cm", 1000: "m", 25.4: "in", 304.8: "ft" };
+
+const PLAN_FRAME_OPTIONS = knownOptionKeys<ReadPlanFrame>({
+  crop: true,
+  controls: true,
+  toleranceMm: true,
+  layers: true,
+  doorLayers: true,
+  windowLayers: true,
+  wallThicknessMm: true,
+  doorWidthMm: true,
+  windowWidthMm: true,
+  maxGapMm: true,
+  assumedThicknessMm: true,
+  tags: true,
+  fixtures: true,
+});
+const PLAN_CROP_OPTIONS = knownOptionKeys<PlanFrame["crop"]>({ minX: true, minY: true, maxX: true, maxY: true });
+const PLAN_CONTROL_OPTIONS = knownOptionKeys<PlanFrame["controls"][number]>({ sheet: true, modelMm: true });
 
 export type {
   AudienceCalendarInput,
@@ -1309,6 +1439,8 @@ export interface Crop3dSpec {
 
 /** A saved 3D view with optional camera (`fovDeg`, `lookFrom`, `eye`/`target`), projection, and 3D crop box. */
 export interface View3dSpec extends Camera3dSpec {
+  /** A project image and its original Walk position. This supplies the camera. */
+  readonly walkPhoto?: NonNullable<ViewProps["walkPhoto"]>;
   /** Per-link display keyed by link or model ID. Explicit category visibility includes that category overhead in printed 3D views. */
   readonly references?: Extract<Command, { type: "create_3d_view" }>["references"];
   readonly name: string;
@@ -1843,6 +1975,111 @@ const REFERENCE_REGION_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "
 const RECORD_REFERENCE_MEASUREMENT_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "record_reference_measurement" }>, "type">>({
   underlayId: true, measurementId: true, label: true, expectedDigest: true, expectedMmPerUnit: true, expectedMmPerUnitY: true, kind: true, pageSize: true, points: true, outlines: true, deductions: true,
 });
+
+/** Input to `documents.alignReferenceRevision`: align a base reference sheet to a revised sheet using landmark pairs. */
+export interface AlignReferenceRevisionSpec {
+  /** Base (earlier) linked reference underlay id. */
+  readonly baseUnderlayId: string;
+  /** Revised (later) linked reference underlay id. */
+  readonly revisedUnderlayId: string;
+  /** Two or more corresponding landmark pairs (`{ base: { x, y }, revised: { x, y }, label? }`). Affine mode requires >= 3 non-collinear pairs. */
+  readonly landmarks: readonly RevisionLandmarkPair[];
+  /** Transform mode: `"rigid"`, `"similarity"` (default), or `"affine"`. */
+  readonly mode?: RevisionAlignmentMode;
+  /** Units of landmark coordinates: `"page"` (source/page units, default) or `"mm"`. */
+  readonly coordinateUnit?: RevisionAlignmentCoordinateUnit;
+  /** Maximum acceptable landmark residual (default `units.mm(25)`). */
+  readonly tolerance?: Measure;
+  /** Scale drift percentage above which a warning is emitted (default `0.5`). */
+  readonly scaleDriftWarningPct?: number;
+  /** Optional scale drift percentage ceiling above which status becomes `"fail"`. */
+  readonly maxScaleDriftPct?: number;
+  /** Anisotropic X/Y stretch percentage above which a warning is emitted (default `0.5`). */
+  readonly stretchWarningPct?: number;
+  /** Shear deviation in degrees above which a warning is emitted (default `0.5`). */
+  readonly shearWarningDeg?: number;
+  /** Optional shear deviation ceiling in degrees above which status becomes `"fail"`. */
+  readonly maxShearDeg?: number;
+  /** Optional points to project through the solved transform without mutating any record. */
+  readonly mapPoints?: readonly RevisionMapPointInput[];
+  /** Projection direction for `mapPoints` and mapped measurements (default `"base_to_revised"`). */
+  readonly mapDirection?: RevisionMappingDirection;
+  /** Optional reference measurement ids on the source sheet to project onto the target sheet without modifying them. */
+  readonly measurementIds?: readonly string[];
+  /** When true, project every reference measurement stored on the source sheet without modifying them. */
+  readonly includeMeasurements?: boolean;
+}
+
+/** Input to `documents.checkReferenceMatchLine`: verify world-space match-line alignment between two adjacent registered sheets. */
+export interface CheckReferenceMatchLineSpec {
+  /** First adjacent linked reference underlay id. */
+  readonly sheetAId: string;
+  /** Second adjacent linked reference underlay id. */
+  readonly sheetBId: string;
+  /** Declared match-line segment on sheet A in page/source coordinates. */
+  readonly matchLineA: MatchLineSegment;
+  /** Corresponding match-line segment on sheet B in page/source coordinates. */
+  readonly matchLineB: MatchLineSegment;
+  /** Optional point in sheet A's page coordinates on its drawn interior side (to distinguish gap vs overlap). */
+  readonly sheetAInterior?: { readonly x: number; readonly y: number };
+  /** Optional point in sheet B's page coordinates on its drawn interior side (to verify opposite-side orientation). */
+  readonly sheetBInterior?: { readonly x: number; readonly y: number };
+  /** Optional page size of sheet A (source units) for inferring interior side when vector bounds and `sheetAInterior` are absent. */
+  readonly pageSizeA?: { readonly x: number; readonly y: number };
+  /** Optional page size of sheet B (source units) for inferring interior side when vector bounds and `sheetBInterior` are absent. */
+  readonly pageSizeB?: { readonly x: number; readonly y: number };
+  /** Optional corresponding tie points along the match line on sheet A and sheet B (page coordinates). */
+  readonly tiePoints?: readonly MatchLineTiePoint[];
+  /** Maximum allowed gap/overlap perpendicular band (default `units.mm(25)`). */
+  readonly gapOverlapTolerance?: Measure;
+  /** Maximum allowed longitudinal shift along the match line (default `gapOverlapTolerance`). */
+  readonly longitudinalTolerance?: Measure;
+  /** Maximum allowed angular discrepancy between match lines in degrees (default `0.5`). */
+  readonly angleToleranceDeg?: number;
+  /** Maximum allowed world-space offset for corresponding tie points (default `gapOverlapTolerance`). */
+  readonly tiePointTolerance?: Measure;
+  /** Maximum allowed host-plane separation (default `units.mm(1)`). */
+  readonly planeTolerance?: Measure;
+}
+
+export type {
+  MappedReferenceMeasurement,
+  MappedReferencePoint,
+  MatchLineCheckDetail,
+  MatchLineMetrics,
+  MatchLineSeamKind,
+  MatchLineSegment,
+  MatchLineStatus,
+  MatchLineTiePoint,
+  MatchLineTiePointResidual,
+  ReferenceMatchLineReport,
+  ReferenceRevisionAlignment,
+  ReferenceTransform2D,
+  RevisionAlignmentCoordinateUnit,
+  RevisionAlignmentMode,
+  RevisionAlignmentStatus,
+  RevisionLandmarkPair,
+  RevisionLandmarkResidual,
+  RevisionMapPointInput,
+  RevisionMappingDirection,
+};
+
+const ALIGN_REFERENCE_REVISION_OPTIONS = knownOptionKeys<AlignReferenceRevisionSpec>({
+  baseUnderlayId: true, revisedUnderlayId: true, landmarks: true, mode: true, coordinateUnit: true,
+  tolerance: true, scaleDriftWarningPct: true, maxScaleDriftPct: true, stretchWarningPct: true,
+  shearWarningDeg: true, maxShearDeg: true, mapPoints: true, mapDirection: true,
+  measurementIds: true, includeMeasurements: true,
+});
+const REVISION_LANDMARK_OPTIONS = knownOptionKeys<RevisionLandmarkPair>({ base: true, revised: true, label: true });
+const REVISION_MAP_POINT_OPTIONS = knownOptionKeys<RevisionMapPointInput>({ x: true, y: true, label: true });
+const CHECK_REFERENCE_MATCH_LINE_OPTIONS = knownOptionKeys<CheckReferenceMatchLineSpec>({
+  sheetAId: true, sheetBId: true, matchLineA: true, matchLineB: true,
+  sheetAInterior: true, sheetBInterior: true, pageSizeA: true, pageSizeB: true,
+  tiePoints: true, gapOverlapTolerance: true, longitudinalTolerance: true,
+  angleToleranceDeg: true, tiePointTolerance: true, planeTolerance: true,
+});
+const MATCH_LINE_SEGMENT_OPTIONS = knownOptionKeys<MatchLineSegment>({ start: true, end: true });
+const MATCH_LINE_TIE_POINT_OPTIONS = knownOptionKeys<MatchLineTiePoint>({ sheetA: true, sheetB: true, label: true });
 const TAG_AUDIT_OPTIONS = knownOptionKeys<TagAuditSpec>({ schedule: true, sheets: true, maxRows: true });
 
 /** `documents.tagAudit`'s answer. Every count lists the element ids behind it. */
@@ -1890,9 +2127,22 @@ const INDEX_CHECK_OPTIONS = knownOptionKeys<IndexCheckSpec>({ entries: true, sch
 
 export type IndexCheckReport = SheetIndexCheckResult;
 
-/** `documents.siteSummarySheet`'s input. The pro forma assumptions are the script's own and are never stored. */
+/** Carbon input for `documents.siteSummarySheet`: private A1–A3 material factors (evaluated against layer takeoff) or a pre-computed read. Never stored in the model. */
+export type SiteSummaryCarbonSpec =
+  | SiteSummaryCarbonFactorSource
+  | {
+      readonly source: string;
+      readonly version?: string;
+      readonly verified?: boolean;
+      readonly estimate: Omit<SiteSummaryCarbonRead, "source" | "version" | "verified">;
+    };
+
+/** Side-by-side options input for `documents.siteSummarySheet`: either a `checks.compareOptions` report or its inputs (1 to 3 options beside baseline). */
+export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec;
+
+/** `documents.siteSummarySheet`'s input. The pro forma and carbon assumptions are the script's own and are never stored. */
 export interface SiteSummarySheetSpec {
-  /** The new sheet's number, like "G-011". */
+  /** The sheet's number, like "G-011". */
   readonly number: string;
   /** Default "SITE SUMMARY". */
   readonly name?: string;
@@ -1905,9 +2155,17 @@ export interface SiteSummarySheetSpec {
   readonly proForma?: ProFormaInput;
   /** Print the cost amounts. Default false: the cost rows read "withheld". */
   readonly showAmounts?: boolean;
+  /** Private A1–A3 embodied carbon factors or pre-computed read; never stored in the model. Omitted: prints "Not estimated". */
+  readonly carbon?: SiteSummaryCarbonSpec;
+  /** Optional side-by-side design option comparison (1 to 3 options beside baseline). */
+  readonly options?: SiteSummaryOptionsSpec;
+  /** Display unit system (`"imperial"` default, or `"metric"`). */
+  readonly units?: SiteSummaryUnits;
+  /** When true, refresh an existing sheet with this id or number in place without duplicating the sheet or leaving orphaned notes. Default false. */
+  readonly refresh?: boolean;
 }
-/** The summary as printed, with the sheet it went on. */
-export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
+/** The summary as printed, with the sheet it went on and whether an existing sheet was refreshed in place. */
+export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string; readonly refreshed: boolean };
 
 export type {
   ChangeSummary,
@@ -2008,6 +2266,8 @@ export interface PlanViewSpec {
   readonly viewBottom?: Measure;
   /** Plans: view depth below `viewBottom`. */
   readonly viewDepth?: Measure;
+  /** Floor plans: also draw this level's own equipment below `viewBottom` and its depth, and nothing from the floors below. Default false. */
+  readonly equipmentBelowBottom?: boolean;
   /** Coarse: all runs single-line schematic. Medium: duct double-line, pipe/conduit single-line schematic. Fine: all double-line, and at 1:50 or larger the joints between a cut wall's material layers. */
   readonly detailLevel?: DetailLevel;
   /** Visual style: wireframe, hidden_line, shaded, shaded_edges, realistic. */
@@ -2025,11 +2285,16 @@ export interface PlanViewSpec {
   /**
    * Which vertical-view disciplines (`["architecture"]`, …) display their section/elevation callout markers on this plan;
    * absent or `["all"]`, every one, and `[]`, none.
-   * On a plan with a `discipline`, also which other disciplines' members (beams, columns, walls, slabs, footings) print their
-   * automatic labels (`["structure"]` prints the beam sizes on a mechanical plan); absent, they print as reference without them.
-   * It also brings back beams, columns and trusses above the plan's cut, which another discipline's plan leaves out.
+   * On a plan with a `discipline`, it also brings back listed disciplines' beams, columns and trusses above the plan's cut, and a
+   * discipline named here prints its members' automatic labels unless `referenceLabels` says otherwise. `"all"` prints no other labels.
    */
   readonly showReferenceDisciplines?: readonly string[];
+  /**
+   * On a plan with a `discipline`: which other disciplines' members (beams, columns, walls, slabs, footings) print their automatic
+   * labels (`["structure"]`; `["all"]`, every one; `[]`, none). Labels only: it never changes what shows. Absent, those named in
+   * `showReferenceDisciplines`.
+   */
+  readonly referenceLabels?: readonly string[];
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). Absent: 1. */
@@ -2120,6 +2385,8 @@ export interface ViewChanges {
   readonly viewBottom?: Measure | null;
   /** Plans: view depth below `viewBottom`. */
   readonly viewDepth?: Measure;
+  /** Floor plans: also draw this level's own equipment below `viewBottom` and its depth, and nothing from the floors below. Default false. */
+  readonly equipmentBelowBottom?: boolean;
   /** Ceiling plans: draw floor-level doors, swings, fixtures, and casework below the cut plane screened for coordination. */
   readonly showFloorUnderlay?: boolean;
   /**
@@ -2144,6 +2411,8 @@ export interface ViewChanges {
   readonly stackedRunSpacingMm?: number;
   readonly stackedRunCallout?: boolean;
   readonly showReferenceDisciplines?: readonly string[];
+  /** Which other disciplines' members print their automatic labels; `null`: back to those named in `showReferenceDisciplines`. */
+  readonly referenceLabels?: readonly string[] | null;
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   /** Sections and elevations: discipline ids of plans on which this view's mark prints (`["architecture"]`, `["all"]`, `[]` to hide on every plan, or `null` to reset to all matching-level plans). */
@@ -2223,8 +2492,8 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   level: true, markerLevelId: true,
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
-  offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
+  viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
+  offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, halftoneElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
 });
@@ -2597,6 +2866,7 @@ export interface ViewTemplateSpec {
   readonly viewBottom?: Measure;
   readonly viewDepth?: Measure;
   readonly showFloorUnderlay?: boolean;
+  readonly equipmentBelowBottom?: boolean;
   readonly detailLevel?: DetailLevel;
   readonly visualStyle?: VisualStyle;
   /** Shaded styles: surfaces in their materials' colors (`material`, the default) or gray (`gray`). */
@@ -2612,6 +2882,8 @@ export interface ViewTemplateSpec {
   readonly stackedRunSpacingMm?: number;
   readonly stackedRunCallout?: boolean;
   readonly showReferenceDisciplines?: readonly string[];
+  /** Which other disciplines' members print their automatic labels; `null`: back to those named in `showReferenceDisciplines`. */
+  readonly referenceLabels?: readonly string[] | null;
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   readonly symbolScale?: number;
@@ -2731,6 +3003,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.viewBottom !== undefined ? { viewBottomMm: mm(spec.viewBottom, "View bottom") } : {}),
     ...(spec.viewDepth !== undefined ? { viewDepthMm: mm(spec.viewDepth, "View depth") } : {}),
     ...(spec.showFloorUnderlay !== undefined ? { showFloorUnderlay: spec.showFloorUnderlay } : {}),
+    ...(spec.equipmentBelowBottom !== undefined ? { equipmentBelowBottom: spec.equipmentBelowBottom } : {}),
     ...(spec.detailLevel !== undefined ? { detailLevel: spec.detailLevel } : {}),
     ...(spec.visualStyle !== undefined ? { visualStyle: spec.visualStyle } : {}),
     ...(spec.surfaceColors !== undefined ? { surfaceColors: spec.surfaceColors } : {}),
@@ -2745,6 +3018,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: spec.stackedRunSpacingMm } : {}),
     ...(spec.stackedRunCallout !== undefined ? { stackedRunCallout: spec.stackedRunCallout } : {}),
     ...(spec.showReferenceDisciplines !== undefined ? { showReferenceDisciplines: [...spec.showReferenceDisciplines] } : {}),
+    ...(spec.referenceLabels !== undefined ? { referenceLabels: spec.referenceLabels && [...spec.referenceLabels] } : {}),
     ...(spec.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: spec.hideUnplacedMarks } : {}),
     ...(spec.symbolScale !== undefined ? { symbolScale: spec.symbolScale } : {}),
     ...(spec.hide !== undefined ? { hiddenCategories: spec.hide } : {}),
@@ -2769,8 +3043,8 @@ const HIDE_LATER_NAMES = { ...HIDE_CATEGORY_NAMES, hide: HIDE_AFTER, hiddenCateg
 
 const PLAN_VIEW_KEYS = {
   level: true, name: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
-  stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true, symbolScale: true, hide: true, hideElements: true,
+  viewBottom: true, viewDepth: true, equipmentBelowBottom: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
+  stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true, symbolScale: true, hide: true, hideElements: true,
   showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, crop: true, cropPolygon: true, viewTemplate: true,
   id: true,
 } as const;
@@ -2784,7 +3058,7 @@ const VERTICAL_VIEW_OPTIONS = knownOptionKeys<VerticalViewSpec>({
 const CAMERA_KEYS = { lookFrom: true, eye: true, target: true, up: true, fovDeg: true, orthoHeight: true, projection: true } as const;
 const CAMERA_OPTIONS = knownOptionKeys<Camera3dSpec>(CAMERA_KEYS);
 const VIEW_3D_OPTIONS = knownOptionKeys<View3dSpec>({
-  ...CAMERA_KEYS, references: true, name: true, fitElements: true, fitRegion: true, cropBox: true, cropView: true, showCropBox: true, id: true,
+  ...CAMERA_KEYS, walkPhoto: true, references: true, name: true, fitElements: true, fitRegion: true, cropBox: true, cropView: true, showCropBox: true, id: true,
 });
 type CropBox3dCorners = Extract<CropBox3dSpec, { readonly min: Point3Spec }>;
 const CROP_BOX_3D_CORNER_OPTIONS = knownOptionKeys<CropBox3dCorners>({ min: true, max: true });
@@ -2804,9 +3078,9 @@ const CROP_OPTIONS = knownOptionKeys<CropBoxSpec>({
 });
 const VIEW_TEMPLATE_OPTIONS = knownOptionKeys<ViewTemplateSpec>({
   id: true, name: true, description: true, viewTypes: true, locks: true, discipline: true, browserGroup: true, scale: true, cutHeight: true,
-  viewTop: true, viewTopRef: true, viewBottom: true, viewDepth: true, showFloorUnderlay: true, detailLevel: true, visualStyle: true,
+  viewTop: true, viewTopRef: true, viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, detailLevel: true, visualStyle: true,
   surfaceColors: true, showHiddenLines: true, hiddenLineCategories: true, cutPattern: true, cutFill: true, embeddedBeyond: true, lineWeights: true,
-  showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true,
+  showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true,
   symbolScale: true, hide: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, packProps: true,
   sourceLibraryId: true,
 });
@@ -2856,6 +3130,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.viewBottom !== undefined ? { viewBottomMm: mm(spec.viewBottom, "View bottom") } : {}),
     ...(spec.viewDepth !== undefined ? { viewDepthMm: mm(spec.viewDepth, "View depth") } : {}),
     ...(spec.showFloorUnderlay !== undefined ? { showFloorUnderlay: spec.showFloorUnderlay } : {}),
+    ...(spec.equipmentBelowBottom !== undefined ? { equipmentBelowBottom: spec.equipmentBelowBottom } : {}),
     ...(spec.detailLevel ? { detailLevel: spec.detailLevel } : {}),
     ...(spec.visualStyle ? { visualStyle: spec.visualStyle } : {}),
     ...(spec.surfaceColors !== undefined ? { surfaceColors: spec.surfaceColors } : {}),
@@ -2864,6 +3139,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: spec.stackedRunSpacingMm } : {}),
     ...(spec.stackedRunCallout !== undefined ? { stackedRunCallout: spec.stackedRunCallout } : {}),
     ...(spec.showReferenceDisciplines ? { showReferenceDisciplines: [...spec.showReferenceDisciplines] } : {}),
+    ...(spec.referenceLabels ? { referenceLabels: [...spec.referenceLabels] } : {}),
     ...(spec.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: spec.hideUnplacedMarks } : {}),
     ...(spec.symbolScale !== undefined ? { symbolScale: spec.symbolScale } : {}),
     ...(spec.hide ? { hiddenCategories: spec.hide } : {}),
@@ -3163,9 +3439,47 @@ function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
     ...(b.requirementRefs?.length ? { requirementRefs: [...b.requirementRefs] } : {}),
   };
 }
-const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
+/** What `documents.submittalCoverage` takes. */
+export interface SubmittalCoverageInput {
+  readonly scope: SubmittalCoverageScope;
+  /** Flag an in-scope product type as long-lead when its stored, sourced lead time (from `parts.setLeadTime`) exceeds this. Absent: nothing is flagged long-lead. */
+  readonly longLeadOver?: { readonly weeks: number };
+}
+
+/** What `documents.submittalCoverageSchedule` takes. */
+export interface SubmittalCoverageScheduleInput {
+  /** Only these product type ids. Omitted: not filtered by type id. Empty list: no rows. */
+  readonly typeIds?: readonly string[];
+  /** Only these part categories. Omitted: every part category. Empty list: no rows. */
+  readonly categories?: readonly PartCategory[];
+  /** Only these object classes (and subclasses). Omitted: derived from `categories` or all part classes. */
+  readonly classes?: readonly string[];
+  /** Only these family names. Omitted: every family. Empty list: no rows. */
+  readonly families?: readonly string[];
+  /** Highlight long-lead types whose stored, sourced lead time exceeds this. Absent: no lead-time columns. */
+  readonly longLeadOver?: { readonly weeks: number };
+  readonly name?: string;
+  readonly id?: string;
+}
+
+const COVERAGE_THRESHOLD_OPTIONS = knownOptionKeys<{ readonly weeks: number }>({ weeks: true });
+const COVERAGE_OPTIONS = knownOptionKeys<SubmittalCoverageInput>({ scope: true, longLeadOver: true });
 const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
 const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true, pages: true });
+const COVERAGE_SCHEDULE_OPTIONS = knownOptionKeys<SubmittalCoverageScheduleInput>({ typeIds: true, categories: true, classes: true, families: true, longLeadOver: true, name: true, id: true });
+
+function coverageLongLeadWeeks(helper: string, longLeadOver: { readonly weeks: number } | undefined): number | undefined {
+  if (longLeadOver === undefined) return undefined;
+  if (typeof longLeadOver !== "object" || longLeadOver === null || Array.isArray(longLeadOver)) {
+    throw new ScriptRunError(`${helper}: longLeadOver must be { weeks: number }.`);
+  }
+  assertKnownOptions(longLeadOver, COVERAGE_THRESHOLD_OPTIONS, `${helper}.longLeadOver`);
+  const { weeks } = longLeadOver;
+  if (typeof weeks !== "number" || !Number.isFinite(weeks) || weeks < 0) {
+    throw new ScriptRunError(`${helper}: longLeadOver.weeks must be a number of weeks, 0 or more.`);
+  }
+  return weeks;
+}
 const LINE_OPTIONS = knownOptionKeys<SubmittalLineReviewInput["lines"][number]>({ id: true, label: true, partIds: true, typeId: true, variantId: true, quantity: true, need: true });
 const PAGE_PIN_OPTIONS = knownOptionKeys<SubmittalPagePin>({ page: true, digest: true, documentId: true, label: true, role: true });
 const REVISION_COMPARE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput>({ previous: true, current: true, reviewDate: true, selection: true, catalog: true, condition: true });
@@ -3191,7 +3505,19 @@ const CAD_OPENING_OPTIONS = knownOptionKeys<OpeningFromCadSpec>({
 });
 const BCF_IMPORT_PREVIEW_OPTIONS = knownOptionKeys<Pick<BcfImportScriptOptions, "projectId">>({ projectId: true });
 const BCF_IMPORT_APPLY_OPTIONS = knownOptionKeys<BcfImportScriptOptions>({ projectId: true, topics: true });
-const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
+const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({
+  number: true,
+  name: true,
+  id: true,
+  parcelId: true,
+  sources: true,
+  proForma: true,
+  showAmounts: true,
+  carbon: true,
+  options: true,
+  units: true,
+  refresh: true,
+});
 const CHANGE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<ChangeSummarySheetSpec>({
   number: true,
   name: true,
@@ -3368,10 +3694,14 @@ function applyScheduleCells(ctx: ScriptContext, commands: readonly Command[]): v
   });
 }
 
-const CSV_FILL_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec>({ csv: true, match: true, columns: true, apply: true });
+const CSV_FILL_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec>({ csv: true, expectedCsvHash: true, match: true, columns: true, apply: true });
 const VECTOR_MARK_OPTIONS = knownOptionKeys<VectorMarkReviewSpec>({ underlayId: true, exemplar: true, candidate: true, allow: true });
 const VECTOR_MARK_TRANSFORMS: readonly VectorMarkTransform[] = ["quarter_turn", "uniform_scale", "mirror"];
-const VECTOR_MARK_SEARCH_OPTIONS = knownOptionKeys<VectorMarkSearchSpec>({ underlayId: true, exemplar: true, allow: true, region: true });
+const VECTOR_MARK_SEARCH_OPTIONS = knownOptionKeys<VectorMarkSearchSpec>({ underlayId: true, exemplar: true, allow: true, region: true, includeAttached: true });
+const LATEST_UNDERLAY_OPTIONS = knownOptionKeys<LatestUnderlayOptions>({ format: true, level: true, includeHidden: true });
+const LATEST_UNDERLAY_FORMATS = new Set<DrawingUnderlay["source"]["format"]>(["pdf", "image", "dxf", "dwg"]);
+const COMPARE_UNDERLAY_OPTIONS = new Set<string>(["grid", "limit", "sheets", "pairTolerance", "includeText", "textTolerance"]);
+const COMPARE_UNDERLAY_SHEETS_OPTIONS = new Set<string>(["before", "after"]);
 
 function assertVectorMarkAllow(allow: readonly VectorMarkTransform[] | undefined, fn: string): void {
   for (const t of allow ?? []) {
@@ -3384,7 +3714,7 @@ function assertVectorMarkAllow(allow: readonly VectorMarkTransform[] | undefined
 const CSV_MATCH_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["match"]>({ csv: true, column: true });
 const CSV_COLUMN_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["columns"][number]>({ csv: true, column: true, unit: true, unitFrom: true });
 
-const CSV_CHECK_OPTIONS = knownOptionKeys<ScheduleCsvCheckSpec>({ csv: true, match: true, columns: true });
+const CSV_CHECK_OPTIONS = knownOptionKeys<ScheduleCsvCheckSpec>({ csv: true, expectedCsvHash: true, match: true, columns: true });
 
 /** The options of a CSV fill or dry run, checked once before the kernel reads them. */
 function assertCsvOptions(spec: ScheduleCsvCheckSpec, options: typeof CSV_CHECK_OPTIONS | typeof CSV_FILL_OPTIONS, helper: string, label: string): void {
@@ -3837,6 +4167,7 @@ export interface ViewSettingsReport {
     readonly viewBottomMm: number | null;
     readonly viewDepthMm: number | null;
     readonly showFloorUnderlay: boolean;
+    readonly equipmentBelowBottom: boolean;
     readonly effectiveLowMm: number | null;
     readonly effectiveHighMm: number | null;
     readonly autoTopDescription: string | null;
@@ -3854,6 +4185,8 @@ export interface ViewSettingsReport {
   readonly stackedRunCallout: boolean;
   /** Plans: whether section and elevation marks of views not placed on any sheet are hidden. */
   readonly hideUnplacedMarks: boolean;
+  readonly showReferenceDisciplines: readonly string[] | null;
+  readonly referenceLabels: readonly string[] | null;
   /** Sections and elevations: discipline ids whose plans show this view's mark, or null when unrestricted. */
   readonly showInDisciplines: readonly string[] | null;
   readonly hiddenCategories: readonly ViewCategory[];
@@ -3893,7 +4226,7 @@ export interface ExportModelSpec {
   readonly fileName?: string;
   /** For full or selected IFC export of a saved revision, request emission evidence for up to 32 exact native record IDs. */
   readonly recordEvidenceIds?: readonly string[];
-  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  /** IFC only. IFC4 requires the whole model or one level (`scope: { level }`) and a supported coordination profile. Defaults to IFC4X3_ADD2. */
   readonly schema?: "IFC4" | "IFC4X3_ADD2";
   /** IFC only, the whole model in IFC4X3_ADD2: also write the construction stages as a work schedule (tasks, dates, links and assigned elements). `metadata.counts` gains `tasks`, `milestones`, `taskSequences` and `taskAssignments`. */
   readonly include4d?: boolean;
@@ -3911,7 +4244,7 @@ export interface ExportModelSpec {
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
   readonly zip?: boolean;
-  /** `layout-points-csv`, `layout-points-dxf`, or `layout-points-landxml` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
+  /** `layout-points-csv`, `layout-points-dxf`, `layout-points-landxml`, `layout-points-geojson`, or `layout-points-gsi` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
@@ -3960,6 +4293,14 @@ export interface ReloadCadSpec {
   readonly page?: number;
   readonly sourceFileDigest: string;
   readonly vectors: UnderlayVectorData;
+  /** Optional drawing series identifier shared across revisions (e.g. `"A-101"`). */
+  readonly drawingKey?: string;
+  /** Optional revision label (e.g. `"A"`, `"B"`, `"1"`, `"Rev 2"`, `"2026-03-15"`). */
+  readonly revision?: string;
+  /** Optional ISO calendar date (`YYYY-MM-DD`) when this revision was issued. */
+  readonly revisionDate?: string;
+  /** Optional prior `drawing_underlay` element id superseded by this revision. */
+  readonly supersedes?: string;
 }
 
 export type LinkCadUnderlaySpec = {
@@ -3973,6 +4314,14 @@ export type LinkCadUnderlaySpec = {
   readonly ref?: string;
   /** SHA-256 (sha256:<hex>) of the exact original bytes, from the reader that supplied the vectors. */
   readonly sourceFileDigest?: string;
+  /** Optional drawing series identifier shared across revisions of the same drawing (e.g. `"A-101"`). */
+  readonly drawingKey?: string;
+  /** Optional revision label on this issued drawing (e.g. `"A"`, `"B"`, `"1"`, `"Rev 2"`, `"2026-03-15"`). */
+  readonly revision?: string;
+  /** Optional ISO calendar date (`YYYY-MM-DD`) when this revision was issued. */
+  readonly revisionDate?: string;
+  /** Optional prior `drawing_underlay` element id directly superseded by this revision. */
+  readonly supersedes?: string;
   /** Optional PDF page number (1-indexed, for `"pdf"`). */
   readonly page?: number;
   /** 3D host plane: a level, a reference plane, a section/elevation view plane, or an explicit 3D plane. */
@@ -4025,7 +4374,26 @@ export interface EditCadUnderlayPatch {
   readonly locked?: boolean;
   readonly modelAt?: { readonly x: Measure; readonly y: Measure };
   readonly rotationDeg?: number;
+  /** Drawing series identifier (e.g. `"A-101"`), or `null` to clear. */
+  readonly drawingKey?: string | null;
+  /** Revision label (e.g. `"B"`, `"Rev 2"`), or `null` to clear. */
+  readonly revision?: string | null;
+  /** ISO calendar date (`YYYY-MM-DD`), or `null` to clear. */
+  readonly revisionDate?: string | null;
+  /** Prior `drawing_underlay` element id directly superseded by this revision, or `null` to clear. */
+  readonly supersedes?: string | null;
 }
+
+export interface LatestUnderlayOptions {
+  /** Filter to one file format (`"pdf"`, `"dwg"`, `"dxf"`, or `"image"`). */
+  readonly format?: DrawingUnderlay["source"]["format"];
+  /** Filter to underlays hosted on one level (level id or level name). */
+  readonly level?: string;
+  /** Include hidden underlays (default `true`, because prior or paired revisions are commonly hidden). */
+  readonly includeHidden?: boolean;
+}
+
+export type { LatestUnderlayOrder, LatestUnderlayResult, UnderlayRevisionEntry };
 
 export interface UnderlaySummary {
   readonly modelFileId?: string;
@@ -4035,6 +4403,14 @@ export interface UnderlaySummary {
   readonly format: DrawingUnderlay["source"]["format"];
   /** Original file SHA-256, if recorded at intake. */
   readonly sourceFileDigest?: string;
+  /** Drawing series identifier shared across revisions of the same drawing, if recorded. */
+  readonly drawingKey?: string;
+  /** Revision label on this issued drawing, if recorded. */
+  readonly revision?: string;
+  /** ISO calendar date (`YYYY-MM-DD`) when this revision was issued, if recorded. */
+  readonly revisionDate?: string;
+  /** Prior `drawing_underlay` element id directly superseded by this revision, if recorded. */
+  readonly supersedes?: string;
   readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
   /** Level used for plan tracing. A custom or vertical plane has no host level. */
   readonly hostLevelId: string | null;
@@ -4188,7 +4564,8 @@ export const documents = {
    * (`"column_center"` or `{ columns: ids }`), named parts' insertion points (code `part`), and run supports' ceiling
    * anchor drill points (`<support>-A1`, code `anchor`). Honours explicit stored `layout.point_name` values so point IDs
    * stay stable across re-exports and flags duplicates cleanly. Export them with `documents.exportModel` in
-   * `"layout-points-csv"`, `"layout-points-dxf"`, or `"layout-points-landxml"`, or plot a live field sheet with
+   * `"layout-points-csv"`, `"layout-points-dxf"`, `"layout-points-landxml"`, `"layout-points-geojson"`, or
+   * `"layout-points-gsi"`, or plot a live field sheet with
    * `documents.layoutPointsSheet`.
    */
   layoutPoints(ctx: ScriptContext, spec: LayoutPointsSpec): LayoutPointSet {
@@ -4437,15 +4814,16 @@ export const documents = {
   },
 
   /**
-   * A one-page site summary on a new sheet: zoning fit, yield, cost and carbon, each figure with its source and
-   * state. Zoning and yield come from the civil site statistics of the parcel; cost from `cost.proForma` when the
-   * script gives its own assumptions, with the amounts withheld unless `showAmounts` is true; carbon always reads
-   * "not estimated". A control whose source is not stated as verified prints as unverified; a missing input prints
-   * as not set, never as a zero. The page gives no verdict. Needs `reads: { all: true }`.
+   * Print a one-page site summary: zoning fit, yield, cost, embodied carbon (A1 to A3) and optional side-by-side
+   * design options, each figure with its source and state. Zoning and yield come from the civil site statistics of the
+   * parcel; cost from `cost.proForma` when the script gives its own assumptions, with amounts withheld unless
+   * `showAmounts` is true; carbon from caller-supplied A1–A3 factors (never stored in the model) or `"Not estimated"`
+   * (never zero); options from `checks.compareOptions` (1 to 3 options beside baseline, no verdict or score). Set
+   * `units: "metric"` for metric display and `refresh: true` to update an existing sheet in place. Needs `reads: { all: true }`.
    */
   siteSummarySheet(ctx: ScriptContext, spec: SiteSummarySheetSpec): SiteSummarySheet {
     if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
-      throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts? }.');
+      throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts?, carbon?, options?, units?, refresh? }.');
     }
     assertKnownOptions(spec, SITE_SUMMARY_SHEET_OPTIONS, "documents.siteSummarySheet");
     const number = typeof spec.number === "string" ? spec.number.trim() : "";
@@ -4454,6 +4832,11 @@ export const documents = {
     nameFits("Sheet number", number, SHEET_NUMBER_MAX_CHARS);
     nameFits("Sheet name", name, SHEET_NAME_MAX_CHARS);
     if (spec.showAmounts !== undefined && typeof spec.showAmounts !== "boolean") throw new ScriptRunError("documents.siteSummarySheet: showAmounts is true or false.");
+    if (spec.refresh !== undefined && typeof spec.refresh !== "boolean") throw new ScriptRunError("documents.siteSummarySheet: refresh is true or false.");
+    const summaryUnits: SiteSummaryUnits = spec.units ?? "imperial";
+    if (!(SITE_SUMMARY_UNITS as readonly string[]).includes(summaryUnits)) {
+      throw new ScriptRunError(`documents.siteSummarySheet: units must be ${SITE_SUMMARY_UNITS.map((u) => `"${u}"`).join(" or ")}.`);
+    }
     const sources: Partial<Record<SiteSummaryControl, SiteSummarySource>> = {};
     for (const [key, value] of Object.entries(spec.sources ?? {})) {
       if (!(SITE_SUMMARY_CONTROLS as readonly string[]).includes(key)) {
@@ -4464,18 +4847,225 @@ export const documents = {
       if (v.verified !== undefined && typeof v.verified !== "boolean") throw new ScriptRunError(`documents.siteSummarySheet: sources.${key}.verified is true or false.`);
       sources[key as SiteSummaryControl] = { source: v.source.trim(), ...(v.verified === true ? { verified: true } : {}) };
     }
-    const basis = onCompleteWorking(
+
+    // Validate optional embodied carbon spec up front before running reads.
+    let carbonFactorSource: SiteSummaryCarbonFactorSource | null = null;
+    let precomputedCarbon: SiteSummaryCarbonRead | null = null;
+    if (spec.carbon !== undefined) {
+      const c: unknown = spec.carbon;
+      if (!c || typeof c !== "object" || Array.isArray(c)) {
+        throw new ScriptRunError('documents.siteSummarySheet: carbon must be { source, version?, verified?, factors } or { source, version?, verified?, estimate }.');
+      }
+      const rec = c as Record<string, unknown>;
+      const src = typeof rec.source === "string" ? rec.source.trim() : "";
+      if (!src) throw new ScriptRunError('documents.siteSummarySheet: carbon.source must name the factor source, like "Illustrative EPD table".');
+      if (rec.version !== undefined && typeof rec.version !== "string") throw new ScriptRunError("documents.siteSummarySheet: carbon.version must be text.");
+      if (rec.verified !== undefined && typeof rec.verified !== "boolean") throw new ScriptRunError("documents.siteSummarySheet: carbon.verified is true or false.");
+      const hasFactors = rec.factors !== undefined;
+      const hasEstimate = rec.estimate !== undefined;
+      if (hasFactors === hasEstimate) {
+        throw new ScriptRunError("documents.siteSummarySheet: pass either carbon.factors or carbon.estimate (not both).");
+      }
+      if (hasFactors) {
+        if (!rec.factors || typeof rec.factors !== "object" || Array.isArray(rec.factors)) {
+          throw new ScriptRunError("documents.siteSummarySheet: carbon.factors must map materialId to { kgCO2ePerUnit, declaredUnit }.");
+        }
+        const cleanedFactors: Record<string, SiteSummaryCarbonFactor> = {};
+        for (const [matId, rawFactor] of Object.entries(rec.factors as Record<string, unknown>)) {
+          if (!rawFactor || typeof rawFactor !== "object" || Array.isArray(rawFactor)) {
+            throw new ScriptRunError(`documents.siteSummarySheet: carbon.factors["${matId}"] must be { kgCO2ePerUnit, declaredUnit }.`);
+          }
+          const f = rawFactor as Record<string, unknown>;
+          if (typeof f.kgCO2ePerUnit !== "number" || !Number.isFinite(f.kgCO2ePerUnit) || f.kgCO2ePerUnit <= 0) {
+            throw new ScriptRunError(`documents.siteSummarySheet: carbon.factors["${matId}"].kgCO2ePerUnit must be a finite number greater than zero.`);
+          }
+          if (typeof f.declaredUnit !== "string" || !(CARBON_DECLARED_UNITS as readonly string[]).includes(f.declaredUnit)) {
+            throw new ScriptRunError(`documents.siteSummarySheet: carbon.factors["${matId}"].declaredUnit must be ${CARBON_DECLARED_UNITS.map((u) => `"${u}"`).join(", ")}.`);
+          }
+          if (f.densityKgPerM3 !== undefined && (typeof f.densityKgPerM3 !== "number" || !Number.isFinite(f.densityKgPerM3) || f.densityKgPerM3 <= 0)) {
+            throw new ScriptRunError(`documents.siteSummarySheet: carbon.factors["${matId}"].densityKgPerM3 must be a finite number greater than zero.`);
+          }
+          cleanedFactors[matId] = {
+            kgCO2ePerUnit: f.kgCO2ePerUnit,
+            declaredUnit: f.declaredUnit as CarbonDeclaredUnit,
+            ...(typeof f.factorId === "string" ? { factorId: f.factorId } : {}),
+            ...(typeof f.source === "string" ? { source: f.source } : {}),
+            ...(typeof f.densityKgPerM3 === "number" ? { densityKgPerM3: f.densityKgPerM3 } : {}),
+          };
+        }
+        carbonFactorSource = {
+          source: src,
+          ...(typeof rec.version === "string" && rec.version.trim() ? { version: rec.version.trim() } : {}),
+          ...(rec.verified === true ? { verified: true } : {}),
+          factors: cleanedFactors,
+        };
+      } else {
+        const est = rec.estimate as Record<string, unknown> | null;
+        if (
+          !est || typeof est !== "object" || Array.isArray(est) ||
+          typeof est.totalKgCO2e !== "number" || !Number.isFinite(est.totalKgCO2e) || est.totalKgCO2e < 0 ||
+          typeof est.factoredLineCount !== "number" || !Number.isInteger(est.factoredLineCount) || est.factoredLineCount < 0 ||
+          typeof est.totalLineCount !== "number" || !Number.isInteger(est.totalLineCount) || est.totalLineCount < 0 ||
+          typeof est.factoredAreaM2 !== "number" || !Number.isFinite(est.factoredAreaM2) || est.factoredAreaM2 < 0 ||
+          typeof est.totalAreaM2 !== "number" || !Number.isFinite(est.totalAreaM2) || est.totalAreaM2 < 0
+        ) {
+          throw new ScriptRunError("documents.siteSummarySheet: carbon.estimate needs finite non-negative totalKgCO2e, factoredLineCount, totalLineCount, factoredAreaM2, and totalAreaM2.");
+        }
+        precomputedCarbon = {
+          source: src,
+          ...(typeof rec.version === "string" && rec.version.trim() ? { version: rec.version.trim() } : {}),
+          ...(rec.verified === true ? { verified: true } : {}),
+          totalKgCO2e: est.totalKgCO2e,
+          factoredLineCount: est.factoredLineCount,
+          totalLineCount: est.totalLineCount,
+          factoredAreaM2: est.factoredAreaM2,
+          totalAreaM2: est.totalAreaM2,
+          ...(typeof est.notMeasuredElementCount === "number" ? { notMeasuredElementCount: est.notMeasuredElementCount } : {}),
+          ...(typeof est.thicknessMismatchCount === "number" ? { thicknessMismatchCount: est.thicknessMismatchCount } : {}),
+          ...(Array.isArray(est.unfactoredMaterials) ? { unfactoredMaterials: est.unfactoredMaterials.map(String) } : {}),
+        };
+      }
+    }
+
+    const working = onCompleteWorking(
       ctx,
       "documents.siteSummarySheet",
-      (model) => ({ modelId: model.modelId, revision: model.revision }),
+      (model) => {
+        const carbonRead = carbonFactorSource ? evaluateSiteSummaryCarbon(model, carbonFactorSource) : precomputedCarbon;
+        let existingSheet: Sheet | null = null;
+        if (spec.refresh === true) {
+          if (spec.id !== undefined) {
+            const byId = model.elements[spec.id];
+            if (byId && byId.kind === "sheet" && !byId.deleted) {
+              existingSheet = byId;
+            } else {
+              const byNum = sheetReferenceMatches(model, number);
+              const firstByNum = byNum[0];
+              if (firstByNum) {
+                throw new ScriptRunError(`documents.siteSummarySheet: sheet id "${spec.id}" does not exist, while sheet "${number}" already exists (${firstByNum.id}). Omit id or pass the existing sheet's id to refresh it.`);
+              }
+            }
+          } else {
+            const matches = sheetReferenceMatches(model, number);
+            if (matches.length > 1) throw new ScriptRunError(`documents.siteSummarySheet: ${ambiguousSheetReferenceMessage(number, matches)}`);
+            existingSheet = matches[0] ?? null;
+          }
+        }
+        const targetSheetId = existingSheet?.id;
+        const existingNotes: DrawingItem[] = targetSheetId
+          ? Object.values(model.elements).filter(
+              (el): el is DrawingItem => el.kind === "drawing_item" && !el.deleted && el.ownerId === targetSheetId && el.shape === "text",
+            )
+          : [];
+        return {
+          basis: { modelId: model.modelId, revision: model.revision },
+          carbonRead,
+          existingSheet,
+          existingNotes,
+          occupiedIds: new Set(Object.keys(model.elements)),
+          model,
+        };
+      },
       "documents.siteSummarySheet reads the parcel, every floor and every stall: set reads: { all: true } and run the script again.",
     );
+
     const run = ctx.calc({ calc: "civil.site_statistics", inputs: spec.parcelId !== undefined ? { parcelId: spec.parcelId } : {} });
     if (!run.ok) throw new ScriptRunError(`documents.siteSummarySheet: the site statistics did not run: ${run.reason}`);
     const zoning = run.run.detail as SiteSummaryZoningRead;
     if (spec.parcelId !== undefined && zoning.parcelId !== spec.parcelId) throw new ScriptRunError(`documents.siteSummarySheet: no parcel zone "${spec.parcelId}" in the model.`);
     const proForma = spec.proForma ? cost.proForma(ctx, spec.proForma) : null;
-    const summary = siteSummary({ basis, zoning, sources, proForma, ...(spec.showAmounts !== undefined ? { showAmounts: spec.showAmounts } : {}) });
+
+    let optionsRead: SiteSummaryOptionsRead | null = null;
+    if (spec.options !== undefined) {
+      const rawOpt: unknown = spec.options;
+      if (!rawOpt || typeof rawOpt !== "object" || Array.isArray(rawOpt)) {
+        throw new ScriptRunError("documents.siteSummarySheet: options must be a checks.compareOptions result or { options: ScenarioOverlay[], metrics?, cost?, energy? }.");
+      }
+      if ("options" in rawOpt) {
+        const cmpSpec = rawOpt as CompareOptionsSpec;
+        if (Array.isArray(cmpSpec.options) && cmpSpec.options.length > 3) {
+          throw new ScriptRunError("documents.siteSummarySheet: site summary fits at most 3 options side by side alongside the baseline.");
+        }
+        const cmp = compareOptions(ctx, cmpSpec);
+        const toSiteOptionRow = (
+          row: typeof cmp.baseline,
+          carbon?: SiteSummaryCarbonRead | null,
+        ): SiteSummaryOptionsRead["baseline"] => {
+          const { carbon: _designCarbon, ...rest } = row;
+          return carbon ? { ...rest, carbon } : rest;
+        };
+        if (carbonFactorSource) {
+          const overlays = readDesignOptions(cmpSpec.options);
+          const carbonByOption = new Map<string, SiteSummaryCarbonRead>();
+          for (const overlay of overlays) {
+            const applied = applyScenarioOverlay(working.model, overlay);
+            carbonByOption.set(overlay.scenario.id, evaluateSiteSummaryCarbon(applied.after, carbonFactorSource));
+          }
+          optionsRead = {
+            basis: cmp.basis,
+            baseline: toSiteOptionRow(cmp.baseline, working.carbonRead),
+            rows: cmp.rows.map((r) => toSiteOptionRow(r, carbonByOption.get(r.option))),
+            warnings: cmp.warnings,
+          };
+        } else {
+          optionsRead = {
+            basis: cmp.basis,
+            baseline: toSiteOptionRow(cmp.baseline),
+            rows: cmp.rows.map((r) => toSiteOptionRow(r)),
+            warnings: cmp.warnings,
+          };
+        }
+      } else if ("baseline" in rawOpt && "rows" in rawOpt && "basis" in rawOpt) {
+        const cmp = rawOpt as SiteSummaryOptionsRead;
+        if (!Array.isArray(cmp.rows) || cmp.rows.length === 0 || cmp.rows.length > 3) {
+          throw new ScriptRunError("documents.siteSummarySheet: options comparison must include 1 to 3 options beside the baseline.");
+        }
+        optionsRead = cmp;
+      } else {
+        throw new ScriptRunError("documents.siteSummarySheet: options must be a checks.compareOptions result or { options: ScenarioOverlay[], metrics?, cost?, energy? }.");
+      }
+    }
+
+    let summary: SiteSummary;
+    try {
+      summary = siteSummary({
+        basis: working.basis,
+        zoning,
+        sources,
+        proForma,
+        carbon: working.carbonRead,
+        options: optionsRead,
+        units: summaryUnits,
+        ...(spec.showAmounts !== undefined ? { showAmounts: spec.showAmounts } : {}),
+      });
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new ScriptRunError(`documents.siteSummarySheet: ${error.message}`);
+    }
+
+    if (working.existingSheet) {
+      const sheetId = working.existingSheet.id;
+      let commands: readonly Command[];
+      try {
+        commands = siteSummaryRefreshCommands(
+          summary,
+          sheetId,
+          `${sheetId}-summary`,
+          working.existingNotes,
+          working.occupiedIds,
+          working.existingSheet,
+        );
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        throw new ScriptRunError(`documents.siteSummarySheet: ${error.message}`);
+      }
+      if (spec.name !== undefined && spec.name !== working.existingSheet.title) {
+        ctx.edit({ type: "set_sheet_properties", sheetId, name: spec.name });
+      }
+      for (const command of commands) ctx.edit(command);
+      return { ...summary, sheetId, number: working.existingSheet.number, refreshed: true };
+    }
+
     const sheetId = spec.id ?? ctx.id("sheet");
     // A caller can catch a layout refusal and retry on the same sheet number.
     let notes: readonly Command[];
@@ -4487,7 +5077,17 @@ export const documents = {
     }
     ctx.edit({ type: "create_sheet", sheetId, number, name, discipline: "general", group: "General" });
     for (const command of notes) ctx.edit(command);
-    return { ...summary, sheetId, number };
+    return { ...summary, sheetId, number, refreshed: false };
+  },
+
+  /**
+   * Create one tagged fall-hazard plan sheet per level (or for a single named level): crops a floor plan around the
+   * level's walked slabs and roofs, marks permanent unguarded runs dashed (`FH-n`), construction-only runs dotted,
+   * and openings (`FO-n`), and prints the edge table, openings, 4D per-stage exposure and guarded lengths beside it.
+   * `guardHeight` and `minDrop` are required (no height is assumed). Needs `reads: { all: true }`.
+   */
+  fallHazardSheet(ctx: ScriptContext, spec: FallHazardSheetSpec): FallHazardSheetsResult {
+    return buildFallHazardSheet(ctx, spec);
   },
 
   /**
@@ -4723,8 +5323,10 @@ export const documents = {
   longLeadTimelineSchedule,
   /** Creates a live FF&E schedule: furniture by tag, item, item code and room, with vendor, finish, fabric, the vendor's size and a count. */
   ffeSchedule: ffeScheduleView,
-  /** One sheet per prefab pipe spool, each printing its cut list, fittings and joints live; optionally a spool schedule sheet. */
+  /** One sheet per prefab pipe or duct spool, each printing its cut list, fittings and joints live beside an annotated isometric; optionally a spool schedule sheet. */
   spoolSheets,
+  /** Converts an ordered list of prefab spools (#2293) into an `#2288` install sequence ready for `documents.installSequence` or `documents.installSheet`. */
+  spoolInstallSequence: spoolInstallSequenceRead,
   /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
   assetRegisterSchedule,
   /** Inspection or quality checklist from a template: one row per matching element per check, with tag, level, room and the sheet that locates it. */
@@ -4739,7 +5341,9 @@ export const documents = {
   commissioningChecklist: commissioningChecklistRead,
   /** A live commissioning checklist block for `documents.placeCalcBlock`: stores one template (and optionally the parts) and reads the model each time the sheet draws. */
   commissioningChecklistBlock,
-  /** Reads an assembly's install sequence against the model: each step's parts list, and what doesn't add up. */
+  /** Proposes a deterministic, connection-based install order for an assembly for human review (writes nothing; surfaces disconnected and cyclic items explicitly). */
+  proposeInstallSequence: proposeInstallSequenceRead,
+  /** Reads an assembly's install sequence against the model: each step's parts list, live inspection checkpoints, and what doesn't add up. */
   installSequence: installSequenceRead,
   /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
   installSheet,
@@ -4815,6 +5419,89 @@ export const documents = {
   /** Reviews a measurement. Accept only with the current source digest verified by the host. */
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
+  },
+  /**
+   * Aligns a base linked reference sheet to a revised sheet from >= 2 corresponding landmark pairs using a
+   * deterministic rigid, similarity, or affine transform. Reports X/Y or isotropic scale, rotation, translation,
+   * per-landmark residuals and RMS/max residual in mm, scale drift %, anisotropic stretch warnings, and
+   * pass/warn/fail status against explicit tolerances. Optionally projects points or existing reference measurements
+   * between revisions without mutating any underlay or measurement. Read-only.
+   */
+  alignReferenceRevision(ctx: ScriptContext, spec: AlignReferenceRevisionSpec): ReferenceRevisionAlignment {
+    assertKnownOptions(spec, ALIGN_REFERENCE_REVISION_OPTIONS, "documents.alignReferenceRevision");
+    if (!Array.isArray(spec.landmarks)) {
+      throw new ScriptRunError("documents.alignReferenceRevision: landmarks must be an array of { base, revised, label? } pairs.");
+    }
+    for (const [i, lm] of spec.landmarks.entries()) {
+      assertKnownOptions(lm, REVISION_LANDMARK_OPTIONS, `documents.alignReferenceRevision landmarks[${i}]`);
+    }
+    if (spec.mapPoints !== undefined) {
+      if (!Array.isArray(spec.mapPoints)) {
+        throw new ScriptRunError("documents.alignReferenceRevision: mapPoints must be an array of { x, y, label? } points.");
+      }
+      for (const [i, pt] of spec.mapPoints.entries()) {
+        assertKnownOptions(pt, REVISION_MAP_POINT_OPTIONS, `documents.alignReferenceRevision mapPoints[${i}]`);
+      }
+    }
+    const opts: AlignReferenceRevisionOptions = {
+      ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
+      ...(spec.coordinateUnit !== undefined ? { coordinateUnit: spec.coordinateUnit } : {}),
+      ...(spec.tolerance !== undefined ? { toleranceMm: mm(spec.tolerance, "Alignment tolerance") } : {}),
+      ...(spec.scaleDriftWarningPct !== undefined ? { scaleDriftWarningPct: spec.scaleDriftWarningPct } : {}),
+      ...(spec.maxScaleDriftPct !== undefined ? { maxScaleDriftPct: spec.maxScaleDriftPct } : {}),
+      ...(spec.stretchWarningPct !== undefined ? { stretchWarningPct: spec.stretchWarningPct } : {}),
+      ...(spec.shearWarningDeg !== undefined ? { shearWarningDeg: spec.shearWarningDeg } : {}),
+      ...(spec.maxShearDeg !== undefined ? { maxShearDeg: spec.maxShearDeg } : {}),
+      ...(spec.mapPoints !== undefined ? { mapPoints: spec.mapPoints } : {}),
+      ...(spec.mapDirection !== undefined ? { mapDirection: spec.mapDirection } : {}),
+      ...(spec.measurementIds !== undefined ? { measurementIds: spec.measurementIds } : {}),
+      ...(spec.includeMeasurements !== undefined ? { includeMeasurements: spec.includeMeasurements } : {}),
+    };
+    return onWorking(ctx, "documents.alignReferenceRevision", (model) => {
+      try {
+        return alignReferenceRevision(model, asElementId(spec.baseUnderlayId), asElementId(spec.revisedUnderlayId), spec.landmarks, opts);
+      } catch (err) {
+        throw new ScriptRunError(`documents.alignReferenceRevision: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+  },
+  /**
+   * Verifies world-space alignment along the declared match line between two adjacent registered reference sheets
+   * (`sheetA` and `sheetB`). Reports exact lateral offset, longitudinal shift, angular discrepancy, gap/overlap band,
+   * and per-tie-point residuals, or an explicit `status: "incomplete"` report with warnings when either sheet is
+   * uncalibrated or sits on a different host plane. Strictly read-only.
+   */
+  checkReferenceMatchLine(ctx: ScriptContext, spec: CheckReferenceMatchLineSpec): ReferenceMatchLineReport {
+    assertKnownOptions(spec, CHECK_REFERENCE_MATCH_LINE_OPTIONS, "documents.checkReferenceMatchLine");
+    assertKnownOptions(spec.matchLineA, MATCH_LINE_SEGMENT_OPTIONS, "documents.checkReferenceMatchLine matchLineA");
+    assertKnownOptions(spec.matchLineB, MATCH_LINE_SEGMENT_OPTIONS, "documents.checkReferenceMatchLine matchLineB");
+    if (spec.tiePoints !== undefined) {
+      if (!Array.isArray(spec.tiePoints)) {
+        throw new ScriptRunError("documents.checkReferenceMatchLine: tiePoints must be an array of { sheetA, sheetB, label? } pairs.");
+      }
+      for (const [i, tp] of spec.tiePoints.entries()) {
+        assertKnownOptions(tp, MATCH_LINE_TIE_POINT_OPTIONS, `documents.checkReferenceMatchLine tiePoints[${i}]`);
+      }
+    }
+    const opts: CheckReferenceMatchLineOptions = {
+      ...(spec.sheetAInterior !== undefined ? { sheetAInterior: spec.sheetAInterior } : {}),
+      ...(spec.sheetBInterior !== undefined ? { sheetBInterior: spec.sheetBInterior } : {}),
+      ...(spec.pageSizeA !== undefined ? { pageSizeA: spec.pageSizeA } : {}),
+      ...(spec.pageSizeB !== undefined ? { pageSizeB: spec.pageSizeB } : {}),
+      ...(spec.tiePoints !== undefined ? { tiePoints: spec.tiePoints } : {}),
+      ...(spec.gapOverlapTolerance !== undefined ? { gapOverlapToleranceMm: mm(spec.gapOverlapTolerance, "Gap/overlap tolerance") } : {}),
+      ...(spec.longitudinalTolerance !== undefined ? { longitudinalToleranceMm: mm(spec.longitudinalTolerance, "Longitudinal shift tolerance") } : {}),
+      ...(spec.angleToleranceDeg !== undefined ? { angleToleranceDeg: spec.angleToleranceDeg } : {}),
+      ...(spec.tiePointTolerance !== undefined ? { tiePointToleranceMm: mm(spec.tiePointTolerance, "Tie-point tolerance") } : {}),
+      ...(spec.planeTolerance !== undefined ? { planeToleranceMm: mm(spec.planeTolerance, "Host plane tolerance") } : {}),
+    };
+    return onWorking(ctx, "documents.checkReferenceMatchLine", (model) => {
+      try {
+        return checkReferenceMatchLine(model, asElementId(spec.sheetAId), asElementId(spec.sheetBId), spec.matchLineA, spec.matchLineB, opts);
+      } catch (err) {
+        throw new ScriptRunError(`documents.checkReferenceMatchLine: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
   },
   /** Plan an as-built record set: the sheets, each page's sha384 fingerprint as it prints now, and what stops the issue. Signs nothing. */
   recordSetPlan: recordSetPlanRead,
@@ -5311,6 +5998,7 @@ export const documents = {
       type: "create_3d_view",
       viewId,
       name: spec.name,
+      ...(spec.walkPhoto ? { walkPhoto: spec.walkPhoto } : {}),
       ...(resolved.camera ? { camera: resolved.camera } : {}),
       ...(!resolved.camera && spec.lookFrom ? { lookFrom: spec.lookFrom } : {}),
       ...(!resolved.camera && spec.fovDeg !== undefined ? { fovDeg: spec.fovDeg } : {}),
@@ -5586,6 +6274,7 @@ export const documents = {
         ...(changes.viewBottom !== undefined ? { viewBottomMm: changes.viewBottom === null ? null : mm(changes.viewBottom, "View bottom") } : {}),
         ...(changes.viewDepth !== undefined ? { viewDepthMm: mm(changes.viewDepth, "View depth") } : {}),
         ...(changes.showFloorUnderlay !== undefined ? { showFloorUnderlay: changes.showFloorUnderlay } : {}),
+        ...(changes.equipmentBelowBottom !== undefined ? { equipmentBelowBottom: changes.equipmentBelowBottom } : {}),
         ...(changes.siteImagery !== undefined ? { siteImagery: viewSiteImageryPatch(changes.siteImagery) } : {}),
         ...(changes.cutFill !== undefined ? { cutFill: changes.cutFill } : {}),
         ...(changes.embeddedBeyond !== undefined ? { embeddedBeyond: changes.embeddedBeyond } : {}),
@@ -5602,6 +6291,7 @@ export const documents = {
           gridHeadOffsetsMm: Object.fromEntries(Object.entries(changes.gridHeadOffsets).map(([id, value]) => [id, mm(value, "Grid head paper offset")])),
         } : {}),
         ...(changes.showReferenceDisciplines !== undefined ? { showReferenceDisciplines: [...changes.showReferenceDisciplines] } : {}),
+        ...(changes.referenceLabels !== undefined ? { referenceLabels: changes.referenceLabels && [...changes.referenceLabels] } : {}),
         ...(changes.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: changes.hideUnplacedMarks } : {}),
         ...(sectionUpdate !== undefined ? { section: sectionUpdate } : {}),
         ...(changes.symbolScale !== undefined ? { symbolScale: changes.symbolScale } : {}),
@@ -5898,6 +6588,7 @@ export const documents = {
           viewBottomMm: props.viewBottomMm ?? null,
           viewDepthMm: props.viewDepthMm ?? null,
           showFloorUnderlay: props.showFloorUnderlay === true,
+          equipmentBelowBottom: props.equipmentBelowBottom === true,
           effectiveLowMm: reach?.lowMm ?? null,
           effectiveHighMm: reach?.highMm ?? null,
           autoTopDescription: planAutoTopDescription(m, resolvedView),
@@ -5911,6 +6602,8 @@ export const documents = {
         stackedRunSpacingMm: props.stackedRunSpacingMm ?? 1.6,
         stackedRunCallout: props.stackedRunCallout === true,
         hideUnplacedMarks: props.hideUnplacedMarks === true,
+        showReferenceDisciplines: props.showReferenceDisciplines ? [...props.showReferenceDisciplines] : null,
+        referenceLabels: props.referenceLabels ? [...props.referenceLabels] : null,
         showInDisciplines: props.section?.showInDisciplines !== undefined ? [...props.section.showInDisciplines] : null,
         hiddenCategories: props.hiddenCategories ?? [],
         hiddenElementIds: props.hiddenElementIds ?? [],
@@ -6243,10 +6936,12 @@ export const documents = {
   },
   /**
    * A dry run of the CSV form of `editScheduleCells`: pass `{ csv, match, columns }`
-   * with no `apply`. Every data line is read and matched exactly as the fill would,
-   * and nothing is staged. `ready` lists the lines that would write; pass those, or
-   * some of them, as `apply`. Each line's status is `ready`, `blank_key`,
-   * `duplicate_key`, `no_row`, `several_rows`, `invalid` or `nothing_to_apply`.
+   * with no `apply` (and optional `expectedCsvHash` to verify a received copy). Every
+   * data line is read and matched exactly as the fill would, and nothing is staged.
+   * `csvHash` (`sha384:<hex>`) pins the exact reviewed CSV text for `expectedCsvHash`,
+   * and `ready` lists the lines that would write; pass those, or some of them, as `apply`.
+   * Each line's status is `ready`, `blank_key`, `duplicate_key`, `no_row`,
+   * `several_rows`, `invalid` or `nothing_to_apply`.
    */
   previewScheduleCsv(ctx: ScriptContext, schedule: string, spec: ScheduleCsvCheckSpec): ScheduleCsvCheck {
     return previewScheduleCsvLines(ctx, schedule, spec);
@@ -6256,9 +6951,11 @@ export const documents = {
    * supporting type-scoped `part_type` `typeParams` columns and grouped
    * (`itemize: false`) rows. Type edits affect all instances, including locked ones. An instance
    * write updates only unlocked items on the selected row in one script edit.
-   * Or pass pasted CSV text, `{ csv, match, columns, apply }`: lines match rows by
-   * a key column, quantities need a unit (`unit` or `unitFrom`), a blank cell is
-   * left alone, and only the listed lines write. `result.csv` has every line's status.
+   * Or pass pasted CSV text, `{ csv, match, columns, apply, expectedCsvHash? }`: lines match
+   * rows by a key column, quantities need a unit (`unit` or `unitFrom`), a blank cell is
+   * left alone, and only the listed lines write. Optional `expectedCsvHash` (`sha384:<hex>` or
+   * `sha512:<hex>`, e.g. `check.csvHash` from `previewScheduleCsv`) refuses any CSV other than
+   * the reviewed copy before staging edits. `result.csv` has `csvHash` and every line's status.
    */
   editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[] | ScheduleCsvFillSpec): ScheduleCellEditResult {
     if (!isReadonlyArray(edits)) return scheduleCellsFromCsv(ctx, schedule, edits);
@@ -6354,6 +7051,38 @@ export const documents = {
       }
       try { return reviewPdfGanttLayout({ rows: layout.rows }, source); }
       catch (error) { throw new ScriptRunError(`documents.reviewPdfGantt: ${error instanceof Error ? error.message : String(error)}`); }
+    });
+  },
+  /**
+   * Read-only vector bar suggestion on a linked PDF Gantt page (#2357). Inspects extracted vector linework
+   * (inline or content-addressed `underlay_vectors` records) to locate horizontal rectangular or parallel-edge
+   * bars and match left-column row labels. Every suggested bar returns normalized `0..1` top-left page fractions
+   * with BOTH endpoints strictly `state: "pending"` (never guesses calendar dates). Fails closed
+   * (`status: "unavailable"`) on non-PDF underlays, raster/vectorless PDFs, missing vector records or missing
+   * page bounds.
+   */
+  suggestPdfGanttBands(ctx: ScriptContext, underlayId: string, options?: SuggestPdfGanttBandsOptions): PdfGanttBandSuggestion {
+    const helper = "documents.suggestPdfGanttBands";
+    if (options !== undefined) {
+      if (options === null || typeof options !== "object" || Array.isArray(options)) {
+        throw new ScriptRunError(`${helper}: options must be an object ({ layers?, maxBands? }).`);
+      }
+      assertKnownOptions(options, SUGGEST_PDF_GANTT_BANDS_OPTIONS, helper);
+      if (options.layers !== undefined) {
+        if (!Array.isArray(options.layers) || options.layers.length === 0 || options.layers.some((l) => typeof l !== "string" || l.trim() === "")) {
+          throw new ScriptRunError(`${helper}: layers must be a non-empty list of layer names.`);
+        }
+      }
+      if (options.maxBands !== undefined && (typeof options.maxBands !== "number" || !Number.isInteger(options.maxBands) || options.maxBands < 1 || options.maxBands > 1000)) {
+        throw new ScriptRunError(`${helper}: maxBands must be an integer between 1 and 1000.`);
+      }
+    }
+    if (typeof underlayId !== "string" || underlayId.trim() === "") {
+      throw new ScriptRunError(`${helper}: pass the linked PDF underlay id from documents.underlays.`);
+    }
+    return onWorking(ctx, helper, (model) => {
+      try { return suggestPdfGanttBandsLayout(model.elements, model.elements[underlayId], options); }
+      catch (error) { throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`); }
     });
   },
   /** Record a construction RFI, assumption, or field-verify question anchored to model elements or a plan point. */
@@ -6535,23 +7264,73 @@ export const documents = {
    * Which products and requirements have a submittal (#2303). `scope` says what should be submitted: type ids, single
    * elements, part categories, classes, requirement keys, or any mix. Covered means named by a current submittal or
    * item, whatever its review says; the states are listed beside it, and an approved substitution reads
-   * `covered: "divergence"`. Also lists items naming nothing in the model or nothing in scope, items still pending,
-   * and items sent back on one revision that no later revision has (a revision supersedes the earlier record through
-   * a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
+   * `covered: "divergence"`. Pass `longLeadOver: { weeks }` to link stored bill-of-materials lead times
+   * (`parts.setLeadTime`) so `longLeadWithoutSubmittal` and `longLeadOpen` highlight long-lead products that still
+   * lack a submittal or approval. Also lists items naming nothing in the model or nothing in scope, items still
+   * pending, and items sent back on one revision that no later revision has (a revision supersedes the earlier record
+   * through a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
    */
-  submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage {
+  submittalCoverage(ctx: ScriptContext, spec: SubmittalCoverageInput): SubmittalCoverage {
     const helper = "documents.submittalCoverage";
     if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
     assertKnownOptions(spec, COVERAGE_OPTIONS, helper);
-    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs } }.`);
+    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs }, longLeadOver? }.`);
     assertKnownOptions(spec.scope, COVERAGE_SCOPE_OPTIONS, `${helper} scope`);
+    const longLeadOverWeeks = coverageLongLeadWeeks(helper, spec.longLeadOver);
+    const opts: SubmittalCoverageOptions = longLeadOverWeeks !== undefined ? { longLeadOverWeeks } : {};
     return onCompleteWorking(ctx, helper, (model) => {
       try {
-        return submittalCoverage(model.elements, spec.scope);
+        return submittalCoverage(model.elements, spec.scope, opts);
       } catch (error) {
         throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
       }
     });
+  },
+  /**
+   * Create a live submittal coverage schedule view (#2303): one row per in-scope placed product type, printing its
+   * count, coverage status (`SUBMITTED, APPROVED`, `SUBMITTED, OPEN`, `NOT SUBMITTED`, `APPROVED SUBSTITUTION`), and
+   * current submittals and review states directly from the live model. With `longLeadOver: { weeks }`, adds stored
+   * lead time and flags `LONG LEAD — NO SUBMITTAL` and `LONG LEAD — OPEN` so procurement risks stand out on sheets.
+   * Returns the view id.
+   */
+  submittalCoverageSchedule(ctx: ScriptContext, input: SubmittalCoverageScheduleInput = {}): string {
+    const helper = "documents.submittalCoverageSchedule";
+    if (typeof input !== "object" || input === null || Array.isArray(input)) throw new ScriptRunError(`${helper} takes an options object.`);
+    assertKnownOptions(input, COVERAGE_SCHEDULE_OPTIONS, helper);
+    const longLeadOverWeeks = coverageLongLeadWeeks(helper, input.longLeadOver);
+    const checkList = (name: string, value: unknown): readonly string[] | undefined => {
+      if (value === undefined) return undefined;
+      if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) throw new ScriptRunError(`${helper}: ${name} must be a list of strings.`);
+      return value as readonly string[];
+    };
+    const typeIds = checkList("typeIds", input.typeIds);
+    const categories = checkList("categories", input.categories) as readonly PartCategory[] | undefined;
+    const classes = checkList("classes", input.classes);
+    const families = checkList("families", input.families);
+    if (input.name !== undefined && (typeof input.name !== "string" || input.name.trim() === "")) {
+      throw new ScriptRunError(`${helper}: name must be non-empty text.`);
+    }
+    if (input.id !== undefined && (typeof input.id !== "string" || input.id.trim() === "")) {
+      throw new ScriptRunError(`${helper}: id must be non-empty text.`);
+    }
+    const opts: SubmittalCoverageScheduleOptions = {
+      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      ...(typeIds !== undefined ? { typeIds } : {}),
+      ...(categories !== undefined ? { categories } : {}),
+      ...(classes !== undefined ? { classes } : {}),
+      ...(families !== undefined ? { families } : {}),
+      ...(longLeadOverWeeks !== undefined ? { longLeadOverWeeks } : {}),
+    };
+    const definition = onWorking(ctx, helper, () => {
+      try {
+        return submittalCoverageScheduleDefinition(opts);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+    const viewId = input.id ?? ctx.id("submittal-coverage");
+    ctx.edit({ type: "create_view", viewId, name: definition.name, viewType: "schedule", props: { scheduleV2: definition } });
+    return viewId;
   },
   /**
    * One supplier submittal's bill lines against the selected parts and types, and each line's stated catalog variant
@@ -8986,9 +9765,14 @@ export const documents = {
     if (target === "png" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("view" in spec.scope)))) {
       throw new ScriptRunError('PNG requires scope: { sheet: "M-101" } or scope: { view: "Floor Plan - Level 1" }.');
     }
-    const isPointFile = target === "layout-points-csv" || target === "layout-points-dxf" || target === "layout-points-landxml";
+    const isPointFile =
+      target === "layout-points-csv"
+      || target === "layout-points-dxf"
+      || target === "layout-points-landxml"
+      || target === "layout-points-geojson"
+      || target === "layout-points-gsi";
     if (isPointFile && spec.points === undefined) throw new ScriptRunError(`A layout point file needs its points: documents.exportModel(ctx, { format: "${target}", points: documents.layoutPoints(ctx, { level, include }) }).`);
-    if (!isPointFile && spec.points !== undefined) throw new ScriptRunError('points is for format "layout-points-csv", "layout-points-dxf", or "layout-points-landxml" only.');
+    if (!isPointFile && spec.points !== undefined) throw new ScriptRunError('points is for format "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "layout-points-geojson", or "layout-points-gsi" only.');
     if (target !== "layout-points-csv" && spec.columns !== undefined) throw new ScriptRunError('columns is for format "layout-points-csv" only.');
     if (isPointFile && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError("A layout point file writes the points it is given, not a part of the model: leave scope out.");
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
@@ -9167,6 +9951,10 @@ export const documents = {
           name: u.source.name,
           format: u.source.format,
           ...(u.source.sourceFileDigest !== undefined ? { sourceFileDigest: u.source.sourceFileDigest } : {}),
+          ...(u.source.drawingKey !== undefined ? { drawingKey: u.source.drawingKey } : {}),
+          ...(u.source.revision !== undefined ? { revision: u.source.revision } : {}),
+          ...(u.source.revisionDate !== undefined ? { revisionDate: u.source.revisionDate } : {}),
+          ...(u.source.supersedes !== undefined ? { supersedes: u.source.supersedes } : {}),
           hostKind: u.placement?.kind ?? "level",
           hostLevelId: underlayHostLevelId(u) ?? null,
           hostLabel: frame?.hostLabel ?? u.levelId,
@@ -9326,7 +10114,7 @@ export const documents = {
         segments,
         ...(texts && texts.length > 0 ? { texts } : {}),
         bounds: Number.isFinite(minX) ? { minX, minY, maxX, maxY } : { minX: 0, minY: 0, maxX: 0, maxY: 0 },
-        ...(input.unit ? { cadUnit: input.unit } : {}),
+        ...(input.unit ? { cadUnit: input.unit } : format !== "pdf" && spec.cadUnit ? { cadUnit: spec.cadUnit } : {}),
       };
     };
 
@@ -9348,6 +10136,10 @@ export const documents = {
         ...(format === "pdf" ? { page: spec.page ?? 1 } : {}),
         name: spec.name.trim(),
         ...(spec.sourceFileDigest !== undefined ? { sourceFileDigest: spec.sourceFileDigest } : {}),
+        ...(spec.drawingKey !== undefined ? { drawingKey: spec.drawingKey.trim() } : {}),
+        ...(spec.revision !== undefined ? { revision: spec.revision.trim() } : {}),
+        ...(spec.revisionDate !== undefined ? { revisionDate: spec.revisionDate.trim() } : {}),
+        ...(spec.supersedes !== undefined ? { supersedes: spec.supersedes.trim() } : {}),
       },
       placement: resolved.placement,
       ...(resolved.viewOnlyId ? { viewOnlyId: resolved.viewOnlyId } : {}),
@@ -9434,6 +10226,51 @@ export const documents = {
       ...(patch.locked !== undefined ? { locked: patch.locked } : {}),
       ...(patch.modelAt ? { modelAt: { x: mm(patch.modelAt.x, "modelAt.x"), y: mm(patch.modelAt.y, "modelAt.y") } } : {}),
       ...(patch.rotationDeg !== undefined ? { rotationDeg: patch.rotationDeg } : {}),
+      ...(patch.drawingKey !== undefined ? { drawingKey: patch.drawingKey === null ? null : patch.drawingKey.trim() } : {}),
+      ...(patch.revision !== undefined ? { revision: patch.revision === null ? null : patch.revision.trim() } : {}),
+      ...(patch.revisionDate !== undefined ? { revisionDate: patch.revisionDate === null ? null : patch.revisionDate.trim() } : {}),
+      ...(patch.supersedes !== undefined ? { supersedes: patch.supersedes === null ? null : patch.supersedes.trim() } : {}),
+    });
+  },
+  /**
+   * Resolves the latest revision of a linked drawing by drawing series key (e.g. `"A-101"`)
+   * or any linked underlay id in its series. Follows explicit `supersedes` chains first, then
+   * `revisionDate` (ISO `YYYY-MM-DD`) and deterministic revision labels (`1 < 2 < 10`,
+   * `A < B < AA`, `Rev 1 < Rev 2`) only when unambiguous; fails closed with
+   * `status: "ambiguous"` and all competing `candidates` whenever heads fork, conflict,
+   * cycle, or cannot be unambiguously ordered. Read-only.
+   */
+  latestUnderlay(ctx: ScriptContext, drawing: string, opts?: LatestUnderlayOptions): LatestUnderlayResult {
+    if (opts !== undefined) assertKnownOptions(opts, LATEST_UNDERLAY_OPTIONS, "documents.latestUnderlay");
+    if (typeof drawing !== "string" || !drawing.trim()) {
+      throw new ScriptRunError('documents.latestUnderlay needs a drawing key (such as "A-101") or a linked underlay id.');
+    }
+    if (opts?.format !== undefined && !LATEST_UNDERLAY_FORMATS.has(opts.format)) {
+      throw new ScriptRunError(`documents.latestUnderlay: format "${String(opts.format)}" is not supported. Use "pdf", "dwg", "dxf", or "image".`);
+    }
+    if (opts?.includeHidden !== undefined && typeof opts.includeHidden !== "boolean") {
+      throw new ScriptRunError("documents.latestUnderlay: includeHidden must be a boolean.");
+    }
+    return onWorking(ctx, "documents.latestUnderlay", (model) => {
+      let levelId: ElementId | undefined;
+      if (opts?.level !== undefined) {
+        const wanted = opts.level.trim();
+        const direct = model.elements[wanted];
+        const found =
+          direct && direct.kind === "level"
+            ? direct
+            : elementsOfKind(model.elements, "level").find(
+                (el) => el.name.toLowerCase() === wanted.toLowerCase(),
+              );
+        if (!found) throw new ScriptRunError(`documents.latestUnderlay: level "${opts.level}" was not found.`);
+        levelId = found.id;
+      }
+      return resolveLatestUnderlay(model, {
+        drawing,
+        ...(opts?.format !== undefined ? { format: opts.format } : {}),
+        ...(levelId !== undefined ? { levelId } : {}),
+        ...(opts?.includeHidden !== undefined ? { includeHidden: opts.includeHidden } : {}),
+      });
     });
   },
   /**
@@ -9497,12 +10334,38 @@ export const documents = {
     });
   },
   /**
-   * Reads wall candidates, doors and room labels from a checked window on a level-hosted vector PDF or CAD underlay.
-   * Read-only: places nothing. Each wall says why it was read (paired, gap_closed, single_face, layer_only) and which
-   * source segments it came from; anything else goes in notes with its segment ids. Place what the person accepts with
-   * building.wall and building.spaceInWalls.
+   * Reads wall candidates, doors, windows, room labels, and optional drawing tags (`frame.tags`) and fixture
+   * symbols (`frame.fixtures`) from a checked window on a level-hosted vector PDF or CAD (DWG/DXF) underlay.
+   * Read-only: places nothing. Each wall says why it was read (`paired`, `gap_closed`, `single_face`, `layer_only`)
+   * and which source segments it came from; doors report host-wall coordinates (`wallIndex`, `alongMm`, `widthMm`,
+   * `hingeSide`, `swingSide`, `confidence`, `evidence`) and windows report glazed or layered wall breaks
+   * (`wallIndex`, `alongMm`, `widthMm`, `center`, `from`, `to`, `confidence`, `evidence`). When `tags` and/or
+   * `fixtures` are requested, they reuse the same checked grid transform and `crop` window, reporting source
+   * text/segment ids, nearest room labels, and unambiguous fixture-to-tag links (`matchedTag`). Ambiguous wall
+   * breaks, hatches, unresolved fixture outlines, and ambiguous tag links go in `notes`, never guessed.
+   * Place what the person accepts with `building.wall`, `building.door`, `building.window`, `building.spaceInWalls`,
+   * and `equipment.place`.
    */
-  readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan & { readonly underlayId: string; readonly levelId: string } {
+  readPlan(ctx: ScriptContext, id: string, frame: ReadPlanFrame): RegisteredPlanReport {
+    assertKnownOptions(frame, PLAN_FRAME_OPTIONS, "documents.readPlan");
+    if (frame.crop && typeof frame.crop === "object") assertKnownOptions(frame.crop, PLAN_CROP_OPTIONS, "documents.readPlan.crop");
+    if (Array.isArray(frame.controls)) {
+      frame.controls.forEach((control, index) => {
+        if (control && typeof control === "object") assertKnownOptions(control, PLAN_CONTROL_OPTIONS, `documents.readPlan.controls[${index}]`);
+      });
+    }
+    if (frame.tags !== undefined) {
+      if (typeof frame.tags !== "object" || frame.tags === null || Array.isArray(frame.tags)) {
+        throw new ScriptRunError('documents.readPlan: tags must be an options object with prefixes (for example { prefixes: ["WC", "LAV"] }).');
+      }
+      assertKnownOptions(frame.tags, READ_DRAWING_TAGS_OPTIONS, "documents.readPlan.tags");
+    }
+    if (frame.fixtures !== undefined) {
+      if (typeof frame.fixtures !== "object" || frame.fixtures === null || Array.isArray(frame.fixtures)) {
+        throw new ScriptRunError('documents.readPlan: fixtures must be an options object (for example {} or { layers: ["A-FIXT"] }).');
+      }
+      assertKnownOptions(frame.fixtures, READ_FIXTURE_SYMBOLS_OPTIONS, "documents.readPlan.fixtures");
+    }
     return onWorking(ctx, "documents.readPlan", (model) => {
       const underlay = allUnderlays(model.elements).find(u => u.id === id);
       if (!underlay) throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
@@ -9511,30 +10374,61 @@ export const documents = {
       if (resolved.status === "none") throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
       if (underlay.placement && underlay.placement.kind !== "level")
         throw new ScriptRunError(`documents.readPlan: "${id}" is hosted on a ${underlay.placement.kind.replace("_", " ")}, not a level. Read a plan linked to a level.`);
-      return { ...readRegisteredPlan(resolved.vectors, frame, unitSystemOf(model)), underlayId: underlay.id, levelId: underlay.levelId };
+      // Carry the calibrated CAD unit into the reader when a DWG/DXF underlay omitted vectors.cadUnit.
+      const inferredCadUnit =
+        underlay.source.format !== "pdf" && !resolved.vectors.cadUnit
+          ? (underlay.calibration?.method === "cad_units" ? CAD_UNIT_BY_MM[underlay.calibration.mmPerUnit] : undefined) ?? "mm"
+          : undefined;
+      const vectors = inferredCadUnit ? { ...resolved.vectors, cadUnit: inferredCadUnit } : resolved.vectors;
+      const basePlan = readRegisteredPlan(vectors, frame, unitSystemOf(model));
+      return joinPlanTagsAndFixtures(model, underlay, vectors, frame, basePlan);
     });
   },
   /**
-   * Compares the stored linework of two placed drawing underlays, without editing either.
-   * With `sheets` (the PDF sheets of the two CAD revisions), also cross-checks the CAD
-   * file against its sheet. `sheetCheck.cadOnly` and `sheetCheck.sheetOnly`
-   * list changes not fully shown by the other drawing. Either can mean one
-   * file was not reissued or carries only part of the change. `pairTolerance` (default
-   * 50 mm) is how far apart the same change may sit in the two files.
+   * Compares the stored linework and vector text of two placed drawing underlays, without editing either.
+   * `textChanges` reports added, removed and modified texts (dimensions, revision tags, callouts, notes) or
+   * `{ status: "unavailable", reason }` when either drawing has no stored vector text layer. Pass
+   * `includeText: false` to skip text comparison, or `textTolerance` to override the anchor matching distance.
+   * With `sheets` (the PDF sheets of the two CAD revisions), also cross-checks the CAD file against its sheet:
+   * `sheetCheck.cadOnly` and `sheetCheck.sheetOnly` list linework changes not fully shown by the other drawing,
+   * and `textCrossCheck` (also on `sheetCheck.textCrossCheck`) reports `inBoth`, `onlyInPdf`, and `onlyInCad`
+   * text changes. `pairTolerance` (default 50 mm) is how far apart the same change may sit in the two files.
    */
   compareUnderlayLinework(
     ctx: ScriptContext,
     beforeId: string,
     afterId: string,
-    opts: { readonly grid: Measure; readonly limit?: number; readonly sheets?: { readonly before: string; readonly after: string }; readonly pairTolerance?: Measure },
-  ): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck } {
+    opts: {
+      readonly grid: Measure;
+      readonly limit?: number;
+      readonly sheets?: { readonly before: string; readonly after: string };
+      readonly pairTolerance?: Measure;
+      readonly includeText?: boolean;
+      readonly textTolerance?: Measure;
+    },
+  ): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck; readonly textCrossCheck?: UnderlayTextCrossCheck } {
+    assertKnownOptions(opts, COMPARE_UNDERLAY_OPTIONS, "documents.compareUnderlayLinework");
+    if (opts.sheets !== undefined && typeof opts.sheets === "object" && opts.sheets !== null) {
+      assertKnownOptions(opts.sheets, COMPARE_UNDERLAY_SHEETS_OPTIONS, "documents.compareUnderlayLinework (sheets)");
+    }
+    if (opts.includeText !== undefined && typeof opts.includeText !== "boolean") {
+      throw new ScriptRunError("documents.compareUnderlayLinework: includeText must be a boolean.");
+    }
     return onWorking(ctx, "documents.compareUnderlayLinework", (model) => {
       const grid = mm(opts.grid, "Comparison grid");
-      if (!opts.sheets) return compareUnderlayLinework(model, beforeId, afterId, grid, opts.limit);
+      const textOpts = {
+        ...(opts.includeText !== undefined ? { includeText: opts.includeText } : {}),
+        ...(opts.textTolerance !== undefined ? { textToleranceMm: mm(opts.textTolerance, "Text comparison distance") } : {}),
+      };
+      if (!opts.sheets) return compareUnderlayLinework(model, beforeId, afterId, grid, opts.limit, textOpts);
       const pair = { before: { cad: beforeId, sheet: opts.sheets.before }, after: { cad: afterId, sheet: opts.sheets.after } };
       const tolerance = opts.pairTolerance === undefined ? 50 : mm(opts.pairTolerance, "CAD-to-sheet distance");
-      const sheetCheck = crossCheckUnderlayPair(model, pair, grid, tolerance, opts.limit);
-      return { ...sheetCheck.cad, sheetCheck };
+      const sheetCheck = crossCheckUnderlayPair(model, pair, grid, tolerance, opts.limit, textOpts);
+      return {
+        ...sheetCheck.cad,
+        sheetCheck,
+        ...(sheetCheck.textCrossCheck ? { textCrossCheck: sheetCheck.textCrossCheck } : {}),
+      };
     });
   },
   /**
@@ -9555,8 +10449,9 @@ export const documents = {
   /**
    * Finds every copy of a chosen exemplar on a linked vector PDF page, or in a region of it, with each copy's
    * segments, transform and position (page points, and model millimetres when the drawing is calibrated and its
-   * level was read). Each candidate goes through the same exact review as reviewUnderlayVectorMarks, so a turned,
-   * scaled or mirrored copy is listed under needsOptIn until `allow` names that transform. Read only (#2356).
+   * level was read). Pass `includeAttached: true` to also extract exact non-overlapping sub-chains touching a
+   * leader or shared linework. Each candidate goes through the same exact review as reviewUnderlayVectorMarks, so
+   * a turned, scaled or mirrored copy is listed under needsOptIn until `allow` names that transform. Read only (#2356).
    */
   findUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkSearchSpec): VectorMarkSearch {
     assertKnownOptions(spec, VECTOR_MARK_SEARCH_OPTIONS, "documents.findUnderlayVectorMarks");
@@ -9593,8 +10488,9 @@ export const documents = {
     ctx.edit(planned.command);
     return { status: "staged", openingId: id, wall: planned.command.hostId, layer: planned.layer, along: asMeasure(planned.alongMm), width: asMeasure(planned.widthMm) };
   },
-  /** Checks points on a saved underlay against exact native site benchmarks, without editing the model. */
+  /** Checks calibration and optional independent held-out points on a saved underlay against exact native site benchmarks, without editing calibration or the model. */
   reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview {
+    validateUnderlayControlReviewSpec(spec);
     const slice = sliceOf(ctx);
     if (!slice) throw new ScriptRunError("Open the saved drawing and site before reviewing controls.");
     return underlayControlReview(sliceAsModel(slice), spec);
@@ -9630,6 +10526,7 @@ export const documents = {
    * It places nothing: place what the tags name with `equipment.place`.
    */
   readDrawingTags(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingTagsSpec): DrawingTagRead {
+    assertKnownOptions(spec, READ_DRAWING_TAGS_OPTIONS, "documents.readDrawingTags");
     return onWorking(ctx, "documents.readDrawingTags", (model) => readDrawingTags(model, drawingRef, spec));
   },
 };
