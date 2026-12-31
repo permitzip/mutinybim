@@ -8,7 +8,7 @@ import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { commandSchema, executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { ROOF_KEYS, roofFramingOf, roofFramingSheetSpec, roofSchedule, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
+import { GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, gravityTransferOf, NO_FORCE, transferSettingValues, ROOF_KEYS, roofFramingOf, roofFramingSheetSpec, roofSchedule, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { ROOF_FRAMING_GROUP, ROOF_FRAMING_IDS, ROOF_FRAMING_SHEET, S610_RAFTER, S610_RIDGE } from "../src/seed/showcase-roof-framing";
 
@@ -39,6 +39,40 @@ describe("Showcase S-610: wood roof framing", () => {
     expect(r5?.heelMm).toBeCloseTo(2 * IN, 0);
     expect(r5?.bearingMm?.[0]).toBeCloseTo(4 * IN, 0);
     expect(r5?.bearsOn).toEqual([ids.beam, "RB1"]);
+  });
+
+  it("carries the south eave to its two timber posts and strip, without a third bearing on the infill", () => {
+    const settings = transferSettingValues({ framing: [ids.framing], floorLoads: {}, roofLoads: { dead: { psf: 12, source: "Sample roof load" } } });
+    if ("refused" in settings) throw new Error(settings.refused);
+    // S-610 only draws the south foundation. Complete the other two lines in this copy.
+    let copy = model;
+    const add = (elementId: string, category: string, classId: string, y: number, width: number, depth: number, values: Record<string, unknown>) => {
+      const cmd = commandSchema.parse({
+        type: "create_element", elementId, levelId: "L1", kind: "component", category, classId,
+        placement: { kind: "point", position: { x: 850000 + 180 * IN, y: 820000 + y * IN } },
+        size: { widthMm: width * IN, depthMm: depth * IN }, values,
+      });
+      const result = withUpgradePolicy(() => true, () => executeCommand(copy, cmd));
+      if (!result.ok) throw new Error(result.error.message);
+      copy = result.model;
+    };
+    for (const [id, y] of [["ridge-strip", 144], ["north-strip", 285.25]] as const) {
+      add(id, "footing", "struct.footing_pad", y, 384, 24, { "struct.footing_thickness_mm": 10 * IN });
+    }
+    add("s610-transfer", GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, -30, 12, 12,
+      Object.fromEntries(Object.entries(settings.values).filter(([, v]) => v !== null)));
+    const path = withModelStatePacks(copy, () => gravityTransferOf(copy.elements, el(copy, "s610-transfer"))!);
+    expect(path.findings.filter(f => f.severity === "error")).toEqual([]);
+    expect(path.complete).toBe(true);
+    const beam = path.result.spans.find(s => s.id === ids.beam)!;
+    expect(beam.between).toEqual([]);
+    expect(beam.supports).toEqual(ids.posts.map(id => ({ kind: "node", id })));
+    const strip = path.result.foundations.find(f => f.id === ids.strip)!;
+    expect(strip.from).toEqual([...ids.posts].sort());
+    expect(strip.load.dead).toBeGreaterThan(0);
+    expect(strip.load.dead).toBeCloseTo(beam.reactionA.dead + beam.reactionB.dead, 6);
+    expect(path.result.handoffs).toEqual([]);
+    expect(path.result.equilibrium.residual).toEqual(NO_FORCE);
   });
 
   it("the checks find nothing on the sheet's complete framing", () => {
