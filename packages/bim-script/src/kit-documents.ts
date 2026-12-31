@@ -329,6 +329,7 @@ import {
   type LatestUnderlayResult,
   type UnderlayRevisionEntry,
   type UnderlayPairCrossCheck,
+  type UnderlayTextCrossCheck,
   type UnderlayOpeningImpactReport,
   type UnderlayColorMode,
   type UnderlayDisplayMode,
@@ -3601,6 +3602,8 @@ const VECTOR_MARK_TRANSFORMS: readonly VectorMarkTransform[] = ["quarter_turn", 
 const VECTOR_MARK_SEARCH_OPTIONS = knownOptionKeys<VectorMarkSearchSpec>({ underlayId: true, exemplar: true, allow: true, region: true, includeAttached: true });
 const LATEST_UNDERLAY_OPTIONS = knownOptionKeys<LatestUnderlayOptions>({ format: true, level: true, includeHidden: true });
 const LATEST_UNDERLAY_FORMATS = new Set<DrawingUnderlay["source"]["format"]>(["pdf", "image", "dxf", "dwg"]);
+const COMPARE_UNDERLAY_OPTIONS = new Set<string>(["grid", "limit", "sheets", "pairTolerance", "includeText", "textTolerance"]);
+const COMPARE_UNDERLAY_SHEETS_OPTIONS = new Set<string>(["before", "after"]);
 
 function assertVectorMarkAllow(allow: readonly VectorMarkTransform[] | undefined, fn: string): void {
   for (const t of allow ?? []) {
@@ -10151,26 +10154,50 @@ export const documents = {
     });
   },
   /**
-   * Compares the stored linework of two placed drawing underlays, without editing either.
-   * With `sheets` (the PDF sheets of the two CAD revisions), also cross-checks the CAD
-   * file against its sheet. `sheetCheck.cadOnly` and `sheetCheck.sheetOnly`
-   * list changes not fully shown by the other drawing. Either can mean one
-   * file was not reissued or carries only part of the change. `pairTolerance` (default
-   * 50 mm) is how far apart the same change may sit in the two files.
+   * Compares the stored linework and vector text of two placed drawing underlays, without editing either.
+   * `textChanges` reports added, removed and modified texts (dimensions, revision tags, callouts, notes) or
+   * `{ status: "unavailable", reason }` when either drawing has no stored vector text layer. Pass
+   * `includeText: false` to skip text comparison, or `textTolerance` to override the anchor matching distance.
+   * With `sheets` (the PDF sheets of the two CAD revisions), also cross-checks the CAD file against its sheet:
+   * `sheetCheck.cadOnly` and `sheetCheck.sheetOnly` list linework changes not fully shown by the other drawing,
+   * and `textCrossCheck` (also on `sheetCheck.textCrossCheck`) reports `inBoth`, `onlyInPdf`, and `onlyInCad`
+   * text changes. `pairTolerance` (default 50 mm) is how far apart the same change may sit in the two files.
    */
   compareUnderlayLinework(
     ctx: ScriptContext,
     beforeId: string,
     afterId: string,
-    opts: { readonly grid: Measure; readonly limit?: number; readonly sheets?: { readonly before: string; readonly after: string }; readonly pairTolerance?: Measure },
-  ): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck } {
+    opts: {
+      readonly grid: Measure;
+      readonly limit?: number;
+      readonly sheets?: { readonly before: string; readonly after: string };
+      readonly pairTolerance?: Measure;
+      readonly includeText?: boolean;
+      readonly textTolerance?: Measure;
+    },
+  ): UnderlayLineworkComparison & { readonly sheetCheck?: UnderlayPairCrossCheck; readonly textCrossCheck?: UnderlayTextCrossCheck } {
+    assertKnownOptions(opts, COMPARE_UNDERLAY_OPTIONS, "documents.compareUnderlayLinework");
+    if (opts.sheets !== undefined && typeof opts.sheets === "object" && opts.sheets !== null) {
+      assertKnownOptions(opts.sheets, COMPARE_UNDERLAY_SHEETS_OPTIONS, "documents.compareUnderlayLinework (sheets)");
+    }
+    if (opts.includeText !== undefined && typeof opts.includeText !== "boolean") {
+      throw new ScriptRunError("documents.compareUnderlayLinework: includeText must be a boolean.");
+    }
     return onWorking(ctx, "documents.compareUnderlayLinework", (model) => {
       const grid = mm(opts.grid, "Comparison grid");
-      if (!opts.sheets) return compareUnderlayLinework(model, beforeId, afterId, grid, opts.limit);
+      const textOpts = {
+        ...(opts.includeText !== undefined ? { includeText: opts.includeText } : {}),
+        ...(opts.textTolerance !== undefined ? { textToleranceMm: mm(opts.textTolerance, "Text comparison distance") } : {}),
+      };
+      if (!opts.sheets) return compareUnderlayLinework(model, beforeId, afterId, grid, opts.limit, textOpts);
       const pair = { before: { cad: beforeId, sheet: opts.sheets.before }, after: { cad: afterId, sheet: opts.sheets.after } };
       const tolerance = opts.pairTolerance === undefined ? 50 : mm(opts.pairTolerance, "CAD-to-sheet distance");
-      const sheetCheck = crossCheckUnderlayPair(model, pair, grid, tolerance, opts.limit);
-      return { ...sheetCheck.cad, sheetCheck };
+      const sheetCheck = crossCheckUnderlayPair(model, pair, grid, tolerance, opts.limit, textOpts);
+      return {
+        ...sheetCheck.cad,
+        sheetCheck,
+        ...(sheetCheck.textCrossCheck ? { textCrossCheck: sheetCheck.textCrossCheck } : {}),
+      };
     });
   },
   /**
