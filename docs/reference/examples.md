@@ -15731,6 +15731,30 @@ export default defineScript({
 });
 ```
 
+## Match independent model objects
+
+Compare an independent screen and post against the native wall on G-058. Inspect candidates without editing.
+
+Run it: `npm run example -- reconcile-models --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/reconcile-models.ts`](../../packages/bim-script/examples/reconcile-models.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["wall", "column", "space"] },
+  parameters: {},
+  run(ctx) {
+    const source = [
+      { kind: "wall", id: "incoming-screen", start: { x: 528000, y: -520000 }, end: { x: 530000, y: -520000 } },
+      { kind: "column", id: "incoming-post", position: { x: 531000, y: -520000 } },
+    ];
+    ctx.report("Candidate matches", branches.reconcile(ctx, source));
+  },
+});
+```
+
 ## Check an Ask AI summary
 
 Read level names and the wall count on the same saved revision. Check the browser or CLI answer without a provider, a key or any model edits.

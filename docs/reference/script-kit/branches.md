@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`branches.current`](#branchescurrent): Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.
 - [`branches.list`](#brancheslist): Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `mine` (started by you or your assistant, absent on older hosts), `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell.
+- [`branches.reconcile`](#branchesreconcile): Compare independent native model objects with this slice before staging a reconciliation branch.
 - [`branches.compareToBase`](#branchescomparetobase): What each design option changed against the saved base it was branched from (#2353).
 - [`branches.compareToBaseMetrics`](#branchescomparetobasemetrics): Feeds saved design option branches from reads.compareToBase (with metrics: true) into the energy, quantities, first cost and EN 15978 A1–A3 embodied carbon comparison (#2353 / #2262).
 - [`branches.savedVersionGuard`](#branchessavedversionguard): Intervening-editor guard for saved option review sheets (#2353 / #3485).
@@ -101,6 +102,35 @@ export default defineScript({
       open: all.filter((b) => b.state === "open" && !b.proposal).map((b) => b.name),
       ended: all.filter((b) => b.state === "merged" || b.state === "closed").map((b) => ({ name: b.name, state: b.state })),
     });
+  },
+});
+```
+
+</details>
+
+## branches.reconcile
+
+Compare independent native model objects with this slice before staging a reconciliation branch. Supply authorized source records with positions in mm. Returns candidate ids and a suggested target only for clear matches. Use Model menu → Reconcile another model to review and stage. No edits or source access.
+
+```ts
+reconcile(ctx: ScriptContext, incoming: readonly BimElement[]): readonly ReconciliationCandidate[]
+```
+
+Topics: branches, reconciliation, cross-model, matching
+
+Search phrases: reconcile models, compare independent models, match objects, cross model reconciliation, match source geometry, find ambiguous matches, native reconciliation branch, import another model
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["column"] },
+  parameters: {},
+  run(ctx) {
+    const source = [{ kind: "column", id: "post", position: { x: 12000, y: 3000 } }];
+    ctx.report("Candidate matches", branches.reconcile(ctx, source));
   },
 });
 ```

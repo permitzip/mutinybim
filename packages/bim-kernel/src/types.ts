@@ -102,6 +102,8 @@ export interface Partition {
 export type NetworkService = "air" | "water" | "sprinkler" | "power" | (string & {});
 
 export interface ModelElementBase {
+  /** Accepted independent design comparisons, carried with the reviewed object through undo and partial merges. */
+  readonly reconciliation?: readonly { readonly source: string; readonly object: string; readonly revision: number; readonly incoming: string; readonly local: string }[];
   /** Attribution and usage notice supplied by the source of an imported element. */
   readonly sourceNotice?: string;
   readonly id: ElementId;

@@ -10373,6 +10373,14 @@ export default defineScript({
     topics: ["branch", "branches", "list branches", "hosted branch", "merge proposal", "awaiting approval", "merged", "closed", "proposal checks", "pull request", "ci"],
   },
   {
+    name: "branches.reconcile",
+    summary: "Compare independent native model objects with this slice before staging a reconciliation branch. Supply authorized source records with positions in mm. Returns candidate ids and a suggested target only for clear matches. Use Model menu → Reconcile another model to review and stage. No edits or source access.",
+    signature: "reconcile(ctx: ScriptContext, incoming: readonly BimElement[]): readonly ReconciliationCandidate[]",
+    example: layout(`    const source = [{ kind: "column", id: "post", position: { x: 12000, y: 3000 } }];\n    ctx.report("Candidate matches", branches.reconcile(ctx, source));`, "{ kinds: [\"column\"] }"),
+    searchPhrases: ["reconcile models", "compare independent models", "match objects", "cross model reconciliation", "match source geometry", "find ambiguous matches", "native reconciliation branch", "import another model"],
+    topics: ["branches", "reconciliation", "cross-model", "matching"],
+  },
+  {
     name: "branches.compareToBase",
     summary: "What each design option changed against the saved base it was branched from (#2353). Declare reads.compareToBase with the base pin ({ lineageId: \"main\" or a branch id, versionId, revision }), one to six options ({ id, saved: pin on the option's own branch }), the element ids to review and optional interface groups ({ id, label, elementIds }). The host reads each branch as you. Per option: added, removed, changed (field groups geometry, placement, type, parameters, services, other), unchanged and unresolved ids, and each interface group changed, unchanged or unresolved. An option made from another revision is not_comparable (lineage); one you can't read, unavailable; one saved again since, saved_head. Ids and group names only, never values or private notes. Pass options to list titles, requirements, open assumptions and reviewer roles as given (a role is a label, not a permission). Reports only; creates, merges and publishes nothing.",
     signature: "compareToBase(ctx: ScriptContext, spec?: CompareToBaseSpec): CompareToBaseReviewResult",

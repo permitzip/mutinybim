@@ -223,7 +223,7 @@ import { getSelectionLocks, setSelectionLocks } from './selection-locks'
 import { readLastOpenItem, readOpenTabs, writeLastOpenItem, writeOpenTabs } from './views-sheets/last-open-view'
 import { matchesGuide } from './proposals/review-guide-context'
 import { ReviewGuideTab, type ReviewGuide } from './proposals/ReviewGuide'
-import type { PublishedModelReview } from './proposals/published-comparison'
+import type { ModelComparisonReview } from './proposals/published-comparison'
 import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
@@ -379,7 +379,7 @@ interface Props {
   reviewGuide?: ReviewGuide | null
   branchReview?: import('./branches/VisualBranchDiff').BranchReview
   /** Host-owned watched publication; cleared immediately on access/context loss. */
-  publishedReview?: PublishedModelReview | null
+  publishedReview?: ModelComparisonReview | null
   onClosePublishedReview?: () => void
   onPublishedReviewDetails?: () => void
   publishedReviewDetailsLabel?: string
@@ -1250,7 +1250,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     return () => viewer.setXrayOverlay(null)
   }, [viewer, live3dOpen, witness])
   const pendingInspection = useRef<SampledCameraPose | null>(null)
-  const [previewCanvas, setPreviewCanvas] = useState<{ review: PublishedModelReview; viewer: ModelViewer3D } | null>(null)
+  const [previewCanvas, setPreviewCanvas] = useState<{ review: ModelComparisonReview; viewer: ModelViewer3D } | null>(null)
   // Read before the canvas resizes under the drawing and the viewer re-fits the plan beneath it.
   useLayoutEffect(() => {
     if (viewer && showDrawing && shownCamera.current?.viewer === viewer) topDownPlan.current.coveredByDrawing(viewer, shownCamera.current.key)
@@ -6214,7 +6214,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               side="right"
               surface={PROPERTIES_SURFACE}
               title={
-                publishedReview ? (publishedReview.publicationPreview ? 'Publication preview' : 'Published comparison') : !redlineReview && (activeReview || reviewDrawer === 'branch_diff')
+                publishedReview ? ('native' in publishedReview.comparison ? 'Reconciliation' : publishedReview.publicationPreview ? 'Publication preview' : 'Published comparison') : !redlineReview && (activeReview || reviewDrawer === 'branch_diff')
                   ? activeReview ? 'Review changes' : 'Compare branches'
                   : !redlineReview && reviewDrawer === 'proposals' && proposalQueue.available
                     ? 'Agent review queue'

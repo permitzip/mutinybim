@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+import { asElementId, asRevision, DEFAULT_SETTINGS, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
+
+function item(kind: string, id: string, fields: object): BimElement {
+  return { kind, id: asElementId(id), version: 1, authoredRev: {}, ...fields } as BimElement;
+}
+function design(modelId: string, records: BimElement[], revision = 1): ModelState {
+  return { modelId, revision: asRevision(revision), elements: Object.fromEntries(records.map(e => [e.id, e])), settings: DEFAULT_SETTINGS, connections: [] };
+}
+const adopt = (id: string): ReconcileChoice => ({ id, action: "adopt" });
+const wall = (id: string, x = 0) => item("wall", id, { start: { x, y: 0 }, end: { x, y: 4000 } });
+const local = design("destination", [wall("partition"), wall("other-building", 30000)]);
+const source = design("source", [wall("survey", 50), item("opening", "access", { hostId: "survey", position: { x: 50, y: 500 } })]);
+
+test("host must be resolved, a kept wall stays put and later replays are empty", () => {
+  expect(planReconciliation(local, source, [adopt("access")]).missing).toContain("survey");
+  const decisions: ReconcileChoice[] = [adopt("access"), { id: "survey", action: "keep" }];
+  const plan = planReconciliation(local, source, decisions);
+  expect(plan.writes.map(w => w.record)).toMatchObject([{ id: "partition", start: { x: 0 } }, { hostId: "partition" }]);
+  const landed = design("destination", [local.elements["other-building"]!, ...plan.writes.map(w => w.record!)], 2);
+  expect(planReconciliation(landed, source, decisions).writes).toHaveLength(0);
+  const edited = design("destination", [{ ...landed.elements.partition!, start: { x: 99, y: 0 } } as BimElement], 3);
+  expect(planReconciliation(edited, source, [adopt("survey")]).writes).toHaveLength(0);
+  const next = design("source", [wall("survey", 300), item("column", "pier", { position: { x: 0, y: 850 } })], 2);
+  const selective = planReconciliation(edited, next, [adopt("pier")]);
+  expect(selective.rows[0]).toMatchObject({ target: "partition", state: "conflict" });
+  expect(selective.writes.map(w => w.record?.kind)).toEqual(["column"]);
+  expect(planReconciliation(edited, next, [adopt("survey")]).writes[0]?.record).toMatchObject({ id: "partition", start: { x: 300 } });
+});
+
+test("ambiguous geometry is never guessed and a same-id record is not ancestry", () => {
+  const twins = design("other", [wall("survey"), wall("also")]);
+  expect(planReconciliation(twins, source, []).rows[0]?.state).toBe("ambiguous");
+  expect(() => planReconciliation(twins, source, [adopt("survey")])).toThrow("Resolve");
+  expect(planReconciliation(twins, source, [{ ...adopt("survey"), target: "also" }]).writes[0]?.elementId).toBe("also");
+  expect(() => planReconciliation(source, source, [])).toThrow("independent");
+});
+
+test("remaps services, runs, drawing owners, spaces and schedule references without replacing text", () => {
+  const records = [
+    item("part", "board", { feeds: ["circuit"] }),
+    item("part", "fan", { served: { power: "circuit" }, links: {} }),
+    item("service_link", "circuit", { source: { elementId: "board", positions: [2] }, members: [{ elementId: "fan", connector: "power" }], realizedBy: ["line"] }),
+    item("space", "office", { number: "Suite-9" }),
+    item("zone", "air", { spaceIds: ["office"] }),
+    item("sheet", "paper", { name: "OWNER'S CONCEPT", number: "XX" }),
+    item("view", "schedule", { props: { elementIds: ["fan", "board"] } }),
+    item("viewport", "vp", { sheetId: "paper", viewId: "schedule" }),
+    item("drawing_item", "note", { ownerId: "paper", text: "fan" }),
+    item("mep_system", "supply", {}),
+    item("run_segment", "line", { systemId: "supply", links: { end: { elementId: "elbow", port: "in" } } }),
+    item("load_point", "load", { at: { elementId: "fan" } }),
+    item("run_fitting", "elbow", { systemId: "supply", ports: [{ id: "in", link: { elementId: "line", port: "end" } }] }),
+  ];
+  const result = planReconciliation(local, design("work", records), records.map(r => adopt(r.id)));
+  const placed = result.writes.map(w => w.record);
+  expect(result.missing).toEqual([]);
+  expect(result.problems).toEqual([]);
+  expect(result.rows[5]?.caution).toContain("Reference drawing");
+  expect(placed[2]).toMatchObject({ realizedBy: [placed[10]!.id] });
+  expect(placed[10]).toMatchObject({ links: { end: { elementId: placed[12]!.id } } });
+  expect(placed[12]).toMatchObject({ ports: [{ link: { elementId: placed[10]!.id } }] });
+  expect(placed[2]).toMatchObject({ source: { elementId: placed[0]!.id }, members: [{ elementId: placed[1]!.id }] });
+  expect(placed[1]).toMatchObject({ served: { power: placed[2]!.id } });
+  expect(placed[4]).toMatchObject({ spaceIds: [placed[3]!.id] });
+  expect(placed[7]).toMatchObject({ sheetId: placed[5]!.id, viewId: placed[6]!.id });
+  expect(placed[8]).toMatchObject({ ownerId: placed[5]!.id, text: "fan" });
+  expect(placed[10]).toMatchObject({ systemId: placed[9]!.id });
+  expect(placed[11]).toMatchObject({ at: { elementId: placed[1]!.id } });
+});
+
+test("a shifted enclosure flags adjacent connected work on a sibling while the far wing stays outside the change", () => {
+  const services = design("services", [
+    wall("partition"), wall("other-building", 30000),
+    item("part", "sink", { planned: { spaceHint: "bath" }, position: { x: 320, y: 400 } }),
+    item("run_segment", "stub", { start: { x: 320, y: 400 }, end: { x: 3100, y: 400 }, links: {} }),
+    item("part", "hanger", { supportedRunId: "stub" }),
+    item("tag", "size", { targetId: "stub" }),
+  ]);
+  const before = JSON.stringify(services);
+  const plan = planReconciliation(local, source, [adopt("survey")]);
+  expect(plan.changes.map(el => el.id)).toEqual(["partition"]);
+  expect(reconciliationImpact(services, plan.changes)).toEqual(expect.arrayContaining([
+    { id: "stub", nearby: true }, { id: "hanger", nearby: false }, { id: "size", nearby: false },
+  ]));
+  expect(reconciliationImpact(services, plan.changes).some(x => x.id === "other-building")).toBe(false);
+  expect(JSON.stringify(services)).toBe(before);
+});
+
+test("a source circuit cannot take a kept member that does not point back", () => {
+  const incoming = design("wiring", [
+    item("part", "panel", { feeds: ["wire"] }),
+    item("part", "new", { position: { x: 400, y: 500 }, mark: "motor", served: { supply: "wire" } }),
+    item("service_link", "wire", { source: { elementId: "panel", positions: [3] }, members: [{ elementId: "new", connector: "supply" }] }),
+  ]);
+  const receiving = design("local", [item("part", "original", { position: { x: 400, y: 500 }, mark: "motor" })]);
+  const plan = planReconciliation(receiving, incoming, [adopt("panel"), adopt("wire"), { id: "new", action: "keep" }]);
+  expect(plan.problems.join(" ")).toContain("motor");
+});

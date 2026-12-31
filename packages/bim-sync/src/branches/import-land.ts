@@ -495,3 +495,36 @@ function withDropped(plan: IfcImportPlan, dropped: readonly ImportSetAside[], lo
     summary: importSummary(surviving, lost),
   };
 }
+
+/** Only destination Main supplies ancestry. Never transmit source records as client commands. */
+export async function stageReconciliation(deps: ImportLandDeps, input: {
+  readonly main: ModelState;
+  readonly plan: ReturnType<typeof import("@permitzip/bim-kernel").planReconciliation>;
+  readonly actor: Actor;
+  readonly name: string;
+  readonly sourceRevision: number;
+  readonly recheck: () => Promise<string | null>;
+  readonly managerRequired: boolean;
+}): Promise<BranchRef> {
+  const { main, actor, plan, recheck, managerRequired } = input;
+  if (plan.missing.length || plan.problems.length || !plan.writes.length || plan.writes.length > IMPORT_CHUNK_SIZE)
+    throw Error("Review the dependencies or choose a smaller set of changes.");
+  const refused = await recheck();
+  if (refused) throw Error(refused);
+  const branch = await deps.createBranch({ name: input.name, baseRevision: main.revision, createdBy: actor.id });
+  try {
+    const seq = await deps.openBranch(branch.modelId);
+    const session = "reconcile-" + globalThis.crypto.randomUUID();
+    const outcome = await seq.submit({
+      actor, baseRevision: main.revision, idempotencyKey: session, clientSessionId: session,
+      command: { type: "import_elements", label: "Reconcile native revision " + input.sourceRevision,
+        sourceId: session, chunk: 1, of: 1, startsImport: true },
+    }, { managerRequired: managerRequired || undefined, privateNotesHidden: true, writerReads: thisServerReads, recheck,
+      importLanding: { reconciliation: { writes: plan.writes, add: plan.add }, revision: main.revision } });
+    if (outcome.status !== "committed") throw Error(outcome.error.message);
+    return branch;
+  } catch (error) {
+    await closeQuietly(deps, branch.modelId);
+    throw error;
+  }
+}
