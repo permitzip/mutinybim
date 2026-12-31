@@ -133,10 +133,20 @@ function MapDrawing({ frame, view, room }: {
 
 export function WalkMap({ viewer }: { viewer: ModelViewer3D }) {
   const [zoom, setZoom] = useState<MapZoom>('nearby')
-  const [sample, setSample] = useState<{ viewer: ModelViewer3D; frame: WalkMapFrame } | null>(null)
-  useEffect(() => viewer.onWalkMap?.(frame => setSample({ viewer, frame })), [viewer])
-  // The next viewer may still be loading or have no Walk stream.
-  const frame = sample?.viewer === viewer ? sample.frame : null
+  const [sample, setSample] = useState<{ viewer: ModelViewer3D; frame: WalkMapFrame | null }>({ viewer, frame: null })
+  useEffect(() => {
+    let active = true
+    const stop = viewer.onWalkMap?.(frame => {
+      if (active) setSample({ viewer, frame })
+    })
+    return () => { active = false; stop?.() }
+  }, [viewer])
+  // A viewer can be reused before its replacement sends a single frame.
+  if (sample.viewer !== viewer) {
+    setSample({ viewer, frame: null })
+    setZoom('nearby')
+  }
+  const frame = sample.viewer === viewer ? sample.frame : null
   const plan = frame?.plan ?? null
   const locate = useMemo(() => mapIndex(plan), [plan])
   if (!frame) return null
