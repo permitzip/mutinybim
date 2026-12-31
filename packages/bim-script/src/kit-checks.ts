@@ -114,6 +114,7 @@ import {
 import { readFindingLedger, type FindingLedgerSpec } from "./finding-trace";
 import type { FindingTrace } from "@permitzip/bim-kernel/findings";
 import { servicesIn } from "./services-in";
+import { compareScannedServices } from "./services-scan-compare";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
@@ -188,6 +189,8 @@ export type {
   FloorFinishExclusionConfirmationSpec,
 } from "./floor-finish-coverage";
 export type { ServiceCircuit, ServiceInZone, ServicesInPlanRegion, ServicesInRegion, ServicesInResult, ServicesInSpec } from "./services-in";
+export type { CompareScannedServicesResult, CompareScannedServicesSpec, ScannedServiceOffset, ScannedServicePoint3, ScannedServiceResult, UnmodeledScanClusterResult } from "./services-scan-compare";
+export type { ScannedServiceStatus } from "@permitzip/bim-lint";
 export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResult, InsulationPenetrationSpec };
 
 /**
@@ -2238,6 +2241,14 @@ export const checks = {
    * it never says a circuit is off. Needs `reads: { all: true }`.
    */
   servicesIn,
+  /**
+   * Compare a linked point-cloud scan (#2272) against modeled hidden services in a cut or core zone (#2281).
+   * Classifies each modeled service as `confirmed`, `shifted` (with displacement vector and warning that the scanned
+   * service is not where the model says), or `unverified` (never assuming a concealed service with no scan points is
+   * absent), and reports remaining dense scan clusters inside the cut/core zone as possible `unmodeled` services.
+   * Strictly read-only. Needs `reads: { all: true, pointClouds: true }`.
+   */
+  compareScannedServices,
   /** Check a selected insulation proxy against one solid, without inferring material or intent. */
   insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult {
     return onWorking(ctx, "checks.insulationPenetration", model =>

@@ -357,6 +357,7 @@ checks.clearanceEvidence :: clearanceEvidence(ctx: ScriptContext, spec: Clearanc
 checks.collapseHistoryRows :: collapseHistoryRows(ctx: ScriptContext, spec: { nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; minRunLength?: number; expandedGroupIds?: readonly string[] }): { rows: readonly Record<string, unknown>[]; rowIndexByNodeId: Record<string, number> }
 checks.compareOptions :: compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison
 checks.compareRegisters :: compareRegisters(ctx: ScriptContext, spec: CompareRegistersSpec): RegisterComparison
+checks.compareScannedServices :: compareScannedServices(ctx: ScriptContext, spec: CompareScannedServicesSpec): CompareScannedServicesResult
 checks.configureFloorFinishCoverage :: configureFloorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageTargetSpec): { readonly targetId: string; readonly phaseId: string; readonly finishIds: readonly string[] }
 checks.configureRules :: configureRules(ctx: ScriptContext, spec: ConfigureRulesSpec): ConfigureRulesResult
 checks.confirmFloorFinishExclusion :: confirmFloorFinishExclusion(ctx: ScriptContext, spec: FloorFinishExclusionConfirmationSpec): { readonly targetId: string; readonly digest: string }

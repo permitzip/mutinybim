@@ -10244,6 +10244,60 @@ export interface ServicesInResult {
   readonly notChecked: readonly { readonly id: string; readonly element: string; readonly reason: string }[];
   readonly note: string;
 }
+export type ScannedServiceStatus = "confirmed" | "shifted" | "unverified";
+export interface CompareScannedServicesSpec {
+  readonly zone: ServicesInSpec;
+  readonly scan: string;
+  readonly tolerance?: Measure;
+  readonly searchRadius?: Measure;
+  readonly minPoints?: number;
+}
+export interface ScannedServiceOffset { readonly dx: Measure; readonly dy: Measure; readonly dz: Measure }
+export interface ScannedServicePoint3 { readonly x: Measure; readonly y: Measure; readonly z: Measure }
+export interface ScannedServiceResult {
+  readonly service: ServiceInZone;
+  readonly status: ScannedServiceStatus;
+  readonly pointCount: number;
+  readonly meanDeviation: Measure | null;
+  readonly maxDeviation: Measure | null;
+  readonly shiftDistance: Measure | null;
+  readonly offset: ScannedServiceOffset | null;
+  readonly scannedCenter: ScannedServicePoint3 | null;
+  readonly message: string;
+}
+export interface UnmodeledScanClusterResult {
+  readonly id: string;
+  readonly pointCount: number;
+  readonly center: ScannedServicePoint3;
+  readonly bounds: { readonly min: ScannedServicePoint3; readonly max: ScannedServicePoint3 };
+  readonly warning: string;
+}
+export interface CompareScannedServicesResult {
+  readonly zone: ServicesInResult["zone"];
+  readonly margin: Measure;
+  readonly tolerance: Measure;
+  readonly searchRadius: Measure;
+  readonly minPoints: number;
+  readonly scan: {
+    readonly linkId: string;
+    readonly label: string;
+    readonly synthetic: boolean;
+    readonly totalPoints: number;
+    readonly samplePoints: number;
+    readonly sampleSpacing: Measure;
+    readonly pointsInZone: number;
+  };
+  readonly counts: {
+    readonly confirmed: number;
+    readonly shifted: number;
+    readonly unverified: number;
+    readonly unmodeled: number;
+  };
+  readonly services: readonly ScannedServiceResult[];
+  readonly unmodeled: readonly UnmodeledScanClusterResult[];
+  readonly notChecked: ServicesInResult["notChecked"];
+  readonly note: string;
+}
 export interface InsulationPenetrationSpec {
   readonly insulationId: string;
   readonly counterpartId: string;
