@@ -76,6 +76,26 @@ it('opens directly on the linked book, reads dated stages, updates on poll and r
   expect(mockRead).toHaveBeenCalledTimes(4)
 })
 
+it('requires an explicit switch back to earlier allowances when a linked estimate becomes unavailable', async () => {
+  const store = new ModelStore()
+  store.publish(threeOffices(), null)
+  mockRead.mockResolvedValueOnce(answer({ revision: 'one', book: sample(500) }))
+    .mockResolvedValueOnce(answer({}, 403))
+  render(ribbon(store))
+  fireEvent.click(await screen.findByRole('button', { name: /Construction cost · \$375/ }))
+  const pricing = () => screen.getByLabelText('Pricing source')
+  fireEvent.change(pricing(), { target: { value: '' } })
+  fireEvent.change(screen.getByLabelText('Mechanical Labor'), { target: { value: '42' } })
+  expect(button().textContent).toBe('$42')
+  fireEvent.change(pricing(), { target: { value: 'linked' } })
+  expect(button().textContent).toBe('$375')
+  await refresh()
+  expect(button().textContent).toBe('Add estimate')
+  expect(screen.getByText(/Choose Trade allowances/)).toBeVisible()
+  fireEvent.change(pricing(), { target: { value: '' } })
+  expect(button().textContent).toBe('$42')
+})
+
 it('clears denied, malformed and removed books, and reads the authorized book again on remount', async () => {
   const store = new ModelStore()
   store.publish(threeOffices(), null)

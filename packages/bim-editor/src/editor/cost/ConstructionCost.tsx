@@ -90,6 +90,9 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
   const linkedBook = automatic && !picked && !local ? linked?.book : null
   const privateBook = local ?? linkedBook
   const selected = privateBook ?? book
+  // Selecting a linked book suspends allowances. Do not silently quote or
+  // share an earlier manual amount if the link is later lost or cleared.
+  const needsSource = automatic && !selected && !picked && Object.keys(rates).length > 0
   // Keep a live amount after closing. An empty or lump-sum estimate needs no model reads.
   const model = useModelSelector(selected || basis !== 'lump' ? store : null, selectModel)
   const gross = useMemo(
@@ -110,6 +113,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
   }, [model, selected])
   const result = useMemo<MeetingEstimate | string>(() => {
     try {
+      if (needsSource) return 'Choose Trade allowances to use your earlier entries.'
       if (picked && !book) return error || 'Loading price book…'
       if (typeof takeoff === 'string') return takeoff
       if (takeoff) {
@@ -134,7 +138,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
         ? error.message
         : 'Check the amounts and grouping. The discussion view supports up to 40 groups.'
     }
-  }, [takeoff, book, picked, error, rates, basis, amount])
+  }, [takeoff, book, picked, error, rates, basis, amount, needsSource])
 
   const current = typeof result === 'string' ? null : result
   const total = current && formattedTotal(current)
@@ -192,10 +196,10 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
         {linked?.unavailable && !local && (
           <p role="alert" className="text-xs">Linked estimate unavailable. Check your access or use allowances.</p>
         )}
-        {!local && (books.length > 0 || linked?.book) && (
+        {!local && (books.length > 0 || linked?.book || needsSource) && (
           <NativeSelect
             aria-label="Pricing source"
-            value={linkedBook ? 'linked' : picked ? 'host:' + picked : ''}
+            value={linkedBook || needsSource ? 'linked' : picked ? 'host:' + picked : ''}
             onChange={(e) => {
               const value = e.target.value
               read(null)
@@ -203,6 +207,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
               pick(value.startsWith('host:') ? value.slice(5) : '')
             }}
           >
+            {needsSource && <option value="linked" disabled>Linked estimate unavailable</option>}
             {linked?.book && (
               <option value="linked">Linked · {linked.book.name} · {linked.book.currency} · {linked.book.effectiveDate}</option>
             )}
@@ -229,7 +234,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
             {error}
           </p>
         )}
-        {privateBook || picked ? (
+        {privateBook || picked || needsSource ? (
           selected && model && (
             <p className="break-words text-xs">
               Model revision {model.revision} · {privateBook?.phaseId ? 'Phase ' + privateBook.phaseId : 'All work after Existing'}
