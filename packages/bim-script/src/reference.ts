@@ -6090,7 +6090,7 @@ export interface LineQuestion {
 }
 export interface VariantPin { lineageId: string; versionId: string; revision: number }
 export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
-/** Host model comparison. Supply both revision pins and a name to preview a branch. */
+/** Shared editors can compare and inspect impact. Only an owned source can offer a branch with both pins and a name. */
 export interface ReconciliationRequest {
   readonly source: string;
   readonly revision?: number;

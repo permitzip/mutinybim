@@ -4471,7 +4471,14 @@ test("headless reconciliation pins both models and stages only an approved desti
     for (const modelId of [source, model_id]) {
       await shareByInvitation(base, dataDir, { owner, recipient: editor, modelId, email: "writer@example.test", role: "edit" });
     }
-    expect(await preview(other, values)).toMatchObject({ status: "refused" });
+    const shared = await preview(other, values);
+    expect(shared).toMatchObject({ status: "reported", nothing_changed: true, message: expect.stringContaining("comparison only"),
+      reconciliation: { canStage: false, revision: 0, destination: 0, changes: { edits: 1 }, rows: [{ target: "level-1" }] } });
+    expect(shared).not.toHaveProperty("apply_with");
+    expect(shared.reconciliation).not.toHaveProperty("records");
+    expect(await preview(other, { source })).toMatchObject({ status: "reported", reconciliation: { canStage: false } });
+    expect(prompts).toHaveLength(0);
+    expect(await list()).toHaveLength(0);
     const review = await preview(client, { source });
     expect(review).toMatchObject({ status: "reported", nothing_changed: true,
       reconciliation: { revision: 0, destination: 0, rows: [{ id: "level-1", target: "level-1" }] } });
@@ -4481,7 +4488,7 @@ test("headless reconciliation pins both models and stages only an approved desti
       expect(await preview(client, { ...values, ...change })).toMatchObject({ status: "refused" });
     }
     const result = await preview(client, values);
-    expect(result).toMatchObject({ status: "previewed", nothing_changed: true, reconciliation: { changes: { edits: 1 } } });
+    expect(result).toMatchObject({ status: "previewed", nothing_changed: true, reconciliation: { canStage: true, changes: { edits: 1 } } });
     const args = (result.apply_with as { args: Body }).args;
     expect(await call(client, "bim_apply_output", { ...args, values: { ...values, name: "Other" } })).toMatchObject({ status: "refused" });
     expect(await call(other, "bim_apply_output", args)).toMatchObject({ status: "refused" });

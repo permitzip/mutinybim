@@ -1858,8 +1858,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!access || access.access === "view") throw new Refusal(403, "You need edit access to the destination.");
       res.setHeader("cache-control", "private, no-store");
       if (method === "GET") {
-        const own = await db.modelsOf(user.id);
-        return json(res, 200, { sources: own.filter(m => m.id !== destination).map(({ id, name }) => ({ id, name })) });
+        const [own, shared] = await Promise.all([db.modelsOf(user.id), db.sharedWith(user.id)]);
+        const sources = [
+          ...own.map(({ id, name }) => ({ id, name, canStage: true })),
+          ...shared.filter(m => reconciliationRole(m.role, access.access) === "preview")
+            .map(({ id, name }) => ({ id, name, canStage: false })),
+        ];
+        return json(res, 200, { sources: sources.filter(m => m.id !== destination) });
       }
       if (method !== "POST" || req.headers.origin !== config.origin ||
           req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") throw new Refusal(403, "Open reconciliation in this app.");

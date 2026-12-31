@@ -15949,7 +15949,7 @@ export default defineScript({
 
 ## Preview a reconciliation branch
 
-Prepare a hosted model comparison and a pinned keep, adopt or defer selection for approval. The example itself opens no second model.
+Prepare a shared model comparison and a pinned selection. Only a source you own can offer branch creation. The example itself opens no second model.
 
 Run it: `npm run example -- reconcile-branch`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reconcile-branch.ts`](../../packages/bim-script/examples/reconcile-branch.ts).
 
@@ -15957,7 +15957,8 @@ Run it: `npm run example -- reconcile-branch`, or paste it to an assistant conne
 // SPDX-License-Identifier: Apache-2.0
 // Run these arguments separately on the connected account. Compare the actual
 // source first, then use its returned revisions and IDs for a branch preview.
-// Apply only the approved preview's apply_with.args with bim_apply_output.
+// A shared source with edit access returns a report with canStage false.
+// Only use bim_apply_output when the preview offers apply_with and the person approves.
 import { branches, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({

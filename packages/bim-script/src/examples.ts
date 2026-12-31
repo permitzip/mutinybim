@@ -683,7 +683,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws a level domestic-water offset with a continuous 45 degree PEX field bend at 8 times the outside diameter and a tangent diagram on P-904. Set rise to use a jointed elbow and try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
     topics: ["pipe", "pipe plan offset", "PEX field bend", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
   { name: "reconcile-branch", title: "Preview a reconciliation branch",
-    builds: "Prepare a hosted model comparison and a pinned keep, adopt or defer selection for approval. The example itself opens no second model.",
+    builds: "Prepare a shared model comparison and a pinned selection. Only a source you own can offer branch creation. The example itself opens no second model.",
     topics: ["branches.reconcileModel", "host.reconciliation", "reconcile into a branch", "independent models"] },
   { name: "reconcile-models", title: "Match independent model objects", fixture: "showcase",
     builds: "Compare an independent screen and post against the native wall on G-058. Inspect candidates without editing.",
