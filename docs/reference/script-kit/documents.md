@@ -12040,6 +12040,8 @@ export default defineScript({
     if (ids.length) {
       const draft = documents.specDraft(ctx, { elementIds: ids, expectedFields: [{ key: "cooling_output", direction: "min", unit: "kW" }] });
       ctx.report("Brand-neutral spec", { title: draft.title, totals: draft.totals, stripped: draft.strippedFields, gaps: draft.gaps });
+    } else {
+      ctx.report("Brand-neutral spec", { note: "No parts in model" });
     }
   },
 });
@@ -12073,6 +12075,8 @@ export default defineScript({
       const draft = documents.specDraft(ctx, { elementIds: ids, requirements: [{ key: "cooling_output", direction: "min", value: 150, unit: "kW" }] });
       const check = documents.checkSubstitution(ctx, { specDraft: draft, proposed: { label: "Alternate Unit B", values: { cooling_output: { value: 155, unit: "kW" } } } });
       ctx.report("Substitution check", { overallStatus: check.overallStatus, totals: check.totals, divergenceDraft: check.divergenceDraft });
+    } else {
+      ctx.report("Substitution check", { note: "No parts in model" });
     }
   },
 });
