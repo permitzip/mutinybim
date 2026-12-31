@@ -39,3 +39,64 @@ RUN_ENERGYPLUS=1 python3 -B -m unittest test_energyplus_exchange.py
 ```
 
 For a connector with discharge and velocity evidence, see [turbulent jet validation](jet-profile.md).
+
+## Map placed terminals from the model
+
+An agent can run the `room-terminals` example or call
+`thermal.roomTerminals(ctx, {spaceId})` with a complete read. The result
+lists model and connector IDs, surface IDs, roles, nominal plate bounds,
+neck flow in m³/s and any outstanding issues. The coordinates are measured
+from the room minimum in model X and Y order. The mapping looks up the
+selected space on its own level. An exhaust-only room can show an accurate
+mapping even though the balanced solver must refuse it.
+
+To request a study, resolve every issue and set both `withTerminals: true`
+and `withModelTerminals: true` in `thermal.planRoomExchange`. The agent
+cannot specify the final clear opening, positions, flows, or approval.
+The host independently identifies the terminals from the protected model
+each time it checks the case. On the host, replace the manual `terminals`
+list with `modelTerminals` in the current case. Supply one entry per
+terminal. For example, a synthetic room uses
+
+```json
+{
+  "modelTerminals": [
+    {"id":"S","clearSizeM":[0.25,0.25],"temperatureK":293},
+    {"id":"R","clearSizeM":[0.25,0.25]},
+    {"id":"E","clearSizeM":[0.25,0.25]}
+  ]
+}
+```
+
+The operator confirms a centered effective rectangle in metres along
+model X then Y for each device, and inlet temperature in kelvin for supply
+only. Verify the free area against independent product data. The drawn
+plate establishes location and an upper bound on the rectangle. Its
+gross area and duct neck diameter do not establish discharge area.
+The live system, when enabled, replaces the nominal operating point
+as described in [live HVAC](live-hvac.md).
+
+Only the generic 24-inch square supply diffuser, 24-inch return grille
+and 12-inch exhaust grille with a single duct neck are mapped. Check all
+terminals on the active level against the model before approval. Verify
+there are no missing devices on links or other levels. Point terminals
+lack a plate. Rotated edges, overlapping faces, competing room ownership,
+nonpositive or unbalanced flows and incompatible clear areas prevent
+review. Use the manual case for other geometries only after checking the
+actual terminal details. The coupled worker still needs a rectangular
+room. Its two graded meshes redistribute existing core cells to fit every
+edge exactly. If the cuts do not fit, adjust the cell size within the
+budget and review the new request. A changed mapping or case withdraws
+approval.
+
+### Worked check
+
+See `model-terminals.test.mjs`. The second-floor room starts at
+(10, −3, 3.5) m. A diffuser centered at (10.745, −1.505) m has a
+609.6 mm plate, whose lower X edge is 0.4402 m from the room minimum.
+Its 250 mm clear width puts the port edge at 0.620 m. From the exact
+international foot of 0.3048 m, 20 cfm equals 20 × 0.3048³ / 60 m³/s.
+At the model density of 1.2 kg/m³, one second of that supply is 0.011327 kg
+entering the room. The 12 cfm return and 8 cfm exhaust remove the same
+mass together. The native test reads the integrated mass at all three
+OpenFOAM patches and compares each separately.

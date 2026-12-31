@@ -38,3 +38,8 @@ reference, effective area and mesh before authorizing the study.
 For a [temperature and velocity playback](field-report.md), match
 `playbackFrames` in the plan and the protected case. Review the
 export scope before signing and use `--html` for an offline section.
+
+For automatic [ceiling terminal mapping](terminal-ports.md#map-placed-terminals-from-the-model),
+request both `withTerminals` and `withModelTerminals`. Check the independently
+derived model faces, effective opening dimensions and balanced flow on the
+operator terminal before approving the study.

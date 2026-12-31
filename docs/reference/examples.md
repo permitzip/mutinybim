@@ -894,6 +894,7 @@ export default defineScript({
     withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
     playbackFrames: { type: "number", label: "CFD playback frames per interval (0 disables)", default: 0 },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
+    withModelTerminals: { type: "boolean", label: "Map terminals from the model", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
     maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
@@ -901,13 +902,13 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation, withTerminals,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation, withModelTerminals, withTerminals,
     }));
   },
 });
@@ -4683,6 +4684,31 @@ export default defineScript({
     ctx.report("Room area by level", drawn.series.map((s) => ({ room: s.label, areaSqFt: s.points.map((p) => Math.round((p?.y ?? 0) - (p?.from ?? 0))) })));
     ctx.report("What prints under each chart", { area: charts.values(ctx, area).statuses, load: charts.values(ctx, load).statuses });
     ctx.label("Two charts on G-101");
+  },
+});
+```
+
+## Map ceiling terminals to room CFD boundaries
+
+Map placed ceiling supply diffusers, return and exhaust grilles to room CFD boundaries. Check nominal plate bounds in local metres and neck airflow in m³/s. Resolve all issues before requesting withTerminals and withModelTerminals in planRoomExchange. The operator confirms effective openings and temperatures.
+
+Run it: `npm run example -- room-terminals --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-terminals.ts`](../../packages/bim-script/examples/room-terminals.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// The Showcase example exposes unsupported contacts. Review them before assigning a boundary.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-104" } },
+  run(ctx, { spaceId }) {
+    if (ctx.model.find(spaceId)?.kind !== "space") {
+      ctx.report("Input", "Select the room containing the ceiling terminals.");
+      return;
+    }
+    ctx.report("Check ceiling contacts, flow balance and effective openings", thermal.roomTerminals(ctx, { spaceId }));
   },
 });
 ```

@@ -94,3 +94,13 @@ test("only the protected opening schedule can supply pressure and effective area
   save();
   assert.throws(()=>currentCase(file));
 });
+
+test("the protected model-terminal binding accepts only approved size and temperature fields",t=>{
+  const {file,data,save}=fixture(t);
+  data.modelTerminals=[{id:"s",clearSizeM:[0.2,0.3],temperatureK:292},{id:"r",clearSizeM:[0.25,0.25]}];
+  save();
+  assert.deepEqual(currentCase(file).modelTerminals,data.modelTerminals);
+  data.modelTerminals[0].patch="zMax";
+  save();
+  assert.throws(()=>currentCase(file));
+});

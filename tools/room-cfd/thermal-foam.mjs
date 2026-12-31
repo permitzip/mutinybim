@@ -88,20 +88,21 @@ export function integrateHeat(text, areas, start, dt, steps) {
 
 // A uniform core with geometrically expanding layers at every wall. The block
 // uses explicit cell fractions. Use the same widths for storage and initial p.
-function graded(mesh, dims, layers, openings, terminals, maxCellM) {
+function graded(mesh, dims, layers, openings, terminals, maxCellM, fitTerminals) {
+  const fit = openings || fitTerminals;
   const grid = roomExchangeGrid(dims, mesh.counts, layers);
   if ("refused" in grid) throw Error(grid.refused);
   const { counts } = grid;
   const zones = [];
   const widths = dims.map((length,i) => {
     const core = mesh.counts[i];
-    if (!layers && !openings) return Array(core).fill(length/core);
+    if (!layers && !fit) return Array(core).fill(length/core);
     const t = layers ? Math.min(length/6, length/core, 0.12) : 0;
     const ratio = layers === 4 ? 2 : 1.6;
     const wall = Array.from({length:layers},(_,j) => t*ratio**j*(ratio-1)/(ratio**layers-1));
     const expansion = ratio**(layers-1);
-    if (openings) {
-      const segments = fittedCore(openings,terminals,i,t,length-t,core,maxCellM);
+    if (fit) {
+      const segments = fittedCore(openings ?? [],terminals,i,t,length-t,core,maxCellM);
       const coreZones = segments.map(s=>"("+s.length+" "+s.cells+" 1)").join(" ");
       zones.push(layers ? "(("+t+" "+layers+" "+expansion+") "+coreZones+" ("+t+" "+layers+" "+1/expansion+"))" : "("+coreZones+")");
       return [...wall,...segments.flatMap(s=>Array(s.cells).fill(s.length/s.cells)),...wall.reverse()];
@@ -110,7 +111,7 @@ function graded(mesh, dims, layers, openings, terminals, maxCellM) {
     return [...wall,...Array(core).fill((length-2*t)/core),...wall.reverse()];
   });
   let blockMeshDict = mesh.blockMeshDict;
-  if (layers || openings) {
+  if (layers || fit) {
     const original = "("+mesh.counts.join(" ")+") simpleGrading (1 1 1)";
     if (!blockMeshDict.includes(original)) throw Error("Unknown box grid.");
     blockMeshDict = blockMeshDict.replace(original,"("+counts.join(" ")+") simpleGrading ("+zones.join(" ")+")");
@@ -134,10 +135,10 @@ function casePorts(terminals,openings,dims,widths) {
   return portGeometry([...mechanical,...closed],dims,widths);
 }
 
-export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM) {
+export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM,fitTerminals) {
   if (terminals===undefined && jets===undefined && !openings) return;
   for (const layers of [4,6]) {
-    const {widths} = graded(mesh,mesh.dimensionsM,layers,openings,terminals,maxCellM);
+    const {widths} = graded(mesh,mesh.dimensionsM,layers,openings,terminals,maxCellM,fitTerminals);
     prepareJets(jets,casePorts(terminals,openings,mesh.dimensionsM,widths),widths,300,model);
   }
 }
@@ -152,7 +153,7 @@ export function temperatureCells(text, cells) {
 }
 
 /** One serial worker per room. A trial always starts from the accepted checkpoint. */
-export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFrames, symmetry = false, layers = 0, terminals, openings, jets, occupied, originM = [0,0,0] }, signal) {
+export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFrames, fitTerminals, symmetry = false, layers = 0, terminals, openings, jets, occupied, originM = [0,0,0] }, signal) {
   if (process.env.WM_PROJECT_VERSION !== "14") throw Error("Source the OpenFOAM Foundation 14 environment.");
   if (!Array.isArray(dimensionsM) || dimensionsM.length !== 3 ||
       !temperature(initialK)) throw Error("Check the room dimensions and air temperature.");
@@ -160,7 +161,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
   const { mesh, refused } = boxMesh({ spaceId: "air", maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT },[0,0,0],dims);
   if (!mesh) throw Error(refused);
   if (openings && jets) throw Error("Request a laminar opening study.");
-  const grid = graded(mesh,dims,layers,openings,terminals,maxCellM);
+  const grid = graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals);
   const probes = occupied === undefined ? undefined : occupiedCells(occupied,grid.widths,originM,dims);
   const areas = Object.freeze(Object.fromEntries(patches.map((p,i) => [p,product(dims)/dims[faceAxis(i)]])));
   const {ports,rans,operate} = prepareJets(jets,casePorts(terminals,openings,dims,grid.widths),grid.widths,initialK);

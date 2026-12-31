@@ -25,6 +25,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
 - [`thermal.motorHeatBalance`](#thermalmotorheatbalance): Route shaft work and casing losses to named destinations at a stated operating point.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
+- [`thermal.roomTerminals`](#thermalroomterminals): Map placed ceiling supply diffusers, return and exhaust grilles to room CFD boundaries.
 - [`thermal.diffuserJets`](#thermaldiffuserjets): Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
 - [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit.
@@ -1235,7 +1236,7 @@ export default defineScript({
 
 ## thermal.planRoomExchange
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. Ask the operator for a --viewer file. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. Ask the operator for a --viewer file. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 ```ts
 planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan
@@ -1263,6 +1264,7 @@ export default defineScript({
     withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
     playbackFrames: { type: "number", label: "CFD playback frames per interval (0 disables)", default: 0 },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
+    withModelTerminals: { type: "boolean", label: "Map terminals from the model", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
     maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
@@ -1270,13 +1272,13 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation, withTerminals,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation, withModelTerminals, withTerminals,
     }));
   },
 });
@@ -1630,6 +1632,41 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });
+  },
+});
+```
+
+</details>
+
+## thermal.roomTerminals
+
+Map placed ceiling supply diffusers, return and exhaust grilles to room CFD boundaries. Check nominal plate bounds in local metres and neck airflow in m³/s. Resolve all issues before requesting withTerminals and withModelTerminals in planRoomExchange. The operator confirms effective openings and temperatures.
+
+```ts
+roomTerminals(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomTerminalsResult
+```
+
+Topics: BIM terminal mapping, room terminals, map air terminals, terminal boundary conditions, diffuser location, CFD terminal mapping, return grille airflow, exhaust grille location, supply diffuser CFD, terminal faces, ceiling terminal mapping, automatic terminal mapping
+
+Search phrases: BIM terminal mapping, room terminals, map air terminals, terminal boundary conditions, diffuser location, CFD terminal mapping, return grille airflow, exhaust grille location, supply diffuser CFD, terminal faces, ceiling terminal mapping, automatic terminal mapping
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// The Showcase example exposes unsupported contacts. Review them before assigning a boundary.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-104" } },
+  run(ctx, { spaceId }) {
+    if (ctx.model.find(spaceId)?.kind !== "space") {
+      ctx.report("Input", "Select the room containing the ceiling terminals.");
+      return;
+    }
+    ctx.report("Check ceiling contacts, flow balance and effective openings", thermal.roomTerminals(ctx, { spaceId }));
   },
 });
 ```

@@ -121,3 +121,19 @@ it("bounds field playback by final grid, refined cadence and time window", () =>
   expect(thermal.planRoomExchange(ctx, { ...spec, intervals: 24, playbackFrames: 6 })).toHaveProperty("refused");
   expect(() => thermal.planRoomExchange(ctx, { ...spec, ...{ outputFile: "x" } })).toThrow(/outputFile/);
 });
+
+it("reviews ceiling contacts and keeps model terminal inputs on the operator side", () => {
+  const request = jest.fn((id: string) => id === "mechanical.room-mesh" ? { mesh } : { mapping: { issues: [], faces: [{ id: "supply" }] } });
+  const local = { ...ctx, read: request } as unknown as ScriptContext;
+  expect(thermal.roomTerminals(local, { spaceId: spec.spaceId }).mapping?.faces[0]?.id).toBe("supply");
+  expect(request).toHaveBeenCalledWith("mechanical.room-terminals", { spaceId: spec.spaceId });
+  const invalid = { spaceId: spec.spaceId, terminalOverride: [] };
+  expect(() => thermal.roomTerminals(local, invalid)).toThrow(/terminalOverride/);
+  const input = { ...spec, withModelTerminals: true, withTerminals: true };
+  expect(thermal.planRoomExchange(local, { ...input, withTerminals: false })).toHaveProperty("refused");
+  const plan = thermal.planRoomExchange(local, input);
+  expect(plan).toMatchObject({ status: "review", spec: input });
+  expect(plan).not.toHaveProperty("terminals");
+  const blocked = { ...local, read: (id: string) => id === "mechanical.room-mesh" ? { mesh } : { mapping: { issues: ["Check flow."] } } } as unknown as ScriptContext;
+  expect(thermal.planRoomExchange(blocked, input)).toEqual({ refused: "Check flow." });
+});

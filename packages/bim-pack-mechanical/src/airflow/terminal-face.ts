@@ -36,6 +36,11 @@ export type CeilingDiffuserMatch =
   | { readonly status: "blocked"; readonly issue: TerminalFaceIssue };
 
 const DIFFUSER_TYPE = "builtin:supply-diffuser-24@1";
+const ceilingServices = new Map([
+  [DIFFUSER_TYPE, "supply_air"],
+  ["builtin:return-grille-24@1", "return_air"],
+  ["builtin:exhaust-grille-12@1", "exhaust_air"],
+]);
 // Match the shell compiler's ceiling tolerance. Probe beyond it, just inside the room.
 // The same 1e-12 m of unit conversion noise applies to a drawn panel and the shell plane.
 const PLANE_TOL_MM = 1 + 1e-9;
@@ -99,6 +104,20 @@ export function matchCeilingDiffuserFace(
   elementId: string,
   candidates: readonly RoomShellResult[],
 ): CeilingDiffuserMatch {
+  const part = elements[elementId];
+  if (part?.kind !== "part" || part.typeId !== DIFFUSER_TYPE) {
+    return { status: "blocked", issue: { code: "unsupported_terminal", elementIds: [asElementId(elementId)],
+      surfaceIds: [], message: "Select a local, placed 24-inch square supply diffuser." } };
+  }
+  return matchCeilingTerminalFace(elements, elementId, candidates);
+}
+
+/** The three generic square ceiling terminals share the same underside and ownership rules. */
+export function matchCeilingTerminalFace(
+  elements: Readonly<Record<string, BimElement>>,
+  elementId: string,
+  candidates: readonly RoomShellResult[],
+): CeilingDiffuserMatch {
   const id = asElementId(elementId);
   function blocked(
     code: TerminalFaceIssue["code"], message: string, ids: ElementId[] = [], surfaceIds: string[] = [],
@@ -112,8 +131,8 @@ export function matchCeilingDiffuserFace(
   }
 
   const part = live(id);
-  if (part?.kind !== "part" || !isPlaced(part) || part.phaseDemolished || part.typeId !== DIFFUSER_TYPE || part.provenance?.linkedCopy) {
-    return blocked("unsupported_terminal", "Select a local, placed 24-inch square supply diffuser.");
+  if (part?.kind !== "part" || !isPlaced(part) || part.phaseDemolished || !ceilingServices.has(part.typeId) || part.provenance?.linkedCopy) {
+    return blocked("unsupported_terminal", "Use a local square ceiling supply diffuser, return grille or exhaust grille.");
   }
   const type = live(part.typeId);
   if (type?.kind !== "part_type" || type.definition.category !== "air_terminal" || type.definition.source.kind !== "builtin") {
@@ -121,8 +140,8 @@ export function matchCeilingDiffuserFace(
   }
   const def = type.definition;
   const neck = def.connectors[0];
-  if (def.connectors.length !== 1 || neck?.id !== "neck" || neck.domain !== "duct" || neck.systemKind !== "supply_air") {
-    return blocked("unsupported_terminal", "Use a diffuser with one supply neck.", [part.typeId]);
+  if (def.connectors.length !== 1 || neck?.id !== "neck" || neck.domain !== "duct" || neck.systemKind !== ceilingServices.get(part.typeId)) {
+    return blocked("unsupported_terminal", "Check the service of the single ceiling terminal neck.", [part.typeId]);
   }
   // Only the as-drawn underside is supported. Unknown future mounts cannot establish ownership.
   if (part.mount !== undefined) {

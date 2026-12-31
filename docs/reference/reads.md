@@ -93,6 +93,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.library_use_loads` | Heat per person, lights and equipment for room uses matched by name, linked or unresolved |
 | `mechanical.outdoor_air_delivery` | Hourly room and return outdoor air delivery |
 | `mechanical.room-mesh` | Generate a structured mesh for a rectangular room |
+| `mechanical.room-terminals` | Review BIM air terminals for room CFD |
 | `mechanical.room-volume-mesh` | Review a volume mesh for an irregular room |
 | `mechanical.rtu_controls` | Rooftop unit controls, points, airflow and fan proof |
 | `mechanical.rtu_drawings` | Plan Building Automation sheets for one rooftop unit |
