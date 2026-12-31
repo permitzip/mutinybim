@@ -5,7 +5,6 @@ import type { ScriptBranchMergeIntoResolution, ScriptBranchRebaseResolution } fr
 import {
   isReadonlyArray,
   branchApprovalsOf,
-  readEmbodiedCarbonSource,
   COORDINATION_ASSIGNMENT_ROLES,
   COORDINATION_ASSIGNMENT_STATUSES,
   COORDINATION_PERMISSION_MODES,
@@ -25,8 +24,7 @@ import {
   type CoordinationScope,
   type CoordinationSourceCitation,
   type CostSourceDef,
-  type EmbodiedCarbonSource,
-  hasMergeResolutionValue,
+    hasMergeResolutionValue,
   mergeIncludeIdsSchema,
   mergeIntoResolutionsInputSchema,
   MAX_MERGE_RESOLUTIONS,
@@ -36,8 +34,8 @@ import {
   type ReaderParty,
 } from "@permitzip/bim-kernel";
 import {
-  compareDesignOptionModels, readDesignOptionMetrics,
-  type CompareScenariosOptions, type DesignOptionCarbon, type DesignOptionCost, type DesignOptionEnergy,
+  compareDesignOptionModels, readDesignOptionCarbonInput, readDesignOptionMaintenanceInput, readDesignOptionMetrics,
+  type CompareScenariosOptions, type DesignOptionCarbon, type DesignOptionCarbonInput, type DesignOptionCost, type DesignOptionEnergy, type DesignOptionMaintenance, type DesignOptionMaintenanceInput,
   type DesignOptionMetric, type DesignOptionNotCompared, type DesignOptionRow,
 } from "@permitzip/bim-pack-thermal";
 import type { SliceBranchQuestions } from "./branch-questions";
@@ -372,7 +370,8 @@ export interface CompareToBaseMetricsSpec {
   /** Your own price book, read in memory only. Without it, cost is "not compared". */
   readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
   /** Your own EN 15978 A1–A3 embodied carbon factor source, read in memory only. Without it, carbon is "not compared". */
-  readonly carbon?: { readonly source: EmbodiedCarbonSource };
+  readonly carbon?: DesignOptionCarbonInput;
+  readonly maintenance?: DesignOptionMaintenanceInput;
   /** Passed to `thermal.compareScenarios` as is (tariffs, supplied EnergyPlus reports). */
   readonly energy?: CompareScenariosOptions;
   /** Optional titles, requirements, open assumptions and reviewer roles per option id (listed as given). */
@@ -386,6 +385,7 @@ export type CompareToBaseOptionMetricsReview =
       readonly quantities?: readonly QuantityDeltaEvidence[];
       readonly cost?: DesignOptionCost;
       readonly carbon?: DesignOptionCarbon;
+      readonly maintenance?: DesignOptionMaintenance;
       readonly notCompared: readonly DesignOptionNotCompared[];
     });
 
@@ -398,7 +398,7 @@ export type CompareToBaseMetricsResult =
       readonly metrics: readonly DesignOptionMetric[];
       readonly baseline: DesignOptionRow;
       readonly options: readonly CompareToBaseOptionMetricsReview[];
-      readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[]; readonly carbon?: readonly string[] };
+      readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[]; readonly carbon?: readonly string[]; readonly maintenance?: readonly string[] };
       readonly warnings: readonly string[];
     };
 
@@ -409,7 +409,7 @@ export interface SavedVersionGuardSpec {
 }
 
 const COMPARE_TO_BASE_OPTIONS = knownOptionKeys<CompareToBaseSpec>({ options: true });
-const COMPARE_TO_BASE_METRICS_OPTIONS = knownOptionKeys<CompareToBaseMetricsSpec>({ metrics: true, cost: true, carbon: true, energy: true, options: true });
+const COMPARE_TO_BASE_METRICS_OPTIONS = knownOptionKeys<CompareToBaseMetricsSpec>({ metrics: true, cost: true, carbon: true, maintenance: true, energy: true, options: true });
 const COMPARE_TO_BASE_COST_OPTIONS = knownOptionKeys<NonNullable<CompareToBaseMetricsSpec["cost"]>>({ source: true, reader: true });
 const COMPARE_TO_BASE_CARBON_OPTIONS = knownOptionKeys<NonNullable<CompareToBaseMetricsSpec["carbon"]>>({ source: true });
 const SAVED_VERSION_GUARD_OPTIONS = knownOptionKeys<SavedVersionGuardSpec>({ requireClean: true });
@@ -618,7 +618,14 @@ export const branches = {
       if (!c || typeof c !== "object" || Array.isArray(c)) throw new ScriptBuildError(`${helper}: carbon is { source } with your own EmbodiedCarbonSource.`);
       assertKnownOptions(spec.carbon, COMPARE_TO_BASE_CARBON_OPTIONS, `${helper} carbon`);
       try {
-        readEmbodiedCarbonSource(spec.carbon.source);
+        readDesignOptionCarbonInput(spec.carbon);
+      } catch (err) {
+        throw new ScriptBuildError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (spec.maintenance !== undefined) {
+      try {
+        readDesignOptionMaintenanceInput(spec.maintenance);
       } catch (err) {
         throw new ScriptBuildError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -662,6 +669,7 @@ export const branches = {
       ...(spec.metrics !== undefined ? { metrics: spec.metrics } : {}),
       ...(spec.cost !== undefined ? { cost: spec.cost } : {}),
       ...(spec.carbon !== undefined ? { carbon: spec.carbon } : {}),
+      ...(spec.maintenance !== undefined ? { maintenance: spec.maintenance } : {}),
       ...(spec.energy !== undefined ? { energy: spec.energy } : {}),
       allowElementAddRemove: true,
     });
@@ -680,6 +688,7 @@ export const branches = {
         ...(row?.quantities !== undefined ? { quantities: row.quantities } : {}),
         ...(row?.cost ? { cost: row.cost } : {}),
         ...(row?.carbon ? { carbon: row.carbon } : {}),
+        ...(row?.maintenance ? { maintenance: row.maintenance } : {}),
         notCompared: row ? row.notCompared : evaluated.metrics.map((metric) => ({ metric, reason: "Metric snapshot was unavailable for this option." })),
       };
     });

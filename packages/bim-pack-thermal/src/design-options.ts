@@ -3,20 +3,14 @@ import {
   applyScenarioOverlay,
   canonicalBytes,
   affectedTakeoffIds,
-  evaluateEmbodiedCarbonDelta,
   priceTakeoffWithScope,
   quantityDeltasBetween,
-  readEmbodiedCarbonSource,
   readScenarioOverlay,
   sha384Digest,
   unitSystemOf,
   type AppliedScenario,
   type CostSourceDef,
   type ElementId,
-  type EmbodiedCarbonCoverage,
-  type EmbodiedCarbonFactorRef,
-  type EmbodiedCarbonSource,
-  type EmbodiedCarbonUnfactored,
   type ModelState,
   type PricedTakeoff,
   type QuantityDeltaEvidence,
@@ -24,6 +18,18 @@ import {
   type ScenarioOverlay,
 } from "@permitzip/bim-kernel";
 import { resolveSiteClimate } from "./climate";
+import {
+  compareCarbonOptions,
+  readDesignOptionCarbonInput,
+  type DesignOptionCarbon,
+  type DesignOptionCarbonInput,
+} from "./design-option-carbon";
+import {
+  compareMaintenanceOptions,
+  readDesignOptionMaintenanceInput,
+  type DesignOptionMaintenance,
+  type DesignOptionMaintenanceInput,
+} from "./design-option-maintenance";
 import { compareModelStatesEnergy, type CompareScenariosOptions, type ScenarioEvaluationEntry } from "./epjson/annual-and-scenarios";
 
 /**
@@ -54,25 +60,24 @@ export interface DesignOptionCostInput {
   readonly reader?: ReaderParty;
 }
 
-export interface DesignOptionCarbonInput {
-  /** The caller's own EN 15978 A1–A3 embodied carbon factor dataset. Read in memory only. */
-  readonly source: EmbodiedCarbonSource;
-}
-
 export interface CompareDesignOptionsInput {
   /** One to four options. Each is read as a stored overlay is (`readScenarioOverlay`). */
   readonly options: readonly unknown[];
-  /** Default energy, quantities and cost (plus carbon when `carbon` is given). Maintenance is always "not compared" for now. */
+  /** Default energy, quantities and cost, plus carbon when `carbon` is given and maintenance when `maintenance` is given. */
   readonly metrics?: readonly DesignOptionMetric[];
   readonly cost?: DesignOptionCostInput;
-  /** The caller's own A1–A3 embodied carbon factor source. Without it, carbon is "not compared". */
-  readonly carbon?: DesignOptionCarbonInput;
   /** Passed to `compareScenarios` as is. */
   readonly energy?: CompareScenariosOptions;
+  /** Caller-supplied embodied carbon factor source, read in memory only and never stored. */
+  readonly carbon?: DesignOptionCarbonInput;
+  /** Optional handover asset filter and/or caller-supplied maintenance rates, read in memory only and never stored. */
+  readonly maintenance?: DesignOptionMaintenanceInput;
   /** Why cost is not compared when no price book is given. Default: asks for one. */
   readonly costNotGivenReason?: string;
-  /** Why carbon is not compared when no factor source is given. Default: asks for one. */
+  /** Why embodied carbon is not compared when no factor source is given. Default: asks for one. */
   readonly carbonNotGivenReason?: string;
+  /** Why maintenance is not compared when no handover care or rates are available. Default: explains why. */
+  readonly maintenanceNotGivenReason?: string;
 }
 
 /** One pre-built alternative `ModelState` compared against `baseModel` (e.g. from a saved option branch or applied overlay). */
@@ -86,13 +91,15 @@ export interface DesignOptionModelAlternative {
 }
 
 export interface CompareDesignOptionModelsInput {
-  /** Default energy, quantities and cost (plus carbon when `carbon` is given). */
+  /** Default energy, quantities and cost, plus carbon when `carbon` is given and maintenance when `maintenance` is given. */
   readonly metrics?: readonly DesignOptionMetric[];
   readonly cost?: DesignOptionCostInput;
   readonly carbon?: DesignOptionCarbonInput;
+  readonly maintenance?: DesignOptionMaintenanceInput;
   readonly energy?: CompareScenariosOptions;
   readonly costNotGivenReason?: string;
   readonly carbonNotGivenReason?: string;
+  readonly maintenanceNotGivenReason?: string;
   /** Allow alternatives to add or remove elements (true for saved option branches; false for ScenarioOverlays). */
   readonly allowElementAddRemove?: boolean;
 }
@@ -131,22 +138,6 @@ export interface DesignOptionCost {
   readonly unpriced: readonly string[];
 }
 
-export interface DesignOptionCarbon {
-  readonly sourceId: string;
-  readonly sourceLabel: string;
-  readonly sourceVersion?: string;
-  readonly fromKgCo2e: number;
-  readonly toKgCo2e: number;
-  /** This row less the baseline, EN 15978 A1–A3 kgCO2e (0 for baseline; negative means lower embodied carbon). */
-  readonly deltaKgCo2e: number;
-  readonly coverage: EmbodiedCarbonCoverage;
-  readonly factoredCount: number;
-  readonly unfactoredCount: number;
-  readonly unfactoredShare: number;
-  readonly unfactored: readonly EmbodiedCarbonUnfactored[];
-  readonly factorsUsed: readonly EmbodiedCarbonFactorRef[];
-}
-
 export interface DesignOptionRow {
   /** `baseline`, or the option's scenario id. */
   readonly option: string;
@@ -160,6 +151,7 @@ export interface DesignOptionRow {
   readonly quantities?: readonly QuantityDeltaEvidence[];
   readonly cost?: DesignOptionCost;
   readonly carbon?: DesignOptionCarbon;
+  readonly maintenance?: DesignOptionMaintenance;
   readonly notCompared: readonly DesignOptionNotCompared[];
 }
 
@@ -170,12 +162,15 @@ export interface DesignOptionComparison {
   readonly baseline: DesignOptionRow;
   readonly rows: readonly DesignOptionRow[];
   /** Per metric, lowest first, the baseline included; rows not compared on that metric are left out. */
-  readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[]; readonly carbon?: readonly string[] };
+  readonly rankedBy: {
+    readonly energy?: readonly string[];
+    readonly cost?: readonly string[];
+    readonly carbon?: readonly string[];
+    readonly maintenance?: readonly string[];
+  };
   readonly warnings: readonly string[];
 }
 
-const CARBON_REASON = "No embodied carbon source is read yet: MutinyBIM has no carbon factors to apply.";
-const MAINTENANCE_REASON = "No maintenance data is read yet: types carry no expected life or maintenance tasks.";
 const COST_NOT_GIVEN = "No price book was given. Pass cost: { source } with your own CostSourceDef.";
 
 function fail(message: string): never {
@@ -387,12 +382,14 @@ export function compareDesignOptionModels(
   alternatives: readonly DesignOptionModelAlternative[],
   input: CompareDesignOptionModelsInput,
 ): DesignOptionComparison {
-  const defaultMetrics: DesignOptionMetric[] = input.carbon !== undefined
-    ? [...DEFAULT_DESIGN_OPTION_METRICS, "carbon"]
-    : [...DEFAULT_DESIGN_OPTION_METRICS];
-  const metrics = input.metrics === undefined ? defaultMetrics : readDesignOptionMetrics(input.metrics);
+  const carbonInput = readDesignOptionCarbonInput(input.carbon);
+  const maintenanceInput = readDesignOptionMaintenanceInput(input.maintenance);
+  const metrics = readDesignOptionMetrics(input.metrics);
+  if (input.metrics === undefined) {
+    if (carbonInput !== undefined && !metrics.includes("carbon")) metrics.push("carbon");
+    if (maintenanceInput !== undefined && !metrics.includes("maintenance")) metrics.push("maintenance");
+  }
   const want = new Set(metrics);
-  const carbonSource = input.carbon !== undefined ? readEmbodiedCarbonSource(input.carbon.source) : undefined;
   const warnings: string[] = [];
   const notCompared = new Map<string, DesignOptionNotCompared[]>([
     [BASELINE_OPTION_ID, []],
@@ -465,41 +462,20 @@ export function compareDesignOptionModels(
       )
     : new Map<string, DesignOptionCost>();
 
-  const carbon = new Map<string, DesignOptionCarbon>();
-  if (want.has("carbon")) {
-    if (!carbonSource) {
-      skipAll("carbon", input.carbonNotGivenReason ?? CARBON_REASON);
-    } else {
-      carbon.set(BASELINE_OPTION_ID, {
-        sourceId: carbonSource.id,
-        sourceLabel: carbonSource.label,
-        ...(carbonSource.version !== undefined ? { sourceVersion: carbonSource.version } : {}),
-        fromKgCo2e: 0,
-        toKgCo2e: 0,
-        deltaKgCo2e: 0,
-        coverage: "complete",
-        factoredCount: 0,
-        unfactoredCount: 0,
-        unfactoredShare: 0,
-        unfactored: [],
-        factorsUsed: [],
-      });
-      for (const a of alternatives) {
-        const evaluated = evaluateEmbodiedCarbonDelta(baseModel.elements, a.model.elements, a.changedIds, carbonSource);
-        if (evaluated.compared) {
-          const { compared: _ok, ...rest } = evaluated;
-          carbon.set(a.id, rest);
-          if (evaluated.coverage === "partial") {
-            warnings.push(`Option "${a.label}" embodied carbon covers ${evaluated.factoredCount} of ${evaluated.factoredCount + evaluated.unfactoredCount} evaluated items (${Math.round(evaluated.unfactoredShare * 100)}% unfactored, identical on both sides).`);
-          }
-        } else {
-          skip(a.id, "carbon", evaluated.reason);
-        }
-      }
-    }
-  }
+  const appliedForMetrics: readonly AppliedScenario[] = alternatives.map((a) => ({
+    scenario: { id: a.id, label: a.label, kind: "alternative" as const },
+    after: a.model,
+    afterElements: a.model.elements,
+    changedIds: a.changedIds,
+    skippedIds: a.skippedIds ?? [],
+  }));
+  const carbon = want.has("carbon")
+    ? compareCarbonOptions(baseModel, appliedForMetrics, carbonInput, (id, reason) => skip(id, "carbon", reason), warnings, input.carbonNotGivenReason)
+    : new Map<string, DesignOptionCarbon>();
 
-  if (want.has("maintenance")) skipAll("maintenance", MAINTENANCE_REASON);
+  const maintenance = want.has("maintenance")
+    ? compareMaintenanceOptions(baseModel, appliedForMetrics, maintenanceInput, (id, reason) => skip(id, "maintenance", reason), warnings, input.maintenanceNotGivenReason)
+    : new Map<string, DesignOptionMaintenance>();
 
   const rowOf = (option: string, label: string, alt?: DesignOptionModelAlternative): DesignOptionRow => ({
     option,
@@ -510,6 +486,7 @@ export function compareDesignOptionModels(
     ...(want.has("quantities") ? { quantities: quantities.get(option) ?? [] } : {}),
     ...(cost.has(option) ? { cost: cost.get(option) } : {}),
     ...(carbon.has(option) ? { carbon: carbon.get(option) } : {}),
+    ...(maintenance.has(option) ? { maintenance: maintenance.get(option) } : {}),
     notCompared: notCompared.get(option) ?? [],
   });
   const baseline = rowOf(BASELINE_OPTION_ID, "Baseline");
@@ -520,6 +497,14 @@ export function compareDesignOptionModels(
       const v = value(r);
       return v === undefined ? [] : [{ id: r.option, v }];
     }).sort((a, b) => a.v - b.v || a.id.localeCompare(b.id)).map((r) => r.id);
+
+  const maintenanceRankValue = (r: DesignOptionRow): number | undefined => {
+    const m = r.maintenance;
+    if (!m) return undefined;
+    if (m.annualCost) return m.annualCost.totalMinorPerYr;
+    if (m.coverage.assetsWithTasks > 0) return m.annualTaskEvents;
+    return m.annualReplacementCycles ?? undefined;
+  };
 
   return {
     basis: {
@@ -533,7 +518,8 @@ export function compareDesignOptionModels(
     rankedBy: {
       ...(want.has("energy") ? { energy: rank((r) => r.energy?.siteEuiKbtuPerFt2Yr) } : {}),
       ...(want.has("cost") ? { cost: rank((r) => r.cost?.totalMinor) } : {}),
-      ...(want.has("carbon") && carbonSource ? { carbon: rank((r) => r.carbon?.deltaKgCo2e) } : {}),
+      ...(want.has("carbon") ? { carbon: rank((r) => r.carbon?.totalKgCo2e) } : {}),
+      ...(want.has("maintenance") ? { maintenance: rank(maintenanceRankValue) } : {}),
     },
     warnings,
   };
@@ -565,7 +551,9 @@ export function compareDesignOptions(model: ModelState, input: CompareDesignOpti
     ...(input.carbon !== undefined ? { carbon: input.carbon } : {}),
     ...(input.energy !== undefined ? { energy: input.energy } : {}),
     ...(input.costNotGivenReason !== undefined ? { costNotGivenReason: input.costNotGivenReason } : {}),
+    ...(input.maintenance !== undefined ? { maintenance: input.maintenance } : {}),
     ...(input.carbonNotGivenReason !== undefined ? { carbonNotGivenReason: input.carbonNotGivenReason } : {}),
+    ...(input.maintenanceNotGivenReason !== undefined ? { maintenanceNotGivenReason: input.maintenanceNotGivenReason } : {}),
     allowElementAddRemove: false,
   });
 }

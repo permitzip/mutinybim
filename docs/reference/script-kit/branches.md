@@ -142,9 +142,9 @@ Feeds saved design option branches from reads.compareToBase (with metrics: true)
 compareToBaseMetrics(ctx: ScriptContext, spec?: CompareToBaseMetricsSpec): CompareToBaseMetricsResult
 ```
 
-Topics: design options, compare to base, branches, energy, cost, embodied carbon, quantities, metrics
+Topics: design options, compare to base, energy, cost, embodied carbon, quantities, metrics
 
-Search phrases: compare branches energy cost carbon, branch compare metrics, saved option branch energy cost carbon, compareToBase energy cost carbon, design option branch cost and carbon, embodied carbon on option branches, energy comparison across branches
+Search phrases: compare options energy cost carbon, compareToBase metrics, saved option energy cost carbon, compareToBase energy cost carbon, design option cost and carbon, embodied carbon on design options, energy comparison across options
 
 <details><summary>Example script</summary>
 

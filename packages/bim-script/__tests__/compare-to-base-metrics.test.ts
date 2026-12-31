@@ -3,12 +3,12 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   DEFAULT_SETTINGS, applyScenarioOverlay, executeCommand, withUpgradePolicy,
-  type CompareToBaseReview, type CostSourceDef, type EmbodiedCarbonSource, type ModelState, type Revision, type ScenarioOverlay,
+  type CompareToBaseReview, type CostSourceDef, type ModelState, type Revision, type ScenarioOverlay,
 } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import {
   branches, building, checks, defineScript, runScript, sliceModel, units,
-  type CompareToBaseMetricsResult, type ScriptContext, type ScriptDefinition, type SliceCompareToBaseSnapshots, type SliceSavedVersionGuard,
+  type CompareToBaseMetricsResult, type DesignOptionCarbonSource, type ScriptContext, type ScriptDefinition, type SliceCompareToBaseSnapshots, type SliceSavedVersionGuard,
 } from "../src";
 
 beforeAll(() => {
@@ -77,13 +77,13 @@ const priceBook: CostSourceDef = {
     })),
 };
 
-const carbonBook: EmbodiedCarbonSource = {
+const carbonBook: DesignOptionCarbonSource = {
   id: "test-branch-epd",
   label: "Illustrative window EPD",
-  version: "2026.1",
+  effectiveDate: "2026-12-01",
   factors: [
-    { id: "f-double", typeId: DOUBLE, a1a3KgCo2e: 180, declaredUnit: "ea", measure: "qto.count", source: "Illustrative EPD" },
-    { id: "f-triple", typeId: TRIPLE, a1a3KgCo2e: 240, declaredUnit: "ea", measure: "qto.count", source: "Illustrative EPD" },
+    { id: "f-double", typeId: DOUBLE, kgCo2ePerUnit: 180, per: "ea", measure: "qto.count", source: "Illustrative EPD" },
+    { id: "f-triple", typeId: TRIPLE, kgCo2ePerUnit: 240, per: "ea", measure: "qto.count", source: "Illustrative EPD" },
   ],
 };
 

@@ -19,7 +19,7 @@
  *
  * Run it: `npm run example -- compare-to-base-metrics --showcase`
  */
-import { branches, defineScript, type CostSourceDef, type EmbodiedCarbonSource } from "@permitzip/bim-script";
+import { branches, defineScript, type CostSourceDef, type DesignOptionCarbonSource } from "@permitzip/bim-script";
 
 const DOUBLE_WINDOW = "showcase-window-sill-type";
 const TRIPLE_WINDOW = "opt-window-triple";
@@ -46,13 +46,13 @@ const priceBook: CostSourceDef = {
 };
 
 /** Illustrative private EN 15978 A1–A3 embodied carbon factors — stays in memory only. */
-const carbonFactors: EmbodiedCarbonSource = {
+const carbonFactors: DesignOptionCarbonSource = {
   id: "branch-options-epd",
   label: "Illustrative window A1–A3 EPD",
-  version: "2026.1",
+  effectiveDate: "2026-12-01",
   factors: [
-    { id: "epd-double", typeId: DOUBLE_WINDOW, a1a3KgCo2e: 180, declaredUnit: "ea", measure: "qto.count", source: "Illustrative EPD" },
-    { id: "epd-triple", typeId: TRIPLE_WINDOW, a1a3KgCo2e: 240, declaredUnit: "ea", measure: "qto.count", source: "Illustrative EPD" },
+    { id: "epd-double", typeId: DOUBLE_WINDOW, kgCo2ePerUnit: 180, per: "ea", measure: "qto.count", source: "Illustrative EPD" },
+    { id: "epd-triple", typeId: TRIPLE_WINDOW, kgCo2ePerUnit: 240, per: "ea", measure: "qto.count", source: "Illustrative EPD" },
   ],
 };
 
