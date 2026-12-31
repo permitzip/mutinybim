@@ -161,6 +161,7 @@ const SelectionPanel = dynamic(() => import('./SelectionPanel').then((m) => m.Se
 const GroupProperties = dynamic(() => import('./GroupProperties').then((m) => m.GroupProperties), { ssr: false, loading: () => <LoadingLine label="Loading selection properties…" /> })
 const StructuralMemberDesignSettings = dynamic(() => import('./structural/StructuralMemberDesignSettings').then((m) => m.StructuralMemberDesignSettings), { ssr: false, loading: () => <LoadingLine label="Loading structural settings…" /> })
 const ElementOrganizationFields = dynamic(() => import('./organization/ElementOrganizationFields').then((m) => m.ElementOrganizationFields), { ssr: false, loading: () => <LoadingLine label="Loading groups and phases…" /> })
+const ValueBasisSection = dynamic(() => import('./basis/ValueBasisSection').then((m) => m.ValueBasisSection), { ssr: false, loading: () => <LoadingLine label="Loading value basis…" /> })
 const LoadsBreakdownPopover = dynamic(() => import('./loads/LoadsBreakdownPopover').then((m) => m.LoadsBreakdownPopover), { ssr: false, loading: () => <LoadingLine label="Loading loads…" /> })
 const OriginOverlay = dynamic(() => import('./orientation/OriginOverlay').then((m) => m.OriginOverlay), {
   ssr: false,
@@ -6284,6 +6285,23 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                   {openView?.props?.diagram && selection.kind === 'authored' && (
                     <ModelFromStore store={modelStore}>
                       {(shown) => shown && <DiagramProperties model={shown} view={openView} selectedIds={selectedIds} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onSelect={(id) => modelEdit?.select(id)} />}
+                    </ModelFromStore>
+                  )}
+                  {selection.kind === 'authored' && (
+                    <ModelFromStore store={modelStore}>
+                      {(shown) =>
+                        shown && (
+                          <ValueBasisSection
+                            key={`basis:${selection.element.id}`}
+                            model={shown}
+                            elementId={selection.element.id}
+                            canEdit={canEdit}
+                            blockedReason={blockedReason}
+                            serverFeatures={sessionRef.current?.serverFeatures()}
+                            submit={submitWithUndo}
+                          />
+                        )
+                      }
                     </ModelFromStore>
                   )}
                   {(selection.kind === 'authored' || selection.kind === 'group') && (

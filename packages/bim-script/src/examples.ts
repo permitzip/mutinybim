@@ -936,8 +936,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "site-summary-sheet",
     title: "One-page site summary for Parcel B-1 (G-011)",
     fixture: "showcase",
-    builds: "Prints zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state. The unverified FAR limit marks the zoning block, the pro forma amounts are withheld, carbon reads not estimated, and Print Proof checks the page.",
-    topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "print proof", "G-011"],
+    builds: "Prints zoning fit, yield, cost, embodied carbon (A1–A3) and optional side-by-side design options for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.",
+    topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "A1-A3", "side by side options", "metric", "refresh sheet", "issued for decision", "print proof", "G-011"],
   },
   {
     name: "view-default-crops",
@@ -1168,6 +1168,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Equipment on a supply duct in an IFC4 file",
     builds: "A synthetic air handler and a ceiling diffuser joined by one straight supply duct, each with its own type and duct connector. Queues the bounded IFC4 export after approval.",
     topics: ["IFC4", "interchange", "equipment", "air terminal", "air handler", "ports", "supply air", "IFC handoff", "save an air handler to IFC", "export a diffuser to IFC", "ifc-interchange-equipment"],
+  },
+  {
+    name: "ifc-interchange-mep-equipment",
+    title: "Return/exhaust ducts, mounted terminals, and pipe-connected equipment in IFC4",
+    builds: "Return and exhaust air ducts with elbows, mounted grilles (on_side and turned_over), a hydronic circulator pump, a domestic water heater, and a hydronic air handler exported on one level with schema: \"IFC4\".",
+    topics: ["IFC4", "interchange", "return air", "exhaust air", "pipe equipment", "pump", "water heater", "boiler", "mounted equipment", "on_side", "turned_over", "heating water", "domestic water", "IFC4 level scope", "ifc-interchange-mep-equipment"],
   },
   {
     name: "ifc-interchange-tray-busway",
@@ -2584,6 +2590,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check a received survey control list against the saved benchmarks (C-134)",
     builds: "Compares a made-up owner's control list (EPSG:2283, NAD83, NAVD88, US survey feet) with the site's saved benchmarks: BM-2 matches, BM-3 is 30 mm off, CP-10 is new and BM-4 came in international feet, so it is not compared. Stages CP-10 as a site benchmark, saved only when the run is applied. On a new model it first saves the same made-up site frame.",
     topics: ["building.reviewSurveyControl", "building.addSurveyBenchmark", "survey control", "control points", "benchmark", "crs", "datum", "us survey feet", "tolerance", "survey", "C-134"],
+  },
+  {
+    name: "survey-control-owner",
+    title: "Owner-received survey control with purpose, recipient, CSV digest pin, and placed part insertion points",
+    builds: "Verifies the raw SHA-256 digest of an owner-received survey control CSV before parsing, records explicit purpose and recipient, checks placed monument part insertion points against the received control coordinates, and stages a new benchmark carrying the owner metadata.",
+    topics: ["building.reviewSurveyControl", "building.addSurveyBenchmark", "owner survey", "purpose", "recipient", "digest pin", "sha256", "placed part", "insertion point", "survey control", "monument"],
   },
   {
     name: "cadastral-parcel",

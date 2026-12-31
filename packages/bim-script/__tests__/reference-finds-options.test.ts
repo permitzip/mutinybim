@@ -251,3 +251,7 @@ it.each([
 ])('"%s" finds cost.checkReport in the first three results', (query) => {
   expect(names(searchReference(query, 3))).toContain("cost.checkReport");
 });
+
+it.each(["windows from plan", "DWG plan", "DXF plan", "glazing break", "hingeSide"])("finds documents.readPlan for %s", (query) => {
+  expect(names(searchReference(query, 3))).toContain("documents.readPlan");
+});

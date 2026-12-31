@@ -172,7 +172,7 @@ Input: `project_id`, `model_id`, `sheets`?, `title`?
 
 Issue sheets: one edit adds add_revision to each sheet, the model is captured, the set drawn only from the capture, stored write-once and filed in the project Workspace. Nothing is issued if anything saved since expected_revision, the revision exists, or a sheet draws differently than in the last bim_print_set_pdf (live schedules; print and check again, or accept_changes_since_print once checked). Retry-safe.
 
-Input: `project_id`, `model_id`, `name`, `expected_revision`, `sheets`?, `add_revision`?, `accept_changes_since_print`?
+Input: `project_id`, `model_id`, `name`, `expected_revision`, `sheets`?, `add_revision`?, `accept_changes_since_print`?, `purpose`?
 
 ### bim_place_part
 
