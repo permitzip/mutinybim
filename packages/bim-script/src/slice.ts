@@ -11,10 +11,13 @@ import { sliceCoordinationSchema, type SliceCoordination } from "./branch-coordi
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
   COMPARE_TO_BASE_CATEGORIES,
+  metricsPackageSeriesIntact,
   modelDiffElementCounts, type ModelDiffElementCounts, type ModelDiffKindCounts,
   type AsBuiltDifferencesReport,
+  type MetricsPackageSeries,
   VERSION_DELTA_MAX_KINDS, VERSION_DELTA_MAX_KIND_LENGTH,
   type CompareToBaseReview,
+  type ElementId,
   isProjectAssetRecord,
   audienceWithheld as withheldFor,
   DEFAULT_PHASE_ID,
@@ -118,6 +121,231 @@ const compareToBaseSchema = z.discriminatedUnion("state", [
 ]);
 /** `reads.compareToBase` as the host read it (#2353): element ids and changed field groups only, never values. */
 export type SliceCompareToBase = CompareToBaseReview;
+
+/** Sanitized full-model snapshot for one comparable option branch (`reads.compareToBase.metrics: true`, #2353 / #2262). */
+export interface SliceCompareToBaseOptionSnapshot {
+  readonly id: string;
+  readonly saved: { readonly lineageId: string; readonly versionId: string; readonly revision: number };
+  readonly lineageRole?: string;
+  readonly model: ModelState;
+  readonly changedIds: readonly ElementId[];
+}
+
+export type SliceOptionCopyRefusalReason =
+  | "not_found"
+  | "ambiguous"
+  | "role_not_option"
+  | "wrong_parent"
+  | "stale_base"
+  | "closed"
+  | "unavailable"
+  | "snapshot_limit";
+
+export interface SliceOptionCopyRefusal {
+  readonly requested: string;
+  readonly lineageId?: string;
+  readonly name?: string;
+  readonly role?: string;
+  readonly reason: SliceOptionCopyRefusalReason;
+  readonly message: string;
+}
+
+/** Sanitized full-model snapshot for one verified `option` lineage copy (`reads.optionCopies`, #2262). */
+export interface SliceOptionCopySnapshot {
+  readonly lineageId: string;
+  readonly modelId: string;
+  readonly label: string;
+  readonly lineageRole: "option";
+  readonly state: "open" | "frozen";
+  readonly parentModelId: string;
+  readonly parentLineageId: string;
+  readonly baseRevision: number;
+  readonly headRevision: number;
+  readonly model: ModelState;
+  readonly changedIds: readonly ElementId[];
+}
+
+export type SliceOptionCopies =
+  | {
+      readonly available: true;
+      readonly parentModelId: string;
+      readonly parentLineageId: string;
+      readonly baseRevision: number;
+      readonly copies: readonly SliceOptionCopySnapshot[];
+      readonly refused: readonly SliceOptionCopyRefusal[];
+    }
+  | {
+      readonly available: false;
+      readonly reason: string;
+    };
+
+export type SliceCompareToBaseSnapshots =
+  | {
+      readonly available: true;
+      readonly base: ModelState;
+      readonly options: readonly SliceCompareToBaseOptionSnapshot[];
+    }
+  | {
+      readonly available: false;
+      readonly reason: string;
+    };
+
+export type SliceSavedVersionGuardReason =
+  | "not_a_branch"
+  | "unknown_version"
+  | "ambiguous_version"
+  | "other_model"
+  | "not_saved"
+  | "not_at_saved_head"
+  | "backwards_versions"
+  | "unavailable"
+  | "invalid_range"
+  | "missing_actor"
+  | "boundary_actor_mismatch"
+  | "history_incomplete"
+  | "intervening_edits";
+
+export type SliceSavedVersionGuard =
+  | {
+      readonly status: "clean";
+      readonly branchId: string;
+      readonly branchName: string;
+      readonly revision: number;
+      readonly versionId: string;
+      readonly versionName: string;
+      readonly fromRevision: number;
+      readonly previousVersionId?: string;
+      readonly previousVersionName?: string;
+      readonly checkedRevisions: number;
+    }
+  | {
+      readonly status: "refused";
+      readonly reason: SliceSavedVersionGuardReason;
+      readonly message: string;
+      readonly branchId?: string;
+      readonly branchName?: string;
+      readonly revision?: number;
+      readonly versionId?: string;
+      readonly versionName?: string;
+      readonly fromRevision?: number;
+      readonly previousVersionId?: string;
+      readonly previousVersionName?: string;
+      readonly checkedRevisions?: number;
+      readonly missingRevisionCount?: number;
+      readonly interveningRevisions?: readonly number[];
+      readonly interveningActorCount?: number;
+    };
+
+const compareToBaseSnapshotsSchema: z.ZodType<SliceCompareToBaseSnapshots> = z.discriminatedUnion("available", [
+  z.object({
+    available: z.literal(true),
+    base: z.custom<ModelState>((v) => typeof v === "object" && v !== null && typeof (v as { modelId?: unknown }).modelId === "string" && typeof (v as { elements?: unknown }).elements === "object" && (v as { elements?: unknown }).elements !== null),
+    options: z.array(z.object({
+      id: z.string().max(64),
+      saved: comparePin,
+      lineageRole: z.string().max(120).optional(),
+      model: z.custom<ModelState>((v) => typeof v === "object" && v !== null && typeof (v as { modelId?: unknown }).modelId === "string" && typeof (v as { elements?: unknown }).elements === "object" && (v as { elements?: unknown }).elements !== null),
+      changedIds: z.array(z.custom<ElementId>((v) => typeof v === "string" && v.length <= 200)).max(25_000),
+    }).strict()).max(6),
+  }).strict(),
+  z.object({
+    available: z.literal(false),
+    reason: z.string().min(1).max(1000),
+  }).strict(),
+]);
+
+const optionCopyRefusalReasonSchema = z.enum([
+  "not_found",
+  "ambiguous",
+  "role_not_option",
+  "wrong_parent",
+  "stale_base",
+  "closed",
+  "unavailable",
+  "snapshot_limit",
+]);
+
+const optionCopiesSchema: z.ZodType<SliceOptionCopies> = z.discriminatedUnion("available", [
+  z.object({
+    available: z.literal(true),
+    parentModelId: z.string().min(1).max(200),
+    parentLineageId: z.string().min(1).max(64),
+    baseRevision: z.number().int().min(0),
+    copies: z.array(z.object({
+      lineageId: z.string().min(1).max(64),
+      modelId: z.string().min(1).max(200),
+      label: z.string().min(1).max(200),
+      lineageRole: z.literal("option"),
+      state: z.enum(["open", "frozen"]),
+      parentModelId: z.string().min(1).max(200),
+      parentLineageId: z.string().min(1).max(64),
+      baseRevision: z.number().int().min(0),
+      headRevision: z.number().int().min(0),
+      model: z.custom<ModelState>((v) => typeof v === "object" && v !== null && typeof (v as { modelId?: unknown }).modelId === "string" && typeof (v as { elements?: unknown }).elements === "object" && (v as { elements?: unknown }).elements !== null),
+      changedIds: z.array(z.custom<ElementId>((v) => typeof v === "string" && v.length <= 200)).max(25_000),
+    }).strict()).max(4),
+    refused: z.array(z.object({
+      requested: z.string().min(1).max(120),
+      lineageId: z.string().min(1).max(64).optional(),
+      name: z.string().min(1).max(200).optional(),
+      role: z.string().min(1).max(120).optional(),
+      reason: optionCopyRefusalReasonSchema,
+      message: z.string().min(1).max(1000),
+    }).strict()).max(50),
+  }).strict(),
+  z.object({
+    available: z.literal(false),
+    reason: z.string().min(1).max(1000),
+  }).strict(),
+]);
+
+const savedVersionGuardReasonSchema = z.enum([
+  "not_a_branch",
+  "unknown_version",
+  "ambiguous_version",
+  "other_model",
+  "not_saved",
+  "not_at_saved_head",
+  "backwards_versions",
+  "unavailable",
+  "invalid_range",
+  "missing_actor",
+  "boundary_actor_mismatch",
+  "history_incomplete",
+  "intervening_edits",
+]);
+
+const savedVersionGuardSchema: z.ZodType<SliceSavedVersionGuard> = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("clean"),
+    branchId: z.string().min(1).max(64),
+    branchName: z.string().max(200),
+    revision: z.number().int().min(0),
+    versionId: z.string().min(1).max(200),
+    versionName: z.string().max(200),
+    fromRevision: z.number().int().min(0),
+    previousVersionId: z.string().min(1).max(200).optional(),
+    previousVersionName: z.string().max(200).optional(),
+    checkedRevisions: z.number().int().min(0),
+  }).strict(),
+  z.object({
+    status: z.literal("refused"),
+    reason: savedVersionGuardReasonSchema,
+    message: z.string().min(1).max(1000),
+    branchId: z.string().min(1).max(64).optional(),
+    branchName: z.string().max(200).optional(),
+    revision: z.number().int().min(0).optional(),
+    versionId: z.string().min(1).max(200).optional(),
+    versionName: z.string().max(200).optional(),
+    fromRevision: z.number().int().min(0).optional(),
+    previousVersionId: z.string().min(1).max(200).optional(),
+    previousVersionName: z.string().max(200).optional(),
+    checkedRevisions: z.number().int().min(0).optional(),
+    missingRevisionCount: z.number().int().min(0).optional(),
+    interveningRevisions: z.array(z.number().int().min(0)).max(300).optional(),
+    interveningActorCount: z.number().int().min(0).optional(),
+  }).strict(),
+]);
 
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
 export interface SliceBranchInfo {
@@ -248,6 +476,12 @@ export interface ModelSlice {
   readonly orderedVariants?: SliceVariantReview;
   /** `reads.compareToBase`: ids and changed field groups per option, as far as the caller may read each branch. */
   readonly compareToBase?: SliceCompareToBase;
+  /** `reads.compareToBase.metrics`: sanitized full-model snapshots for base and comparable options only (private notes stripped). */
+  readonly compareToBaseSnapshots?: SliceCompareToBaseSnapshots;
+  /** `reads.optionCopies`: authorized sanitized full-model snapshots of child `option` lineage copies (private notes stripped, #2262). */
+  readonly optionCopies?: SliceOptionCopies;
+  /** `reads.savedVersionGuard`: intervening-editor guard verdict on the current option branch (#2353 / #3485). */
+  readonly savedVersionGuard?: SliceSavedVersionGuard;
   /**
    * Optional revision used to seed deterministic `ctx.id(...)` / `ctx.random()` values.
    * When rebasing a previewed script onto a newer disjoint HEAD, passing the preview's
@@ -278,11 +512,16 @@ export interface ModelSlice {
   readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: the construction stage of the named elements at saved revisions, read by the host, or why it couldn't be read (#2350). */
   readonly stageAt?: ScriptStageAt;
+  /** `reads.metricsSeries`: a metrics milestone series across saved versions, read by the host, or why it couldn't be read (#2298). */
+  readonly metricsSeries?: ScriptMetricsSeries;
   /** `reads.riskTrend`: the risk report trend across saved versions, read by the host, or why it couldn't be read (#2282). */
   readonly riskTrend?: ScriptRiskTrend;
   /** Project/model-scoped read-only firm & project policy snapshot (lookup tables, design limits, lifecycle stage) attached by the host. */
   readonly policy?: PolicyContext;
 }
+
+/** What `reads.metricsSeries` gives a run: an intact `MetricsPackageSeries`, or the host's refusal in words. */
+export type ScriptMetricsSeries = MetricsPackageSeries | { readonly refused: string };
 
 /** One element's construction stage at one saved revision (`schedule.stageAt`). */
 export type ScriptStageAtRow =
@@ -396,6 +635,12 @@ export interface SliceModelOptions {
   readonly orderedVariants?: SliceVariantReview;
   /** `reads.compareToBase`: ids and changed field groups per option, as far as the caller may read each branch. */
   readonly compareToBase?: SliceCompareToBase;
+  /** `reads.compareToBase.metrics`: sanitized full-model snapshots for base and comparable options only (private notes stripped). */
+  readonly compareToBaseSnapshots?: SliceCompareToBaseSnapshots;
+  /** `reads.optionCopies`: authorized sanitized full-model snapshots of child `option` lineage copies (private notes stripped, #2262). */
+  readonly optionCopies?: SliceOptionCopies;
+  /** `reads.savedVersionGuard`: intervening-editor guard verdict on the current option branch (#2353 / #3485). */
+  readonly savedVersionGuard?: SliceSavedVersionGuard;
   /** Optional revision used to seed deterministic IDs during disjoint HEAD rebase. */
   readonly seedRevision?: number;
   /** Linked architectural/IFC surface sources to expose via `ctx.model.linked*` and `ctx.model.snapToLinkedWall`. */
@@ -421,6 +666,8 @@ export interface SliceModelOptions {
   readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: what the host read of the named elements' stages at saved revisions (or why it couldn't). */
   readonly stageAt?: ScriptStageAt;
+  /** `reads.metricsSeries`: the metrics milestone series read across saved versions (or why it couldn't). */
+  readonly metricsSeries?: ScriptMetricsSeries;
   /** `reads.riskTrend`: what the host read across saved versions for `checks.riskTrend` (or why it couldn't). */
   readonly riskTrend?: ScriptRiskTrend;
   /** Project/model-scoped read-only firm & project policy snapshot attached by the host. */
@@ -653,6 +900,9 @@ export const modelSliceSchema = z.object({
   coordination: sliceCoordinationSchema.optional(),
   orderedVariants: variantReviewSchema.optional(),
   compareToBase: compareToBaseSchema.optional(),
+  compareToBaseSnapshots: compareToBaseSnapshotsSchema.optional(),
+  optionCopies: optionCopiesSchema.optional(),
+  savedVersionGuard: savedVersionGuardSchema.optional(),
   seedRevision: z.number().int().min(0).optional(),
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
@@ -723,6 +973,10 @@ export const modelSliceSchema = z.object({
       })).max(10),
       notAssessed: z.array(z.string().min(1).max(200)).max(1000),
     }),
+    z.object({ refused: z.string().min(1).max(2000) }),
+  ]).optional(),
+  metricsSeries: z.union([
+    z.custom<MetricsPackageSeries>((v) => typeof v === "object" && v !== null && metricsPackageSeriesIntact(v as MetricsPackageSeries), "Invalid or tampered metrics milestone series"),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
   riskTrend: z.union([
@@ -1320,6 +1574,9 @@ function sliceNow(
     ...(options.pullRequests !== undefined ? { pullRequests: options.pullRequests } : {}),
     ...(options.orderedVariants ? { orderedVariants: options.orderedVariants } : {}),
     ...(options.compareToBase ? { compareToBase: options.compareToBase } : {}),
+    ...(reads.compareToBase?.metrics && options.compareToBaseSnapshots ? { compareToBaseSnapshots: options.compareToBaseSnapshots } : {}),
+    ...(reads.optionCopies && options.optionCopies ? { optionCopies: options.optionCopies } : {}),
+    ...(reads.savedVersionGuard && options.savedVersionGuard ? { savedVersionGuard: options.savedVersionGuard } : {}),
     ...(options.branchQuestions !== undefined ? { branchQuestions: options.branchQuestions } : {}),
     ...(options.coordination !== undefined ? { coordination: options.coordination } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
@@ -1335,6 +1592,7 @@ function sliceNow(
     ...(reads.versionDelta && options.versionDelta ? { versionDelta: options.versionDelta } : {}),
     ...(reads.asBuiltDifferences && options.asBuiltDifferences ? { asBuiltDifferences: options.asBuiltDifferences } : {}),
     ...(reads.stageAt && options.stageAt ? { stageAt: options.stageAt } : {}),
+    ...(reads.metricsSeries && options.metricsSeries ? { metricsSeries: options.metricsSeries } : {}),
     ...(reads.riskTrend && options.riskTrend ? { riskTrend: options.riskTrend } : {}),
     ...(options.policy ? { policy: policyForModel(options.policy, model.modelId) } : {}),
   };

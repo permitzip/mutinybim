@@ -24,6 +24,7 @@ branchesStateBroadcast = branches:state_broadcast
 cameraPose = presence:camera_pose
 changesetPatch = changeset:patch
 columnsHeadCut = columns:head_cut
+commissioningResults = commissioning:results
 constructionInstallStatus = construction:install_status
 diagramsFaultCurrent = diagrams:fault_current
 diagramsFilters = diagrams:filters
@@ -64,6 +65,7 @@ elementsLinkedCopy = elements:linked_copy
 exactBatchCopyGeneration = commands:exact-batch-copy-generation
 exactBatchRevision = commands:exact-batch-revision
 findingsLedger = findings:ledger
+freeLeaderEnd = annotation:free_leader_end
 gatesRecords = gates:records
 geometryPartMechanism1 = geometry:part_mechanism_1
 geometryPartSkin1 = geometry:part_skin_1
@@ -88,6 +90,7 @@ lineagesGrants = lineages:grants
 lineagesReview = lineages:review
 lineagesRoles = lineages:roles
 linksDesign = links:design
+linksGroundRole = links:ground_role
 materialsEmission = materials:emission_1
 materialsPaint = materials:paint_1
 materialsPaint2 = materials:paint_2
@@ -124,6 +127,7 @@ partsInteractions3 = parts:interactions_3
 partsLineHost = parts:line_host
 partsLinkedCopy = parts:linked_copy
 partsLinkedWallFace = parts:linked_wall_face
+partsLinkedWallFront = parts:linked_wall_front
 partsLongTextValues = parts:long_text_values
 partsMaterials = parts:materials_1
 partsPackValues = parts:pack_values
@@ -150,6 +154,7 @@ questionsDocumentRefs = questions:document_refs
 questionsForwardPerson = questions:forward_person
 questionsThreads = questions:threads
 recordSchemaVersion = schema:record_version
+routingAnySlope = routing:any_slope
 routingConnectInto = routing:connect_into
 routingConnectIntoPoints = routing:connect_into_points
 routingDragGrade = routing:drag_grade
@@ -184,6 +189,7 @@ spacesNested = spaces:nested
 spacesOccupantsBasis = spaces:occupants_basis
 spacesParameterRates = spaces:parameter_rates
 spacesReferenceAreaDeductions = spaces:reference-area-deductions
+spacesReferenceDuplicates = spaces:reference-duplicates
 spacesReferenceMeasurements = spaces:reference-measurements
 spacesReferenceRegions = spaces:reference-regions
 spacesReferenceStretchedScale = spaces:reference-stretched-scale
@@ -197,6 +203,7 @@ tagsSlopeArrow = annotation:tag_slope_arrow
 tagsStructuralStyles = annotation:tag_structural_styles
 typicalsMirror = typicals:mirror
 underlaysCad3d = underlays:cad_3d_placement
+underlaysRevisionMetadata = underlays:revision_metadata
 underlaysVectorRecords = underlays:vector_records
 unknownMessageAck = ack:unknown_message
 validityReliance = validity:reliance
@@ -220,6 +227,8 @@ viewsEmbeddedBeyond = views:embedded_beyond
 viewsEquipmentBelowBottom = views:equipment_below_bottom
 viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
+viewsFlythroughReveal = views:flythrough-reveal
+viewsFlythroughTheme = views:flythrough-theme
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
@@ -231,6 +240,7 @@ viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
+viewsReferenceLabels = views:reference_labels
 viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -259,6 +269,7 @@ actors:provider
 analysis:results
 annotation:dimension_fixed_units
 annotation:dimension_text
+annotation:free_leader_end
 annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
@@ -276,6 +287,7 @@ blocks:calc
 columns:head_cut
 commands:exact-batch-copy-generation
 commands:exact-batch-revision
+commissioning:results
 construction:install_status
 construction:stages
 diagrams:fault_current
@@ -338,6 +350,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+links:ground_role
 materials:emission_1
 materials:paint_1
 materials:paint_2
@@ -369,6 +382,7 @@ parts:interactions_3
 parts:line_host
 parts:linked_copy
 parts:linked_wall_face
+parts:linked_wall_front
 parts:long_text_values
 parts:materials_1
 parts:pack_values
@@ -397,6 +411,7 @@ questions:custody
 questions:document_refs
 questions:forward_person
 questions:threads
+routing:any_slope
 routing:connect_into
 routing:connect_into_points
 routing:drag_grade
@@ -431,6 +446,7 @@ spaces:nested
 spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
+spaces:reference-duplicates
 spaces:reference-measurements
 spaces:reference-regions
 spaces:reference-stretched-scale
@@ -439,6 +455,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:revision_metadata
 underlays:vector_records
 validity:reliance
 values:basis
@@ -451,6 +468,8 @@ views:embedded_beyond
 views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
+views:flythrough-reveal
+views:flythrough-theme
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -465,6 +484,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:reference_labels
 views:run_label_moves
 views:site_imagery
 views:surface_colors
@@ -488,6 +508,7 @@ actors:provider
 analysis:results
 annotation:dimension_fixed_units
 annotation:dimension_text
+annotation:free_leader_end
 annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
@@ -506,6 +527,7 @@ branches:state_broadcast
 columns:head_cut
 commands:exact-batch-copy-generation
 commands:exact-batch-revision
+commissioning:results
 construction:install_status
 construction:stages
 diagrams:fault_current
@@ -568,6 +590,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+links:ground_role
 materials:emission_1
 materials:paint_1
 materials:paint_2
@@ -602,6 +625,7 @@ parts:interactions_3
 parts:line_host
 parts:linked_copy
 parts:linked_wall_face
+parts:linked_wall_front
 parts:long_text_values
 parts:materials_1
 parts:pack_values
@@ -631,6 +655,7 @@ questions:custody
 questions:document_refs
 questions:forward_person
 questions:threads
+routing:any_slope
 routing:connect_into
 routing:connect_into_points
 routing:drag_grade
@@ -664,6 +689,7 @@ spaces:nested
 spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
+spaces:reference-duplicates
 spaces:reference-measurements
 spaces:reference-regions
 spaces:reference-stretched-scale
@@ -672,6 +698,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:revision_metadata
 underlays:vector_records
 validity:reliance
 values:basis
@@ -684,6 +711,8 @@ views:embedded_beyond
 views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
+views:flythrough-reveal
+views:flythrough-theme
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -698,6 +727,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:reference_labels
 views:run_label_moves
 views:site_imagery
 views:surface_colors
