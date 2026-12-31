@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "civil-weir-orifice-spillway", title: "Multi-stage outlet spillway rating curve and live calculation sheet (USBR / FHWA HDS-4)",
+    builds: "Evaluates a 2-stage detention riser (12-in circular orifice + 8-ft Francis contracted rectangular weir, 45 cfs -> PASS) and a submerged broad-crested emergency spillway under Villemonte tailwater reduction (120 cfs -> FAIL) via `civil.weirOrificeSpillway`, then places the live calculation block (`civil.weirOrificeSpillwayBlock`) on sheet C-508.",
+    topics: ["civil", "weir", "orifice", "spillway", "rating curve", "freeboard", "USBR", "HDS-4", "HEC-22", "Villemonte", "submerged weir", "detention riser", "civil.weirOrificeSpillway", "civil.weirOrificeSpillwayBlock", "C-508"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

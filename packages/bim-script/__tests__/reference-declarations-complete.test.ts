@@ -265,6 +265,11 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
   ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
   ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
+  ["CivilWeirOrificeStageType", "SameUnion<K.CivilWeirOrificeStageType, R.CivilWeirOrificeStageType>"],
+  ["CivilWeirOrificeStageSpec", "Same<K.CivilWeirOrificeStageSpec, R.CivilWeirOrificeStageSpec>"],
+  ["CivilWeirOrificeSpillwaySpec", "Same<K.CivilWeirOrificeSpillwaySpec, R.CivilWeirOrificeSpillwaySpec>"],
+  ["CivilWeirOrificeSpillwayBlockSpec", "Same<K.CivilWeirOrificeSpillwayBlockSpec, R.CivilWeirOrificeSpillwayBlockSpec>"],
+  ["CivilWeirOrificeSpillwayBlock", "Same<K.CivilWeirOrificeSpillwayBlock, R.CivilWeirOrificeSpillwayBlock>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

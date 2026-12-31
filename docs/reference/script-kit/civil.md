@@ -97,6 +97,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.placeStandardDetail`](#civilplacestandarddetail): Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`.
 - [`civil.standardNarratives`](#civilstandardnarratives): Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings.
 - [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
+- [`civil.weirOrificeSpillway`](#civilweirorificespillway): USBR Design of Small Dams / FHWA HDS-4 / HEC-22 hydraulic weir, orifice, and multi-stage (1–6) outlet spillway rating curve and freeboard check.
+- [`civil.weirOrificeSpillwayBlock`](#civilweirorificespillwayblock): Builds a live USBR / FHWA HDS-4 hydraulic weir, orifice, and multi-stage outlet spillway rating curve calculation sheet block (`{ template: "civil.weir_orifice_spillway", options }`) for `documents.placeCalcBlock`, chunking `stages_json` automatically when needed.
 
 ## civil.importLandXml
 
@@ -4346,6 +4348,83 @@ export default defineScript({
     const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });
     const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");
     ctx.report("Placed civil narratives", { seq, seed });
+  },
+});
+```
+
+</details>
+
+## civil.weirOrificeSpillway
+
+USBR Design of Small Dams / FHWA HDS-4 / HEC-22 hydraulic weir, orifice, and multi-stage (1–6) outlet spillway rating curve and freeboard check. Supports Francis sharp-crested rectangular weirs with end contractions, broad-crested weirs, V-notch triangular weirs, Cipolletti trapezoidal weirs, USBR ogee crests with head-ratio adjustment, and circular/rectangular orifices with partial-flow weir transition and optional Villemonte tailwater submergence. Solves exact design WSE via monotonic bisection when `designWse` is omitted, checks freeboard and overtopping, and emits a monotonic stage-discharge rating curve. Needs `civil.weir_orifice_spillway` in `reads.calc`; edits nothing.
+
+```ts
+weirOrificeSpillway(ctx: ScriptContext, spec: CivilWeirOrificeSpillwaySpec): RunResult
+```
+
+Topics: civil, hydraulics, weir, orifice, spillway, rating curve, freeboard, USBR, HDS-4, HEC-22, Villemonte, ogee, v-notch, cipolletti, broad-crested, sharp-crested, Francis, detention riser, tailwater, submergence, civil.weir_orifice_spillway
+
+Search phrases: weir orifice spillway rating curve, USBR ogee spillway freeboard check, Villemonte submerged weir discharge, multi-stage detention riser outlet rating
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.weir_orifice_spillway"] },
+  parameters: {},
+  run(ctx) {
+    const res = civil.weirOrificeSpillway(ctx, {
+      structureName: "Detention Basin Riser",
+      designInflowCfs: 45,
+      topOfDamEl: units.ft(106),
+      minFreeboard: units.ft(1),
+      stages: [
+        { id: "low-orifice", type: "orifice_circular", invertEl: units.ft(100), diameter: units.in(12), cd: 0.6 },
+        { id: "main-weir", type: "sharp_crested_rect", invertEl: units.ft(103), crestLength: units.ft(8), cw: 3.33, nContractions: 2 },
+      ],
+    });
+    ctx.report("Outlet spillway rating", res);
+  },
+});
+```
+
+</details>
+
+## civil.weirOrificeSpillwayBlock
+
+Builds a live USBR / FHWA HDS-4 hydraulic weir, orifice, and multi-stage outlet spillway rating curve calculation sheet block (`{ template: "civil.weir_orifice_spillway", options }`) for `documents.placeCalcBlock`, chunking `stages_json` automatically when needed.
+
+```ts
+weirOrificeSpillwayBlock(spec: CivilWeirOrificeSpillwayBlockSpec): CivilWeirOrificeSpillwayBlock
+```
+
+Topics: civil, hydraulics, weir, orifice, spillway, rating curve, calc block, live block, sheet, placeCalcBlock, civil.weir_orifice_spillway
+
+Search phrases: place weir orifice spillway calc block on sheet, outlet spillway rating curve sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-508", name: "Outlet Spillway Rating Curve", discipline: "civil" });
+    const block = civil.weirOrificeSpillwayBlock({
+      mark: "OS-1",
+      designInflowCfs: 45,
+      topOfDamEl: units.ft(106),
+      minFreeboard: units.ft(1),
+      stages: [
+        { id: "low-orifice", type: "orifice_circular", invertEl: units.ft(100), diameter: units.in(12) },
+        { id: "main-weir", type: "sharp_crested_rect", invertEl: units.ft(103), crestLength: units.ft(8), nContractions: 2 },
+      ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
 });
 ```

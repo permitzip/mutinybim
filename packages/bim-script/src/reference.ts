@@ -21161,6 +21161,54 @@ export type CivilPlacedNarrativeBlock =
       readonly atMm: { readonly x: number; readonly y: number };
       readonly paperWidthMm: number; readonly paperHeightMm: number; readonly boundQuantities: readonly CivilBoundQuantityRow[];
     };
+/** Outlet hydraulic element type for civil.weirOrificeSpillway. */
+export type CivilWeirOrificeStageType =
+  | "sharp_crested_rect"
+  | "broad_crested"
+  | "v_notch"
+  | "cipolletti"
+  | "ogee_spillway"
+  | "orifice_circular"
+  | "orifice_rect";
+/** One outlet stage (weir or orifice) on a multi-stage riser, dam, or basin. */
+export interface CivilWeirOrificeStageSpec {
+  readonly id: string;
+  readonly label?: string;
+  readonly type: CivilWeirOrificeStageType;
+  readonly invertEl: Measure | number;
+  readonly crestLength?: Measure | number;
+  readonly cw?: number;
+  readonly nContractions?: 0 | 1 | 2;
+  readonly notchAngleDeg?: number;
+  readonly cv?: number;
+  readonly co?: number;
+  readonly designHead?: Measure | number;
+  readonly diameter?: Measure | number;
+  readonly width?: Measure | number;
+  readonly height?: Measure | number;
+  readonly cd?: number;
+}
+/** Inputs for civil.weirOrificeSpillway (USBR / FHWA HDS-4 / HEC-22 rating curve & freeboard check). */
+export interface CivilWeirOrificeSpillwaySpec {
+  readonly structureName?: string;
+  readonly basis?: string;
+  readonly designInflowCfs: number;
+  readonly topOfDamEl: Measure | number;
+  readonly minFreeboard?: Measure | number;
+  readonly designWse?: Measure | number;
+  readonly tailwaterEl?: Measure | number;
+  readonly ratingSteps?: number;
+  readonly stages: readonly CivilWeirOrificeStageSpec[];
+}
+/** Inputs for civil.weirOrificeSpillwayBlock: same as CivilWeirOrificeSpillwaySpec plus optional sheet mark. */
+export interface CivilWeirOrificeSpillwayBlockSpec extends CivilWeirOrificeSpillwaySpec {
+  readonly mark?: string;
+}
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface CivilWeirOrificeSpillwayBlock {
+  readonly template: "civil.weir_orifice_spillway";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
 export interface StageSegment { readonly start: string; readonly finish: string; readonly label?: string; }

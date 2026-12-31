@@ -55,6 +55,13 @@ import {
   type CivilStandardNarrativeSummary,
   type CivilStandardNarrativesFilter,
 } from "./kit-civil-library";
+import {
+  weirOrificeSpillway,
+  weirOrificeSpillwayBlock,
+  type CivilWeirOrificeSpillwayBlock,
+  type CivilWeirOrificeSpillwayBlockSpec,
+  type CivilWeirOrificeSpillwaySpec,
+} from "./kit-weir-orifice-spillway";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -3733,5 +3740,23 @@ export const civil = {
     options?: CivilPlaceNarrativeBlockOptions,
   ): CivilPlacedNarrativeBlock {
     return placeNarrativeBlock(ctx, sheet, at, narrativeId, options);
+  },
+
+  /**
+   * USBR Design of Small Dams / FHWA HDS-4 / HEC-22 hydraulic weir, orifice,
+   * and multi-stage outlet spillway rating curve and freeboard check. Edits
+   * nothing. Needs `civil.weir_orifice_spillway` in `reads.calc`.
+   */
+  weirOrificeSpillway(ctx: ScriptContext, spec: CivilWeirOrificeSpillwaySpec): RunResult {
+    return weirOrificeSpillway(ctx, spec);
+  },
+
+  /**
+   * Live USBR / FHWA HDS-4 hydraulic weir, orifice, and outlet spillway rating
+   * curve calculation sheet block (`civil.weir_orifice_spillway`) ready for
+   * `documents.placeCalcBlock`.
+   */
+  weirOrificeSpillwayBlock(spec: CivilWeirOrificeSpillwayBlockSpec): CivilWeirOrificeSpillwayBlock {
+    return weirOrificeSpillwayBlock(spec);
   },
 };
