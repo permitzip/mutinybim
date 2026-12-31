@@ -766,6 +766,7 @@ documents.recordSetCheck :: recordSetCheck(ctx: ScriptContext, input: RecordSetC
 documents.recordSetPlan :: recordSetPlan(ctx: ScriptContext, options: RecordSetPlanOptions): RecordSetPlan
 documents.recordValidity :: recordValidity(ctx: ScriptContext, recordId: string): Validity | null
 documents.referenceMeasurement :: referenceMeasurement(ctx: ScriptContext, underlayId: string, measurementId: string): ReferenceMeasurementReading | null
+documents.referenceMeasurements :: referenceMeasurements(ctx: ScriptContext, underlayId: string): readonly ReferenceMeasurementReading[]
 documents.referenceRegions :: referenceRegions(ctx: ScriptContext, underlayId: string): readonly ReferenceRegionReading[]
 documents.reloadCad :: reloadCad(ctx: ScriptContext, underlayId: string, spec: ReloadCadSpec): void
 documents.removeViewport :: removeViewport(ctx: ScriptContext, viewportId: string): void
