@@ -9005,7 +9005,7 @@ export default defineScript({
   {
     name: "mechanical.ashrae901FanPower",
     summary:
-      "Check HVAC fan system power limitation and pressure drop allowance per ANSI/ASHRAE/IES Standard 90.1-2022 §6.5.3.1 (Tables 6.5.3.1-1 & 6.5.3.1-2) and IECC 2021 §C403.8.1 (Tables C403.8.1(1) & C403.8.1(2)) via `mech.ashrae901_fan_power`. Supports constant-volume (CV) and variable-volume (VAV) air systems under Option 1 (motor nameplate HP: 0.0011 CV / 0.0015 VAV per CFM_S) or Option 2 (fan system BHP: 0.00094 CV / 0.0013 VAV per CFM_S + pressure drop adjustment A = sum(PD × CFM_D / 4131) for all 15 Table 6.5.3.1-2 credits and deductions including MERV 9–15, HEPA 2× clean PD, fully ducted return / lab high-plume +2.15, ERV (2.2×eff − 0.5), runaround loops, sound attenuation, and no-central-heating/cooling/electric-heat deductions). Computes per-fan shaft BHP = (CFM × SP)/(6356 × η_fan × η_drive), electrical input kW_e with NEMA MG 1 Premium motor defaults and VFD efficiency, specific fan power (W/CFM), utilization, margin, PASS/FAIL, and the <= 5 hp small-system threshold. Read-only.",
+      "Check HVAC fan system power limitation and PD credit allowance per ANSI/ASHRAE/IES Standard 90.1-2022 §6.5.3.1 (Tables 6.5.3.1-1 & 6.5.3.1-2) and IECC 2021 §C403.8.1 (Tables C403.8.1(1) & C403.8.1(2)) via `mech.ashrae901_fan_power`. Supports constant-volume (CV) and variable-volume (VAV) air systems under Option 1 (motor nameplate HP: 0.0011 CV / 0.0015 VAV per CFM_S) or Option 2 (fan system BHP: 0.00094 CV / 0.0013 VAV per CFM_S + PD credit adjustment A = sum(PD × CFM_D / 4131) for all 15 Table 6.5.3.1-2 credits and deductions including MERV 9–15, HEPA 2× clean PD, fully ducted return / lab high-plume +2.15, ERV (2.2×eff − 0.5), runaround loops, sound attenuation, and no-central-heating/cooling/electric-heat deductions). Computes per-fan shaft BHP = (CFM × SP)/(6356 × η_fan × η_drive), electrical input kW_e with NEMA MG 1 Premium motor defaults and VFD efficiency, specific fan power (W/CFM), utilization, margin, PASS/FAIL, and the <= 5 hp small-system threshold. Read-only.",
     signature: "ashrae901FanPower(ctx: ScriptContext, spec: Ashrae901FanPowerSpec): Ashrae901FanPowerResult",
     example: kitExampleSource("ashrae901-fan-power"),
     topics: [
@@ -9020,8 +9020,8 @@ export default defineScript({
       "Table 6.5.3.1-2",
       "IECC 2021",
       "C403.8.1",
-      "pressure drop adjustment",
-      "pressure drop allowance",
+      "PD credit adjustment",
+      "Table 6.5.3.1-2 credits",
       "BHP",
       "brake horsepower",
       "nameplate hp",
@@ -9039,7 +9039,7 @@ export default defineScript({
     ],
     searchPhrases: [
       "ASHRAE 90.1 fan power limit",
-      "fan power limitation pressure drop allowance",
+      "fan power limitation PD credit allowance",
       "IECC C403.8.1 allowable fan BHP",
       "Table 6.5.3.1-2 MERV 13 ERV credit",
     ],
@@ -11483,10 +11483,10 @@ const authoredRecipes = defineRecipes([
     example: route(DRAIN),
   },
   {
-    name: "Fan system power limitation and pressure drop allowance (ASHRAE 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1)",
-    task: "fan power limitation and pressure drop allowance",
+    name: "Fan system power limitation and PD allowance (ASHRAE 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1)",
+    task: "fan power limitation and PD credit allowance",
     summary:
-      "Check HVAC fan system power against ANSI/ASHRAE/IES Standard 90.1-2022 §6.5.3.1 (Tables 6.5.3.1-1 & 6.5.3.1-2) and IECC 2021 §C403.8.1 using `mechanical.ashrae901FanPower` (`mech.ashrae901_fan_power`). Evaluates CV and VAV systems under Option 1 (motor nameplate HP) or Option 2 (fan system BHP + pressure drop adjustment A = sum(PD × CFM_D / 4131) across credits and deductions), per-fan shaft BHP and electrical input kW_e (with NEMA MG 1 motor defaults and VFD losses), W/CFM, <= 5 hp exemption threshold, and places live calculation blocks on a sheet with `mechanical.ashrae901FanPowerBlock`.",
+      "Check HVAC fan system power against ANSI/ASHRAE/IES Standard 90.1-2022 §6.5.3.1 (Tables 6.5.3.1-1 & 6.5.3.1-2) and IECC 2021 §C403.8.1 using `mechanical.ashrae901FanPower` (`mech.ashrae901_fan_power`). Evaluates CV and VAV systems under Option 1 (motor nameplate HP) or Option 2 (fan system BHP + PD credit adjustment A = sum(PD × CFM_D / 4131) across credits and deductions), per-fan shaft BHP and electrical input kW_e (with NEMA MG 1 motor defaults and VFD losses), W/CFM, <= 5 hp exemption threshold, and places live calculation blocks on a sheet with `mechanical.ashrae901FanPowerBlock`.",
     steps: [
       "Call mechanical.ashrae901FanPower(ctx, spec) with system_type (\"constant_volume\" | \"variable_volume\"), compliance_option (\"option1_nameplate_hp\" | \"option2_bhp\"), design_supply_cfm, optional pressure_drop_adjustments (Table 6.5.3.1-2 credits/deductions), and optional fans (supply/return/relief/exhaust/series_fan_powered_box).",
       "Inspect status (PASS/FAIL/NOT_CHECKED), allowableHp, actualHp, utilization, detail.appliedAdjustmentABhp, detail.totalElectricalKw, detail.wPerCfm, detail.smallSystemExempt, and per-fan / per-adjustment breakdowns.",
@@ -11496,8 +11496,8 @@ const authoredRecipes = defineRecipes([
     topics: [
       "fan power limitation",
       "fan system power",
-      "pressure drop adjustment",
-      "pressure drop allowance",
+      "PD credit adjustment",
+      "Table 6.5.3.1-2 credits",
       "ASHRAE 90.1",
       "ASHRAE 90.1-2022",
       "6.5.3.1",
