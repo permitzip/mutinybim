@@ -66,6 +66,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("structural-serviceability-policy"),
   },
   {
+    name: "structural.diaphragmCollectorCheck",
+    summary: "Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments. Computes uniform diaphragm shear v_d = V_line / L_line, resisting-segment unit shear v_w = V_line / L_w, exact piecewise-linear axial force F(x) at every kink station with end-of-line equilibrium F(L_line) = 0, peak reversible drag force |F_c|_max, optional §12.10.2.1 seismic overstrength force F_c,Omega0 = Omega_0 * |F_c|_max (ASCE 7-22 Table 12.2-1), optional simple-span diaphragm moment M_u = w*L^2/8 and chord force T_c = C_c = M_u / d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity enters as `{ value, source }`; omitted optional inputs return `null` with explicit 'Not checked' warnings. Read only.",
+    topics: ["structural", "diaphragm collector", "collector", "drag strut", "drag force", "collector force", "axial force diagram", "overstrength", "omega0", "Omega_0", "ASCE 7-22", "ASCE 7-22 12.10.2", "ASCE 7-22 12.10.2.1", "ASCE 7-22 12.10.1", "Table 12.2-1", "diaphragm chord", "chord force", "discontinuous shear wall", "braced frame", "struct.asce7_diaphragm_collector", "seismic", "wind"],
+    signature: "diaphragmCollectorCheck(ctx: ScriptContext, spec: DiaphragmCollectorCheckSpec): RunResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.diaphragmCollectorCheck(ctx, {\n      line_length_ft: 80,\n      diaphragm_reaction_kip: { value: 140, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [\n        { id: "SW-1", start_ft: 10, end_ft: 25 },\n        { id: "SW-2", start_ft: 45, end_ft: 65 },\n      ],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic",\n      collector_capacity_kip: { value: 75, source: "Synthetic collector axial capacity" },\n    });\n    if (!res.ok) throw new Error(res.reason);\n    ctx.report("Diaphragm collector", res.run.values.filter((v) => v.key.startsWith("peak_") || v.key === "collector_utilization"));\n  },\n});\n`,
+  },
+  {
+    name: "structural.diaphragmCollectorBlock",
+    summary: "Build a live calculation sheet block descriptor (`{ template, options }`) for `struct.asce7_diaphragm_collector` ready to pass directly to `documents.placeCalcBlock`. Validates every collector segment, sourced load, optional Omega_0, optional chord span and optional capacity up front and chunks `segments_json` automatically when needed. Use with `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    topics: ["structural", "diaphragm collector", "collector", "drag strut", "overstrength", "ASCE 7-22", "ASCE 7-22 12.10.2", "diaphragm chord", "live block", "calc block", "sheet", "placeCalcBlock", "struct.asce7_diaphragm_collector"],
+    signature: "diaphragmCollectorBlock(spec: DiaphragmCollectorBlockSpec): DiaphragmCollectorBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet"] },\n  parameters: {},\n  run(ctx) {\n    const block = structural.diaphragmCollectorBlock({\n      mark: "Grid Line A",\n      line_length_ft: 60,\n      diaphragm_reaction_kip: { value: 60, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic",\n    });\n    const sheet = documents.sheet(ctx, { number: "S-704", name: "DIAPHRAGM COLLECTOR CHECK" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { options: block.options });\n  },\n});\n`,
+  },
+  {
     name: "structural.sheetSet",
     summary: "Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). Each level with structure on it gets a plan view on its sheet: architecture and MEP each in halftone or hidden (`background`; halftone when left out) with their labels off, view range for that level, one fitted scale for all plans, grid dimensions, and the plan's own beam, column and footing labels. Plans frame the largest group of structure; `notes` says what was left out. `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan sheet for named segments (those start empty). `levels` limits the levels, by live id or unambiguous name. A sheet whose number is taken keeps its saved number and title; an empty plan sheet with the planned title gets its plan. An unknown level or invalid sheet leaves the set unchanged. Elevation and detail sheets start empty. In the 3D view walls and decks show when their class is structural; ordinary slabs and site paving stay hidden. Declare `reads: { all: true }`.",
     topics: ["structural", "sheet set", "drawing set", "sheet order", "sheet index", "general notes", "foundation plan", "framing plan", "structural details", "base plate", "connection details", "CMU", "cold-formed steel", "overall 3D view"],
@@ -3532,6 +3546,34 @@ export interface StructuralLoadCriteriaReadResult {
 }
 export interface StructuralServiceabilityInput {
   readonly beamId?: string;
+}
+export interface DiaphragmCollectorSourcedValue {
+  readonly value: number;
+  readonly source: string;
+}
+export interface DiaphragmCollectorSegmentSpec {
+  readonly id: string;
+  readonly start_ft: number;
+  readonly end_ft: number;
+}
+export interface DiaphragmCollectorCheckSpec {
+  readonly line_length_ft: number;
+  readonly diaphragm_reaction_kip: DiaphragmCollectorSourcedValue;
+  readonly segments: readonly DiaphragmCollectorSegmentSpec[];
+  readonly omega0?: DiaphragmCollectorSourcedValue;
+  readonly load_case?: "seismic" | "wind";
+  readonly collector_capacity_kip?: DiaphragmCollectorSourcedValue;
+  readonly chord_span_ft?: number;
+  readonly diaphragm_depth_ft?: number;
+  readonly chord_capacity_kip?: DiaphragmCollectorSourcedValue;
+  readonly load_basis?: "ASD" | "LRFD";
+}
+export interface DiaphragmCollectorBlockSpec extends DiaphragmCollectorCheckSpec {
+  readonly mark?: string;
+}
+export interface DiaphragmCollectorBlock {
+  readonly template: string;
+  readonly options: Readonly<Record<string, string | number>>;
 }
 export type ServiceabilityLoadCase = "live" | "total" | "dead_plus_live";
 export type ServiceabilityMissingDataState =

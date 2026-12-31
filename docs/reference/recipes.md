@@ -609,6 +609,18 @@ Distribute seismic base shear V vertically across story levels with `struct.asce
 
 Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Diaphragm collector (drag strut) & chord forces (ASCE 7-22 §12.10.1, §12.10.2)
+
+Task: diaphragm collector
+
+Compute piecewise-linear diaphragm collector (drag strut) axial forces along a shear-wall or braced-frame line with `structural.diaphragmCollectorCheck` (`struct.asce7_diaphragm_collector`) per ASCE/SEI 7-22 §12.10.2, optional §12.10.2.1 seismic overstrength demands F_c,Omega0 = Omega_0 * |F_c|_max (Table 12.2-1), optional §12.10.1 simple-span diaphragm moment M_u = w*L^2/8 and chord force T_c = C_c = M_u/d, and optional collector/chord axial utilizations. Place the live calculation sheet block via `structural.diaphragmCollectorBlock` + `documents.placeCalcBlock`.
+
+1. structural.diaphragmCollectorCheck(ctx, spec) with line_length_ft, diaphragm_reaction_kip: { value, source }, non-overlapping segments: [{ id, start_ft, end_ft }], and optional omega0, load_case ('seismic' | 'wind'), collector_capacity_kip, chord_span_ft, diaphragm_depth_ft and chord_capacity_kip.
+2. Read run.values by key: v_d_klf, resisting_length_ft, v_w_klf, peak_collector_force_kip, peak_collector_station_ft, peak_collector_omega0_kip, governing_collector_force_kip, collector_utilization, equilibrium_residual_kip, station_<i>_x_ft, station_<i>_force_kip, segment_<i>_reaction_kip, segment_<i>_peak_drag_kip, chord_moment_kip_ft and chord_force_kip.
+3. On a sheet: const block = structural.diaphragmCollectorBlock({ ...spec, mark: 'Grid Line A' }); documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options });
+
+Uses: `structural.diaphragmCollectorCheck`, `structural.diaphragmCollectorBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

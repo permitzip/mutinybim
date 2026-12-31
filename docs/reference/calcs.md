@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 11/61 (36 cases, 3 edge).
+Reference case coverage: **29/132 calcs** (74 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 11 / 61 | 36 | 3 |
-| **Total** | **28 / 131** | **70** | **21** |
+| `struct` | 12 / 62 | 40 | 5 |
+| **Total** | **29 / 132** | **74** | **23** |
 
 ## Calculations
 
@@ -92,6 +92,7 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `plumbing.water_heater` | Water heater capacity check | plumbing | Hot water demand (gal/h, from fixtures × the firm's per-fixture gph × demand factor) against a tank heater's recovery at the rise, or peak hot gpm against a gas or electric tankless heater's flow at the rise. Reports required capacity and pass/fail; never names a product. | none yet |
 | `plumbing.water_meter` | Water meter pressure loss | plumbing | Pressure loss through a water meter at the design flow, from its loss curve or by the square law from its rated maximum flow and loss there (manufacturer / AWWA data the engineer gives). Feeds plumbing.pressure_report. | 2 (2 hand; 1 edge) |
 | `struct.arm_stress` | Stress in a jointed arm | struct | An excavator's or crane's arm holding a load still: the push or pull in each ram, its oil pressure, and the largest stress in each steel box and where it is. Give the arm's pins, rams and boxes and how far each link is turned. Not a rating. | none yet |
+| `struct.asce7_diaphragm_collector` | Diaphragm collector (drag strut) and chord forces (ASCE 7-22 §12.10.1, §12.10.2) | struct | ASCE 7-22 §12.10.2 piecewise-linear diaphragm collector (drag strut) axial force diagram across 1..N discontinuous vertical resisting segments (v_d = V_line / L_line, v_w = V_line / L_w, exact end-of-line equilibrium F(L_line) = 0), optional §12.10.2.1 seismic overstrength demand F_c,Omega0 = Omega_0 * \|F_c\|_max, optional §12.10.1 simple-span diaphragm bending moment M_u = w*L^2/8 and chord force T_c = C_c = M_u/d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity carries its explicit { value, source }; omitted optional values return null with a Not checked warning. | 4 (4 hand; 2 edge) |
 | `struct.asce7_seismic_base_shear` | Seismic base shear, equivalent lateral force (ASCE 7-22 §12.8) | struct | Method 2 of §12.8.1.1: V = Cs·W with Cs from SDS, SD1, R and Ie, its upper limit by period (Ta = Ct·hn^x, or a computed period capped at Cu·Ta) and its lower limits. Site values and table coefficients are inputs with their sources; none are built in. | 3 (3 hand) |
 | `struct.asce7_seismic_vertical_distribution` | Seismic vertical force distribution, story shear and overturning (ASCE 7-22 §12.8.3) | struct | ASCE 7-22 §12.8.3 vertical distribution of seismic forces (exponent k interpolated between 1.0 and 2.0, Eq. 12.8-12 C_vx, Eq. 12.8-11 F_x), §12.8.4 story shear V_x, §12.8.5 story and base overturning moments M_x and M_base, and optional §12.10.1.1 diaphragm design forces F_px bounded by [0.2 S_DS I_e w_px, 0.4 S_DS I_e w_px]. Every seismic parameter and story weight carries its explicit source; omitted S_DS/I_e returns null with a Not checked warning. | 3 (3 hand) |
 | `struct.asce7_wind_mwfrs_directional` | Wind MWFRS directional pressures (ASCE 7-22 Ch. 27) | struct | ASCE 7-22 Ch. 26 & Ch. 27 directional procedure: velocity pressures qz and qh (Eq. 26.10-1) and net design wind pressures p = Kd·[q·G·Cp - qh·(±GCpi)] (Eq. 27.3-1) for both +GCpi and -GCpi across named windward, leeward, side wall and roof surfaces. Every wind speed and code coefficient is an input with its source; none are built in. | 3 (3 hand) |

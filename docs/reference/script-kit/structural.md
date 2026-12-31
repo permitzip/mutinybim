@@ -10,6 +10,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
+- [`structural.diaphragmCollectorCheck`](#structuraldiaphragmcollectorcheck): Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments.
+- [`structural.diaphragmCollectorBlock`](#structuraldiaphragmcollectorblock): Build a live calculation sheet block descriptor (`{ template, options }`) for `struct.asce7_diaphragm_collector` ready to pass directly to `documents.placeCalcBlock`.
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
 - [`structural.equipmentMass`](#structuralequipmentmass): Read the effective operating mass of one modeled part using the structural frame's parameter rules.
 - [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
@@ -342,6 +344,79 @@ export default defineScript({
         governing: b.governing,
       })),
     });
+  },
+});
+```
+
+</details>
+
+## structural.diaphragmCollectorCheck
+
+Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments. Computes uniform diaphragm shear v_d = V_line / L_line, resisting-segment unit shear v_w = V_line / L_w, exact piecewise-linear axial force F(x) at every kink station with end-of-line equilibrium F(L_line) = 0, peak reversible drag force |F_c|_max, optional §12.10.2.1 seismic overstrength force F_c,Omega0 = Omega_0 * |F_c|_max (ASCE 7-22 Table 12.2-1), optional simple-span diaphragm moment M_u = w*L^2/8 and chord force T_c = C_c = M_u / d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity enters as `{ value, source }`; omitted optional inputs return `null` with explicit 'Not checked' warnings. Read only.
+
+```ts
+diaphragmCollectorCheck(ctx: ScriptContext, spec: DiaphragmCollectorCheckSpec): RunResult
+```
+
+Topics: structural, diaphragm collector, collector, drag strut, drag force, collector force, axial force diagram, overstrength, omega0, Omega_0, ASCE 7-22, ASCE 7-22 12.10.2, ASCE 7-22 12.10.2.1, ASCE 7-22 12.10.1, Table 12.2-1, diaphragm chord, chord force, discontinuous shear wall, braced frame, struct.asce7_diaphragm_collector, seismic, wind
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.diaphragmCollectorCheck(ctx, {
+      line_length_ft: 80,
+      diaphragm_reaction_kip: { value: 140, source: "Synthetic diaphragm reaction on Grid Line A" },
+      segments: [
+        { id: "SW-1", start_ft: 10, end_ft: 25 },
+        { id: "SW-2", start_ft: 45, end_ft: 65 },
+      ],
+      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },
+      load_case: "seismic",
+      collector_capacity_kip: { value: 75, source: "Synthetic collector axial capacity" },
+    });
+    if (!res.ok) throw new Error(res.reason);
+    ctx.report("Diaphragm collector", res.run.values.filter((v) => v.key.startsWith("peak_") || v.key === "collector_utilization"));
+  },
+});
+```
+
+</details>
+
+## structural.diaphragmCollectorBlock
+
+Build a live calculation sheet block descriptor (`{ template, options }`) for `struct.asce7_diaphragm_collector` ready to pass directly to `documents.placeCalcBlock`. Validates every collector segment, sourced load, optional Omega_0, optional chord span and optional capacity up front and chunks `segments_json` automatically when needed. Use with `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+diaphragmCollectorBlock(spec: DiaphragmCollectorBlockSpec): DiaphragmCollectorBlock
+```
+
+Topics: structural, diaphragm collector, collector, drag strut, overstrength, ASCE 7-22, ASCE 7-22 12.10.2, diaphragm chord, live block, calc block, sheet, placeCalcBlock, struct.asce7_diaphragm_collector
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const block = structural.diaphragmCollectorBlock({
+      mark: "Grid Line A",
+      line_length_ft: 60,
+      diaphragm_reaction_kip: { value: 60, source: "Synthetic diaphragm reaction on Grid Line A" },
+      segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],
+      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },
+      load_case: "seismic",
+    });
+    const sheet = documents.sheet(ctx, { number: "S-704", name: "DIAPHRAGM COLLECTOR CHECK" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { options: block.options });
   },
 });
 ```
