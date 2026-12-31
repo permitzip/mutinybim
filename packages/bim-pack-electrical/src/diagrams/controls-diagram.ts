@@ -340,7 +340,7 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
     const cktTag = !z.panels.length && z.isEmergencyOnly ? "SOURCE TBD" : z.circuits.join(", ") || "CKT TBD";
     const cktW = Math.min(COL_W - 4, Math.max(18, oneLineTextWidth([{ text: cktTag }]) + 4));
     const badge = [{ text: cktTag }];
-    return { header, ctrlLines, loadLines, badge, cktW, badgeH: height(badge, cktW) };
+    return { zone: z, header, ctrlLines, loadLines, badge, cktW, badgeH: height(badge, cktW) };
   });
   const headerH = Math.max(...cards.map(c => height(c.header))) + 3;
   const controlH = Math.max(19, ...cards.map(c => height(c.ctrlLines) + 4));
@@ -406,7 +406,7 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
 
   let lane = 0;
   // Per-zone columns
-  zones.forEach((z, idx) => {
+  cards.forEach(({ zone: z, badge, cktW, badgeH, header, ctrlLines, loadLines }, idx) => {
     const x = originX + idx * (COL_W + COL_GAP);
     const cx = x + COL_W / 2;
     const nodeId = `zone:${z.key}`;
@@ -437,7 +437,6 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
         });
       }
     }
-    const { badge, cktW, badgeH, header, ctrlLines, loadLines } = cards[idx]!;
     items.push(textBox(nodeId, cx - cktW / 2, cardTop + badgeH + 1.5, cktW, badge, "center", true));
 
     // Tier 2: Control Zone / Controller card
