@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "ontology-change-impact", title: "Engineering ontology graph query and wall change impact",
+    builds: "Runs a bounded read-only engineering ontology change-impact query (`checks.changeImpact`, `checks.ontologyGraph`, `checks.ontologySchema`) returning portable `mutinybim.ontology-graph/1` JSON with traversal paths, model/branch/revision, recorded vs derived provenance rules, evidence references, affected openings, runs, systems, zones, spaces, candidate requirements, questions, decisions, sheets, coverage, and truncation. Runs offline on a synthetic fixture when started on an empty model, or read-only against an existing model such as Showcase (`--showcase`).",
+    topics: ["ontology", "engineering ontology", "change impact", "move wall", "BIM graph", "portable JSON", "mutinybim.ontology-graph/1", "provenance", "Brick", "Digital Buildings", "PROV-O", "checks.changeImpact", "checks.ontologyGraph", "checks.ontologySchema", "affected sheets", "affected decisions", "missing links"] },
   { name: "open-web-steel-joists", title: "Open-web steel joists and joist girders",
     builds: "Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.",
     topics: ["structural.steelJoist", "open web steel joist", "joist girder", "SJI", "bar joist", "joist loads", "OWSJ"] },
@@ -95,6 +98,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-member-settings", title: "Structural member design settings",
     builds: "Creates one synthetic W16×26 beam, sets explicit type defaults and a member-level Cb override through set_element_values, and reports both. Values are illustrative; the script runs no design calculation.",
     topics: ["structural", "member settings", "struct.section_behavior", "struct.boundary_condition", "unbraced length", "Lb", "Cb", "serviceability", "type defaults", "member override", "set_element_values"] },
+  { name: "structural-serviceability-policy", title: "Policy-driven structural beam serviceability check", fixture: "showcase",
+    builds: "Evaluates structural beam deflections against the host's shared firm/project policy context (struct.deflection_limits lookup table, design limits, code_of_record.structural, and explicit member criteria) via structural.serviceability(ctx), reporting explicit missing-data states (unavailable_library, missing_table, invalid_table) without silently passing.",
+    topics: ["structural", "serviceability", "deflection", "deflection limits", "policy context", "lookup_table", "struct.deflection_limits", "design_limit", "code_of_record.structural", "structural.serviceability", "L/360", "L/240", "beam deflection"] },
   { name: "foundation-types", title: "Foundation types, type-based schedules and concrete quantity summary",
     builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
     topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "pile cap schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
@@ -583,6 +589,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "vent-dead-leg-trim", title: "Vent dead leg trim",
     builds: "Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.",
     topics: ["vent", "VTR", "vent through roof", "riser", "dead leg", "trim", "extend", "vertical run", "trim back to tee", "tee to elbow", "IPC 905.2", "axis", "routes.trimExtend"] },
+  { name: "cross-level-branch", title: "Drain joined to a trunk on another level",
+    builds: "A 4 in. trunk on level B2 and two drains on B1 joined to it: one drawn from the trunk with routes.branch and no height given, one already there and joined with routes.connectInto by naming the trunk. Neither moves or changes level, and the report shows the trunk's height from B1.",
+    topics: ["cross level", "another level", "different level", "level below", "B1", "B2", "basement", "trunk on another floor", "connect across levels", "branch", "drain", "routes.branch", "routes.connectInto"] },
   { name: "vent-header-slope", title: "Vent header slope",
     builds: "Draws a 3 in. PVC vent stack with two 2 in. dry-vent headers. One is routed graded at 1/8 in. per ft with routes.branch and slope; the other is drawn level, as found, then re-graded in place with routes.slope so it falls back to the stack while the lavatory vent riser at its far end stretches (IPC 905.2).",
     topics: ["vent", "vent header", "dry vent", "horizontal vent", "slope", "grade", "regrade", "set_slope", "drain back", "IPC 905.2", "routes.slope", "level vent", "drag_run", "grip"] },
@@ -1519,6 +1528,20 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["utility service boundary handoff", "service point", "point of demarcation", "utility side", "customer side", "receiving equipment", "utility charge", "estimate", "outstanding inputs", "source pin"],
   },
   {
+    name: "roof-interface",
+    title: "Rooftop equipment & roof interface handoff",
+    builds: "Reads the Showcase east flat roof (net plan area minus its 3 ft opening, 5 slope zones), access and service clearance reservations, and RTU-1's footprint from part geometry. Keeps what the model says apart from what a pinned source says and what nobody has supplied yet; unlinked submittal pins keep mass and curb unverified. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["roof interface handoff", "rooftop equipment handoff", "roof curb", "roof opening", "equipment footprint", "equipment mass", "equipment weight", "access reservation", "service clearance", "source pin"],
+  },
+  {
+    name: "foundation-anchor-handoff",
+    title: "Pad, anchor & foundation interface handoff",
+    builds: "Reads Showcase pads FTG-1A, FTG-2A and S521-F1 (with its modeled base plate & anchor rod assembly S521-BP1), includes site coordinates because the Showcase site record names EPSG:2283 and NAVD88, preserves reaction signs including negative uplift, and lists missing geotechnical and reaction source pins. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["foundation handoff", "pad anchor handoff", "pad footing", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "source pin"],
+  },
+  {
     name: "power-scenario",
     title: "Power scenario",
     builds: "Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.",
@@ -1801,6 +1824,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Messages between branches",
     builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",
     topics: ["branch", "message", "question", "rfi", "reply", "handoff", "other agent", "agent communication", "coordination", "askOf"],
+  },
+  {
+    name: "branch-coordination",
+    title: "Coordinate work, dependencies, and decisions across branches",
+    builds: "Reads active assignments, dependencies, unread change notices, and pending question resolution proposals across readable branches; claims scoped work (showing overlaps and who holds lead), records element/field dependencies, acknowledges unread notices, or proposes a source-cited question resolution.",
+    topics: ["branch", "branches", "coordination", "claim work", "assignments", "dependencies", "change notices", "assumptions", "question resolution", "multi-agent"],
   },
   {
     name: "branch-merge-into",
@@ -3280,7 +3309,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Layout points for a total station",
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
-    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
+    name: "layout-points-sheet",
+    title: "Field layout sheet with plan markers, coordinate table, DXF and LandXML",
+    fixture: "showcase",
+    builds: "Builds a live Level 1 field layout sheet pairing a floor plan with crosshair point markers and point names beside a live coordinate table with survey basis and revision footer (grid intersections, column centres, wall sleeves and floor sleeves), and exports the exact same points as ASCII DXF (POINT + TEXT) and LandXML 1.2 (<CgPoints>).",
+    topics: ["layout points sheet", "field layout sheet", "stakeout sheet", "plan markers", "coordinate table", "documents.layoutPointsSheet", "documents.setLayoutPointName", "column_center", "column centres", "floor_sleeve", "floor sleeves", "layout-points-dxf", "layout-points-landxml", "dxf", "landxml", "cgpoints", "total station", "survey basis", "G-946"],
   },
   {
     name: "anchor-layout-points",
@@ -3359,8 +3395,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-work-schedule",
     title: "Construction stages in an IFC file as a work schedule",
-    builds: "Export the saved model as IFC 4.3 with include4d: one IfcWorkSchedule, an IfcTask per construction stage with its planned dates, the stage links as IfcRelSequence with their lag, and the elements built in each stage. The counts come back in metadata.counts.",
-    topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "construction stages", "gantt", "contractor", "sequence"],
+    builds: "Export the saved model as IFC 4.3 with include4d: planned and baseline IfcWorkSchedules, an IfcTask per construction stage with planned dates and Completion, split segments as nested IfcTasks via IfcRelNests, links as IfcRelSequence with lag, and assigned elements. The counts come back in metadata.counts.",
+    topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "IfcRelNests", "baseline schedule", "Completion", "construction stages", "gantt", "contractor", "sequence"],
   },
   {
     name: "ifc-check-ids",
@@ -3879,9 +3915,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-holes",
     title: "List the holes an imported wall and slab came in with",
-    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche as a recess, and the slab's holes as corners and area. Makes no edits.",
+    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche and the rebate in its own shape as recesses, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
-    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through", "niche", "recess"],
+    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through", "niche", "recess", "rebate"],
   },
   {
     name: "ifc-profiles",
@@ -4245,8 +4281,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "constructability-review",
     title: "Constructability review: details that often become RFIs",
-    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and a supply duct open at one end. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
-    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "question", "findings by category"],
+    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and an 18 ft supply duct open at one end with no declared support. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
+    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "unsupported run", "question", "findings by category"],
+  },
+  {
+    name: "constructability-tuning",
+    title: "Constructability support rules and project tuning with checks.configureRules",
+    builds: "A high-bay sample with an 18 ft horizontal supply duct (no declared support) and a suspended luminaire 15 ft below the roof slab. Inspects unsupported-run and ceiling-no-structure-above via checks.rules and checks.constructability, tunes severity and max_reach_mm via checks.configureRules, and clears the run finding with routes.setSupport.",
+    topics: ["constructability", "configureRules", "unsupported-run", "ceiling-no-structure-above", "max_unsupported_span_mm", "max_reach_mm", "hanger", "setSupport", "supportedRunId", "tune ruleset", "project standard", "firm standard"],
   },
   {
     name: "lighting-sheet-check",
