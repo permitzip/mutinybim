@@ -3660,6 +3660,12 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
+      // The demo server adds the G-708 ceiling level after this build. Its long name ran into A-1162's title block.
+      if (sh.number === "A-1162") {
+        const served = withUpgradePolicy(() => true, () => executeCommand(model, { type: "create_level", levelId: "lvl-g708-ceiling", name: "G-708 Ceiling grid (merged branch demo)", elevationMm: 2743.2 }));
+        if (!served.ok) throw new Error(served.error.message);
+        expect(sceneToSvg(buildSheetSceneFor(served.model, sh.id, { projectName: "MutinyBIM Showcase" }))).not.toContain(drawingCaps("G-708"));
+      }
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");

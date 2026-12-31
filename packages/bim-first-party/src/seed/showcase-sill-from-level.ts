@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { OPENING_SILL_KEY, type Command } from "@permitzip/bim-kernel";
+import { SHOWCASE_CEILING_LEVEL } from "./branch-merge-into-showcase";
 
 /** A-1162: two windows on a wall that starts 600 mm below its level: one sill given from the level, one from the wall's base. */
 export function showcaseSillFromLevel(): readonly Command[] {
@@ -30,6 +31,8 @@ export function showcaseSillFromLevel(): readonly Command[] {
       crop: { min: { x: 0, y: -1000 }, max: { x: 7000, y: 3500 } },
       props: {
         scale: 25, discipline: "architecture", groupDisplay: { [groupId]: "show" },
+        // Its long level name would print across the title block of A-1162.
+        hiddenElementIds: [SHOWCASE_CEILING_LEVEL],
         section: { start: placed(-500, -1000), end: placed(6500, -1000), depthMm: 2000, direction: 1 },
       },
     },
