@@ -219,9 +219,11 @@ describe("limits", () => {
     const m = await steelWall({}, WIND);
     const few = await compare(m, "SW", { ...WALL, most: { checked: 2 } });
     expect([few.outcome, few.searched.exhaustive, few.searched.unchecked]).toEqual(["none", false, 10]);
+    expect(few.why).toMatch(/^Partial search. No checked choice passes/);
     expect(few.searched.said).toMatch(/10 more were not checked \(most.checked\), so a lighter one may be among them.*not the whole/);
     const cut = await compare(m, "SW", { ...WALL, most: { combinations: 5 } });
     expect(cut.searched).toMatchObject({ possible: 12, made: 5, exhaustive: false });
+    expect(cut.why).toMatch(/^Partial search.*remain unchecked/);
   });
 
   it("refuses what it can't choose, by name", async () => {
@@ -247,6 +249,8 @@ describe("limits", () => {
     expect(stockWaste([at(10), at(8), at(6), at(2)], [12 * FT]).percent).toBeCloseTo((100 * 10) / 36, 6);
     // 20 ft lengths take 10 + 8 + 2 and 6: 40 ft. 12 ft lengths are the better buy.
     expect(stockWaste([at(10), at(8), at(6), at(2)], [20 * FT, 12 * FT]).boughtMm).toBeCloseTo(36 * FT, 6);
+    expect(stockWaste([at(6), { ...at(6), designation: "800S162-54" }], [12 * FT]).percent).toBeCloseTo(50);
+    expect(stockWaste([at(0)], [12 * FT])).toMatchObject({ percent: null, why: expect.stringMatching(/positive/) });
     expect(stockWaste([at(13)], [12 * FT])).toMatchObject({ percent: null, why: expect.stringMatching(/longer than any stock/) });
   });
 });

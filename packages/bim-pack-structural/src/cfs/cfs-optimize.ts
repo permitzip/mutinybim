@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fineLengthText, lengthText, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
+import { fineLengthText, lengthText, planStock, type StockPiece, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { inputDigest } from "../json-parts";
 import { canRoll, selectedProduct, type CfsRollFormer } from "./cfs-catalog";
 import type { CfsCheck } from "./cfs-check";
@@ -137,22 +137,32 @@ function amountsOf(r: FramingRead): CfsAmounts {
 
 /** Pieces packed longest first into one stock length for each section, whichever length wastes least. */
 export function stockWaste(members: readonly { readonly role: string; readonly designation: string; readonly lengthMm: number }[], stockMm: readonly number[], units?: UnitSystem): CfsWaste {
-  const by = new Map<string, number[]>();
-  for (const m of members) if (m.role !== "strap") by.set(m.designation, [...(by.get(m.designation) ?? []), m.lengthMm]);
-  let [bought, used] = [0, 0];
-  for (const [designation, list] of by) {
-    const pieces = list.sort((a, b) => b - a);
-    const longest = pieces[0] ?? 0;
-    const best = [...stockMm].sort((a, b) => a - b).filter((s) => s >= longest - 1e-6).map((s) => {
-      const left: number[] = [];
-      for (const p of pieces) { const i = left.findIndex((x) => x >= p - 1e-6); if (i < 0) left.push(s - p); else left[i] = (left[i] ?? 0) - p; }
-      return left.length * s;
-    }).sort((a, b) => a - b)[0];
-    if (best === undefined) return { percent: null, boughtMm: null, why: `${designation} has a piece ${lengthText(longest, units)} long, longer than any stock length given` };
-    bought += best;
-    used += pieces.reduce((n, p) => n + p, 0);
+  const by = new Map<string, StockPiece[]>();
+  for (const m of members) {
+    if (m.role === "strap") continue;
+    if (!Number.isFinite(m.lengthMm) || m.lengthMm <= 0) return { percent: null, boughtMm: null, why: `${m.designation} needs a positive piece length` };
+    const pieces = by.get(m.designation) ?? [];
+    pieces.push({ key: String(pieces.length), lengthMm: m.lengthMm, count: 1 });
+    by.set(m.designation, pieces);
   }
-  return { percent: bought ? (100 * (bought - used)) / bought : 0, boughtMm: bought, why: null };
+  let bought = 0;
+  let offcut = 0;
+  for (const [designation, pieces] of by) {
+    // Compare one purchasable length per profile. The same stock planner
+    // handles length rounding, uncuttable pieces and offcuts for every trade.
+    let best: ReturnType<typeof planStock> | undefined;
+    for (const length of new Set(stockMm)) {
+      const plan = planStock({ pieces, stockMm: [length], kerfMm: 0, firstFitOnly: true });
+      if (!plan.tooLong.length && (!best || plan.boughtMm < best.boughtMm)) best = plan;
+    }
+    if (!best) {
+      const longest = pieces.reduce((n, p) => Math.max(n, p.lengthMm), 0);
+      return { percent: null, boughtMm: null, why: `${designation} has a piece ${lengthText(longest, units)} long, longer than any stock length given` };
+    }
+    bought += best.boughtMm;
+    offcut += best.offcutMm;
+  }
+  return { percent: bought ? (100 * offcut) / bought : 0, boughtMm: bought, why: null };
 }
 
 /** A limit of a product's document that is met, such as a least thickness, governs nothing: only its strengths do. */
@@ -317,10 +327,11 @@ function search(elements: Elements, el: BimElement, { settings: s, search: q, no
   const stops = new Map<string, number>();
   if (!best) for (const c of candidates) for (const what of new Set(c.standing === "failed" && c.governs && c.governs.ratio > 1 ? [`${c.governs.target}: ${c.governs.check.toLowerCase()}`] : c.reasons.slice(0, 1))) stops.set(what, (stops.get(what) ?? 0) + 1);
   const lighter = w !== null && at !== null ? at - w : null;
-  const why = outcome === "none"
+  const conclusion = outcome === "none"
     ? `Nothing listed passes.${current.standing === "feasible" ? " The framing as it is does." : ""} ${candidates.filter((c) => c.standing === "failed").length} fail, ${candidates.filter((c) => c.standing === "incomplete").length} are incomplete and ${candidates.filter((c) => c.standing === "unsupported").length} can't be framed or checked here.`
     : outcome === "keep" ? `The framing as it is passes, and nothing listed that passes is lighter: ${pounds(at ?? 0)}, against ${pounds(w ?? 0)}.`
       : `The lightest that passes: ${pounds(w ?? 0)}${lighter === null ? "" : lighter >= 0 ? `, ${pounds(lighter)} less than now` : `, ${pounds(-lighter)} more than now, which ${current.standing === "incomplete" ? "isn't settled" : "doesn't pass"}`}.`;
+  const why = exhaustive ? conclusion : `Partial search. ${best && w !== null ? `Lightest passing choice checked: ${pounds(w)}. ${outcome === "keep" ? "The current framing passes and is as light or lighter." : "Compare with the current framing before applying."}` : "No checked choice passes."} Other listed choices remain unchecked.`;
   const close = best ? candidates.filter((c) => c !== best && c.standing === "feasible" && (c.amounts.weightLb ?? Infinity) <= (w ?? 0) * (1 + q.closePercent / 100) + 0.01).map((c) => ({ id: c.id, heavierLb: (c.amounts.weightLb ?? 0) - (w ?? 0), differs: differences(best, c, units) })) : [];
   const d = designOfSet(s);
   return {
