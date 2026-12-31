@@ -34,19 +34,29 @@ function initials(name: string) {
   return (first(words[0]) + (words.length > 1 ? first(words.at(-1)) : '')).toUpperCase() || '?'
 }
 
+// People in the same direction share a rim pin. Space candidates around
+// each ring about one badge apart, including on the wider rings.
+const labelOffsets: Vec2[] = [{ x: 0, y: 0 }]
+for (let ring = 1; ring <= 5; ring++) {
+  const count = 6 * ring
+  const radius = 28 * ring
+  for (let i = 0; i < count; i++) {
+    const angle = 2 * Math.PI * i / count
+    labelOffsets.push({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) })
+  }
+}
+
 /** Keep nearby names apart, drawing a leader back to the actual position. */
 function labelAt(pin: Vec2, taken: Vec2[]) {
   // Start inside the free band so that exhausting the offsets cannot put
   // the initials back under the compass or the floor badge.
   const originY = Math.hypot(pin.x, pin.y + 109) < 30 ? -79 : Math.min(pin.y, 65)
-  for (let i = 0; i < 25; i++) {
-    const angle = i * Math.PI / 4
-    const distance = 28 * Math.ceil(i / 8)
-    const x = pin.x + distance * Math.cos(angle), y = originY + distance * Math.sin(angle)
+  for (const offset of labelOffsets) {
+    const x = pin.x + offset.x, y = originY + offset.y
     // Keep the initials and off-map pointer clear of the north marker
     // and the floor pill, including on the smallest map.
     if (Math.hypot(x, y) > 94 || Math.hypot(x, y + 109) < 30 || y > 65) continue
-    if (taken.every(p => Math.hypot(p.x - x, p.y - y) >= 26)) return { x, y }
+    if (taken.every(p => (p.x - x) ** 2 + (p.y - y) ** 2 >= 26 ** 2)) return { x, y }
   }
   return { x: pin.x, y: originY }
 }

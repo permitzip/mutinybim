@@ -92,3 +92,30 @@ test.each([false, true])('a second pin cannot cover the first initials at the sa
     expect(mark.compareDocumentPosition(labels[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   }
 })
+
+test.each([0, 90, 135, 240])('walkers in the same direction keep separate initials at bearing %i', bearing => {
+  const at = { x: 0, y: 0, z: 0 }
+  const angle = bearing * Math.PI / 180
+  const east = Math.sin(angle), north = Math.cos(angle)
+  const others = Array.from({ length: 12 }, (_, i) => {
+    const distance = 40000 + i * 3000
+    return { name: 'Walker ' + i, connection: String(i), floor: null, at: { x: east * distance, y: north * distance, z: 0 } }
+  })
+  const viewer = { onWalkMap: (publish: (frame: WalkMapFrame) => void) => { publish({ at, others, heading: 0, plan: null }) } } as unknown as ModelViewer3D
+  render(<WalkMap viewer={viewer} />)
+  const labels = screen.getAllByTestId('walk-map-peer')
+  expect(labels).toHaveLength(others.length)
+  const taken = [{ x: 0, y: 0 }]
+  for (const [i, pin] of screen.getAllByTestId('walk-map-pin').entries()) {
+    const line = pin.querySelector('line')!
+    expect(Number(line.getAttribute('x1'))).toBeCloseTo(91 * east)
+    expect(Number(line.getAttribute('y1'))).toBeCloseTo(-91 * north)
+    const x = Number(line.getAttribute('x2')), y = Number(line.getAttribute('y2'))
+    expect(labels[i]?.querySelector('text')?.parentElement).toHaveAttribute('transform', `translate(${x} ${y})`)
+    expect(Math.hypot(x, y)).toBeLessThanOrEqual(94)
+    expect(Math.hypot(x, y + 109)).toBeGreaterThanOrEqual(30)
+    expect(y).toBeLessThanOrEqual(65)
+    for (const p of taken) expect(Math.hypot(x - p.x, y - p.y)).toBeGreaterThanOrEqual(26)
+    taken.push({ x, y })
+  }
+})
