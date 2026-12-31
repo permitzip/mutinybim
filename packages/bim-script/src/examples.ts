@@ -1315,6 +1315,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["busway", "cable tray", "data hall", "profile route", "route options", "compare routes", "detour", "wall", "clearance", "blocked", "too close", "refused", "routes.comparePreview", "M-155"],
   },
   {
+    name: "route-basis-and-compare",
+    title: "Compare wrapped pipe and round duct routes, then review catalogue basis",
+    builds: "Draws a wall across a straight line and compares routes for a wrapped 2 in. copper water pipe and a 12 in. round supply duct with routes.comparePreview (accounting for real pipe OD plus insulation wrap and 12-sided round clearance). Draws the winning runs alongside an open data tray and an enclosed busway, then runs routes.reviewBasis to report the resolved catalogue row (material, schedule, OD, ID, wall thickness, standard, end types) for the pipe and explicit no_stock_product statements for the duct, tray and busway.",
+    topics: ["compare pipe routes", "round duct route options", "rect duct", "pipe insulation", "pipe OD", "outside diameter", "inside diameter", "schedule", "end types", "catalogue row", "no stock product", "cable tray", "busway", "routes.comparePreview", "routes.reviewBasis"],
+  },
+  {
     name: "route-proposals",
     title: "Three ways past a column, compared before drawing",
     builds: "Draws a 24 in. column and compares three ways to run one 3 in. drain past it with routes.reviewProposals: straight through it, round it at 1/4 in. per ft and round it at 1/8. Reports what stops each and what is still open. Draws no drain until a person gives the name of the way to use.",

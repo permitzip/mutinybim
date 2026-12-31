@@ -8440,11 +8440,11 @@ export interface RouteChoice {
 export interface RouteCompareSpec {
   /** The level the route is drawn on (its id). */
   readonly level: string;
-  /** { id, kind: "electrical.busway_path" } or "electrical.data_tray": a profile route's system. */
+  /** Profile (electrical.busway_path, electrical.data_tray), duct (supply_air, return_air, ...) or pipe (domestic_cold_water, chilled_water_supply, sanitary, vent, natural_gas, ...). */
   readonly system: RouteSpec["system"];
-  /** routes.rect(...) or routes.openRect(...). */
+  /** routes.pipe(...) for pipe, routes.round(...) / routes.rect(...) / routes.oval(...) for duct, or routes.rect(...) / routes.openRect(...) for profile. */
   readonly size: RunSize;
-  /** Centreline height above the level. The whole route stays at it. */
+  /** Centreline height above the level. */
   readonly elevation: Measure;
   readonly start: PlanPoint;
   readonly end: PlanPoint;
@@ -8452,15 +8452,23 @@ export interface RouteCompareSpec {
   readonly choices: readonly RouteChoice[];
   /** Ids of the walls and parts to keep clear of. Nothing else is measured. */
   readonly obstacles: readonly string[];
-  /** Clear distance from the route's outside to each obstruction. No default: it is the project's to set. */
+  /** Clear distance from the route's outside (including pipe OD and any external insulation wrap) to each obstruction. No default: it is the project's to set. */
   readonly minimumClearance: Measure;
   /** As routes.along's. */
   readonly fittings?: RouteSpec["fittings"];
+  /** Explicit outside wrap or inside liner for duct or pipe. Pass null to model bare duct/pipe without system-default insulation. */
+  readonly insulation?: RouteSpec["insulation"];
+  /** Gravity pipe fall ({ rise, per }), as routes.along's. */
+  readonly slope?: RouteSpec["slope"];
+  /** Gravity pipe flow direction, as routes.along's. */
+  readonly flow?: RouteSpec["flow"];
+  /** Lifted/pressurized run on a gravity pipe system, as routes.along's. */
+  readonly pumped?: RouteSpec["pumped"];
 }
 
 /**
  * clear: built, and at least minimumClearance from every obstruction named. too_close: nearer than that.
- * blocked: it runs into one. unknown: an obstruction can't be read, so it can't be shown clear.
+ * blocked: it runs into one. unknown: an obstruction or pipe OD can't be read, so it can't be shown clear.
  * refused: the kernel won't build it (for example a bend the system has no fitting for).
  */
 export type RouteChoiceStatus = "clear" | "too_close" | "blocked" | "unknown" | "refused";
@@ -8478,8 +8486,8 @@ export interface RouteChoiceResult {
   readonly fittings: number | null;
   /** Why it isn't clear, one sentence each. Empty when it is. */
   readonly reasons: readonly string[];
-  /** Obstructions nearer than minimumClearance, nearest first. gap is null where the route runs into it. */
-  readonly near: readonly { readonly id: string; readonly name: string; readonly gap: Measure | null }[];
+  /** Obstructions nearer than minimumClearance, nearest first. gap is null where the route runs into it; leastGap is set when a round/oval section's 12-sided measurement differs from its true curve. */
+  readonly near: readonly { readonly id: string; readonly name: string; readonly gap: Measure | null; readonly leastGap?: Measure }[];
   /** Give this to routes.along once a person has picked the choice. */
   readonly route: RouteSpec;
 }
@@ -8497,6 +8505,90 @@ export interface RouteComparison {
   /** The one clear choice ranked first. Null when none is clear or two or more tie. */
   readonly best: string | null;
   /** What this didn't look at. */
+  readonly notChecked: readonly string[];
+}
+export type RouteBasisStatus = "catalogue_row" | "envelope_only" | "size_not_in_catalogue" | "no_stock_product";
+export interface RouteBasisEndType { readonly id: string; readonly label: string }
+export interface RouteBasisInsulation {
+  readonly kind: "wrap" | "liner";
+  readonly thicknessMm: number;
+  readonly material: string | null;
+  readonly rValue: number | null;
+  readonly surface: "faced" | "spray_coated" | null;
+}
+export type RouteBasisAuthoredSize =
+  | { readonly shape: "rect"; readonly widthMm: number; readonly heightMm: number; readonly openWallMm?: number }
+  | { readonly shape: "oval"; readonly widthMm: number; readonly heightMm: number }
+  | { readonly shape: "round"; readonly diameterMm: number }
+  | { readonly shape: "pipe"; readonly nominalMm: number; readonly material: PipeMaterial; readonly spec: string | null; readonly materialId: string | null }
+  | { readonly shape: "conduit"; readonly tradeSizeMm: number; readonly productType: string };
+export type RouteBasisEnvelope =
+  | { readonly shape: "rect"; readonly widthMm: number; readonly heightMm: number }
+  | { readonly shape: "oval"; readonly widthMm: number; readonly heightMm: number }
+  | { readonly shape: "round"; readonly diameterMm: number };
+export interface RouteBasisSizeResolution {
+  readonly basis: RouteBasisStatus;
+  readonly reason: string | null;
+  readonly authoredSize: RouteBasisAuthoredSize;
+  readonly productId: string | null;
+  readonly productName: string | null;
+  readonly standard: string | null;
+  readonly materialId: string | null;
+  readonly materialName: string | null;
+  readonly schedule: string | null;
+  readonly scheduleLabel: string | null;
+  readonly pressureClass: string | null;
+  readonly nominalMm: number | null;
+  readonly nominalLabel: string | null;
+  readonly outsideDiameterMm: number | null;
+  readonly insideDiameterMm: number | null;
+  readonly wallThicknessMm: number | null;
+  readonly envelopeBasis: "standard" | "upper_bound" | null;
+  readonly endTypes: readonly RouteBasisEndType[];
+  readonly defaultEndType: RouteBasisEndType | null;
+  readonly outerEnvelope: RouteBasisEnvelope | null;
+  readonly clearInside: RouteBasisEnvelope | null;
+}
+export interface RouteBasisPort extends RouteBasisSizeResolution { readonly id: string }
+export interface RouteBasisMember extends RouteBasisSizeResolution {
+  readonly id: string;
+  readonly kind: "run_segment" | "run_fitting";
+  readonly systemId: string;
+  readonly systemKind: string | null;
+  readonly domain: Extract<EditCommand, { type: "route_run" }>["domain"];
+  readonly levelId: string;
+  readonly insulation: RouteBasisInsulation | null;
+  readonly fittingType?: string;
+  readonly family?: string | null;
+  readonly familyName?: string | null;
+  readonly joint?: RouteBasisEndType | null;
+  readonly ports?: readonly RouteBasisPort[];
+}
+export interface RouteBasisInput {
+  readonly system?: string;
+  readonly members?: readonly string[];
+}
+export interface RouteBasisReview {
+  readonly kind: "native_route_basis_review";
+  readonly revision: number;
+  readonly system: {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: string;
+    readonly domain: Extract<EditCommand, { type: "route_run" }>["domain"];
+    readonly discipline: string;
+    readonly reviewDiscipline: string;
+  } | null;
+  readonly members: readonly RouteBasisMember[];
+  readonly excluded: readonly { readonly id: string; readonly reason: "missing" | "not_a_route_piece" | "different_system" }[];
+  readonly counts: {
+    readonly total: number;
+    readonly catalogueRow: number;
+    readonly envelopeOnly: number;
+    readonly sizeNotInCatalogue: number;
+    readonly noStockProduct: number;
+  };
+  readonly message: string;
   readonly notChecked: readonly string[];
 }
 export interface TrimExtendRunsOptions {

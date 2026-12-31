@@ -68,6 +68,18 @@ export * from "./kit-routes";
 export type { DrawnProposal, RouteCheckAnswer, RouteCheckOutcome, RouteProposal, RouteProposalFinding, RouteProposalResult, RouteProposalReview, RouteProposalStatus, RouteReviewSpec, RouteSubject, RouteSubjectResult } from "./kit-route-proposals";
 export type { ConduitRouteCandidate, ConduitRouteEnd, ConduitRouteNeighbour, ConduitRouteStatus, ConduitRouteSuggestions, ConduitRouteSuggestionSpec } from "./kit-conduit-routes";
 export type { RouteChoice, RouteChoiceResult, RouteChoiceStatus, RouteCompareSpec, RouteComparison } from "./kit-route-compare";
+export type {
+  RouteBasisAuthoredSize,
+  RouteBasisEndType,
+  RouteBasisEnvelope,
+  RouteBasisInput,
+  RouteBasisInsulation,
+  RouteBasisMember,
+  RouteBasisPort,
+  RouteBasisReview,
+  RouteBasisSizeResolution,
+  RouteBasisStatus,
+} from "@permitzip/bim-kernel";
 export * from "./kit-building";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type { FitWallsSpec, ScanDeviationReport, ScanDeviationSpec, ScanLinkRead, ScanSlice, WallCandidate } from "./kit-scan";

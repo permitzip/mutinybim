@@ -1198,6 +1198,7 @@ routes.reachableFrom :: reachableFrom(ctx: ScriptContext, options: ReachableFrom
 routes.rect :: rect(width: Measure, height: Measure): RunSize
 routes.removeBranch :: removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: "disconnect" | "cascade"; openEnds?: "refuse" | "cap" | "leave"; keepTakeoff?: boolean }): { removedIds: readonly string[]; openPorts: readonly { elementId: string; port: string }[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
 routes.resize :: resize(ctx: ScriptContext, opts: ResizeRunsOptions): void
+routes.reviewBasis :: reviewBasis(ctx: ScriptContext, input: RouteBasisInput): RouteBasisReview
 routes.reviewPipeBody :: reviewPipeBody(size: RunSize, drawnDiameter: Measure): { readonly status: "matches" | "review_required" | "incompatible"; readonly product: string; readonly nominalMm: number; readonly drawnMm: number; readonly outsideMm: number; readonly clearanceLossMm: number } | null
 routes.reviewProposals :: reviewProposals(ctx: ScriptContext, spec: RouteReviewSpec): RouteProposalReview
 routes.reviewSelection :: reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview

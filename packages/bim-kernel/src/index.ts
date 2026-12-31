@@ -193,6 +193,7 @@ export * from "./routing/run-index";
 export * from "./routing/validate";
 export * from "./routing/takeoff-faces";
 export * from "./routing/route-review";
+export * from "./routing/route-basis";
 export * from "./routing/derive";
 export * from "./routing/terminal-flow";
 export * from "./routing/fittings/library";
