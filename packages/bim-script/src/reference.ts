@@ -17808,6 +17808,90 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type Ashrae621OccupancyCategory =
+  | "office_space"
+  | "conference_meeting"
+  | "reception_areas"
+  | "lobby_main_entry"
+  | "corridor"
+  | "classroom_ages_9_plus"
+  | "lecture_classroom"
+  | "computer_lab"
+  | "library"
+  | "retail_sales"
+  | "restaurant_dining"
+  | "cafeteria_fast_food"
+  | "kitchen_cooking"
+  | "gymnasium_sports_arena"
+  | "health_club_aerobics"
+  | "hotel_bedroom_living"
+  | "auditorium_seating"
+  | "museum_galleries"
+  | "warehouse_storage"
+  | "shipping_receiving"
+  | "science_lab"
+  | "medical_exam_room"
+  | "multipurpose_assembly"
+  | "break_room"
+  | "electrical_mechanical_room"
+  | "telephone_data_entry";
+
+export type Ashrae621AirDistribution =
+  | "ceiling_cool_supply"
+  | "ceiling_warm_supply_low_deltaT"
+  | "ceiling_warm_supply_high_deltaT_ceiling_return"
+  | "floor_cool_supply_ceiling_return"
+  | "floor_warm_supply_floor_return"
+  | "makeup_supply_opposite_exhaust"
+  | "makeup_supply_near_exhaust";
+
+export type Ashrae621SystemType = "single_zone" | "dedicated_100_oa" | "multi_zone_recirculating";
+
+export type Ashrae621EvMethod = "appendix_a" | "simplified_table_6_5";
+
+export interface Ashrae621CustomRatesSpec {
+  readonly rpCfmPerPerson: number;
+  readonly raCfmPerSqft: number;
+  readonly source: string;
+  readonly airClass?: 1 | 2 | 3 | 4;
+}
+
+export interface Ashrae621VrpZoneSpec {
+  readonly zoneId: string;
+  readonly name: string;
+  readonly occupancyCategory?: Ashrae621OccupancyCategory;
+  readonly customRates?: Ashrae621CustomRatesSpec;
+  readonly areaFt2: number;
+  readonly occupants?: number;
+  readonly occupantSource?: "explicit" | "table_default";
+  readonly airDistribution?: Ashrae621AirDistribution;
+  readonly ezOverride?: number;
+  readonly ezSource?: string;
+  readonly primaryAirflowVpzCfm?: number;
+  readonly primaryAirFractionEp?: number;
+  readonly secondaryRecirculationEr?: number;
+}
+
+export interface Ashrae621VrpSpec {
+  readonly systemType: Ashrae621SystemType;
+  readonly systemLabel?: string;
+  readonly evMethod?: Ashrae621EvMethod;
+  readonly systemPopulation?: number;
+  readonly occupantDiversityD?: number;
+  readonly systemPrimaryAirflowVpsCfm?: number;
+  readonly designOaIntakeCfm?: number;
+  readonly zones: readonly Ashrae621VrpZoneSpec[];
+}
+
+export interface Ashrae621VrpBlockSpec extends Ashrae621VrpSpec {
+  readonly mark?: string;
+}
+
+export interface Ashrae621VrpBlock {
+  readonly template: "mech.ashrae621_vrp";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
 
 /** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */

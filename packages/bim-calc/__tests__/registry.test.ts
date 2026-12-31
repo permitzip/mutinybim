@@ -135,6 +135,7 @@ describe("the catalogue", () => {
       "electrical.photometrics_egress",
       "electrical.photometrics_normal",
       "electrical.photometrics_site",
+      "mech.ashrae621_vrp",
       "mech.building_envelope_summary",
       "mech.dryer_exhaust_length",
       "mech.duct_acoustics",

@@ -35,6 +35,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.fabricDuct`](#mechanicalfabricduct): Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow.
 - [`mechanical.fabricDuctOutlets`](#mechanicalfabricductoutlets): The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down).
 - [`mechanical.dwellingVentilation`](#mechanicaldwellingventilation): The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s.
+- [`mechanical.ashrae621Vrp`](#mechanicalashrae621vrp): ASHRAE Standard 62.1-2022 Ventilation Rate Procedure (VRP) outdoor air calculator (`mech.ashrae621_vrp`) for single-zone (§6.2.3), 100% outdoor air (§6.2.4), and multi-zone recirculating (§6.2.5 and Normative Appendix A) systems.
+- [`mechanical.ashrae621VrpBlock`](#mechanicalashrae621vrpblock): Builds `{ template: "mech.ashrae621_vrp", options }` for placing a live ASHRAE 62.1-2022 VRP ventilation calculation table on a drawing sheet with `documents.placeCalcBlock`.
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
@@ -2343,6 +2345,86 @@ export default defineScript({
     check("Bedrooms not given", { edition: "2022", unitSystem: "ip", spaces: [home] });
     check("Infiltration credit asked for", { ...twoBedroom, spaces: [home], adjustments: ["infiltration_credit"] });
     ctx.label("Apartment ventilation airflow");
+  },
+});
+```
+
+</details>
+
+## mechanical.ashrae621Vrp
+
+ASHRAE Standard 62.1-2022 Ventilation Rate Procedure (VRP) outdoor air calculator (`mech.ashrae621_vrp`) for single-zone (§6.2.3), 100% outdoor air (§6.2.4), and multi-zone recirculating (§6.2.5 and Normative Appendix A) systems. Supports 26 published Table 6-1 occupancy categories or explicit sourced customRates, Table 6-4 air distribution effectiveness Ez (or explicit ezOverride), occupant diversity D = Ps / sum(Pz), Table 6-5 simplified Ev interpolation (max Zpz <= 0.55) or Normative Appendix A Eq. A-2 exact Evz/Ev with critical zone identification, required outdoor air intake Vot, %OA, and optional designOaIntakeCfm PASS/FAIL check. Fail-closed on infeasible zones (Voz > Vpz), Ps > sum(Pz), or max(Zpz) > 0.55 under Table 6-5. Edits nothing; put `mech.ashrae621_vrp` in reads.calc.
+
+```ts
+ashrae621Vrp(ctx: ScriptContext, spec: Ashrae621VrpSpec): RunResult
+```
+
+Topics: mechanical, hvac, ventilation, outdoor air, ASHRAE 62.1, VRP, ventilation rate procedure, Table 6-1, Table 6-4, Table 6-5, Appendix A, multi-zone, Vbz, Voz, Vou, Vot, Zpz, Ev, mech.ashrae621_vrp
+
+Search phrases: ASHRAE 62.1 ventilation rate procedure, calculate multi-zone outdoor air intake Vot and Ev
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.ashrae621_vrp"] },
+  parameters: {},
+  run(ctx) {
+    const res = mechanical.ashrae621Vrp(ctx, {
+      systemType: "multi_zone_recirculating",
+      systemLabel: "AHU-1",
+      evMethod: "appendix_a",
+      systemPopulation: 34,
+      designOaIntakeCfm: 650,
+      zones: [
+        { zoneId: "z1", name: "Open Office", occupancyCategory: "office_space", areaFt2: 4000, occupants: 20, primaryAirflowVpzCfm: 3200 },
+        { zoneId: "z2", name: "Conference", occupancyCategory: "conference_meeting", areaFt2: 500, occupants: 20, primaryAirflowVpzCfm: 400 },
+        { zoneId: "z3", name: "Corridor", occupancyCategory: "corridor", areaFt2: 1000, occupants: 0, primaryAirflowVpzCfm: 400 },
+      ],
+    });
+    if (!res.ok) throw new Error(res.reason);
+    ctx.report("ASHRAE 62.1 VRP", { values: res.run.values });
+  },
+});
+```
+
+</details>
+
+## mechanical.ashrae621VrpBlock
+
+Builds `{ template: "mech.ashrae621_vrp", options }` for placing a live ASHRAE 62.1-2022 VRP ventilation calculation table on a drawing sheet with `documents.placeCalcBlock`. Renders System Summary (Vou, Vps, Xs, critical zone, Ev, Vot, %OA, PASS/FAIL), Zone-by-Zone Schedule, and code citations using the same schema and solver as `mechanical.ashrae621Vrp`.
+
+```ts
+ashrae621VrpBlock(spec: Ashrae621VrpBlockSpec): Ashrae621VrpBlock
+```
+
+Topics: mechanical, hvac, ventilation, ASHRAE 62.1, VRP, calc block, live block, sheet, placeCalcBlock, ventilation schedule, mech.ashrae621_vrp
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "M-601", name: "ASHRAE 62.1 VRP SCHEDULE" });
+    const blk = mechanical.ashrae621VrpBlock({
+      mark: "AHU-1",
+      systemType: "multi_zone_recirculating",
+      systemLabel: "AHU-1",
+      evMethod: "appendix_a",
+      systemPopulation: 34,
+      designOaIntakeCfm: 650,
+      zones: [
+        { zoneId: "z1", name: "Open Office", occupancyCategory: "office_space", areaFt2: 4000, occupants: 20, primaryAirflowVpzCfm: 3200 },
+        { zoneId: "z2", name: "Conference", occupancyCategory: "conference_meeting", areaFt2: 500, occupants: 20, primaryAirflowVpzCfm: 400 },
+      ],
+    });
+    documents.placeCalcBlock(ctx, sh, blk.template, { x: units.mm(25), y: units.mm(25) }, { title: "ASHRAE 62.1-2022 VRP", options: blk.options });
   },
 });
 ```

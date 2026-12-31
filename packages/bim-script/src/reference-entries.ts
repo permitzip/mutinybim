@@ -8977,6 +8977,47 @@ export default defineScript({
     searchPhrases: ["how much fresh air does an apartment need", "whole-house ventilation rate"],
   },
   {
+    name: "mechanical.ashrae621Vrp",
+    summary: "ASHRAE Standard 62.1-2022 Ventilation Rate Procedure (VRP) outdoor air calculator (`mech.ashrae621_vrp`) for single-zone (§6.2.3), 100% outdoor air (§6.2.4), and multi-zone recirculating (§6.2.5 and Normative Appendix A) systems. Supports 26 published Table 6-1 occupancy categories or explicit sourced customRates, Table 6-4 air distribution effectiveness Ez (or explicit ezOverride), occupant diversity D = Ps / sum(Pz), Table 6-5 simplified Ev interpolation (max Zpz <= 0.55) or Normative Appendix A Eq. A-2 exact Evz/Ev with critical zone identification, required outdoor air intake Vot, %OA, and optional designOaIntakeCfm PASS/FAIL check. Fail-closed on infeasible zones (Voz > Vpz), Ps > sum(Pz), or max(Zpz) > 0.55 under Table 6-5. Edits nothing; put `mech.ashrae621_vrp` in reads.calc.",
+    signature: "ashrae621Vrp(ctx: ScriptContext, spec: Ashrae621VrpSpec): RunResult",
+    example: layout(`    const res = mechanical.ashrae621Vrp(ctx, {
+      systemType: "multi_zone_recirculating",
+      systemLabel: "AHU-1",
+      evMethod: "appendix_a",
+      systemPopulation: 34,
+      designOaIntakeCfm: 650,
+      zones: [
+        { zoneId: "z1", name: "Open Office", occupancyCategory: "office_space", areaFt2: 4000, occupants: 20, primaryAirflowVpzCfm: 3200 },
+        { zoneId: "z2", name: "Conference", occupancyCategory: "conference_meeting", areaFt2: 500, occupants: 20, primaryAirflowVpzCfm: 400 },
+        { zoneId: "z3", name: "Corridor", occupancyCategory: "corridor", areaFt2: 1000, occupants: 0, primaryAirflowVpzCfm: 400 },
+      ],
+    });
+    if (!res.ok) throw new Error(res.reason);
+    ctx.report("ASHRAE 62.1 VRP", { values: res.run.values });`, '{ calc: ["mech.ashrae621_vrp"] }'),
+    topics: ["mechanical", "hvac", "ventilation", "outdoor air", "ASHRAE 62.1", "VRP", "ventilation rate procedure", "Table 6-1", "Table 6-4", "Table 6-5", "Appendix A", "multi-zone", "Vbz", "Voz", "Vou", "Vot", "Zpz", "Ev", "mech.ashrae621_vrp"],
+    searchPhrases: ["ASHRAE 62.1 ventilation rate procedure", "calculate multi-zone outdoor air intake Vot and Ev"],
+  },
+  {
+    name: "mechanical.ashrae621VrpBlock",
+    summary: "Builds `{ template: \"mech.ashrae621_vrp\", options }` for placing a live ASHRAE 62.1-2022 VRP ventilation calculation table on a drawing sheet with `documents.placeCalcBlock`. Renders System Summary (Vou, Vps, Xs, critical zone, Ev, Vot, %OA, PASS/FAIL), Zone-by-Zone Schedule, and code citations using the same schema and solver as `mechanical.ashrae621Vrp`.",
+    signature: "ashrae621VrpBlock(spec: Ashrae621VrpBlockSpec): Ashrae621VrpBlock",
+    example: layout(`    const sh = documents.sheet(ctx, { number: "M-601", name: "ASHRAE 62.1 VRP SCHEDULE" });
+    const blk = mechanical.ashrae621VrpBlock({
+      mark: "AHU-1",
+      systemType: "multi_zone_recirculating",
+      systemLabel: "AHU-1",
+      evMethod: "appendix_a",
+      systemPopulation: 34,
+      designOaIntakeCfm: 650,
+      zones: [
+        { zoneId: "z1", name: "Open Office", occupancyCategory: "office_space", areaFt2: 4000, occupants: 20, primaryAirflowVpzCfm: 3200 },
+        { zoneId: "z2", name: "Conference", occupancyCategory: "conference_meeting", areaFt2: 500, occupants: 20, primaryAirflowVpzCfm: 400 },
+      ],
+    });
+    documents.placeCalcBlock(ctx, sh, blk.template, { x: units.mm(25), y: units.mm(25) }, { title: "ASHRAE 62.1-2022 VRP", options: blk.options });`, '{ levels: true, kinds: ["sheet"] }'),
+    topics: ["mechanical", "hvac", "ventilation", "ASHRAE 62.1", "VRP", "calc block", "live block", "sheet", "placeCalcBlock", "ventilation schedule", "mech.ashrae621_vrp"],
+  },
+  {
     name: "mechanical.dryerExhaustLength",
     summary: "Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions. Name the route's two ends, the dryer (or the first duct after its transition duct) and the outlet terminal, or give the duct as `pieces`. You give the allowed length, the diameter it is for and each elbow's allowance with their source: none is built in, because they differ. Straight duct is measured between fitting faces, and an elbow's allowance stands for the whole elbow. On ok, run.values has straight_ft, elbows, fitting_allowance_ft, transition_duct_ft, developed_ft, allowable_ft, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. An open joint, a branch, a size change, a fan the basis isn't for, an elbow with no allowance or anything left unsaid gives `Not verified` with the reason in run.issues. Say 0 for no transition duct and no duct inside the terminal. Compared before rounding. Edits nothing, never looks for dryers, and doesn't check material, joints, where the duct ends, makeup air or airflow. Put `mech.dryer_exhaust_length` in reads.calc.",
     signature: "dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult",

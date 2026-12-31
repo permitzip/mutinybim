@@ -83,6 +83,7 @@ import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdi
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
+import { ashrae621Vrp, ashrae621VrpBlock, type Ashrae621VrpBlock, type Ashrae621VrpBlockSpec, type Ashrae621VrpSpec } from "./kit-ashrae621-vrp";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
 import { ductCutList, exportDuctBlanks, saveDuctCutList, type DuctCutListReport, type DuctCutListSettings, type ExportDuctBlanksSpec, type SavedDuctCutList } from "./kit-duct-blanks";
 import { fabricDuct, fabricDuctOutlets, type FabricDuctOutletsResult, type FabricDuctOutletsSpec, type FabricDuctResult, type FabricDuctSpec } from "./kit-fabric-duct";
@@ -2745,6 +2746,24 @@ export const mechanical = {
    */
   dwellingVentilation(ctx: ScriptContext, spec: DwellingVentilationSpec): RunResult {
     return dwellingVentilation(ctx, spec);
+  },
+
+  /**
+   * ASHRAE 62.1-2022 Ventilation Rate Procedure (VRP) outdoor air calculator for
+   * single-zone (§6.2.3), 100%-OA (§6.2.4), and multi-zone recirculating (§6.2.5
+   * and Normative Appendix A) systems. Edits nothing. Needs `mech.ashrae621_vrp`
+   * in `reads.calc`.
+   */
+  ashrae621Vrp(ctx: ScriptContext, spec: Ashrae621VrpSpec): RunResult {
+    return ashrae621Vrp(ctx, spec);
+  },
+
+  /**
+   * Builds `{ template: "mech.ashrae621_vrp", options }` for placing a live
+   * ASHRAE 62.1-2022 VRP calculation table on a sheet with `documents.placeCalcBlock`.
+   */
+  ashrae621VrpBlock(spec: Ashrae621VrpBlockSpec): Ashrae621VrpBlock {
+    return ashrae621VrpBlock(spec);
   },
 
   /**
