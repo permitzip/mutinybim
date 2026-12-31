@@ -20,6 +20,7 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { lpdCompliance, lpdComplianceBlock } from "./kit-lpd-compliance";
+import { annualDaylightStudy } from "./kit-annual-daylight";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -42,6 +43,19 @@ export type {
   LpdSpaceSpec,
   LpdSpaceType,
 } from "./kit-lpd-compliance";
+export type {
+  AnnualDaylightNoteCode,
+  AnnualDaylightOccupiedHoursSpec,
+  AnnualDaylightRoomResult,
+  AnnualDaylightSiteSpec,
+  AnnualDaylightSiteSummary,
+  AnnualDaylightStudyResult,
+  AnnualDaylightStudySpec,
+  AnnualDaylightThresholdsSpec,
+  AnnualDaylightUnstudiedRoom,
+  AnnualDaylightWeatherSummary,
+  HourlySkyPoint,
+} from "./kit-annual-daylight";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -920,6 +934,7 @@ export const electrical = {
   transformerCandidates,
   lpdCompliance,
   lpdComplianceBlock,
+  annualDaylightStudy,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);
