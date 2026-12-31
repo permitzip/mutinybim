@@ -25,4 +25,14 @@ it("keeps distinct connection labels and designators separate at equal load", ()
   expect(rows).toContainEqual(["R1", "5-15R", "2", ["a", "d"]]);
   expect(rows).toContainEqual(["R1", "5-20R", "1", ["b"]]);
   expect(rows).toContainEqual(["R2", "5-15R", "1", ["c"]]);
+
+  // A custom column must not print one member's mark for the whole group.
+  const template = builtinFormTemplate("connection_types");
+  const columns = [{ heading: "Outlet", value: "{designator}[ / {mark}]" }, { heading: "Qty", value: "{count}" }];
+  const individual = evaluateFormSchedule(b.head, { kind: "connection_types",
+    template: { ...template, body: { ...template.body, columns } } });
+  expect(individual.grid.rows).toHaveLength(4);
+  expect(individual.grid.rows).toContainEqual(["R1 / a", "1"]);
+  expect(individual.grid.rows).toContainEqual(["R1 / d", "1"]);
+  expect(individual.grid.rowIds).toContainEqual(["d"]);
 });
