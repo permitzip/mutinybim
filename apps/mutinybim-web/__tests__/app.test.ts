@@ -2066,6 +2066,13 @@ describe("models made from the sample starter", () => {
     expect((await fetch(`${base}/api/thermal/run?model=${id}`, { method: "POST", headers: { origin: base } })).status).toBe(401);
     expect((await fetch(`${base}/api/thermal/envelope?model=${id}`, { headers: { cookie: strangerCookie } })).status).toBe(404);
 
+    const room = `${base}/api/thermal/room-field?model=${id}`;
+    expect((await fetch(room)).status).toBe(401);
+    expect((await fetch(room, { headers: { cookie: strangerCookie } })).status).toBe(404);
+    const absent = await fetch(room, { headers: { cookie: ownerCookie } });
+    expect(absent.status).toBe(204);
+    expect(absent.headers.get("cache-control")).toContain("no-store");
+
     // Envelope summary returns ASHRAE 90.1 assemblies & space internal loads
     const envResp = await fetch(`${base}/api/thermal/envelope?model=${id}`, { headers: { cookie: ownerCookie } });
     expect(envResp.status).toBe(200);

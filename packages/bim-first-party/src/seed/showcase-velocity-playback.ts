@@ -16,7 +16,7 @@ export function velocityPlans(): Command[] {
     { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Occupied seats    occupied-air-speed checks all frames on the lower velocity plan." }] }] },
     { type: "create_text_note", itemId: "note-seat-radiation", ownerId: sheetId, at: { x: 297, y: 77 }, width: 228, textSize: 2.8,
-      paragraphs: [{ runs: [{ text: "Room CFD in 3D    Request room-exchange, then open the operator’s --viewer file in Thermal and Loads." }] }] },
+      paragraphs: [{ runs: [{ text: "Room CFD in 3D    Request room-exchange. Open the released temperature cloud in Thermal and Loads." }] }] },
     { type: "create_text_note", itemId: "note-room-boundaries", ownerId: sheetId, at: { x: 297, y: 26 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "EnergyPlus    Match room-boundaries node times. Review mixed outdoor air in room-exchange." }] }] },
     { type: "create_text_note", itemId: "note-cfd-mesh-check", ownerId: sheetId, at: { x: 58, y: 43 }, width: 228, textSize: 2.8,

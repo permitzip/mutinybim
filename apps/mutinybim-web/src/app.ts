@@ -70,6 +70,7 @@ import {
 import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { presenceSender, principalForAgentKey, readClientMessage, type ClientMessage, type HubConnection } from "@permitzip/bim-sync";
+import { releasedRoomField } from "../../../packages/bim-editor/demo/room-field-store";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
 import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { VIEW_ONLY_PROPOSE_REFUSAL, WebProposals, webProposalPreviewSchema, webProposalStartSchema, webProposalStopSchema, type WebLinkedReader } from "./ifc-proposals";
@@ -3902,7 +3903,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
 
     // Authenticated thermal simulation, ASHRAE 90.1/183 envelope summary, and EnergyPlus 26.1 epJSON export.
-    if (pathname === "/api/thermal/run" || pathname === "/api/thermal/envelope" || pathname === "/api/thermal/epjson") {
+    if (pathname === "/api/thermal/room-field" || pathname === "/api/thermal/run" || pathname === "/api/thermal/envelope" || pathname === "/api/thermal/epjson") {
       if (!user) return json(res, 401, { error: "You are signed out. Log in again." });
       const rawModelId = (url.searchParams.get("model") ?? "").trim();
       if (!rawModelId) return json(res, 400, { error: "Pass ?model=<model id>." });
@@ -3911,6 +3912,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!await models.copyAdmission(model.id, rawModelId, user.id, access !== "view")) return json(res, 404, { error: "No such branch on this model." });
       const head = await models.headFor(model.id, rawModelId);
       if (!head) return json(res, 404, { error: "No such branch on this model." });
+
+      if (method === "GET" && pathname === "/api/thermal/room-field") {
+        const field = await releasedRoomField(head,rawModelId);
+        return send(res, field ? 200 : 204, "application/json", field ?? "", { "cache-control":"private, no-store" });
+      }
 
       if (method === "POST" && pathname === "/api/thermal/run") {
         const compiled = compileModelToEpJson(head);

@@ -142,9 +142,10 @@ export async function localStudy(planFile,caseFile,signal,html=false,viewer=fals
 
 async function main() {
   const html = process.argv.length===5 && process.argv[4]==="--html";
-  const viewer = process.argv.length===5 && process.argv[4]==="--viewer";
+  const publish = process.argv.length===5 && process.argv[4]==="--publish";
+  const viewer = publish || (process.argv.length===5 && process.argv[4]==="--viewer");
   if ((!html && !viewer && process.argv.length !== 4) || !process.stdin.isTTY || !process.stderr.isTTY) {
-    process.stderr.write("Use a human terminal: node --import tsx tools/room-cfd/room-review.mjs plan.json current.json [--html|--viewer]\n");
+    process.stderr.write("Use a human terminal: node --import tsx tools/room-cfd/room-review.mjs plan.json current.json [--html|--viewer|--publish]\n");
     process.exitCode = 2;
     return;
   }
@@ -153,6 +154,8 @@ async function main() {
   process.once("SIGINT",stop);
   process.once("SIGTERM",stop);
   try {
+    if (publish && !process.env.MUTINYBIM_ROOM_RELEASES) throw Error("Set a private release directory.");
+    if (publish) process.stderr.write("This will share the field with readers of this model copy.\n");
     const result = await localStudy(process.argv[2],process.argv[3],cancel.signal,html,viewer);
     if (html || viewer) {
       const output = html ? result.html : result.viewer;
@@ -161,7 +164,11 @@ async function main() {
         process.exitCode = 1;
         return;
       }
-      process.stdout.write(output);
+      if (publish) {
+        const { publishRoomField } = await import("../../packages/bim-editor/demo/room-field-store.ts");
+        await publishRoomField(process.env.MUTINYBIM_ROOM_RELEASES,output);
+        process.stdout.write("Released. Open Room CFD in 3D in Thermal and Loads.\n");
+      } else process.stdout.write(output);
       return;
     }
     process.stdout.write(JSON.stringify(result)+"\n");

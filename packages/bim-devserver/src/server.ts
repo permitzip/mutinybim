@@ -52,6 +52,7 @@ import { loadLocalOptInAddOns } from "../../bim-mcp/src/local/opt-in";
 import { starterModel } from "../../bim-mcp/src/local/starter-model";
 import { AnalyticalDesignDaySolver, compileModelToEpJson, extractThermalEnvelopeAndAssumptions, HttpThermalSolver, preflightEpJson } from "../../bim-pack-thermal/src";
 import { buildSampleMarketGas } from "../../bim-kernel/__tests__/fixtures/sample-market-gas";
+import { releasedRoomField } from "../../bim-editor/demo/room-field-store";
 import { createEditorDemo, type EditorDemo } from "../../bim-editor/demo/server";
 import { createElectricalDemoModel } from "./electrical-demo";
 import { createArchOverhaulDemoModel } from "./arch-overhaul-demo";
@@ -581,6 +582,13 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
       : { action: "decline" });
     return send(res, result.ok ? 200 : 409, "application/json", JSON.stringify(result));
   }
+  if (req.method === "GET" && url.pathname === "/api/thermal/room-field") {
+    const copyId = url.searchParams.get("model");
+    const served = copyId && await models.open(copyId);
+    const field = served && copyId && await releasedRoomField(await served.sequencer.head(),copyId);
+    return send(res, field ? 200 : 204, "application/json", field ?? "", { "cache-control":"private, no-store" });
+  }
+
   if (req.method === "POST" && url.pathname === "/api/thermal/run") {
     const targetModelId = url.searchParams.get("model") ?? mainModelId;
     const served = await models.open(targetModelId);

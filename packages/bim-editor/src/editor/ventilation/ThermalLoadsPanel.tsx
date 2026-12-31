@@ -98,7 +98,7 @@ const LazyPerformanceLibraryPanel = lazy(() =>
   import('./PerformanceLibraryPanel').then((m) => ({ default: m.PerformanceLibraryPanel })),
 )
 
-export interface ThermalLoadsPanelProps extends Pick<RailSectionProps, 'viewRequest' | 'vectorViewer' | 'scalarViewer' | 'onOpenModel3d'> {
+export interface ThermalLoadsPanelProps extends Pick<RailSectionProps, 'viewRequest' | 'fieldModelId' | 'vectorViewer' | 'scalarViewer' | 'onOpenModel3d'> {
   /** Null while the model is loading. */
   readonly model: ModelState | null
   readonly error?: string | null
@@ -1208,6 +1208,7 @@ export function buildThermalLoadCommands(model: ModelState, snapshot: ThermalPan
  * preview + external solver hook), coil check, and ASHRAE 62.1 multi-zone Ev.
  */
 export function ThermalLoadsPanel({
+  fieldModelId,
   vectorViewer,
   scalarViewer,
   onOpenModel3d,
@@ -1583,7 +1584,7 @@ export function ThermalLoadsPanel({
         </p>
       ) : null}
 
-      <RoomFieldPanel key={viewRequest?.nonce} model={model} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d}>
+      <RoomFieldPanel fieldModelId={fieldModelId} key={viewRequest?.nonce} model={model} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d}>
         <VelocityPlaybackPanel model={model} initialPlanId={viewRequest?.viewId} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d} />
       </RoomFieldPanel>
       <Tabs defaultValue="loads" className="flex flex-col gap-3">

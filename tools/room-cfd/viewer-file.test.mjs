@@ -63,3 +63,30 @@ test("do not export failed runs or display stale, malformed or shifted fields",(
   model.elements.occupied.version++;
   assert.throws(()=>open(file),/geometry changed/);
 });
+
+test("published fields are readable only for the exact saved model copy and revision",async t=>{
+  const { mkdtemp, readdir, rm, writeFile, symlink, rename } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { publishRoomField, releasedRoomField } = await import("../../packages/bim-editor/demo/room-field-store.ts");
+  const root = await mkdtemp(join(tmpdir(),"test-room-fields-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const model = site(), text = viewerFile(record,model);
+  const read = (m=model,key="test")=>releasedRoomField(m,key,root);
+  assert.equal(await read(),null);
+  await publishRoomField(root,text);
+  assert.deepEqual(JSON.parse(await read()),JSON.parse(text));
+  assert.equal(await read(model,"test~copy"),null);
+  assert.equal(await read({...model,revision:2}),null);
+  const changed = site();
+  changed.elements.occupied.ceilingHeightMm = 2230;
+  assert.equal(await read(changed),null);
+  const path = join(root,(await readdir(root))[0]);
+  await rename(path,path+".bak");
+  await symlink(path+".bak",path);
+  assert.equal(await read(),null);
+  await publishRoomField(root,text);
+  await writeFile(path,"{}");
+  assert.equal(await read(),null);
+  await assert.rejects(publishRoomField(root,"{}"));
+});

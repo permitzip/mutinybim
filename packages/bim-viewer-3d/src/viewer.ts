@@ -6,6 +6,8 @@
  */
 import * as THREE from "three";
 import { ScalarField, type ScalarFieldFrame } from "./scalar-field";
+import { drawTemperatureContext } from "./temperature-context";
+import { TemperatureCloud, type TemperatureSeries } from "./temperature-cloud";
 import { VectorField, type VectorSymbol } from "./vector-field";
 import { holdStill, isLineSegments, isMesh } from "./scene-objects";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
@@ -996,6 +998,7 @@ export class ModelViewer3D {
   private cropOn = true;
   private cropCaps: CropCaps | null = null;
   private assetCapsDirty = false;
+  private cloud: TemperatureCloud | null = null;
   private field: VectorField | null = null;
   private scalarField: ScalarField | null = null;
   private readonly overlayScene = new THREE.Scene();
@@ -1584,16 +1587,21 @@ export class ModelViewer3D {
     }
     this.walkUse?.warm(this.renderer, realisticFrame);
     this.peopleInFrame(true, adapt && ((this.softwareGpu && this.renderQuality === "draft") || this.walkDetail?.stalled));
-    this.renderScene(cam, realisticFrame && this.activeBackend
+    const cloud = this.mode === "3d" && !this.gameWalkOn ? this.cloud : null;
+    if (cloud) {
+      drawTemperatureContext(this.materials.values(), this.toneMaterials.values(), this.referenceRoot,
+        this.palette.edge, () => this.renderScene(cam, null));
+    } else this.renderScene(cam, realisticFrame && this.activeBackend
       ? this.backendFrame(cam, width, hPx, frameDirty, detail)
       : null);
     this.peopleInFrame(false);
     this.origin.visible = originShown;
     this.walkLightInFrame(false, cam);
     // Draw the analysis through the building, with its own depth for overlapping samples.
-    if ((this.field || this.scalarField) && this.mode !== "plan" && !this.gameWalkOn) {
+    if ((cloud || this.field || this.scalarField) && this.mode !== "plan" && !this.gameWalkOn) {
       this.renderer.autoClear = false;
       this.renderer.clearDepth();
+      if (cloud) this.renderer.render(cloud.scene, cam);
       if (this.field) this.renderer.render(this.field.scene, cam);
       if (this.scalarField) this.renderer.render(this.scalarField.scene, cam);
       this.renderer.autoClear = true;
@@ -7558,8 +7566,25 @@ export class ModelViewer3D {
     this.pace.wake();
   }
 
+  /** Same analysis slot and camera as the arrow display. */
+  setTemperatureCloud(series: TemperatureSeries | null, seconds = 0, strength = 1): boolean {
+    if (this.disposed) return false;
+    if (this.cloud?.series !== series) {
+      this.cloud?.dispose();
+      this.cloud = null;
+      if (series) this.cloud = new TemperatureCloud(series);
+    }
+    const shown = this.cloud?.seek(seconds,strength) ?? false;
+    if (!shown && this.cloud) {
+      this.cloud.dispose();
+      this.cloud = null;
+    }
+    this.requestRedraw();
+    return shown;
+  }
+
   async frameVectorField(): Promise<void> {
-    const box = this.field?.bounds();
+    const box = this.cloud?.bounds.clone() ?? this.field?.bounds();
     if (box && !box.isEmpty() && this.mode !== "plan" && !this.gameWalkOn) await this.frame(box);
   }
 
@@ -7629,6 +7654,8 @@ export class ModelViewer3D {
     disposeObject(this.scalarHeatmapRoot);
     this.field?.dispose();
     this.field = null;
+    this.cloud?.dispose();
+    this.cloud = null;
     this.scalarField?.dispose();
     this.scalarField = null;
     this.lightingController?.dispose();

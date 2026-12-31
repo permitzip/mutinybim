@@ -64,15 +64,33 @@ it when conditions change. Local copies cannot be revoked.
 
 ## Replay in the Mutiny 3D model
 
-Ask the agent to prepare a `room-exchange` plan with `playbackFrames` and review the model, branch, room, case and output scope. On the protected host select the viewer export instead of HTML.
+Ask the agent to prepare a `room-exchange` plan with `playbackFrames`. Review the room, branch, case, mesh and output scope. The trusted host still needs the current case, supply and opening data and operator approval. A design-day estimate cannot supply a temperature field.
+
+### Share an approved study with the current model
+
+Set `MUTINYBIM_ROOM_RELEASES` on the trusted solver host and editor server to an absolute path to the same private directory. Provision it outside uploads, web roots, workspaces and agent access. Give the operator write access and the server read access. Use a separate directory per deployment and trust domain. The operator creates files with mode 0600, so use a read-only mount with matching service identity where appropriate. Never point a single-user development server at production data.
+
+After reviewing the recipients and study, the operator can release it from the protected terminal.
+
+```sh
+node --import tsx tools/room-cfd/room-review.mjs plan.json current.json --publish
+```
+
+Only the latest published study per exact model ID is available. Publication replaces the previous study atomically. The file name is the base64url encoding of that ID followed by `.json`. The release includes coordinates, identifiers and solved values. All readers of that model copy can see it. The hosted app checks model and copy access before reading it. A different copy ID, revision, shell, origin or extent cannot load it. No fallback to a parent copy. With no directory configured, no study is served. Remove the file to withdraw future reads. Copies already in memory or downloaded cannot be revoked.
+
+Open **Thermal & Loads → Room CFD in 3D**. The editor checks for the release when connected to the saved model. Use **Refresh study** after a new release. Confirm the displayed room, case and revision, then **Show in 3D** and **Frame room**. This read never launches a solver, accepts model edits or grants approval.
+
+### Read the temperature cloud
+
+The live camera shows transparent building surfaces, linked geometry and a continuous temperature volume. The scale spans all recorded temperatures across the run. Air near the initial volume-weighted mean is faint. For a clearer view adjust cloud opacity, rotate or use the section box. Blue outlines show the recorded patch extents of grilles and openings carrying flow. An opening's effective free area does not establish the position of a door leaf.
+
+The display linearly interpolates between adjacent solver cell centres in physical metres on each axis, clamping at the outermost centres. Two 48 × 48 × 48 normalized display grids blend in solver time. Thin boundary layers can be smaller than a display cell. For values use the occupied probes. Probes, opening states, mixed outdoor air and flows read the last reached solver frame at full precision before rounding. Velocity arrows use at most ten sampled locations per axis and have fixed length. The display never writes the model or alters a drawing. Hide the field or close the panel to restore the normal view.
+
+### Offline review
 
 ```sh
 umask 077
 node --import tsx tools/room-cfd/room-review.mjs plan.json current.json --viewer > room.json
 ```
 
-The operator confirms the fingerprint in the terminal. The host checks qualification and rechecks authorization before writing a compact snapshot. Transfer this file only to authorized recipients. It contains coordinates, identifiers and solved values. Its geometry binding detects accidental mismatches and cannot authenticate an edited file. Confirm the source and branch independently.
-
-In **Thermal & Loads**, open **Room CFD in 3D** and select the file. Check the displayed case and revision. Choose **Show in 3D** and **Frame room**. Orbit, step through solved frames or press Play. Arrows use the actual graded cell centres in model coordinates. The overview selects at most ten locations per axis for readability. Length is fixed. Blue to red spans the speed or temperature range across all saved frames. Occupied probes use the full resolution and indicate the requested location. Boundary flows include any mixed outdoor component exactly once.
-
-The overlay stays local to this editor session. It never changes the model, sheet or solver settings. Closing it or changing project revision unloads the file. The host cannot revoke an already downloaded copy. Discard outdated files and re-run after edits.
+Transfer this snapshot only to authorized recipients. In **Open an offline copy**, select the trusted file. Confirm the source and branch independently. Geometry checks cannot authenticate an edited file. Discard outdated copies and request a new study after edits.

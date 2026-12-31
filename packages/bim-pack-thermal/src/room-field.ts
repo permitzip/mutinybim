@@ -58,14 +58,14 @@ export function projectRoomField(input: unknown) {
 
 export type RoomField = ReturnType<typeof projectRoomField>;
 export const ROOM_FIELD_FILE_LIMIT = 64000000;
-const release = z.strictObject({
+export const roomFieldRelease = z.strictObject({
   format: z.literal("mutiny-room-field-v1"), binding: z.string().min(1).max(256), playback: z.unknown(),
 });
 
 /** The file is an operator-provided local snapshot. Its binding detects
  * mistakes, not authorship. Never use it to authorize a run or an edit. */
 export function readRoomField(input: unknown, bind: (field: RoomField) => string): RoomField {
-  const envelope = release.parse(input);
+  const envelope = roomFieldRelease.parse(input);
   const field = projectRoomField(envelope.playback);
   if (bind(field) !== envelope.binding) throw Error("Room geometry changed. Ask for a new run.");
   return field;
