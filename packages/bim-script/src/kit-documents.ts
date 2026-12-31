@@ -1,3 +1,4 @@
+import { bomWorkbookOptionsProblem } from "@permitzip/bim-kernel/formats";
 import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
 import { projectIntake } from "./kit-project-intake";
@@ -4150,7 +4151,7 @@ export interface ExportModelSpec {
   readonly designValue?: DesignValueMetricsExportSpec;
   /** `metrics-json` only: optional registered `METRICS_SECTION_POINT` sections attached to the metrics package. */
   readonly metricSections?: readonly MetricsSectionRequest[];
-  /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT` writers (for example LandXML `linearUnit`/`includeSurfaces`/`includeAlignments` or Radiance `skyModel`/`sunAzimuthDeg`/`sunElevationDeg`/`includeLuminaires`/`gridSpacingFt`/`workplaneHeightIn`). */
+  /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT` writers (for example LandXML `linearUnit`/`includeSurfaces`/`includeAlignments`, Radiance `skyModel`/`sunAzimuthDeg`/`sunElevationDeg`/`includeLuminaires`/`gridSpacingFt`/`workplaneHeightIn`, or `bom-xlsx` `longLeadOverWeeks`/`families`/`includeRuns`/`runSystemKinds`/`statusDate`/`atRiskWindowDays`). */
   readonly options?: Readonly<Record<string, unknown>>;
 }
 
@@ -9524,6 +9525,14 @@ export const documents = {
     const questions = isBcf && findings === undefined ? bcfQuestionsForExport(ctx, spec.questions) : undefined;
     const isScheduleCsv = target === "csv";
     if (isScheduleCsv && (!spec.scope || spec.scope === "model" || !("view" in spec.scope))) throw new ScriptRunError('A CSV is written from one schedule: documents.exportModel(ctx, { format: "csv", scope: { view: "<schedule id or name>" } }).');
+    const isBomWorkbook = target === "bom-xlsx";
+    if (isBomWorkbook && spec.scope !== undefined && spec.scope !== "model") {
+      throw new ScriptRunError('A bill of materials workbook is computed on the whole saved revision: leave scope out (or use scope: "model").');
+    }
+    if (isBomWorkbook) {
+      const bomProblem = bomWorkbookOptionsProblem(spec.options);
+      if (bomProblem) throw new ScriptRunError(`documents.exportModel (bom-xlsx): ${bomProblem}.`);
+    }
     const isMetrics = target === "metrics-json";
     if (!isMetrics && spec.metrics !== undefined) throw new ScriptRunError('metrics is for format "metrics-json" only.');
     if (!isMetrics && (spec.designValue !== undefined || spec.metricSections !== undefined)) throw new ScriptRunError('designValue and metricSections are for format "metrics-json" only.');

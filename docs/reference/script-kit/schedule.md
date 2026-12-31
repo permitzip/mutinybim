@@ -802,13 +802,13 @@ export default defineScript({
 
 ## schedule.billOfMaterials
 
-Bill of materials by product type: one row per part type with placed parts, with its count, selectionState (selected, allowance, or generic), product (manufacturer model, "Allowance, not selected", or "Generic, not selected"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it. With runs ({} for every run, or { systemKinds }), runs bought by length (busway, cable tray, duct, pipe) are listed too in runs: one row per system — or per (system, size) when per-size products are stored with routes.setSystemProduct — with its centreline length by size and stored product. Nothing is guessed; reads part, part_type and submittal (and run_segment and mep_system with runs).
+Bill of materials by product type: one row per part type with placed parts, with its count, selectionState (selected, allowance, or generic), product (manufacturer model, "Allowance, not selected", or "Generic, not selected"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it. With runs ({} for every run, or { systemKinds }), runs bought by length (busway, cable tray, duct, pipe) are listed too in runs: one row per system — or per (system, size) when per-size products are stored with routes.setSystemProduct — with its centreline length by size and stored product. Nothing is guessed; reads part, part_type and submittal (and run_segment and mep_system with runs). Export as a three-sheet .xlsx workbook (Summary, Bill of Materials, Long-Lead Timeline) with documents.exportModel(ctx, { format: "bom-xlsx", options: { longLeadOverWeeks, families, includeRuns, runSystemKinds, statusDate } }).
 
 ```ts
 billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials
 ```
 
-Topics: bill of materials, bom, procurement, long lead, lead time, cut sheet, submittal, product type, count, quantities, busway, cable tray, by length, allowance, per size, selection state
+Topics: bill of materials, bom, bom-xlsx, xlsx, workbook, procurement, long lead, lead time, cut sheet, submittal, product type, count, quantities, busway, cable tray, by length, allowance, per size, selection state
 
 <details><summary>Example script</summary>
 
@@ -864,13 +864,13 @@ export default defineScript({
 
 ## schedule.longLeadTimeline
 
-Long-lead timeline: each long-lead part type — and, with runs ({} for every run, or { systemKinds }), each long-lead run system (busway, cable tray, duct, pipe) or (system, size) product — against the 4D construction stage that first needs it. needBy is the planned start of the earliest dated stage holding one of its parts or run segments; orderBy is needBy less the lead time in calendar weeks. Reports selectionState (selected, allowance, generic), quantity (count or centreline length), undated (no_stage or stage_undated), and with on (YYYY-MM-DD) daysToOrder and late; the clock is never read. Reads part, part_type, submittal and construction_stage (plus run_segment and mep_system with runs).
+Long-lead timeline: each long-lead part type — and, with runs ({} for every run, or { systemKinds }), each long-lead run system (busway, cable tray, duct, pipe) or (system, size) product — against the 4D construction stage that first needs it. needBy is the planned start of the earliest dated stage holding one of its parts or run segments; orderBy is needBy less the lead time in calendar weeks. Reports selectionState (selected, allowance, generic), quantity (count or centreline length), undated (no_stage or stage_undated), and with on (YYYY-MM-DD) daysToOrder and late; the clock is never read. Reads part, part_type, submittal and construction_stage (plus run_segment and mep_system with runs). Export as a three-sheet .xlsx workbook (Summary, Bill of Materials, Long-Lead Timeline) with documents.exportModel(ctx, { format: "bom-xlsx", options: { longLeadOverWeeks, families, includeRuns, runSystemKinds, statusDate } }).
 
 ```ts
 longLeadTimeline(ctx: ScriptContext, options: LongLeadTimelineReadOptions): LongLeadTimeline
 ```
 
-Topics: long lead, lead time, order by, need by, procurement, 4D, construction stage, timeline, bill of materials, schedule, busway, cable tray, runs, allowance, per size
+Topics: long lead, lead time, order by, need by, procurement, 4D, construction stage, timeline, bill of materials, bom-xlsx, xlsx, workbook, schedule, busway, cable tray, runs, allowance, per size
 
 <details><summary>Example script</summary>
 

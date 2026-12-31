@@ -4,7 +4,7 @@ import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests
 import { COORDINATION_ASSIGNMENT_ROLES, COORDINATION_ASSIGNMENT_STATUSES, coordinationScopeSchema, coordinationSourceCitationSchema, MAX_COORDINATION_SOURCES, type CoordinationAssignmentRole, type CoordinationAssignmentStatus, type CoordinationScope, type CoordinationSourceCitation, type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, bcfFindingInputsSchema, type BcfFindingInput, MAX_METRICS, MAX_METRIC_SECTIONS, type MetricSet, type MetricsSectionRequest, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, INSERT_LIBRARY_VIEW_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, localRuleElementId, partTypeDefinitionSchema, surfaceCoverageConfirmationSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition, type SurfaceCoverageConfirmation } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
-import { MAX_EXPORT_RECORD_EVIDENCE_IDS } from "@permitzip/bim-kernel/formats";
+import { bomWorkbookOptionsProblem, MAX_EXPORT_RECORD_EVIDENCE_IDS } from "@permitzip/bim-kernel/formats";
 
 /**
  * What a script produces (SCRIPTING-PROPOSAL §5.1): ordinary `batch_edits`
@@ -576,6 +576,20 @@ const exportRequestSchema = z
   })
   .refine((r) => r.image === undefined || (r.target === "png" && !r.render && (r.scope.kind === "sheet" || r.scope.kind === "view")), {
     message: 'image options are for target "png" with a sheet or view scope only.', path: ["image"],
+  })
+  .superRefine((r, ctx) => {
+    if (r.target !== "bom-xlsx") return;
+    if (r.scope.kind !== "model") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["scope"],
+        message: 'A bill of materials workbook is computed on the whole saved model: use scope: { kind: "model" }.',
+      });
+    }
+    const problem = bomWorkbookOptionsProblem(r.options);
+    if (problem) {
+      ctx.addIssue({ code: "custom", path: ["options"], message: `Invalid bom-xlsx options: ${problem}.` });
+    }
   });
 const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).superRefine((requests, ctx) => {
   const issue = pdfExportIssue(requests);
