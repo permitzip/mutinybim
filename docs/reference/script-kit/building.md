@@ -16,7 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.moveBeamEnd`](#buildingmovebeamend): Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip.
 - [`building.setWallBase`](#buildingsetwallbase): Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it), and `{ offset, endOffset }` slopes the base from start to end (a dormer cheek on a roof); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it.
 - [`building.floor`](#buildingfloor): A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id.
-- [`building.stackFloors`](#buildingstackfloors): A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top.
+- [`building.stackFloors`](#buildingstackfloors): A massing option from a plan outline (with optional courtyard or lightwell holes) or multiple buildings staged in one option group: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height, an optional inset from the outline for a tower on a podium, and optional band holes so upper bands can open a courtyard over a solid podium), written as ordinary slabs tagged with their use (struct.occupancy) and building name (development.building, what cost.proForma columns: "building" reads), with roof slabs carrying the top band's cutouts.
 - [`building.readCampusFootprints`](#buildingreadcampusfootprints): Read two to six explicitly selected, flat rectangular native slabs at a common datum.
 - [`building.scaffoldCampus`](#buildingscaffoldcampus): Review rectangular footprint slabs on separately named native levels in a synthetic target.
 - [`building.readCampusDisciplineHandoff`](#buildingreadcampusdisciplinehandoff): Read named architecture, structure, equipment, zone and route plan anchors by native building footprint and level.
@@ -70,7 +70,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.scanLinks`](#buildingscanlinks): The point clouds the host links to the model, without their points: link id, label, the file's `sha384:` digest and LAS version, the `units` and `basis` (placement) the person stated when linking it, any coordinate system records the file carries (cited with the WKT text, never interpreted: no unit, datum or transformation is read from them), `synthetic` for a made-up demo cloud, the file's point count and the run's sample size and spacing.
 - [`building.scanSlice`](#buildingscanslice): A horizontal cut through a linked point cloud's sample: the points within half of `thickness` (default 50 mm, at most 2 m) of `at`, measured above `level` when given, else above the model's zero.
 - [`building.fitWalls`](#buildingfitwalls): Straight wall candidates fitted to a `building.scanSlice` cut, longest first.
+- [`building.fitHorizontalPlanes`](#buildingfithorizontalplanes): Candidate floor, ceiling and horizontal slab planes fitted from a linked point cloud, sorted by `elevationMm` ascending.
+- [`building.fitWallOpenings`](#buildingfitwallopenings): Candidate door, window and cased openings fitted from voids in a wall's scan points.
 - [`building.scanDeviation`](#buildingscandeviation): How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points.
+- [`building.compareScanToModel`](#buildingcomparescantomodel): Compare a linked as-built point cloud (`scan`) against modeled building elements (`wall`, `slab`, `ceiling`, filtered by `include`, `level`, or `elementIds`).
+- [`building.compareScanProgress`](#buildingcomparescanprogress): Compare two dated linked point-cloud scans (`beforeScan` and `afterScan`, with optional `beforeDate` and `afterDate`) over the same modeled walls, slabs, and ceilings (`kinds`, `level`, or `elementIds`) using the shared scan-to-model comparison primitive (`tolerance` default 15 mm, `searchBand` default 250 mm, `minPoints` default 10, `minCoverageRatio` default 0.1).
 - [`building.wallSupport`](#buildingwallsupport): Reads where a structural wall stands: `state` is one of unlinked, ok, moved (a fixed wall whose footing top is no longer at its base), stale, off_footing, broken (the footing is no longer in the model) or incompatible, with `footingId`, `mode` and a plain-words `message`.
 - [`building.setBeamBlockouts`](#buildingsetbeamblockouts): Replace a precast beam's blockouts, or clear them with `[]` or null.
 - [`building.beamBlockouts`](#buildingbeamblockouts): Read a precast beam's blockouts as `building.setBeamBlockouts` takes them, `[]` when it has none.
@@ -222,8 +226,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
 - [`building.reviewSurveyControl`](#buildingreviewsurveycontrol): Checks a received survey control list (CSV text, header `id,easting,northing,elevation`, optionally `,unit` per row) against the site's saved benchmarks and, optionally, placed part insertion points (`parts`: part ids/marks or `{ partId, pointId }`).
 - [`building.addSurveyBenchmark`](#buildingaddsurveybenchmark): Stages one site benchmark from a `new_point` row of `building.reviewSurveyControl`, through the normal preview and approval.
+- [`building.compareBenchmarksWithTerrain`](#buildingcomparebenchmarkswithterrain): Read a terrain surface (such as one from `rendering.importSiteDemGrid`) at each saved site benchmark and report how far apart they are.
 - [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
 - [`building.room`](#buildingroom): Draw a room on a level for schedules, receptacle spacing and circuit templates.
+- [`building.editRoom`](#buildingeditroom): Changes an existing room's `number`, `name`, or both in place (`edit_room`).
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.previewAssetBasis`](#buildingpreviewassetbasis): Generates an explicitly dimensioned candidate on an asset-neutral grid.
 - [`building.compareAssetBases`](#buildingcompareassetbases): Compares two distinct revisions of one asset.
@@ -662,15 +668,15 @@ export default defineScript({
 
 ## building.stackFloors
 
-A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top. Reports storeys, height and gross area against an optional target and, given envelope { parcel, controls }, the fit in the parcel's zoning envelope (civil.massingFit: setbacks, height, coverage, FAR). Never trims: an option that breaks the envelope is drawn as asked and each breach says by how much and where. Refuses an outline that crosses itself, an inset too deep for the outline and a group that already holds anything. Run each option on its own branch to compare them.
+A massing option from a plan outline (with optional courtyard or lightwell holes) or multiple buildings staged in one option group: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height, an optional inset from the outline for a tower on a podium, and optional band holes so upper bands can open a courtyard over a solid podium), written as ordinary slabs tagged with their use (struct.occupancy) and building name (development.building, what cost.proForma columns: "building" reads), with roof slabs carrying the top band's cutouts. Measures floorArea and grossArea net of holes, reports per-building totals, storeys, height and target, and given envelope { parcel, controls }, checks combined coverage, FAR, height and setbacks (civil.massingFit). Never trims: an option that breaks the envelope is drawn as asked and each breach says by how much and where. Refuses self-crossing outlines, holes outside or touching the outline, overlapping holes, insets too deep or hitting an inherited hole, and a group that already holds anything.
 
 ```ts
 stackFloors(ctx: ScriptContext, spec: StackFloorsSpec): StackedOption
 ```
 
-Topics: massing, massing option, stack floors, storeys, floor-to-floor, podium, tower, setback inset, bar, L shape, target area, zoning envelope, design options, test fit
+Topics: massing, massing option, stack floors, storeys, floor-to-floor, podium, tower, courtyard, courtyard massing, lightwell, holes, multi-building, multiple buildings, campus massing, two buildings, wings, setback inset, bar, L shape, target area, zoning envelope, design options, test fit
 
-Search phrases: massing option, stack floors from an outline, podium and tower massing, generate massing in the zoning envelope, test fit massing
+Search phrases: massing option, stack floors from an outline, podium and tower massing, courtyard massing option, multi-building massing option, two buildings on one parcel, generate massing in the zoning envelope, test fit massing
 
 <details><summary>Example script</summary>
 
@@ -3128,6 +3134,67 @@ export default defineScript({
 
 </details>
 
+## building.fitHorizontalPlanes
+
+Candidate floor, ceiling and horizontal slab planes fitted from a linked point cloud, sorted by `elevationMm` ascending. Clusters horizontal point bands (default `binHeight` 40 mm), filters vertical wall scanlines using 2D horizontal grid coverage (`gridCell`, default 250 mm), and returns each plane's fitted `elevation` and `elevationMm`, vertical RMS `residualMm`, `pointCount`, `bounds`, `outline` polygon points ready for `building.floor` or `building.ceiling`, `outlineMm`, `areaMm2`, 0 to 1 `confidence`, and suggested `role` (`"floor"` when points sit predominantly above, `"ceiling"` when predominantly below, or `"horizontal"` when ambiguous — never silently guessed). Optional `minElevation` and `maxElevation` measure above `level` when given, else model zero. Read-only: proposes only, never mutates the model.
+
+```ts
+fitHorizontalPlanes(ctx: ScriptContext, spec: FitHorizontalPlanesSpec): readonly HorizontalPlaneCandidate[]
+```
+
+Topics: point cloud, scan to model, horizontal planes, floor plane, ceiling plane, fit floors, fit ceilings, slab from scan, as-built
+
+Search phrases: floors from a point cloud, ceilings from a point cloud, find floor and ceiling elevation from scan, fit horizontal planes to scan
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, pointClouds: true },
+  parameters: {},
+  run(ctx) {
+    const planes = building.fitHorizontalPlanes(ctx, { link: "showcase-scan", level: "Level 1" });
+    ctx.report("Horizontal planes", planes.map((p) => ({ role: p.role, elevationMm: p.elevationMm, areaM2: Math.round(p.areaMm2 / 1e4) / 100, residualMm: p.residualMm, confidence: p.confidence })));
+  },
+});
+```
+
+</details>
+
+## building.fitWallOpenings
+
+Candidate door, window and cased openings fitted from voids in a wall's scan points. Accepts a placed wall id or an inline `{ from, to, thicknessMm?, baseElevationMm?, heightMm? }` definition, projects points within `band` (default 150 mm) of the wall faces into local `(s, z)` coordinates, builds a 2D occupancy grid (`gridStep`, default 100 mm), and finds contiguous low-density rectangles (`maxDensityRatio`, default 0.15) bounded on both sides by solid wall points. Reports `coverage` and `unmeasuredSpans` explicitly so unmeasured wall ends outside the scan's horizontal extent are never mistaken for openings. Each opening returns `{ alongMm, widthMm, sillMm, heightMm, headMm, confidence, kind, surroundingPoints, gapPoints }`: `kind` is `"door"` when the sill reaches within 100 mm of the wall base with wall above, `"window"` when clear wall points sit both below the sill and above the top, and `"opening"` otherwise. Read-only: never mutates the model.
+
+```ts
+fitWallOpenings(ctx: ScriptContext, spec: FitWallOpeningsSpec): WallOpeningsReport
+```
+
+Topics: point cloud, scan to model, wall openings, doors from scan, windows from scan, fit openings, opening detection, as-built
+
+Search phrases: doors and windows from a point cloud, detect wall openings from scan, find openings in a scanned wall, fit doors from point cloud
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, pointClouds: true },
+  parameters: {},
+  run(ctx) {
+    const found = building.fitWallOpenings(ctx, {
+      link: "showcase-scan",
+      wall: { from: { x: units.m(-56.5), y: units.m(92) }, to: { x: units.m(-56.5), y: units.m(96) }, thicknessMm: 100, heightMm: 2700 },
+    });
+    ctx.report("Wall openings", { coverage: found.coverage, unmeasured: found.unmeasuredSpans, openings: found.openings });
+  },
+});
+```
+
+</details>
+
 ## building.scanDeviation
 
 How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points. The status covers only what the scan measured, so each wall also gives `measuredMm`, `unmeasured` (each length from its start, over `gap`, default 250 mm, with no point at any height on either face) and `facesSeen` (1 when the scan saw one side). `partlyMeasured` counts walls with an unmeasured length. The points can't say why a length is unmeasured: it can be hidden, out of reach, an opening or not there. Reads walls as they stand in the run, so walls the script just placed count. A read: nothing is stored.
@@ -3152,6 +3219,89 @@ export default defineScript({
     const cut = building.scanSlice(ctx, { link: "showcase-scan", level: "Level 1", at: units.m(1.2), thickness: units.mm(100) });
     const walls = building.fitWalls(ctx, cut).filter((c) => c.thickness).map((c, i) => building.wall(ctx, { id: "scan-wall-" + (i + 1), level: "Level 1", from: c.from, to: c.to, thickness: c.thickness!, height: units.m(2.7) }));
     ctx.report("Deviation", building.scanDeviation(ctx, { link: "showcase-scan", walls, tolerance: units.mm(10), gap: units.mm(300) }).walls);
+  },
+});
+```
+
+</details>
+
+## building.compareScanToModel
+
+Compare a linked as-built point cloud (`scan`) against modeled building elements (`wall`, `slab`, `ceiling`, filtered by `include`, `level`, or `elementIds`). Classifies each element honestly as `"matches"` (`pointCount >= minPoints`, `|signedOffsetMm| <= tolerance`, `rmsDeviationMm <= tolerance`, and `maxDeviationMm <= maxTolerance` when given), `"out_of_tolerance"` (reporting signed normal or elevation offset, RMS/max deviation, wall out-of-plumb, measured thickness and thickness delta), or `"unverified"` when fewer than `minPoints` (default 10) points fall within `searchBand` (default 250 mm, must be `>= tolerance`, default 15 mm) — never falsely reporting an occluded element as missing or demolished. When `includeUnmodeled` is true (default), surfaces strong fitted vertical/horizontal scan planes that match no modeled element in `unmodeledPlanes`. When `includeReasons` is true (default, feeding #2261), joins linked questions, field-verify records, divergences, finding decisions, and determinations onto every `out_of_tolerance` element, or emits `reasonStatus: "no recorded reason"` when none exist. Strictly read-only: never mutates the model.
+
+```ts
+compareScanToModel(ctx: ScriptContext, spec: CompareScanToModelSpec): CompareScanToModelReport
+```
+
+Topics: point cloud, as-built, scan to model, deviation, out of tolerance, unverified, out of plumb, unmodeled planes, recorded reason, slab elevation, ceiling elevation, wall verification
+
+Search phrases: compare as-built scan with model, compare point cloud against design model, check walls and slabs against scan, as-built scan differences with recorded reasons, unmodeled walls in point cloud, out of plumb wall from scan
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, pointClouds: true },
+  parameters: {},
+  run(ctx) {
+    const report = building.compareScanToModel(ctx, {
+      scan: "showcase-scan",
+      level: "Level 1",
+      include: ["wall", "slab", "ceiling"],
+      tolerance: units.mm(15),
+      searchBand: units.mm(250),
+    });
+    ctx.report("As-built scan comparison", { counts: report.counts, outOfTolerance: report.elements.filter((e) => e.status === "out_of_tolerance"), unmodeled: report.unmodeledPlanes.length, notes: report.notes });
+  },
+});
+```
+
+</details>
+
+## building.compareScanProgress
+
+Compare two dated linked point-cloud scans (`beforeScan` and `afterScan`, with optional `beforeDate` and `afterDate`) over the same modeled walls, slabs, and ceilings (`kinds`, `level`, or `elementIds`) using the shared scan-to-model comparison primitive (`tolerance` default 15 mm, `searchBand` default 250 mm, `minPoints` default 10, `minCoverageRatio` default 0.1). Classifies each element honestly as `"newly_present"` (unobserved before, matched within tolerance after), `"newly_present_out_of_tolerance"` (newly scanned after, exceeding tolerance — withheld for review), `"already_present"` (matched in both scans, with `deviationDeltaMm` and `signedOffsetDeltaMm` to detect shift/settlement), `"still_absent"` (unobserved in both scans), or `"removed_or_occluded"` (matched before, unobserved after — never falsely claiming demolition over occlusion). Preserves #2261 recorded reasons, rolls up by construction stage (`byStage`), and emits reviewable `proposedStatusUpdates` (default `proposedStatus: "installed"`) alongside `skippedForStatusUpdate` with plain-language reasons. Strictly read-only: never writes `installStatus`; apply selected proposals explicitly via `schedule.setInstallStatus(ctx, ...)`.
+
+```ts
+compareScanProgress(ctx: ScriptContext, spec: CompareScanProgressSpec): CompareScanProgressReport
+```
+
+Topics: point cloud, repeated scans, scan progress, construction progress, install status, newly present, removed or occluded, deviation delta, 4d progress, as-built
+
+Search phrases: progress from repeated point cloud scans, compare two dated scans for construction progress, propose install status updates from point clouds, which walls were built between two scans, scan progress by construction stage
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, pointClouds: true },
+  parameters: {},
+  run(ctx) {
+    const scans = building.scanLinks(ctx);
+    if (scans.length >= 2) {
+      const progress = building.compareScanProgress(ctx, {
+        beforeScan: scans[0]!.link,
+        afterScan: scans[1]!.link,
+        beforeDate: "2026-05-01",
+        afterDate: "2026-06-01",
+        level: "Level 1",
+        tolerance: units.mm(15),
+        minCoverageRatio: 0.1,
+      });
+      ctx.report("Scan progress", {
+        counts: progress.counts,
+        byStage: progress.byStage,
+        proposed: progress.proposedStatusUpdates,
+        skipped: progress.skippedForStatusUpdate,
+        caveats: progress.caveats,
+      });
+    } else {
+      ctx.report("Scan progress", { note: "Link two dated point-cloud scans to compare progress." });
+    }
   },
 });
 ```
@@ -4268,7 +4418,7 @@ Read-only rooftop equipment and roof interface handoff on a saved revision (#234
 roofInterface(ctx: ScriptContext, spec: RoofInterfaceSpec): RoofInterfaceReport
 ```
 
-Topics: roof interface, rooftop equipment, rooftop unit, RTU, roof curb, roof opening, roof penetration, access reservation, service clearance, equipment footprint, equipment mass, equipment weight, engineering handoff, source pin, missing inputs
+Topics: roof interface, rooftop equipment, rooftop unit, RTU, roof curb, roof opening, roof penetration, access reservation, service clearance, equipment footprint, equipment mass, equipment weight, engineering handoff, source pin, missing inputs, G-942
 
 Search phrases: roof interface handoff, rooftop equipment handoff, rooftop unit weight and footprint handoff, roof curb and penetration handoff
 
@@ -4276,10 +4426,11 @@ Search phrases: roof interface handoff, rooftop equipment handoff, rooftop unit 
 
 ```ts
 /**
- * Rooftop equipment & roof interface handoff on a saved Showcase revision (#2348). Read-only: nothing is edited,
- * so there is nothing to approve. Reads roof-east-flat (plan area minus its 3 ft square opening, 5 slope zones),
- * access and service clearance reservations, and RTU-1's footprint from part geometry, keeping what the model says
- * apart from what a pinned source says and what nobody has supplied yet. Not a load or capacity check.
+ * Rooftop equipment & roof interface handoff on a saved Showcase revision (Showcase sheet G-942, fifth table; #2348).
+ * Read-only: nothing is edited, so there is nothing to approve. Reads roof-east-flat (plan area minus its 3 ft square
+ * opening, 5 slope zones), access and service clearance reservations, and RTU-1's footprint from part geometry,
+ * keeping what the model says apart from what a pinned source says and what nobody has supplied yet. Not a load or
+ * capacity check.
  */
 import { building, defineScript, units } from "@permitzip/bim-script";
 
@@ -4368,7 +4519,7 @@ Read-only pad, anchor and foundation interface handoff on a saved revision (#234
 foundationHandoff(ctx: ScriptContext, spec: FoundationHandoffSpec): FoundationHandoffReport
 ```
 
-Topics: foundation handoff, pad anchor, pad footing, strip footing, foundation wall, anchor assembly, anchor bolts, anchor offsets, base plate, site coordinates, CRS, vertical datum, reactions, uplift, geotechnical basis, engineering handoff, source pin, missing inputs
+Topics: foundation handoff, pad anchor, pad footing, strip footing, foundation wall, anchor assembly, anchor bolts, anchor offsets, base plate, site coordinates, CRS, vertical datum, reactions, uplift, geotechnical basis, engineering handoff, source pin, missing inputs, G-942
 
 Search phrases: foundation handoff, pad anchor handoff, pad footing and anchor bolt handoff, foundation reactions and site coordinates handoff
 
@@ -4376,11 +4527,11 @@ Search phrases: foundation handoff, pad anchor handoff, pad footing and anchor b
 
 ```ts
 /**
- * Pad, anchor & foundation interface handoff on a saved Showcase revision (#2348). Read-only: nothing is edited,
- * so there is nothing to approve. Reads pads FTG-1A, FTG-2A, and S521-F1 (with its modeled base plate & anchor
- * assembly S521-BP1), emits site coordinates because the Showcase site record names EPSG:2283 and NAVD88, keeps
- * reaction signs intact (including negative uplift), and lists missing geotechnical/source pins instead of inventing
- * soil bearing capacity or anchor ratings. Not a foundation or anchor design check.
+ * Pad, anchor & foundation interface handoff on a saved Showcase revision (Showcase sheet G-942, sixth table; #2348).
+ * Read-only: nothing is edited, so there is nothing to approve. Reads pads FTG-1A, FTG-2A, and S521-F1 (with its
+ * modeled base plate & anchor assembly S521-BP1), emits site coordinates because the Showcase site record names
+ * EPSG:2283 and NAVD88, keeps reaction signs intact (including negative uplift), and lists missing geotechnical/source
+ * pins instead of inventing soil bearing capacity or anchor ratings. Not a foundation or anchor design check.
  */
 import { building, defineScript, units } from "@permitzip/bim-script";
 
@@ -9493,7 +9644,7 @@ export default defineScript({
 
 ## building.hostReview
 
-Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, over_opening, off_slab (the slab was cut back from under it), past_wall_end (beyond a wall's visible face, including its joined outer-corner extension, or off a wall's start/end face width), above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Devices seated on a wall's start/end face or on a joined outer-corner stretch are sound. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.
+Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, host_demolished (while the part stays), over_opening, off_slab (the slab was cut back from under it), past_wall_end (beyond a wall's visible face, including its joined outer-corner extension, or off a wall's start/end face width), above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Devices seated on a wall's start/end face or on a joined outer-corner stretch are sound. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.
 
 ```ts
 hostReview(ctx: ScriptContext, spec?: HostReviewSpec): HostReview
@@ -10358,6 +10509,70 @@ export default defineScript({
 
 </details>
 
+## building.compareBenchmarksWithTerrain
+
+Read a terrain surface (such as one from `rendering.importSiteDemGrid`) at each saved site benchmark and report how far apart they are. State the height datum the terrain's source gives: heights in two datums are `not_comparable`, never converted. So is a benchmark with no easting and northing, or one off the terrain. `differenceMm` is terrain minus benchmark. Terrain can include trees and roofs, so a difference isn't proof of an error. Read only.
+
+```ts
+compareBenchmarksWithTerrain(ctx: ScriptContext, spec: BenchmarkTerrainCheckSpec): BenchmarkTerrainReport
+```
+
+Topics: terrain, benchmark, benchmarks, dem, downloaded terrain, survey, vertical datum, navd88, egm2008, ground elevation, site, civil, compareBenchmarksWithTerrain
+
+Search phrases: compare terrain with surveyed benchmarks, is the downloaded terrain right
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Compare terrain with the site's surveyed benchmarks.
+ *
+ * The site, benchmarks and terrain are synthetic. Project zero is at 34.20 m
+ * and the ground rises 0.1 m for each metre east. BM-1 is saved at 30.00 m, so
+ * the terrain reads 4.20 m above it; downloaded terrain often does, over trees
+ * and roofs. BM-2 agrees, BM-3 is off the terrain, and the same surface stated
+ * in EGM2008 isn't compared with NAVD88 benchmarks at all.
+ * Run: npm run example -- terrain-benchmarks
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "civil.grading_surface"] },
+  parameters: {},
+  run(ctx) {
+    if (building.siteCrs(ctx)) {
+      ctx.report("Terrain against benchmarks", "This model already has a site. Run this example on a new model.");
+      return;
+    }
+    const m = units.m;
+    const benchmark = (id: string, east: number, elevation: number) => ({ id, name: id, easting: m(east), northing: m(0), elevation: m(elevation), description: "Synthetic" });
+    building.setSiteCrs(ctx, {
+      crsCode: "LOCAL:SYNTHETIC", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "m", projectBaseElevation: m(34.2),
+      benchmarks: [benchmark("BM-1", 0, 30), benchmark("BM-2", 10, 35), benchmark("BM-3", 500, 40)],
+    });
+    const levelId = building.level(ctx, { name: "Site", elevation: m(0) });
+    const surface = ctx.id("terrain");
+    const corner = (x: number, y: number) => ({ xMm: x * 1000, yMm: y * 1000, elevationMm: x * 100 });
+    ctx.edit({
+      type: "civil.build_grading_surface", id: surface, name: "Synthetic terrain", role: "existing", linearUnit: "m", levelId, featureLineIds: [],
+      spotPoints: [corner(-100, -100), corner(100, -100), corner(100, 100), corner(-100, 100)],
+    });
+
+    const check = building.compareBenchmarksWithTerrain(ctx, { surface, terrainDatum: "NAVD88", tolerance: units.mm(500) });
+    const other = building.compareBenchmarksWithTerrain(ctx, { surface, terrainDatum: "EGM2008", tolerance: units.mm(500) });
+    ctx.report("Terrain against benchmarks", {
+      rows: check.rows.map((r) => ({ id: r.benchmarkId, status: r.status, differenceMm: r.differenceMm, reason: r.reason })),
+      basis: check.basis, note: check.note, inAnotherDatum: other.counts,
+    });
+    ctx.label(`Terrain against benchmarks: ${check.counts.differs} differ, ${check.counts.agrees} agree, ${check.counts.not_comparable} not comparable`);
+  },
+});
+```
+
+</details>
+
 ## building.surfaceElevation
 
 Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
@@ -10417,6 +10632,88 @@ export default defineScript({
     const room = building.room(ctx, { level, number: "EX-101", name: "Office", outline, height });
     ctx.report("Room body for IFC export", ifc.roomBody(ctx, room));
     ctx.label("Draw a 2.7 m high office");
+  },
+});
+```
+
+</details>
+
+## building.editRoom
+
+Changes an existing room's `number`, `name`, or both in place (`edit_room`). Keeps the room's id, outline, room tags, hosted references, and history so room tags and schedules immediately read the updated values. Refuses missing ids, non-room ids, locked rooms, and no-op edits where neither number nor name changes. Duplicate room numbers on one level are allowed so renumbering passes and multi-room swaps can land in one atomic step and undo in one step: call `building.editRoom` for each room in the same script.
+
+```ts
+editRoom(ctx: ScriptContext, roomId: string, changes: RoomEditSpec): void
+```
+
+Topics: edit room, rename room, renumber room, room number, swap room numbers, edit_room
+
+Search phrases: rename a room, renumber a room, change room number, change room name, swap room numbers, edit room in place
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Rename and renumber rooms in place without deleting and redrawing them.
+ *
+ * Creates two rooms (101 Office and 102 Storage) with tags on a floor plan,
+ * then swaps their numbers and renames room 101 to "Meeting room" in one step.
+ * Both rooms keep their original IDs, outlines, and room tags; tags and
+ * schedules read the new numbers and names immediately, and one undo brings
+ * the original numbers and names back.
+ *
+ * Run locally with `npm run example -- edit-room`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["room", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const plan = documents.planView(ctx, { id: "view-edit-room-plan", level, name: "Level 1 Room Renumber Plan", scale: 96 });
+
+    const officeId = building.room(ctx, {
+      id: "rm-edit-101",
+      level,
+      number: "101",
+      name: "Office",
+      outline: [
+        { x: ft(0), y: ft(0) },
+        { x: ft(16), y: ft(0) },
+        { x: ft(16), y: ft(12) },
+        { x: ft(0), y: ft(12) },
+      ],
+    });
+    const storageId = building.room(ctx, {
+      id: "rm-edit-102",
+      level,
+      number: "102",
+      name: "Storage",
+      outline: [
+        { x: ft(16), y: ft(0) },
+        { x: ft(28), y: ft(0) },
+        { x: ft(28), y: ft(12) },
+        { x: ft(16), y: ft(12) },
+      ],
+    });
+
+    const officeTag = documents.tag(ctx, { view: plan, element: officeId, at: { x: ft(8), y: ft(6) }, template: "name_number" });
+    const storageTag = documents.tag(ctx, { view: plan, element: storageId, at: { x: ft(22), y: ft(6) }, template: "name_number" });
+
+    // Swap room numbers and rename 101 Office -> 102 Meeting room in place (one atomic batch, one undo).
+    building.editRoom(ctx, officeId, { number: "102", name: "Meeting room" });
+    building.editRoom(ctx, storageId, { number: "101" });
+
+    ctx.report("Updated rooms", [
+      { id: officeId, tagId: officeTag, number: "102", name: "Meeting room" },
+      { id: storageId, tagId: storageTag, number: "101", name: "Storage" },
+    ]);
+    ctx.label("Renumber and rename rooms in place");
   },
 });
 ```

@@ -5,7 +5,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, hash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { asRevision, withTypeInstances, DEFAULT_COORDINATION_POLICY, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState, type ScanCloud, MAIN_LINE_ID, partWithoutPictures, picturesLeftWords, timedWork } from "@permitzip/bim-kernel";
+import { asRevision, withTypeInstances, DEFAULT_COORDINATION_POLICY, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState, type ScanCloud, MAIN_LINE_ID, partWithoutPictures, picturesLeftWords, timedWork, branchModelId, branchNameMatchesReviewRules, branchReviewRulesOf } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, MAX_SCRIPT_SOURCE_CHARS, scriptItemSchema, scriptReadsSchema, type PartTypeItem, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -104,6 +104,8 @@ import {
   type ScriptVersionDelta,
   type ScriptAsBuiltDifferences,
   type ScriptStageAt,
+  type ScriptMetricsSeries,
+  type SliceSavedVersionGuard,
   type ScriptRiskTrend,
   type SelfClashReport,
   MAX_SLICE_UNREAD_LINKS,
@@ -111,11 +113,11 @@ import {
   MAX_SLICE_AS_BUILT_DIFFERENCES,
 } from "@permitzip/bim-script";
 import { keepingShapes, KeptShapes, type Steps } from "@permitzip/bim-lint";
-import { PROTOCOL_FEATURES, readSavedAsBuiltDifferences, readSavedStageAt, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
+import { PROTOCOL_FEATURES, readSavedAsBuiltDifferences, readSavedMetricsSeries, readSavedStageAt, readSavedVersionDelta, readSavedVersionEditGuard, type AgentSession } from "@permitzip/bim-sync";
 import { readSavedRiskTrend } from "./saved-risk-trend";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
-import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, approvalIoFromRequest, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
+import { BRANCH_REVIEW_RULE_NOTE, BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, approvalIoFromRequest, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchReviewRuleGrant, type BranchRuleGrant } from "../approvals";
 import {
   MERGE_EXECUTION_UNAVAILABLE_MESSAGE,
   MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
@@ -151,7 +153,7 @@ import {
 } from "../branches";
 import type { Extra } from "../caller";
 import { libraryPartTypesFor } from "./library-parts";
-import type { LibrarySaveResult, ModelAccess, ModelArgs, ScriptAnalysisResult, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
+import type { EditorProposalQueueInput, EditorProposalQueueResult, LibrarySaveResult, ModelAccess, ModelArgs, ScriptAnalysisResult, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
 import { confirmedExportModel, exportProjectIdFor, exportSourceArgs, describeScriptExports, exportedFileFields, exportsAfterSave, partLibraryExportModel, scriptExportManifest, writeScriptExports } from "./deferred-export";
 import { exportScopeIssue, stillPreviewOf } from "./export-files";
 import { acceptingText } from "./apply-args";
@@ -167,17 +169,18 @@ import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed, type ScriptApprovalPolicy } from "./tier";
 import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
-import { readCompareToBaseForScript } from "../compare-to-base";
+import { readCompareToBaseForScript, readCompareToBaseWithSnapshotsForScript, readOptionCopiesForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import {
-  changedAssumptionsForApply,
+  branchDependencies,
+  changedAssumptions,
   evaluateCoordinationApproval,
   executeCoordinationActions,
   previewCoordinationActions,
   previewCoordinationForEdits,
   readCoordinationForSession,
 } from "../branch-coordination";
-import { abandonedRunSignal, applyApprovalHooks, noteApplySaved, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, markShowcase, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { abandonedRunSignal, applyApprovalHooks, noteApplySaved, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, markShowcase, pinApplyAccess, pinApplyLines, pinnedApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
@@ -302,6 +305,41 @@ function scriptPreviewHash(hash: string, context: AssistantSelectionContext | un
   const bound = linkedRevisions?.length ? hashApprovalPreview({ outputHash: hash, linkedRevisions }) : hash;
   if (context || !parseBranchModelId(modelId)) return pinnedOutputHash(bound, context);
   return hashApprovalPreview({ outputHash: bound, modelId });
+}
+
+/** Applying it writes model values, by its own steps or by an analysis it runs. */
+function savesValues(output: Checked["output"]): boolean {
+  return output.kind === "edits" && (output.steps > 0 || output.analyses?.some(a => a.writeback === true) === true);
+}
+
+/** What the coordination board says about these changes, for a preview that writes model values. */
+function previewBoard(run: RunOnModel, after: ModelState, changedIds: readonly string[]): { readonly coordination?: Record<string, unknown> } {
+  if (run.coordinationUnread) return { coordination: { unchecked: true } };
+  const line = { id: run.branchRef?.branchId ?? run.branch ?? MAIN_LINE_ID, name: run.branchRef?.name ?? "Main" };
+  const coordination = previewCoordinationForEdits(run.coordinationState ?? null, line, run.head, after, changedIds);
+  return coordination ? { coordination } : {};
+}
+
+/** Null while the watched values are still the ones this run read. An approval can outlive them. */
+async function changedSinceRun(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, run: RunOnModel) {
+  if (!run.coordinationState) return null;
+  const line = run.branch ?? MAIN_LINE_ID;
+  const expected = branchDependencies(run.coordinationState, line);
+  const current = await helpers.withModel(extra, withoutElements(onLine(args, run.head.modelId)),
+    session => readCoordinationForSession(session).catch(() => null));
+  if (current && !expected.some(d => d.unchecked) && canonicalJson(branchDependencies(current, line)) === canonicalJson(expected)) return null;
+  return {
+    status: "stale_preview" as const, nothing_changed: true,
+    message: "A watched assumption changed or could not be checked. Review the dependencies and preview again.",
+    next: RERUN_PREVIEW,
+  };
+}
+
+// Bind the same evidence that the agent reviewed, including differences found without a notice.
+function editEvidence(got: Checked, run: RunOnModel): string {
+  if (!savesValues(got.output)) return got.hash;
+  const dependencies = branchDependencies(run.coordinationState, run.branch ?? MAIN_LINE_ID);
+  return dependencies.length ? hashApprovalPreview({ outputHash: got.hash, dependencies }) : got.hash;
 }
 
 type ScriptArg = z.infer<typeof scriptForms>;
@@ -705,6 +743,78 @@ function landingCommand(output: ScriptOutput): Command | undefined {
   return batch && !more ? landingOf(batch, {}).command : undefined;
 }
 
+const NO_EDITOR_QUEUE_WORDS = "This host is not connected to an editor review queue. Use bim_apply_output with apply_with.args to request approval in your MCP client.";
+
+function editorProposalId(modelId: string, baseRevision: number, boundHash: string): string {
+  const digest = createHash("sha384")
+    .update(canonicalJson({ modelId, baseRevision, outputHash: boundHash }))
+    .digest("hex")
+    .slice(0, 16);
+  return `mcp-${digest}`;
+}
+
+function editorProposalSummary(
+  label: string,
+  steps: number,
+  counts: { readonly creates: number; readonly edits: number; readonly deletes: number },
+  publicNote?: string,
+): string {
+  const parts = [
+    counts.creates > 0 ? `${counts.creates} created` : null,
+    counts.edits > 0 ? `${counts.edits} modified` : null,
+    counts.deletes > 0 ? `${counts.deletes} removed` : null,
+  ].filter((p): p is string => p !== null);
+  const diffLine = `${parts.length > 0 ? parts.join(", ") : "0 changes"} (${steps} step${steps === 1 ? "" : "s"}).`;
+  const note = publicNote?.trim();
+  return (note ? `${note} — ${diffLine}` : `${label}: ${diffLine}`).slice(0, 1000);
+}
+
+type EditorQueueResponse =
+  | {
+      readonly status: "queued";
+      readonly proposal_id: string;
+      readonly review_version: string;
+      readonly model_id: string;
+      readonly base_revision: number;
+      readonly deduplicated: boolean;
+      readonly review_url?: string;
+    }
+  | {
+      readonly status: "skipped" | "unsupported" | "unavailable" | "refused" | "conflict" | "failed";
+      readonly reason: string;
+    };
+
+function formatEditorQueueResult(result: EditorProposalQueueResult): EditorQueueResponse {
+  if (result.status !== "queued") return { status: result.status, reason: result.reason };
+  return {
+    status: "queued",
+    proposal_id: result.proposalId,
+    review_version: result.reviewVersion,
+    model_id: result.modelId,
+    base_revision: result.baseRevision,
+    deduplicated: result.deduplicated,
+    ...(result.reviewUrl ? { review_url: result.reviewUrl } : {}),
+  };
+}
+
+async function queuePreviewInEditor(
+  helpers: Pick<ScriptToolHost, "queueEditorProposal">,
+  extra: unknown,
+  input: EditorProposalQueueInput,
+): Promise<EditorQueueResponse> {
+  if (!helpers.queueEditorProposal) {
+    return { status: "unavailable", reason: NO_EDITOR_QUEUE_WORDS };
+  }
+  try {
+    return formatEditorQueueResult(await helpers.queueEditorProposal(extra, input));
+  } catch (err) {
+    return {
+      status: "failed",
+      reason: `Could not queue preview in the editor: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
 /** Tell the meeting that what somebody asked for is ready. The preview is good either way, so a problem here is only reported. */
 async function tellMeeting(helpers: Pick<ScriptToolHost, "withModel">, extra: unknown, model: Parameters<ScriptToolHost["withModel"]>[1], id: string, label: string, result: string, command: Command | undefined): Promise<{ readonly open: boolean; readonly words: string }> {
   try {
@@ -834,7 +944,9 @@ async function showcaseResult(
       project_id: args.project_id, model_id: modelId, base_revision: revision, script: scriptEcho(script),
       ...inputs, output_hash: outputHash, label, steps: 1, changes, approval: "ask_every_time",
     } },
-    next: "Show the owner the release and destinations. Send apply_with.args unchanged to request approval.",
+    next: showcase.standingApproval === true
+      ? "This connection has standing approval. Send apply_with.args unchanged to apply without asking again. The host rechecks permission."
+      : "Show the owner the release and destinations. Send apply_with.args unchanged to request approval.",
   });
 }
 
@@ -867,6 +979,8 @@ interface ScriptInput {
   readonly branchReopenAvailable?: boolean;
   /** #2793: model-level cross-branch coordination snapshot read for this run (advisory, read-only). */
   readonly coordinationState?: SliceCoordination | null;
+  /** The host has a coordination board, but this run couldn't read it. Nothing may save on that. */
+  readonly coordinationUnread?: true;
   /** The host's recheck of access and the linked registration this run read (a working copy reading its first copy's links). */
   readonly verifyLinks?: () => Promise<boolean>;
   /** True when the host admitted Main IFC reads on this branch strictly for report-only clash/point scripts without branch writes. */
@@ -1451,21 +1565,40 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const orderedVariants = script.reads.orderedVariants && branchesAvailable
       ? await readOrderedVariants(helpers, extra, args.project_id, head.modelId, script.reads.orderedVariants)
       : undefined;
-    const compareToBase = script.reads.compareToBase && branchesAvailable
-      ? await readCompareToBaseForScript(helpers, extra, args.project_id, head.modelId, script.reads.compareToBase)
+    const compareToBaseRead = script.reads.compareToBase && branchesAvailable
+      ? (script.reads.compareToBase.metrics
+        ? await readCompareToBaseWithSnapshotsForScript(helpers, extra, args.project_id, head.modelId, script.reads.compareToBase)
+        : { review: await readCompareToBaseForScript(helpers, extra, args.project_id, head.modelId, script.reads.compareToBase) })
+      : undefined;
+    const compareToBase = compareToBaseRead?.review;
+    const compareToBaseSnapshots = compareToBaseRead?.snapshots;
+    const optionCopies = script.reads.optionCopies
+      ? (branchesAvailable
+        ? await readOptionCopiesForScript(helpers, extra, args.project_id, head.modelId, Number(head.revision), script.reads.optionCopies)
+        : { available: false as const, reason: "This host does not support lineage copies." })
       : undefined;
     const asked = script.reads.branchQuestions !== undefined && branchesAvailable
       ? await readBranchQuestions(helpers, extra, args, session, liveBranches, script.reads.branchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS)
       : undefined;
     if (asked?.ok === false) throw new ScriptToolRefusal(asked.message);
     if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
-    const coordinationState = branchesAvailable ? await readCoordinationForSession(session) : null;
+    const board = branchesAvailable ? await readCoordinationForSession(session).catch(() => "unread" as const) : null;
+    const coordinationState = board === "unread" ? null : board;
+    if (coordinationState) {
+      const sources = branchDependencies(coordinationState, session.branch?.()?.branchId ?? MAIN_LINE_ID).flatMap(d => d.differences ?? []);
+      pinApplyLines(sources.map(d => d.sourceBranchId));
+    }
+    if (board === "unread" && script.reads.coordination === true) throw new ScriptToolRefusal(COORDINATION_UNREAD);
     const issuedAgain = script.reads.issuedAgain && helpers.issuedAgain
       ? await helpers.issuedAgain(head.modelId) : undefined;
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     const versionDelta = script.reads.versionDelta ? await readVersionDelta(session, script.reads.versionDelta, branchesAvailable) : undefined;
     const asBuiltDifferences = script.reads.asBuiltDifferences ? await readAsBuiltDifferences(session, script.reads.asBuiltDifferences, branchesAvailable) : undefined;
     const stageAt = script.reads.stageAt ? await readStageAt(session, script.reads.stageAt, branchesAvailable) : undefined;
+    const metricsSeries = script.reads.metricsSeries ? await readMetricsSeries(session, script.reads.metricsSeries, branchesAvailable) : undefined;
+    const savedVersionGuard = script.reads.savedVersionGuard
+      ? await readSavedVersionGuard(session, script.reads.savedVersionGuard, branchRef ?? session.branch?.() ?? null, branchesAvailable)
+      : undefined;
     const riskTrend = script.reads.riskTrend ? await readRiskTrend(session, script.reads.riskTrend, branchesAvailable) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
@@ -1484,10 +1617,14 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(versionDelta ? { versionDelta } : {}),
         ...(asBuiltDifferences ? { asBuiltDifferences } : {}),
         ...(stageAt ? { stageAt } : {}),
+        ...(metricsSeries ? { metricsSeries } : {}),
+        ...(savedVersionGuard ? { savedVersionGuard } : {}),
         ...(riskTrend ? { riskTrend } : {}),
         ...(pullRequests ? { pullRequests } : {}),
         ...(orderedVariants ? { orderedVariants } : {}),
         ...(compareToBase ? { compareToBase } : {}),
+        ...(compareToBaseSnapshots ? { compareToBaseSnapshots } : {}),
+        ...(optionCopies ? { optionCopies } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
         ...(script.reads.coordination === true && coordinationState ? { coordination: coordinationState } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals, session.actorId?.()) : {}),
@@ -1514,6 +1651,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       branchReopenAvailable: branchesAvailable && session.branchReopenAvailable?.() === true,
       mergeIntoAvailable: branchesAvailable && session.mergeIntoAvailable?.() === true,
       ...(coordinationState !== null ? { coordinationState } : {}),
+      ...(board === "unread" ? { coordinationUnread: true as const } : {}),
       reverseMergeAvailable: branchesAvailable && session.reverseMergeAvailable?.() === true,
       ...(verifyLinks ? { verifyLinks } : {}),
       ...(linkedReportOnly ? { linkedReportOnly: true as const } : {}),
@@ -1590,6 +1728,59 @@ async function readStageAt(session: AgentSession, spec: NonNullable<ScriptReads[
     return await readSavedStageAt(session, spec);
   } catch (err) {
     return { refused: `The model server didn't answer the saved-revision read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
+}
+
+/**
+ * `reads.metricsSeries` (#2298): evaluate an agreed metric set across ordered
+ * saved versions of this session's model through `version_list`,
+ * `changed_between`, and `state_at`, or return the server's refusal in words.
+ */
+async function readMetricsSeries(
+  session: AgentSession,
+  spec: NonNullable<ScriptReads["metricsSeries"]>,
+  branchesAvailable: boolean,
+): Promise<ScriptMetricsSeries> {
+  if (!branchesAvailable || typeof session.request !== "function") {
+    return { refused: "This model server doesn't keep saved versions, so a saved-version metrics milestone series can't be read. Save versions on a model server with the Versions panel." };
+  }
+  try {
+    return await readSavedMetricsSeries(session, spec as Parameters<typeof readSavedMetricsSeries>[1]);
+  } catch (err) {
+    return { refused: `The model server didn't answer the saved-version metrics read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
+}
+
+/**
+ * `reads.savedVersionGuard` (#2353 / #3485): verifies on the current option
+ * branch that no other actor committed edits between the previous saved
+ * version (or fork base) and the declared saved version.
+ */
+async function readSavedVersionGuard(
+  session: AgentSession,
+  spec: NonNullable<ScriptReads["savedVersionGuard"]>,
+  branch: { readonly branchId: string; readonly name: string; readonly baseRevision: number } | null,
+  branchesAvailable: boolean,
+): Promise<SliceSavedVersionGuard> {
+  if (!branchesAvailable || typeof session.request !== "function") {
+    return {
+      status: "refused",
+      reason: "unavailable",
+      message: "This model server doesn't keep saved versions or branch history, so intervening edits cannot be checked.",
+    };
+  }
+  try {
+    return await readSavedVersionEditGuard({
+      request: (msg) => session.request(msg),
+      model: () => session.model(),
+      branch: () => branch,
+    }, spec);
+  } catch (err) {
+    return {
+      status: "refused",
+      reason: "unavailable",
+      message: `The model server didn't answer the saved-version edit guard read (${err instanceof Error ? err.message : String(err)}). Try again.`,
+    };
   }
 }
 
@@ -1681,6 +1872,29 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
       if (canonicalJson(current) !== canonicalJson(input.slice.compareToBase)) {
         throw new ScriptToolRefusal("An option, its base or your access changed during the run. Compare the options again.");
       }
+    }
+  }
+  if (script.reads.optionCopies && input.slice.optionCopies?.available) {
+    const current = await readOptionCopiesForScript(
+      helpers,
+      extra,
+      args.project_id,
+      input.head.modelId,
+      Number(input.head.revision),
+      script.reads.optionCopies,
+    );
+    const fingerprint = (r: NonNullable<ModelSlice["optionCopies"]>) =>
+      r.available
+        ? {
+            available: true,
+            parentModelId: r.parentModelId,
+            baseRevision: r.baseRevision,
+            copies: r.copies.map((c) => ({ lineageId: c.lineageId, headRevision: c.headRevision, baseRevision: c.baseRevision, state: c.state })),
+            refused: r.refused.map((x) => ({ requested: x.requested, reason: x.reason })),
+          }
+        : { available: false, reason: r.reason };
+    if (canonicalJson(fingerprint(current)) !== canonicalJson(fingerprint(input.slice.optionCopies))) {
+      throw new ScriptToolRefusal("An option copy, its base or your access changed during the run. Compare the options again.");
     }
   }
   if (input.verifyLinks) {
@@ -2715,7 +2929,9 @@ function staleBaseToolResult(
 
 /** A saved result with the branch rule's note when it landed without asking. */
 function withRuleNote(result: ToolResult, approved: { by?: string }): ToolResult {
-  return approved.by === "branch_rule" ? withSavedFields(result, { approved_by: "branch_rule", approval_note: BRANCH_RULE_NOTE }) : result;
+  if (approved.by === "branch_rule") return withSavedFields(result, { approved_by: "branch_rule", approval_note: BRANCH_RULE_NOTE });
+  if (approved.by === "branch_review_rule") return withSavedFields(result, { approved_by: "branch_review_rule", approval_note: BRANCH_REVIEW_RULE_NOTE });
+  return result;
 }
 
 function withRebasedField(result: ToolResult, rebasedFrom: number | undefined): ToolResult {
@@ -2821,7 +3037,7 @@ function valuesOf(v: Record<string, string | number | boolean> | undefined): Rec
 
 /** The script machine is missing: said before the agent writes a script, and again by any tool that would run one. */
 async function machineWords(helpers: ScriptToolHelpers, extra: unknown): Promise<string | null> {
-  const ready = await helpers.runner(extra).availability();
+  const ready = await stage("check script runner readiness", () => helpers.runner(extra).availability());
   return ready.ok ? null : `Scripts can't run here: ${ready.reason}. Use the other MutinyBIM tools instead.`;
 }
 
@@ -3164,7 +3380,7 @@ async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, 
  * because its request went stale (`outdated`) gets the same answer.
  */
 async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness, approved?: { by?: string }, onPage?: (url: string) => void): Promise<ToolResult | null> {
-  const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals), approvesBranchMerge: Boolean(proposal.approvesBranchMerge), confirmsQuestionDecision: Boolean(proposal.confirmsQuestionDecision) });
+  const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals), changesBranchReviewRules: Boolean(proposal.changesBranchReviewRules), approvesBranchMerge: Boolean(proposal.approvesBranchMerge), confirmsQuestionDecision: Boolean(proposal.confirmsQuestionDecision) });
   setApplyPhase("approval");
   const hooks = applyApprovalHooks();
   // An apply answers pending while the person decides. Any other call lasts only as long as its client waits.
@@ -3697,7 +3913,7 @@ function createLandedPreviewLedger(): LandedPreviewLedger {
     record(key, result, access, analysis) {
       if (!isSavedToolResult(result)) return;
       landed.delete(key);
-      landed.set(key, { result, access, analysis });
+      landed.set(key, { result, access: { ...access, lines: pinnedApplyLines() }, analysis });
       if (landed.size <= MAX_LANDED_PREVIEWS) return;
       const oldest = landed.keys().next().value;
       if (oldest === undefined) return;
@@ -4226,7 +4442,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const clashesArg = z
     .union([z.boolean(), z.record(z.string(), z.unknown())])
     .optional()
-    .describe("For a report, pass true or set options such as scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in and max_findings (up to 100). coverage.whole_model: false means a 0 covers only part of the model; use scope: \"all\" for all of it. If a report has next_offset, pass it as offset to read on. Set compare: true to see introduced, retained and resolved clashes. Use changes.next_offset to page through changes.");
+    .describe("Pass true or options: scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in, max_findings (<=100). coverage.whole_model: false covers part of the model (use scope: \"all\" for all). Pass next_offset as offset; compare: true shows introduced/retained/resolved; page changes with changes.next_offset.");
 
   server.registerTool(
     "bim_run_script",
@@ -4239,7 +4455,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       inputSchema: { project_id: target.project_id, model_id: target.model_id.optional(), ...BRANCH_ARG, ...area, script: scriptArg, values: valuesArg, selection: selectionArg, selection_context: selectionContextArg, clashes: clashesArg,
         governance: z.enum(["compact", "full"]).optional(),
         resume_render: resumeRender.optional(),
-        request: z.string().min(1).max(100).optional().describe("The id of the request this is for (wait_for_requests).") },
+        request: z.string().min(1).max(100).optional().describe("The id of the request this is for (wait_for_requests)."),
+        queue_in_editor: z.boolean().optional().describe("Queue edits preview in editor.") },
     },
     async (args, extra) => onceThrough("run", args, extra, async () => {
       const startedAt = Date.now();
@@ -4328,7 +4545,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           return json({ status: "has_issues", message: `The script declares reads ${canonicalJson(manifest.reads)} but was run with ${canonicalJson(resolved.script.reads)}. ${how}`, ...(declared ? { script_id: declared.id } : {}), next: declared ? `script: { id: "${declared.id}" }` : declaredReadsNext(canonicalJson(manifest.reads)), nothing_changed: true });
         }
         if (got.output.kind === "edits" && got.output.showcase) {
-          if (args.resume_render || args.request) throw new ScriptToolRefusal("Run a showcase request separately.");
+          if (args.resume_render || args.request || args.queue_in_editor) throw new ScriptToolRefusal("Run a showcase request separately.");
           return await showcaseResult(helpers, extra, lib.callerId, resolved.script, args, values, args.selection, run, got.output.showcase, got.hash);
         }
         const report = got.output.report ? { report: got.output.report } : {};
@@ -4648,7 +4865,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const hasAnalysisWriteback = analysisRequests.some((r) => r.writeback === true);
         const effectiveSelection = pin?.element_ids ?? args.selection;
         // Library part types use their unmodified output hash for provenance.
-        const boundHash = got.output.kind === "part_types" ? got.hash : scriptPreviewHash(got.hash, pin, run.head.modelId, run.linkedRevisions);
+        const boundHash = got.output.kind === "part_types" ? got.hash : scriptPreviewHash(editEvidence(got, run), pin, run.head.modelId, run.linkedRevisions);
         // What the approved call carries back, so a changed registration is named instead of a bare hash mismatch.
         // An edit also carries where its branch's numbers start: after a rebase the same script can make the same output on
         // the same number again, and that preview is new work, never a retry of the one saved before.
@@ -4688,7 +4905,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...branchMeta,
               steps: 0,
               changes: { creates: 0, edits: 0, deletes: 0 },
-              coordination: coordPreview,
+              coordination: run.coordinationUnread ? { ...coordPreview, unchecked: true } : coordPreview,
               ...report,
               approval: coordApproval,
               ...(evalCoord.reasons.length > 0 ? { approval_reasons: evalCoord.reasons } : {}),
@@ -4718,6 +4935,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   ? "Project coordination permissions allow routine coordination automatically. Call bim_apply_output with apply_with.args unchanged; no model revision is created."
                   : "Show the person the proposed coordination update and call bim_apply_output with apply_with.args unchanged to apply after approval.",
               ...idPart(sid, false),
+              ...(args.queue_in_editor ? { editor_queue: { status: "unsupported" as const, reason: "The editor review queue only accepts model edit previews, not coordination-only actions." } } : {}),
               nothing_changed: true,
               ms: run.result.ok ? run.result.ms : 0,
             });
@@ -4734,6 +4952,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...branchMeta,
               steps: 0,
               changes: { creates: 0, edits: 0, deletes: 0 },
+              ...previewBoard(run, run.head, []),
               ...(got.clashes ? { clashes: got.clashes } : {}),
               ...report,
               writebackPreviewCount,
@@ -4761,6 +4980,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               },
               next: `Show the person the dry-run analysis summary and ${writebackPreviewCount} proposed external analysis writeback command${writebackPreviewCount === 1 ? "" : "s"}. To write them back to the model, call bim_apply_output with apply_with.args unchanged; nothing changes until they approve.`,
               ...idPart(sid, false),
+              ...(args.queue_in_editor ? { editor_queue: { status: "unsupported" as const, reason: "The editor review queue only accepts model edit previews, not external analysis writebacks." } } : {}),
               nothing_changed: true,
               ms: run.result.ok ? run.result.ms : 0,
             });
@@ -4786,7 +5006,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               : "The script made no edits, so there is nothing to apply. Its reports are in report.";
           const receipt = action ? actionReceipt(reviewInput(args, resolved.script.seed, values, run.slice, run.branch),
             got.output, got.hash, { ...got.change.summary, changedIds: got.change.changedIds }, "unattempted") : undefined;
-          return withImages({ status: "reported", kind: "edits", ...branchMeta, ...(got.clashes ? { clashes: got.clashes } : {}), ...report, ...selectionEvidence, ...(hasAnalysisWriteback ? { writebackPreviewCount } : {}), message: msg, ...idPart(sid, false), nothing_changed: true, ...(receipt ? { action_receipt: receipt } : {}), ms: run.result.ok ? run.result.ms : 0 });
+          return withImages({ status: "reported", kind: "edits", ...branchMeta, ...(got.clashes ? { clashes: got.clashes } : {}), ...report, ...selectionEvidence, ...(hasAnalysisWriteback ? { writebackPreviewCount } : {}), message: msg, ...idPart(sid, false), ...(args.queue_in_editor ? { editor_queue: { status: "skipped" as const, reason: "The script made no model edits, so nothing was added to the editor review queue." } } : {}), nothing_changed: true, ...(receipt ? { action_receipt: receipt } : {}), ms: run.result.ok ? run.result.ms : 0 });
         }
         const tier = got.change.tier;
         const approval = plannedExports || hasAnalysisWriteback ? "ask_every_time" : tier.tier;
@@ -4865,6 +5085,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const previewRule = ok && eligibleBranchAction(previewAct, run)
             ? await branchRuleFor(helpers, extra, args.project_id, run.head.modelId, mergePreview?.result)
             : undefined;
+          const previewProposalTargetId = previewAct.action === "propose_merge"
+            ? proposalTargetBranchId(previewAct.target, proposalPlan?.plan.targetId, run.branches)
+            : undefined;
+          const previewReviewRule = ok && previewAct.action === "propose_merge" && previewAct.confirm !== true
+            ? await branchReviewRuleFor(helpers, extra, args.project_id, run.head.modelId, previewProposalTargetId)
+            : undefined;
           const ownerWarning = ok && !args.level && !args.zone && got.output.branchAction.action === "rebase_from_main"
             ? await rebaseMarkupWarning(helpers, extra, args.project_id, run)
             : undefined;
@@ -4896,14 +5122,18 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...report,
             approval,
             ...branchRuleFields(previewRule),
+            ...branchReviewRuleFields(previewReviewRule),
             ...(approval === "ask_every_time" && tier.tier === "ask_every_time" ? {
               approval_reasons: mergeGrant
                 ? ["Merging branches requires approval unless the branch rule allows it when you apply."]
-                : tier.reasons,
+                : previewReviewRule
+                  ? ["Submitting a merge review requires confirmation unless Main's branch review rule allows it when you apply. Approving or landing the merge still requires a separate decision."]
+                  : tier.reasons,
             } : {}),
             ...branchApprovalAsked,
-            ...(liveProblem ? { message: liveProblem } : mergeProblem ? { message: mergeProblem } : reverseMergePreview ? { message: reverseMergePreview.message } : mergePreview ? { message: `${mergePreview.message} Base: ${mergePreview.result.base.kind === "fork" ? "the fork point" : "the last merge"} (source Rev ${mergePreview.result.sourceHead}, target Rev ${mergePreview.result.targetHead}).` } : approveMergePlan ? { message: `Would approve and merge ${approveMergePlanWords(approveMergePlan.plan)}. Nothing changes on ${approveMergePlan.plan.targetName} until the person explicitly approves it.` } : proposalPlan ? { message: `Would propose merging ${proposalPlanWords(proposalPlan.plan)}. Nothing is submitted until the person approves it. Saving the proposal doesn't approve or apply the merge.` } : !got.check.ok && got.check.kind === "branch_action" ? { message: got.check.problems.join(" ") } : {}),
+            ...(liveProblem ? { message: liveProblem } : mergeProblem ? { message: mergeProblem } : reverseMergePreview ? { message: reverseMergePreview.message } : mergePreview ? { message: `${mergePreview.message} Base: ${mergePreview.result.base.kind === "fork" ? "the fork point" : "the last merge"} (source Rev ${mergePreview.result.sourceHead}, target Rev ${mergePreview.result.targetHead}).` } : approveMergePlan ? { message: `Would approve and merge ${approveMergePlanWords(approveMergePlan.plan)}. Nothing changes on ${approveMergePlan.plan.targetName} until the person explicitly approves it.` } : proposalPlan ? { message: previewReviewRule ? `Would propose merging ${proposalPlanWords(proposalPlan.plan)}. Main's branch review rule allows submitting or updating this review without a separate confirmation. Saving the proposal doesn't approve or apply the merge.` : `Would propose merging ${proposalPlanWords(proposalPlan.plan)}. Nothing is submitted until the person approves it. Saving the proposal doesn't approve or apply the merge.` } : !got.check.ok && got.check.kind === "branch_action" ? { message: got.check.problems.join(" ") } : {}),
             ...idPart(sid, !ok),
+            ...(args.queue_in_editor ? { editor_queue: { status: "unsupported" as const, reason: "The editor review queue only accepts model edit previews, not branch actions." } } : {}),
             nothing_changed: true,
             ms: run.result.ok ? run.result.ms : 0,
           };
@@ -4917,6 +5147,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               : boundHash;
           const byId = await notePreviewQuietly(store, kept, { ...ran, outputHash });
           const script = byId && kept ? { script: { id: kept.id } } : { script: scriptEcho(resolved.script), values };
+          const forceConfirmProposal = previewAct.action === "propose_merge" && previewAct.confirm === true;
           return withImages({
             ...body,
             apply_with: {
@@ -4940,11 +5171,14 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                     ? { creates: reverseMergePreview.result.creates.length, edits: reverseMergePreview.result.edits.length, deletes: reverseMergePreview.result.deletes.length }
                     : { creates: 0, edits: 0, deletes: 0 },
                 approval,
+                ...(forceConfirmProposal ? { ask_first: true as const } : {}),
               },
             },
             next: previewRule
               ? "Show the person what it does. Once authorized, call bim_apply_output with apply_with.args unchanged. This branch action may save without another prompt."
-              : "Call bim_apply_output with apply_with.args unchanged to execute this branch action.",
+              : previewReviewRule
+                ? "Show the person what it does. Call bim_apply_output with apply_with.args unchanged. Main's branch review rule allows submitting or updating this review without another prompt; approving or landing the merge still requires a separate decision."
+                : "Call bim_apply_output with apply_with.args unchanged to execute this branch action.",
           });
         }
         if (got.output.kind === "edits") {
@@ -4967,15 +5201,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               return true;
             });
           })();
-          const previewCoord = "after" in got.change
-            ? previewCoordinationForEdits(
-                run.coordinationState ?? null,
-                { id: run.branchRef?.branchId ?? run.branch ?? MAIN_LINE_ID, name: run.branchRef?.name ?? "Main" },
-                run.head,
-                got.change.after,
-                got.change.changedIds,
-              )
-            : undefined;
+          const previewCoord = "after" in got.change ? previewBoard(run, got.change.after, got.change.changedIds) : {};
           const coordActions = got.output.coordinationActions ?? [];
           const previewCoordActions = coordActions.length > 0
             ? previewCoordinationActions(run.coordinationState ?? null, run.branchRef?.branchId ?? run.branch ?? MAIN_LINE_ID, coordActions)
@@ -4990,7 +5216,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...branchMeta,
             steps: got.output.steps,
             changes: { creates: got.change.summary.creates, edits: got.change.summary.edits, deletes: got.change.summary.deletes },
-            ...(previewCoord ? { coordination: previewCoord } : {}),
+            ...previewCoord,
             ...(previewCoordActions ? { coordination_actions: previewCoordActions } : {}),
             // What applying it really does, by family, from the staged steps and the checked model diff (never the label).
             ...(got.change.consequences ? { consequences: consequencePreview(got.change.consequences) } : {}),
@@ -5023,7 +5249,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...(hasAnalysisWriteback ? ["Running external analysis writeback requires approval of this exact output."] : []),
             ] } : {}),
             ...approvalAsked,
-            ...(got.change.branchApprovalChange || got.change.coordinationPolicyChange ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: Boolean(plannedExports), changesBranchApprovals: true }) } : {}),
+            ...(got.change.branchApprovalChange || got.change.branchReviewRulesChange || got.change.coordinationPolicyChange ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: Boolean(plannedExports), changesBranchApprovals: Boolean(got.change.branchApprovalChange || got.change.coordinationPolicyChange), changesBranchReviewRules: Boolean(got.change.branchReviewRulesChange) }) } : {}),
             ...(!one ? { message: `It makes ${got.output.steps} steps; one result lands as one undo step of at most ${MAX_EDIT_BATCH_STEPS}. ${SPLIT_WORDS}${previewRule ? " On this branch each part lands without a per-step approval." : ""}` } : {}),
             ...(exportIssue ? { message: exportIssue } : {}),
             ...(!actionSupported ? { message: "This host or model server cannot keep an exact action review. Nothing can be applied from this preview." } : {}),
@@ -5031,7 +5257,21 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...idPart(sid, status !== "previewed"),
             ms: run.result.ok ? run.result.ms : 0,
           };
-          if (body.status !== "previewed" || !effectiveModelId) return withImages(body);
+          if (body.status !== "previewed" || !effectiveModelId) {
+            return withImages({
+              ...body,
+              ...(args.queue_in_editor
+                ? {
+                    editor_queue: {
+                      status: "skipped" as const,
+                      reason: body.status !== "previewed"
+                        ? "Preview has issues; nothing was added to the editor review queue."
+                        : "Provide model_id to queue an edits preview in the editor review queue.",
+                    },
+                  }
+                : {}),
+            });
+          }
           if (got.change.resolvedStoreys && !run.slice.features.includes(PROTOCOL_FEATURES.scriptExactReview)) {
             return withImages({ ...body, message: STOREY_PIN_REQUIRED });
           }
@@ -5046,15 +5286,49 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             action_receipt: { ...receipt, status: "unattempted", actual: { ...receipt.actual, model: "unattempted" } },
           });
           const script = byId && reviewRecord ? { script: { id: reviewRecord.id } } : { script: scriptEcho(resolved.script), values, ...(effectiveSelection ? { selection: effectiveSelection } : {}) };
-          const told = args.request && previewModelId ? await tellMeeting(helpers, extra, { project_id: args.project_id, model_id: previewModelId, ...(previewBranch ? { branch: previewBranch } : {}) }, args.request, got.output.label, boundHash, landingCommand(got.output)) : null;
+          const landing = landingCommand(got.output);
+          const told = args.request && previewModelId ? await tellMeeting(helpers, extra, { project_id: args.project_id, model_id: previewModelId, ...(previewBranch ? { branch: previewBranch } : {}) }, args.request, got.output.label, boundHash, landing) : null;
+          let editorQueue: EditorQueueResponse | null = null;
+          if (args.queue_in_editor) {
+            if (plannedExports || hasAnalysisWriteback || coordActions.length > 0 || receipt) {
+              editorQueue = {
+                status: "unsupported",
+                reason: "This preview includes file exports, external analyses, coordination actions, or an exact action receipt that the editor review queue cannot run; approve it with bim_apply_output instead.",
+              };
+            } else if (got.change.changedIds.length === 0) {
+              editorQueue = {
+                status: "skipped",
+                reason: "The preview produced no element changes to review in the editor queue.",
+              };
+            } else if (!landing) {
+              editorQueue = {
+                status: "unsupported",
+                reason: "This preview could not be packaged as a single editor proposal command.",
+              };
+            } else {
+              editorQueue = await queuePreviewInEditor(helpers, extra, {
+                id: editorProposalId(run.head.modelId, run.slice.revision, boundHash),
+                modelId: run.head.modelId,
+                baseRevision: run.slice.revision,
+                title: got.output.label.slice(0, 200),
+                summary: editorProposalSummary(got.output.label, got.output.steps, body.changes, got.output.publicNote),
+                agent: "MCP Client",
+                commands: [landing],
+                ...(got.output.publicNote ? { publicNote: got.output.publicNote } : {}),
+              });
+            }
+          }
           // Sending it is safe before they have looked only where that is sure to ask them. `undefined`: the branch's rule couldn't be read.
           // They may be told to send it now, so the call carries that promise: a rule changed since then can't make it save unasked.
           const asksFirst = told?.open === true && one && !plannedExports && body.approval_asks === "every_time" && previewRule === null;
           return withImages({
             ...body,
             ...(told ? { request: told.words } : {}),
+            ...(editorQueue ? { editor_queue: editorQueue } : {}),
             apply_with: { tool: SCRIPT_APPLY_TOOL, args: { project_id: args.project_id, model_id: previewModelId, ...(previewBranch ? { branch: previewBranch } : {}), ...(args.level ? { level: args.level } : {}), ...(args.zone ? { zone: args.zone } : {}), base_revision: run.slice.revision, ...script, ...(pin ? { selection_context: pin } : {}), ...lineArgs, output_hash: boundHash, label: got.output.label, steps: got.output.steps, changes: body.changes, approval, ...(receipt ? { action_receipt_id: receipt.id } : {}), ...(asksFirst ? { ask_first: true } : {}) } },
-            next: asksFirst
+            next: editorQueue?.status === "queued"
+              ? `Queued in the editor review queue as ${editorQueue.proposal_id} on Rev ${editorQueue.base_revision} (nothing saved yet). A person can step through the 2D/3D diff in the editor and Approve, Keep a subset, Return, or Decline. You can also call bim_apply_output with apply_with.args unchanged if they approve in this client.`
+              : asksFirst
               ? "Show the person what it does, and call bim_apply_output with apply_with.args unchanged now. That only asks them: nothing is saved until they say yes, in the meeting or where they approve your other changes. One Undo removes it."
               : plannedExports
               ? "Show the person the proposed model changes and export manifest. Send apply_with.args unchanged. If approved, the files are exported from the revision that was actually saved."
@@ -5074,7 +5348,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           ...(warningCount > 0 && got.check.ok ? [`${warningCount} advisory connector warning${warningCount === 1 ? "" : "s"} (listed in checks); saving is still allowed.`] : []),
         ];
         const ok = got.check.ok && partExportIssue === null;
-        const body = { status: ok ? "previewed" : "has_issues", kind: "part_types", types: parts.types, ...(notes.length > 0 ? { notes } : {}), checks: checkLines(got.check), ...(partExportIssue ? { message: partExportIssue } : {}), ...report, approval, ...approvalAsked, ...idPart(sid, !ok), ms: run.result.ok ? run.result.ms : 0 };
+        const body = { status: ok ? "previewed" : "has_issues", kind: "part_types", types: parts.types, ...(notes.length > 0 ? { notes } : {}), checks: checkLines(got.check), ...(partExportIssue ? { message: partExportIssue } : {}), ...report, approval, ...approvalAsked, ...idPart(sid, !ok), ...(args.queue_in_editor ? { editor_queue: { status: "unsupported" as const, reason: "The editor review queue only accepts model edit previews, not part-library saves." } } : {}), ms: run.result.ok ? run.result.ms : 0 };
         if (!ok) return withImages(body);
         const byId = await notePreviewQuietly(store, kept, ran);
         const script = byId && kept ? { script: { id: kept.id } } : { script: scriptEcho(resolved.script), values };
@@ -5133,6 +5407,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     async (args, extra) => applyOnce(args, extra, async (attempt) => {
       // The line the apply ran on, so a saved answer says where it landed (`landed_on`).
       let ranOn: LandingLine | undefined;
+      let applyCallerId: string | undefined;
       return withNextAfterBranchSave(helpers, extra, args.project_id, withLandedOn(await (async (): Promise<ToolResult> => {
       const unattempted = args.action_receipt_id ? { action_receipt: { id: args.action_receipt_id, status: "unattempted", actual: { model: "unattempted", file_writes: [] } } } : {};
       let sendingReviewedAction = false;
@@ -5150,6 +5425,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const blocked = await machineWords(helpers, extra);
         if (blocked) return json({ status: "refused", message: blocked, nothing_changed: true });
         const lib = await helpers.library(extra);
+        applyCallerId = lib.callerId;
         const resolved = await resolveScript(helpers, extra, lib, args.script);
         if (!resolved.ok) return unresolved(resolved);
         const parsedPin = parseSelectionContext(args.selection_context);
@@ -5223,7 +5499,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         }
         // Only an ordinary edit with bounded evidence can survive a deferred
         // approval. Keep owner policy changes exact even when bundled with other edits.
-        const touches = got.output.kind === "edits" && !got.change.branchApprovalChange && !got.output.reviewActions && !got.output.exports?.length && !got.output.analyses?.length
+        const touches = got.output.kind === "edits" && !got.change.branchApprovalChange && !got.change.branchReviewRulesChange && !got.output.reviewActions && !got.output.exports?.length && !got.output.analyses?.length
           ? touchedIdsOf(got.change.changedIds, resolved.script.reads, run.slice.selection) : null;
         const exact = strictRevision || Boolean(helpers.approvals.pinBaseRevision &&
           (!touches?.length || (run.slice.revision > args.base_revision && !run.interveningChangedIds)));
@@ -5383,6 +5659,14 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           });
           // #1402: a merge between branches, or a rebase of a branch, is branch work the model's branch rule may let land without asking.
           const branchRule = !args.ask_first && eligibleBranchAction(branchAction, run) ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge) : undefined;
+          // #4417: independent rule on Main allowing matching open development branches to submit or update reviews without a separate confirmation.
+          const reviewTargetId = branchAction.action === "propose_merge"
+            ? proposalTargetBranchId(branchAction.target, approvedProposal?.targetId, run.branches)
+            : undefined;
+          const explicitConfirm = Boolean(args.ask_first || (branchAction.action === "propose_merge" && branchAction.confirm));
+          const branchReviewRule = !explicitConfirm && branchAction.action === "propose_merge"
+            ? await branchReviewRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, reviewTargetId)
+            : undefined;
           const ruleApproved: { by?: string } = {};
           const declined = await gate(helpers, server, extra, {
             tool: SCRIPT_APPLY_TOOL,
@@ -5392,6 +5676,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(branchAction.action === "pull_comment" ? { pullComment: true as const } : {}),
             ...(branchAction.action === "pull_comment" && branchRule ? { pullSourceBranchId: commentSource(branchAction, run) } : {}),
             ...(branchAction.action === "pull_comment" && branchAction.image ? { pullPicture: branchAction.image } : {}),
+            ...(branchAction.action === "propose_merge" ? { submitsBranchReview: true as const } : {}),
             ...(branchAction.action === "approve_merge" ? { approvesBranchMerge: true as const } : {}),
             tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "approve_merge" || branchAction.action === "reverse_merge" || branchAction.action === "close" || branchAction.action === "reopen" || branchAction.action === "merge_into" ? "ask_every_time" : "session_allowed",
             outputEvidence: { baseRevision: run.slice.revision, previewHash, outputHash: args.output_hash },
@@ -5402,9 +5687,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(branchAction.action === "close" ? { reasons: [BRANCH_CLOSE_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "merge_into" ? { reasons: [BRANCH_MERGE_INTO_APPROVAL_REASON] } : {}),
             ...(branchRule ? { branchRule } : {}),
+            ...(branchReviewRule ? { branchReviewRule } : {}),
           }, {}, undefined, ruleApproved);
           if (declined) return declined;
-          if (branchAction.action === "approve_merge" && (ruleApproved.by === "auto" || ruleApproved.by === "branch_rule")) {
+          if (branchAction.action === "approve_merge" && (ruleApproved.by === "auto" || ruleApproved.by === "branch_rule" || ruleApproved.by === "branch_review_rule")) {
             return json({
               status: "not_approved",
               kind: "branch_action",
@@ -5438,6 +5724,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             async (session) => {
               if (branchRule && (session.model().modelId !== run.head.modelId ||
                   !(await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge)))) {
+                return { status: "refused", message: RULE_CHANGED } as const;
+              }
+              if (ruleApproved.by === "branch_review_rule" && (session.model().modelId !== run.head.modelId ||
+                  session.canWrite() === false ||
+                  !(await branchReviewRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, reviewTargetId)))) {
                 return { status: "refused", message: RULE_CHANGED } as const;
               }
               if (branchAction.action === "approve_merge") {
@@ -5685,6 +5976,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               branch_result: "proposed",
               proposal_id: branchResult.proposalId,
               ...(branchResult.refreshed !== undefined ? { refreshed: branchResult.refreshed } : {}),
+              ...(branchResult.expiredDecisions ? { expired_decisions: branchResult.expiredDecisions } : {}),
               ...(branchResult.checks ? { checks: branchResult.checks } : {}),
               message: branchResult.message,
               ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
@@ -5837,6 +6129,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }, exports, undefined, pin, args.output_hash, analyses);
           const declined = await gate(helpers, server, extra, baseProposal, unattempted, freshness(run.head, normArgs));
           if (declined) return declined;
+          const changedNow = await changedSinceRun(helpers, extra, normArgs, run);
+          if (changedNow) return json({ ...changedNow, ...unattempted });
           const { runAnalyses } = helpers;
           const rawResults = await duringAnalyses(() => runAnalyses({
             extra,
@@ -5976,6 +6270,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (branchRule && !(await branchRuleFor(helpers, extra, normArgs.project_id, runForAttempt.head.modelId))) {
             return { editResult: json({ status: "refused", message: RULE_CHANGED, nothing_changed: true }), mismatchObserved: null };
           }
+          const line = runForAttempt.branch ?? MAIN_LINE_ID;
+          const expected = branchDependencies(runForAttempt.coordinationState, line);
+          const changedNow = await changedSinceRun(helpers, extra, normArgs, runForAttempt);
+          if (changedNow) return { editResult: json(changedNow), mismatchObserved: null };
           const key = keyForSave(args, { privateNotes: runForAttempt.slice.includePrivateNotes === true, files: exportsForAttempt.length + analysesForAttempt.length > 0 });
           if (!key.ok) return { editResult: key.answer, mismatchObserved: null };
           attempt.line = key.save_key ? { modelId: runForAttempt.head.modelId, branchStart: runForAttempt.branchStart ?? null } : undefined;
@@ -6005,27 +6303,21 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               verifyForAttempt,
               exportsAfterSave(helpers, extra, normArgs, runForAttempt.head, exportsForAttempt, () => drawingEngine(helpers)),
               analysesAfterSave(helpers, server, extra, normArgs, runForAttempt.head, analysesForAttempt),
-              runForAttempt.branchesAvailable && (coordActions.length > 0 || (runForAttempt.coordinationState?.dependencies.length ?? 0) > 0)
+              runForAttempt.branchesAvailable && (coordActions.length || expected.length)
                 ? async () => {
-                    try {
-                      return await helpers.withModel(
-                        extra,
-                        { project_id: normArgs.project_id, model_id: normArgs.model_id, ...(normArgs.branch !== undefined ? { branch: normArgs.branch } : {}) },
-                        async (session) => {
-                          const extraFields: Record<string, unknown> = {};
-                          const changedAssumptions = await changedAssumptionsForApply(session);
-                          if (changedAssumptions.length > 0) extraFields.changed_assumptions = changedAssumptions;
-                          if (coordActions.length > 0) {
-                            const exec = await executeCoordinationActions(session, coordActions);
-                            if (exec.ok) extraFields.coordination_results = exec.results;
-                            else extraFields.coordination_note = exec.message;
-                          }
-                          return extraFields;
-                        },
-                      );
-                    } catch {
-                      return {};
+                    const changed = changedAssumptions(runForAttempt.coordinationState, line);
+                    const fields: Record<string, unknown> = changed.length ? { changed_assumptions: changed } : {};
+                    if (coordActions.length) {
+                      try {
+                        const result = await helpers.withModel(extra, onLine(normArgs, runForAttempt.head.modelId),
+                          session => executeCoordinationActions(session, coordActions));
+                        if (result.ok) fields.coordination_results = result.results;
+                        else fields.coordination_note = result.message;
+                      } catch {
+                        fields.coordination_note = "The edit was saved. Check the coordination board before retrying the update.";
+                      }
                     }
+                    return fields;
                   }
                 : undefined,
             ),
@@ -6119,7 +6411,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       } finally {
         finishWriteback?.();
       }
-      })(), ranOn));
+      })(), ranOn), {
+        askFirst: Boolean(args.ask_first),
+        ...(applyCallerId ? { callerId: applyCallerId } : {}),
+        checkReviewRule: (modelId) => branchReviewRuleFor(helpers, extra, args.project_id, modelId),
+      });
     }),
   );
 
@@ -6689,6 +6985,114 @@ function branchRuleFields(rule: BranchRuleGrant | null | undefined): Record<stri
   return rule ? { lands_without_approval: true, approval_rule: "The owner enabled unattended work on eligible development branches with branches.setApprovals. bim_apply_output still re-runs and re-checks it." } : {};
 }
 
+/** Resolves an optional sibling target branch name/id to a branch id (or null for Main). */
+function proposalTargetBranchId(
+  rawTarget: string | undefined,
+  plannedTargetId: string | undefined,
+  knownBranches: readonly BranchRef[] | undefined,
+): string | null | undefined {
+  if (plannedTargetId !== undefined) return plannedTargetId;
+  if (rawTarget === undefined) return undefined;
+  if (rawTarget.trim().toLowerCase() === "main") return null;
+  if (!knownBranches) return rawTarget.trim();
+  const resolved = resolveBranchTarget(knownBranches, rawTarget);
+  return resolved.ok ? resolved.branchId : rawTarget.trim();
+}
+
+/**
+ * Independent branch review rule check (#4417): set when `ranOn` is a verified
+ * open development branch (`role === "proposal"`, never private/shop/submittal)
+ * whose name matches Main's `branchReviewRules.autoSubmitBranches`, and the
+ * caller has verified access to both source and destination branches.
+ */
+async function branchReviewRuleFor(...input: Parameters<typeof readBranchReviewRule>): ReturnType<typeof readBranchReviewRule> {
+  return stage("read the branch review submission rule", () => readBranchReviewRule(...input));
+}
+
+async function readBranchReviewRule(
+  helpers: ScriptToolHost,
+  extra: unknown,
+  projectId: string,
+  ranOn: string | undefined,
+  requestedTargetId?: string | null,
+): Promise<BranchReviewRuleGrant | null | undefined> {
+  const on = ranOn ? parseBranchModelId(ranOn) : null;
+  if (ranOn && !on) return null;
+  if (!on) return undefined;
+  try {
+    if (!(await helpers.authorize(extra, { action: "script.run", projectId })).ok) return undefined;
+    const outcome = await helpers.withModel(extra, { project_id: projectId, model_id: on.baseModelId, branch: "main", level: NO_AREA }, async (main) => {
+      if (main.model().modelId !== on.baseModelId || main.branch()) return false as const;
+      const rules = branchReviewRulesOf(main.model().settings);
+      if (rules.autoSubmitBranches.length === 0) return false as const;
+      const answer = await main.lineageRequest({ type: "lineage_list" });
+      if (answer.type !== "lineages") return undefined;
+      const byId = new Map(answer.lineages.map((l) => [l.id, l]));
+      const source = byId.get(on.branchId);
+      if (!source || !source.parent?.lineageId || source.state !== "open" || source.role !== "proposal") return false as const;
+      if (!branchNameMatchesReviewRules(source.name, rules)) return false as const;
+      let targetBranchId: string | null = null;
+      if (requestedTargetId !== undefined) {
+        if (requestedTargetId !== null) {
+          const target = byId.get(requestedTargetId);
+          if (!target || target.state !== "open" || target.role !== "proposal") return false as const;
+          targetBranchId = target.id;
+        }
+      } else {
+        // Walk merged ancestors to find the effective merge destination (Main or an open proposal parent).
+        const seen = new Set<string>([source.id]);
+        let parentId: string | undefined = source.parent.lineageId;
+        while (parentId && parentId !== "main") {
+          if (seen.has(parentId)) return false as const;
+          seen.add(parentId);
+          const parent = byId.get(parentId);
+          if (!parent) return false as const;
+          if (parent.state === "merged") {
+            parentId = parent.parent?.lineageId;
+            continue;
+          }
+          if (parent.state !== "open" || parent.role !== "proposal") return false as const;
+          targetBranchId = parent.id;
+          break;
+        }
+      }
+      if (targetBranchId === null && main.canWrite() === false) return false as const;
+      return {
+        projectId,
+        baseModelId: on.baseModelId,
+        branchId: on.branchId,
+        branchName: source.name,
+        targetBranchId,
+      } satisfies BranchReviewRuleGrant;
+    });
+    if (outcome === false) return null;
+    if (!outcome) return undefined;
+    if (outcome.targetBranchId !== null) {
+      const targetModelId = branchModelId(on.baseModelId, outcome.targetBranchId);
+      const targetWritable = await helpers.withModel(extra, { project_id: projectId, model_id: targetModelId, level: NO_AREA }, async (targetSession) => {
+        const targetBranch = targetSession.branch();
+        return Boolean(targetBranch && targetBranch.branchId === outcome.targetBranchId && branchAcceptsEdits(targetBranch.state) && targetSession.canWrite() !== false);
+      });
+      if (!targetWritable) return null;
+    }
+    return outcome;
+  } catch (err) {
+    console.error("[bim-mcp] reading the branch review submission rule failed; asking for confirmation", { modelId: on.baseModelId, err });
+    return undefined;
+  }
+}
+
+/** Fields a preview carries when its review submission would proceed under Main's independent branch review rule (#4417). */
+function branchReviewRuleFields(rule: BranchReviewRuleGrant | null | undefined): Record<string, unknown> {
+  return rule
+    ? {
+        lands_without_approval: true,
+        submits_without_confirmation: true,
+        approval_rule: "Main's independent branch review rule (branches.setReviewRules) allows submitting and updating reviews automatically for this branch. Approving or landing the merge still requires a separate decision.",
+      }
+    : {};
+}
+
 function hashApprovalPreview(fields: object): string {
   return `sha256:${createHash("sha256").update(canonicalJson(fields)).digest("hex")}`;
 }
@@ -6747,9 +7151,15 @@ function editsProposal(
     projectId: args.project_id,
     modelId: args.model_id,
     ...(change.branchApprovalChange || change.coordinationPolicyChange ? { changesBranchApprovals: true as const } : {}),
+    ...(change.branchReviewRulesChange ? { changesBranchReviewRules: true as const } : {}),
     summary: (change.branchApprovalChange === "none"
       ? "Allow unattended agent edits, deletes, merges and rebases on eligible development branches of this model, including comments and pictures on their own pull requests. Main and requests for review still require approval. "
       : change.branchApprovalChange === "each_step" ? "Require approval for every agent edit on this model’s branches. " : "") +
+      (change.branchReviewRulesChange
+        ? (change.branchReviewRulesChange.autoSubmitBranches.length > 0
+          ? `Allow automatic review submissions and updates for open development branches matching ${change.branchReviewRulesChange.autoSubmitBranches.map((p) => `"${p}"`).join(", ")}. Unattended edits and approving or landing merges remain separate. `
+          : "Require confirmation before submitting or updating any branch review. ")
+        : "") +
       `land "${label}" (the agent's description) in model ${args.model_id} as one undo step: ${s.creates} new, ${s.edits} changed, ${s.deletes} deleted${postSteps.length ? `, then ${postSteps.join(" and ")}` : ""}`,
     tier: exports.length > 0 || hasAnalysisWriteback ? "ask_every_time" : change.tier.tier,
     outputEvidence,
@@ -6768,6 +7178,7 @@ function defaultLabel(steps: number): string {
 }
 
 const RERUN_PREVIEW = "Run bim_run_script again and show the person the new preview.";
+const COORDINATION_UNREAD = "The branch coordination board could not be read, so watched assumptions were not checked. Nothing was saved. Try again shortly.";
 const SEND_UNCHANGED = "Send the preview's apply_with.args unchanged; there is no need to run the script again.";
 
 /** Each field of the call that differs from what the result does, named with the preview's value. */
@@ -6837,12 +7248,17 @@ function mismatch(args: { output_hash: string; label: string; steps: number; cha
       next: rerun,
     };
   }
+  if (run.coordinationUnread && (savesValues(got.output) || (got.output.kind === "edits" && got.output.coordinationActions?.length))) {
+    return { status: "stale_preview", message: COORDINATION_UNREAD, next: rerun };
+  }
   // A merge verifies this hash together with both branch heads after the server returns its read-only plan.
   const needsMergePlan = got.output.kind === "branch_action" && (got.output.branchAction.action === "merge_into" || got.output.branchAction.action === "approve_merge" || got.output.branchAction.action === "reverse_merge");
-  if (!needsMergePlan && scriptPreviewHash(got.hash, args.selection_context, run.head.modelId, run.linkedRevisions) !== args.output_hash) {
+  if (!needsMergePlan && scriptPreviewHash(editEvidence(got, run), args.selection_context, run.head.modelId, run.linkedRevisions) !== args.output_hash) {
     return {
       status: "stale_preview",
-      message: advanced
+      message: branchDependencies(run.coordinationState, run.branch ?? MAIN_LINE_ID).length
+        ? "The script output or a watched assumption changed. Check the dependencies and preview again."
+        : advanced
         ? `The model advanced from Rev ${args.base_revision} to Rev ${run.slice.revision} and the script's output now differs from the preview.`
         : "The script's output now differs from the preview.",
       next: rerun,
