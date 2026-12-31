@@ -5840,8 +5840,8 @@ export interface BranchRemoveDependencySpec { readonly dependencyId: string }
 export interface BranchAcknowledgeNoticesSpec { readonly upToSeq: number; readonly branchId?: string }
 export interface BranchProposeQuestionResolutionSpec { readonly questionId: string; readonly questionNumber?: string; readonly questionBranchId?: string; readonly proposedAnswer: string; readonly sources: readonly CoordinationSourceCitation[] }
 export interface BranchConfirmQuestionResolutionSpec { readonly proposalId: string; readonly decision: "confirm" | "reject"; readonly note?: string }
-/** quantity, unit (a bim-units code), unitRate and deduction are optional; cost.checkReport reads them and reconciliation ignores them. */
-export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[]; readonly evidence?: DocumentEvidenceAnchor; readonly quantity?: number; readonly unit?: string; readonly unitRate?: MoneyAmount; readonly deduction?: true }
+/** quantity, unit (a bim-units code), unitRate, deduction and classification ({ system, code }) are optional; cost.checkReport reads them and reconciliation compares amounts as given. */
+export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[]; readonly evidence?: DocumentEvidenceAnchor; readonly quantity?: number; readonly unit?: string; readonly unitRate?: MoneyAmount; readonly deduction?: true; readonly classification?: { readonly system: string; readonly code: string } }
 export interface CostReport {
   readonly id: string; readonly revision: string; readonly kind: "approved_budget" | "detail_estimate";
   readonly scope: CostReportScope; readonly lines: readonly CostReportLine[];
@@ -5981,14 +5981,31 @@ export interface CostReconciliation {
 }
 /** A printed subtotal from the supplied sheet, for one category or (category omitted) the whole report. Never one of the lines. */
 export interface PrintedCostSubtotal { readonly category?: string; readonly sourceLine: string; readonly amount: MoneyAmount }
-export interface CostReportCheckOptions { readonly roundingTolerance: MoneyAmount; readonly subtotals?: readonly PrintedCostSubtotal[] }
+export interface CostReportClassificationTable { readonly system: string; readonly codes: readonly (string | { readonly code: string; readonly label?: string })[] }
+export interface CostReportClassificationCheckOptions {
+  readonly required?: boolean; readonly expectedSystem?: string; readonly singleSystem?: boolean; readonly tables?: readonly CostReportClassificationTable[];
+}
+export interface CostReportCheckOptions {
+  readonly roundingTolerance: MoneyAmount; readonly subtotals?: readonly PrintedCostSubtotal[]; readonly classification?: true | CostReportClassificationCheckOptions;
+}
 export type CostReportFinding =
   | { readonly kind: "amount_mismatch"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly expected: MoneyAmount; readonly stated: MoneyAmount; readonly difference: MoneyAmount }
   | { readonly kind: "unit_missing"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly reason: "no_unit" | "unknown_unit"; readonly unit?: string }
   | { readonly kind: "negative_not_deduction"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly fields: readonly ("amount" | "quantity")[] }
   | { readonly kind: "possible_subtotal"; readonly severity: "warning"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly matches: readonly string[] | { readonly categoryIndex: number; readonly exclude: string }; readonly sumOfMatches: MoneyAmount }
-  | { readonly kind: "subtotal_mismatch"; readonly severity: "error"; readonly sourceLine: string; readonly category: string | null; readonly printed: MoneyAmount; readonly computed: MoneyAmount; readonly difference: MoneyAmount };
+  | { readonly kind: "subtotal_mismatch"; readonly severity: "error"; readonly sourceLine: string; readonly category: string | null; readonly printed: MoneyAmount; readonly computed: MoneyAmount; readonly difference: MoneyAmount }
+  | { readonly kind: "malformed_classification"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly system: string; readonly code: string; readonly reason: string }
+  | { readonly kind: "missing_classification"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly system: string | null; readonly code: null; readonly reason: string }
+  | { readonly kind: "mixed_classification_system"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly system: string; readonly code: string; readonly expectedSystem: string; readonly reason: string }
+  | { readonly kind: "unknown_classification_code"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly system: string; readonly code: string; readonly reason: string };
 export type CostReportFindingKind = CostReportFinding["kind"];
+export interface CostReportClassificationMismatch {
+  readonly kind: "classification_mismatch"; readonly severity: "error"; readonly category: string; readonly line: string;
+  readonly sourceLine: string; readonly budgetSourceLine: string; readonly system: string; readonly code: string | null;
+  readonly budgetClassification: { readonly system: string; readonly code: string } | null;
+  readonly estimateClassification: { readonly system: string; readonly code: string } | null;
+  readonly reason: string;
+}
 export interface CheckedCostSubtotal {
   readonly category: string | null; readonly sourceLine: string; readonly printed: MoneyAmount; readonly computed: MoneyAmount;
   readonly difference: MoneyAmount; readonly status: "match" | "within_rounding" | "material_difference"; readonly rows: number;
@@ -5999,18 +6016,24 @@ export interface CostReportCheck {
   readonly report: { readonly id: string; readonly revision: string; readonly kind: CostReport["kind"] }; readonly roundingTolerance: MoneyAmount;
   readonly status: "clean" | "findings"; readonly findings: readonly CostReportFinding[]; readonly subtotals: readonly CheckedCostSubtotal[];
   readonly counts: Readonly<Record<CostReportFindingKind, number>>;
-  readonly checked: { readonly lines: number; readonly withQuantity: number; readonly withRateAndQuantity: number };
+  readonly checked: { readonly lines: number; readonly withQuantity: number; readonly withRateAndQuantity: number; readonly withClassification?: number };
 }
-/** What checkReport on cost.reconcile reads: each report's own printed subtotals, kept apart from its lines. */
-export interface CostReconcileReportCheck { readonly budgetSubtotals?: readonly PrintedCostSubtotal[]; readonly estimateSubtotals?: readonly PrintedCostSubtotal[] }
+/** What checkReport on cost.reconcile reads: each report's own printed subtotals and optional classification rules. */
+export interface CostReconcileReportCheck {
+  readonly budgetSubtotals?: readonly PrintedCostSubtotal[]; readonly estimateSubtotals?: readonly PrintedCostSubtotal[];
+  readonly classification?: true | CostReportClassificationCheckOptions;
+}
 export interface CostReconcileOptions {
   readonly roundingTolerance: MoneyAmount;
-  /** Also check each report's own arithmetic, as cost.checkReport does with the same tolerance, and carry it in reportChecks. */
+  /** Also check each report's own arithmetic and classification codes, as cost.checkReport does with the same tolerance, and carry them in reportChecks. */
   readonly checkReport?: true | CostReconcileReportCheck;
 }
-/** A reconciliation with each report's arithmetic check beside it. Its standings are the same as without the check. */
+/** A reconciliation with each report's arithmetic and classification checks beside it. Its standings are the same as without the check. */
 export interface CheckedCostReconciliation extends CostReconciliation {
-  readonly reportChecks: { readonly status: "clean" | "findings"; readonly budget: CostReportCheck; readonly estimate: CostReportCheck };
+  readonly reportChecks: {
+    readonly status: "clean" | "findings"; readonly budget: CostReportCheck; readonly estimate: CostReportCheck;
+    readonly classificationMismatches: readonly CostReportClassificationMismatch[];
+  };
 }
 export type DeliverableKind = "sheet" | "calculation" | "report" | "editable";
 export type DeliverableStatus = "missing" | "waived" | "received" | "reviewed" | "signed";
@@ -21275,7 +21298,7 @@ export interface VersionDelta {
 }
 export interface PricedDeltaLine {
   readonly work?: "demolition";
-  readonly group: string; readonly measure: string; readonly label: string;
+  readonly group: string; readonly classification?: { readonly system: string; readonly code: string }; readonly measure: string; readonly label: string;
   readonly quantity: number; readonly per: string; readonly unitRate: Money; readonly amount: Money;
 }
 export interface PricedDelta {

@@ -518,7 +518,7 @@ cost.carbonDelta :: carbonDelta(deltas: readonly (QuantityDelta | QuantityDeltaE
 cost.caseworkRuns :: caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns
 cost.cashFlow :: cashFlow(ctx: ScriptContext, input: CashFlowInput): CashFlowReport
 cost.catalogMatch :: catalogMatch(ctx: ScriptContext, spec: CatalogMatchSpec): CatalogComponentReport
-cost.checkReport :: checkReport(report: CostReport, options: { readonly roundingTolerance: MoneyAmount; readonly subtotals?: readonly PrintedCostSubtotal[] }): CostReportCheck
+cost.checkReport :: checkReport(report: CostReport, options: CostReportCheckOptions): CostReportCheck
 cost.coatingQuantities :: coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[]
 cost.compareBids :: compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison
 cost.compareGates :: compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison

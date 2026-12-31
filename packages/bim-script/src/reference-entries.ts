@@ -602,9 +602,9 @@ export default defineScript({
   },
   {
     name: "cost.fromPricedDelta",
-    summary: "Turn the change order lines cost.priceDelta priced into a digest-pinned PinnedCostReport (kind approved_budget or detail_estimate, as you say) for cost.checkReport and cost.reconcile. Each row keeps its quantity in the rate's unit, the unit and the unit rate, so the arithmetic check sees quantity × rate; a credit (negative change) is marked deduction: true. Lines with no amount (noRate, unchanged, existing) are left out of the report and named in notPriced with the reason, never priced at $0, so a reconciliation shows them as missing. lineMap keys a priced line's label to { category, line } so it lines up with a contractor's quote; on a detail_estimate, lines mapped to the same key keep it and add up. Any other repeated line is numbered apart (#2, #3), past any line the change order already uses. Prices stay in the script; nothing is stored in the model.",
+    summary: "Turn the change order lines cost.priceDelta priced into a digest-pinned PinnedCostReport (kind approved_budget or detail_estimate, as you say) for cost.checkReport and cost.reconcile. Each row keeps its quantity in the rate's unit, the unit, the unit rate and its classification ({ system, code }) when priced from a classified rate or delta, so arithmetic and classification checks see them; a credit (negative change) is marked deduction: true. Lines with no amount (noRate, unchanged, existing) are left out of the report and named in notPriced with the reason, never priced at $0, so a reconciliation shows them as missing. lineMap keys a priced line's label to { category, line } so it lines up with a contractor's quote; on a detail_estimate, lines mapped to the same key keep it and add up. Any other repeated line is numbered apart (#2, #3), past any line the change order already uses. Prices stay in the script; nothing is stored in the model.",
     signature: "fromPricedDelta(priced: PricedDelta, input: PricedDeltaReportInput): PricedDeltaReport",
-    topics: ["cost", "change order", "quote", "priceDelta", "quantity delta", "reconcile", "checkReport", "arithmetic", "deduction", "credit", "5d", "G-906"],
+    topics: ["cost", "change order", "quote", "priceDelta", "quantity delta", "reconcile", "checkReport", "arithmetic", "classification", "deduction", "credit", "5d", "G-906"],
     searchPhrases: ["check a change order quote", "reconcile a change order with our own pricing", "change order arithmetic"],
     example: kitExampleSource("change-order-quote-check"),
   },
@@ -1108,9 +1108,9 @@ export default defineScript({
   },
   {
     name: "cost.reconcile",
-    summary: "Compare exact approved budget and detailed estimate snapshots with the same scope and currency. Report missing lines, explicit rounding tolerance, material differences and exact source rows (plus optional verified document evidence anchors). With checkReport: true (or { budgetSubtotals, estimateSubtotals }), also check each report's own arithmetic as cost.checkReport does, with the same tolerance, and return it in reportChecks beside the standings; the standings are the same either way. No edits or rates.",
+    summary: "Compare exact approved budget and detailed estimate snapshots with the same scope and currency. Report missing lines, explicit rounding tolerance, material differences and exact source rows (plus optional verified document evidence anchors). With checkReport: true (or { budgetSubtotals, estimateSubtotals, classification }), also check each report's own arithmetic and classification codes as cost.checkReport does, with the same tolerance, and return reportChecks ({ status, budget, estimate, classificationMismatches }) beside the standings — surfacing matched budget vs estimate lines carrying different classification codes without altering standings. No edits or rates.",
     signature: "reconcile(budget: PinnedCostReport, estimate: PinnedCostReport, options: CostReconcileOptions): CostReconciliation | CheckedCostReconciliation",
-    topics: ["budget", "estimate", "cost reconciliation", "rollup", "rounding", "pin", "check estimate", "arithmetic", "checkReport", "printed subtotal"],
+    topics: ["budget", "estimate", "cost reconciliation", "rollup", "rounding", "pin", "check estimate", "arithmetic", "checkReport", "printed subtotal", "classification", "classification mismatch"],
     example: kitExampleSource("budget-reconciliation"),
   },
   {
@@ -1122,9 +1122,10 @@ export default defineScript({
   },
   {
     name: "cost.checkReport",
-    summary: "Check a supplied budget or estimate's own arithmetic before it is pinned. Lines may carry optional quantity, unit (a bim-units code) and unitRate, and deduction: true. Findings cite each source row: amount_mismatch (quantity × rate against the amount, beyond the tolerance), unit_missing, negative_not_deduction, possible_subtotal (a warning naming the rows it equals) and subtotal_mismatch (printed subtotals passed apart from the lines). Never changes, approves or fixes the report. To carry the same findings in a reconciliation, pass checkReport to cost.reconcile. For change order lines cost.priceDelta priced, use cost.fromPricedDelta first.",
-    signature: "checkReport(report: CostReport, options: { readonly roundingTolerance: MoneyAmount; readonly subtotals?: readonly PrintedCostSubtotal[] }): CostReportCheck",
-    topics: ["estimate", "budget", "bill of quantities", "BOQ", "arithmetic", "quantity times rate", "subtotal", "deduction", "negative line", "check estimate", "G-906"],
+    summary: "Check a supplied budget or estimate's own arithmetic and classification codes before it is pinned. Lines may carry optional quantity, unit (a bim-units code), unitRate, deduction: true, and classification ({ system, code }). Findings cite each source row: amount_mismatch (quantity × rate against the amount, beyond the tolerance), unit_missing, negative_not_deduction, possible_subtotal (a warning naming the rows it equals), subtotal_mismatch (printed subtotals passed apart from the lines), malformed_classification, missing_classification (when classification: true or { required, expectedSystem, tables }), mixed_classification_system (across lines or against expectedSystem), and unknown_classification_code (against caller-supplied tables or loaded closed code lists). Never changes, approves or fixes the report. To carry the same findings and matched-line classificationMismatches in a reconciliation, pass checkReport to cost.reconcile. For change order lines cost.priceDelta priced, use cost.fromPricedDelta first.",
+    signature: "checkReport(report: CostReport, options: CostReportCheckOptions): CostReportCheck",
+    topics: ["estimate", "budget", "bill of quantities", "BOQ", "arithmetic", "quantity times rate", "subtotal", "deduction", "negative line", "check estimate", "classification", "classification code", "cost code", "expectedSystem", "unknown classification code", "mixed classification system", "missing classification", "G-906"],
+    searchPhrases: ["check classification codes on cost report", "validate cost report classification", "missing classification code in estimate", "mixed classification system"],
     example: kitExampleSource("estimate-arithmetic"),
   },
   {

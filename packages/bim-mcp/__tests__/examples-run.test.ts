@@ -3248,7 +3248,7 @@ export default defineScript({
     expect(result.model.elements).toEqual({});
     expect(result.report).toEqual([{ label: "Estimate arithmetic", value: {
       status: "findings",
-      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 },
+      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 },
       findings: [
         { kind: "amount_mismatch", severity: "error", sourceLine: "BOQ!A12:F12" },
         { kind: "negative_not_deduction", severity: "error", sourceLine: "BOQ!A15:F15" },
@@ -3280,7 +3280,7 @@ export default defineScript({
         { line: "05 Metals / metals-total", status: "missing_budget", findings: ["possible_subtotal"] },
       ],
       arithmetic: { status: "findings", budget: "clean",
-        estimate: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 } },
+        estimate: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 } },
     } }]);
   }, 120_000);
 
@@ -3298,7 +3298,7 @@ export default defineScript({
       ],
       ownerArithmetic: "clean",
       ownerNotPriced: ["+140 ft of 23 21 13 (CHW header piping) (no_rate)"],
-      quoteArithmetic: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 0, subtotal_mismatch: 0 },
+      quoteArithmetic: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 0, subtotal_mismatch: 0, malformed_classification: 0, missing_classification: 0, mixed_classification_system: 0, unknown_classification_code: 0 },
     } }]);
   }, 120_000);
 
