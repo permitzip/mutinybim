@@ -96,7 +96,7 @@ import {
   underlayTruncationOf,
   reviewUnderlayVectorMarks, type VectorMarkReview, type VectorMarkReviewSpec, type VectorMarkTransform,
   findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
-  readRegisteredPlan, type PlanFrame, type RegisteredPlan,
+  readRegisteredPlan, type PlanFrame,
   crossCheckUnderlayPair,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
@@ -535,7 +535,16 @@ export type {
 import { asMeasure, planOpeningFromCad, type OpeningFromCadResult, type OpeningFromCadSpec } from "./underlay-opening";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
-import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
+import {
+  joinPlanTagsAndFixtures,
+  READ_DRAWING_TAGS_OPTIONS,
+  READ_FIXTURE_SYMBOLS_OPTIONS,
+  readDrawingTags,
+  type DrawingTagRead,
+  type ReadDrawingTagsSpec,
+  type ReadPlanFrame,
+  type RegisteredPlanReport,
+} from "./underlay-reads";
 import { billOfMaterialsSchedule, longLeadTimelineSchedule, runBillOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { ffeScheduleView } from "./kit-ffe";
 import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
@@ -548,7 +557,20 @@ import { installSequenceRead, installSheet, proposeInstallSequenceRead } from ".
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 import { checkedMetricSections, checkedMetricSet, metricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
 import type { MetricSet, MetricsSectionRequest } from "@permitzip/bim-kernel";
-export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
+export type {
+  DrawingTag,
+  DrawingTagRead,
+  PlanReadFixture,
+  PlanReadFixtures,
+  PlanReadFixtureTagMatch,
+  PlanReadNearestLabel,
+  PlanReadSummary,
+  PlanReadTag,
+  PlanReadTags,
+  ReadDrawingTagsSpec,
+  ReadPlanFrame,
+  RegisteredPlanReport,
+} from "./underlay-reads";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -570,7 +592,7 @@ const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arriva
 const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
 const CAD_UNIT_BY_MM: Readonly<Record<number, CadUnit>> = { 1: "mm", 10: "cm", 1000: "m", 25.4: "in", 304.8: "ft" };
 
-const PLAN_FRAME_OPTIONS = knownOptionKeys<PlanFrame>({
+const PLAN_FRAME_OPTIONS = knownOptionKeys<ReadPlanFrame>({
   crop: true,
   controls: true,
   toleranceMm: true,
@@ -582,6 +604,8 @@ const PLAN_FRAME_OPTIONS = knownOptionKeys<PlanFrame>({
   windowWidthMm: true,
   maxGapMm: true,
   assumedThicknessMm: true,
+  tags: true,
+  fixtures: true,
 });
 const PLAN_CROP_OPTIONS = knownOptionKeys<PlanFrame["crop"]>({ minX: true, minY: true, maxX: true, maxY: true });
 const PLAN_CONTROL_OPTIONS = knownOptionKeys<PlanFrame["controls"][number]>({ sheet: true, modelMm: true });
@@ -10040,21 +10064,37 @@ export const documents = {
     });
   },
   /**
-   * Reads wall candidates, doors, windows and room labels from a checked window on a level-hosted vector PDF or
-   * CAD (DWG/DXF) underlay. Read-only: places nothing. Each wall says why it was read (`paired`, `gap_closed`,
-   * `single_face`, `layer_only`) and which source segments it came from; doors report host-wall coordinates
-   * (`wallIndex`, `alongMm`, `widthMm`, `hingeSide`, `swingSide`, `confidence`, `evidence`) and windows report
-   * glazed or layered wall breaks (`wallIndex`, `alongMm`, `widthMm`, `center`, `from`, `to`, `confidence`,
-   * `evidence`). Ambiguous wall breaks, hatches and anything else unclear go in `notes` with their segment ids.
-   * Place what the person accepts with `building.wall`, `building.door`, `building.window` and `building.spaceInWalls`.
+   * Reads wall candidates, doors, windows, room labels, and optional drawing tags (`frame.tags`) and fixture
+   * symbols (`frame.fixtures`) from a checked window on a level-hosted vector PDF or CAD (DWG/DXF) underlay.
+   * Read-only: places nothing. Each wall says why it was read (`paired`, `gap_closed`, `single_face`, `layer_only`)
+   * and which source segments it came from; doors report host-wall coordinates (`wallIndex`, `alongMm`, `widthMm`,
+   * `hingeSide`, `swingSide`, `confidence`, `evidence`) and windows report glazed or layered wall breaks
+   * (`wallIndex`, `alongMm`, `widthMm`, `center`, `from`, `to`, `confidence`, `evidence`). When `tags` and/or
+   * `fixtures` are requested, they reuse the same checked grid transform and `crop` window, reporting source
+   * text/segment ids, nearest room labels, and unambiguous fixture-to-tag links (`matchedTag`). Ambiguous wall
+   * breaks, hatches, unresolved fixture outlines, and ambiguous tag links go in `notes`, never guessed.
+   * Place what the person accepts with `building.wall`, `building.door`, `building.window`, `building.spaceInWalls`,
+   * and `equipment.place`.
    */
-  readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan & { readonly underlayId: string; readonly levelId: string } {
+  readPlan(ctx: ScriptContext, id: string, frame: ReadPlanFrame): RegisteredPlanReport {
     assertKnownOptions(frame, PLAN_FRAME_OPTIONS, "documents.readPlan");
     if (frame.crop && typeof frame.crop === "object") assertKnownOptions(frame.crop, PLAN_CROP_OPTIONS, "documents.readPlan.crop");
     if (Array.isArray(frame.controls)) {
       frame.controls.forEach((control, index) => {
         if (control && typeof control === "object") assertKnownOptions(control, PLAN_CONTROL_OPTIONS, `documents.readPlan.controls[${index}]`);
       });
+    }
+    if (frame.tags !== undefined) {
+      if (typeof frame.tags !== "object" || frame.tags === null || Array.isArray(frame.tags)) {
+        throw new ScriptRunError('documents.readPlan: tags must be an options object with prefixes (for example { prefixes: ["WC", "LAV"] }).');
+      }
+      assertKnownOptions(frame.tags, READ_DRAWING_TAGS_OPTIONS, "documents.readPlan.tags");
+    }
+    if (frame.fixtures !== undefined) {
+      if (typeof frame.fixtures !== "object" || frame.fixtures === null || Array.isArray(frame.fixtures)) {
+        throw new ScriptRunError('documents.readPlan: fixtures must be an options object (for example {} or { layers: ["A-FIXT"] }).');
+      }
+      assertKnownOptions(frame.fixtures, READ_FIXTURE_SYMBOLS_OPTIONS, "documents.readPlan.fixtures");
     }
     return onWorking(ctx, "documents.readPlan", (model) => {
       const underlay = allUnderlays(model.elements).find(u => u.id === id);
@@ -10070,7 +10110,8 @@ export const documents = {
           ? (underlay.calibration?.method === "cad_units" ? CAD_UNIT_BY_MM[underlay.calibration.mmPerUnit] : undefined) ?? "mm"
           : undefined;
       const vectors = inferredCadUnit ? { ...resolved.vectors, cadUnit: inferredCadUnit } : resolved.vectors;
-      return { ...readRegisteredPlan(vectors, frame, unitSystemOf(model)), underlayId: underlay.id, levelId: underlay.levelId };
+      const basePlan = readRegisteredPlan(vectors, frame, unitSystemOf(model));
+      return joinPlanTagsAndFixtures(model, underlay, vectors, frame, basePlan);
     });
   },
   /**
@@ -10215,6 +10256,7 @@ export const documents = {
    * It places nothing: place what the tags name with `equipment.place`.
    */
   readDrawingTags(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingTagsSpec): DrawingTagRead {
+    assertKnownOptions(spec, READ_DRAWING_TAGS_OPTIONS, "documents.readDrawingTags");
     return onWorking(ctx, "documents.readDrawingTags", (model) => readDrawingTags(model, drawingRef, spec));
   },
 };

@@ -205,6 +205,15 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["ReadPlanFrame", "Same<K.ReadPlanFrame, R.ReadPlanFrame>"],
+  ["PlanReadNearestLabel", "Same<K.PlanReadNearestLabel, R.PlanReadNearestLabel>"],
+  ["PlanReadTag", "Same<K.PlanReadTag, R.PlanReadTag>"],
+  ["PlanReadTags", "Same<K.PlanReadTags, R.PlanReadTags>"],
+  ["PlanReadFixtureTagMatch", "Same<K.PlanReadFixtureTagMatch, R.PlanReadFixtureTagMatch>"],
+  ["PlanReadFixture", "Same<K.PlanReadFixture, R.PlanReadFixture>"],
+  ["PlanReadFixtures", "Same<K.PlanReadFixtures, R.PlanReadFixtures>"],
+  ["PlanReadSummary", "Same<K.PlanReadSummary, R.PlanReadSummary>"],
+  ["RegisteredPlanReport", "Same<K.RegisteredPlanReport, ReturnType<typeof R.documents.readPlan>>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

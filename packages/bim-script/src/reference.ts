@@ -14061,7 +14061,7 @@ export interface DrawingTagRead {
 }
 export interface ReadFixtureSymbolsSpec { readonly layers?: readonly string[] }
 export interface FixtureSymbol {
-  readonly kind: "sink" | "locker_bank" | "water_closet" | "lavatory" | "shower" | "floor_drain"; readonly at: PlanPoint; readonly rotationDeg: number; readonly width: Measure; readonly depth: Measure;
+  readonly kind: "sink" | "locker_bank" | "water_closet" | "lavatory" | "shower" | "floor_drain"; readonly at: PlanPoint; readonly rotationDeg: number; readonly backDeg?: number; readonly width: Measure; readonly depth: Measure;
   readonly bowls?: number; readonly leaves?: number; readonly evidence: string;
 }
 export interface FixtureSymbolRead {
@@ -14204,6 +14204,73 @@ export interface RegisteredPlan extends PlanRead {
   readonly underlayId: string;
   /** The level the drawing is linked to: place accepted walls and rooms here. */
   readonly levelId: string;
+}
+/** Extended frame for documents.readPlan with opt-in drawing tags and fixture symbols inside crop. */
+export interface ReadPlanFrame extends PlanFrame {
+  /** Opt-in drawing tag read inside frame.crop, projected through the checked grid controls. Read-only. */
+  readonly tags?: ReadDrawingTagsSpec;
+  /** Opt-in fixture and locker symbol read inside frame.crop, projected through the checked grid controls. Read-only. */
+  readonly fixtures?: ReadFixtureSymbolsSpec;
+}
+export interface PlanReadNearestLabel {
+  readonly text: string;
+  readonly distanceMm: number;
+}
+export interface PlanReadTag extends DrawingTag {
+  /** Model coordinates (mm) in the registered plan frame. */
+  readonly atMm: PlanReadPoint;
+  /** Source text identifier (t<index> into vectors.texts). */
+  readonly textId: string;
+  /** Unique nearest non-tag room label inside frame.crop, or null when none exist or two tie. */
+  readonly nearestLabel: PlanReadNearestLabel | null;
+}
+export interface PlanReadTags {
+  readonly sourceUnit: string;
+  readonly marks: readonly PlanReadTag[];
+  readonly counts: readonly { readonly mark: string; readonly count: number }[];
+  readonly notes: readonly string[];
+}
+export interface PlanReadFixtureTagMatch {
+  readonly mark: string;
+  readonly textId: string;
+  readonly distanceMm: number;
+}
+export interface PlanReadFixture extends FixtureSymbol {
+  /** FIX1, FIX2... in reading order. */
+  readonly id: string;
+  /** Centre in model millimetres in the registered plan frame. */
+  readonly atMm: PlanReadPoint;
+  /** Source segment ids (s<index> into vectors.segments) contributing to this symbol. */
+  readonly segmentIds: readonly string[];
+  /** Unambiguous nearby tag when frame.tags was also requested, else null. */
+  readonly matchedTag: PlanReadFixtureTagMatch | null;
+  /** Unique nearest non-tag room label inside frame.crop, or null when none exist or two tie. */
+  readonly nearestLabel: PlanReadNearestLabel | null;
+}
+export interface PlanReadFixtures {
+  readonly sourceUnit: string;
+  readonly symbols: readonly PlanReadFixture[];
+  readonly counts: readonly { readonly kind: FixtureSymbol["kind"]; readonly count: number }[];
+  readonly notes: readonly string[];
+}
+export interface PlanReadSummary {
+  readonly walls: number;
+  readonly doors: number;
+  readonly windows: number;
+  readonly labels: number;
+  readonly tags: number;
+  readonly fixtures: number;
+  readonly linkedFixtures: number;
+  readonly notes: number;
+}
+/** Unified read-only report returned by documents.readPlan. */
+export interface RegisteredPlanReport extends RegisteredPlan {
+  /** Joined drawing tag read inside frame.crop, present only when frame.tags was requested. */
+  readonly tags?: PlanReadTags;
+  /** Joined fixture symbol read inside frame.crop, present only when frame.fixtures was requested. */
+  readonly fixtures?: PlanReadFixtures;
+  /** Combined counts across walls, openings, labels, tags, fixtures and notes in this report. */
+  readonly summary: PlanReadSummary;
 }
 export type UnderlayTextKind = "dimension" | "revision_tag" | "callout" | "note";
 export interface UnderlayTextItem {

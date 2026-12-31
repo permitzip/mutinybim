@@ -6134,14 +6134,14 @@ export default defineScript({
   },
   {
     name: "documents.readPlan",
-    summary: "Reads wall candidates, doors, windows and room labels from a window on a level-hosted vector PDF or CAD (DWG/DXF) underlay, checked on three grid points. Read-only. Each wall gives a confidence reason (paired, gap_closed, single_face, layer_only) and its source segment ids; doors report wallIndex, alongMm, widthMm, hingeSide, swingSide, confidence and evidence (swing_arc or wall_break); windows report glazed_break or layered_break wall breaks with wallIndex, alongMm, widthMm, center, from and to. Ambiguous wall breaks, hatches and anything else unclear go in notes with their ids. Place accepted walls, doors, windows and rooms with building.wall, building.door, building.window and building.spaceInWalls.",
-    signature: "readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan",
+    summary: "Reads wall candidates, doors, windows, room labels, and optional drawing tags (`tags`) and fixture symbols (`fixtures`) from one checked window on a level-hosted vector PDF or CAD (DWG/DXF) underlay. Read-only. Walls report confidence (paired, gap_closed, single_face, layer_only) and segmentIds; doors report wallIndex, alongMm, widthMm, hingeSide, swingSide, confidence and evidence; windows report glazed_break or layered_break wall breaks. Opt-in `tags` ({ prefixes, layers }) and `fixtures` ({ layers }) reuse the same crop and checked grid transform, reporting source textId/segmentIds, nearest room labels, unambiguous fixture-to-tag links (matchedTag), and combined summary counts. Ambiguous breaks, hatches, unresolved outlines and ambiguous tag links go in notes. Place accepted items with building.wall, building.door, building.window, building.spaceInWalls and equipment.place.",
+    signature: "readPlan(ctx: ScriptContext, id: string, frame: ReadPlanFrame): RegisteredPlanReport",
     example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     // One PDF point is 4 in. at 1/2" = 1'-0". Two faces 2 pt apart: an 8 in. wall, 24 ft long.
     const id = documents.linkCad(ctx, { name: "Plan.pdf", format: "pdf", host: { kind: "level", level }, paperScale: '1/2" = 1\\'-0"',
-      vectors: { layers: [{ name: "PDF" }], segments: [
-        { x1: 10, y1: 9, x2: 82, y2: 9 }, { x1: 10, y1: 11, x2: 82, y2: 11 },
-      ] } });
+      vectors: { layers: [{ name: "A-WALL" }, { name: "A-FIXT" }, { name: "P-TEXT" }], segments: [
+        { x1: 10, y1: 9, x2: 82, y2: 9, layer: "A-WALL" }, { x1: 10, y1: 11, x2: 82, y2: 11, layer: "A-WALL" },
+      ], texts: [{ x: 40, y: 24, text: "WC-1", height: 2, layer: "P-TEXT" }] } });
     const plan = documents.readPlan(ctx, id, {
       crop: { minX: 0, minY: 0, maxX: 100, maxY: 60 }, toleranceMm: 2,
       controls: [
@@ -6149,6 +6149,9 @@ export default defineScript({
         { sheet: { x: 82, y: 10 }, modelMm: { x: 7315.2, y: 0 } },
         { sheet: { x: 10, y: 46 }, modelMm: { x: 0, y: 3657.6 } },
       ],
+      layers: ["A-WALL"],
+      tags: { prefixes: ["WC"], layers: ["P-TEXT"] },
+      fixtures: { layers: ["A-FIXT"] },
     });
     const placedWalls = plan.walls.map((w) => w.confidence === "paired"
       ? building.wall(ctx, { level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) }, thickness: units.mm(w.thicknessMm), height: units.ft(9) })
@@ -6157,8 +6160,8 @@ export default defineScript({
       building.door(ctx, { wall: placedWalls[d.wallIndex]!, along: units.mm(d.alongMm), width: units.mm(d.widthMm), ...(d.hingeSide ? { hinge: d.hingeSide } : {}), ...(d.swingSide ? { side: d.swingSide } : {}) });
     for (const win of plan.windows) if (placedWalls[win.wallIndex])
       building.window(ctx, { wall: placedWalls[win.wallIndex]!, along: units.mm(win.alongMm), width: units.mm(win.widthMm) });
-    ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), doors: plan.doors.length, windows: plan.windows.length, notes: plan.notes });`, '{ levels: true, kinds: ["drawing_underlay", "wall"] }'),
-    topics: ["vector PDF", "PDF plan", "DWG plan", "DXF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "windows from plan", "glazing break", "wall break", "hingeSide", "swingSide", "linked sheet", "read plan", "takeoff from drawing"],
+    ctx.report("Plan read", { summary: plan.summary, walls: plan.walls.map((w) => [w.id, w.confidence]), tags: plan.tags?.counts, fixtures: plan.fixtures?.counts, notes: plan.notes });`, '{ levels: true, kinds: ["drawing_underlay", "wall"] }'),
+    topics: ["vector PDF", "PDF plan", "DWG plan", "DXF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "windows from plan", "glazing break", "wall break", "hingeSide", "swingSide", "read plan", "takeoff from drawing", "plan tags", "plan fixtures", "drawing tags in plan", "fixture symbols in plan", "unified plan report", "matchedTag"],
   },
   {
     name: "documents.pcfLinework",
