@@ -3199,6 +3199,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
   },
   {
+    name: "retaining-wall-cantilever",
+    title: "Cantilever concrete retaining wall stability and ACI 318-19 design",
+    builds: "Runs struct.retaining_wall_cantilever with ctx.calc on a 10 ft level-backfill cantilever retaining wall (Rankine active pressure Ka, service overturning, sliding, middle-third eccentricity, trapezoidal soil bearing, and ACI 318-19 stem, heel and toe flexure & one-way shear) plus a cracked-base eccentricity edge case (e > B/6), then places the live calculation block on a new sheet.",
+    topics: ["structural calc", "retaining wall", "cantilever retaining wall", "earth pressure", "rankine", "active earth pressure", "passive earth pressure", "overturning", "sliding", "eccentricity", "middle third", "bearing pressure", "shear key", "backfill slope", "surcharge", "aci 318", "stem", "heel", "toe", "calc block", "struct.retaining_wall_cantilever"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

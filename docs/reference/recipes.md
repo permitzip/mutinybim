@@ -621,6 +621,18 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Cantilever concrete retaining wall stability & design (ACI 318-19 / ASCE 7-22)
+
+Task: cantilever retaining wall
+
+Check a cantilever reinforced concrete retaining wall per 1 ft strip with `struct.retaining_wall_cantilever`: exact Rankine active earth pressure K_a (level or sloped backfill 0 <= beta < phi, or caller-supplied `{ value, source }` K_a / equivalent fluid pressure), IBC §1807.2.3 service overturning and sliding (with explicit opt-in passive resistance and shear key), middle-third eccentricity and trapezoidal or cracked-base triangular soil bearing, plus ACI 318-19 / ASCE 7-22 LRFD flexure (strain-based phi) and one-way shear (size-effect lambda_s) for stem base, heel slab and toe slab.
+
+1. ctx.calc({ calc: "struct.retaining_wall_cantilever", inputs }) with geometry (stem_height_ft, stem_top_thickness_in, stem_bottom_thickness_in, footing_thickness_in, toe_length_ft, heel_length_ft, optional toe_soil_depth_ft, shear_key_depth_in, shear_key_width_in, backfill_slope_deg), soil (soil_unit_weight_pcf, soil_friction_deg, base_friction_coeff, allowable_bearing_psf, optional surcharge_psf, include_passive_resistance, ka_override or equivalent_fluid_pressure_pcf), concrete (fc_psi, fy_psi) and optional bar sizes/spacings (stem_bar_size/spacing_in, heel_bar_size/spacing_in, toe_bar_size/spacing_in).
+2. Read run.values by key: ka, fs_overturning, fs_sliding, eccentricity_ft, bearing_distribution, q_toe_psf, q_heel_psf, q_max_psf, stem_mu_kip_ft, stem_vu_klf, stem_as_req_in2, stem_phi_mn_kip_ft, heel_*, toe_*, governing, max_utilisation, and passes.
+3. On a sheet: documents.placeCalcBlock(ctx, sheet, "struct.retaining_wall_cantilever", at, { options }) passing the same flat inputs (and <key>_source if ka_override or equivalent_fluid_pressure_pcf is used).
+
+Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

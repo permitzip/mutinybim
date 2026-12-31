@@ -3701,6 +3701,53 @@ export default defineScript({
     expect(svg).toContain("12.10-1");
   }, 120_000);
 
+  it("retaining-wall-cantilever checks stability & ACI 318-19 design and places a live block", async () => {
+    const result = await run("retaining-wall-cantilever");
+    expect(result.report).toEqual([
+      {
+        label: "Cantilever retaining wall RW-1 (ACI 318-19 / ASCE 7-22)",
+        value: {
+          base_width_ft: 8,
+          ka: 0.3333,
+          fs_overturning: 4.323,
+          fs_sliding: 1.654,
+          eccentricity_ft: 0.206,
+          q_max_psf: 1227,
+          bearing_distribution: "trapezoidal",
+          stem_mu_kip_ft: 10.67,
+          stem_phi_mn_kip_ft: 35.55,
+          heel_mu_kip_ft: expect.any(Number),
+          toe_mu_kip_ft: expect.any(Number),
+          passes: true,
+          reference_cases: 4,
+        },
+      },
+      {
+        label: "Cracked-base eccentricity edge case RW-4",
+        value: {
+          fs_overturning: 2.089,
+          fs_sliding: 1.549,
+          bearing_distribution: "triangular_cracked",
+          q_max_psf: 3521.3,
+          passes: false,
+          warnings: expect.arrayContaining([expect.stringContaining("outside the middle third")]),
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-795");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.retaining_wall_cantilever",
+      options: { mark: "RW-1", stem_height_ft: 10, toe_length_ft: 2.5, heel_length_ft: 4.5 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("4.32");
+    expect(svg).toContain("1.65");
+    expect(svg).toContain("1,227");
+    expect(svg).toContain("PASS");
+  }, 120_000);
+
   it("lateral-wind-diaphragm-shearwall runs wind MWFRS, diaphragm shear and shear wall calcs and places live blocks", async () => {
     const result = await run("lateral-wind-diaphragm-shearwall");
     expect(result.report).toEqual([

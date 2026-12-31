@@ -174,6 +174,33 @@ export {
   seismicDriftSheetSpec,
 } from "./seismic-drift-sheet";
 export {
+  RETAINING_WALL_CANTILEVER_CALC,
+  RETAINING_WALL_CANTILEVER_CALC_ID,
+  RETAINING_WALL_CANTILEVER_CALC_VERSION,
+  RETAINING_WALL_CANTILEVER_EXAMPLE,
+  RETAINING_WALL_SCOPE_NOTE,
+  rankineKa,
+  rankineKp,
+  retainingWallCantilever,
+  retainingWallCantileverInputSchema,
+  runRetainingWallCantilever,
+  type BearingDistribution,
+  type ConcreteSectionDesign,
+  type KaBasis,
+  type RetainingWallCantileverInput,
+  type RetainingWallCantileverResult,
+} from "./retaining-wall-cantilever";
+export { RETAINING_WALL_CANTILEVER_REFERENCES } from "./retaining-wall-references";
+export {
+  RETAINING_WALL_CANTILEVER_SHEET,
+  RETAINING_WALL_CANTILEVER_SHEET_ID,
+  RETAINING_WALL_PLAIN_KEYS,
+  RETAINING_WALL_SOURCED_KEYS,
+  retainingWallCantileverInputsFromOptions,
+  retainingWallCantileverSheetOptions,
+  retainingWallCantileverSheetSpec,
+} from "./retaining-wall-sheet";
+export {
   GEO_BEARING_CAPACITY_CALC,
   GEO_BEARING_CAPACITY_CALC_ID,
   GEO_BEARING_CAPACITY_CALC_VERSION,

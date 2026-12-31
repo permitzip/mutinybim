@@ -130,6 +130,19 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   and safety factor is given as `{ value, source }`: none are built in, and
   omitted optional checks return `null` with a "Not checked" warning. Three
   hand-worked reference cases ship with each calc.
+- **Cantilever concrete retaining wall stability & design**
+  (`struct.retaining_wall_cantilever`): per 1 ft strip of a uniform or tapered
+  cantilever reinforced concrete retaining wall under dry cohesionless backfill.
+  Computes exact Rankine active earth pressure $K_a$ (level or sloped backfill
+  $0^\circ \le \beta < \phi$, or caller-supplied `{ value, source }` $K_a$ or
+  equivalent fluid pressure), service external stability per IBC §1807.2.3
+  (overturning with live surcharge excluded conservatively, sliding with
+  explicit opt-in passive resistance, middle-third eccentricity, trapezoidal or
+  cracked-base triangular soil bearing), and ACI 318-19 / ASCE 7-22 LRFD flexure
+  (strain-based $\phi$ per Table 21.2.2) and one-way shear (size-effect
+  $\lambda_s$ per §22.5.5.1.3) for stem base, heel slab and toe slab. Runs
+  standalone with `ctx.calc` and as a live calculation sheet block
+  (`CALC_SHEET_POINT`), with four hand-worked reference cases.
 - **Modeled shear wall check** (`struct.shear_wall_from_model`): segmented
   shear wall check fed directly from modeled `wall` elements and their hosted
   `opening` elements (selected by `wall_ids`, or by `level` + `axis` +
