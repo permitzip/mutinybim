@@ -57,6 +57,7 @@ import {
   type ProposerAnswer,
   type ProposerRequest,
   type RankedAnswer,
+  type ReviewDelegationLookup,
   type StorybookEntry,
   type StorybookIndex,
   type StorybookIndexOptions,
@@ -402,9 +403,13 @@ export interface RunScriptInput {
    * words stand.
    */
   readonly carriedAddOns?: readonly ScriptAddOn[];
+  /**
+   * Trusted-host callback for confirming delegated deliverable review responses against
+   * host-owned approval records. Never serialized or exposed to script code; omitted by default
+   * so scripts cannot verify delegations on their own.
+   */
+  readonly reviewDelegationLookup?: ReviewDelegationLookup;
 }
-
-/** Words for the first-party trades a slice's add-ons leave out ("" when it names them all, or names none). */
 function missingTradesWords(slice: ModelSlice): string {
   if (!slice.addOns) return "";
   const missing = FIRST_PARTY_PACK_IDS.filter((id) => !slice.addOns?.some((a) => a.id === id)).map((id) => firstPartyPackName(id) ?? id);
@@ -1420,6 +1425,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
+    reviewDelegationLookup: input.reviewDelegationLookup,
     queuedRenderCount: () => renders.length,
     queueAutoCrop(request, crop, savedExport) {
       const index = renders.length;
