@@ -498,7 +498,16 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
       }
       if (other.kind === "part") {
         const type = current(ctx, other.typeId);
-        if (!isLiveElement(type)) refuse("element_not_found", `Element ${other.typeId} does not exist`, [other.typeId]);
+        const typeIsPartType = type.kind === "part_type";
+        if (!isLiveElement(type)) {
+          refuse(
+            "element_not_found",
+            typeIsPartType
+              ? `Part type ${other.typeId} was deleted. Restore it before resizing the connected run.`
+              : `Element ${other.typeId} does not exist`,
+            [other.typeId],
+          );
+        }
         if (type.kind !== "part_type") continue;
         const conn = partConnector(other, type, link.port);
         if (!conn) continue;

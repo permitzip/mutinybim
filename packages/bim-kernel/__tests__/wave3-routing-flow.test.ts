@@ -50,6 +50,9 @@ import {
   type RunSegment,
 } from "../src";
 import { partTypeSnapshots } from "./fixtures/part-type-snapshots";
+import { partDisciplines } from "../src/connections/trades";
+import { TrackedReader } from "../src/model";
+import { carryCappedEnd } from "../src/routing/trim-capped-end";
 import { PUMPED_SEGMENT_KEY } from "../src/connections/regimes";
 import { PackSet, contribute, definePack, withPackSet } from "../src/packs";
 
@@ -294,6 +297,125 @@ it("reads only available types along the route from a scheduled source through a
   expect(runNodeConnected(terminal.restored.elements, partNode(terminal.part.id, "inlet"))).toBe(true);
   expect(integrityPortsOf(terminal.restored.elements, terminal.part)).toHaveLength(1);
   for (const snapshot of [source.restored, terminal.restored, damper.restored]) expect(read(snapshot)).toEqual(read(m));
+});
+
+it("refuses routing, load-point, resize, capped-end, and inline-part edits when a part type is soft-deleted", () => {
+  const m = buildDuctWithDamper(damperType({ flowIn: "in", flowOut: "out" }));
+  const source = partTypeSnapshots(m, "ahu-1");
+  const terminal = partTypeSnapshots(m, "diff-1");
+  const damper = partTypeSnapshots(m, "dmp-part");
+
+  // insertPartOnRun refuses even when a replacement partType is passed alongside a deleted stored id.
+  expect(
+    insertPartOnRun(damper.deleted, {
+      runId: asElementId("sa-s1"),
+      atMm: 6 * FT,
+      partDefinitionId: damper.part.typeId,
+      partType: damperType({ flowIn: "in", flowOut: "out" }),
+      idPrefix: "ins-del",
+    }),
+  ).toEqual({ refused: expect.stringMatching(/was deleted.*Restore/i) });
+
+  // route_run from a part whose type is soft-deleted refuses with element_not_found + next step.
+  const routeRes = executeCommand(source.deleted, {
+    type: "route_run",
+    idPrefix: "r-del",
+    levelId: "lvl-1",
+    domain: "duct",
+    size: DUCT_20x12,
+    elevationMm: 9 * FT,
+    system: { id: "sys-sa", name: "SA", kind: "supply_air" },
+    from: { kind: "part", partId: "ahu-1", connectorId: "supply" },
+    points: [{ x: 6 * FT, y: 0 }],
+  });
+  expect(routeRes.ok).toBe(false);
+  if (!routeRes.ok) {
+    expect(routeRes.error.code).toBe("element_not_found");
+    expect(routeRes.error.message).toMatch(/was deleted.*Restore/i);
+  }
+
+  // route_flex to a part whose type is soft-deleted refuses with element_not_found + next step.
+  const openRun = terminal.deleted.elements["dmp-cut-s1"] as RunSegment;
+  const openLinks = { ...openRun.links };
+  delete openLinks.end;
+  const flexModel: ModelState = {
+    ...terminal.deleted,
+    elements: { ...terminal.deleted.elements, [openRun.id]: { ...openRun, links: openLinks } },
+  };
+  const flexRes = executeCommand(flexModel, {
+    type: "route_flex",
+    segmentId: "fx-del",
+    from: { elementId: "dmp-cut-s1", port: "end" },
+    to: { partId: "diff-1", connectorId: "inlet" },
+  });
+  expect(flexRes.ok).toBe(false);
+  if (!flexRes.ok) {
+    expect(flexRes.error.code).toBe("element_not_found");
+    expect(flexRes.error.message).toMatch(/was deleted.*Restore/i);
+  }
+
+  // attach_run_face on a part whose type is soft-deleted refuses before reading deleted connectors.
+  const faceRes = executeCommand(terminal.deleted, {
+    type: "attach_run_face",
+    fittingId: "rf-del",
+    segmentId: "sa-s1",
+    partId: "diff-1",
+    connectorId: "inlet",
+    s: 3 * FT,
+    face: "right",
+  });
+  expect(faceRes.ok).toBe(false);
+  if (!faceRes.ok) {
+    expect(faceRes.error.code).toBe("element_not_found");
+    expect(faceRes.error.message).toMatch(/was deleted.*Restore/i);
+  }
+
+  // resize_stretch connected to a part whose type is soft-deleted refuses cleanly.
+  const stretchRes = executeCommand(terminal.deleted, {
+    type: "resize_stretch",
+    idPrefix: "rs-del",
+    segmentIds: ["dmp-cut-s1"],
+    size: { shape: "rect", width: 24 * IN, height: 12 * IN },
+  });
+  expect(stretchRes.ok).toBe(false);
+  if (!stretchRes.ok) {
+    expect(stretchRes.error.code).toBe("element_not_found");
+    expect(stretchRes.error.message).toMatch(/was deleted.*Restore/i);
+  }
+
+  // carryCappedEnd refuses when the inline part's type is soft-deleted.
+  const segEl = damper.deleted.elements["sa-s1"] as RunSegment;
+  expect(() =>
+    carryCappedEnd(
+      new TrackedReader(damper.deleted),
+      { ...damper.deleted.elements },
+      new Set(),
+      segEl,
+      "end",
+      "missing-cap",
+      { x: 0, y: 0, z: 0 },
+    ),
+  ).toThrow(/was deleted.*Restore/i);
+
+  // load-point commands: anchor rejects soft-deleted connector and attach rejects soft-deleted type.
+  const anchorRes = executeCommand(terminal.deleted, {
+    type: "create_load",
+    loads: [{ id: "lp-del", anchor: { kind: "part", partId: "diff-1", connector: "inlet" } }],
+  });
+  expect(anchorRes.ok).toBe(false);
+  if (!anchorRes.ok) expect(anchorRes.error.code).toBe("invalid_value");
+
+  const withLp = commit(m, { type: "create_load", loads: [{ id: "lp-1" }] });
+  const lpDel = partTypeSnapshots(withLp, "diff-1").deleted;
+  const attachRes = executeCommand(lpDel, { type: "attach_part_to_load_point", loadPointId: "lp-1", partId: "diff-1" });
+  expect(attachRes.ok).toBe(false);
+  if (!attachRes.ok) {
+    expect(attachRes.error.code).toBe("element_not_found");
+    expect(attachRes.error.message).toMatch(/was deleted.*Restore/i);
+  }
+
+  // partDisciplines matches missing-type behavior for soft-deleted types.
+  expect(partDisciplines(terminal.deleted.elements, terminal.part)).toEqual(partDisciplines(terminal.missing.elements, terminal.part));
 });
 
 describe("#871 generalized inline accessory flow pass-through", () => {

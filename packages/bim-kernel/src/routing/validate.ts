@@ -84,7 +84,14 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
   }
   const name = el.kind === "part" ? partLabelOf(elements, el) : el.kind === "run_segment" || el.kind === "run_fitting" ? runLabel(elements, el) : el.id;
   if (!here || !there || !other) {
-    issues.push({ code: "disconnected", message: `${name} is connected to ${link.elementId}, which is no longer there`, elementIds: [el.id] });
+    const missingType = other?.kind === "part" && !livePartType(elements, other);
+    issues.push({
+      code: "disconnected",
+      message: missingType
+        ? `${name} is connected to ${link.elementId}, whose part type is unavailable. Restore the part type or reconnect the run.`
+        : `${name} is connected to ${link.elementId}, which is no longer there`,
+      elementIds: [el.id],
+    });
     return;
   }
   if (there.link?.elementId !== el.id || there.link.port !== port) {

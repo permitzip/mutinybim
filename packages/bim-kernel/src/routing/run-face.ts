@@ -4,7 +4,7 @@ import { peerReads } from "../elements/feature";
 import { requireKind, TrackedReader } from "../model";
 import { mountPoint, type PartMount } from "../part-mount";
 import type { ResolvedConnector, Vec3 } from "../parts";
-import { draftElements } from "../store";
+import { draftElements, isLiveElement } from "../store";
 import { asElementId, type ModelState } from "../types";
 import { connectorSize, dist3, dot3, hostedPoints, partConnector, segmentAxis, withLink, worldConnector } from "./geometry";
 import { branchFitsTrunk, connectorDomainOf, systemRules } from "./rules";
@@ -61,7 +61,18 @@ export function attachRunFace(model: ModelState, cmd: AttachRunFaceCommand): Exe
   const segment = requireKind(reader.get(asElementId(cmd.segmentId)), "run_segment");
   const system = requireKind(reader.get(segment.systemId), "mep_system");
   const part = requireKind(reader.get(asElementId(cmd.partId)), "part");
-  const type = requireKind(reader.get(part.typeId), "part_type");
+  const rawType = reader.get(part.typeId);
+  const rawTypeIsPartType = rawType.kind === "part_type";
+  if (!isLiveElement(rawType)) {
+    refuse(
+      "element_not_found",
+      rawTypeIsPartType
+        ? `Part type ${part.typeId} was deleted. Restore it before mounting ${part.mark || part.id} on the run.`
+        : `Element ${part.typeId} does not exist`,
+      [part.typeId],
+    );
+  }
+  const type = requireKind(rawType, "part_type");
   const fittingId = asElementId(cmd.fittingId);
   if (!peerReads(RUN_FACE_FEATURE)) refuse("invalid_value", "Update the server before mounting parts directly on runs.");
   if (reader.find(fittingId)) refuse("already_exists", "A fitting needs an unused id.", [fittingId]);

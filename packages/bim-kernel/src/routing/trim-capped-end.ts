@@ -23,7 +23,16 @@ export function carryCappedEnd(
     refuse("unsupported_geometry", "Carrying a cap needs a free inline part directly on the selected end", [seg.id]);
   }
   const type = reader.get(part.typeId);
-  if (!isLiveElement(type)) refuse("element_not_found", `Element ${part.typeId} does not exist`, [part.typeId]);
+  const typeIsPartType = type.kind === "part_type";
+  if (!isLiveElement(type)) {
+    refuse(
+      "element_not_found",
+      typeIsPartType
+        ? `Part type ${part.typeId} was deleted. Restore it before carrying the capped end.`
+        : `Element ${part.typeId} does not exist`,
+      [part.typeId],
+    );
+  }
   const back = part.links[first.port];
   const exits = Object.entries(part.links).filter(([port]) => port !== first.port);
   if (type.kind !== "part_type" || type.definition.connectors.length !== 2 ||

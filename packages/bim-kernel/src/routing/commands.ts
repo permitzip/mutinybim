@@ -11,7 +11,7 @@ import { ROUTING_TAP_FACES_FEATURE, ROUTING_TAP_OFFSET_FEATURE } from "../connec
 import { PUMPED_SEGMENT_KEY } from "../connections/regimes/from-model";
 import { activeServiceRegistry, serviceById } from "../services/registry";
 import { isUprightTop, serviceBranchesFrom, serviceContinuesFrom } from "./service-branch";
-import { draftElements, elementsOfKind } from "../store";
+import { draftElements, elementsOfKind, isLiveElement } from "../store";
 import { asElementId, type BimElement, type ElementId, type Level, type ModelState, type Partition, type Vec2 } from "../types";
 import {
   MIN_LEAN_DEG,
@@ -311,7 +311,18 @@ class RouteBuilder {
         }
         const part = requireKind(target, "part");
         const name = partLabelOf(this.working, part);
-        const type = requireKind(this.reader.get(part.typeId), "part_type");
+        const rawType = this.reader.get(part.typeId);
+        const rawTypeIsPartType = rawType.kind === "part_type";
+        if (!isLiveElement(rawType)) {
+          refuse(
+            "element_not_found",
+            rawTypeIsPartType
+              ? `Part type ${part.typeId} was deleted. Restore it before routing from ${name}.`
+              : `Element ${part.typeId} does not exist`,
+            [part.typeId],
+          );
+        }
+        const type = requireKind(rawType, "part_type");
         const w = this.inFrame(partConnector(part, type, ep.connectorId), part.levelId, level);
         if (!w) refuse("element_not_found", `${name} has no connector ${ep.connectorId}`, [part.id]);
         const conn = w.connector;

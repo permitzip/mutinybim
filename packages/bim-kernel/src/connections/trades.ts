@@ -85,10 +85,10 @@ export function partDisciplines(elements: Elements, part: PartInstance): Discipl
   if (def) {
     for (const c of resolveConnectors(def, part.values)) add(c.domain === "duct" ? "mechanical" : c.domain === "electrical" ? "electrical" : systemDiscipline(c.systemKind));
     for (const [param, section] of Object.entries(NAMEPLATE_SECTIONS)) if (stated(paramValue(def, part.values, param))) add(SECTION_DISCIPLINE[section]);
-    for (const trade of SERVICE_TRADES) {
-      const adapter = tradeAdapter(trade);
-      if (adapter && (adapter.connectors(elements, part).length > 0 || adapter.source(elements, part) !== null)) add(trade);
-    }
+  }
+  for (const trade of SERVICE_TRADES) {
+    const adapter = tradeAdapter(trade);
+    if (adapter && (adapter.connectors(elements, part).length > 0 || adapter.source(elements, part) !== null)) add(trade);
   }
 
   const designator = partConnectionTypeName(elements, part);

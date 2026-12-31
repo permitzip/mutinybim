@@ -100,7 +100,13 @@ describe("a run straight between two vertical ends that face each other", () => 
     expect(validateModel(slice, "visible-slice")).toEqual([]);
     // A deleted record is visible evidence that the connector is gone.
     const deleted = { ...slice, elements: { ...slice.elements, [type.id]: { ...type, deleted: true } } };
-    expect(validateModel(deleted, "visible-slice")).toContainEqual(expect.objectContaining({ code: "disconnected", elementIds: [segment.id] }));
+    expect(validateModel(deleted, "visible-slice")).toContainEqual(
+      expect.objectContaining({
+        code: "disconnected",
+        elementIds: [segment.id],
+        message: expect.stringMatching(/part type is unavailable.*Restore/i),
+      }),
+    );
     const links = { ...segment.links };
     delete links.end;
     const broken = (model: ModelState): ModelState => ({ ...model, elements: { ...model.elements, [segment.id]: { ...segment, links } } });
