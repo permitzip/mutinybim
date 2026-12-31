@@ -52,13 +52,19 @@ Open **Appearance** (the palette at the right of the ribbon) and choose a
 **Layout**. **Full**, the default, shows every tab and panel. **Focused**
 shows only what this model uses:
 
-- **Model**, **Annotate**, **Modify**, **Views** and **Sheets** always.
+- **Model**, **Annotate**, **Modify**, **Views** and **Sheets** always in the
+  default **Model-driven** preset.
 - A trade's tab once the model has an element of that trade. Draw a wall and
   **Architecture** appears. A blank model shows only the five main tabs.
+- Choose a **Role preset** in **Appearance** while **Focused** is active:
+  **Model-driven** (default), **Reviewer** (puts **Sheets**, **Views**,
+  **Annotate** and **RFIs & Submittals** first), **Architect**, **MEP**,
+  **Structural** or **Civil & Site**.
 - Everything else sits under **More tabs** at the end of the **Disciplines**
   (or **Trades**) menu. Pick one and it stays on the ribbon until you close
-  the editor.
-- In the Project hub, sections with nothing in them fold under **More**.
+  the editor or change role preset.
+- In the Project hub, sections with nothing in them fold under **More**
+  (**Reviewer** keeps **RFIs & Submittals** and **Codes & Sign-off** first).
 - **Show** and **Linked models** start folded. Open one and it stays open.
 
 **Find a tool** (`/`) still searches every tool on every tab. The first time
@@ -472,6 +478,18 @@ coordinates, so record any placement adjustments separately.
 
 Main is the model everyone shares. A branch is a copy you can try changes in
 without touching Main. A version is a saved point you can come back to.
+
+**Keep an open review current.** On Main, a model manager can open
+**Branch approvals** and enter names or patterns under **Automatic review
+submissions and updates**. For example, `work/*` matches `Work/Lighting`.
+Leave the field blank to require confirmation.
+
+When the review author or model owner saves a matching shared branch in the
+hosted editor, its open review updates in the background. The discussion stays in place, checks run again,
+and reviewers must approve the new revision. A save never opens a new review
+or merges the branch. Drafts, closed reviews and private copies stay unchanged.
+If checks fail to run or access changes, compare the submitted revision with
+the branch head before refreshing manually.
 
 **Find your branch.** Open the **Branch: Main** menu above the model.
 **My branches** lists open branches you or your assistant started, followed

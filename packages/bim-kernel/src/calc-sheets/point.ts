@@ -9,6 +9,7 @@ import type { CalcSheetEvaluation, CalcSheetSpec, CalcTableSource } from "./type
 import { QUANTITY_CHANGE_SHEET } from "./quantity-change";
 import { CHECKLIST_ROLLUP_SHEET } from "./checklist-rollup";
 import { COMMISSIONING_CHECKLIST_SHEET } from "./commissioning-checklist";
+import { COMMISSIONING_SUMMARY_SHEET } from "./commissioning-summary";
 import { INSTALL_PROGRESS_SHEET } from "./install-progress";
 import { INSTALL_STATUS_KEY_SHEET } from "./install-status-key";
 import { BID_PACKAGES_SHEET } from "./bid-packages";
@@ -107,6 +108,7 @@ const KERNEL_CALC_SHEETS: ReadonlyMap<string, CalcSheetTemplateRow> = new Map([
   [QUANTITY_CHANGE_SHEET.id, QUANTITY_CHANGE_SHEET],
   [CHECKLIST_ROLLUP_SHEET.id, CHECKLIST_ROLLUP_SHEET],
   [COMMISSIONING_CHECKLIST_SHEET.id, COMMISSIONING_CHECKLIST_SHEET],
+  [COMMISSIONING_SUMMARY_SHEET.id, COMMISSIONING_SUMMARY_SHEET],
   [INSTALL_PROGRESS_SHEET.id, INSTALL_PROGRESS_SHEET],
   [INSTALL_STATUS_KEY_SHEET.id, INSTALL_STATUS_KEY_SHEET],
   [BID_PACKAGES_SHEET.id, BID_PACKAGES_SHEET],

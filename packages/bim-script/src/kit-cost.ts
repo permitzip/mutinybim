@@ -4,11 +4,16 @@ import {
   auditPricingIntegrity,
   constructionCostSummary,
   constructionAllowances,
+  bidPackageLedger,
+  bidPackageLedgerProblems,
   bidPackageProblems,
   bidPackageScope,
   bidPackageScopeProblems,
   bidPackageSplit,
+  type BidPackageAwardInput,
   type BidPackageDef,
+  type BidPackageLedger,
+  type BidPackageLedgerOptions,
   type BidPackageOptions,
   type BidPackageResult,
   type BidPackageScope,
@@ -153,15 +158,35 @@ import { finishAssembly as finishAssemblyRead, type FinishAssemblySpec } from ".
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
 export type {
+  BidPackageAwardInput,
+  BidPackageAwardStatus,
+  BidPackageBaselineLine,
+  BidPackageChangeOrderInput,
+  BidPackageChangeOrderPricing,
+  BidPackageChangeOrderRecord,
+  BidPackageChangeOrderReferences,
+  BidPackageChangeOrderStatus,
+  BidPackageContractPricing,
   BidPackageDef,
   BidPackageDeliberateSplit,
+  BidPackageDeltaLineInput,
   BidPackageDoubleAssignment,
   BidPackageDrawingRef,
+  BidPackageDriftLine,
+  BidPackageLedger,
+  BidPackageLedgerEntry,
+  BidPackageLedgerOptions,
+  BidPackageLedgerPricing,
+  BidPackageLedgerPricingSpec,
+  BidPackageLedgerRollupPricing,
+  BidPackageLedgerSummary,
   BidPackageLine,
   BidPackageNamedProblem,
   BidPackageOpenQuestion,
   BidPackageOptions,
+  BidPackagePricedSection,
   BidPackagePricingSummary,
+  BidPackageQuantityLine,
   BidPackageQuestionMatch,
   BidPackageResult,
   BidPackageScope,
@@ -169,6 +194,7 @@ export type {
   BidPackageScopePriceSpec,
   BidPackageSplit,
   BidPackageSplitAssignment,
+  BidPackageUnpricedLine,
   BidPackageWork,
   CaseworkGap,
   CaseworkJoint,
@@ -216,11 +242,17 @@ export type {
   CostLineComparison,
   CostRate,
   CostRateBreakdown,
+  CheckedCostReconciliation,
   CheckedCostSubtotal,
+  CostReconcileOptions,
+  CostReconcileReportCheck,
   CostReconciliation,
   CostReport,
   CostReportCheck,
   CostReportCheckOptions,
+  CostReportClassificationCheckOptions,
+  CostReportClassificationMismatch,
+  CostReportClassificationTable,
   CostReportFinding,
   CostReportFindingKind,
   CostReportLine,
@@ -1291,6 +1323,32 @@ export const cost = {
     return { template: BID_PACKAGE_SCOPE_SHEET_ID, options: flat };
   },
   /**
+   * Track bid package awards and change orders (#2284, step 3): computes per-package award baseline quantities (from
+   * a frozen baseline gate, explicit baseline snapshot, or live `cost.bidPackages`), approved change-order deltas,
+   * revised contract quantities (`baseline + approved COs`), pending (proposed) change-order deltas, rejected and void
+   * change orders kept strictly separate, and live-model scope drift (`unaccountedModelDelta`: quantities in the live
+   * model differing from `baseline + approved COs`, flagging whether a pending CO covers each delta). Change orders
+   * can be gate-backed (`fromGate`/`toGate`, reusing `cost.compareGates`) or explicit quantity delta lines. Optional
+   * private pricing (`options.pricing`: rate source via `sourceId`/`reader`/`sources` or `extra`, and/or private
+   * lump-sum contract amounts) is evaluated strictly in memory in the reader's process — never stored in the model,
+   * and unpriced lines are reported honestly rather than counted as $0. Needs `reads: { all: true }`.
+   */
+  bidPackageLedger(ctx: ScriptContext, awards: readonly BidPackageAwardInput[], options: BidPackageLedgerOptions = {}): BidPackageLedger {
+    const helper = "cost.bidPackageLedger";
+    if (awards === undefined) {
+      throw new ScriptRunError(`${helper}(ctx, awards, options?) takes a list of package awards: [{ package, status, awardedTo?, awardDate?, baselineGateId?, baselineLines?, changeOrders? }].`);
+    }
+    const problems = bidPackageLedgerProblems(awards, options);
+    if (problems.length > 0) throw new ScriptRunError(`${helper}: ${problems.join("; ")}.`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return bidPackageLedger(model, awards, options);
+      } catch (err) {
+        throw new ScriptRunError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+  },
+  /**
    * Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. With
    * `scope: <bid package>` (#2284) the bids are leveled within that package alone: a package as `cost.bidPackages`
    * takes it, or one it returned. The package is split again on this revision, only its elements are priced and
@@ -1422,21 +1480,23 @@ export const cost = {
   fromPricedTakeoff: pricedTakeoffToCostReport,
   /**
    * Turn the change order lines `cost.priceDelta` priced into a digest-pinned report for `cost.checkReport` and
-   * `cost.reconcile`, each row with its quantity, unit and unit rate. Credits are marked as deductions. Lines with no
-   * amount are left out of the report and named in `notPriced`, never priced at zero.
+   * `cost.reconcile`, each row with its quantity, unit, unit rate and classification code when present. Credits are
+   * marked as deductions. Lines with no amount are left out of the report and named in `notPriced`, never priced at zero.
    */
   fromPricedDelta: pricedDeltaToCostReport,
   /** Canonical SHA-256 digest for pinning a structured `CostReport`. */
   reportDigest: costReportDigest,
   /**
    * Reconcile an approved budget against a detailed estimate with exact line/category rollups. With `checkReport`,
-   * also check each report's own arithmetic (as `cost.checkReport` does, with the same tolerance) and carry the
-   * findings in `reportChecks` beside the standings. The standings are the same either way.
+   * also check each report's own arithmetic and classification codes (as `cost.checkReport` does, with the same
+   * tolerance) and surface matched-line `classificationMismatches` in `reportChecks` beside the standings. The
+   * standings are the same either way.
    */
   reconcile: reconcileCheckedCostReports,
   /**
-   * Check a supplied report's own arithmetic before it is pinned: quantity × unit rate against the amount,
-   * units, unmarked negative rows, rows that look like subtotals, and the sheet's printed subtotals. Reports only.
+   * Check a supplied report's own arithmetic and classification codes before it is pinned: quantity × unit rate
+   * against the amount, units, unmarked negative rows, rows that look like subtotals, the sheet's printed subtotals,
+   * and line classification well-formedness, presence, single-system consistency and table membership. Reports only.
    */
   checkReport(report: CostReport, options: CostReportCheckOptions): CostReportCheck {
     try {
