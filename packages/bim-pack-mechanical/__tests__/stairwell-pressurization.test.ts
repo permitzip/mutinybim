@@ -116,6 +116,34 @@ describe("mech.stairwell_pressurization_nfpa92", () => {
     expect(multi.run.issues.filter((i) => i.severity === "error")).toEqual([]);
   });
 
+  it("separates NFPA barrier defaults from the sprinklered IBC stair alternative", () => {
+    const check = (more: Record<string, unknown>) => registry.run({ calc: STAIRWELL_PRESSURIZATION_CALC_ID, inputs: {
+      stories: 4, outdoor_temp_f: 70, indoor_temp_f: 70, pressure_basis: "ibc_stair", ...more,
+    } });
+    const low = check({ target_min_dp_inwc: 0.05 });
+    const design = check({});
+    if (!low.ok || !design.ok) throw Error("Expected both pressure comparisons");
+    expect(valMap(low.run.values).status).toBe("fail");
+    expect(valMap(design.run.values).peak_dp_inwc).toBe(0.1);
+    expect(check({ sprinklered: false }).ok).toBe(false);
+    expect(check({ open_doors_count: 5, stair_doors_per_floor: 1 }).ok).toBe(false);
+  });
+
+  it("bounds floor pressures and both gradients for uneven injection zones", () => {
+    for (const outdoor_temp_f of [0, 110]) {
+      const result = registry.run({ calc: STAIRWELL_PRESSURIZATION_CALC_ID, inputs: {
+        stories: 20, floor_to_floor_ft: 12, multiple_injection: true, indoor_temp_f: 70, outdoor_temp_f,
+      } });
+      if (!result.ok) throw Error(result.reason);
+      const { floors, pressures } = result.run.detail as StairwellPressurizationResult;
+      for (const floor of floors) {
+        expect(floor.dpInWc).toBeGreaterThanOrEqual(pressures.minDesignDpInWc);
+        expect(floor.dpInWc).toBeLessThanOrEqual(pressures.peakDpInWc);
+        expect(Number.isFinite(floor.closedLeakageCfm)).toBe(true);
+      }
+    }
+  });
+
   it("supports wall_leakage_class presets (tight, average, loose) and refuses conflicting ratio", () => {
     const tight = registry.run({
       calc: STAIRWELL_PRESSURIZATION_CALC_ID,

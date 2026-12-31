@@ -64,6 +64,8 @@ export interface StairwellPressurizationSpec {
   readonly indoorTemp?: Measure | number;
   /** Minimum design pressure difference in `in. w.g.` (defaults to `0.05` sprinklered / `0.10` unsprinklered). */
   readonly targetMinDpInWc?: number;
+  /** Choose "ibc_stair" for the sprinklered IBC §909.20.5 stair alternative. Default "nfpa92_barrier". */
+  readonly pressureBasis?: "nfpa92_barrier" | "ibc_stair";
   /** Maximum allowable door opening force F_max in lbf (`15..50`, default `30` per IBC §1010.1.3). */
   readonly maxDoorForceLbf?: number;
   /** Optional provided pressurization fan supply airflow in CFM to verify against required supply. */
@@ -107,6 +109,7 @@ const SPEC_OPTIONS = knownOptionKeys<StairwellPressurizationSpec>({
   outdoorTemp: true,
   indoorTemp: true,
   targetMinDpInWc: true,
+  pressureBasis: true,
   maxDoorForceLbf: true,
   providedSupplyCfm: true,
   multipleInjection: true,
@@ -133,6 +136,7 @@ const BLOCK_OPTIONS = knownOptionKeys<StairwellPressurizationBlockSpec>({
   outdoorTemp: true,
   indoorTemp: true,
   targetMinDpInWc: true,
+  pressureBasis: true,
   maxDoorForceLbf: true,
   providedSupplyCfm: true,
   multipleInjection: true,
@@ -181,6 +185,7 @@ interface WireInputs {
   readonly open_doors_count?: number;
   readonly outdoor_temp_f?: number;
   readonly indoor_temp_f?: number;
+  readonly pressure_basis?: "nfpa92_barrier" | "ibc_stair";
   readonly target_min_dp_inwc?: number;
   readonly max_door_force_lbf?: number;
   readonly provided_supply_cfm?: number;
@@ -195,6 +200,7 @@ function normalizeWireInputs(spec: StairwellPressurizationSpec, helper: string):
     ...(spec.basis !== undefined ? { basis: spec.basis } : {}),
     stories: spec.stories,
     ...(spec.floorToFloor !== undefined ? { floor_to_floor_ft: lengthInUnit(spec.floorToFloor, "ft", "floorToFloor", helper) } : {}),
+    ...(spec.pressureBasis !== undefined ? { pressure_basis: spec.pressureBasis } : {}),
     ...(spec.sprinklered !== undefined ? { sprinklered: spec.sprinklered } : {}),
     ...(spec.stairDoorsPerFloor !== undefined ? { stair_doors_per_floor: spec.stairDoorsPerFloor } : {}),
     ...(spec.doorWidth !== undefined ? { door_width_in: lengthInUnit(spec.doorWidth, "in", "doorWidth", helper) } : {}),
@@ -289,6 +295,7 @@ export function stairwellPressurizationBlock(spec: StairwellPressurizationBlockS
     ...(wire.stair_name !== undefined ? { stair_name: wire.stair_name } : {}),
     ...(wire.basis !== undefined ? { basis: wire.basis } : {}),
     ...(wire.floor_to_floor_ft !== undefined ? { floor_to_floor_ft: wire.floor_to_floor_ft } : {}),
+    ...(wire.pressure_basis !== undefined ? { pressure_basis: wire.pressure_basis } : {}),
     ...(wire.sprinklered !== undefined ? { sprinklered: wire.sprinklered } : {}),
     ...(wire.stair_doors_per_floor !== undefined ? { stair_doors_per_floor: wire.stair_doors_per_floor } : {}),
     ...(wire.door_width_in !== undefined ? { door_width_in: wire.door_width_in } : {}),

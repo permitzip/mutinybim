@@ -233,7 +233,7 @@ export function ervPsychrometricSheetSpec(request: CalcSheetBuildRequest): CalcS
       `${fmt(d.cooling.sensible_mbh, 2)} MBH`,
       `${fmt(d.cooling.latent_mbh, 2)} MBH`,
       `${fmt(d.cooling.total_mbh, 2)} MBH (${fmt(d.cooling.total_tons, 2)} tons)`,
-      `${fmt(d.cooling.coil_load_reduction_pct, 1)}%`,
+      d.cooling.coil_load_reduction_pct === null ? "N/A" : `${fmt(d.cooling.coil_load_reduction_pct, 1)}%`,
       `${fmt(d.cooling.err_apparent * 100, 1)}% / ${fmt(d.cooling.err_net * 100, 1)}%`,
     ]);
   }
@@ -243,7 +243,7 @@ export function ervPsychrometricSheetSpec(request: CalcSheetBuildRequest): CalcS
       `${fmt(d.heating.sensible_mbh, 2)} MBH`,
       `${fmt(d.heating.latent_mbh, 2)} MBH`,
       `${fmt(d.heating.total_mbh, 2)} MBH`,
-      `${fmt(d.heating.coil_load_reduction_pct, 1)}%`,
+      d.heating.coil_load_reduction_pct === null ? "N/A" : `${fmt(d.heating.coil_load_reduction_pct, 1)}%`,
       `${fmt(d.heating.err_apparent * 100, 1)}% / ${fmt(d.heating.err_net * 100, 1)}%`,
     ]);
   }
@@ -307,8 +307,8 @@ export function ervPsychrometricSheetSpec(request: CalcSheetBuildRequest): CalcS
         rows: stateRows.map((r) => r.map(clean)),
       },
       {
-        title: "AHRI 1060 Thermal Recovery & Coil Load Reduction",
-        headers: ["Season", "Sensible", "Latent", "Total Recovered", "OA Load Red.", "ERR (App / Net)"],
+        title: "Signed Recovery and OA Enthalpy Gap to Exhaust Inlet",
+        headers: ["Season", "Sensible", "Latent", "Total Recovered", "Gap Reduction", "ERR (App / Net)"],
         rows: recoveryRows.map((r) => r.map(clean)),
       },
       {

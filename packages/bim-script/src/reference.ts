@@ -19434,7 +19434,7 @@ export type Ashrae621AirDistribution =
 
 export type Ashrae621SystemType = "single_zone" | "dedicated_100_oa" | "multi_zone_recirculating";
 
-export type Ashrae621EvMethod = "appendix_a" | "simplified_table_6_5";
+export type Ashrae621EvMethod = "appendix_a" | "simplified" | "simplified_table_6_5";
 
 export interface Ashrae621CustomRatesSpec {
   readonly rpCfmPerPerson: number;
@@ -19833,7 +19833,7 @@ export type AshraeClimateZone =
   | "3A" | "3B" | "3C" | "4A" | "4B" | "4C"
   | "5A" | "5B" | "5C" | "6A" | "6B" | "7" | "8";
 export type ErvCodeComplianceStatus = "PASS" | "FAIL" | "NOT_REQUIRED" | "NOT_EVALUATED";
-export type ErvOverallStatus = "PASS" | "FAIL";
+export type ErvOverallStatus = ErvCodeComplianceStatus;
 export interface ErvSeasonConditionSpec {
   readonly oa_db_f: number; readonly oa_wb_f?: number; readonly oa_rh_pct?: number;
   readonly ea_db_f: number; readonly ea_wb_f?: number; readonly ea_rh_pct?: number;
@@ -19863,7 +19863,7 @@ export interface ErvSeasonResult {
   readonly err_apparent: number; readonly err_net: number;
   readonly sensible_mbh: number; readonly latent_mbh: number; readonly total_mbh: number;
   readonly total_tons: number; readonly total_kw_th: number;
-  readonly unrecovered_oa_mbh: number; readonly coil_load_reduction_pct: number; readonly exhaust_condensate_lb_hr: number;
+  readonly unrecovered_oa_mbh: number; readonly coil_load_reduction_pct: number | null; readonly exhaust_condensate_lb_hr: number;
 }
 export interface ErvFrostResult {
   readonly evaluated: boolean; readonly frost_threshold_f: number;
@@ -19876,7 +19876,7 @@ export interface ErvCodeCheckResult {
   readonly evaluated: boolean; readonly climate_zone: AshraeClimateZone | null;
   readonly operating_hours_per_year: number; readonly table: "Table 6.5.6.1-1" | "Table 6.5.6.1-2" | null;
   readonly oa_fraction_pct: number; readonly oa_band_label: string | null;
-  readonly threshold_cfm: number | null; readonly recovery_required: boolean;
+  readonly threshold_cfm: number | null; readonly recovery_required: boolean | null;
   readonly required_min_err: number | null; readonly governing_err: number;
   readonly governing_season: "cooling" | "heating"; readonly status: ErvCodeComplianceStatus;
 }
@@ -20387,6 +20387,10 @@ export interface Ashrae15RefrigerantRclSpec {
   readonly customRclLbPerKcf?: number;
   readonly safetyGroup?: Ashrae34SafetyGroup;
   readonly customLflLbPerKcf?: number;
+  /** ASHRAE 15 §7.6 adopted Table 7-1 charge for this dispersal volume and installation. */
+  readonly a2lMdefLb?: number;
+  /** Optional adopted Table 7-3 factor. Defaults to Addendum h. */
+  readonly a2lLflFactor?: number;
   readonly occupancyClass?: Ashrae15OccupancyClass;
   readonly totalChargeLb?: number;
   readonly largestSystemChargeLb?: number;
@@ -20763,6 +20767,7 @@ export interface StairwellPressurizationSpec {
   readonly outdoorTemp?: Measure | number;
   readonly indoorTemp?: Measure | number;
   readonly targetMinDpInWc?: number;
+  readonly pressureBasis?: "nfpa92_barrier" | "ibc_stair";
   readonly maxDoorForceLbf?: number;
   readonly providedSupplyCfm?: number;
   readonly multipleInjection?: boolean;

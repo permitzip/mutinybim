@@ -31,6 +31,7 @@ export const STAIRWELL_PRESSURIZATION_SCALAR_KEYS = [
   "basis",
   "stories",
   "floor_to_floor_ft",
+  "pressure_basis",
   "sprinklered",
   "stair_doors_per_floor",
   "door_width_in",
@@ -83,6 +84,7 @@ export function stairwellPressurizationSheetOptions(
     ...(inputs.stair_name !== undefined ? { stair_name: inputs.stair_name } : {}),
     ...(inputs.basis !== undefined ? { basis: inputs.basis } : {}),
     ...(inputs.floor_to_floor_ft !== undefined ? { floor_to_floor_ft: inputs.floor_to_floor_ft } : {}),
+    ...(inputs.pressure_basis !== undefined ? { pressure_basis: inputs.pressure_basis } : {}),
     ...(inputs.sprinklered !== undefined ? { sprinklered: inputs.sprinklered } : {}),
     ...(inputs.stair_doors_per_floor !== undefined ? { stair_doors_per_floor: inputs.stair_doors_per_floor } : {}),
     ...(inputs.door_width_in !== undefined ? { door_width_in: inputs.door_width_in } : {}),
@@ -210,14 +212,14 @@ export function stairwellPressurizationSheetSpec(
 
   const sections: NonNullable<CalcSheetSpec["sections"]>[number][] = [
     {
-      title: "NFPA 92 / IBC 909.20 Compliance Summary",
+      title: r.geometry.pressureBasis === "ibc_stair" ? "IBC 909.20.5 Stair Pressure and Airflow" : "NFPA 92 Barrier Pressure and Airflow",
       headers: ["Criterion", "Design / Actual", "Limit / Requirement", "Status"],
       rows: [
-        ["Overall verdict", r.status.toUpperCase(), r.basis ? cleanText(r.basis) : "NFPA 92-2024 & IBC 2021 909.20", r.status.toUpperCase()],
+        ["Design comparison", r.airflow.supplyAutoSized ? "Fan auto-sized" : "Supplied fan", r.geometry.pressureBasis === "ibc_stair" ? "IBC stair, 0.10-0.35 in. w.g." : "Barrier only. Check ceiling height and stair criteria.", r.status.toUpperCase()],
         ["Pressure window (min / max)", `${fmt(r.pressures.minDesignDpInWc, 3)} to ${fmt(r.pressures.maxAllowableDpInWc, 4)} in. w.g.`, `Code min ${fmt(r.pressures.codeMinDpInWc, 2)} in. w.g. (${r.geometry.sprinklered ? "sprinklered" : "unsprinklered"})`, r.pressures.pressureWindowValid ? "PASS" : "FAIL"],
         ["Stack effect & peak shaft dP", `Stack ${r.pressures.stackDpInWc >= 0 ? "+" : ""}${fmt(r.pressures.stackDpInWc, 4)}, peak ${fmt(r.pressures.peakDpInWc, 4)} in. w.g.`, `<= ${fmt(r.pressures.maxAllowableDpInWc, 4)} in. w.g. (${r.pressures.multipleInjection ? `${r.pressures.injectionZones} zones` : "single injection"})`, r.doorForce.doorForceOk ? "PASS" : "FAIL"],
         ["Peak door opening force", `${fmt(r.doorForce.actualDoorForceLbf, 2)} lbf`, `<= ${fmt(r.doorForce.maxDoorForceLbf, 1)} lbf (IBC 1010.1.3)`, r.doorForce.doorForceOk ? "PASS" : "FAIL"],
-        ["Fan supply airflow", `${fmt(r.airflow.providedSupplyCfm, 0)} CFM (${r.airflow.supplyAutoSized ? "auto-sized" : "provided"})`, `>= ${fmt(r.airflow.requiredSupplyCfm, 0)} CFM required`, r.airflow.supplyAdequate ? "PASS" : "FAIL"],
+        ["Fan supply airflow", `${fmt(r.airflow.providedSupplyCfm, 0)} CFM (${r.airflow.supplyAutoSized ? "auto-sized" : "provided"})`, `>= ${fmt(r.airflow.requiredSupplyCfm, 0)} CFM required`, r.airflow.supplyAutoSized ? "SIZED" : r.airflow.supplyAdequate ? "PASS" : "FAIL"],
         ["Open-door air velocity", r.airflow.openDoorVelocityFpm !== null ? `${fmt(r.airflow.openDoorVelocityFpm, 1)} fpm` : "N/A (0 open doors)", r.geometry.openDoorsCount > 0 ? `>= ${fmt(r.airflow.openDoorVelocityMinFpm, 0)} fpm (${r.geometry.openDoorsCount} open)` : "Closed-door mode", r.airflow.openDoorVelocityOk ? "PASS" : "FAIL"],
         ["Overpressurization relief", r.relief.reliefDamperOrMultiInjectionRequired ? `${fmt(r.relief.reliefDamperAreaSf, 2)} ft2 (${fmt(r.relief.reliefDamperAirflowCfm, 0)} CFM)` : "0 ft2 (peak dP within limit)", r.relief.multiInjectionAdvisory ? "ADVISORY: > 100 ft or > 8 stories (use multi-injection)" : "Within single/staged envelope", r.relief.reliefDamperOrMultiInjectionRequired ? "REQUIRED" : "OK"],
       ],

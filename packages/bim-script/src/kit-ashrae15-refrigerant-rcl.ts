@@ -48,6 +48,10 @@ export interface Ashrae15RefrigerantRclSpec {
   readonly safetyGroup?: Ashrae34SafetyGroup;
   /** Optional explicit Lower Flammability Limit (LFL) in lb/1000 ft³ for custom flammable/A2L refrigerants. */
   readonly customLflLbPerKcf?: number;
+  /** ASHRAE 15 §7.6 adopted Table 7-1 charge for this dispersal volume and installation. */
+  readonly a2lMdefLb?: number;
+  /** Optional adopted Table 7-3 factor. Defaults to Addendum h. */
+  readonly a2lLflFactor?: number;
   /** ASHRAE 15 occupancy class (`"institutional"` applies 50% RCL derating per §7.2.1; default `"commercial"`). */
   readonly occupancyClass?: Ashrae15OccupancyClass;
   /** Largest independent circuit total charge in lb (factory + field piping; required in `occupied_space` mode). */
@@ -97,6 +101,8 @@ const SPEC_OPTIONS = knownOptionKeys<Ashrae15RefrigerantRclSpec>({
   customRclLbPerKcf: true,
   safetyGroup: true,
   customLflLbPerKcf: true,
+  a2lMdefLb: true,
+  a2lLflFactor: true,
   occupancyClass: true,
   totalChargeLb: true,
   largestSystemChargeLb: true,
@@ -121,6 +127,8 @@ const BLOCK_OPTIONS = knownOptionKeys<Ashrae15RefrigerantRclBlockSpec>({
   customRclLbPerKcf: true,
   safetyGroup: true,
   customLflLbPerKcf: true,
+  a2lMdefLb: true,
+  a2lLflFactor: true,
   occupancyClass: true,
   totalChargeLb: true,
   largestSystemChargeLb: true,
@@ -202,6 +210,8 @@ interface WireInputs {
   readonly custom_rcl_lb_per_1000ft3?: number;
   readonly safety_group?: Ashrae34SafetyGroup;
   readonly custom_lfl_lb_per_1000ft3?: number;
+  readonly a2l_mdef_lb?: number;
+  readonly a2l_lfl_factor?: number;
   readonly occupancy_class?: Ashrae15OccupancyClass;
   readonly total_charge_lb?: number;
   readonly largest_system_charge_lb?: number;
@@ -231,6 +241,8 @@ function normalizeWireInputs(spec: Ashrae15RefrigerantRclSpec, helper: string): 
       ? { custom_rcl_lb_per_1000ft3: spec.customRclLbPerKcf }
       : {}),
     ...(spec.safetyGroup !== undefined ? { safety_group: spec.safetyGroup } : {}),
+    ...(spec.a2lMdefLb !== undefined ? { a2l_mdef_lb: spec.a2lMdefLb } : {}),
+    ...(spec.a2lLflFactor !== undefined ? { a2l_lfl_factor: spec.a2lLflFactor } : {}),
     ...(spec.customLflLbPerKcf !== undefined
       ? { custom_lfl_lb_per_1000ft3: spec.customLflLbPerKcf }
       : {}),
@@ -374,6 +386,8 @@ export function ashrae15RefrigerantRclBlock(
       ? { custom_rcl_lb_per_1000ft3: wire.custom_rcl_lb_per_1000ft3 }
       : {}),
     ...(wire.safety_group !== undefined ? { safety_group: wire.safety_group } : {}),
+    ...(wire.a2l_mdef_lb !== undefined ? { a2l_mdef_lb: wire.a2l_mdef_lb } : {}),
+    ...(wire.a2l_lfl_factor !== undefined ? { a2l_lfl_factor: wire.a2l_lfl_factor } : {}),
     ...(wire.custom_lfl_lb_per_1000ft3 !== undefined
       ? { custom_lfl_lb_per_1000ft3: wire.custom_lfl_lb_per_1000ft3 }
       : {}),

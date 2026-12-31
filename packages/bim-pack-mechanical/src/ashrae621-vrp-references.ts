@@ -9,7 +9,7 @@ import { ASHRAE621_VRP_CALC_ID, ASHRAE621_VRP_CALC_VERSION } from "./ashrae621-v
  * Covers:
  * 1. Single-zone office (§6.2.3)
  * 2. Multi-zone recirculating VAV AHU with diversity D = 0.85 under Appendix A
- * 3. Multi-zone recirculating system with Table 6-5 simplified interpolation and
+ * 3. Multi-zone recirculating system with legacy ventilation efficiency interpolation and
  *    Ez = 0.8 heating ceiling-supply penalty
  * 4. Edge case: multi-zone high Zpz > 0.55 with undersized design OA intake (FAIL)
  */
@@ -119,7 +119,7 @@ export const ASHRAE621_VRP_REFERENCES: readonly CalcReferenceCase[] = [
   {
     calc: ASHRAE621_VRP_CALC_ID,
     version: ASHRAE621_VRP_CALC_VERSION,
-    label: "Multi-zone Table 6-5 simplified interpolation with Ez = 0.8 warm ceiling supply",
+    label: "Multi-zone legacy ventilation efficiency interpolation with Ez = 0.8 warm ceiling supply",
     inputs: {
       system_type: "multi_zone_recirculating",
       system_label: "AHU-2 (Heating Mode)",
@@ -163,7 +163,7 @@ export const ASHRAE621_VRP_REFERENCES: readonly CalcReferenceCase[] = [
         "z1 Office Wing: Vbz = 5*10 + 0.06*2000 = 170 cfm; Voz = 170 / 0.8 = 212.5 cfm; Zpz = 212.5 / 1500 = 0.1417",
         "z2 Classroom: Vbz = 10*20 + 0.12*1000 = 320 cfm; Voz = 320 / 0.8 = 400 cfm; Zpz = 400 / 1000 = 0.4000",
         "Eq. 6-7 (D = 1.0): Vou = (50 + 200) + (120 + 120) = 490 cfm; Vps = 2500 cfm; Xs = 490 / 2500 = 0.196",
-        "Table 6-5 linear interpolation at max(Zpz) = 0.40 between (0.35, 0.8) and (0.45, 0.7): Ev = 0.75",
+        "Legacy Table 6.2.5.2 interpolation at max(Zpz) = 0.40 between (0.35, 0.8) and (0.45, 0.7): Ev = 0.75",
         "Eq. 6-9: Vot = 490 / 0.75 = 653.33 cfm; %OA = 653.33 / 2500 * 100 = 26.13%",
       ],
     },

@@ -3,7 +3,7 @@ import type { CalcReferenceCase } from "@permitzip/bim-calc";
 import { STAIRWELL_PRESSURIZATION_CALC_ID, STAIRWELL_PRESSURIZATION_VERSION } from "./stairwell-pressurization-id";
 
 /**
- * Four hand-worked NFPA 92-2024 / IBC 2021 §909.20 / ASHRAE Handbook of Smoke
+ * Four hand-worked NFPA 92-2024 barrier / ASHRAE Handbook of Smoke
  * Control Engineering stairwell pressurization reference cases, pinned to
  * version `1.0.0`:
  *
@@ -26,7 +26,7 @@ export const STAIRWELL_PRESSURIZATION_REFERENCES: readonly CalcReferenceCase[] =
     label: "8-story sprinklered office stair in 15 °F winter design (auto-sized, pass)",
     inputs: {
       stair_name: "Stair A (8-Story Office)",
-      basis: "Hand-worked NFPA 92-2024 / IBC 2021 §909.20 winter design case (15 °F outdoor, 70 °F indoor, sprinklered)",
+      basis: "Hand-worked NFPA 92-2024 barrier winter design case (15 °F outdoor, 70 °F indoor, sprinklered)",
       stories: 8,
       floor_to_floor_ft: 12,
       sprinklered: true,

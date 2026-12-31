@@ -33,6 +33,8 @@ export const ASHRAE15_RCL_SCALAR_KEYS = [
   "refrigerant",
   "custom_rcl_lb_per_1000ft3",
   "safety_group",
+  "a2l_mdef_lb",
+  "a2l_lfl_factor",
   "custom_lfl_lb_per_1000ft3",
   "occupancy_class",
   "total_charge_lb",
@@ -83,6 +85,8 @@ export function ashrae15RefrigerantRclSheetOptions(
       ? { custom_rcl_lb_per_1000ft3: inputs.custom_rcl_lb_per_1000ft3 }
       : {}),
     ...(inputs.safety_group !== undefined ? { safety_group: inputs.safety_group } : {}),
+    ...(inputs.a2l_mdef_lb !== undefined ? { a2l_mdef_lb: inputs.a2l_mdef_lb } : {}),
+    ...(inputs.a2l_lfl_factor !== undefined ? { a2l_lfl_factor: inputs.a2l_lfl_factor } : {}),
     ...(inputs.custom_lfl_lb_per_1000ft3 !== undefined
       ? { custom_lfl_lb_per_1000ft3: inputs.custom_lfl_lb_per_1000ft3 }
       : {}),
@@ -238,8 +242,8 @@ export function ashrae15RefrigerantRclSheetSpec(
     const steps: CalcSheetStep[] = [
       {
         key: "louver_area",
-        label: "Required makeup air louver free area = Q_emerg / V_louver",
-        formula: "{emerg_cfm} / {louver_vel}",
+        label: "Makeup louver free area = larger flow / V_louver",
+        formula: m.emergencyExhaustCfm >= m.normalExhaustCfm ? "{emerg_cfm} / {louver_vel}" : "{normal_cfm} / {louver_vel}",
         unit: "ft2",
       },
       {
@@ -262,7 +266,7 @@ export function ashrae15RefrigerantRclSheetSpec(
             : `FAIL (${fmt(m.emergencyExhaustMarginCfm ?? 0, 1)} cfm)`,
       ],
       [
-        "Continuous normal ventilation (0.5 cfm/ft2)",
+        "Normal ventilation (area or occupants)",
         `${fmt(m.normalExhaustCfm, 1)} cfm`,
         m.providedNormalExhaustCfm !== null ? `${fmt(m.providedNormalExhaustCfm, 1)} cfm` : "Not entered",
         m.normalExhaustCompliant === null
@@ -293,7 +297,7 @@ export function ashrae15RefrigerantRclSheetSpec(
           ["Refrigerant / Safety Group", `${r.refrigerant.id} (Group ${r.refrigerant.safetyGroup})`, cleanText(r.refrigerant.notes)],
           ["ASHRAE 34 RCL", `${fmt(r.refrigerant.rclBaseLbPerKcf, 2)} lb/1000 ft3 (${fmt(r.refrigerant.rclBaseGPerM3, 1)} g/m3)`, r.refrigerant.oelPpm !== null ? `OEL / TLV-TWA = ${r.refrigerant.oelPpm} ppm` : "Custom refrigerant"],
           ["Room / System", `${cleanText(r.spaceName ?? "Machinery Room")} / ${cleanText(r.systemName ?? "Chiller Plant")}`, r.basis ? cleanText(r.basis) : "ASHRAE 15-2022 8.11.5"],
-          ["Overall Verdict", r.status.toUpperCase(), `G = ${fmt(m.largestSystemChargeLb, 1)} lb, V = ${fmt(r.volume.effectiveVolumeFt3, 0)} ft3`],
+          ["Provided exhaust", r.status.replace("_", " ").toUpperCase(), `G = ${fmt(m.largestSystemChargeLb, 1)} lb, V = ${fmt(r.volume.effectiveVolumeFt3, 0)} ft3`],
         ],
       },
       {
@@ -382,7 +386,7 @@ export function ashrae15RefrigerantRclSheetSpec(
   const steps: CalcSheetStep[] = [
     {
       key: "max_charge",
-      label: "Maximum allowable charge M_max = RCL_eff * (V_eff / 1000)",
+      label: "RCL comparison charge M_max = RCL_eff * (V_eff / 1000)",
       formula: "{rcl_eff} * ({eff_vol_cf} / 1000)",
       unit: "lb",
     },
@@ -408,14 +412,14 @@ export function ashrae15RefrigerantRclSheetSpec(
 
   const sections: NonNullable<CalcSheetSpec["sections"]>[number][] = [
     {
-      title: "ASHRAE 15 Occupied Space RCL Compliance Summary",
+      title: "ASHRAE 15 Occupied Space Charge Comparison",
       headers: ["Check", "Value", "Limit / Requirement", "Status"],
       rows: [
         [
           "Space / System",
           `${cleanText(r.spaceName ?? "Occupied Space")} / ${cleanText(r.systemName ?? "VRF / DX")}`,
           `${r.occupancy.occupancyClass} (F_occ = ${fmt(r.occupancy.occupancyFactor, 2)})`,
-          r.status.toUpperCase(),
+          r.status.replace("_", " ").toUpperCase(),
         ],
         [
           "Refrigerant & Safety Group",
@@ -432,18 +436,16 @@ export function ashrae15RefrigerantRclSheetSpec(
         [
           "Actual Concentration vs RCL",
           `${fmt(r.chargeCheck.actualConcentrationLbPerKcf, 2)} lb/1000 ft3`,
-          `<= ${fmt(r.occupancy.effectiveRclLbPerKcf, 2)} lb/1000 ft3 (V_min = ${fmt(r.chargeCheck.minRequiredVolumeFt3, 0)} ft3)`,
+          `<= ${fmt(r.occupancy.effectiveRclLbPerKcf, 2)} lb/1000 ft3 (V_min = ${Math.ceil(r.chargeCheck.minRequiredVolumeFt3)} ft3)`,
           r.chargeCheck.withinRcl ? "PASS" : "FAIL",
         ],
         ...(r.a2lMitigation
           ? [
               [
                 "A2L EDVC & Mitigation (7.6)",
-                `EDVC = ${fmt(r.a2lMitigation.edvcLb, 2)} lb`,
-                r.a2lMitigation.quarterLflLbPerKcf !== null
-                  ? `25% LFL = ${fmt(r.a2lMitigation.quarterLflLbPerKcf, 2)} lb/1000 ft3; threshold = 4 lb`
-                  : "Threshold = 4 lb",
-                r.a2lMitigation.mitigationRequired ? "MITIGATION REQ" : "OK",
+                r.a2lMitigation.edvcLb === null ? "NOT CHECKED" : `EDVC = ${r.a2lMitigation.edvcLb} lb`,
+                r.a2lMitigation.edvcLb === null ? "Verify Mdef and FLFL" : `Mdef ${r.a2lMitigation.mdefLb} lb x FLFL ${r.a2lMitigation.lflFactor} x Focc ${r.occupancy.occupancyFactor}`,
+                r.a2lMitigation.exceedsEdvc ? "OVER EDVC" : "CHECK LISTING",
               ],
             ]
           : []),

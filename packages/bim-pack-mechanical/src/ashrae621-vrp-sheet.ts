@@ -209,7 +209,7 @@ export function ashrae621VrpSheetSpec(request: CalcSheetBuildRequest): CalcSheet
   const systemSummaryRows: string[][] = [
     [
       cleanCell(d.systemLabel),
-      cleanCell(d.systemType === "multi_zone_recirculating" ? (d.evMethod === "simplified_table_6_5" ? "Multi-Zone (T6-5)" : "Multi-Zone (App A)") : d.systemType === "dedicated_100_oa" ? "100% OA" : "Single-Zone"),
+      cleanCell(d.systemType === "multi_zone_recirculating" ? (d.evMethod === "simplified" ? "Simplified" : d.evMethod === "simplified_table_6_5" ? "Legacy Ev" : "Multi-Zone (App A)") : d.systemType === "dedicated_100_oa" ? "100% OA" : "Single-Zone"),
       fmt(d.vouCfm, 1),
       fmt(d.vpsCfm, 1),
       fmtRatio(d.xs, 3),
@@ -243,10 +243,12 @@ export function ashrae621VrpSheetSpec(request: CalcSheetBuildRequest): CalcSheet
           ? "ASHRAE 62.1 Sec. 6.2.3, Eq. 6-3"
           : d.systemType === "dedicated_100_oa"
             ? "ASHRAE 62.1 Sec. 6.2.4, Eq. 6-4"
-            : d.evMethod === "simplified_table_6_5"
-              ? "ASHRAE 62.1 Sec. 6.2.5, Table 6-5, Eq. 6-5 to 6-9"
-              : "ASHRAE 62.1 Sec. 6.2.5 & Normative Appendix A, Eq. A-2",
-      edition: "2022",
+            : d.evMethod === "simplified"
+              ? "ASHRAE 62.1 Sec. 6.2.5.3 (Vpz >= 1.5 Voz)"
+              : d.evMethod === "simplified_table_6_5"
+                ? "Legacy ASHRAE 62.1 Table 6.2.5.2"
+                : "ASHRAE 62.1 Sec. 6.2.5 & Normative Appendix A",
+      edition: d.evMethod === "simplified_table_6_5" ? "2016" : "2022",
       note: cleanCell(d.metrics.status.basis),
     },
   ];

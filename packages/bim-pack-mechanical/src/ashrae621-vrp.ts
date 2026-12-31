@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { appendixAEfficiency, appendixAFactors, simplifiedMinimumPrimaryCfm, simplifiedVrpEfficiency } from "./calc/ventilation/efficiency";
 import { defineCalc, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
 import { z } from "zod";
 import { ASHRAE621_VRP_CALC_ID, ASHRAE621_VRP_CALC_VERSION } from "./ashrae621-vrp-id";
@@ -23,7 +24,7 @@ import { ASHRAE621_VRP_REFERENCES } from "./ashrae621-vrp-references";
  *   - Eq. 6-6: `D = P_s / Σ P_z` (fail-closed if `P_s > Σ P_z`)
  *   - Eq. 6-7: `V_ou = D * Σ (R_p * P_z) + Σ (R_a * A_z)`
  *   - Eq. 6-8: `X_s = V_ou / V_ps` (fail-closed if `X_s > 1.0`)
- *   - `E_v` via Table 6-5 simplified interpolation (`max(Z_pz) <= 0.55`, fail-closed
+ *   - `E_v` via the simplified diversity procedure, legacy interpolation (`max(Z_pz) <= 0.55`, fail-closed
  *     above 0.55) OR Normative Appendix A Eq. A-2 (`E_vz = (Fa + Xs*Fb - Zdz*Fc) / Fa`,
  *     reducing to `1 + Xs - Zpz` for single-path systems)
  *   - Eq. 6-9: `V_ot = V_ou / E_v`
@@ -338,7 +339,7 @@ export const ASHRAE621_TABLE_6_4: Readonly<Record<Ashrae621AirDistributionId, As
   },
 };
 
-/** ASHRAE 62.1-2022 Table 6-5 simplified system ventilation efficiency breakpoints [maxZpz, Ev]. */
+/** legacy Table 6-5 simplified system ventilation efficiency breakpoints [maxZpz, Ev]. */
 export const ASHRAE621_TABLE_6_5_BREAKPOINTS: ReadonlyArray<readonly [number, number]> = [
   [0.15, 1.0],
   [0.25, 0.9],
@@ -350,7 +351,7 @@ export const ASHRAE621_TABLE_6_5_BREAKPOINTS: ReadonlyArray<readonly [number, nu
 export const ASHRAE621_SYSTEM_TYPES = ["single_zone", "dedicated_100_oa", "multi_zone_recirculating"] as const;
 export type Ashrae621SystemType = (typeof ASHRAE621_SYSTEM_TYPES)[number];
 
-export const ASHRAE621_EV_METHODS = ["appendix_a", "simplified_table_6_5"] as const;
+export const ASHRAE621_EV_METHODS = ["appendix_a", "simplified", "simplified_table_6_5"] as const;
 export type Ashrae621EvMethod = (typeof ASHRAE621_EV_METHODS)[number];
 
 export const ASHRAE621_VRP_STATUSES = ["PASS", "FAIL", "CALCULATED"] as const;
@@ -387,7 +388,7 @@ export const ashrae621VrpInputSchema = z
   .object({
     system_type: z.enum(ASHRAE621_SYSTEM_TYPES).describe("ASHRAE 62.1-2022 system configuration: single_zone (§6.2.3), dedicated_100_oa (§6.2.4), or multi_zone_recirculating (§6.2.5 / Appendix A)."),
     system_label: z.string().trim().min(1).max(120).optional().describe("Optional air-handling unit or ventilation system label."),
-    ev_method: z.enum(ASHRAE621_EV_METHODS).optional().describe("Multi-zone system ventilation efficiency method: appendix_a (default) or simplified_table_6_5 (Zpz <= 0.55)."),
+    ev_method: z.enum(ASHRAE621_EV_METHODS).optional().describe("Multi-zone system ventilation efficiency method: appendix_a (default), simplified (diversity with minimum Vpz), or legacy simplified_table_6_5 (Zpz <= 0.55)."),
     system_population: z.number().finite().min(0).max(1_000_000).optional().describe("Simultaneous system population Ps [persons] for Eq. 6-6 diversity D = Ps / sum(Pz)."),
     occupant_diversity_d: z.number().finite().gt(0).lte(1).optional().describe("Explicit occupant diversity ratio D in (0, 1]. Cannot be combined with system_population."),
     system_primary_airflow_vps_cfm: z.number().finite().positive().max(10_000_000).optional().describe("System primary airflow Vps [cfm] at design condition (defaults to sum(Vpz))."),
@@ -595,12 +596,16 @@ const CITE_EQ_6_5 = ashraeCite("§6.2.5.1, Eq. 6-5", "Zone Primary Outdoor Air F
 const CITE_EQ_6_6 = ashraeCite("§6.2.5.2, Eq. 6-6", "System Population Diversity D = Ps / sum(Pz)");
 const CITE_EQ_6_7 = ashraeCite("§6.2.5.3, Eq. 6-7", "Uncorrected Outdoor Air Intake Vou = D * sum(Rp*Pz) + sum(Ra*Az)");
 const CITE_EQ_6_8 = ashraeCite("§6.2.5.3, Eq. 6-8", "Average Outdoor Air Fraction Xs = Vou / Vps");
-const CITE_TABLE_6_5 = ashraeCite("§6.2.5.3.1, Table 6-5", "Simplified System Ventilation Efficiency Ev");
+const CITE_TABLE_6_5: Citation = {
+  source: "code", code: "ASHRAE 62.1", edition: "2016", clause: "Table 6.2.5.2",
+  text: "Legacy ASHRAE 62.1-2016 Table 6.2.5.2 interpolation before Addendum f",
+};
+const CITE_SIMPLIFIED = ashraeCite("§6.2.5.3.1–2", "Diversity-based Ev and minimum primary airflow Vpz-min = 1.5 Voz");
 const CITE_APPENDIX_A = ashraeCite("Normative Appendix A, Eq. A-2", "System Ventilation Efficiency Evz = (Fa + Xs*Fb - Zdz*Fc) / Fa");
 const CITE_EQ_6_9 = ashraeCite("§6.2.5.4, Eq. 6-9", "Outdoor Air Intake Vot = Vou / Ev");
 const CITE_AIR_CLASS = ashraeCite("§5.18", "Air Classification and Recirculation");
 
-/** Linear interpolation on ASHRAE 62.1-2022 Table 6-5 breakpoints (Zpz <= 0.55). */
+/** Linear interpolation on legacy Table 6-5 breakpoints (Zpz <= 0.55). */
 export function interpolateTable65Ev(zpz: number): number | null {
   if (!Number.isFinite(zpz) || zpz < 0 || zpz > 0.55 + 1e-12) return null;
   if (zpz <= 0.15) return 1.0;
@@ -765,6 +770,17 @@ function checkPhysicalFeasibility(data: Ashrae621VrpInput): { readonly path: (st
     }
   }
 
+  const supplied = data.system_primary_airflow_vps_cfm ?? (data.system_type === "single_zone"
+    ? zones[0]?.primaryAirflowVpzCfm
+    : zones.every(z => z.primaryAirflowVpzCfm !== null) ? zones.reduce((sum, z) => sum + (z.primaryAirflowVpzCfm ?? 0), 0) : null);
+  if (supplied != null) {
+    if (data.system_type === "single_zone" && supplied < (zones[0]?.vozCfm ?? 0)) {
+      return { path: ["system_primary_airflow_vps_cfm"], message: "Required outdoor air intake Voz exceeds the single-zone system primary airflow." };
+    }
+    if (data.design_oa_intake_cfm !== undefined && data.design_oa_intake_cfm > supplied) {
+      return { path: ["design_oa_intake_cfm"], message: "Design outdoor air intake exceeds the available system primary airflow." };
+    }
+  }
   if (data.system_type === "dedicated_100_oa" && data.system_primary_airflow_vps_cfm !== undefined) {
     const sumVoz = zones.reduce((acc, z) => acc + z.vozCfm, 0);
     if (data.system_primary_airflow_vps_cfm < sumVoz - 1e-9) {
@@ -799,7 +815,20 @@ function checkPhysicalFeasibility(data: Ashrae621VrpInput): { readonly path: (st
     const firstZone = zones[0];
     if (!firstZone) return { path: ["zones"], message: "At least one ventilation zone is required." };
 
-    if (evMethod === "simplified_table_6_5") {
+    if (evMethod === "simplified") {
+      for (const [idx, zone] of zones.entries()) {
+        const minimum = simplifiedMinimumPrimaryCfm(zone.vozCfm);
+        if ((zone.primaryAirflowVpzCfm ?? 0) < minimum) {
+          return {
+            path: ["zones", idx, "primary_airflow_vpz_cfm"],
+            message: `Zone "${zone.zoneId}" requires primary airflow Vpz >= 1.5 Voz (${minimum} cfm) under the simplified procedure.`,
+          };
+        }
+      }
+      if (vou / simplifiedVrpEfficiency(d) > vps) {
+        return { path: ["system_primary_airflow_vps_cfm"], message: "Simplified Vot exceeds the available system primary airflow." };
+      }
+    } else if (evMethod === "simplified_table_6_5") {
       let maxZone = firstZone;
       for (const z of zones) {
         if ((z.zpz ?? 0) > (maxZone.zpz ?? 0)) maxZone = z;
@@ -808,7 +837,7 @@ function checkPhysicalFeasibility(data: Ashrae621VrpInput): { readonly path: (st
       if (maxZpz > 0.55 + 1e-12) {
         return {
           path: ["ev_method"],
-          message: `Critical zone "${maxZone.zoneId}" (${maxZone.name}) has Zpz = ${round(maxZpz, 4)} > 0.55, which exceeds ASHRAE 62.1-2022 Table 6-5 simplified limits. Use ev_method: "appendix_a" (Normative Appendix A) or increase primary airflow Vpz.`,
+          message: `Critical zone "${maxZone.zoneId}" (${maxZone.name}) has Zpz = ${round(maxZpz, 4)} > 0.55, which exceeds legacy Table 6-5 simplified limits. Use ev_method: "appendix_a" (Normative Appendix A) or increase primary airflow Vpz.`,
         };
       }
       const ev = interpolateTable65Ev(maxZpz);
@@ -829,16 +858,14 @@ function checkPhysicalFeasibility(data: Ashrae621VrpInput): { readonly path: (st
       let minEvz = Number.POSITIVE_INFINITY;
       let critZone = firstZone;
       for (const z of zones) {
-        const fa = z.primaryAirFractionEp + (1 - z.primaryAirFractionEp) * z.secondaryRecirculationEr;
-        const fb = z.primaryAirFractionEp;
-        const fc = 1 - (1 - z.ez) * (1 - z.secondaryRecirculationEr) * (1 - z.primaryAirFractionEp);
+        const { fa, fb, fc } = appendixAFactors(z.primaryAirFractionEp, z.secondaryRecirculationEr, z.ez);
         if (fa <= 0) {
           return {
             path: ["zones"],
             message: `Zone "${z.zoneId}" produced non-positive Appendix A factor Fa = ${round(fa, 4)}.`,
           };
         }
-        const evz = (fa + xs * fb - (z.zdz ?? 0) * fc) / fa;
+        const evz = appendixAEfficiency(fa, fb, fc, xs, z.zdz ?? 0);
         if (evz < minEvz) {
           minEvz = evz;
           critZone = z;
@@ -1042,7 +1069,18 @@ export function runAshrae621Vrp(input: Ashrae621VrpInput): {
     maxZpz = maxZpzZone.zpz ?? 0;
     maxZpzBasis = `ASHRAE 62.1-2022 Eq. 6-5: max(Zpz) = ${round(maxZpz, 4)} at zone "${maxZpzZone.zoneId}" (${maxZpzZone.name})`;
 
-    if (evMethod === "simplified_table_6_5") {
+    if (evMethod === "simplified") {
+      ev = simplifiedVrpEfficiency(occupantDiversityD);
+      evBasis = `ASHRAE 62.1-2022 §6.2.5.3 simplified: D = ${round(occupantDiversityD, 4)}, Ev = ${round(ev, 4)}. All zones supply at least 1.5 Voz.`;
+      systemCites.push(CITE_EQ_6_6, CITE_EQ_6_7, CITE_SIMPLIFIED, CITE_EQ_6_9);
+      zonesDetail = preZones.map(z => ({ ...z, evz: null, isCritical: false }));
+      for (const z of preZones) {
+        steps.push({ label: `Minimum primary airflow for ${z.name}`,
+          detail: `Vpz >= ${simplifiedMinimumPrimaryCfm(z.vozCfm)} cfm (1.5 Voz). Provided ${z.primaryAirflowVpzCfm} cfm.`,
+          cite: [CITE_SIMPLIFIED] });
+      }
+    } else if (evMethod === "simplified_table_6_5") {
+      issues.push({ severity: "warning", message: "Legacy ventilation efficiency comparison. Select simplified or appendix_a to check the 2022 procedure.", cite: [CITE_TABLE_6_5] });
       const evCalc = interpolateTable65Ev(maxZpz);
       if (evCalc === null) {
         throw new Ashrae621VrpRefusalError(`Table 6-5 simplified Ev cannot evaluate max(Zpz) = ${round(maxZpz, 4)} > 0.55.`);
@@ -1050,7 +1088,7 @@ export function runAshrae621Vrp(input: Ashrae621VrpInput): {
       ev = evCalc;
       criticalZoneId = maxZpzZone.zoneId;
       criticalZoneName = maxZpzZone.name;
-      evBasis = `ASHRAE 62.1-2022 Table 6-5 linear interpolation at max(Zpz) = ${round(maxZpz, 4)} (zone "${criticalZoneId}"): Ev = ${round(ev, 4)}`;
+      evBasis = `legacy Table 6-5 linear interpolation at max(Zpz) = ${round(maxZpz, 4)} (zone "${criticalZoneId}"): Ev = ${round(ev, 4)}`;
       systemCites.push(CITE_EQ_6_5, CITE_EQ_6_6, CITE_EQ_6_7, CITE_EQ_6_8, CITE_TABLE_6_5, CITE_EQ_6_9);
 
       zonesDetail = preZones.map((z) => ({
@@ -1064,10 +1102,8 @@ export function runAshrae621Vrp(input: Ashrae621VrpInput): {
       let critZone = firstPreZone;
       const evzByZoneId = new Map<string, number>();
       for (const z of preZones) {
-        const fa = z.primaryAirFractionEp + (1 - z.primaryAirFractionEp) * z.secondaryRecirculationEr;
-        const fb = z.primaryAirFractionEp;
-        const fc = 1 - (1 - z.ez) * (1 - z.secondaryRecirculationEr) * (1 - z.primaryAirFractionEp);
-        const evz = (fa + xs * fb - (z.zdz ?? 0) * fc) / fa;
+        const { fa, fb, fc } = appendixAFactors(z.primaryAirFractionEp, z.secondaryRecirculationEr, z.ez);
+        const evz = appendixAEfficiency(fa, fb, fc, xs, z.zdz ?? 0);
         evzByZoneId.set(z.zoneId, evz);
         if (evz < minEvz) {
           minEvz = evz;
@@ -1106,7 +1142,7 @@ export function runAshrae621Vrp(input: Ashrae621VrpInput): {
     steps.push({
       label: `System ventilation efficiency (Ev) and intake (Vot)`,
       detail: `${evBasis}; Vot = Vou / Ev = ${round(votCfm, 2)} cfm.`,
-      cite: [evMethod === "simplified_table_6_5" ? CITE_TABLE_6_5 : CITE_APPENDIX_A, CITE_EQ_6_9],
+      cite: [evMethod === "simplified" ? CITE_SIMPLIFIED : evMethod === "simplified_table_6_5" ? CITE_TABLE_6_5 : CITE_APPENDIX_A, CITE_EQ_6_9],
     });
 
     const nonClass1Zones = preZones.filter((z) => z.airClass !== null && z.airClass > 1);
@@ -1242,7 +1278,7 @@ export const ashrae621VrpCalc = defineCalc({
   domain: "mechanical",
   title: "ASHRAE 62.1-2022 Ventilation Rate Procedure (VRP) outdoor air calculator",
   summary:
-    "ASHRAE Standard 62.1-2022 Ventilation Rate Procedure (VRP) for single-zone (§6.2.3), 100% outdoor air (§6.2.4), and multi-zone recirculating (§6.2.5 and Normative Appendix A) systems. Includes Table 6-1 occupancy category lookup (26 categories) or custom sourced rates, Table 6-4 air distribution effectiveness Ez, Table 6-5 simplified Ev interpolation (Zpz <= 0.55) or Normative Appendix A Eq. A-2 exact Evz/Ev with critical zone identification, population diversity D, required outdoor air intake Vot, %OA, and optional design OA intake compliance check.",
+    "ASHRAE Standard 62.1-2022 Ventilation Rate Procedure (VRP) for single-zone (§6.2.3), 100% outdoor air (§6.2.4), and multi-zone recirculating (§6.2.5 and Normative Appendix A) systems. Includes Table 6-1 occupancy category lookup (26 categories) or custom sourced rates, Table 6-4 air distribution effectiveness Ez, diversity-based simplified Ev (Vpz >= 1.5 Voz), legacy interpolation or Normative Appendix A Eq. A-2 exact Evz/Ev with critical zone identification, population diversity D, required outdoor air intake Vot, %OA, and optional design OA intake compliance check.",
   codeFamily: null,
   needsModel: false,
   input: ashrae621VrpInputSchema,

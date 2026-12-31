@@ -75,6 +75,8 @@ export const stairwellPressurizationInputSchema = z
       .max(40, "Floor-to-floor height must be <= 40 ft.")
       .default(12)
       .describe("Typical floor-to-floor height in feet (default 12 ft)."),
+    pressure_basis: z.enum(["nfpa92_barrier", "ibc_stair"]).default("nfpa92_barrier")
+      .describe("NFPA 92 barrier comparison or IBC 2021 §909.20.5 stair pressurization alternative (full sprinklers, 0.10 to 0.35 in. w.g.)."),
     sprinklered: z
       .boolean()
       .default(true)
@@ -202,6 +204,12 @@ export const stairwellPressurizationInputSchema = z
   })
   .strict()
   .superRefine((input, ctx) => {
+    if (input.open_doors_count > input.stories * input.stair_doors_per_floor) {
+      ctx.addIssue({ code: "custom", path: ["open_doors_count"], message: "Open doors cannot exceed the total number of stair doors." });
+    }
+    if (input.pressure_basis === "ibc_stair" && !input.sprinklered) {
+      ctx.addIssue({ code: "custom", path: ["sprinklered"], message: "IBC 2021 §909.20.5 stair pressurization alternative requires automatic sprinklers throughout." });
+    }
     if (input.door_handle_setback_in >= input.door_width_in) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -251,6 +259,7 @@ export interface StairwellPressurizationResult {
     readonly floorToFloorFt: number;
     readonly shaftHeightFt: number;
     readonly sprinklered: boolean;
+    readonly pressureBasis: "nfpa92_barrier" | "ibc_stair";
     readonly stairDoorsPerFloor: number;
     readonly doorWidthIn: number;
     readonly doorHeightIn: number;
@@ -326,7 +335,7 @@ export interface StairwellPressurizationResult {
 }
 
 const CITE_NFPA92_MIN = [
-  methodCite("NFPA 92-2024 Table 4.4.2.1.1 / IBC 2021 §909.20.5", "Minimum design pressure difference across closed stairwell barriers (0.05 in. w.g. sprinklered, 0.10 in. w.g. unsprinklered)"),
+  methodCite("NFPA 92-2024 Table 4.4.2.1.1 / IBC 2021 §909.20.5", "NFPA 92 closed smoke barrier comparison vs IBC stair pressurization alternative (sprinklers throughout, 0.10–0.35 in. w.g.)"),
 ];
 const CITE_NFPA92_DOOR_FORCE = [
   methodCite("NFPA 92-2024 §4.4.2.2 (Eq. 4.4.2.2) / IBC 2021 §1010.1.3", "Maximum allowable pressure difference from 30 lbf door opening force limit with K = 5.20 lbf/(ft²·in. w.g.) and 0.35 in. w.g. advisory upper cap"),
@@ -354,6 +363,7 @@ function roundTo(v: number, digits: number): number {
 export function solveStairwellPressurization(
   input: ParsedStairwellPressurizationInput,
 ): CalcOutput<StairwellPressurizationResult> {
+  input = stairwellPressurizationInputSchema.parse(input);
   const stories = input.stories;
   const floorToFloorFt = input.floor_to_floor_ft;
   const shaftHeightFt = stories * floorToFloorFt;
@@ -379,7 +389,8 @@ export function solveStairwellPressurization(
   const totalClosedLeakageAreaPerFloorSf = input.stair_doors_per_floor * doorCrackAreaSf + wallLeakageAreaPerFloorSf;
 
   // NFPA 92 Table 4.4.2.1.1 min ΔP & Eq. 4.4.2.2 max ΔP
-  const codeMinDpInWc = input.sprinklered ? NFPA92_MIN_DP_SPRINKLERED_INWC : NFPA92_MIN_DP_UNSPRINKLERED_INWC;
+  const ibcStair = input.pressure_basis === "ibc_stair";
+  const codeMinDpInWc = ibcStair ? 0.10 : input.sprinklered ? NFPA92_MIN_DP_SPRINKLERED_INWC : NFPA92_MIN_DP_UNSPRINKLERED_INWC;
   const minDesignDpInWc = input.target_min_dp_inwc ?? codeMinDpInWc;
   const maxAllowableDpDoorInWc =
     (2 * (input.max_door_force_lbf - input.door_closer_force_lbf) * (doorWidthFt - doorHandleSetbackFt)) /
@@ -417,8 +428,10 @@ export function solveStairwellPressurization(
     } else {
       const zIdx = Math.min(injectionZones - 1, Math.floor(((floor - 1) * injectionZones) / stories));
       injectionZone = zIdx + 1;
-      const zStart = Math.floor((zIdx * stories) / injectionZones) + 1;
-      const zEnd = Math.floor(((zIdx + 1) * stories) / injectionZones);
+      // Invert floor((floor - 1) * zones / stories) exactly. Using floor for
+      // both endpoints assigns the final floor of uneven zones a fraction > 1.
+      const zStart = Math.ceil((zIdx * stories) / injectionZones) + 1;
+      const zEnd = Math.ceil(((zIdx + 1) * stories) / injectionZones);
       const localSpan = Math.max(1, zEnd - zStart);
       const rawFrac = zEnd === zStart ? 0.5 : (floor - zStart) / localSpan;
       frac = stackDpInWc >= 0 ? rawFrac : 1 - rawFrac;
@@ -493,10 +506,17 @@ export function solveStairwellPressurization(
 
   // Diagnostic issues
   const issues: CalcIssue[] = [];
+  if (!ibcStair) {
+    issues.push({
+      severity: "info",
+      message: "NFPA 92 barrier comparison only. Confirm the minimum for the actual ceiling height. For the IBC 2021 §909.20.5 stair alternative, select ibc_stair (fully sprinklered, 0.10 to 0.35 in. w.g.).",
+      cite: CITE_NFPA92_MIN,
+    });
+  }
   if (!meetsCodeMin) {
     issues.push({
       severity: "error",
-      message: `Target minimum pressure difference (${minDesignDpInWc.toFixed(3)} in. w.g.) is below the NFPA 92 Table 4.4.2.1.1 code minimum of ${codeMinDpInWc.toFixed(2)} in. w.g. for ${input.sprinklered ? "a sprinklered" : "an unsprinklered"} building.`,
+      message: `Target minimum pressure difference (${minDesignDpInWc.toFixed(3)} in. w.g.) is below the ${ibcStair ? "IBC 2021 §909.20.5" : "NFPA 92 Table 4.4.2.1.1"} code minimum of ${codeMinDpInWc.toFixed(2)} in. w.g. for ${input.sprinklered ? "a sprinklered" : "an unsprinklered"} building.`,
       cite: CITE_NFPA92_MIN,
     });
   }
@@ -575,7 +595,8 @@ export function solveStairwellPressurization(
   ];
 
   const values: CalcValue[] = [
-    { key: "status", label: "Overall NFPA 92 compliance status", value: status, unit: null, cite: [...CITE_NFPA92_MIN, ...CITE_NFPA92_DOOR_FORCE, ...CITE_ORIFICE] },
+    { key: "pressure_basis", label: "Pressure criterion", value: input.pressure_basis, unit: null, cite: CITE_NFPA92_MIN },
+    { key: "status", label: "Selected pressure, force and airflow criteria", value: status, unit: null, cite: [...CITE_NFPA92_MIN, ...CITE_NFPA92_DOOR_FORCE, ...CITE_ORIFICE] },
     { key: "shaft_height_ft", label: "Total stairwell shaft height H", value: roundTo(shaftHeightFt, 2), unit: "ft", cite: CITE_STACK },
     { key: "door_area_sf", label: "Single stairwell door area A_d", value: roundTo(doorAreaSf, 3), unit: "ft2", cite: CITE_NFPA92_DOOR_FORCE },
     { key: "door_crack_area_sf", label: "Closed door perimeter crack area A_crack", value: roundTo(doorCrackAreaSf, 5), unit: "ft2", cite: CITE_ORIFICE },
@@ -612,6 +633,7 @@ export function solveStairwellPressurization(
       floorToFloorFt,
       shaftHeightFt,
       sprinklered: input.sprinklered,
+      pressureBasis: input.pressure_basis,
       stairDoorsPerFloor: input.stair_doors_per_floor,
       doorWidthIn: input.door_width_in,
       doorHeightIn: input.door_height_in,
@@ -701,6 +723,7 @@ export const stairwellPressurizationCalc = defineCalc({
   input: stairwellPressurizationInputSchema,
   example: {
     stair_name: "Stair A (8-Story Office)",
+    pressure_basis: "ibc_stair",
     basis: "NFPA 92-2024 / IBC 2021 §909.20 winter design: 15 °F outdoor, 70 °F indoor, sprinklered, 1 open exit door",
     stories: 8,
     floor_to_floor_ft: 12,

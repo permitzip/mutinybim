@@ -8,7 +8,7 @@
  * Demonstrates:
  * 1. Commercial VRF office room (R-410A, 45 lb in 2,000 ft3 -> M_max = 52 lb, PASS)
  * 2. Institutional hospital patient room with 50% RCL derating (R-410A, 45 lb -> M_max = 26 lb, FAIL)
- * 3. A2L R-454B VRF guestroom (32 lb in 1,800 ft3 -> EDVC = 8.28 lb, FAIL + A2L mitigation advisory)
+ * 3. A2L R-454B VRF guestroom (32 lb in 1,800 ft3 -> synthetic Mdef = 10 lb, EDVC = 9.70 lb, FAIL + A2L mitigation advisory)
  * 4. Centrifugal chiller machinery room (R-514A B1, G = 900 lb -> Q_emerg = 3,000 cfm, Q_normal = 600 cfm, PASS)
  *
  * Run it: `npm run example -- ashrae15-refrigerant-rcl`
@@ -66,6 +66,7 @@ export default defineScript({
       systemName: "VRF-A2L-2",
       basis: "ASHRAE 15-2022 §7.6 A2L VRF EDVC check (synthetic)",
       refrigerant: "R-454B",
+      a2lMdefLb: 10, // Synthetic input, verify adopted table value on a project.
       occupancyClass: "residential",
       totalChargeLb: 32,
       effectiveVolume: units.of("volume", 1800, "ft3"),

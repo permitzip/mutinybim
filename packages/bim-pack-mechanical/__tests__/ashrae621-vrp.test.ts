@@ -229,6 +229,30 @@ describe("ASHRAE 62.1-2022 VRP fail-closed refusals", () => {
     if (!res.ok) expect(res.reason).toContain("exceeds sum of zone populations");
   });
 
+  it("uses diversity and minimum primary airflow for the modern simplified procedure", () => {
+    const zone = { zone_id: "office", name: "Office", occupancy_category: "office_space", area_ft2: 1000, occupants: 10, primary_airflow_vpz_cfm: 165 };
+    const second = { ...zone, zone_id: "office2", primary_airflow_vpz_cfm: 400 };
+    for (const [d, expected] of [[0.5, 0.66], [0.6, 0.75], [1, 0.75]] as const) {
+      const result = registry.run({ calc: ASHRAE621_VRP_CALC_ID, inputs: {
+        system_type: "multi_zone_recirculating", ev_method: "simplified", occupant_diversity_d: d, zones: [zone, second],
+      } });
+      if (!result.ok) throw Error(result.reason);
+      const detail = result.run.detail as Ashrae621VrpDetail;
+      expect(detail.ev).toBeCloseTo(expected, 8);
+      expect(detail.votCfm).toBe(Number(((100 * d + 120) / expected).toFixed(4)));
+    }
+    const low = registry.run({ calc: ASHRAE621_VRP_CALC_ID, inputs: {
+      system_type: "multi_zone_recirculating", ev_method: "simplified", zones: [{ ...zone, primary_airflow_vpz_cfm: 164 }, second],
+    } });
+    expect(low.ok).toBe(false);
+    if (!low.ok) expect(low.reason).toContain("1.5 Voz");
+    for (const supply of [100, 120]) {
+      expect(registry.run({ calc: ASHRAE621_VRP_CALC_ID, inputs: {
+        system_type: "single_zone", system_primary_airflow_vps_cfm: supply, design_oa_intake_cfm: 130, zones: [zone],
+      } }).ok).toBe(false);
+    }
+  });
+
   it("refuses max(Zpz) > 0.55 under simplified_table_6_5 and recommends Appendix A", () => {
     const res = registry.run({
       calc: ASHRAE621_VRP_CALC_ID,

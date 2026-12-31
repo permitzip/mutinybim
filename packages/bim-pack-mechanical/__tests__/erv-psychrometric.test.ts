@@ -52,6 +52,24 @@ const EMPTY_MODEL: ModelState = {
 };
 
 describe("mech.erv_psychrometric_sizing physics and standards", () => {
+  it("preserves adverse latent transfer and refuses unverified savings", () => {
+    const dry = runErvPsychrometricSizing({
+      ...BASE_WHEEL, heating: undefined, climate_zone: undefined,
+      cooling: { oa_db_f: 95, oa_rh_pct: 10, ea_db_f: 75, ea_rh_pct: 50 },
+    }).detail;
+    const cool = dry.cooling!;
+    expect(cool.sensible_mbh).toBeGreaterThan(0);
+    expect(cool.latent_mbh).toBeLessThan(0);
+    expect(cool.sensible_mbh + cool.latent_mbh).toBeCloseTo(cool.total_mbh, 8);
+    expect(dry.status).toBe("NOT_EVALUATED");
+    expect(dry.code_check.recovery_required).toBeNull();
+    const neutral = runErvPsychrometricSizing({
+      ...BASE_WHEEL, cooling: { oa_db_f: 75, oa_rh_pct: 50, ea_db_f: 75, ea_rh_pct: 50 },
+    }).detail;
+    expect(neutral.cooling!.coil_load_reduction_pct).toBeNull();
+    expect(neutral.status).not.toBe("PASS");
+  });
+
   it("computes altitude-corrected ASHRAE Ch. 1 psychrometrics and dual-season recovery", () => {
     const sea = runErvPsychrometricSizing(BASE_WHEEL).detail;
     const denver = runErvPsychrometricSizing({ ...BASE_WHEEL, elevation_ft: 5280 }).detail;

@@ -14,8 +14,8 @@ import {
  * 2. Institutional hospital patient room with same VRF circuit (`R-410A`,
  *    45 lb, 2,000 ft³, `occupancy_class: "institutional"`) -> 50% derating
  *    cuts M_max = 26 lb < 45 lb -> FAIL.
- * 3. A2L `R-454B` VRF hotel bedroom (32 lb circuit, 1,800 ft³) -> M_max =
- *    EDVC = 8.28 lb < 32 lb -> FAIL with A2L mitigation/EDVC advisory.
+ * 3. A2L `R-454B` VRF hotel bedroom (32 lb circuit, 1,800 ft³) -> illustrative Mdef 10 lb,
+ *    EDVC = 9.7 lb < 32 lb -> FAIL with A2L mitigation/EDVC advisory.
  * 4. Edge case (`edge: true`): Centrifugal chiller machinery room (`R-514A`
  *    Group B1, G = 900 lb largest chiller -> Q_emerg = 100 * sqrt(900) =
  *    3,000 cfm, 1,200 sf floor -> 600 cfm normal ventilation, provided
@@ -117,6 +117,7 @@ export const ASHRAE15_REFRIGERANT_RCL_REFERENCES: readonly CalcReferenceCase[] =
       system_name: "VRF-A2L-2",
       basis: "ASHRAE 15-2022 §7.6 A2L VRF check (R-454B, 32 lb circuit in 1,800 ft3 guestroom)",
       refrigerant: "R-454B",
+      a2l_mdef_lb: 10, // Illustrative table input, not inferred from room volume.
       occupancy_class: "residential",
       total_charge_lb: 32,
       effective_volume_ft3: 1800,
@@ -133,7 +134,7 @@ export const ASHRAE15_REFRIGERANT_RCL_REFERENCES: readonly CalcReferenceCase[] =
       effective_volume_cf: { value: 1800, unit: "ft3", tol: 0.1 },
       total_charge_lb: { value: 32, unit: "lb", tol: 0.01 },
       max_charge_lb: { value: 8.28, unit: "lb", tol: 0.01 },
-      edvc_lb: { value: 8.28, unit: "lb", tol: 0.01 },
+      edvc_lb: { value: 9.7, unit: "lb", tol: 0.01 },
       actual_conc_lb_per_kcf: { value: 17.7778, unit: null, tol: 0.005 },
       rcl_utilization: { value: 3.8647, unit: "ratio", tol: 0.001 },
       min_volume_cf: { value: 6956.52, unit: "ft3", tol: 0.2 },
@@ -145,8 +146,8 @@ export const ASHRAE15_REFRIGERANT_RCL_REFERENCES: readonly CalcReferenceCase[] =
         "ASHRAE 34-2022 Table 4-2: R-454B is Safety Group A2L with RCL = 4.6 lb/1000 ft³ and LFL = 18.5 lb/1000 ft³.",
         "Residential occupancy factor F_occ = 1.0 -> RCL_eff = 4.6 lb/1000 ft³.",
         "Effective dispersal volume: V_eff = 1,800 ft³.",
-        "Maximum allowable charge / EDVC: M_max = EDVC = 4.6 × (1,800 / 1,000) = 8.28 lb < 32.0 lb -> FAIL.",
-        "Actual concentration = 32 / 1.8 = 17.7778 lb/1000 ft³; utilization = 32 / 8.28 = 3.8647; V_min = (32 / 4.6) × 1,000 = 6,956.52 ft³; A2L leak detection + mitigation airflow + safety shutoff valves required per ASHRAE 15-2022 §7.6.",
+        "RCL comparison = 4.6 × 1.8 = 8.28 lb. With synthetic Mdef = 10 lb and Addendum h, EDVC = 10 × 0.97 × 1 = 9.70 lb < 32.0 lb -> FAIL.",
+        "Actual concentration = 32 / 1.8 = 17.7778 lb/1000 ft³; utilization = 32 / 8.28 = 3.8647; V_min = (32 / 4.6) × 1,000 = 6,956.52 ft³; review A2L listing and mitigation per ASHRAE 15-2022 §7.6.",
       ],
     },
   },

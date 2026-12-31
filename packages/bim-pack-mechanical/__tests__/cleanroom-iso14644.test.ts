@@ -47,7 +47,7 @@ describe("mech.cleanroom_iso14644 registration and 4 hand-worked reference cases
     },
   );
 
-  it("exposes exact ISO 14644-1 Class 5–8 criteria and orifice constant 4005 × 0.65 = 2603.25", () => {
+  it("exposes ISO particle limits and Class 5–8 design assumptions and orifice constant 4005 × 0.65 = 2603.25", () => {
     expect(ORIFICE_FLOW_COEFF).toBeCloseTo(2603.25, 6);
     expect(PA_PER_INWC).toBeCloseTo(249.0889, 4);
     expect(ISO_CLEANROOM_CLASSES[5]).toMatchObject({ flowRegime: "unidirectional", minAch: 240, designAch: 300, maxAch: 360, minCeilingCoveragePct: 60, maxParticles05UmPerM3: 3520 });
@@ -120,6 +120,19 @@ describe("engineering checks, advisories, and boundary cases", () => {
     expect(out.detail.recovery.cleanUpTime100to1Min).toBeCloseTo((Math.log(100) / 12) * 60, 4);
     expect(out.detail.recovery.withinBenchmark).toBe(false);
     expect(out.issues.some((i) => i.severity === "warning" && /recovery time/i.test(i.message))).toBe(true);
+  });
+
+  it("rejects impossible filter coverage, excessive makeup, and unmet design targets", () => {
+    const base = { iso_class: 7, floor_area_sf: 1000, ceiling_height_ft: 10 };
+    for (const extra of [
+      { provided_ffu_count: 130, ffu_module_area_sf: 8 },
+      { provided_makeup_air_cfm: 10001 },
+      { provided_supply_cfm: 7500, target_ach: 60 },
+    ]) {
+      const result = solveCleanroomIso14644(cleanroomIso14644InputSchema.parse({ ...base, ...extra }));
+      expect(result.detail.status).toBe("fail");
+      expect(result.issues.some(issue => issue.severity === "error")).toBe(true);
+    }
   });
 
   it("flags undersized ISO 6 lab with 3 distinct errors (ACH, FFU coverage, makeup air)", () => {

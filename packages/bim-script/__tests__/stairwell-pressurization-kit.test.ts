@@ -99,7 +99,7 @@ describe("mechanical.stairwellPressurization and mechanical.stairwellPressurizat
     };
 
     expect(report.stairA_office.status).toBe("pass");
-    expect(report.stairA_office.requiredSupplyCfm).toBeCloseTo(8159.6, 0);
+    expect(report.stairA_office.requiredSupplyCfm).toBeCloseTo(8792.77, 0);
     expect(report.stairB_singleInjection.status).toBe("fail");
     expect(report.stairB_singleInjection.reliefDamperAreaSf).toBeGreaterThan(3);
     expect(report.stairB_multiInjection.status).toBe("pass");
@@ -113,6 +113,7 @@ describe("mechanical.stairwellPressurization and mechanical.stairwellPressurizat
     const template = calcSheetTemplate("mech.stairwell_pressurization_nfpa92")!;
     for (const b of blocks) {
       if (b.kind !== "drawing_item" || !b.block?.calc) continue;
+      expect(b.block.calc.options?.pressure_basis).toBe("ibc_stair");
       const spec = template.build(updated, { options: b.block.calc.options });
       expect("refused" in spec).toBe(false);
       if ("refused" in spec) continue;

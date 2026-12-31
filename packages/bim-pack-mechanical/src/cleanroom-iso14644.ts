@@ -328,11 +328,12 @@ export function solveCleanroomIso14644(
   const minRequiredSupplyCfm = (criteria.minAch * roomVolumeCf) / 60;
   const actualSupplyCfm = input.provided_supply_cfm ?? requiredSupplyCfm;
   const actualAch = (actualSupplyCfm * 60) / roomVolumeCf;
-  const achPass = actualAch >= criteria.minAch - 1e-6;
+  const governingAch = Math.max(criteria.minAch, designAch);
+  const achPass = actualAch >= governingAch - 1e-6;
 
   const designFaceVelocityFpm = input.filter_face_velocity_fpm ?? DEFAULT_FILTER_FACE_VELOCITY_FPM;
   const ffuModuleAreaSf = input.ffu_module_area_sf ?? DEFAULT_FFU_MODULE_AREA_SF;
-  const requiredFilterAreaByFlowSf = requiredSupplyCfm / designFaceVelocityFpm;
+  const requiredFilterAreaByFlowSf = Math.max(actualSupplyCfm, requiredSupplyCfm) / designFaceVelocityFpm;
   const requiredFilterAreaByCoverageSf = (criteria.minCeilingCoveragePct / 100) * floorAreaSf;
   const requiredFilterAreaSf = Math.max(requiredFilterAreaByFlowSf, requiredFilterAreaByCoverageSf);
   const requiredCeilingCoveragePct = (requiredFilterAreaSf / floorAreaSf) * 100;
@@ -342,7 +343,7 @@ export function solveCleanroomIso14644(
   const actualFilterAreaSf = actualFfuCount * ffuModuleAreaSf;
   const actualCeilingCoveragePct = (actualFilterAreaSf / floorAreaSf) * 100;
   const actualFaceVelocityFpm = actualSupplyCfm / actualFilterAreaSf;
-  const coveragePass = actualCeilingCoveragePct >= criteria.minCeilingCoveragePct - 1e-6;
+  const coveragePass = actualFfuCount >= minFfuCount && actualFilterAreaSf <= floorAreaSf;
 
   const targetPressureDiffInwc = input.target_pressure_diff_inwc ?? DEFAULT_TARGET_PRESSURE_DIFF_INWC;
   const targetPressureDiffPa = targetPressureDiffInwc * PA_PER_INWC;
@@ -367,7 +368,7 @@ export function solveCleanroomIso14644(
 
   const actualMakeupAirCfm = input.provided_makeup_air_cfm ?? requiredMakeupAirCfm;
   const makeupAirMarginCfm = actualMakeupAirCfm - requiredMakeupAirCfm;
-  const makeupAirPass = actualMakeupAirCfm >= requiredMakeupAirCfm - 1e-6;
+  const makeupAirPass = actualMakeupAirCfm >= requiredMakeupAirCfm - 1e-6 && actualMakeupAirCfm <= actualSupplyCfm;
 
   const recirculationCfm = Math.max(0, actualSupplyCfm - actualMakeupAirCfm);
   const recirculationRatio = actualSupplyCfm > 0 ? recirculationCfm / actualSupplyCfm : 0;
@@ -385,18 +386,18 @@ export function solveCleanroomIso14644(
   if (!achPass) {
     issues.push({
       severity: "error",
-      message: `Actual air change rate (${actualAch.toFixed(1)} ACH from ${actualSupplyCfm.toFixed(0)} cfm) is below the ISO Class ${criteria.isoClass} minimum of ${criteria.minAch} ACH (minimum required supply ${minRequiredSupplyCfm.toFixed(0)} cfm).`,
+      message: `Actual air change rate (${actualAch.toFixed(1)} ACH from ${actualSupplyCfm.toFixed(0)} cfm) is below the governing design target of ${governingAch} ACH (minimum supply ${Math.ceil(Math.max(requiredSupplyCfm, minRequiredSupplyCfm))} cfm).`,
       cite: CITE_IEST_CC012,
     });
   }
-  if (!coveragePass) {
+  if (actualFfuCount < minFfuCount) {
     issues.push({
       severity: "error",
-      message: `Actual HEPA/ULPA ceiling coverage (${actualCeilingCoveragePct.toFixed(1)}% from ${actualFfuCount} FFUs × ${ffuModuleAreaSf} ft²) is below the ISO Class ${criteria.isoClass} minimum of ${criteria.minCeilingCoveragePct}% (minimum ${minFfuCount} FFUs).`,
+      message: `Actual HEPA/ULPA ceiling coverage (${actualCeilingCoveragePct.toFixed(1)}% from ${actualFfuCount} FFUs × ${ffuModuleAreaSf} ft²) cannot meet the design flow and coverage targets (minimum ${minFfuCount} FFUs).`,
       cite: CITE_IEST_CC012,
     });
   }
-  if (!makeupAirPass) {
+  if (actualMakeupAirCfm < requiredMakeupAirCfm - 1e-6) {
     issues.push({
       severity: "error",
       message: `Provided makeup air (${actualMakeupAirCfm.toFixed(1)} cfm) is below the required makeup air (${requiredMakeupAirCfm.toFixed(1)} cfm, governed by ${makeupAirGoverningBasis === "exhaust_plus_exfiltration" ? `process exhaust ${processExhaustCfm.toFixed(0)} + exfiltration ${exfiltrationCfm.toFixed(1)} cfm` : `occupant ventilation ${ventilationOaCfm.toFixed(0)} cfm`}).`,
@@ -424,9 +425,9 @@ export function solveCleanroomIso14644(
       cite: CITE_ISO14644_3,
     });
   }
-  if (actualCeilingCoveragePct > 100) {
+  if (actualFilterAreaSf > floorAreaSf) {
     issues.push({
-      severity: "warning",
+      severity: "error",
       message: `Actual FFU ceiling coverage (${actualCeilingCoveragePct.toFixed(1)}%) exceeds 100% of gross ceiling area (${floorAreaSf.toFixed(0)} ft²); increase filter face velocity or expand plenum layout.`,
       cite: CITE_IEST_CC012,
     });
@@ -441,19 +442,20 @@ export function solveCleanroomIso14644(
   if (input.target_ach !== undefined && input.target_ach < criteria.minAch) {
     issues.push({
       severity: "warning",
-      message: `Requested target_ach (${input.target_ach} ACH) is below the ISO Class ${criteria.isoClass} minimum (${criteria.minAch} ACH).`,
+      message: `Requested target_ach (${input.target_ach} ACH) is below the Class ${criteria.isoClass} design criterion (${criteria.minAch} ACH).`,
       cite: CITE_IEST_CC012,
     });
   }
-  if (actualMakeupAirCfm > actualSupplyCfm + 1e-6) {
+  if (actualMakeupAirCfm > actualSupplyCfm) {
     issues.push({
-      severity: "warning",
+      severity: "error",
       message: `Actual makeup air (${actualMakeupAirCfm.toFixed(1)} cfm) exceeds total supply airflow (${actualSupplyCfm.toFixed(1)} cfm); room requires once-through supply of at least ${actualMakeupAirCfm.toFixed(1)} cfm.`,
       cite: CITE_ASHRAE_CRACK,
     });
   }
 
   const assumptions: string[] = [
+    "The selected ISO class sets the particle target. Air changes and filter coverage are design criteria. Verify classification by particle testing.",
     `ISO 14644-1:2015 Table 1 Class ${criteria.isoClass} (max ${criteria.maxParticles05UmPerM3.toLocaleString("en-US")} particles/m³ >= 0.5 µm; ${criteria.flowRegime === "unidirectional" ? "unidirectional" : "non-unidirectional"} airflow regime).`,
     `Door-crack exfiltration uses sharp-edged orifice flow at standard air (0.075 lb/ft³): Q_exfil = 4005 × C_d × A_crack × sqrt(ΔP) with C_d = ${CRACK_DISCHARGE_COEFF_CD} (4005 × 0.65 = ${ORIFICE_FLOW_COEFF.toFixed(2)}, handbook rounded ~2610).`,
     "Exfiltration models closed-door perimeter leakage only; add transient door-opening surges, pass-through interlocks, and wall/ceiling penetration leakage in detailed commissioning balance.",
@@ -469,7 +471,7 @@ export function solveCleanroomIso14644(
     },
     {
       label: "HEPA/ULPA FFU filter area & ceiling coverage",
-      detail: `A_filter,flow = ${requiredSupplyCfm.toFixed(1)} / ${designFaceVelocityFpm} = ${requiredFilterAreaByFlowSf.toFixed(2)} ft²; min coverage ${criteria.minCeilingCoveragePct}% × ${floorAreaSf} = ${requiredFilterAreaByCoverageSf.toFixed(2)} ft² -> A_req = ${requiredFilterAreaSf.toFixed(2)} ft² (${minFfuCount} FFUs @ ${ffuModuleAreaSf} ft²). Actual: ${actualFfuCount} FFUs (${actualFilterAreaSf.toFixed(1)} ft², ${actualCeilingCoveragePct.toFixed(2)}% coverage, ${actualFaceVelocityFpm.toFixed(1)} fpm face velocity).`,
+      detail: `A_filter,flow = ${Math.max(actualSupplyCfm, requiredSupplyCfm).toFixed(1)} / ${designFaceVelocityFpm} = ${requiredFilterAreaByFlowSf.toFixed(2)} ft²; min coverage ${criteria.minCeilingCoveragePct}% × ${floorAreaSf} = ${requiredFilterAreaByCoverageSf.toFixed(2)} ft² -> A_req = ${requiredFilterAreaSf.toFixed(2)} ft² (${minFfuCount} FFUs @ ${ffuModuleAreaSf} ft²). Actual: ${actualFfuCount} FFUs (${actualFilterAreaSf.toFixed(1)} ft², ${actualCeilingCoveragePct.toFixed(2)}% coverage, ${actualFaceVelocityFpm.toFixed(1)} fpm face velocity).`,
       cite: CITE_IEST_CC012,
     },
     {
@@ -490,7 +492,7 @@ export function solveCleanroomIso14644(
     { key: "flow_regime", label: "Airflow regime", value: criteria.flowRegime, unit: null, cite: CITE_IEST_CC012 },
     { key: "max_particles_05um_per_m3", label: "ISO 14644-1 max 0.5 µm particles (particles/m³)", value: criteria.maxParticles05UmPerM3, unit: null, cite: CITE_ISO14644_1 },
     { key: "room_volume_cf", label: "Room volume", value: roundTo(roomVolumeCf, 2), unit: "ft3", cite: CITE_IEST_CC012 },
-    { key: "min_ach", label: "ISO class minimum air change rate (ACH)", value: criteria.minAch, unit: null, cite: CITE_IEST_CC012 },
+    { key: "min_ach", label: "Minimum design air change rate (ACH)", value: criteria.minAch, unit: null, cite: CITE_IEST_CC012 },
     { key: "design_ach", label: "Design target air change rate (ACH)", value: roundTo(designAch, 2), unit: null, cite: CITE_IEST_CC012 },
     { key: "actual_ach", label: "Actual air change rate (ACH)", value: roundTo(actualAch, 2), unit: null, cite: CITE_IEST_CC012 },
     { key: "required_supply_cfm", label: "Required design supply airflow", value: roundTo(requiredSupplyCfm, 2), unit: "cfm", cite: CITE_IEST_CC012 },
@@ -499,7 +501,7 @@ export function solveCleanroomIso14644(
     { key: "min_ffu_count", label: "Minimum HEPA/ULPA FFU count", value: minFfuCount, unit: "ea", cite: CITE_IEST_CC012 },
     { key: "actual_ffu_count", label: "Actual HEPA/ULPA FFU count", value: actualFfuCount, unit: "ea", cite: CITE_IEST_CC012 },
     { key: "actual_ceiling_coverage_pct", label: "Actual FFU ceiling coverage", value: roundTo(actualCeilingCoveragePct, 2), unit: "%", cite: CITE_IEST_CC012 },
-    { key: "min_ceiling_coverage_pct", label: "ISO class minimum ceiling coverage", value: criteria.minCeilingCoveragePct, unit: "%", cite: CITE_IEST_CC012 },
+    { key: "min_ceiling_coverage_pct", label: "Minimum design ceiling coverage", value: criteria.minCeilingCoveragePct, unit: "%", cite: CITE_IEST_CC012 },
     { key: "actual_face_velocity_fpm", label: "Actual filter face velocity", value: roundTo(actualFaceVelocityFpm, 2), unit: "ft/min", cite: CITE_IEST_CC012 },
     { key: "target_pressure_diff_inwc", label: "Target pressure differential", value: roundTo(targetPressureDiffInwc, 4), unit: "in_wc", cite: CITE_ISO14644_4 },
     { key: "target_pressure_diff_pa", label: "Target pressure differential (Pa)", value: roundTo(targetPressureDiffPa, 2), unit: "Pa", cite: CITE_ISO14644_4 },
@@ -511,8 +513,8 @@ export function solveCleanroomIso14644(
     { key: "recirculation_cfm", label: "Recirculation return airflow", value: roundTo(recirculationCfm, 2), unit: "cfm", cite: CITE_ASHRAE_CRACK },
     { key: "recirculation_ratio", label: "Recirculation airflow ratio", value: roundTo(recirculationRatio, 4), unit: "1", cite: CITE_ASHRAE_CRACK },
     { key: "recovery_time_100to1_min", label: "Ideal 100:1 particle recovery time", value: roundTo(cleanUpTime100to1Min, 2), unit: "min", cite: CITE_ISO14644_3 },
-    { key: "ach_pass", label: "Air change rate meets ISO class minimum", value: achPass, unit: null, cite: CITE_IEST_CC012 },
-    { key: "coverage_pass", label: "FFU ceiling coverage meets ISO class minimum", value: coveragePass, unit: null, cite: CITE_IEST_CC012 },
+    { key: "ach_pass", label: "Air change rate meets design criteria", value: achPass, unit: null, cite: CITE_IEST_CC012 },
+    { key: "coverage_pass", label: "FFUs fit the ceiling and meet design flow and coverage", value: coveragePass, unit: null, cite: CITE_IEST_CC012 },
     { key: "makeup_air_pass", label: "Makeup air meets pressurization & OA requirement", value: makeupAirPass, unit: null, cite: CITE_ASHRAE_CRACK },
   ];
 

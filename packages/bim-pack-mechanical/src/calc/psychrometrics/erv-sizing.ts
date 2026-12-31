@@ -18,7 +18,7 @@
  *   Ratio), and OACF (Outdoor Air Correction Factor).
  * - Single-season or dual-season (cooling + heating) evaluation with leaving
  *   supply and exhaust states, sensible/latent/total recovered MBH & tons,
- *   and net OA coil load reduction (%).
+ *   and change in the OA enthalpy gap to the exhaust inlet (%).
  * - ASHRAE 90.1-2022 §6.5.6.1 Tables 6.5.6.1-1 (< 8,000 hrs/yr) and 6.5.6.1-2
  *   (>= 8,000 hrs/yr) mandatory energy recovery applicability and §6.5.6.1.2.1
  *   minimum enthalpy recovery ratio verification.
@@ -68,7 +68,7 @@ export const ASHRAE_CLIMATE_ZONES = [
 export type AshraeClimateZone = (typeof ASHRAE_CLIMATE_ZONES)[number];
 
 export type ErvCodeComplianceStatus = "PASS" | "FAIL" | "NOT_REQUIRED" | "NOT_EVALUATED";
-export type ErvOverallStatus = "PASS" | "FAIL";
+export type ErvOverallStatus = ErvCodeComplianceStatus;
 
 export const ERV_SENSIBLE_ONLY_DEVICES: ReadonlySet<ErvDeviceType> = new Set([
   "sensible_plate",
@@ -347,7 +347,7 @@ export interface ErvSeasonResult {
   readonly total_tons: number;
   readonly total_kw_th: number;
   readonly unrecovered_oa_mbh: number;
-  readonly coil_load_reduction_pct: number;
+  readonly coil_load_reduction_pct: number | null;
   readonly exhaust_condensate_lb_hr: number;
 }
 
@@ -371,7 +371,7 @@ export interface ErvCodeCheckResult {
   readonly oa_fraction_pct: number;
   readonly oa_band_label: string | null;
   readonly threshold_cfm: number | null;
-  readonly recovery_required: boolean;
+  readonly recovery_required: boolean | null;
   readonly required_min_err: number | null;
   readonly governing_err: number;
   readonly governing_season: "cooling" | "heating";
@@ -512,9 +512,12 @@ function evaluateSeason(
   const deltaHSens = (0.24 + 0.444 * wMin) * (sa.db_f - oa.db_f);
   const deltaHLat = deltaHTot - deltaHSens;
 
-  const sensibleMbh = Math.abs(oaMassLbHr * deltaHSens) / 1000;
-  const latentMbh = Math.abs(oaMassLbHr * deltaHLat) / 1000;
-  const totalMbh = Math.abs(oaMassLbHr * deltaHTot) / 1000;
+  // Recovery is signed by season. For example a hot, dry intake can
+  // lose sensible heat but gain moisture from the return airstream.
+  const direction = season === "cooling" ? -1 : 1;
+  const sensibleMbh = direction * oaMassLbHr * deltaHSens / 1000;
+  const latentMbh = direction * oaMassLbHr * deltaHLat / 1000;
+  const totalMbh = direction * oaMassLbHr * deltaHTot / 1000;
   const totalTons = totalMbh / 12;
   const totalKwTh = totalMbh * KW_PER_MBH;
 
@@ -522,7 +525,11 @@ function evaluateSeason(
   const unrecoveredOaMbh = Math.abs(oaMassLbHr * deltaHMax) / 1000;
   const errApparent = Math.abs(deltaHMax) > 1e-6 ? Math.max(0, (sa.h_btu_lb - oa.h_btu_lb) / deltaHMax) : 0;
   const errNet = eatrFrac > 0 ? Math.max(0, (errApparent - eatrFrac) / (1 - eatrFrac)) : errApparent;
-  const coilLoadReductionPct = unrecoveredOaMbh > 1e-6 ? (totalMbh / unrecoveredOaMbh) * 100 : 0;
+  // This reference is the exhaust inlet, not an inferred coil or room.
+  // Compare the magnitudes of the remaining and original enthalpy gaps.
+  // Overshoot may increase the remaining load; a zero baseline has no percentage.
+  const remainingMbh = Math.abs(oaMassLbHr * (ea.h_btu_lb - sa.h_btu_lb)) / 1000;
+  const coilLoadReductionPct = unrecoveredOaMbh > 1e-6 ? (1 - remainingMbh / unrecoveredOaMbh) * 100 : null;
 
   const densityRatio = oaSi.dryAirDensityKgPerM3 / STANDARD_DRY_AIR_DENSITY_KG_PER_M3;
   const sensibleFactorIp = 1.08 * densityRatio;
@@ -696,9 +703,11 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
     );
     const codeStatus: ErvCodeComplianceStatus = !rule.recoveryRequired
       ? "NOT_REQUIRED"
-      : governingSeasonObj.err_net + 1e-6 >= rule.requiredMinErr
-        ? "PASS"
-        : "FAIL";
+      : applicableSeasons.some(s => s.coil_load_reduction_pct !== null && s.err_net < rule.requiredMinErr)
+        ? "FAIL"
+        : applicableSeasons.every(s => s.coil_load_reduction_pct !== null && s.coil_load_reduction_pct >= 0 && s.err_apparent <= 1)
+          ? "PASS"
+          : "NOT_EVALUATED";
     codeCheck = {
       evaluated: true,
       climate_zone: i.climate_zone,
@@ -722,7 +731,7 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
       oa_fraction_pct: oaFractionPct,
       oa_band_label: null,
       threshold_cfm: null,
-      recovery_required: false,
+      recovery_required: null,
       required_min_err: i.min_err_override ?? null,
       governing_err: governingSeasonObj.err_net,
       governing_season: governingSeasonObj.season,
@@ -757,7 +766,7 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
       `ASHRAE 90.1-2022 §6.5.6.1.2.1 minimum ERR (${round(codeCheck.governing_err * 100, 1)}% < ${round((codeCheck.required_min_err ?? 0.5) * 100, 1)}%)`,
     );
   }
-  const status: ErvOverallStatus = failedChecks.length === 0 ? "PASS" : "FAIL";
+  const status: ErvOverallStatus = codeCheck.status;
 
   const detail: ErvPsychrometricSizingDetail = {
     mark: i.mark ?? null,
@@ -810,7 +819,7 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
       { key: "cool_latent_mbh", label: "Cooling recovered latent load", value: round(cooling.latent_mbh, 2), unit: "MBH", cite: [CITE_AHRI_1060, CITE_ASHRAE_PSYCH] },
       { key: "cool_total_mbh", label: "Cooling recovered total load", value: round(cooling.total_mbh, 2), unit: "MBH", cite: [CITE_AHRI_1060, CITE_ASHRAE_PSYCH] },
       { key: "cool_total_tons", label: "Cooling recovered load (tons)", value: round(cooling.total_tons, 3), unit: "ton_r", cite: [CITE_AHRI_1060, CITE_ASHRAE_PSYCH] },
-      { key: "cool_coil_reduction_pct", label: "Cooling OA coil load reduction", value: round(cooling.coil_load_reduction_pct, 2), unit: "%", cite: [CITE_AHRI_1060] },
+      { key: "cool_coil_reduction_pct", label: "Cooling OA enthalpy gap reduction to exhaust inlet", value: cooling.coil_load_reduction_pct === null ? null : round(cooling.coil_load_reduction_pct, 2), unit: "%", cite: [CITE_AHRI_1060] },
     );
   }
 
@@ -827,7 +836,7 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
       { key: "heat_sensible_mbh", label: "Heating recovered sensible load", value: round(heating.sensible_mbh, 2), unit: "MBH", cite: [CITE_AHRI_1060, CITE_ASHRAE_PSYCH] },
       { key: "heat_latent_mbh", label: "Heating recovered latent load", value: round(heating.latent_mbh, 2), unit: "MBH", cite: [CITE_AHRI_1060, CITE_ASHRAE_PSYCH] },
       { key: "heat_total_mbh", label: "Heating recovered total load", value: round(heating.total_mbh, 2), unit: "MBH", cite: [CITE_AHRI_1060, CITE_ASHRAE_PSYCH] },
-      { key: "heat_coil_reduction_pct", label: "Heating OA coil load reduction", value: round(heating.coil_load_reduction_pct, 2), unit: "%", cite: [CITE_AHRI_1060] },
+      { key: "heat_coil_reduction_pct", label: "Heating OA enthalpy gap reduction to exhaust inlet", value: heating.coil_load_reduction_pct === null ? null : round(heating.coil_load_reduction_pct, 2), unit: "%", cite: [CITE_AHRI_1060] },
     );
   }
 
@@ -855,7 +864,7 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
   if (cooling) {
     steps.push({
       label: "Cooling design psychrometric recovery",
-      detail: `OA ${round(cooling.oa.db_f, 1)} °F DB / ${round(cooling.oa.wb_f, 1)} °F WB (h = ${round(cooling.oa.h_btu_lb, 2)} Btu/lb) -> SA ${round(cooling.sa.db_f, 1)} °F DB / ${round(cooling.sa.w_gr_lb, 1)} gr/lb (h = ${round(cooling.sa.h_btu_lb, 2)} Btu/lb); EA ${round(cooling.ea.db_f, 1)} °F -> LA ${round(cooling.la.db_f, 1)} °F; C_min/C_max = ${round(cooling.mass_flow_ratio_cmin_cmax, 3)}; recovered ${round(cooling.sensible_mbh, 2)} MBH sensible + ${round(cooling.latent_mbh, 2)} MBH latent = ${round(cooling.total_mbh, 2)} MBH (${round(cooling.total_tons, 2)} tons, ${round(cooling.coil_load_reduction_pct, 1)}% OA load reduction); ERR_net = ${round(cooling.err_net * 100, 1)}%.`,
+      detail: `OA ${round(cooling.oa.db_f, 1)} °F DB / ${round(cooling.oa.wb_f, 1)} °F WB (h = ${round(cooling.oa.h_btu_lb, 2)} Btu/lb) -> SA ${round(cooling.sa.db_f, 1)} °F DB / ${round(cooling.sa.w_gr_lb, 1)} gr/lb (h = ${round(cooling.sa.h_btu_lb, 2)} Btu/lb); EA ${round(cooling.ea.db_f, 1)} °F -> LA ${round(cooling.la.db_f, 1)} °F; C_min/C_max = ${round(cooling.mass_flow_ratio_cmin_cmax, 3)}; recovered ${round(cooling.sensible_mbh, 2)} MBH sensible + ${round(cooling.latent_mbh, 2)} MBH latent = ${round(cooling.total_mbh, 2)} MBH (${round(cooling.total_tons, 2)} tons, ${cooling.coil_load_reduction_pct === null ? "n/a" : round(cooling.coil_load_reduction_pct, 1) + "%"} OA enthalpy gap reduction to exhaust inlet); ERR_net = ${round(cooling.err_net * 100, 1)}%.`,
       cite: [CITE_AHRI_1060, CITE_ASHRAE_PSYCH],
     });
   }
@@ -863,7 +872,7 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
   if (heating) {
     steps.push({
       label: "Heating design psychrometric recovery",
-      detail: `OA ${round(heating.oa.db_f, 1)} °F DB / ${round(heating.oa.rh_pct, 1)}% RH (h = ${round(heating.oa.h_btu_lb, 2)} Btu/lb) -> SA ${round(heating.sa.db_f, 1)} °F DB / ${round(heating.sa.w_gr_lb, 1)} gr/lb (h = ${round(heating.sa.h_btu_lb, 2)} Btu/lb); EA ${round(heating.ea.db_f, 1)} °F -> LA ${round(heating.la.db_f, 1)} °F; recovered ${round(heating.sensible_mbh, 2)} MBH sensible + ${round(heating.latent_mbh, 2)} MBH latent = ${round(heating.total_mbh, 2)} MBH (${round(heating.coil_load_reduction_pct, 1)}% OA load reduction); ERR_net = ${round(heating.err_net * 100, 1)}%.`,
+      detail: `OA ${round(heating.oa.db_f, 1)} °F DB / ${round(heating.oa.rh_pct, 1)}% RH (h = ${round(heating.oa.h_btu_lb, 2)} Btu/lb) -> SA ${round(heating.sa.db_f, 1)} °F DB / ${round(heating.sa.w_gr_lb, 1)} gr/lb (h = ${round(heating.sa.h_btu_lb, 2)} Btu/lb); EA ${round(heating.ea.db_f, 1)} °F -> LA ${round(heating.la.db_f, 1)} °F; recovered ${round(heating.sensible_mbh, 2)} MBH sensible + ${round(heating.latent_mbh, 2)} MBH latent = ${round(heating.total_mbh, 2)} MBH (${heating.coil_load_reduction_pct === null ? "n/a" : round(heating.coil_load_reduction_pct, 1) + "%"} OA enthalpy gap reduction to exhaust inlet); ERR_net = ${round(heating.err_net * 100, 1)}%.`,
       cite: [CITE_AHRI_1060, CITE_ASHRAE_PSYCH],
     });
   }
@@ -891,6 +900,15 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
   );
 
   const issues: CalcIssue[] = [];
+  for (const s of [cooling, heating]) {
+    if (s && (s.coil_load_reduction_pct === null || s.coil_load_reduction_pct < 0 || s.err_apparent > 1 || s.total_mbh < 0)) {
+      issues.push({
+        severity: "warning",
+        message: `Check ${s.season} bypass and controls. Recovery can oppose the design load or cross the exhaust inlet enthalpy. The outdoor-air comparison does not establish coil or room savings.`,
+        cite: [CITE_ASHRAE_PSYCH],
+      });
+    }
+  }
   if (codeCheck.status === "FAIL") {
     issues.push({
       severity: "error",

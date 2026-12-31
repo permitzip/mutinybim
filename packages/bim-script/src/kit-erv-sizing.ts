@@ -21,7 +21,7 @@ export type AshraeClimateZone =
   | "7" | "8";
 
 export type ErvCodeComplianceStatus = "PASS" | "FAIL" | "NOT_REQUIRED" | "NOT_EVALUATED";
-export type ErvOverallStatus = "PASS" | "FAIL";
+export type ErvOverallStatus = ErvCodeComplianceStatus;
 
 export interface ErvSeasonConditionSpec {
   readonly oa_db_f: number;
@@ -87,7 +87,7 @@ export interface ErvSeasonResult {
   readonly total_tons: number;
   readonly total_kw_th: number;
   readonly unrecovered_oa_mbh: number;
-  readonly coil_load_reduction_pct: number;
+  readonly coil_load_reduction_pct: number | null;
   readonly exhaust_condensate_lb_hr: number;
 }
 
@@ -111,7 +111,7 @@ export interface ErvCodeCheckResult {
   readonly oa_fraction_pct: number;
   readonly oa_band_label: string | null;
   readonly threshold_cfm: number | null;
-  readonly recovery_required: boolean;
+  readonly recovery_required: boolean | null;
   readonly required_min_err: number | null;
   readonly governing_err: number;
   readonly governing_season: "cooling" | "heating";

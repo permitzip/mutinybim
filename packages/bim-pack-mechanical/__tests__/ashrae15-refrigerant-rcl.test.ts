@@ -113,7 +113,8 @@ describe("mech.ashrae15_refrigerant_rcl registration and 4 hand-worked reference
     expect(d.status).toBe("fail");
     expect(d.refrigerant.safetyGroup).toBe("A2L");
     expect(d.a2lMitigation).not.toBeNull();
-    expect(d.a2lMitigation?.edvcLb).toBeCloseTo(8.28, 2);
+    expect(d.chargeCheck.maxAllowableChargeLb).toBeCloseTo(8.28, 2);
+    expect(d.a2lMitigation?.edvcLb).toBeCloseTo(9.7, 2);
     expect(d.a2lMitigation?.mitigationRequired).toBe(true);
     expect(d.a2lMitigation?.exceedsEdvc).toBe(true);
     expect(d.a2lMitigation?.quarterLflLbPerKcf).toBeCloseTo(4.625, 3);
@@ -176,13 +177,52 @@ describe("ASHRAE 15 edge cases, connected volumes, custom refrigerants, and refu
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     const d = res.run.detail as Ashrae15RefrigerantRclResult;
-    expect(d.status).toBe("pass");
+    expect(d.status).toBe("review");
+    expect(d.chargeCheck.withinRcl).toBe(true);
     expect(d.refrigerant.fromLibrary).toBe(false);
     expect(d.chargeCheck.maxAllowableChargeLb).toBeCloseTo(9.6, 2);
-    // Charge 6 lb > 4 lb A2L threshold triggers mitigation advisory even though <= EDVC
-    expect(d.a2lMitigation?.mitigationRequired).toBe(true);
-    expect(d.a2lMitigation?.exceedsEdvc).toBe(false);
+    expect(d.a2lMitigation?.edvcLb).toBeNull();
+    expect(d.a2lMitigation?.exceedsEdvc).toBeNull();
+    expect(d.a2lMitigation?.mitigationRequired).toBeNull();
+  });
+
+  it("applies the institutional factor to EDVC even when the RCL check alone would pass", () => {
+    const check = runCalc({ application: "occupied_space", refrigerant: "R-454B",
+      total_charge_lb: 5, effective_volume_ft3: 4000, occupancy_class: "institutional",
+      a2l_mdef_lb: 10, a2l_lfl_factor: 0.96 });
+    if (!check.ok) throw Error(check.reason);
+    const d = check.run.detail as Ashrae15RefrigerantRclResult;
+    expect(d.a2lMitigation?.edvcLb).toBeCloseTo(4.8);
+    expect(d.chargeCheck.withinRcl).toBe(true);
+    expect(d.status).toBe("fail");
+    expect(d.a2lMitigation?.exceedsEdvc).toBe(true);
     expect(d.a2lMitigation?.exceedsThreshold).toBe(true);
+  });
+
+  it("separates sizing from verification, and compares full-precision exhaust values", () => {
+    const base = { application: "machinery_room", refrigerant: "R-410A", largest_system_charge_lb: 2, room_area_sf: 1000, ceiling_height_ft: 10 };
+    for (const [provided, expected] of [
+      [{}, "not_checked"],
+      [{ provided_normal_exhaust_cfm: 500 }, "not_checked"],
+      [{ provided_emergency_exhaust_cfm: 141.42, provided_normal_exhaust_cfm: 500 }, "fail"],
+      [{ provided_emergency_exhaust_cfm: 142, provided_normal_exhaust_cfm: 500 }, "pass"],
+    ] as const) {
+      const result = runCalc({ ...base, ...provided });
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      const d = result.run.detail as Ashrae15RefrigerantRclResult;
+      expect(d.status).toBe(expected);
+      expect(d.machineryRoom?.makeupLouverFreeAreaSf).toBe(1);
+      expect(d.machineryRoom?.alarmSetpointNote).toContain("OEL");
+    }
+  });
+
+  it("prevents a safety downgrade and a rounded-up RCL pass", () => {
+    const base = { application: "occupied_space", refrigerant: "R-410A", total_charge_lb: 26, effective_volume_ft3: 999.999 };
+    expect(runCalc({ ...base, refrigerant: "R-32", safety_group: "A1" }).ok).toBe(false);
+    const result = runCalc(base);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect((result.run.detail as Ashrae15RefrigerantRclResult).status).toBe("fail");
   });
 
   it("fails machinery room when provided emergency or normal exhaust is below required airflow", () => {

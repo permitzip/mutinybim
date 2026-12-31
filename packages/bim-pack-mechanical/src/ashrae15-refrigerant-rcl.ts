@@ -27,7 +27,7 @@ export const LB_PER_KCF_TO_G_PER_M3 = 16.018463373960138;
 /** ASHRAE 15-2022 §7.2.1 institutional occupancy RCL multiplier (50% derating). */
 export const INSTITUTIONAL_OCCUPANCY_FACTOR = 0.5;
 
-/** ASHRAE 15-2022 §7.6.1 comfort-cooling A2L charge threshold above which A2L listing/mitigation provisions apply (lb). */
+/** Additional comfort-cooling A2L charge review trigger (lb). The equipment listing still governs. */
 export const A2L_THRESHOLD_CHARGE_LB = 4.0;
 
 /** ASHRAE 15-2022 §8.11.5 / IMC §1106.4.2 continuous normal machinery room ventilation rate (cfm/ft²). */
@@ -235,6 +235,10 @@ export const ashrae15RefrigerantRclInputSchema = z
       .enum(ASHRAE34_SAFETY_GROUPS)
       .optional()
       .describe("Optional ASHRAE 34 safety group override (A1, A2L, A2, A3, B1, B2L, B2, B3; required for custom refrigerants)."),
+    a2l_mdef_lb: z.number().finite().positive().max(100000)
+      .optional().describe("A2L high-probability equipment only. Mdef from adopted ASHRAE 15 Table 7-1 for actual dispersal volume and installation, lb."),
+    a2l_lfl_factor: z.number().finite().positive().max(100)
+      .optional().describe("Optional adopted Table 7-3 FLFL factor. Otherwise use Addendum h, or Eq. 7-9b for unlisted designations."),
     custom_lfl_lb_per_1000ft3: z
       .number()
       .finite()
@@ -319,6 +323,19 @@ export const ashrae15RefrigerantRclInputSchema = z
   .strict()
   .superRefine((input, ctx) => {
     const known = lookupAshrae34Refrigerant(input.refrigerant);
+    // A named chemical cannot silently lose its toxicity or flammability controls.
+    if (known && input.safety_group !== undefined && input.safety_group !== known.safetyGroup) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["safety_group"],
+        message: `${known.id} is Group ${known.safetyGroup}. Supply a distinct designation for a custom refrigerant.`,
+      });
+    }
+    if (input.a2l_lfl_factor !== undefined || input.a2l_mdef_lb !== undefined) {
+      if (input.application !== "occupied_space" || (known?.safetyGroup ?? input.safety_group) !== "A2L") {
+        ctx.addIssue({ code: "custom", path: ["a2l_mdef_lb"], message: "A2L EDVC inputs require an occupied space and Group A2L refrigerant." });
+      }
+    }
     if (!known) {
       if (input.custom_rcl_lb_per_1000ft3 === undefined) {
         ctx.addIssue({
@@ -421,11 +438,13 @@ export type ParsedAshrae15RefrigerantRclInput = z.output<typeof ashrae15Refriger
 
 export interface A2lMitigationAdvisory {
   readonly applicable: boolean;
-  readonly edvcLb: number;
+  readonly edvcLb: number | null;
+  readonly mdefLb: number | null;
+  readonly lflFactor: number | null;
   readonly thresholdChargeLb: number;
   readonly exceedsThreshold: boolean;
-  readonly exceedsEdvc: boolean;
-  readonly mitigationRequired: boolean;
+  readonly exceedsEdvc: boolean | null;
+  readonly mitigationRequired: boolean | null;
   readonly lflLbPerKcf: number | null;
   readonly quarterLflLbPerKcf: number | null;
   readonly ductedSystem: boolean;
@@ -457,7 +476,7 @@ export interface MachineryRoomVentilationResult {
 
 export interface Ashrae15RefrigerantRclResult {
   readonly application: Ashrae15Application;
-  readonly status: "pass" | "fail";
+  readonly status: "pass" | "fail" | "review" | "not_checked";
   readonly spaceName: string | null;
   readonly systemName: string | null;
   readonly basis: string | null;
@@ -545,10 +564,25 @@ function isToxicGroup(group: Ashrae34SafetyGroup): boolean {
 /**
  * Pure deterministic solver shared by `CALC_POINT` and `CALC_SHEET_POINT`.
  */
+// ASHRAE 15-2022 Addendum h, Table 7-3. Do not substitute RCL for Mdef.
+// For unlisted designations use the LFL ratio in Eq. 7-9b in consistent units.
+const A2L_LFL_FACTORS = new Map<string, number>([
+  ["R-32", 1], ["R-452B", 1.02], ["R-454A", 0.92], ["R-454B", 0.97], ["R-454C", 0.95], ["R-457A", 0.71],
+]);
+
+function a2lLflFactor(id: string, lflLbPerKcf: number | null): number | null {
+  const tabulated = A2L_LFL_FACTORS.get(id.toUpperCase());
+  if (tabulated !== undefined) return tabulated;
+  const reference = lookupAshrae34Refrigerant("R-32")?.lflLbPerKcf;
+  return lflLbPerKcf && reference ? (lflLbPerKcf / reference) ** 1.25 : null;
+}
+
 export function solveAshrae15RefrigerantRcl(
   input: ParsedAshrae15RefrigerantRclInput,
 ): CalcOutput<Ashrae15RefrigerantRclResult> {
+  input = ashrae15RefrigerantRclInputSchema.parse(input);
   const libraryEntry = lookupAshrae34Refrigerant(input.refrigerant);
+  const hasOverride = input.custom_rcl_lb_per_1000ft3 !== undefined || input.custom_lfl_lb_per_1000ft3 !== undefined;
   const canonicalId = libraryEntry ? libraryEntry.id : input.refrigerant.trim();
   const safetyGroup: Ashrae34SafetyGroup = input.safety_group ?? libraryEntry?.safetyGroup ?? "A1";
   const rclBaseLbPerKcf = input.custom_rcl_lb_per_1000ft3 ?? libraryEntry?.rclLbPerKcf ?? 0;
@@ -568,71 +602,65 @@ export function solveAshrae15RefrigerantRcl(
       ? INSTITUTIONAL_OCCUPANCY_FACTOR
       : 1.0;
 
-  const effectiveRclLbPerKcf = roundTo(rclBaseLbPerKcf * occupancyFactor, 4);
+  // Keep the full precision through the limit comparison, including small custom limits.
+  const effectiveRclLbPerKcf = rclBaseLbPerKcf * occupancyFactor;
   const effectiveRclGPerM3 = roundTo(effectiveRclLbPerKcf * LB_PER_KCF_TO_G_PER_M3, 2);
 
   const baseVolumeFt3 =
     input.effective_volume_ft3 ??
-    roundTo((input.room_area_sf ?? 0) * (input.ceiling_height_ft ?? 0), 4);
+    (input.room_area_sf ?? 0) * (input.ceiling_height_ft ?? 0);
   const connectedVolumeFt3 = input.connected_volume_ft3 ?? 0;
   const ductedPlenumVolumeFt3 = input.ducted_plenum_volume_ft3 ?? 0;
-  const effectiveVolumeFt3 = roundTo(baseVolumeFt3 + connectedVolumeFt3 + ductedPlenumVolumeFt3, 2);
+  const effectiveVolumeFt3 = baseVolumeFt3 + connectedVolumeFt3 + ductedPlenumVolumeFt3;
 
   const totalChargeLb =
     input.application === "machinery_room"
       ? (input.largest_system_charge_lb ?? input.total_charge_lb ?? 0)
       : (input.total_charge_lb ?? input.largest_system_charge_lb ?? 0);
 
-  const maxAllowableChargeLb = roundTo(effectiveRclLbPerKcf * (effectiveVolumeFt3 / 1000), 4);
+  const maxAllowableChargeLb = (effectiveRclLbPerKcf * effectiveVolumeFt3) / 1000;
+  if (!(maxAllowableChargeLb > 0 && Number.isFinite(maxAllowableChargeLb) && Number.isFinite(totalChargeLb / maxAllowableChargeLb))) {
+    throw new RangeError("Refrigerant concentration calculation outside numeric range.");
+  }
   const actualConcentrationLbPerKcf = roundTo(totalChargeLb / (effectiveVolumeFt3 / 1000), 4);
   const actualConcentrationGPerM3 = roundTo(actualConcentrationLbPerKcf * LB_PER_KCF_TO_G_PER_M3, 2);
   const rclUtilization = roundTo(totalChargeLb / maxAllowableChargeLb, 4);
   const rclUtilizationPct = roundTo(rclUtilization * 100, 2);
-  const minRequiredVolumeFt3 = roundTo((totalChargeLb / effectiveRclLbPerKcf) * 1000, 2);
+  const minRequiredVolumeFt3 = (totalChargeLb * 1000) / effectiveRclLbPerKcf;
   const chargeMarginLb = roundTo(maxAllowableChargeLb - totalChargeLb, 4);
-  const withinRcl = totalChargeLb <= maxAllowableChargeLb + 1e-9;
+  const withinRcl = totalChargeLb <= maxAllowableChargeLb;
 
   const issues: CalcIssue[] = [];
   const safetyNotes: string[] = [];
 
   // A2L Mitigation Advisory (ASHRAE 15-2022 §7.6)
   let a2lMitigation: A2lMitigationAdvisory | null = null;
-  if (safetyGroup === "A2L") {
-    const edvcLb = maxAllowableChargeLb;
+  if (safetyGroup === "A2L" && input.application === "occupied_space") {
+    const mdefLb = input.a2l_mdef_lb ?? null;
+    const lflFactor = input.a2l_lfl_factor ?? a2lLflFactor(canonicalId, lflLbPerKcf);
+    const edvcLb = mdefLb !== null && lflFactor !== null ? mdefLb * lflFactor * occupancyFactor : null;
     const exceedsThreshold = totalChargeLb > A2L_THRESHOLD_CHARGE_LB;
-    const exceedsEdvc = !withinRcl;
-    const mitigationRequired =
-      input.application === "occupied_space" && (exceedsEdvc || exceedsThreshold);
-    const quarterLflLbPerKcf = lflLbPerKcf !== null ? roundTo(0.25 * lflLbPerKcf, 3) : null;
-    const requirements: string[] = [];
-
-    if (input.application === "occupied_space") {
-      if (exceedsEdvc) {
-        requirements.push(
-          `Charge (${totalChargeLb} lb) exceeds EDVC (${edvcLb.toFixed(2)} lb): install listed A2L refrigerant leak detection system (UL 60335-2-40 / ASHRAE 15-2022 §7.6.2.4, activation <= 25% LFL${quarterLflLbPerKcf !== null ? ` = ${quarterLflLbPerKcf} lb/1000 ft³` : ""}).`,
-        );
-        requirements.push(
-          input.ducted_system
-            ? "Provide automatic circulation/mitigation airflow upon leak detection (ASHRAE 15-2022 §7.6.2.3) across ducted distribution and verify all connected zones remain <= 25% LFL."
-            : "Provide automatic circulation/mitigation airflow or mechanical exhaust upon leak detection (ASHRAE 15-2022 §7.6.2.3), or increase effective dispersal volume to >= " +
-              `${minRequiredVolumeFt3.toFixed(0)} ft³ via permanent openings / transfer grilles.`,
-        );
-        requirements.push(
-          "Install listed safety shutoff / isolation valves per ASHRAE 15-2022 §7.3.4 & §7.6.2.2 to limit releasable refrigerant charge (m_rel) <= EDVC, or split into smaller independent circuits.",
-        );
-      } else if (exceedsThreshold) {
-        requirements.push(
-          `Charge (${totalChargeLb} lb) is within EDVC (${edvcLb.toFixed(2)} lb) but exceeds the ${A2L_THRESHOLD_CHARGE_LB} lb ASHRAE 15-2022 §7.6.1 threshold: verify UL 60335-2-40 equipment listing, ignition-source clearances, and releasable charge documentation.`,
-        );
-      } else {
-        requirements.push(
-          `Charge (${totalChargeLb} lb) is <= ${A2L_THRESHOLD_CHARGE_LB} lb and <= EDVC (${edvcLb.toFixed(2)} lb); confirm equipment listing per UL 60335-2-40.`,
-        );
-      }
+    const exceedsEdvc = edvcLb !== null ? totalChargeLb > edvcLb : null;
+    const mitigationRequired = exceedsEdvc ? true : null;
+    const quarterLflLbPerKcf = lflLbPerKcf !== null ? 0.25 * lflLbPerKcf : null;
+    const requirements: string[] = [
+      "Confirm the applicable ASHRAE 15 §7.6 equipment path and listing. Verify Mdef against the actual installation and dispersal volume.",
+      "Check listed detection, ignition-source controls and releasable charge. Meeting an EDVC does not waive equipment listing provisions.",
+    ];
+    if (edvcLb === null) {
+      requirements.push("EDVC not checked. Provide the adopted table charge Mdef and a tabulated FLFL factor or LFL. RCL times volume is a separate concentration check.");
+    } else if (exceedsEdvc) {
+      requirements.push(
+        `Charge exceeds EDVC (${edvcLb} lb). Reduce circuit charge or verify a listed mitigation path before accepting the system.`,
+        input.ducted_system ? "Check ducted circulation, isolation controls and dispersal to each connected zone."
+          : "Verify eligible permanent transfer openings and mitigation airflow for the affected room.",
+      );
     }
 
     a2lMitigation = {
       applicable: true,
+      mdefLb,
+      lflFactor,
       edvcLb,
       thresholdChargeLb: A2L_THRESHOLD_CHARGE_LB,
       exceedsThreshold,
@@ -646,15 +674,28 @@ export function solveAshrae15RefrigerantRcl(
   }
 
   let machineryRoom: MachineryRoomVentilationResult | null = null;
-  let status: "pass" | "fail";
+  let status: Ashrae15RefrigerantRclResult["status"];
 
   if (input.application === "occupied_space") {
-    status = withinRcl ? "pass" : "fail";
+    // A successful concentration comparison cannot clear separate listing,
+    // toxicity or ignition-source questions. Preserve the numeric comparison below.
+    status = a2lMitigation
+      ? (a2lMitigation.exceedsEdvc ? "fail" : "review")
+      : !withinRcl ? "fail" : safetyGroup !== "A1" || hasOverride ? "review" : "pass";
 
-    if (!withinRcl) {
+    if (a2lMitigation) {
+      issues.push({
+        severity: a2lMitigation.exceedsEdvc ? "warning" : "info",
+        message: a2lMitigation.edvcLb === null
+          ? "EDVC not checked. Verify Section 7.6 applicability and supply Mdef and FLFL."
+          : `A2L EDVC = ${a2lMitigation.edvcLb} lb. ${a2lMitigation.exceedsEdvc ? "Charge exceeds EDVC. Review listed mitigation." : "Verify the equipment listing."} RCL is shown separately.`,
+        cite: CITE_ASHRAE15_A2L,
+      });
+      safetyNotes.push(...a2lMitigation.requirements);
+    } else if (!withinRcl) {
       issues.push({
         severity: "error",
-        message: `Refrigerant concentration limit exceeded (ASHRAE 15-2022 §7.2): ${canonicalId} (${safetyGroup}) charge ${totalChargeLb} lb in ${effectiveVolumeFt3.toFixed(0)} ft³ yields ${actualConcentrationLbPerKcf.toFixed(2)} lb/1000 ft³ vs effective RCL ${effectiveRclLbPerKcf.toFixed(2)} lb/1000 ft³ (M_max = ${maxAllowableChargeLb.toFixed(2)} lb, utilization ${(rclUtilization * 100).toFixed(1)}%). Increase dispersal volume to >= ${minRequiredVolumeFt3.toFixed(0)} ft³, reduce circuit charge, or apply ASHRAE 15 mitigation.`,
+        message: `Refrigerant concentration limit exceeded (ASHRAE 15-2022 §7.2): ${canonicalId} (${safetyGroup}) charge ${totalChargeLb} lb in ${effectiveVolumeFt3.toFixed(0)} ft³ yields ${actualConcentrationLbPerKcf.toFixed(2)} lb/1000 ft³ vs effective RCL ${effectiveRclLbPerKcf.toFixed(2)} lb/1000 ft³ (M_max = ${maxAllowableChargeLb.toFixed(2)} lb, utilization ${(rclUtilization * 100).toFixed(1)}%). Increase dispersal volume to >= ${Math.ceil(minRequiredVolumeFt3)} ft³, reduce circuit charge, or apply ASHRAE 15 mitigation.`,
         cite: CITE_ASHRAE15_OCCUPIED,
       });
     } else if (rclUtilization >= 0.85) {
@@ -663,23 +704,6 @@ export function solveAshrae15RefrigerantRcl(
         message: `RCL utilization is ${(rclUtilization * 100).toFixed(1)}% (${totalChargeLb} lb of ${maxAllowableChargeLb.toFixed(2)} lb max allowable charge); verify final field piping trim charge does not exceed M_max.`,
         cite: CITE_ASHRAE15_OCCUPIED,
       });
-    }
-
-    if (safetyGroup === "A2L" && a2lMitigation) {
-      if (a2lMitigation.exceedsEdvc) {
-        issues.push({
-          severity: "warning",
-          message: `ASHRAE 15-2022 §7.6 A2L mitigation required: ${canonicalId} charge (${totalChargeLb} lb) exceeds EDVC (${a2lMitigation.edvcLb.toFixed(2)} lb). Listed A2L leak detection sensor, automatic circulation/mitigation airflow, and safety shutoff valves (or larger dispersal volume >= ${minRequiredVolumeFt3.toFixed(0)} ft³) are required.`,
-          cite: CITE_ASHRAE15_A2L,
-        });
-      } else if (a2lMitigation.exceedsThreshold) {
-        issues.push({
-          severity: "warning",
-          message: `ASHRAE 15-2022 §7.6 A2L advisory: ${canonicalId} circuit charge (${totalChargeLb} lb) exceeds ${A2L_THRESHOLD_CHARGE_LB} lb. Verify UL 60335-2-40 listed leak detection / mitigation compliance and ignition-source controls.`,
-          cite: CITE_ASHRAE15_A2L,
-        });
-      }
-      safetyNotes.push(...a2lMitigation.requirements);
     }
 
     if (isToxicGroup(safetyGroup) || safetyGroup === "A2" || safetyGroup === "A3") {
@@ -699,16 +723,14 @@ export function solveAshrae15RefrigerantRcl(
     const occupantCount = input.occupant_count ?? 0;
     const maxLouverVelocityFpm = input.max_louver_velocity_fpm ?? DEFAULT_MAX_LOUVER_VELOCITY_FPM;
 
-    const emergencyExhaustCfm = roundTo(100 * Math.sqrt(totalChargeLb), 2);
-    const normalExhaustByAreaCfm = roundTo(MACHINERY_NORMAL_VENT_CFM_PER_SF * roomAreaSf, 2);
-    const normalExhaustByOccupantsCfm = roundTo(
-      MACHINERY_NORMAL_VENT_CFM_PER_PERSON * occupantCount,
-      2,
-    );
+    const emergencyExhaustCfm = 100 * Math.sqrt(totalChargeLb);
+    const normalExhaustByAreaCfm = MACHINERY_NORMAL_VENT_CFM_PER_SF * roomAreaSf;
+    const normalExhaustByOccupantsCfm = MACHINERY_NORMAL_VENT_CFM_PER_PERSON * occupantCount;
     const normalExhaustCfm = Math.max(normalExhaustByAreaCfm, normalExhaustByOccupantsCfm);
     const emergencyAch = roundTo((emergencyExhaustCfm * 60) / effectiveVolumeFt3, 3);
     const ach30EquivalentCfm = roundTo((MACHINERY_ADVISORY_ACH * effectiveVolumeFt3) / 60, 1);
-    const makeupLouverFreeAreaSf = roundTo(emergencyExhaustCfm / maxLouverVelocityFpm, 3);
+    // One common makeup inlet must handle whichever mode requires more air.
+    const makeupLouverFreeAreaSf = Math.max(emergencyExhaustCfm, normalExhaustCfm) / maxLouverVelocityFpm;
 
     const providedEmergency = input.provided_emergency_exhaust_cfm ?? null;
     const providedNormal = input.provided_normal_exhaust_cfm ?? null;
@@ -717,13 +739,14 @@ export function solveAshrae15RefrigerantRcl(
     const normalMargin =
       providedNormal !== null ? roundTo(providedNormal - normalExhaustCfm, 2) : null;
     const emergencyCompliant =
-      providedEmergency !== null ? providedEmergency >= emergencyExhaustCfm - 1e-6 : null;
+      providedEmergency !== null ? providedEmergency >= emergencyExhaustCfm : null;
     const normalCompliant =
-      providedNormal !== null ? providedNormal >= normalExhaustCfm - 1e-6 : null;
+      providedNormal !== null ? providedNormal >= normalExhaustCfm : null;
 
     const failedEmergency = emergencyCompliant === false;
     const failedNormal = normalCompliant === false;
-    status = failedEmergency || failedNormal ? "fail" : "pass";
+    status = failedEmergency || failedNormal ? "fail"
+      : emergencyCompliant === null || normalCompliant === null ? "not_checked" : "pass";
 
     let detectorRequirement: string;
     let alarmSetpointNote: string;
@@ -757,12 +780,11 @@ export function solveAshrae15RefrigerantRcl(
     } else {
       // Group A1
       detectorRequirement =
-        `Refrigerant leak detector OR oxygen deprivation sensor REQUIRED for Group A1 (${canonicalId}) per ASHRAE 15-2022 §8.11.2.1, interlocked with emergency purge exhaust, alarms inside/outside each entrance, and remote manual override switch.`;
-      alarmSetpointNote =
-        oelPpm !== null
-          ? `Alarm & emergency purge activation setpoint <= RCL (${rclBaseLbPerKcf} lb/1000 ft³) or <= OEL (${oelPpm} ppm) / <= 19.5% O₂ for oxygen deprivation monitor.`
-          : `Alarm & emergency purge activation setpoint <= RCL (${rclBaseLbPerKcf} lb/1000 ft³) or <= 19.5% O₂ for oxygen deprivation monitor.`;
-      electricalClassificationNote = `Group A1 non-flammable refrigerant: standard NEMA electrical enclosure classification permitted (Class I, Division 2 not required); provide dedicated emergency exhaust discharge and outdoor relief piping per ASHRAE 15 §8.11 & §9.7.`;
+        `Specify a refrigerant-specific detector for Group A1 (${canonicalId}), with emergency exhaust, alarms and manual controls. Confirm any alternative monitoring against the adopted code.`;
+      alarmSetpointNote = oelPpm !== null
+        ? `Check detector alarm and purge setpoints against the OEL (${oelPpm} ppm) and applicable listing. The room RCL is not an alarm setpoint.`
+        : "Verify the refrigerant OEL, detector listing and alarm and purge setpoints.";
+      electricalClassificationNote = "Review equipment classification, dedicated emergency exhaust discharge and outdoor relief piping under ASHRAE 15 and the adopted electrical code.";
     }
 
     machineryRoom = {
@@ -805,7 +827,7 @@ export function solveAshrae15RefrigerantRcl(
     if (providedEmergency === null) {
       issues.push({
         severity: "info",
-        message: `Sizing mode: provided_emergency_exhaust_cfm not entered. Select emergency purge fan >= ${emergencyExhaustCfm} cfm and makeup air louver free area >= ${makeupLouverFreeAreaSf.toFixed(2)} ft² (at ${maxLouverVelocityFpm} fpm).`,
+        message: `Sizing mode: provided_emergency_exhaust_cfm not entered. Select emergency purge fan >= ${emergencyExhaustCfm} cfm and makeup air louver free area >= ${Math.ceil(makeupLouverFreeAreaSf * 100) / 100} ft² (at ${maxLouverVelocityFpm} fpm).`,
         cite: CITE_ASHRAE15_MACHINERY,
       });
     }
@@ -828,7 +850,7 @@ export function solveAshrae15RefrigerantRcl(
   }
 
   const assumptions: string[] = [
-    libraryEntry
+    libraryEntry && !hasOverride
       ? `Refrigerant properties from ASHRAE Standard 34-2022 (${canonicalId}: Group ${safetyGroup}, base RCL = ${rclBaseLbPerKcf} lb/1000 ft³ / ${rclBaseGPerM3} g/m³${lflLbPerKcf !== null ? `, LFL = ${lflLbPerKcf} lb/1000 ft³` : ""}${gwpAr4 !== null ? `, GWP AR4 = ${gwpAr4} / AR5 = ${gwpAr5}` : ""}).`
       : `Custom refrigerant properties supplied by caller (${canonicalId}: Group ${safetyGroup}, base RCL = ${rclBaseLbPerKcf} lb/1000 ft³).`,
     "Assumes complete instantaneous release of the single largest independent refrigerant circuit charge (factory + field piping) into the effective dispersal volume.",
@@ -858,7 +880,9 @@ export function solveAshrae15RefrigerantRcl(
   if (a2lMitigation) {
     steps.push({
       label: "A2L EDVC and mitigation check (ASHRAE 15-2022 §7.6)",
-      detail: `EDVC = ${a2lMitigation.edvcLb.toFixed(2)} lb; charge ${totalChargeLb} lb ${a2lMitigation.exceedsEdvc ? "> EDVC (leak detection + mitigation airflow + shutoff valves required)" : a2lMitigation.exceedsThreshold ? "> 4 lb threshold (verify UL 60335-2-40 listing & ignition clearances)" : "<= 4 lb & <= EDVC"}.`,
+      detail: a2lMitigation.edvcLb === null
+        ? "EDVC not checked. Obtain Mdef for the actual installation and verify FLFL."
+        : `EDVC = Mdef × FLFL × Focc = ${a2lMitigation.mdefLb} × ${a2lMitigation.lflFactor} × ${occupancyFactor} = ${a2lMitigation.edvcLb} lb (ASHRAE 15-2022 Addenda h and l). Charge = ${totalChargeLb} lb.`,
       cite: CITE_ASHRAE15_A2L,
     });
   }
@@ -875,7 +899,7 @@ export function solveAshrae15RefrigerantRcl(
   const values: CalcValue[] = [
     {
       key: "status",
-      label: "ASHRAE 15 compliance status",
+      label: input.application === "occupied_space" ? "Charge and safety review" : "Provided exhaust comparison",
       value: status,
       unit: null,
       cite: input.application === "machinery_room" ? CITE_ASHRAE15_MACHINERY : CITE_ASHRAE15_OCCUPIED,
@@ -982,12 +1006,12 @@ export function solveAshrae15RefrigerantRcl(
       key: "edvc_lb",
       label: "A2L Effective Dispersal Volume Charge (EDVC)",
       value: a2lMitigation ? a2lMitigation.edvcLb : null,
-      unit: a2lMitigation ? "lb" : null,
+      unit: a2lMitigation?.edvcLb != null ? "lb" : null,
       cite: CITE_ASHRAE15_A2L,
     },
     {
       key: "mitigation_required",
-      label: "A2L mitigation provisions triggered",
+      label: "A2L charge exceeds EDVC and requires corrective review",
       value: a2lMitigation ? a2lMitigation.mitigationRequired : false,
       unit: null,
       cite: CITE_ASHRAE15_A2L,
@@ -1044,7 +1068,7 @@ export function solveAshrae15RefrigerantRcl(
     basis: input.basis ?? null,
     refrigerant: {
       id: canonicalId,
-      fromLibrary: libraryEntry !== undefined && input.custom_rcl_lb_per_1000ft3 === undefined,
+      fromLibrary: libraryEntry !== undefined && !hasOverride,
       safetyGroup,
       rclBaseLbPerKcf,
       rclBaseGPerM3,

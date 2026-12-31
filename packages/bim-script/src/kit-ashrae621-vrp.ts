@@ -44,7 +44,7 @@ export type Ashrae621AirDistribution =
 
 export type Ashrae621SystemType = "single_zone" | "dedicated_100_oa" | "multi_zone_recirculating";
 
-export type Ashrae621EvMethod = "appendix_a" | "simplified_table_6_5";
+export type Ashrae621EvMethod = "appendix_a" | "simplified" | "simplified_table_6_5";
 
 export interface Ashrae621CustomRatesSpec {
   readonly rpCfmPerPerson: number;
