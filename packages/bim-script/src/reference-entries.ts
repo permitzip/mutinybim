@@ -10585,6 +10585,14 @@ export default defineScript({
     topics: ["branch", "branches", "current branch", "main", "hosted branch"],
   },
   {
+    name: "branches.status",
+    summary: "Read how many revisions a native branch is ahead of its fork point and behind its immediate parent. Reports only. Set reads.branchStatus to true for the first 16 visible branches or to up to 16 exact ids from branches.list. Hidden or missing branches are omitted. Returns null on older hosts. Null distances are unavailable. A merged parent needs review before rebase, and a protected child cannot skip its original parent. Divergence does not imply a conflict. Independent models require reconciliation.",
+    signature: "status(ctx: ScriptContext): readonly BranchRevisionStatus[] | null",
+    example: layout(`    const rows = branches.status(ctx);\n    ctx.report("Branch revisions", rows ?? "Status unavailable");`, "{ branchStatus: true }"),
+    searchPhrases: ["ahead behind", "how far behind Main", "branch sync status", "commits behind", "out of sync", "branch diverged", "parent merged", "branch needs rebase", "branchStatus", "is my branch up to date"],
+    topics: ["branch", "branches", "sync", "ahead", "behind", "rebase", "parent", "branch status"],
+  },
+  {
     name: "branches.list",
     summary: "Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `mine` (started by you or your assistant, absent on older hosts), `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell. Where the host also supplies automated checks, read `proposal.checks` for counts, clash and validation findings, and Print Proof on changed sheets. Check `proposal.checks.sheets` for the sheet numbers proofed across all batches and `proposal.checks.complete` for partial checks. The target branch can require complete checks with no errors on the latest revision. An approved proposal can still be open. See Pull requests or Merges in the editor for decisions. To find a branch by name, ignore case and repeated spaces to list candidates. Verify the intended branch before using its id to make changes.",
     signature: "list(ctx: ScriptContext): readonly SliceBranchInfo[]",

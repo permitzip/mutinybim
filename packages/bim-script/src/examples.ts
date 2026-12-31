@@ -1967,6 +1967,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design options", "option review sheet", "option branches", "saved version", "draft note", "review sheet", "branches.current", "schedule.stageAt", "G-979"],
   },
   {
+    name: "branch-status",
+    title: "Check which branches are ahead or behind",
+    builds: "Reports current branch and parent revisions, divergence and ended parents. No edits.",
+    topics: ["branch", "branches", "ahead", "behind", "diverged", "sync", "rebase", "branch status"],
+  },
+  {
     name: "branch-messages",
     title: "Messages between branches",
     builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",
