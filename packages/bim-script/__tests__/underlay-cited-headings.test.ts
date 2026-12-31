@@ -246,6 +246,63 @@ describe("documents.proposeCitedPdfHeadings and documents.applyCitedPdfHeadings"
     expect(Object.values(reverted.elements).filter((e: BimElement) => e.kind === "viewport")).toHaveLength(0);
   });
 
+  it("rolls back the schedule and its sheet placement if a caught legend error follows", async () => {
+    let caught = "";
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, kinds: ["drawing_underlay", "sheet", "view"] },
+      parameters: {},
+      run(ctx) {
+        const underlayId = linkSamplePdf(ctx);
+        const sheet = documents.sheet(ctx, { id: "sh-before", number: "G-234", name: "RETAINED", discipline: "general" });
+        try {
+          documents.applyCitedPdfHeadings(ctx, {
+            underlayId, sheet,
+            scheduleRegion: { minX: 35, minY: 420, maxX: 520, maxY: 500 },
+            legendRegion: { minX: 35, minY: 200, maxX: 340, maxY: 270 },
+            schedule: { id: "v-partial", name: "SCHEDULE" },
+            legend: { name: "L".repeat(1000) },
+          });
+        } catch (err) {
+          caught = err instanceof Error ? err.message : String(err);
+        }
+      },
+    });
+    const out = await execScript(script, emptyModel());
+    expect(caught).toMatch(/Static table name.*1000 characters/);
+    const { state } = applyOutputBatches(emptyModel(), out);
+    expect(state.elements["sh-before"]?.kind).toBe("sheet");
+    expect(state.elements["pdf-sample"]?.kind).toBe("drawing_underlay");
+    expect(state.elements["v-partial"]?.kind).toBeUndefined();
+    expect(Object.values(state.elements).filter((e) => e.kind === "viewport")).toHaveLength(0);
+  });
+
+  it.each(["legend", "heading"])("refuses a %s proposal citing a different page", async (part) => {
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, kinds: ["drawing_underlay", "view"] },
+      parameters: {},
+      run(ctx) {
+        const underlayId = linkSamplePdf(ctx);
+        const spec = {
+          underlayId,
+          scheduleRegion: { minX: 35, minY: 420, maxX: 520, maxY: 500 },
+          legendRegion: { minX: 35, minY: 200, maxX: 340, maxY: 270 },
+        };
+        const p = documents.proposeCitedPdfHeadings(ctx, spec);
+        if (p.status !== "proposed") throw new Error(p.reason);
+        const entries = p.legend.entries.map((e) => ({ ...e, citation: { ...e.citation, page: 3 } }));
+        const headings = p.schedule.headings.map((item) => ({ ...item, citation: { ...item.citation, page: 3 } }));
+        documents.applyCitedPdfHeadings(ctx, {
+          ...spec,
+          schedule: part === "heading" ? { name: "REVIEWED HEADINGS", headings } : false,
+          legend: part === "legend" ? { name: "REVIEWED LEGEND", entries, includeCitationColumn: true } : false,
+        });
+      },
+    });
+    await expect(execScript(script, emptyModel())).rejects.toThrow(/different PDF page/);
+  });
+
   it("refuses typos in top-level and nested options before reading or staging edits", async () => {
     const runBad = (fn: Parameters<typeof defineScript>[0]["run"]) => {
       const s = defineScript({ kind: "layout", reads: { kinds: ["drawing_underlay"] }, parameters: {}, run: fn });

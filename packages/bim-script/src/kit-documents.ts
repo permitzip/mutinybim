@@ -9860,10 +9860,10 @@ export const documents = {
       if (spec.sheet !== undefined) resolveSheetElement(ctx, m, spec.sheet);
       return m;
     });
-    return applyCitedPdfHeadingsStage(ctx, model, spec, {
+    return withWorkingEdits(ctx, "documents.applyCitedPdfHeadings", () => applyCitedPdfHeadingsStage(ctx, model, spec, {
       staticTable: (c, s) => documents.staticTable(c, s),
       place: (c, sheetRef, viewRef, at) => documents.place(c, sheetRef, viewRef, at),
-    });
+    }));
   },
   /**
    * Reads the straight pipes in a PCF (piping component file) the script

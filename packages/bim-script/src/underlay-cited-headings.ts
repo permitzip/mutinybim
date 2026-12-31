@@ -210,6 +210,18 @@ function uniqueColumnKey(rawKey: string | undefined, label: string, index: numbe
   return key;
 }
 
+// A reviewed proposal can be passed straight back after a page change. Keep
+// explicit free-text overrides, but never relabel a structured source citation.
+function requireSamePage(source: CitedPdfSource, item: object): void {
+  if (!("citation" in item) || item.citation === undefined || typeof item.citation === "string") return;
+  const citation = item.citation as Partial<CitedPdfItemCitation> | null;
+  if (!citation || citation.underlayId !== source.underlayId || citation.page !== source.page ||
+      citation.sourceName !== source.sourceName || citation.sourceRef !== source.sourceRef ||
+      citation.sourceDigest !== source.sourceDigest || citation.sourceFileDigest !== source.sourceFileDigest) {
+    throw new ScriptRunError("documents.applyCitedPdfHeadings: the reviewed item cites a different PDF page. Propose it again from this page.");
+  }
+}
+
 function formatEntryBounds(page: number, b: CitedPdfRegion): string {
   return `p.${page} x=${b.minX}..${b.maxX} y=${b.minY}..${b.maxY} pt`;
 }
@@ -333,6 +345,7 @@ export function applyCitedPdfHeadingsStage(
 
     const usedKeys = new Set<string>();
     const columns = rawHeadings.map((h, i) => {
+      requireSamePage(proposal.citation, h);
       const label = h.label.trim();
       if (!label) {
         throw new ScriptRunError(`documents.applyCitedPdfHeadings: schedule heading at index ${i} has an empty label.`);
@@ -388,6 +401,7 @@ export function applyCitedPdfHeadingsStage(
     }
 
     const rows: StaticTableRow[] = rawEntries.map((e, i) => {
+      requireSamePage(proposal.citation, e);
       const code = e.code.trim();
       const description = e.description.trim();
       if (!code || !description) {
