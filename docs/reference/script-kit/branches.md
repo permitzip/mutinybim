@@ -920,7 +920,7 @@ export default defineScript({
 
 ## branches.dependOn
 
-Record an explicit assumption and model-element dependency (optional specific fields such as `["values.weight"]`, optional `dependentElementIds`, and plain-language `assumption`). Read `branches.coordination(ctx).dependencies` to compare watched values with readable open branches and Main, even if a notice was missed. Each stale dependency lists `differences` by source with previous and current values. Check `unchecked` before relying on a comparison. Preview the edit again if an assumption changes before saving.
+Record an explicit assumption and model-element dependency (optional specific fields such as `["values.weight"]`, optional `dependentElementIds`, and plain-language `assumption`). Read `branches.coordination(ctx).dependencies` to compare watched values with readable open branches and Main, even if a notice was missed. Each stale dependency lists `differences` by source with previous and current values. Deleted views and sheet sets count as removed. Check `unchecked` before relying on a comparison. Preview again if an assumption changes. Update a dependency on the branch that recorded it. Run standalone coordination updates separately from analyses that save results.
 
 ```ts
 dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void

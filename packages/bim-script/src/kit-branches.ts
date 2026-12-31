@@ -1375,7 +1375,8 @@ export const branches = {
    * Records an explicit dependency and design assumption on a model element
    * (and optional specific fields such as `["values.weight"]`) (#2793). When
    * that element changes on another branch or Main, the host emits a structured
-   * change notice with previous and new values.
+   * change notice with previous and new values. Update an existing dependency
+   * on the branch that recorded it, where the accepted values are read.
    */
   dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void {
     assertKnownOptions(spec, DEPEND_ON_OPTIONS, "branches.dependOn");

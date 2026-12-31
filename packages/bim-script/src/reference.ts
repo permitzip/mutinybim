@@ -6517,6 +6517,7 @@ export interface BranchCoordinationFilter { readonly sinceSeq?: number; readonly
 export interface BranchCoordinationPolicySpec { readonly assignments?: CoordinationPermissionMode; readonly dependencies?: CoordinationPermissionMode; readonly questionProposals?: CoordinationPermissionMode; readonly allowInferredNotices?: boolean }
 export interface BranchClaimWorkSpec { readonly assignmentId?: string; readonly summary: string; readonly scope: CoordinationScope; readonly role?: CoordinationAssignmentRole; readonly status?: CoordinationAssignmentStatus }
 export interface BranchReleaseWorkSpec { readonly assignmentId: string; readonly status?: "paused" | "completed" | "released" }
+/** Use dependencyId only on the branch that recorded the assumption. */
 export interface BranchDependOnSpec { readonly dependencyId?: string; readonly assignmentId?: string; readonly elementId: string; readonly fields?: readonly string[]; readonly sourceBranchId?: string; readonly dependentElementIds?: readonly string[]; readonly assumption: string }
 export interface BranchRemoveDependencySpec { readonly dependencyId: string }
 export interface BranchAcknowledgeNoticesSpec { readonly upToSeq: number; readonly branchId?: string }
