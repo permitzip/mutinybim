@@ -4,6 +4,162 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Engineering ontology graph query and wall change impact
+
+Runs a bounded read-only engineering ontology change-impact query (`checks.changeImpact`, `checks.ontologyGraph`, `checks.ontologySchema`) returning portable `mutinybim.ontology-graph/1` JSON with traversal paths, model/branch/revision, recorded vs derived provenance rules, evidence references, affected openings, runs, systems, zones, spaces, candidate requirements, questions, decisions, sheets, coverage, and truncation. Runs offline on a synthetic fixture when started on an empty model, or read-only against an existing model such as Showcase (`--showcase`).
+
+Run it: `npm run example -- ontology-change-impact`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ontology-change-impact.ts`](../../packages/bim-script/examples/ontology-change-impact.ts).
+
+```ts
+/**
+ * Offline engineering ontology graph query and wall change-impact export
+ * (`mutinybim.ontology-graph/1`).
+ *
+ * - On an empty model (`npm run example -- ontology-change-impact`), builds a
+ *   compact synthetic fixture linking a wall, hosted opening, duct run passing
+ *   through the opening, air system, thermal zone, room space, coordination
+ *   question, engineering decision, and drawing sheet, then exports bounded
+ *   change-impact JSON.
+ * - On an existing model (`npm run example -- ontology-change-impact --showcase`
+ *   or via live MCP `bim_run_script`), runs strictly read-only with zero edits
+ *   against `target_id` (defaulting to a wall that hosts an opening).
+ */
+import { building, checks, defineScript, documents, equipment, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    target_id: {
+      type: "text",
+      label: "Optional element ID or portable alias (ifc:..., linked:...) to inspect read-only",
+      default: "",
+    },
+  },
+  run(ctx, values) {
+    const requested = typeof values.target_id === "string" ? values.target_id.trim() : "";
+    const existingWalls = ctx.model.ofKind("wall");
+
+    let targetId = requested;
+    if (!targetId && existingWalls.length > 0) {
+      const opening = ctx.model.ofKind("opening")[0];
+      targetId = opening ? String(opening.hostId) : String(existingWalls[0]!.id);
+    }
+
+    if (!targetId && existingWalls.length === 0) {
+      // Offline synthetic fixture demonstrating change-impact ontology traversal.
+      const lvl = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      const wall = building.wall(ctx, {
+        level: lvl,
+        from: { x: units.mm(0), y: units.mm(5000) },
+        to: { x: units.mm(10000), y: units.mm(5000) },
+        thickness: units.mm(200),
+        height: units.mm(3600),
+      });
+      const opening = building.wallOpening(ctx, {
+        wall,
+        along: units.mm(5000),
+        width: units.mm(800),
+        height: units.mm(600),
+        sill: units.mm(2000),
+        mark: "OP-101",
+      });
+      const space = building.space(ctx, {
+        level: lvl,
+        number: "101",
+        name: "Room 101",
+        outline: [
+          { x: units.mm(0), y: units.mm(5000) },
+          { x: units.mm(10000), y: units.mm(5000) },
+          { x: units.mm(10000), y: units.mm(10000) },
+          { x: units.mm(0), y: units.mm(10000) },
+        ],
+      });
+      const sysId = "sys-air-1";
+      const vav = equipment.place(ctx, {
+        level: lvl,
+        type: "builtin:vav-8@2",
+        at: { x: units.mm(5000), y: units.mm(2000) },
+        height: units.mm(2300),
+        mark: "VAV-1",
+      });
+      const run = routes.along(ctx, {
+        level: lvl,
+        domain: "duct",
+        system: { id: sysId, kind: "supply_air", name: "Air System 1" },
+        size: routes.rect(units.mm(400), units.mm(300)),
+        height: units.mm(2300),
+        points: [
+          { x: units.mm(5000), y: units.mm(2400) },
+          { x: units.mm(5000), y: units.mm(8000) },
+        ],
+      });
+      ctx.edit({
+        type: "create_zone",
+        zoneId: "zone-east",
+        name: "Zone East",
+        purpose: "ventilation",
+        spaceIds: [space],
+        servedBy: vav.id,
+      });
+      void run;
+      documents.addQuestion(ctx, {
+        id: "q-opening-101",
+        number: "Q-101",
+        type: "question",
+        text: "Confirm wall opening OP-101 clearance for supply trunk passage.",
+        askOf: "architect",
+        elementIds: [opening],
+      });
+      ctx.decisions.record({
+        determinationId: "det-opening-101",
+        subject: { kind: "element", id: opening },
+        key: "opening.clearance_verified",
+        value: true,
+        title: "Opening OP-101 clearance basis",
+        reasoning: "Synthetic coordination decision for ontology change-impact example.",
+        publicNote: "Opening sized with clearance for supply trunk passage.",
+        decidedBy: "Synthetic Engineer",
+      });
+      const plan = documents.planView(ctx, { name: "Level 1 Mechanical Plan", level: lvl, discipline: "mechanical", scale: 100 });
+      const sheet = documents.sheet(ctx, { number: "M-101", name: "Level 1 Air Distribution", discipline: "mechanical" });
+      documents.place(ctx, sheet, plan, { x: units.mm(250), y: units.mm(200) });
+      ctx.label("Build synthetic ontology change-impact fixture");
+      targetId = wall;
+    }
+
+    const schema = checks.ontologySchema();
+    const result = checks.changeImpact(ctx, {
+      targetIds: [targetId],
+      maxDepth: 6,
+      maxNodes: 30,
+      maxEdges: 45,
+      maxPaths: 16,
+    });
+
+    ctx.report("Ontology change impact", {
+      format: result.format,
+      ontologyVersion: result.ontologyVersion,
+      predicateCount: schema.predicates.length,
+      model: result.model,
+      query: result.query,
+      coverage: result.coverage,
+      truncation: result.truncation,
+      impact: result.impact,
+      sampleEdges: result.edges.slice(0, 12).map((e) => ({
+        from: e.from,
+        predicate: e.predicate,
+        to: e.to,
+        provenance: e.provenance,
+        ...(e.rule ? { rule: e.rule } : {}),
+        sourceField: e.sourceField,
+      })),
+      evidenceCount: result.evidence.length,
+    });
+  },
+});
+```
+
 ## Open-web steel joists and joist girders
 
 Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.
@@ -1166,6 +1322,65 @@ export default defineScript({
       note: "Illustrative values only; they are not engineering recommendations and no design calculation is run.",
     });
     ctx.label("Set explicit structural member defaults and one member override");
+  },
+});
+```
+
+## Policy-driven structural beam serviceability check
+
+Evaluates structural beam deflections against the host's shared firm/project policy context (struct.deflection_limits lookup table, design limits, code_of_record.structural, and explicit member criteria) via structural.serviceability(ctx), reporting explicit missing-data states (unavailable_library, missing_table, invalid_table) without silently passing.
+
+Run it: `npm run example -- structural-serviceability-policy --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-serviceability-policy.ts`](../../packages/bim-script/examples/structural-serviceability-policy.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Policy-driven structural beam serviceability evaluation.
+ *
+ * Reads the host's shared firm/project policy context (`struct.deflection_limits`
+ * lookup table, `design_limit` records, `code_of_record.structural`, and
+ * explicit member criteria) via `structural.serviceability(ctx)`.
+ *
+ * When no policy library or `struct.deflection_limits` table is configured,
+ * every beam is explicitly reported as unevaluated (`unavailable_library`,
+ * `missing_table`, or `invalid_table`) rather than silently passing.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "determination"],
+  },
+  parameters: {
+    beamId: { type: "text", label: "Optional beam element ID", default: "" },
+  },
+  run(ctx, params) {
+    const beamId = typeof params.beamId === "string" && params.beamId.trim() ? params.beamId.trim() : undefined;
+    const report = structural.serviceability(ctx, beamId ? { beamId } : {});
+    ctx.report("Structural serviceability", {
+      policyScopeKey: report.policyScopeKey,
+      policyRevision: report.policyRevision,
+      policyAvailability: report.policyAvailability,
+      tableStatus: report.tableStatus,
+      tableName: report.tableName,
+      tableLayer: report.tableLayer,
+      tableCitation: report.tableCitation,
+      tableReason: report.tableReason,
+      codeOfRecord: report.codeOfRecord,
+      beamCount: report.beams.length,
+      beams: report.beams.slice(0, 20).map((b) => ({
+        beamId: b.beamId,
+        mark: b.mark,
+        memberApplication: b.memberApplication,
+        status: b.status,
+        missingDataState: b.missingDataState,
+        statusLabel: b.statusLabel,
+        reason: b.reason,
+        governing: b.governing,
+      })),
+    });
   },
 });
 ```
@@ -29247,26 +29462,34 @@ Run it: `npm run example -- ffe-schedule`, or paste it to an assistant connected
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * An FF&E schedule from furniture types.
+ * An FF&E schedule from furniture types and placed library parts, with lead-time
+ * long-lead flagging, a live finish legend, and CSV export.
  *
- * Builds two small rooms, an open office and a meeting room, and three
- * furniture types. Each type carries its FF&E values: tag, vendor, item code,
+ * Builds two small rooms, an open office and a meeting room, three furniture
+ * element types, and one placed library part (an open-shelf credenza). Each
+ * type or placed library part carries its FF&E values: tag, vendor, item code,
  * finish, fabric and the vendor's stated size, which is kept apart from the
  * modelled box. The meeting table has no item code on purpose, so it is
- * counted as missing, never filled in. The read gives each item's quantity
- * and the rooms it stands in, worked out from where each piece stands. A live
- * schedule prints the same items on sheet A-1161.
+ * counted as missing, never filled in. The read gives each item's sourceKind,
+ * quantity and the rooms it stands in, worked out from where each piece stands.
  *
- * The chair and the desk give a lead time with the quote it came from. The desk
- * quotes an older revision than the one listed as current, so it reads stale.
- * The table gives no lead time, so it is counted as missing.
+ * The chair, desk and library credenza give sourced lead times. Against an
+ * 8-week long-lead threshold, the 10-week desk and 12-week credenza flag as
+ * LONG LEAD; the 6-week chair and the table with no lead time do not (missing
+ * lead times are never guessed). The desk also quotes an older revision than
+ * current, so it reads stale.
+ *
+ * Sheet A-1161 places the live FF&E schedule beside a live FF&E finish legend
+ * block (`architecture.ffe_finish_legend`), and the script reads the exact
+ * RFC 4180 CSV text that `documents.exportModel(ctx, { format: "csv", scope: { view } })`
+ * exports.
  *
  * Vendor names and codes are invented and only illustrate the fields. No
  * prices are stored in the model.
  *
  * Run: npm run example -- ffe-schedule
  */
-import { building, defineScript, documents, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
 
 const { mm } = units;
 // Clear of anything else in the model.
@@ -29280,7 +29503,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Store FF&E values on furniture types and print an FF&E schedule with counts by room." });
+    ctx.note({ publicNote: "Store FF&E values on furniture types and a placed library part, print a live FF&E schedule with long-lead flags beside a finish legend, and preview its CSV." });
     const level = building.level(ctx, { name: "FF&E sample", elevation: mm(0) });
     const office = building.space(ctx, { level, number: "FFE-201", name: "Open office", outline: box(0, 7000) });
     const meeting = building.space(ctx, { level, number: "FFE-202", name: "Meeting", outline: box(7000, 12000) });
@@ -29301,19 +29524,46 @@ export default defineScript({
     piece("ffe-table", "Meeting table", 9500, 2500, 2400, 1100, 740);
     for (const [x, y] of [[8800, 1600], [10200, 1600], [8800, 3400], [10200, 3400]] as const) piece("ffe-chair", "Task chair", x, y, 650, 650, 1000);
 
+    // A placed library part carrying FF&E values and a 12-week sourced lead time.
+    const credenzaType = parts.part("Storage credenza", { type: "Two-bay oak", category: "generic" });
+    credenzaType.box({ length: mm(450), width: mm(1600), height: mm(760) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "ffe-credenza", definition: credenzaType.build() }] });
+    parts.setLeadTime(ctx, "ffe-credenza", { weeks: 12, source: "Example millwork quote Q-310" });
+    const credenza = equipment.place(ctx, { id: "ffe-credenza-1", level, type: "ffe-credenza", at: at(11000, 2500), mark: "CR-1" });
+    ctx.edit({
+      type: "set_element_values",
+      elementIds: [credenza.id],
+      values: building.ffeValues({ tag: "CR-1", vendor: "Example Millwork Co.", itemCode: "MW-160", finish: "White oak", vendorSize: { width: units.in(63), depth: units.in(18), height: units.in(30) } }),
+    });
+
     // Only the two sample rooms: a real model would leave rooms out to read every piece.
-    const ffe = building.ffeSchedule(ctx, { rooms: [office, meeting], current: [{ source: "Example quote Q-118", revision: "B" }, { source: "Example quote Q-204", revision: "B" }] });
+    const ffe = building.ffeSchedule(ctx, {
+      rooms: [office, meeting],
+      current: [{ source: "Example quote Q-118", revision: "B" }, { source: "Example quote Q-204", revision: "B" }],
+      longLeadOver: weeks(8),
+    });
     ctx.report("FF&E schedule", ffe.rows.map((r) => ({
-      tag: r.tag, item: r.name, vendor: r.vendor, itemCode: r.itemCode, finish: r.finish, quantity: r.quantity,
+      tag: r.tag, item: r.name, sourceKind: r.sourceKind, vendor: r.vendor, itemCode: r.itemCode, finish: r.finish, quantity: r.quantity,
       rooms: r.rooms.map((x) => `${x.number} ${x.name} x${x.quantity} (${x.basis})`),
     })));
     ctx.report("Blank values, counted by item", ffe.missing);
-    ctx.report("Lead times and their sources", ffe.rows.map((r) => ({ tag: r.tag, leadTime: r.procurement.leadTime, source: r.procurement.source, sourceStatus: r.procurement.sourceStatus, missing: r.procurement.missing })));
+    ctx.report("Lead times and their sources", ffe.rows.map((r) => ({
+      tag: r.tag, leadTime: r.procurement.leadTime, source: r.procurement.source, sourceStatus: r.procurement.sourceStatus, longLead: r.procurement.longLead, missing: r.procurement.missing,
+    })));
 
-    const schedule = documents.ffeSchedule(ctx, { name: "FF&E schedule (sample)", rooms: [office, meeting], procurement: true });
+    const legend = building.ffeFinishLegend(ctx, { rooms: [office, meeting] });
+    ctx.report("FF&E finish legend", legend.entries.map((e) => ({
+      finish: e.finish, tags: e.tags, vendors: e.vendors, quantity: e.quantity,
+    })));
+
+    const schedule = documents.ffeSchedule(ctx, { name: "FF&E schedule (sample)", rooms: [office, meeting], procurement: true, longLeadOver: weeks(8) });
+    const csv = documents.scheduleCsv(ctx, schedule);
+    ctx.report("FF&E schedule CSV summary", { rows: csv.rows, headings: csv.columns.map((c) => c.csv) });
+
     const sheet = documents.sheet(ctx, { number: "A-1161", name: "FF&E SCHEDULE (SAMPLE)", discipline: "architecture" });
-    documents.place(ctx, sheet, schedule, { x: mm(200), y: mm(150) });
-    ctx.label("FF&E schedule from furniture types");
+    documents.place(ctx, sheet, schedule, { x: mm(200), y: mm(180) });
+    documents.placeCalcBlock(ctx, sheet, "architecture.ffe_finish_legend", { x: mm(200), y: mm(60) }, { title: "FF&E FINISH LEGEND", options: { roomIds: `${office},${meeting}` } });
+    ctx.label("FF&E schedule, library parts and finish legend");
   },
 });
 ```
@@ -34147,6 +34397,146 @@ export default defineScript({
         replies: q.replies.map((r) => ({ branch: r.line.name, who: r.who, did: r.did, text: r.text })),
       })),
       notRead: read.notRead,
+    });
+  },
+});
+```
+
+## Coordinate work, dependencies, and decisions across branches
+
+Reads active assignments, dependencies, unread change notices, and pending question resolution proposals across readable branches; claims scoped work (showing overlaps and who holds lead), records element/field dependencies, acknowledges unread notices, or proposes a source-cited question resolution.
+
+Run it: `npm run example -- branch-coordination`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-coordination.ts`](../../packages/bim-script/examples/branch-coordination.ts).
+
+```ts
+/**
+ * Coordinate work between agents across model branches (#2793):
+ *   - Read active assignments, dependencies, unread notices, and decisions.
+ *   - Claim scoped responsibility before drawing (first claimant takes lead).
+ *   - Record an assumption & dependency on an element/field so later changes
+ *     emit structured change notices with previous and new values.
+ *   - Acknowledge notices to advance your durable catch-up cursor.
+ *   - Propose resolving an open question citing a project document or transcript.
+ *
+ * Run:
+ *   npm run example -- branch-coordination
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, coordination: true },
+  parameters: {
+    step: {
+      type: "choice",
+      label: "Step",
+      default: "status",
+      choices: [
+        { value: "status", label: "Read assignments, notices, and decisions" },
+        { value: "claim", label: "Claim scoped work on this branch" },
+        { value: "depend", label: "Record a dependency and assumption" },
+        { value: "ack", label: "Acknowledge unread notices" },
+        { value: "propose", label: "Propose a source-cited question resolution" },
+      ],
+    },
+    discipline: { type: "text", label: "Discipline tag", default: "mechanical", maxLength: 60 },
+    zoneTag: { type: "text", label: "Zone/scope divider tag (optional)", default: "", maxLength: 60 },
+    summary: { type: "text", label: "Work summary or assumption", default: "Laying out rooftop mechanical equipment", maxLength: 300 },
+    elementId: { type: "text", label: "Depended-on element id", default: "dc-crah-1", maxLength: 200 },
+    questionId: { type: "text", label: "Open question id", default: "", maxLength: 200 },
+    sourceTitle: { type: "text", label: "Cited source document title", default: "Weekly Coordination Transcript", maxLength: 200 },
+    sourceRef: { type: "text", label: "Cited source reference", default: "meeting-2026-12-10#00:18:40", maxLength: 400 },
+  },
+  run(ctx, p) {
+    const state = branches.coordination(ctx);
+    const firstLevel = ctx.model.levels()[0]?.id;
+
+    if (p.step === "claim") {
+      branches.claimWork(ctx, {
+        summary: p.summary,
+        scope: {
+          disciplines: [p.discipline],
+          ...(firstLevel ? { levelIds: [firstLevel] } : {}),
+          ...(p.zoneTag.trim() ? { zoneTags: [p.zoneTag.trim()] } : {}),
+        },
+      });
+      ctx.report("Claim staged", { summary: p.summary, discipline: p.discipline, levelId: firstLevel ?? null });
+      return;
+    }
+
+    if (p.step === "depend") {
+      branches.dependOn(ctx, {
+        elementId: p.elementId,
+        fields: ["values.weight", "values.serves", "position"],
+        assumption: p.summary,
+      });
+      ctx.report("Dependency staged", { elementId: p.elementId, assumption: p.summary });
+      return;
+    }
+
+    if (p.step === "ack") {
+      if (!state || state.latestSeq <= state.cursorSeq) {
+        ctx.report("Coordination", "No unread notices to acknowledge.");
+        return;
+      }
+      branches.acknowledgeNotices(ctx, { upToSeq: state.latestSeq });
+      ctx.report("Acknowledged", { upToSeq: state.latestSeq });
+      return;
+    }
+
+    if (p.step === "propose") {
+      if (!p.questionId.trim()) {
+        ctx.report("Question required", "Pass questionId to propose a source-cited resolution.");
+        return;
+      }
+      branches.proposeQuestionResolution(ctx, {
+        questionId: p.questionId.trim(),
+        proposedAnswer: p.summary,
+        sources: [{ kind: "transcript", title: p.sourceTitle, reference: p.sourceRef }],
+      });
+      ctx.report("Resolution proposal staged", { questionId: p.questionId.trim(), sourceTitle: p.sourceTitle });
+      return;
+    }
+
+    if (!state) {
+      ctx.report("Coordination", "Cross-branch coordination is not served by this host.");
+      return;
+    }
+    const unread = state.notices.filter((n) => n.seq > state.cursorSeq);
+    ctx.report("Coordination", {
+      policy: state.policy,
+      cursorSeq: state.cursorSeq,
+      latestSeq: state.latestSeq,
+      assignments: state.assignments.map((a) => ({
+        id: a.id,
+        branch: a.branchName,
+        role: a.role,
+        status: a.status,
+        summary: a.summary,
+        scope: a.scope,
+      })),
+      dependencies: state.dependencies.map((d) => ({
+        id: d.id,
+        branch: d.branchName,
+        elementId: d.target.elementId,
+        status: d.status,
+        assumption: d.assumption,
+      })),
+      unreadNotices: unread.map((n) => ({
+        seq: n.seq,
+        kind: n.kind,
+        from: n.sourceBranchName,
+        inferred: Boolean(n.inferred),
+        summary: n.summary,
+        changes: n.changes,
+      })),
+      pendingProposals: state.proposals.map((pr) => ({
+        id: pr.id,
+        questionId: pr.questionId,
+        proposedAnswer: pr.proposedAnswer,
+        sources: pr.sources.map((s) => `${s.kind}: ${s.title} (${s.reference})`),
+      })),
+      confirmedDecisions: state.decisions.length,
     });
   },
 });
@@ -42424,6 +42814,7 @@ export default defineScript({
     const review = await civil.reviewCadastralParcels(ctx, { text: LOTS, fileName: "SYN-LOTS.wkt", crsCode: "EPSG:2283", keepOnLevel: level });
     ctx.report("Cadastral lots", {
       features: review.features, read: review.read, refused: review.refused, totalAreaM2: review.totalAreaM2,
+      overlaps: review.overlaps,
       lots: review.parcels.map((p) => ({ index: p.index, status: p.status, areaM2: p.parcel?.areaM2 ?? null, reason: p.reason ?? null, proposedZone: p.proposedZone?.name ?? null })),
       note: review.note,
     });
@@ -55769,6 +56160,61 @@ export default defineScript({
 });
 ```
 
+## Field layout sheet with plan markers, coordinate table, DXF and LandXML
+
+Builds a live Level 1 field layout sheet pairing a floor plan with crosshair point markers and point names beside a live coordinate table with survey basis and revision footer (grid intersections, column centres, wall sleeves and floor sleeves), and exports the exact same points as ASCII DXF (POINT + TEXT) and LandXML 1.2 (<CgPoints>).
+
+Run it: `npm run example -- layout-points-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/layout-points-sheet.ts`](../../packages/bim-script/examples/layout-points-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Field layout sheet and multi-format total-station exports (CSV, DXF, LandXML):
+ * marks grid intersections, column centres, wall sleeves and floor sleeves on a
+ * live floor plan beside a live coordinate table with survey basis and model
+ * revision footer, and writes the same points as DXF (POINT + TEXT) and LandXML
+ * 1.2 (<CgPoints>) files in the saved survey system.
+ *
+ * Run it: `npm run example -- layout-points-sheet --showcase`, or paste it to an
+ * assistant connected to the MutinyBIM tool server ("run this script").
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "grid", "wall", "opening", "column", "slab"] },
+  parameters: {
+    sheetNumber: { type: "text", default: "G-946", label: "Layout sheet number" },
+  },
+  notes: { publicNote: "Create a live Level 1 field layout sheet with plan markers and coordinate table, plus DXF and LandXML point files." },
+  run(ctx, { sheetNumber }) {
+    const include = ["grid_intersections", "column_center", "sleeves", "floor_sleeve"] as const;
+    const pts = documents.layoutPoints(ctx, { level: "Level 1", include });
+    ctx.report("Layout points", { count: pts.points.length, unit: pts.unit, basis: pts.basis, skipped: pts.skipped });
+    if (pts.basisProblem) {
+      ctx.report("Point sheet", pts.basisProblem);
+      return;
+    }
+    if (pts.points.length === 0) {
+      ctx.report("Point sheet", "Level 1 has no layout points to plot or export.");
+      return;
+    }
+
+    const sheet = documents.layoutPointsSheet(ctx, {
+      level: "Level 1",
+      number: sheetNumber,
+      name: "LEVEL 1 FIELD LAYOUT POINTS",
+      include,
+    });
+    ctx.report("Layout sheet", sheet);
+
+    documents.exportModel(ctx, { format: "layout-points-dxf", points: pts, fileName: "L1-layout.dxf", label: "Level 1 layout points (DXF)" });
+    documents.exportModel(ctx, { format: "layout-points-landxml", points: pts, fileName: "L1-layout.xml", label: "Level 1 layout points (LandXML 1.2)" });
+    ctx.label(`Create field layout sheet ${sheetNumber}`);
+  },
+});
+```
+
 ## Ceiling anchor drill point file
 
 Writes the run supports' ceiling anchor holes on Level 1 (RS-1-A1, RS-1-A2 at the Level 2 slab underside) and each support's insertion point as the CSV layout point file, in the saved survey system, for a layout tool or drilling robot (E-105 and G-945 on Showcase). Holes with nothing above them, or inside a slab opening, are listed and left out. A model with no survey basis gets the points and what to set, with no file.
@@ -61454,7 +61900,7 @@ export default defineScript({
 
 ## List the holes an imported wall and slab came in with
 
-Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche as a recess, and the slab's holes as corners and area. Makes no edits.
+Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche and the rebate in its own shape as recesses, and the slab's holes as corners and area. Makes no edits.
 
 Run it: `npm run example -- ifc-holes --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-holes.ts`](../../packages/bim-script/examples/ifc-holes.ts).
 
@@ -61469,10 +61915,11 @@ Run it: `npm run example -- ifc-holes --showcase`, or paste it to an assistant c
  * wall, and a shaft and an L-shaped stair hole in the slab. The wall's openings
  * come in as its own (a plain `opening`, each with the GlobalId of the file's
  * opening element), except the niche: it stops part way through, so it is a
- * recess in one face. The slab's come in as holes in it.
+ * recess in one face. So does a rebate along the wall's foot, which the file
+ * cuts out of the wall's own shape. The slab's come in as holes in it.
  *
  * `ifc.holes` reads both: a wall's holes along it and above its base, a slab's
- * as corners in plan. `building.wallRecesses` reads the niche; its lengths are
+ * as corners in plan. `building.wallRecesses` reads the niche and rebate; their lengths are
  * reported here in mm, like the holes. On an empty model they aren't there, so
  * the script reports that and stops. Makes no edits.
  */
@@ -61493,8 +61940,8 @@ export default defineScript({
     const wall = ifc.holes(ctx, WALL);
     ctx.report("Wall openings", wall.holes.map((h) => ({ kind: h.openingType, globalId: h.ifcGlobalId, from: h.from, to: h.to, bottom: h.bottom, top: h.top })));
     const mm = (m: { readonly value: number } | undefined) => (m ? Math.round(m.value * 1e4) / 10 : null);
-    const niches = building.wallRecesses(ctx, WALL);
-    ctx.report("Wall recesses", niches.recesses.map((r) => ({ id: r.id, face: r.face, from: mm(r.from), to: mm(r.to), bottom: mm(r.bottom), top: mm(r.top), depth: mm(r.depth) })));
+    const cuts = building.wallRecesses(ctx, WALL);
+    ctx.report("Wall recesses", cuts.recesses.map((r) => ({ id: r.id, face: r.face, from: mm(r.from), to: mm(r.to), bottom: mm(r.bottom), top: mm(r.top), depth: mm(r.depth) })));
     const slab = ifc.holes(ctx, SLAB);
     ctx.report("Slab holes", slab.holes.map((h) => ({ corners: h.corners?.length, areaM2: h.areaM2 })));
   },
