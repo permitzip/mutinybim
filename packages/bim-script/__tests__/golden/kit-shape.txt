@@ -1409,6 +1409,8 @@ structural.simpleBeamReactionBounds :: simpleBeamReactionBounds(input: SimpleBea
 structural.steelBearing :: steelBearing(input: SteelBearingInput): SteelBearingResult
 structural.steelBracing :: steelBracing(input: SteelBracingInput): SteelBracingResult
 structural.steelBuiltUpColumn :: steelBuiltUpColumn(input: SteelBuiltUpColumnInput): SteelBuiltUpColumnResult
+structural.steelColumnBlock :: steelColumnBlock(spec: SteelColumnBlockSpec): SteelColumnBlock
+structural.steelColumnCheck :: steelColumnCheck(ctx: ScriptContext, spec: SteelColumnCheckSpec): SteelColumnCheckResult
 structural.steelConnector :: steelConnector(input: SteelConnectorInput): SteelConnectorResult
 structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo

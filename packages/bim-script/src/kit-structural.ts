@@ -4,8 +4,19 @@ import {
   equipmentWeight,
   metalDeckChecks as checkMetalDecks,
   simpleBeamReactionBounds,
+  W_COLUMN_SHEET_ID,
+  W_COLUMN_STRENGTH_CALC_ID,
+  wColumnInputsFromOptions,
+  wColumnSheetOptions,
+  wColumnStrengthInputSchema,
   type MetalDeckCheck,
+  type WColumnElementStability,
+  type WColumnFlexureAxisResult,
+  type WColumnSectionInput,
+  type WColumnStrengthInput,
+  type WColumnStrengthResult,
 } from "@permitzip/bim-pack-structural";
+import { ScriptRunError, type ScriptContext } from "./context";
 import { building, type PlanPoint } from "./kit-building";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking } from "./working";
@@ -26,7 +37,6 @@ export type {
   SimpleBeamReactionBoundsResult,
   SimpleBeamReactionEnd,
 } from "@permitzip/bim-pack-structural";
-import type { ScriptContext } from "./context";
 import { padFooting } from "./kit-pad-footing";
 import { wallFraming } from "./kit-wall-framing";
 import { floorFraming } from "./kit-floor-framing";
@@ -60,7 +70,7 @@ import { woodProducts } from "./kit-wood-products";
 import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { StructuralLoadCriteriaReadResult as StructuralPackLoadCriteriaReadResult, StructuralLoadCriterionKey, StructuralServiceabilityReadResult } from "@permitzip/bim-pack-structural";
 
-export type { StructuralLoadCriterionKey, StructuralServiceabilityReadResult };
+export type { StructuralLoadCriterionKey, StructuralServiceabilityReadResult, WColumnElementStability, WColumnFlexureAxisResult, WColumnStrengthResult };
 
 export interface StructuralServiceabilityInput {
   /** Optional single beam element id to evaluate; omit to evaluate every beam in the model. */
@@ -324,5 +334,79 @@ function steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string {
   return building.beam(ctx, { ...placement, mark: mark.trim(), ...steelJoistProperties(role, totalLoad, liveLoad) });
 }
 
+export type SteelColumnSectionSpec = WColumnSectionInput;
+export type SteelColumnCheckSpec = WColumnStrengthInput;
+export type SteelColumnBlockSpec = Omit<WColumnStrengthInput, "catalogue" | "designation"> & {
+  readonly section: SteelColumnSectionSpec;
+};
+
+export interface SteelColumnBlock {
+  readonly template: typeof W_COLUMN_SHEET_ID;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
+export interface SteelColumnCheckResult {
+  readonly calc: typeof W_COLUMN_STRENGTH_CALC_ID;
+  readonly result: WColumnStrengthResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
+
+const STEEL_COLUMN_SECTION_KEYS = knownOptionKeys<SteelColumnSectionSpec>({
+  designation: true, source: true, a_in2: true, d_in: true, bf_in: true, tf_in: true, tw_in: true,
+  h_in: true, kdes_in: true, bf_2tf: true, h_tw: true, ix_in4: true, iy_in4: true, rx_in: true, ry_in: true,
+  sx_in3: true, sy_in3: true, zx_in3: true, zy_in3: true, j_in4: true, cw_in6: true, rts_in: true, ho_in: true,
+});
+
+const STEEL_COLUMN_CHECK_KEYS = knownOptionKeys<SteelColumnCheckSpec>({
+  mark: true, design_basis: true, section: true, designation: true, catalogue: true,
+  fy_ksi: true, e_ksi: true, g_ksi: true, lx_ft: true, ly_ft: true, lz_ft: true,
+  kx: true, ky: true, kz: true, lb_ft: true, cb: true, pr_kip: true, mux_kip_ft: true, muy_kip_ft: true,
+});
+
+const STEEL_COLUMN_BLOCK_KEYS = knownOptionKeys<SteelColumnBlockSpec>({
+  mark: true, design_basis: true, section: true,
+  fy_ksi: true, e_ksi: true, g_ksi: true, lx_ft: true, ly_ft: true, lz_ft: true,
+  kx: true, ky: true, kz: true, lb_ft: true, cb: true, pr_kip: true, mux_kip_ft: true, muy_kip_ft: true,
+});
+
+/**
+ * Evaluate a wide-flange steel column per AISC 360-22 Chapter E (compression)
+ * and optional Chapter H1-1 (combined axial + biaxial flexure) via `ctx.calc`.
+ */
+function steelColumnCheck(ctx: ScriptContext, spec: SteelColumnCheckSpec): SteelColumnCheckResult {
+  const helper = "structural.steelColumnCheck";
+  assertKnownOptions(spec, STEEL_COLUMN_CHECK_KEYS, helper);
+  if (spec.section !== undefined) assertKnownOptions(spec.section, STEEL_COLUMN_SECTION_KEYS, `${helper}.section`);
+  const calculation = ctx.calc({ calc: W_COLUMN_STRENGTH_CALC_ID, inputs: spec });
+  if (!calculation.ok) throw new ScriptRunError(`${helper}: ${calculation.reason}`);
+  return {
+    calc: W_COLUMN_STRENGTH_CALC_ID,
+    result: calculation.run.detail as WColumnStrengthResult,
+    calculation,
+  };
+}
+
+/**
+ * Build a live AISC 360-22 steel column calculation sheet block (`struct.w_column_strength`)
+ * for `documents.placeCalcBlock`. Validates fail-closed using the shared schema.
+ */
+function steelColumnBlock(spec: SteelColumnBlockSpec): SteelColumnBlock {
+  const helper = "structural.steelColumnBlock";
+  assertKnownOptions(spec, STEEL_COLUMN_BLOCK_KEYS, helper);
+  if (spec.section === null || typeof spec.section !== "object" || Array.isArray(spec.section)) {
+    throw new ScriptRunError(`${helper}: section must be an explicit doubly-symmetric I-section object.`);
+  }
+  assertKnownOptions(spec.section, STEEL_COLUMN_SECTION_KEYS, `${helper}.section`);
+  const options = wColumnSheetOptions(spec);
+  const back = wColumnInputsFromOptions(options);
+  if ("refused" in back) throw new ScriptRunError(`${helper}: ${back.refused}`);
+  const parsed = wColumnStrengthInputSchema.safeParse(back.inputs);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new ScriptRunError(`${helper}: ${first ? `${first.path.join(".") || "options"}: ${first.message}` : "invalid options"}`);
+  }
+  return { template: W_COLUMN_SHEET_ID, options };
+}
+
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });
+export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, steelColumnCheck, steelColumnBlock, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });

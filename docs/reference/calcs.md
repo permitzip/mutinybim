@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 11/61 (36 cases, 3 edge).
+Reference case coverage: **29/132 calcs** (75 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (41 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 11 / 61 | 36 | 3 |
-| **Total** | **28 / 131** | **70** | **21** |
+| `struct` | 12 / 62 | 41 | 5 |
+| **Total** | **29 / 132** | **75** | **23** |
 
 ## Calculations
 
@@ -135,6 +135,7 @@ Reference case coverage: **28/131 calcs** (70 cases, 21 edge-of-range) — `civi
 | `struct.w_beam_design` | W-beam strength, serviceability, and candidate selection | struct | Model-linked W-shape candidate evaluation using explicit LRFD/ASD required strengths, verified catalogue properties, explicit service loads, and user-selected live and total deflection limits. The read-only calc distinguishes a proven lightest passing candidate from a provisional recommendation. | none yet |
 | `struct.w_beam_strength` | W-shape beam flexure and shear strength | struct | AISC 360-22 major-axis flexure and web shear strength checks for an intact, noncomposite W-shape with explicit LRFD or ASD demands, material, restraint and property-verified section data. | none yet |
 | `struct.w_beam_strength_model` | Model-linked W-beam flexure and shear strength | struct | Resolves a modeled structural steel beam's assigned struct.section and checks the matching row in an explicit property-verified catalogue using caller-supplied LRFD or ASD demands, material and restraint inputs. | none yet |
+| `struct.w_column_strength` | Wide-flange steel column compression & combined axial-flexure (AISC 360-22 Ch. E & H1-1) | struct | AISC 360-22 wide-flange steel column compression (Table B4.1a local stability, Sections E3 flexural buckling, E4 torsional buckling, E7 slender-element reduction) and optional combined axial + biaxial flexure interaction (Eq. H1-1a / H1-1b with Ch. F flexural strengths) in LRFD or ASD. | 5 (5 hand; 2 edge) |
 | `struct.wall_footing` | Wall footing (ACI 318-19) | struct | A continuous strip footing under a concrete or masonry wall, per foot of wall, to ACI 318-19: service soil pressure against the allowable, one-way shear, transverse flexure with required and minimum steel, bar spacing, development, and longitudinal shrinkage and temperature steel; pass or fail per check. | none yet |
 | `struct.wood_anchorage` | Anchors under wood framing (ACI 318-19 Chapter 17) | struct | Anchors for a sill, a hold-down or a post base by ACI 318-19 Chapter 17, at strength level: steel, concrete breakout, pullout of a head or hook, side-face blowout and bond in tension; steel, breakout toward and along the edges, and pryout in shear; the two together; spacing and edge distance. Cracked or uncracked is stated. Loads off the middle of a group, SDC C to F by 17.10, and anchors installed after the pour on the values of the evaluation report you name. Every property is stated with its source, and anything that applies and is not stated makes the result incomplete. | none yet |
 | `struct.wood_beam` | Wood beam (NDS 2018 or 2024, allowable stress design) | struct | A simply supported rectangular wood header, joist, beam or girder, sawn lumber (one or more plies), structural composite lumber or glued laminated timber, by allowable stress design to the NDS, 2018 or the 2024 edition the project records: bending with beam stability, shear, bearing, and live and total deflection against stated limits. The engineer states Fb, Fv, Fc-perp, E and Emin and their source. A design aid. | none yet |

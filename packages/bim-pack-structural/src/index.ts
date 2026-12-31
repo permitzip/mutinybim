@@ -244,6 +244,46 @@ export {
   modeledShearWallSheetSpec,
 } from "./modeled-shear-wall-sheet";
 export { W_BEAM_STRENGTH_CALC, W_BEAM_STRENGTH_CALC_ID, W_BEAM_STRENGTH_CALC_VERSION, W_BEAM_STRENGTH_MODEL_CALC, W_BEAM_STRENGTH_MODEL_CALC_ID, W_BEAM_STRENGTH_MODEL_CALC_VERSION, runWBeamStrength, runWBeamStrengthOnModel, wBeamStrengthInputSchema, wBeamStrengthModelInputSchema, type WBeamStrengthInput, type WBeamStrengthModelInput, type WBeamStrengthResult, type WBeamStrengthStatus, type WBeamStrengthOutcome, type WBeamFlexureState } from "./w-beam-strength";
+export {
+  AISC360_22_COL_EQ,
+  DEFAULT_STEEL_E_KSI,
+  DEFAULT_STEEL_FY_KSI,
+  DEFAULT_STEEL_G_KSI,
+  OMEGA_B,
+  OMEGA_C,
+  PHI_B,
+  PHI_C,
+  W_COLUMN_EXAMPLE,
+  W_COLUMN_SCOPE_NOTE,
+  W_COLUMN_SECOND_ORDER_NOTE,
+  W_COLUMN_STRENGTH_CALC,
+  W_COLUMN_STRENGTH_CALC_ID,
+  W_COLUMN_STRENGTH_CALC_VERSION,
+  runWColumnStrength,
+  wColumnSectionInputSchema,
+  wColumnStrength,
+  wColumnStrengthInputSchema,
+  type BucklingMode,
+  type BucklingRegime,
+  type CompressionElementClass,
+  type FlexureElementClass,
+  type InteractionEquation,
+  type ResolvedWColumnSection,
+  type WColumnElementStability,
+  type WColumnFlexureAxisResult,
+  type WColumnSectionInput,
+  type WColumnStrengthInput,
+  type WColumnStrengthResult,
+} from "./w-column";
+export { W_COLUMN_REFERENCES } from "./w-column-references";
+export {
+  W_COLUMN_SCALAR_KEYS,
+  W_COLUMN_SHEET,
+  W_COLUMN_SHEET_ID,
+  wColumnInputsFromOptions,
+  wColumnSheetOptions,
+  wColumnSheetSpec,
+} from "./w-column-sheet";
 export { W_BEAM_DESIGN_CALC, W_BEAM_DESIGN_CALC_ID, W_BEAM_DESIGN_CALC_VERSION, runWBeamDesign, wBeamDesignInputSchema, type WBeamDesignInput, type WBeamDesignResult, type WBeamCandidateResult, type WBeamCandidateStatus, type WBeamCandidateEvaluation } from "./w-beam-design";
 export { SET_W_BEAM_SECTION_COMMAND, SET_W_BEAM_SECTION_COMMAND_DEF, setWBeamSectionCommandSchema, W_BEAM_SIZING_STATE_KEY, W_BEAM_SIZING_SECTION_KEY, W_BEAM_SIZING_RUN_KEY, W_BEAM_SIZING_CATALOGUE_KEY, W_BEAM_SIZING_REASON_KEY } from "./w-beam-sizing";
 export { ARM_SAMPLE_MM, ARM_STRESS_CAVEAT, MIN_RAM_LEVER_MM, armBodies, armProblems, solveArm, type ArmAnswer, type ArmBox, type ArmCut, type ArmLink, type ArmLinkAnswer, type ArmPoint, type ArmRam, type ArmRamAnswer, type ArmSide, type ArmSpec } from "./arm-stress";

@@ -7073,6 +7073,138 @@ export interface SteelJoistSpec {
   readonly endOffset?: Measure;
   readonly id?: string;
 }
+export interface SteelColumnSectionSpec {
+  readonly designation: string;
+  readonly source?: string;
+  readonly a_in2: number;
+  readonly d_in: number;
+  readonly bf_in: number;
+  readonly tf_in: number;
+  readonly tw_in: number;
+  readonly h_in?: number;
+  readonly kdes_in?: number;
+  readonly bf_2tf?: number;
+  readonly h_tw?: number;
+  readonly ix_in4: number;
+  readonly iy_in4: number;
+  readonly rx_in?: number;
+  readonly ry_in?: number;
+  readonly sx_in3?: number;
+  readonly sy_in3?: number;
+  readonly zx_in3?: number;
+  readonly zy_in3?: number;
+  readonly j_in4: number;
+  readonly cw_in6: number;
+  readonly rts_in?: number;
+  readonly ho_in?: number;
+}
+export interface SteelColumnCheckSpec {
+  readonly mark?: string;
+  readonly design_basis?: "LRFD" | "ASD";
+  readonly section?: SteelColumnSectionSpec;
+  readonly designation?: string;
+  readonly catalogue?: unknown;
+  readonly fy_ksi?: number;
+  readonly e_ksi?: number;
+  readonly g_ksi?: number;
+  readonly lx_ft: number;
+  readonly ly_ft: number;
+  readonly lz_ft?: number;
+  readonly kx?: number;
+  readonly ky?: number;
+  readonly kz?: number;
+  readonly lb_ft?: number;
+  readonly cb?: number;
+  readonly pr_kip: number;
+  readonly mux_kip_ft?: number;
+  readonly muy_kip_ft?: number;
+}
+export interface SteelColumnBlockSpec {
+  readonly mark?: string;
+  readonly design_basis?: "LRFD" | "ASD";
+  readonly section: SteelColumnSectionSpec;
+  readonly fy_ksi?: number;
+  readonly e_ksi?: number;
+  readonly g_ksi?: number;
+  readonly lx_ft: number;
+  readonly ly_ft: number;
+  readonly lz_ft?: number;
+  readonly kx?: number;
+  readonly ky?: number;
+  readonly kz?: number;
+  readonly lb_ft?: number;
+  readonly cb?: number;
+  readonly pr_kip: number;
+  readonly mux_kip_ft?: number;
+  readonly muy_kip_ft?: number;
+}
+export interface SteelColumnBlock {
+  readonly template: "struct.w_column_strength";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export interface WColumnElementStability {
+  readonly lambdaF: number;
+  readonly lambdaRf: number;
+  readonly flangeClass: "nonslender" | "slender";
+  readonly lambdaW: number;
+  readonly lambdaRw: number;
+  readonly webClass: "nonslender" | "slender";
+  readonly slenderApplied: boolean;
+  readonly befIn: number;
+  readonly heIn: number;
+  readonly aeIn2: number;
+  readonly agIn2: number;
+  readonly felFlangeKsi: number | null;
+  readonly felWebKsi: number | null;
+}
+export interface WColumnFlexureAxisResult {
+  readonly demandKipFt: number;
+  readonly nominalKipFt: number;
+  readonly availableKipFt: number;
+  readonly utilization: number;
+  readonly governingLimitState: string;
+  readonly clause: string;
+  readonly flangeClass: "compact" | "noncompact" | "slender";
+  readonly webClass?: "compact" | "noncompact";
+  readonly lpFt?: number;
+  readonly lrFt?: number;
+}
+export interface WColumnStrengthResult {
+  readonly mark: string;
+  readonly designation: string;
+  readonly sectionSource: string;
+  readonly designBasis: "LRFD" | "ASD";
+  readonly fyKsi: number;
+  readonly eKsi: number;
+  readonly gKsi: number;
+  readonly lcRx: number;
+  readonly lcRy: number;
+  readonly maxSlenderness: number;
+  readonly slendernessOver200: boolean;
+  readonly feXKsi: number;
+  readonly feYKsi: number;
+  readonly feZKsi: number;
+  readonly feKsi: number;
+  readonly governingBucklingMode: "strong_axis_x" | "weak_axis_y" | "torsional_z";
+  readonly fyOverFe: number;
+  readonly bucklingRegime: "inelastic" | "elastic";
+  readonly fcrKsi: number;
+  readonly localStability: WColumnElementStability;
+  readonly pnKip: number;
+  readonly pcKip: number;
+  readonly prKip: number;
+  readonly axialRatio: number;
+  readonly flexureX: WColumnFlexureAxisResult | null;
+  readonly flexureY: WColumnFlexureAxisResult | null;
+  readonly interactionEquation: "E1_pure_compression" | "H1-1a" | "H1-1b";
+  readonly interactionDcr: number;
+  readonly passes: boolean;
+}
+export interface SteelColumnCheckResult {
+  readonly calc: "struct.w_column_strength";
+  readonly result: WColumnStrengthResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface ZoneCeilingAssemblySpec { readonly zoneId: string; readonly expected?: { readonly modelId: string; readonly revision: number } }
 export interface ZoneAssemblySource { readonly id: string; readonly version: number; readonly kind: string }

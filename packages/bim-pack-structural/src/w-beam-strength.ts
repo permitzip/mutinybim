@@ -187,7 +187,7 @@ function propertyCitation(catalogue: SteelCatalogue, shape: SteelShape, key: Ste
   };
 }
 
-function f2Ltb(E: number, Fy: number, Sx: number, Mp: number, ry: number, rts: number, J: number, ho: number, Lb: number, Cb: number): { nominal: number; Lp: number; Lr: number; fcr: number | null } {
+export function f2Ltb(E: number, Fy: number, Sx: number, Mp: number, ry: number, rts: number, J: number, ho: number, Lb: number, Cb: number): { nominal: number; Lp: number; Lr: number; fcr: number | null } {
   if (![Sx, Mp, ry, rts, J, ho, Lb, Cb].every((value) => Number.isFinite(value) && value > 0)) throw new Error("AISC F2 LTB needs finite positive verified section properties, unbraced length, and Cb.");
   const Lp = 1.76 * ry * Math.sqrt(E / Fy);
   const ratio = J / (Sx * ho);
@@ -203,7 +203,7 @@ function f2Ltb(E: number, Fy: number, Sx: number, Mp: number, ry: number, rts: n
   return { nominal: Math.min(fcr * Sx, Mp), Lp, Lr, fcr };
 }
 
-function f4Ltb(E: number, Fy: number, Sxc: number, Myc: number, Rpc: number, FL: number, rt: number, J: number, ho: number, Lb: number, Cb: number): { nominal: number; Lp: number; Lr: number; fcr: number | null } {
+export function f4Ltb(E: number, Fy: number, Sxc: number, Myc: number, Rpc: number, FL: number, rt: number, J: number, ho: number, Lb: number, Cb: number): { nominal: number; Lp: number; Lr: number; fcr: number | null } {
   if (![Sxc, Myc, Rpc, FL, rt, Lb, Cb].every((value) => Number.isFinite(value) && value > 0) || !(Number.isFinite(J) && J >= 0)) throw new Error("AISC F4 LTB needs finite positive verified properties, unbraced length, and Cb.");
   if (J > 0 && !(Number.isFinite(ho) && ho > 0)) throw new Error("AISC F4 LTB needs a finite positive verified ho when J is used.");
   const Lp = 1.1 * rt * Math.sqrt(E / Fy);

@@ -7,6 +7,8 @@ Read project-level Structural Load Criteria by stable model level ID through the
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`structural.steelJoist`](#structuralsteeljoist): Place one open-web steel joist or joist girder for coordination.
+- [`structural.steelColumnCheck`](#structuralsteelcolumncheck): Evaluate a wide-flange (doubly-symmetric I-shape) steel column per AISC 360-22 Chapter E (Table B4.1a local stability, Sections E3 flexural buckling, E4 torsional buckling, E7 slender-element effective area) and optional combined axial compression + biaxial flexure interaction per Section H1.1 (Eq.
+- [`structural.steelColumnBlock`](#structuralsteelcolumnblock): Build a live AISC 360-22 steel column calculation sheet block (`struct.w_column_strength`) for `documents.placeCalcBlock`.
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
@@ -182,7 +184,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## structural.steelJoist
 
-Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.joist_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.
+Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.steel_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.
 
 ```ts
 steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
@@ -222,6 +224,67 @@ export default defineScript({
     ctx.report("Specified gravity loads", { joist, girder, rows: documents.scheduleRows(ctx, name).rows.map(r => r.cells) });
     ctx.note({ publicNote: "Show a joist and girder as clearance envelopes. Loads are stated for coordination only." });
     ctx.label("Open-web steel joists and specified loads");
+  },
+});
+```
+
+</details>
+
+## structural.steelColumnCheck
+
+Evaluate a wide-flange (doubly-symmetric I-shape) steel column per AISC 360-22 Chapter E (Table B4.1a local stability, Sections E3 flexural buckling, E4 torsional buckling, E7 slender-element effective area) and optional combined axial compression + biaxial flexure interaction per Section H1.1 (Eq. H1-1a / H1-1b with Chapter F major- and minor-axis flexural capacities) in LRFD or ASD. Supply explicit `section` properties or a property-verified `catalogue` lookup table + `designation`. Required strengths `pr_kip`, `mux_kip_ft`, `muy_kip_ft` are caller-supplied second-order demands; no load combinations or B1/B2 amplification are fabricated. Read only; invokes `struct.w_column_strength` via `ctx.calc`.
+
+```ts
+steelColumnCheck(ctx: ScriptContext, spec: SteelColumnCheckSpec): SteelColumnCheckResult
+```
+
+Topics: structural, steel column, wide flange, W-shape, column compression, AISC 360, AISC 360-22, Chapter E, Section E3, Section E4, Section E7, flexural buckling, torsional buckling, slender element, combined axial flexure, beam-column, H1-1, H1-1a, H1-1b, LRFD, ASD, struct.w_column_strength
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const check = structural.steelColumnCheck(ctx, {
+      mark: "C-1", design_basis: "LRFD", fy_ksi: 50, e_ksi: 29000, lx_ft: 14, ly_ft: 14, pr_kip: 400, mux_kip_ft: 200, muy_kip_ft: 50,
+      section: { designation: "W14X90", a_in2: 26.5, d_in: 14.0, bf_in: 14.5, tf_in: 0.71, tw_in: 0.44, bf_2tf: 10.2, h_tw: 25.9, ix_in4: 999, iy_in4: 362, rx_in: 6.14, ry_in: 3.7, sx_in3: 143, sy_in3: 49.9, zx_in3: 157, zy_in3: 75.6, j_in4: 4.06, cw_in6: 16000, rts_in: 4.11, ho_in: 13.3 },
+    });
+    ctx.report("Steel column check", { pcKip: check.result.pcKip, equation: check.result.interactionEquation, dcr: check.result.interactionDcr, passes: check.result.passes });
+  },
+});
+```
+
+</details>
+
+## structural.steelColumnBlock
+
+Build a live AISC 360-22 steel column calculation sheet block (`struct.w_column_strength`) for `documents.placeCalcBlock`. Validates options and section geometry fail-closed using the exact same schema and solver as `structural.steelColumnCheck` so script checks and printed sheets never diverge. Pass `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { title, options: block.options })`.
+
+```ts
+steelColumnBlock(spec: SteelColumnBlockSpec): SteelColumnBlock
+```
+
+Topics: structural, steel column, calc block, calculation sheet, AISC 360-22, H1-1, compression, wide flange, W-shape, struct.w_column_strength, placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.steelColumnBlock({
+      mark: "C-1", design_basis: "LRFD", fy_ksi: 50, e_ksi: 29000, lx_ft: 14, ly_ft: 14, pr_kip: 400, mux_kip_ft: 200, muy_kip_ft: 50,
+      section: { designation: "W14X90", a_in2: 26.5, d_in: 14.0, bf_in: 14.5, tf_in: 0.71, tw_in: 0.44, bf_2tf: 10.2, h_tw: 25.9, ix_in4: 999, iy_in4: 362, rx_in: 6.14, ry_in: 3.7, sx_in3: 143, sy_in3: 49.9, zx_in3: 157, zy_in3: 75.6, j_in4: 4.06, cw_in6: 16000, rts_in: 4.11, ho_in: 13.3 },
+    });
+    const sheet = documents.sheet(ctx, { number: "S-792", name: "STEEL COLUMN CHECK" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(30), y: units.mm(30) }, { title: "STEEL COLUMN C-1 (W14X90)", options: block.options });
   },
 });
 ```
