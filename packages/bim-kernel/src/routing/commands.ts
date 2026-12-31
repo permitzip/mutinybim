@@ -2,7 +2,7 @@ import { canonicalJson } from "../canonical";
 import { z } from "zod";
 import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { finish, guard, refuse, registerEditHook, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
-import { KernelError, TrackedReader, requireKind } from "../model";
+import { KernelError, TrackedReader, requireKind, requireLivePartType } from "../model";
 import { systemKindSchema, type SystemKind } from "../parts";
 import { DISCIPLINES_REGISTRY_FEATURE } from "../disciplines/types";
 import { GLOBAL_PARTITION, PARTITION_DISCIPLINES_FEATURE, storedDiscipline } from "../partition";
@@ -312,7 +312,7 @@ class RouteBuilder {
         }
         const part = requireKind(target, "part");
         const name = partLabelOf(this.working, part);
-        const type = requireKind(this.reader.get(part.typeId), "part_type");
+        const type = requireLivePartType(this.reader.get(part.typeId), `routing from ${name}`);
         const w = this.inFrame(partConnector(part, type, ep.connectorId), part.levelId, level);
         if (!w) refuse("element_not_found", `${name} has no connector ${ep.connectorId}`, [part.id]);
         const conn = w.connector;
