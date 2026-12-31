@@ -21,7 +21,7 @@ import {
 
 export const ASCE7_SNOW_LOADS_SHEET_ID = ASCE7_SNOW_LOADS_CALC_ID;
 
-export const ASCE7_SNOW_SOURCED_KEYS = ["pg_psf", "winter_wind_parameter_w2", "provided_capacity_psf"] as const;
+export const ASCE7_SNOW_SOURCED_KEYS = ["pg_psf", "heated_ct", "winter_wind_parameter_w2", "provided_capacity_psf"] as const;
 export const ASCE7_SNOW_SCALAR_KEYS = [
   "risk_category",
   "terrain_category",
@@ -79,6 +79,10 @@ export function asce7SnowLoadsSheetOptions(
     roof_geometry: i.roof_geometry,
     surface_type: i.surface_type,
   };
+  if (i.heated_ct !== undefined) {
+    options.heated_ct = i.heated_ct.value;
+    options.heated_ct_source = i.heated_ct.source;
+  }
   if (i.mark !== undefined) options.mark = i.mark;
   if (i.roof_slope_deg !== undefined) options.roof_slope_deg = i.roof_slope_deg;
   if (i.roof_pitch_in_per_ft !== undefined) options.roof_pitch_in_per_ft = i.roof_pitch_in_per_ft;
@@ -109,7 +113,7 @@ export function asce7SnowLoadsInputsFromOptions(
     .sort();
   if (unknown.length > 0) {
     return {
-      refused: `The ASCE 7-22 snow load block doesn't take ${unknown.join(", ")}: give pg_psf/pg_psf_source, risk_category, terrain_category, roof_exposure, thermal_condition, and optional roof_geometry, roof_slope_deg or roof_pitch_in_per_ft, surface_type, warm_slippery_qualified, eave_to_ridge_ft, simple_prismatic_members, winter_wind_parameter_w2/winter_wind_parameter_w2_source, step_height_ft, upper_roof_fetch_ft, lower_roof_fetch_ft, provided_capacity_psf/provided_capacity_psf_source, mark`,
+      refused: `The ASCE 7-22 snow load block doesn't take ${unknown.join(", ")}: give pg_psf/pg_psf_source, risk_category, terrain_category, roof_exposure, thermal_condition, heated_ct/ heated_ct_source for heated roofs, and optional roof_geometry, roof_slope_deg or roof_pitch_in_per_ft, surface_type, warm_slippery_qualified, eave_to_ridge_ft, simple_prismatic_members, winter_wind_parameter_w2/winter_wind_parameter_w2_source, step_height_ft, upper_roof_fetch_ft, lower_roof_fetch_ft, provided_capacity_psf/provided_capacity_psf_source, mark`,
     };
   }
   const inputs: Record<string, unknown> = {};
@@ -160,7 +164,7 @@ export function asce7SnowLoadsSheetSpec(request: CalcSheetBuildRequest): CalcShe
   const inputs: CalcSheetInput[] = [
     given("pg", `Ground snow pg (RC ${r.riskCategory}, no Is)`, "psf", i.pg_psf),
     typed("ce", "Exposure factor Ce", "1", r.ce, `Table 7.3-1: Terrain ${r.terrainCategory}, ${r.roofExposure.replace(/_/g, " ")}`, 2),
-    typed("ct", "Thermal factor Ct", "1", r.ct, `Table 7.3-2: ${r.thermalCondition.replace(/_/g, " ")}`, 2),
+    i.heated_ct ? given("ct", "Heated roof thermal factor Ct", "1", i.heated_ct) : typed("ct", "Thermal factor Ct", "1", r.ct, `Table 7.3-2: ${r.thermalCondition.replace(/_/g, " ")}`, 2),
     typed("cs", "Slope factor Cs", "1", roundTo(r.cs, 4), `${roundTo(r.roofSlopeDeg, 2)} deg (${roundTo(r.roofPitchInPerFt, 2)}/12), ${r.csCurve}`, 4),
     typed("gamma", "Snow density gamma", "lb/ft3", roundTo(r.gammaPcf, 2), `Eq. ${EQ.snowDensity}: min(0.13 pg + 14, 30)`, 2),
   ];

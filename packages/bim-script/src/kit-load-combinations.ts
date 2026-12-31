@@ -61,11 +61,11 @@ export interface LoadCombinationEnvelopeSpec {
   readonly loads: LoadCombinationLoadsSpec;
   /** Evaluate wind in both +W and -W directions (default true). */
   readonly reversibleWind?: boolean;
-  /** Companion live-load factor f1 in LRFD Comb. 3, 4 and 6 (§2.3.1 Exception 1): 0.5 (default) or 1. */
+  /** Companion live-load factor f1 in LRFD Comb. 3, 4 and 6 (§2.3.1 Exception 1): 1 by default. Use 0.5 only where the exception applies. */
   readonly liveFactorInCompanion?: 0.5 | 1;
   /** Companion snow-load factor f2 in LRFD seismic Comb. 6: 0.15 (default per ASCE 7-22 §2.3.6), or 0.2 | 0.5 | 0.7. */
   readonly snowFactorInSeismic?: 0.15 | 0.2 | 0.5 | 0.7;
-  /** Design spectral acceleration S_DS (g) for vertical seismic effect Ev = 0.2·S_DS·D (§12.4.2.2). */
+  /** Required with Eh. Design spectral acceleration S_DS (g) for vertical seismic effect Ev = 0.2·S_DS·D (§12.4.2.2). */
   readonly sds?: LoadCombinationSourced;
   /** Redundancy factor rho (1.0 or 1.3 per ASCE 7-22 §12.3.4). */
   readonly rho?: LoadCombinationSourced;

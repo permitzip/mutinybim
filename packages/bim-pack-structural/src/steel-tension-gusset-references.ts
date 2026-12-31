@@ -187,6 +187,7 @@ export const STEEL_TENSION_GUSSET_REFERENCES: readonly CalcReferenceCase[] = [
       connection_type: "bolted",
       tu_kip: 100,
       pu_comp_kip: 120,
+      brace_pn_kip: { value: 155, source: "Illustrative Chapter E brace capacity" },
       ag_in2: 4.0,
       t_brace_in: 0.5,
       x_bar_in: 0,

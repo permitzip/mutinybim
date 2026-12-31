@@ -90,7 +90,13 @@ describe("structural.loadCombinationEnvelope & structural.loadCombinationsBlock"
     if ("refused" in spec) throw new Error(spec.refused);
     const ev = evaluateCalcSheet(empty, spec, { tables: { table: () => null }, limits: {} });
     if ("refused" in ev) throw new Error(ev.refused);
-    expect(ev.values.lrfd_governing_max).toBeCloseTo(161, 2);
+    // No exception requested on this second block. Use all 20 kip of L.
+    expect(ev.values.lrfd_governing_max).toBeCloseTo(1.4 * 50 + 20 + 0.15 * 20 + 1.3 * 60, 2);
+    const reduced = loadCombinationsSheetSpec({ options: { ...block.options, live_factor_in_companion: 0.5 } });
+    if ("refused" in reduced) throw new Error(reduced.refused);
+    const selected = evaluateCalcSheet(empty, reduced, { tables: { table: () => null }, limits: {} });
+    if ("refused" in selected) throw new Error(selected.refused);
+    expect(selected.values.lrfd_governing_max).toBeCloseTo(161, 2);
   });
 
   it("refuses unknown top-level and nested option keys before invoking ctx.calc", () => {

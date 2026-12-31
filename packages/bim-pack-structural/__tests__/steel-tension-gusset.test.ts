@@ -94,6 +94,7 @@ describe("struct.steel_tension_gusset — AISC 360-22 Ch. D, E & J", () => {
         ...BOLTED_PASS,
         t_gusset_in: 0.75,
         pu_comp_kip: 150,
+        brace_pn_kip: { value: 60, source: "Illustrative member buckling capacity" },
         whitmore_buckling_length_in: 6.0,
         k_gusset: 0.65,
       }),
@@ -102,7 +103,9 @@ describe("struct.steel_tension_gusset — AISC 360-22 Ch. D, E & J", () => {
     expect(stocky.detail.gussetKlOverR).toBeCloseTo(18.013, 2);
     expect(stocky.detail.gussetFcrKsi).toBe(50);
     expect(stocky.detail.gussetCompPhiPnKip).toBeCloseTo(stocky.detail.gussetWhitmoreYieldPhiRnKip, 4);
-    expect(stocky.detail.passes).toBe(true);
+    expect(stocky.detail.checks.find(c => c.id === "brace_compression")).toMatchObject({ phiRnKip: 54, demandKip: 150, passes: false });
+    expect(stocky.detail.passes).toBe(false);
+    expect(steelTensionGussetInputSchema.safeParse({ ...BOLTED_PASS, pu_comp_kip: 50, k_gusset: 0.65, whitmore_buckling_length_in: 6 }).success).toBe(false);
 
     // Slender gusset: t_g = 0.375 in => r_g = 0.10825 in, K = 1.2, L_avg = 16.0 in => KL/r_g = 177.36 > 4.71*sqrt(29000/50) = 113.43
     const slender = runSteelTensionGusset(
@@ -110,6 +113,7 @@ describe("struct.steel_tension_gusset — AISC 360-22 Ch. D, E & J", () => {
         ...BOLTED_PASS,
         t_gusset_in: 0.375,
         pu_comp_kip: 50,
+        brace_pn_kip: { value: 60, source: "Illustrative member buckling capacity" },
         whitmore_buckling_length_in: 16.0,
         k_gusset: 1.2,
       }),

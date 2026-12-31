@@ -134,6 +134,8 @@ export const steelTensionGussetInputSchema = z
     tu_kip: z.number().finite().positive().max(1e6),
     /** Optional factored compression demand Pu (kip, LRFD) for reversible brace / Thornton gusset buckling. */
     pu_comp_kip: z.number().finite().min(0).max(1e6).optional(),
+    /** Governing nominal Chapter E compressive strength of this brace including its slenderness and restraint. */
+    brace_pn_kip: sourced(z.number().finite().positive()).optional(),
 
     // Brace properties
     /** Brace gross cross-sectional area Ag (in^2). */
@@ -265,6 +267,10 @@ export const steelTensionGussetInputSchema = z
     }
     const puComp = i.pu_comp_kip ?? 0;
     if (puComp > 0) {
+      if (!i.brace_pn_kip || i.brace_pn_kip.value > i.ag_in2 * i.fy_brace_ksi) {
+        ctx.addIssue({ code: "custom", path: ["brace_pn_kip"], message:
+          "Give the governing AISC Chapter E nominal compression strength Pn of the brace and its source. Pn cannot exceed Ag × Fy." });
+      }
       if (i.whitmore_buckling_length_in === undefined && l123Count !== 3) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -682,6 +688,7 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
   checkFinite(braceYieldPhiPnKip, braceRupturePhiPnKip, braceBlockShearPhiRnKip);
 
   // Limit State 4: Fastener Strength (Bolted or Welded)
+  const fastenerDemand = Math.max(tu, puComp);
   let boltShearRn: number | null = null;
   let boltShearPhiRnKip: number | null = null;
   let braceBearingRn: number | null = null;
@@ -782,10 +789,10 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
         phi: 0.75,
         rnKip: boltShearRn,
         phiRnKip: boltShearPhiRnKip,
-        demandKip: tu,
-        dcr: tu / boltShearPhiRnKip,
+        demandKip: fastenerDemand,
+        dcr: fastenerDemand / boltShearPhiRnKip,
         status: "checked",
-        passes: tu <= boltShearPhiRnKip + 1e-12,
+        passes: fastenerDemand <= boltShearPhiRnKip + 1e-12,
       },
       {
         id: "brace_bolt_bearing",
@@ -794,10 +801,10 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
         phi: 0.75,
         rnKip: braceBearingRn,
         phiRnKip: braceBearingPhiRnKip,
-        demandKip: tu,
-        dcr: tu / braceBearingPhiRnKip,
+        demandKip: fastenerDemand,
+        dcr: fastenerDemand / braceBearingPhiRnKip,
         status: "checked",
-        passes: tu <= braceBearingPhiRnKip + 1e-12,
+        passes: fastenerDemand <= braceBearingPhiRnKip + 1e-12,
       },
       {
         id: "gusset_bolt_bearing",
@@ -806,10 +813,10 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
         phi: 0.75,
         rnKip: gussetBearingRn,
         phiRnKip: gussetBearingPhiRnKip,
-        demandKip: tu,
-        dcr: tu / gussetBearingPhiRnKip,
+        demandKip: fastenerDemand,
+        dcr: fastenerDemand / gussetBearingPhiRnKip,
         status: "checked",
-        passes: tu <= gussetBearingPhiRnKip + 1e-12,
+        passes: fastenerDemand <= gussetBearingPhiRnKip + 1e-12,
       },
       {
         id: "bolt_group_combined",
@@ -818,10 +825,10 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
         phi: 0.75,
         rnKip: boltGroupCombinedRn,
         phiRnKip: boltGroupCombinedPhiRnKip,
-        demandKip: tu,
-        dcr: tu / boltGroupCombinedPhiRnKip,
+        demandKip: fastenerDemand,
+        dcr: fastenerDemand / boltGroupCombinedPhiRnKip,
         status: "checked",
-        passes: tu <= boltGroupCombinedPhiRnKip + 1e-12,
+        passes: fastenerDemand <= boltGroupCombinedPhiRnKip + 1e-12,
       },
     );
   } else {
@@ -856,10 +863,10 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
         phi: 0.75,
         rnKip: filletWeldRn,
         phiRnKip: filletWeldPhiRnKip,
-        demandKip: tu,
-        dcr: tu / filletWeldPhiRnKip,
+        demandKip: fastenerDemand,
+        dcr: fastenerDemand / filletWeldPhiRnKip,
         status: "checked",
-        passes: tu <= filletWeldPhiRnKip + 1e-12,
+        passes: fastenerDemand <= filletWeldPhiRnKip + 1e-12,
       },
       {
         id: "brace_base_metal_shear",
@@ -868,10 +875,10 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
         phi: braceBmYieldGov ? 1.0 : 0.75,
         rnKip: braceBmYieldGov ? 0.6 * i.fy_brace_ksi * aBmBrace : 0.6 * i.fu_brace_ksi * aBmBrace,
         phiRnKip: braceBaseMetalPhiRnKip,
-        demandKip: tu,
-        dcr: tu / braceBaseMetalPhiRnKip,
+        demandKip: fastenerDemand,
+        dcr: fastenerDemand / braceBaseMetalPhiRnKip,
         status: "checked",
-        passes: tu <= braceBaseMetalPhiRnKip + 1e-12,
+        passes: fastenerDemand <= braceBaseMetalPhiRnKip + 1e-12,
       },
       {
         id: "gusset_base_metal_shear",
@@ -880,10 +887,10 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
         phi: gussetBmYieldGov ? 1.0 : 0.75,
         rnKip: gussetBmYieldGov ? 0.6 * i.fy_gusset_ksi * aBmGusset : 0.6 * i.fu_gusset_ksi * aBmGusset,
         phiRnKip: gussetBaseMetalPhiRnKip,
-        demandKip: tu,
-        dcr: tu / gussetBaseMetalPhiRnKip,
+        demandKip: fastenerDemand,
+        dcr: fastenerDemand / gussetBaseMetalPhiRnKip,
         status: "checked",
-        passes: tu <= gussetBaseMetalPhiRnKip + 1e-12,
+        passes: fastenerDemand <= gussetBaseMetalPhiRnKip + 1e-12,
       },
     );
   }
@@ -1008,6 +1015,13 @@ export function steelTensionGusset(i: z.output<typeof steelTensionGussetInputSch
   let gussetCompPhiPnKip: number | null = null;
 
   if (puComp > 0) {
+    const pn = req(i.brace_pn_kip, "brace_pn_kip").value;
+    const strength = 0.9 * pn;
+    checks.push({
+      id: "brace_compression", label: "Brace compression", clause: "AISC 360-22 §E1",
+      phi: 0.9, rnKip: pn, phiRnKip: strength, demandKip: puComp, dcr: puComp / strength,
+      status: "checked", passes: puComp <= strength,
+    });
     thorntonLengthIn =
       i.whitmore_buckling_length_in !== undefined
         ? i.whitmore_buckling_length_in
@@ -1134,6 +1148,8 @@ export function runSteelTensionGusset(i: z.output<typeof steelTensionGussetInput
   const r = steelTensionGusset(i);
   const uCite: CalcCitation = i.u_override ? givenCite("U", i.u_override, "code") : CITE_SHEAR_LAG;
 
+  const compressionCites = [aisc("§E1", "Brace compression strength = 0.90 Pn"),
+    ...(i.brace_pn_kip ? [givenCite("Pn", i.brace_pn_kip, "design_criteria")] : [])];
   const values: CalcValueRow[] = [
     { key: "connection_length_in", label: "Connection length l", value: roundTo(r.connectionLengthIn, 4), unit: "in", cite: [CITE_SHEAR_LAG, CITE_WHITMORE_WIDTH] },
     { key: "brace_an_in2", label: "Brace net area An", value: roundTo(r.braceAnIn2, 4), unit: "in2", cite: [CITE_NET_AREA] },
@@ -1141,6 +1157,9 @@ export function runSteelTensionGusset(i: z.output<typeof steelTensionGussetInput
     { key: "brace_ae_in2", label: "Brace effective net area Ae", value: roundTo(r.braceAeIn2, 4), unit: "in2", cite: [CITE_BRACE_RUPTURE, uCite] },
     { key: "slenderness_ratio", label: "Brace slenderness ratio L/r", value: r.slendernessRatio !== null ? roundTo(r.slendernessRatio, 2) : null, unit: r.slendernessRatio !== null ? "ratio" : null, cite: [CITE_SLENDERNESS] },
     { key: "slenderness_ok", label: "Brace slenderness L/r <= 300", value: r.slendernessOk, unit: null, cite: [CITE_SLENDERNESS] },
+    { key: "brace_compression_phi_pn_kip", label: "Brace compression phi*Pn",
+      value: i.brace_pn_kip ? roundTo(i.brace_pn_kip.value * 0.9, 2) : null,
+      unit: i.brace_pn_kip ? "kip" : null, cite: compressionCites },
     { key: "brace_yield_phi_pn_kip", label: "Brace tensile yielding phi*Pn", value: roundTo(r.braceYieldPhiPnKip, 2), unit: "kip", cite: [CITE_BRACE_YIELD] },
     { key: "brace_rupture_phi_pn_kip", label: "Brace tensile rupture phi*Pn", value: roundTo(r.braceRupturePhiPnKip, 2), unit: "kip", cite: [CITE_BRACE_RUPTURE, CITE_NET_AREA, uCite] },
     { key: "brace_block_shear_phi_rn_kip", label: "Brace block shear phi*Rn", value: roundTo(r.braceBlockShearPhiRnKip, 2), unit: "kip", cite: [CITE_BLOCK_SHEAR] },
@@ -1227,7 +1246,7 @@ export function runSteelTensionGusset(i: z.output<typeof steelTensionGussetInput
       issues.push({
         severity: "error",
         message: `${row.label} (${row.clause}) FAILS: demand ${roundTo(row.demandKip, 2)} kip exceeds phi*Rn = ${roundTo(row.phiRnKip, 2)} kip (DCR = ${roundTo(row.dcr, 4)}).`,
-        cite: [CITE_BRACE_YIELD],
+        cite: row.id === "brace_compression" ? compressionCites : [CITE_BRACE_YIELD],
       });
     }
   }

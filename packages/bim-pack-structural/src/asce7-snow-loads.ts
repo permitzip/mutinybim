@@ -154,6 +154,8 @@ export const asce7SnowLoadsInputSchema = z
     roof_exposure: z.enum(SNOW_ROOF_EXPOSURES),
     /** Structure thermal condition (ASCE 7-22 Table 7.3-2). */
     thermal_condition: z.enum(SNOW_THERMAL_CONDITIONS),
+    /** Heated roofs require a project Ct for the insulation and ventilation condition (§7.3.2). */
+    heated_ct: sourced(z.number().finite().min(1).max(1.2)).optional(),
     /** Roof geometry: flat, gable, or shed (monoslope). Defaults to "flat". */
     roof_geometry: z.enum(SNOW_ROOF_GEOMETRIES).default("flat"),
     /** Roof slope angle in degrees (mutually exclusive with roof_pitch_in_per_ft; defaults to 0°). */
@@ -181,6 +183,10 @@ export const asce7SnowLoadsInputSchema = z
   })
   .strict()
   .superRefine((i, ctx) => {
+    if ((i.thermal_condition === "heated") !== (i.heated_ct !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["heated_ct"], message:
+        "For heated roofs only, give heated_ct with its source for the actual insulation and ventilation condition (§7.3.2)." });
+    }
     if (ASCE7_22_EXPOSURE_FACTOR[i.terrain_category][i.roof_exposure] === null) {
       ctx.addIssue({
         code: "custom",
@@ -249,7 +255,8 @@ export function roofSlopeFactorCs(
 /** ASCE 7-22 Eq. 7.6-1 closed-form snow drift height hd (ft). */
 export function driftHeightEq761Ft(pgPsf: number, fetchFt: number, w2: number, gammaPcf: number): number {
   if (pgPsf <= 0 || fetchFt <= 0 || w2 <= 0) return 0;
-  const val = 1.5 * Math.sqrt((pgPsf ** 0.74 * fetchFt ** 0.7 * w2 ** 1.7) / gammaPcf);
+  // The drift equation uses at least 20 ft of fetch even on a shorter roof.
+  const val = 1.5 * Math.sqrt((pgPsf ** 0.74 * Math.max(20, fetchFt) ** 0.7 * w2 ** 1.7) / gammaPcf);
   if (!Number.isFinite(val)) throw new CalcRangeError();
   return val;
 }
@@ -330,7 +337,8 @@ export function asce7SnowLoads(i: Asce7SnowLoadsParsed): Asce7SnowLoadsResult {
   const pg = i.pg_psf.value;
   const ce = ASCE7_22_EXPOSURE_FACTOR[i.terrain_category][i.roof_exposure];
   if (ce === null) throw new CalcRangeError();
-  const ct = ASCE7_22_THERMAL_FACTOR[i.thermal_condition];
+  const ct = i.thermal_condition === "heated" ? i.heated_ct?.value : ASCE7_22_THERMAL_FACTOR[i.thermal_condition];
+  if (ct === undefined) throw new CalcRangeError();
 
   const roofSlopeDeg =
     i.roof_slope_deg !== undefined
@@ -621,14 +629,15 @@ export function runAsce7SnowLoads(i: Asce7SnowLoadsParsed): Output {
     : SNOW_W2_DEFAULT_CITE;
   const capCite = i.provided_capacity_psf ? givenCite("Capacity", i.provided_capacity_psf, "design_criteria") : null;
 
-  const flatCites = [SNOW_FLAT_CITE, SNOW_CE_CITE, SNOW_CT_CITE, pgCite];
+  const ctCites = i.heated_ct ? [SNOW_CT_CITE, givenCite("Ct", i.heated_ct, "design_criteria")] : [SNOW_CT_CITE];
+  const flatCites = [SNOW_FLAT_CITE, SNOW_CE_CITE, ...ctCites, pgCite];
   const slopedCites = [SNOW_SLOPED_CITE, ...flatCites];
   const densityCites = [SNOW_DENSITY_CITE, pgCite];
   const driftCites = [SNOW_DRIFT_CITE, SNOW_DENSITY_CITE, pgCite, w2Cite];
 
   const values: CalcValueRow[] = [
     { key: "ce", label: `Exposure factor Ce (Terrain ${r.terrainCategory}, ${r.roofExposure.replace(/_/g, " ")})`, value: r.ce, unit: null, cite: [SNOW_CE_CITE] },
-    { key: "ct", label: `Thermal factor Ct (${r.thermalCondition.replace(/_/g, " ")})`, value: r.ct, unit: null, cite: [SNOW_CT_CITE] },
+    { key: "ct", label: `Thermal factor Ct (${r.thermalCondition.replace(/_/g, " ")})`, value: r.ct, unit: null, cite: ctCites },
     { key: "pf", label: `Flat roof snow load pf (Eq. ${EQ.flatRoof}, Risk Cat ${r.riskCategory}, no Is)`, value: roundTo(r.pfPsf, 2), unit: "psf", cite: flatCites },
     { key: "cs", label: `Roof slope factor Cs (${roundTo(r.roofSlopeDeg, 2)}°, ${r.csCurve})`, value: roundTo(r.cs, 4), unit: null, cite: [SNOW_SLOPED_CITE] },
     { key: "ps", label: `Balanced sloped roof snow load ps (Eq. ${EQ.slopedRoof})`, value: roundTo(r.psPsf, 2), unit: "psf", cite: slopedCites },
@@ -764,6 +773,7 @@ export const ASCE7_SNOW_LOADS_EXAMPLE: Asce7SnowLoadsInput = {
   terrain_category: "C",
   roof_exposure: "partially_exposed",
   thermal_condition: "heated",
+  heated_ct: { value: 1, source: "Worked example heated roof insulation and ventilation, ASCE 7-22 §7.3.2" },
   roof_geometry: "flat",
   roof_slope_deg: 0,
   surface_type: "all_other",

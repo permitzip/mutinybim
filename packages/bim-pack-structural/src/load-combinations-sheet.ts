@@ -261,14 +261,15 @@ export function loadCombinationsSheetSpec(request: CalcSheetBuildRequest): CalcS
   const citations: CalcSheetSpec["citations"][number][] = [
     ...(r.lrfd ? [{ section: "ASCE/SEI 7 2.3.1 & 2.3.6", edition: "7-22", note: `Strength design (LRFD) combinations; companion live factor f1 = ${r.liveFactorInCompanion}; seismic snow factor f2 = ${r.snowFactorInSeismicLrfd}` }] : []),
     ...(r.asd ? [{ section: "ASCE/SEI 7 2.4.1 & 2.4.5", edition: "7-22", note: `Allowable stress design (ASD) combinations; seismic snow factor = ${r.snowFactorInSeismicAsd}` }] : []),
+    ...(i.loads.H !== undefined && i.earth_factor === undefined
+      ? [{ section: "ASCE/SEI 7 2.3.1 & 2.4.1", edition: "7-22", note: "Resisting H assumes permanent earth pressure. For removable pressure set the minimum factor to zero." }]
+      : []),
     ...(i.loads.Eh !== undefined
       ? [
           {
             section: "ASCE/SEI 7 12.4.2.2 & 12.3.4",
             edition: "7-22",
-            note: r.evIncluded
-              ? `Vertical seismic Ev = 0.2 x ${r.sds} x D included; redundancy rho = ${r.rho}${r.rhoDefaulted ? " (defaulted; verify 12.3.4)" : ""}`
-              : `Not checked: sds omitted so vertical seismic Ev is not included; redundancy rho = ${r.rho}${r.rhoDefaulted ? " (defaulted; verify 12.3.4)" : ""}`,
+            note: `Vertical seismic Ev = 0.2 x ${r.sds} x D included; redundancy rho = ${r.rho}${r.rhoDefaulted ? " (defaulted; verify 12.3.4)" : ""}`,
           },
         ]
       : []),

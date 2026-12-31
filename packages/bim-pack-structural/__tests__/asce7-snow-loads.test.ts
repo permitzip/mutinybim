@@ -31,6 +31,7 @@ const BASE_INPUT: Asce7SnowLoadsInput = {
   terrain_category: "C",
   roof_exposure: "partially_exposed",
   thermal_condition: "heated",
+  heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
   roof_geometry: "flat",
   roof_slope_deg: 0,
   surface_type: "all_other",
@@ -44,6 +45,15 @@ const BASE_INPUT: Asce7SnowLoadsInput = {
 const parseAndRun = (input: Asce7SnowLoadsInput) => runAsce7SnowLoads(asce7SnowLoadsInputSchema.parse(input));
 
 describe("struct.asce7_snow_loads (ASCE 7-22 Chapter 7)", () => {
+  it("applies the 20 ft drift fetch minimum and uses the heated roof project factor", () => {
+    const drift = (fetch: number) => driftHeightEq761Ft(40, fetch, 0.55, 19.2);
+    expect(drift(10)).toBe(drift(20));
+    expect(drift(21)).toBeGreaterThan(drift(20));
+    expect(asce7SnowLoadsInputSchema.safeParse({ ...BASE_INPUT, heated_ct: undefined }).success).toBe(false);
+    const out = parseAndRun({ ...BASE_INPUT, heated_ct: s(1.1) });
+    expect(out.detail.pfPsf).toBeCloseTo(30.8);
+  });
+
   it("matches every pinned hand-worked reference case within tolerance", () => {
     expect(ASCE7_SNOW_LOADS_REFERENCES.length).toBeGreaterThanOrEqual(4);
     for (const refCase of ASCE7_SNOW_LOADS_REFERENCES) {
@@ -139,6 +149,7 @@ describe("struct.asce7_snow_loads (ASCE 7-22 Chapter 7)", () => {
       terrain_category: "C",
       roof_exposure: "partially_exposed",
       thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       roof_slope_deg: 0,
     });
     expect(flatLow.detail.rainOnSnowApplies).toBe(true);
@@ -152,6 +163,7 @@ describe("struct.asce7_snow_loads (ASCE 7-22 Chapter 7)", () => {
       terrain_category: "C",
       roof_exposure: "partially_exposed",
       thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       roof_slope_deg: 2,
     });
     expect(missingW.detail.rainOnSnowChecked).toBe(false);
@@ -164,6 +176,7 @@ describe("struct.asce7_snow_loads (ASCE 7-22 Chapter 7)", () => {
       terrain_category: "C",
       roof_exposure: "partially_exposed",
       thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       step_height_ft: 4,
       upper_roof_fetch_ft: 50,
     });
@@ -180,6 +193,7 @@ describe("struct.asce7_snow_loads (ASCE 7-22 Chapter 7)", () => {
       terrain_category: "C",
       roof_exposure: "partially_exposed",
       thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       roof_geometry: "gable",
       roof_pitch_in_per_ft: 4,
       eave_to_ridge_ft: 18,
@@ -195,6 +209,7 @@ describe("struct.asce7_snow_loads (ASCE 7-22 Chapter 7)", () => {
       terrain_category: "C",
       roof_exposure: "partially_exposed",
       thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       roof_geometry: "gable",
       roof_pitch_in_per_ft: 4,
     });
@@ -210,6 +225,7 @@ describe("struct.asce7_snow_loads (ASCE 7-22 Chapter 7)", () => {
       terrain_category: "C",
       roof_exposure: "partially_exposed",
       thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       step_height_ft: 1.7,
       upper_roof_fetch_ft: 100,
     });
@@ -224,6 +240,7 @@ describe("struct.asce7_snow_loads (ASCE 7-22 Chapter 7)", () => {
       terrain_category: "C",
       roof_exposure: "partially_exposed",
       thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       step_height_ft: 6,
       upper_roof_fetch_ft: 80,
     });

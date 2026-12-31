@@ -870,6 +870,7 @@ export interface SteelTensionGussetCheckSpec {
   readonly connection_type: "bolted" | "welded";
   readonly tu_kip: number;
   readonly pu_comp_kip?: number;
+  readonly brace_pn_kip?: SteelTensionGussetSourcedInput;
   readonly ag_in2: number;
   readonly t_brace_in: number;
   readonly x_bar_in: number;
@@ -937,6 +938,7 @@ const TENSION_GUSSET_CHECK_KEYS = knownOptionKeys<SteelTensionGussetCheckSpec>({
   connection_type: true,
   tu_kip: true,
   pu_comp_kip: true,
+  brace_pn_kip: true,
   ag_in2: true,
   t_brace_in: true,
   x_bar_in: true,
@@ -980,6 +982,7 @@ const TENSION_GUSSET_BLOCK_KEYS = knownOptionKeys<SteelTensionGussetBlockSpec>({
   connection_type: true,
   tu_kip: true,
   pu_comp_kip: true,
+  brace_pn_kip: true,
   ag_in2: true,
   t_brace_in: true,
   x_bar_in: true,
@@ -1023,6 +1026,7 @@ const TENSION_GUSSET_BLOCK_KEYS = knownOptionKeys<SteelTensionGussetBlockSpec>({
 });
 
 function assertNestedTensionGussetSpec(spec: SteelTensionGussetCheckSpec, who: string): void {
+  if (spec.brace_pn_kip) assertKnownOptions(spec.brace_pn_kip, TENSION_GUSSET_SOURCED_KEYS, `${who} brace_pn_kip`);
   if (spec.u_override !== undefined && typeof spec.u_override === "object" && spec.u_override !== null) {
     assertKnownOptions(spec.u_override, TENSION_GUSSET_SOURCED_KEYS, `${who} u_override`);
   }

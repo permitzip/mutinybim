@@ -167,8 +167,8 @@ export function windVerticalSheetSpec(request: CalcSheetBuildRequest): CalcSheet
         `f_${lvl.index}`,
         `Level ${lvl.index} (${lvl.name}) base shear case force F_${lvl.index}`,
         "kip",
-        lvl.forceKip,
-        `z = ${lvl.elevationFt} ft, h_trib = ${fmt(lvl.tributaryHeightFt, 2)} ft, w = ${fmt(lvl.lineLoadPlf, 2)} plf`,
+        r.governsMinimum ? lvl.minForceKip : lvl.directionalForceKip,
+        `z = ${lvl.elevationFt} ft, h_trib = ${fmt(lvl.tributaryHeightFt, 2)} ft, w = ${fmt(r.governsMinimum ? lvl.minLineLoadPlf : lvl.directionalLineLoadPlf, 2)} plf`,
         2,
       ),
     ),
@@ -187,7 +187,7 @@ export function windVerticalSheetSpec(request: CalcSheetBuildRequest): CalcSheet
   const sections: NonNullable<CalcSheetSpec["sections"]>[number][] = [
     {
       title: `Vertical distribution to diaphragms (ASCE 7-22 Ch. 27 MWFRS${r.governsMinimum ? ` — ${r.minPressurePsf} psf min governs base shear` : ""})`,
-      headers: ["Level", "z (ft)", "h_trib (ft)", "B (ft)", "p_w / p_l (psf)", "p_net (psf)", "w_i (plf)", "F_i (kip)", "V_i (kip)", "M_i (kip.ft)"],
+      headers: ["Level", "z (ft)", "h_trib (ft)", "B (ft)", "p_w / p_l (psf)", "p_net (psf)", "w max (plf)", "F max (kip)", "V_i (kip)", "M_i (kip.ft)"],
       rows: [
         ...topDown.map((lvl) => [
           text(lvl.name),
@@ -255,8 +255,8 @@ export function windVerticalSheetSpec(request: CalcSheetBuildRequest): CalcSheet
         edition: "7-22",
         note: `Minimum wall load (${r.minPressurePsf} psf): V_min = ${fmt(r.minimumWallShearKip, 2)} kip vs V_calc = ${fmt(r.calculatedBaseShearKip, 2)} kip => ${r.governsMinimum ? "minimum governs shear" : "directional governs shear"}`,
       },
-      { section: "Base moments", note: text(`Directional ${fmt(moments.directional, 2)} kip.ft, minimum wall load ${fmt(moments.minimum, 2)} kip.ft. Tables use the larger base shear case.`) },
-      ...(moments.mixed ? [{ section: "Check both cases", note: "The base shear case does not bound every diaphragm force or moment." }] : []),
+      { section: "Base moments", note: text(`Directional ${fmt(moments.directional, 2)} kip.ft, minimum wall load ${fmt(moments.minimum, 2)} kip.ft. Story shear and moments use the larger base shear case.`) },
+      ...(moments.mixed ? [{ section: "Check both cases", note: "Use the larger force at each diaphragm. These maxima are not simultaneous. Check both overturning moments." }] : []),
       { section: "Exposure source", note: text(`Exposure ${r.exposure}: ${r.exposureSource}`) },
       { section: "Basis", note: text(WIND_VERTICAL_INPUTS_NOTE) },
       { section: "Not checked here", note: text(WIND_VERTICAL_SCOPE_NOTE) },

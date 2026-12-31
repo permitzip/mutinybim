@@ -68,6 +68,8 @@ const KNOWN = new Set<string>([
   ...STEEL_TENSION_GUSSET_PLAIN_KEYS,
   "u_override",
   "u_override_source",
+  "brace_pn_kip",
+  "brace_pn_kip_source",
   "mark",
   "useBuiltinFallback",
 ]);
@@ -92,6 +94,10 @@ export function steelTensionGussetSheetOptions(inputs: SteelTensionGussetInput, 
     const v = inputs[key];
     if (v !== undefined) out[key] = v;
   }
+  if (inputs.brace_pn_kip) {
+    out.brace_pn_kip = inputs.brace_pn_kip.value;
+    out.brace_pn_kip_source = inputs.brace_pn_kip.source;
+  }
   if (inputs.u_override !== undefined) {
     out.u_override = inputs.u_override.value;
     out.u_override_source = inputs.u_override.source;
@@ -114,6 +120,9 @@ export function steelTensionGussetInputsFromOptions(
   const inputs: Record<string, unknown> = {};
   for (const key of STEEL_TENSION_GUSSET_PLAIN_KEYS) {
     if (opts[key] !== undefined) inputs[key] = opts[key];
+  }
+  if (opts.brace_pn_kip !== undefined || opts.brace_pn_kip_source !== undefined) {
+    inputs.brace_pn_kip = { value: opts.brace_pn_kip, source: opts.brace_pn_kip_source };
   }
   if (opts.u_override !== undefined || opts.u_override_source !== undefined) {
     inputs.u_override = { value: opts.u_override, source: opts.u_override_source };
@@ -143,6 +152,7 @@ export function steelTensionGussetSheetSpec(request: CalcSheetBuildRequest): Cal
   const mark = request.options?.mark;
   const inputs: CalcSheetInput[] = [
     typed("tu_kip", "Factored tension demand Tu", "kip", r.tuKip, "LRFD tension demand", 2),
+    ...(i.brace_pn_kip ? [given("brace_pn_kip", "Brace compression Pn", "kip", i.brace_pn_kip)] : []),
     ...(r.puCompKip > 0 ? [typed("pu_comp_kip", "Factored compression demand Pu", "kip", r.puCompKip, "LRFD compression demand (Thornton)", 2)] : []),
     typed("ag_in2", "Brace gross area Ag", "in2", r.braceAgIn2, `Fy = ${i.fy_brace_ksi} ksi, Fu = ${i.fu_brace_ksi} ksi, t = ${i.t_brace_in} in`, 3),
     typed("an_in2", "Brace net area An", "in2", r.braceAnIn2, r.connectionType === "bolted" ? `dh_eff = ${fmt(r.dHoleEffIn ?? 0, 4)} in (B4.3b)` : "Welded (An = Ag)", 3),

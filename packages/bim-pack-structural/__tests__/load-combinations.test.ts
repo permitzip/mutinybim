@@ -138,19 +138,23 @@ describe("struct.load_combinations (ASCE 7-22 §2.3.1, §2.3.6, §2.4.1, §2.4.5
     expect(r.issues.filter((i) => i.severity === "warning")).toEqual([]);
   });
 
-  it("emits honest Not checked warnings when Eh is given without sds, rho or omega0 (never fabricates S_DS)", () => {
+  it("requires a sourced seismic acceleration and distinguishes an explicit zero", () => {
+    for (const method of ["LRFD", "ASD", "both"]) {
+      expect(refused("struct.load_combinations", { method, unit: "kip", loads: { D: s(50), Eh: s(60) } })).toContain("Supply sds");
+    }
     const r = run("struct.load_combinations", {
       method: "both",
       unit: "kip",
       loads: { D: s(50), Eh: s(60) },
+      sds: s(0),
     });
     const detail = r.detail as LoadCombinationsResult;
-    expect(detail.evIncluded).toBe(false);
-    expect(detail.sds).toBeNull();
+    expect(detail.evIncluded).toBe(true);
+    expect(detail.sds).toBe(0);
     expect(detail.rho).toBe(1);
     expect(detail.rhoDefaulted).toBe(true);
     expect(detail.omega0).toBeNull();
-    // Without sds, LRFD-6 uses 1.2D + 1.0Eh = 120; LRFD-7 uses 0.9D - 1.0Eh = -15.
+    // With explicit S_DS = 0, LRFD-6 uses 1.2D + 1.0Eh = 120; LRFD-7 uses 0.9D - 1.0Eh = -15.
     expect(value(r, "lrfd_governing_max")).toBe(120);
     expect(value(r, "lrfd_governing_min")).toBe(-15);
     expect(value(r, "lrfd_overstrength_max")).toBeNull();
@@ -159,7 +163,7 @@ describe("struct.load_combinations (ASCE 7-22 §2.3.1, §2.3.6, §2.4.1, §2.4.5
     expect(value(r, "asd_governing_min")).toBe(-12);
 
     const warnings = r.issues.filter((i) => i.severity === "warning").map((i) => i.message);
-    expect(warnings.some((w) => w.startsWith("Not checked: sds was not given"))).toBe(true);
+    expect(warnings.some((w) => w.startsWith("Not checked: sds"))).toBe(false);
     expect(warnings.some((w) => w.startsWith("Not checked: redundancy factor rho was not given"))).toBe(true);
     expect(warnings.some((w) => w.startsWith("Not checked: omega0 was not given"))).toBe(true);
   });
@@ -177,6 +181,8 @@ describe("struct.load_combinations (ASCE 7-22 §2.3.1, §2.3.6, §2.4.1, §2.4.5
       loads: { D: s(30), L: s(100), W: s(40) },
       live_factor_in_companion: 1,
     });
+    const full = run("struct.load_combinations", { method: "LRFD", unit: "kip.ft", loads: { D: s(30), L: s(100), W: s(40) } });
+    expect((full.detail as LoadCombinationsResult).liveFactorInCompanion).toBe(1);
     const dHalf = (f1Half.detail as LoadCombinationsResult).lrfd!.combinations.find((c) => c.id === "LRFD-4-W+")!;
     const dOne = (f1One.detail as LoadCombinationsResult).lrfd!.combinations.find((c) => c.id === "LRFD-4-W+")!;
     expect(dHalf.value).toBe(126); // 1.2(30) + 1.0(40) + 0.5(100) = 126
@@ -311,21 +317,22 @@ describe("the live calculation sheet block agrees with ctx.calc and refuses bad 
     expect(rendered.toLowerCase()).not.toContain("licensed");
   });
 
-  it("supports ASD-only sheet blocks and records Not checked when sds/omega0 are omitted", () => {
+  it("requires seismic data in ASD sheets and reports omitted overstrength", () => {
     const opts = loadCombinationsSheetOptions({
       method: "ASD",
       unit: "kip",
       loads: { D: s(40), Eh: s(30) },
     });
-    const spec = loadCombinationsSheetSpec({ options: opts });
+    expect(loadCombinationsSheetSpec({ options: opts })).toMatchObject({ refused: expect.stringContaining("Supply sds") });
+    const spec = loadCombinationsSheetSpec({ options: { ...opts, sds: 1, sds_source: "Test design spectrum" } });
     if ("refused" in spec) throw new Error(spec.refused);
     expect(spec.result.key).toBe("asd_governing_max");
-    expect(spec.citations.some((c) => c.note?.includes("Not checked: sds omitted"))).toBe(true);
+    expect(spec.citations.some((c) => c.note?.includes("Vertical seismic Ev ="))).toBe(true);
     expect(spec.citations.some((c) => c.note?.includes("Not checked: omega0 omitted"))).toBe(true);
     const ev = evaluateCalcSheet({ elements: {} }, spec, ctx);
     if ("refused" in ev) throw new Error(ev.refused);
-    expect(ev.values.asd_governing_max).toBeCloseTo(61, 2); // 40 + 0.7*30 = 61
-    expect(ev.values.asd_governing_min).toBeCloseTo(3, 2); // 0.6*40 - 0.7*30 = 3
+    expect(ev.values.asd_governing_max).toBeCloseTo(66.6, 2); // 1.14*40 + 0.7*30
+    expect(ev.values.asd_governing_min).toBeCloseTo(-2.6, 2); // 0.46*40 - 0.7*30
   });
 
   it("refuses unknown options, missing unit, missing loads and missing sources", () => {

@@ -70,6 +70,8 @@ describe("struct.wind_vertical (ASCE 7-22 Ch. 27 MWFRS diaphragm distribution)",
     const r = run("struct.wind_vertical", input);
     // F_min = [19.2, 19.2, 19.2, 9.6] kip. Independent directional forces:
     // [17.773552, 18.771774, 19.713304, 10.215094] kip. Take sum(F_i * z_i) separately.
+    expect([1, 2, 3, 4].map(i => value(r, `level_${i}_f`))).toEqual([19.2, 19.2, 19.71, 10.22]);
+    // The maximum of the two simultaneous load cases is smaller than the sum of the maxima.
     expect(value(r, "base_shear")).toBe(67.2);
     expect(value(r, "calculated_base_shear")).toBe(66.47);
     expect(value(r, "base_overturning_moment")).toBe(1843.2);
@@ -85,7 +87,7 @@ describe("struct.wind_vertical (ASCE 7-22 Ch. 27 MWFRS diaphragm distribution)",
     expect(printed).toContain("Check both cases");
     expect(printed).not.toContain("Governing base overturning moment");
     expect(r.steps.some((row) => row.detail.includes("minimum wall pressure governs base shear"))).toBe(true);
-    expect(r.steps.filter((row) => row.detail.includes("base shear case w_i"))).toHaveLength(4);
+    expect(r.steps.filter((row) => row.detail.includes("envelope w_i"))).toHaveLength(4);
     expect(value(r, "effective_height")).toBe(27.43);
   });
 

@@ -115,11 +115,11 @@ export const loadCombinationsInputSchema = z
     loads: loadEffectsMapSchema,
     /** Evaluate wind in both +W and -W directions (default true). Set false only when W is already signed for a one-way check. */
     reversible_wind: z.boolean().optional(),
-    /** Companion live-load factor f1 in LRFD Comb. 3, 4 and 6 (§2.3.1 Exception 1): 0.5 (default, L0 <= 100 psf) or 1.0 (garages, assembly, L0 > 100 psf). */
+    /** Companion live-load factor f1 in LRFD Comb. 3, 4 and 6 (§2.3.1 Exception 1): 1.0 by default. Choose 0.5 only for eligible occupancies with L0 <= 100 psf. */
     live_factor_in_companion: z.union([z.literal(0.5), z.literal(1)]).optional(),
     /** Companion snow-load factor f2 in LRFD seismic Comb. 6: 0.15 (default per ASCE 7-22 §2.3.6 strength-level snow), or 0.2 / 0.5 / 0.7 where roof configuration or local amendment requires higher retention. */
     snow_factor_in_seismic: z.union([z.literal(0.15), z.literal(0.2), z.literal(0.5), z.literal(0.7)]).optional(),
-    /** Design spectral acceleration at short periods S_DS (in g) for vertical seismic effect Ev = 0.2·S_DS·D (§12.4.2.2). Omit to leave Ev unchecked (never fabricated). */
+    /** Design spectral acceleration at short periods S_DS (in g) for vertical seismic effect Ev = 0.2·S_DS·D (§12.4.2.2). Required whenever loads.Eh is supplied. */
     sds: sourced(z.number().finite().min(0).max(10)).optional(),
     /** Redundancy factor rho (1.0 or 1.3 per ASCE 7-22 §12.3.4). When Eh is supplied without rho, defaults to 1.0 with an explicit Not checked warning. */
     rho: sourced(z.number().finite().min(1).max(1.3)).optional(),
@@ -143,6 +143,13 @@ export const loadCombinationsInputSchema = z
         code: z.ZodIssueCode.custom,
         path: ["rho", "value"],
         message: "Redundancy factor rho must be 1.0 or 1.3 per ASCE 7-22 §12.3.4.",
+      });
+    }
+    if (i.loads.Eh !== undefined && i.sds === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["sds"],
+        message: "Supply sds with its source when providing loads.Eh so vertical seismic effects can be calculated.",
       });
     }
     if (i.loads.Eh === undefined) {
@@ -470,7 +477,8 @@ function evaluateMethod(
 
     // §2.3.6 Seismic Combinations (6 & 7) + optional §12.4.3 Overstrength (6O & 7O)
     if (has("Eh")) {
-      const ev = i.sds !== undefined ? 0.2 * i.sds.value : 0;
+      if (!i.sds) throw new CalcRangeError();
+      const ev = 0.2 * i.sds.value;
       const d6 = cleanCoeff(1.2 + ev);
       const d7 = cleanCoeff(0.9 - ev);
       for (const s of [1, -1] as const) {
@@ -602,8 +610,9 @@ function evaluateMethod(
 
     // §2.4.5 Seismic Combinations (8, 9 & 10) + optional §12.4.3 Overstrength (8O, 9O & 10O)
     if (has("Eh")) {
-      const ev8 = i.sds !== undefined ? 0.14 * i.sds.value : 0;
-      const ev9 = i.sds !== undefined ? 0.105 * i.sds.value : 0;
+      if (!i.sds) throw new CalcRangeError();
+      const ev8 = 0.14 * i.sds.value;
+      const ev9 = 0.105 * i.sds.value;
       const d8 = cleanCoeff(1.0 + ev8);
       const d9 = cleanCoeff(1.0 + ev9);
       const d10 = cleanCoeff(0.6 - ev8);
@@ -717,7 +726,7 @@ function evaluateMethod(
 export function evaluateLoadCombinations(i: z.output<typeof loadCombinationsInputSchema>): LoadCombinationsResult {
   const activeCases = LOAD_EFFECT_CASE_KEYS.filter((k) => i.loads[k] !== undefined);
   const reversibleWind = i.reversible_wind ?? true;
-  const f1 = i.live_factor_in_companion ?? 0.5;
+  const f1 = i.live_factor_in_companion ?? 1;
   const f2Lrfd = i.snow_factor_in_seismic ?? 0.15;
   const f2Asd = f2Lrfd === 0.15 ? 0.1 : cleanCoeff(0.75 * f2Lrfd);
   const hasEh = i.loads.Eh !== undefined;
@@ -848,12 +857,12 @@ export function runLoadCombinations(i: z.output<typeof loadCombinationsInputSche
   if (r.asd) pushMethodRows(r.asd, "asd");
 
   const issues: CalcIssueRow[] = [];
-  if (i.loads.Eh !== undefined && !r.evIncluded) {
-    issues.push(
-      notChecked(
-        "sds was not given, so vertical seismic effect Ev = 0.2·S_DS·D (ASCE 7-22 §12.4.2.2) was omitted from seismic load combinations (treated as 0, never fabricated). Supply sds with its source to include Ev.",
-      ),
-    );
+  if (i.loads.H !== undefined && i.earth_factor === undefined) {
+    issues.push({
+      severity: "warning",
+      message: "The default resisting earth pressure factors (0.9 LRFD, 0.6 ASD) assume permanent pressure. Set earth_factor.min to 0 if the pressure can be removed.",
+      cite: [ASCE7_22_COMBO_CITES.earthFluid],
+    });
   }
   if (r.rhoDefaulted) {
     issues.push(

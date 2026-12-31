@@ -44,6 +44,8 @@ export interface Asce7SnowLoadsSpec {
   readonly terrain_category: SnowTerrainCategory;
   readonly roof_exposure: SnowRoofExposure;
   readonly thermal_condition: SnowThermalCondition;
+  /** Required only when heated. Source the factor from the roof insulation and ventilation. */
+  readonly heated_ct?: SnowLoadsSourcedValue;
   readonly roof_geometry?: SnowRoofGeometry;
   readonly roof_slope_deg?: number;
   readonly roof_pitch_in_per_ft?: number;
@@ -80,6 +82,7 @@ const ALLOWED_OPTIONS = knownOptionKeys<Asce7SnowLoadsSpec>({
   terrain_category: true,
   roof_exposure: true,
   thermal_condition: true,
+  heated_ct: true,
   roof_geometry: true,
   roof_slope_deg: true,
   roof_pitch_in_per_ft: true,
@@ -107,6 +110,7 @@ function assertSnowLoadsSpec(spec: Asce7SnowLoadsSpec, label: string): void {
   if (isRecord(spec.winter_wind_parameter_w2)) {
     assertKnownOptions(spec.winter_wind_parameter_w2, SOURCED_OPTIONS, `${label} winter_wind_parameter_w2`);
   }
+  if (isRecord(spec.heated_ct)) assertKnownOptions(spec.heated_ct, SOURCED_OPTIONS, `${label} heated_ct`);
   if (isRecord(spec.provided_capacity_psf)) {
     assertKnownOptions(spec.provided_capacity_psf, SOURCED_OPTIONS, `${label} provided_capacity_psf`);
   }
