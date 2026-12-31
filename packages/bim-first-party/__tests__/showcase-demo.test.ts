@@ -1968,6 +1968,7 @@ describe("createShowcaseDemoModel", () => {
       "G-721",
       "G-731",
       "G-860",
+      "G-861",
       "G-901",
       "G-902",
       "G-903",
@@ -3015,6 +3016,10 @@ describe("createShowcaseDemoModel", () => {
         // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WINDOW TRIM ON WALL FACES");
+      } else if (sh.number === "G-861") {
+        // One plan twice, with its MEP work and without, and the table of what a linked file leaves out.
+        expect(scene.primitives.length).toBeGreaterThan(300);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DUCT AND PIPE HIDDEN");
       } else if (sh.number === "G-860") {
         // Two plans of the linked rooms (drawn where the host has the linked file), the table of what each draws, and the note.
         expect(scene.primitives.length).toBeGreaterThan(50);

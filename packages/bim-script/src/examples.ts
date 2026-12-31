@@ -4201,6 +4201,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["linked", "linked model", "ifc", "discipline", "trade", "whose work", "plumbing", "mechanical", "electrical", "fire protection", "IfcFlowTerminal", "IfcDistributionSystem", "predefined type", "coordination"],
   },
   {
+    name: "hide-mep-runs",
+    title: "Hide ducts, pipes, conduit and equipment in one plan",
+    builds: "Draws a duct, a pipe and a conduit when the model has none, makes two plans of their level and hides `duct`, `duct_fitting`, `pipe` and `equipment` in the second with `documents.setView`. Conduit draws under `pipe`, duct fittings have a category of their own, and a linked IFC file's MEP work follows the same switches. As sheet G-861 shows.",
+    topics: ["hide pipes", "hide ducts", "hide conduit", "hide equipment", "duct_fitting", "MEP", "mechanical", "plumbing", "electrical", "hide category", "hidden categories", "visibility graphics", "linked MEP", "ifc", "plan"],
+  },
+  {
     name: "hide-doors-and-windows",
     title: "Hide doors and windows, swings included, in one plan",
     builds: "Makes two plans of the level with the most doors and windows and hides the `doors_windows` category in the second with `documents.setView`: leaves, swings and window lines go, for our own openings and a linked IFC file's, while the walls keep their openings. As sheet G-860 shows.",

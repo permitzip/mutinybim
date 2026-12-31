@@ -37,11 +37,12 @@ interface DisciplineTable {
 
 /** IFC's own names for a class with a plain layout, which say nothing about whose it is. */
 const LAYOUT_NAME = /(?:STANDARD|ELEMENTED)CASE$/;
-const classKey = (entity: string): string => entity.toUpperCase().replace(LAYOUT_NAME, "");
+/** An IFC class name as rows are compared: upper case, without a plain layout's ending. */
+export const ifcClassKey = (entity: string): string => entity.toUpperCase().replace(LAYOUT_NAME, "");
 
 const upper = z.string().transform((value) => value.toUpperCase());
 const importedClassSchema = z.looseObject({
-  entity: z.string().regex(/^ifc[a-z0-9]+$/i).transform(classKey),
+  entity: z.string().regex(/^ifc[a-z0-9]+$/i).transform(ifcClassKey),
   only: z.array(upper).optional(),
   except: z.array(upper).optional(),
   unknownSystem: z.literal(true).optional(),
@@ -206,7 +207,7 @@ const UNIDENTIFIED = "IFCBUILDINGELEMENTPROXY";
  * class that only says "an object". Empty for a class no discipline here names.
  */
 export function importedClassDisciplines(entity: string, subtype: string | null, set?: PackSet): readonly string[] {
-  return classKey(entity) === UNIDENTIFIED ? ["all"] : disciplinesNaming(entity, subtype, false, set);
+  return ifcClassKey(entity) === UNIDENTIFIED ? ["all"] : disciplinesNaming(entity, subtype, false, set);
 }
 
 /** The disciplines whose own work wiring is: those that draw cables. */
@@ -219,7 +220,7 @@ export function unknownSystemDisciplines(entity: string, subtype: string | null,
 
 function disciplinesNaming(entity: string, subtype: string | null, unknownSystem: boolean, set?: PackSet): readonly string[] {
   const own = subtype?.toUpperCase() ?? NO_SUBTYPE;
-  return (table(set).importedClasses.get(classKey(entity)) ?? [])
+  return (table(set).importedClasses.get(ifcClassKey(entity)) ?? [])
     .filter(({ rule }) => (rule.unknownSystem ?? false) === unknownSystem && (rule.only?.includes(own) ?? true) && !rule.except?.includes(own)).map(({ id }) => id);
 }
 

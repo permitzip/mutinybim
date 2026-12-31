@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { LINE_WEIGHTS, type LineWeight, type ReferenceCategoryDisplay, type ReferenceDisplay } from "./documents";
 import { categoryLook } from "./categories/resolve";
-import { classesCoveredBy, LINKED_CLASSES_BY_VIEW_CATEGORY, linkedCategoryOf } from "./ifc-display-class";
+import { linkedClassViewCategories } from "./disciplines/linked-view-categories";
+import { classesCoveredBy, linkedCategoryOf } from "./ifc-display-class";
 import type { ReferenceStroke, SheetReference, Tone } from "./drawing/sheet";
 import type { ReferenceLayer } from "./reference";
 import type { ViewElement } from "./types";
@@ -274,20 +275,26 @@ export function resolveCanvasDisplay(stored: ReferenceDisplay | undefined, surfa
 
 /**
  * `resolved` with the view's own hidden categories taken out of the linked
- * model: "Doors and windows" off hides a linked door with ours. What `stored`
- * says about showing or hiding a class in this link is a choice of its own and wins.
+ * model: "Doors and windows" off hides a linked door with ours, and each
+ * trade's switches hide its linked work (`linkedClassViewCategories`). What
+ * `stored` says about showing or hiding a class in this link is a choice of
+ * its own and wins.
  * Pass the view as it draws, with its template's settings applied.
  */
 export function withViewCategoriesHidden(resolved: ResolvedReferenceDisplay, stored: ReferenceDisplay | undefined, view: Pick<ViewElement, "props"> | null | undefined): ResolvedReferenceDisplay {
   if (!view?.props) return resolved;
+  const shown = new Map<string, boolean>();
+  const isHidden = (category: string) => {
+    const known = shown.get(category) ?? categoryLook(view, category).visible;
+    shown.set(category, known);
+    return !known;
+  };
   let categories: Record<string, ResolvedCategoryDisplay> | null = null;
-  for (const [viewCategory, ifcClasses] of LINKED_CLASSES_BY_VIEW_CATEGORY) {
-    if (categoryLook(view, viewCategory).visible) continue;
-    for (const ifcClass of ifcClasses) {
-      if (storedCategoryDisplay(stored?.categories, ifcClass)?.visible !== undefined) continue;
-      categories ??= { ...resolved.categories };
-      categories[ifcClass] = { visible: false, halftone: resolved.categories[ifcClass]?.halftone ?? resolved.halftone };
-    }
+  for (const [ifcClass, hiddenWith] of linkedClassViewCategories()) {
+    if (!hiddenWith.every(isHidden)) continue;
+    if (storedCategoryDisplay(stored?.categories, ifcClass)?.visible !== undefined) continue;
+    categories ??= { ...resolved.categories };
+    categories[ifcClass] = { visible: false, halftone: resolved.categories[ifcClass]?.halftone ?? resolved.halftone };
   }
   return categories ? { ...resolved, categories } : resolved;
 }

@@ -16,6 +16,7 @@
  *
  * Imports only the contract, so every layer may read it.
  */
+import type { ViewCategory } from "../documents";
 import { defineExtensionPoint } from "../packs/contract";
 
 /** Peers that read and store any registered discipline id beyond the ten class disciplines. Implies `partition:class_disciplines`. */
@@ -104,6 +105,15 @@ export interface DisciplineDef {
    * from it. Absent: none.
    */
   readonly importedClasses?: readonly ImportedClass[];
+  /**
+   * For a view category, the IFC classes of this discipline's that its switch
+   * also covers in a linked model, as IFC spells them: those the discipline
+   * draws under that category itself. A class listed under several categories,
+   * here or by several disciplines, goes only when all of them are off: the
+   * class alone doesn't say which it is. Absent: a view's switches leave this
+   * discipline's linked work as it is.
+   */
+  readonly linkedViewCategories?: Readonly<Partial<Record<ViewCategory, readonly string[]>>>;
 }
 
 /** The class a row names to list the systems that are a discipline's work, by predefined type. They settle an object several disciplines share (`ifcObjectDisciplines`). */
