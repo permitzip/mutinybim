@@ -52,6 +52,7 @@ From an add-on.
 | `architecture.garage_vehicle_barrier` | error | 2 | `default`, `issue` | [`min_height_in`](#architecturegarage_vehicle_barrier), [`drop_in`](#architecturegarage_vehicle_barrier), [`band_in`](#architecturegarage_vehicle_barrier), [`max_gap_in`](#architecturegarage_vehicle_barrier), [`vehicle_area_words`](#architecturegarage_vehicle_barrier); limits: Parameters default to IBC 2021 406.4.3; a project sets its own with checks.configureRules. | Parking deck edge dropping more than 1 ft without a 2'-9" vehicle barrier (IBC 2021 406.4.3; loads per ASCE 7 4.5.3 not checked) |
 | `architecture.garage_openness` | warning | 2 | `default`, `issue` | [`min_open_area_pct`](#architecturegarage_openness), [`min_open_length_pct`](#architecturegarage_openness), [`min_open_sides`](#architecturegarage_openness), [`band_in`](#architecturegarage_openness), [`vehicle_area_words`](#architecturegarage_openness); limits: Parameters default to IBC 2021 406.5.2; a project sets its own with checks.configureRules. | Open parking garage tier with openings under 20% of the perimeter wall area or 40% of its length, or on fewer than 2 sides (IBC 2021 406.5.2) |
 | `architecture.building_code_unverified` | info | 2 | `default`, `issue` | limits: Uses the enabled building-code checks and their configured limits. checks.buildingCode lists missing evidence alongside passes and failures. | Missing model evidence for stair, guard or parking garage checks, or linked stairs they can't check |
+| `architecture.fall_hazard` | warning | 1 | `default`, `issue`, `constructability` | [`guard_height_in`](#architecturefall_hazard), [`min_drop_in`](#architecturefall_hazard), [`near_equipment_ft`](#architecturefall_hazard), [`min_opening_in`](#architecturefall_hazard), [`include_construction_only`](#architecturefall_hazard); limits: Design review of what is modelled, not a code compliance check or safety certification. No guard height or drop is assumed: set guard_height_in and min_drop_in with checks.configureRules (or ruleParams in checks.clashes). Reuses checks.fallHazards. | Unguarded slab or roof edge, low parapet or open floor/roof opening above the supplied drop |
 
 ## civil
 
@@ -233,6 +234,7 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `open-part-connector` | warning | 1 | `issue` | none | A placed part with an unconnected MEP connector |
 | `question-open-on-issued-sheet` | warning | 1 | `issue` | none | A sheet issued while a question marked to hold it is still open, or past the phase the question had to close by |
+| `submittal-missing` | warning | 1 | only when a session turns it on | [`categories`](#submittal-missing), [`typeIds`](#submittal-missing), [`classes`](#submittal-missing), [`longLeadOverWeeks`](#submittal-missing) | An in-scope product or element type with no submittal (off by default) |
 | `stale-print-before-issue` | warning | 1 | `issue` | none | A sheet's live schedules changed since its last print, with an issue pending |
 
 ## struct
@@ -343,7 +345,7 @@ Built in.
 | `circuit-vent-check` | error | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Circuit-vented horizontal branch exceeds fixture limit, undersizes circuit vent, or lacks relief vent (IPC 914) |
 | `island-vent-check` | error | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Island fixture vent serves prohibited fixture, lacks return/foot vent above flood rim, or misses cleanout access (IPC 916) |
 | `stack-vent-check` | error | 2 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Waste stack vent (IPC 913.2 / 913.3 / Table 913.4) or single-stack vent system (IPC 917.2 / Table 917.2) violates eligibility, offset, size, water-closet, branch-interval, total DFU, or project story limits |
-| `unvented-fixture-trap` | error | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Connected sanitary/waste plumbing fixture trap has no individual, wet, circuit, or stack vent (IPC 901.2 / 909.1) |
+| `unvented-fixture-trap` | error | 2 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Connected sanitary/waste plumbing fixture trap has no individual, wet, circuit, or stack vent, or relies on one that is capped (IPC 901.2 / 909.1) |
 | `vent-takeoff-below-centerline` | warning | 1 | `default`, `issue` | none | Dry vent leaves a horizontal drain from its side or bottom, not above the centreline (IPC 905.3) |
 | `backflow-protection-missing` | error | 1 | `default`, `issue` | none | Potable water connected to non-potable, hydronic or hazard-bearing equipment without an upstream backflow preventer |
 | `backflow-protection-insufficient` | error | 1 | `default`, `issue` | none | Upstream backflow preventer does not meet the required IPC/ASPE protection level |
@@ -351,13 +353,13 @@ Built in.
 | `trap-arm-fall` | error | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Fixture drain falls more than its own diameter between the trap and its vent (IPC 909.2) |
 | `fixture-drain-vertical-before-vent` | error | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Fixture drain drops vertically before any vent connection, so the trap can siphon (IPC 909.2 / 1002.1) |
 | `wet-vent-order` | error | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | More than one wet-vented fixture drain upstream of the dry-vented fixture drain connection on a horizontal wet vent (IPC 912.2.1) |
-| `wet-vent-connections` | error | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Horizontal wet vent takes a fixture outside the bathroom group or its floor, or two fixture drains through one connection (IPC 912.1) |
+| `wet-vent-connections` | error | 2 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Horizontal wet vent takes a fixture outside the bathroom group or its floor, or two fixture drains through one connection (IPC 912.1) |
 | `dry-vent-rise` | error | 2 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Dry vent turns level or joins other vent piping less than 6 in. above the flood level rim of the highest fixture served (IPC 905.4 / 905.5) |
 | `dry-vent-rise-review` | warning | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Dry vent rise needs review because the fixture gives no flood level rim or height (IPC 905.4 / 905.5) |
 | `vent-drain-back` | warning | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Vent pipe that cannot drain back to a drain by gravity, or is joined to no drain (IPC 905.2) |
 | `air-admittance-valve-check` | error | 2 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Air admittance valve off its fixtures' floor, off a horizontal branch, too low, on too long a vent, or with no vent to the open air in the system (IPC 918.3.1 / 918.4 / 918.7). Its listing (918.1), access and ventilation (918.5) and prohibited locations (918.8) are for review: the model does not show them |
 | `vent-roof-terminal` | error | 3 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Declared vent terminal at or below the modeled or linked roof (IPC 903, vent terminals). Check the required extension and distances from openings separately |
-| `vent-roof-review` | warning | 2 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Open vent pipe at or below the modeled or linked roof, or no roof over a declared vent terminal or only a linked roof's bounds (IPC 903, vent terminals). Check the intended outlet and roof geometry |
+| `vent-roof-review` | warning | 3 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Open vent pipe at or below the modeled or linked roof, or below a building level with no roof over it, or no roof over a declared vent terminal or only a linked roof's bounds (IPC 903, vent terminals). Check the intended outlet and roof geometry |
 | `vent-header-sizing` | error | 2 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Vent header smaller than the summed fixture units of its stacks and the longest developed length need (IPC 904.5 / Table 906.1) |
 | `vent-header-review` | warning | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | Vent header sizing needs review because the outlet path or table limit is uncertain (IPC 904.5 / Table 906.1) |
 | `common-vent` | error | 1 | `default`, `issue` | limits: [`plumbing.getCodeRules`](script-kit/plumbing.md#plumbinggetcoderules).venting (set with plumbing.configureCodeRules) | A short-pattern double sanitary tee may not receive pumped discharge, and may serve back-to-back water closets only if a project exception allows both horizontal developed lengths (IPC 706.3) |
@@ -535,6 +537,18 @@ Open parking garage tier with openings under 20% of the perimeter wall area or 4
 | `band_in` | number | `24` | in | 0 to 72 | How far either side of the deck edge a spandrel, wall, column or beam counts as perimeter construction. |
 | `vehicle_area_words` | string list | `parking`, `garage`, `ramp`, `vehicle`, `drive aisle` |  |  | Words that mark a slab as a vehicle area: matched against the slab's mark, live-load use and other text values, and its type's name. |
 
+### architecture.fall_hazard
+
+Unguarded slab or roof edge, low parapet or open floor/roof opening above the supplied drop. Pack `architecture`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `guard_height_in` | number | `0` | in | 0 to 120 | Lowest guard top that counts, above the walking surface (in.). 0 leaves the rule unconfigured: supply the project's height with checks.configureRules (no height is assumed). |
+| `min_drop_in` | number | `0` | in | 0 to 240 | Report an edge or opening only where the drop below exceeds this (in.). Set alongside guard_height_in with checks.configureRules (no drop is assumed). |
+| `near_equipment_ft` | number | `0` | ft | 0 to 100 | Distance from an unguarded edge within which nearby parts are noted (ft). 0 omits nearby parts. |
+| `min_opening_in` | number | `0` | in | 0 to 120 | Ignore floor and roof openings whose smaller plan dimension is under this (in.). 0 checks every opening. |
+| `include_construction_only` | boolean | `false` |  |  | Also flag edges and openings guarded in the finished model but open during an earlier construction stage. |
+
 ### civil.water_trapped
 
 Potential trapped surface water or incomplete ponding evidence. Pack `civil`, warning.
@@ -601,6 +615,17 @@ Feeder raceway missing, inconsistent with the schedule or unverified. Pack `elec
 | Parameter | Type | Default | Unit | Range | What it changes |
 | --- | --- | --- | --- | --- | --- |
 | `minimumTradeSizeIn` | number | `0` | in | 0 to … | Require a linked raceway at or above this nominal trade size. Zero turns off the project modeling requirement. Linked segments are still checked. |
+
+### submittal-missing
+
+An in-scope product or element type with no submittal (off by default). Pack `process`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `categories` | string list | none |  |  | Part categories whose placed types require a submittal (e.g. mechanical_equipment, electrical_equipment). Leave all scope lists empty to check every placed part type. |
+| `typeIds` | string list | none |  |  | Specific product or element type ids that require a submittal. |
+| `classes` | string list | none |  |  | Object class ids (and subclasses) whose placed types require a submittal. |
+| `longLeadOverWeeks` | number | `0` | weeks | 0 to 520 | Highlight long-lead urgency when a type's stored, sourced lead time exceeds this many weeks (0 disables the threshold). |
 
 ### struct.footing_step
 
