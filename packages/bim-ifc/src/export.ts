@@ -150,7 +150,7 @@ import {
 import { activePackSet, withModelInForce } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { SYSTEM_PIPE_PLAN_HEADINGS } from "./system-heading-evidence";
-import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
+import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEvidenceRow } from "@permitzip/bim-kernel/formats";
 import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
@@ -246,7 +246,7 @@ export interface IfcExportCounts {
    * insulation covering). Spaces, zones, systems and ports are not elements.
    */
   readonly elements: number;
-  /** Every IfcOpeningElement: openings nothing fills, written as the hole, and the voids behind doors and windows. */
+  /** Every IfcOpeningElement: unfilled openings, voids behind doors and windows, and recesses cut into walls. */
   readonly openings: number;
   readonly planned: number;
   readonly ports: number;
@@ -1974,6 +1974,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
                 if (lying?.kind === "lying_extrusion") body = geo.lyingPrism(lying.section.map((q) => ({ x: q.y, y: q.z })), lying.x, lying.length);
               }
               else if (!type.definition.model && !el.mount && solids.length === 1 && only?.kind === "cylinder" && only.axis === "z") body = geo.cylinder({ x: only.center[0], y: only.center[1], z: only.center[2] - only.height / 2 }, only.radius, only.height);
+              else if (schema === IFC4_ARCHITECTURE_SCHEMA && !type.definition.model && solids.length === 1 && (only?.kind === "extrusion" || only?.kind === "cylinder")) {
+                body = geo.solids(mountedGeometry(solids, el.mount));
+              }
               else if (!type.definition.model) {
                 // Straight up, parts.pieceAlong returns an ordinary extrusion. A set of posts still has gaps.
                 const source = type.definition.source.kind;
@@ -2034,9 +2037,26 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         )
         : geo.strip(Math.hypot(dx, dy), el.thickness, el.height);
       product = writeElement(el, cls, el.wallType || null, null, placement, body);
-      // The body is the whole wall. A recess is a change to the solid the export doesn't write yet.
-      const recesses = wallCutsOf(els, el).recesses.length;
-      if (recesses > 0) approximate(el.id, "without_recesses", `${el.id}: its ${recesses} recess${recesses === 1 ? "" : "es"} (wall the model leaves out of its volume) ${recesses === 1 ? "is" : "are"} not in the file; the wall is written whole`);
+      // Export each fitted recess as an IfcOpeningElement (PredefinedType = RECESS) voiding the wall.
+      const half = el.thickness / 2;
+      for (const r of wallCutsOf(els, el).recesses) {
+        const yMin = r.side === 1 ? half - r.depthMm : -half;
+        const yMax = r.side === 1 ? half : -half + r.depthMm;
+        const zMin = r.footMm + r.lo - base;
+        const zMax = r.footMm + r.hi - base;
+        const sx = r.b - r.a;
+        const sy = yMax - yMin;
+        const sz = zMax - zMin;
+        const rBody = geo.box({ x: -sx / 2, y: -sy / 2, z: 0 }, { x: sx / 2, y: sy / 2, z: sz });
+        if (!rBody) continue;
+        const rPlace = geo.placement(placement, geo.axis({ x: (r.a + r.b) / 2, y: (yMin + yMax) / 2, z: zMin }));
+        const rGuid = guids.derived(`recess:${el.id}:${r.id}`);
+        const rRef = g.add("IFCOPENINGELEMENT", [str(rGuid), $, opt(r.id), $, $, rPlace, rBody, $, en("RECESS")]);
+        g.add("IFCRELVOIDSELEMENT", [str(guids.rel("IfcRelVoidsElement", [product.guid, rGuid])), $, $, $, product.ref, rRef]);
+        tally("IfcOpeningElement");
+        tally("IfcRelVoidsElement");
+        counts.openings++;
+      }
       layerPlace = wallLayerPlace(el.thickness, elementTypeValue(els, el, MATERIAL_EXTERIOR_SIDE_KEY)) ?? "side";
       const legacy = legacyWallTypeKey(els, el);
       if (cls.typeEntity && el.wallType && legacy) writeType(`${legacy}|${cls.entity}`, cls.typeEntity, cls.predefinedType, el.wallType, null, null, {}, cls.objectType).members.push(product.ref);
@@ -2372,12 +2392,27 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         bag.set("MutinyBIM_Placement", { kind: "number", name: "RollDeg", value: p.rollDeg });
         bag.set("MutinyBIM_Placement", { kind: "text", name: "Lateral", value: p.lateral });
       }
+      const mitredBlock = !axisOnly && !ownBody && !meshBody && !roll && !classParts?.length && hasBeamEndCuts(el) && len > 0
+        ? rectangularBeamPrism(el, { elements: els, floorMm: 0 })
+        : null;
       const placement = isSloped || roll || meshBody || ownBody || axisOnly
         ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }))
         : geo.placement(frame, geo.turned({ x: el.start.x, y: el.start.y, z: startOff + zShift - depth }, (Math.atan2(dy, dx) * 180) / Math.PI));
+      const mitredBody = mitredBlock
+        ? isSloped
+          ? geo.blocks([mitredBlock])
+          : geo.prism(
+              mitredBlock.outline.map((q) => ({
+                x: ((q.x - el.start.x) * dx + (q.y - el.start.y) * dy) / len,
+                y: (-(q.x - el.start.x) * dy + (q.y - el.start.y) * dx) / len,
+              })),
+              0,
+              depth,
+            )
+        : null;
       const body = axisOnly
         ? geo.polyline3d(context, [{ ...el.start, z: startOff }, { ...el.end, z: endOff }])
-        : ownBody ?? meshBody ?? (len > 0
+        : ownBody ?? meshBody ?? mitredBody ?? (len > 0
           ? isSloped || roll
             ? geo.plumbSweep(
                 { x: el.start.x, y: el.start.y, z: roll ? startOff : startOff + zShift - depth / 2 },
@@ -3579,7 +3614,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       onTask: (stageId, task) => { stageTaskRefs.set(stageId, task); },
     });
     // Written as tasks now, so no longer left out.
-    const asTasks = workSchedule.tasks;
+    const asTasks = workSchedule.stages;
     const before = skipped["construction_stage"] ?? 0;
     if (before > asTasks) skipped["construction_stage"] = before - asTasks;
     else delete skipped["construction_stage"];

@@ -12,7 +12,9 @@ annotationTextStyles = annotation:text_styles
 annotationViewTitleStyle = annotation:view_title_style
 asks = presence:asks
 beamsDepthSquare = beams:depth_square
+beamsEndCuts = beams:end_cuts
 blocksCalc = blocks:calc
+branchesCoordination = branches:coordination
 branchesDiscardChanges = branches:discard_changes
 branchesImport = branches:import
 branchesMerge = branches:merge
@@ -35,6 +37,7 @@ documentsAlignmentGuides = documents:alignment_guides
 documentsPrintBlackOnly = documents:print_black_only
 documentsPrintCapitals = documents:print_capitals
 documentsPrintCapitalsOptOut = documents:print_capitals_opt_out
+documentsReviewAssignments = documents:review_assignments
 documentsSheetInlineImages = documents:sheet_inline_images
 documentsSheetMarkups = documents:sheet_markups
 documentsSheetNumberingScope = documents:sheet_numbering_scope
@@ -92,6 +95,7 @@ meetings = presence:meetings
 modelPerformanceData = organization:performance_data_1
 modelWriteAccess = model:write_access
 noteAboutElements = annotation:note_about_elements
+noteAlignGroup = annotation:note_align_group
 noteLeaderRefs = annotation:leader_refs
 organizationElementLocks = organization:element_locks
 organizationSetup = organization:setup
@@ -132,6 +136,7 @@ partsSchematic = parts:schematic_1
 partsSections = parts:sections_1
 partsSupportSolids = parts:support_solids_1
 partsUnitCodes = parts:unit_codes
+partsWallEndHost = parts:wall_end_host
 partsWallFaceHost = parts:wall_face_host
 pipesAddonProducts = pipes:addon_products
 pipesOpenSpecs = pipes:open_specs
@@ -181,6 +186,7 @@ spacesParameterRates = spaces:parameter_rates
 spacesReferenceAreaDeductions = spaces:reference-area-deductions
 spacesReferenceMeasurements = spaces:reference-measurements
 spacesReferenceRegions = spaces:reference-regions
+spacesReferenceStretchedScale = spaces:reference-stretched-scale
 spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
 submittalsRecords = submittals:records
@@ -219,6 +225,7 @@ viewsHashMarks = views:hash_marks
 viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
 viewsHideUnplacedMarks = views:hide_unplaced_marks
+viewsInstallStatusFilter = views:install_status_filter
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
@@ -254,6 +261,7 @@ annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
 annotation:note_about_elements
+annotation:note_align_group
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -261,6 +269,7 @@ annotation:tag_structural_styles
 annotation:text_styles
 annotation:view_title_style
 beams:depth_square
+beams:end_cuts
 blocks:calc
 columns:head_cut
 commands:exact-batch-copy-generation
@@ -278,6 +287,7 @@ documents:alignment_guides
 documents:print_black_only
 documents:print_capitals
 documents:print_capitals_opt_out
+documents:review_assignments
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_numbering_scope
@@ -369,6 +379,7 @@ parts:schematic_1
 parts:sections_1
 parts:support_solids_1
 parts:unit_codes
+parts:wall_end_host
 parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
@@ -420,6 +431,7 @@ spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
 spaces:reference-regions
+spaces:reference-stretched-scale
 spaces:separators
 submittals:divergence
 submittals:records
@@ -442,6 +454,7 @@ views:hash_marks
 views:hatched_elements
 views:hidden_elements
 views:hide_unplaced_marks
+views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
@@ -475,6 +488,7 @@ annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
 annotation:note_about_elements
+annotation:note_align_group
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -482,6 +496,7 @@ annotation:tag_structural_styles
 annotation:text_styles
 annotation:view_title_style
 beams:depth_square
+beams:end_cuts
 blocks:calc
 branches:state_broadcast
 columns:head_cut
@@ -500,6 +515,7 @@ documents:alignment_guides
 documents:print_black_only
 documents:print_capitals
 documents:print_capitals_opt_out
+documents:review_assignments
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_numbering_scope
@@ -594,6 +610,7 @@ parts:schematic_1
 parts:sections_1
 parts:support_solids_1
 parts:unit_codes
+parts:wall_end_host
 parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
@@ -645,6 +662,7 @@ spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
 spaces:reference-regions
+spaces:reference-stretched-scale
 spaces:separators
 submittals:divergence
 submittals:records
@@ -667,6 +685,7 @@ views:hash_marks
 views:hatched_elements
 views:hidden_elements
 views:hide_unplaced_marks
+views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
