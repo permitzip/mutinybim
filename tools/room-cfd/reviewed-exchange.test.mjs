@@ -306,3 +306,23 @@ test("a field export requires a matching host grant, bounded cadence and current
   }});
   assert.deepEqual(await job.done,{status:"stale"});
 });
+
+test("adaptive stepping binds the host policy and cannot reuse fixed-step approval",async () => {
+  const current = binding;
+  let fixed;
+  const original = reviewedExchange(plan,{current,review:r=>{ fixed = r; return null; }});
+  assert.equal((await original.done).status,"declined");
+  assert.equal(fixed.timeControl,undefined);
+  const active = {...plan,spec:{...spec,adaptiveTimeStep:true}};
+  let shown;
+  const job = reviewedExchange(active,{current,review:r=>{ shown = r; return fixed.fingerprint; }});
+  assert.equal((await job.done).status,"declined");
+  assert.notEqual(shown.fingerprint,fixed.fingerprint);
+  assert.equal(shown.timeControl.requested,spec.substeps);
+  assert.equal(shown.timeControl.refinedLimit,2000);
+  assert.equal(shown.timeControl.maxCo,0.5);
+  assert.equal(shown.timeControl.trialsPerInterval,12);
+  for (const invalid of [{adaptiveTimeStep:"yes"},{maxCo:2},{timeControl:{trialsPerInterval:50}}]) {
+    assert.throws(()=>reviewedExchange({...active,spec:{...active.spec,...invalid}},{current}));
+  }
+});

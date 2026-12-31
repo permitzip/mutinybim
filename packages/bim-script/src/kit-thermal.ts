@@ -281,6 +281,8 @@ export interface RoomExchangeSpec {
   readonly withModelTerminals?: boolean;
   /** Rebuild equipment, clear areas, temperatures and the energy case on the trusted host. */
   readonly withModelHVAC?: boolean;
+  /** Allow bounded air-step refinement. Defaults on for BIM HVAC. */
+  readonly adaptiveTimeStep?: boolean;
   readonly withRadiation?: boolean;
   readonly withOutdoorAir?: boolean;
   readonly withOpenings?: boolean;
@@ -306,7 +308,7 @@ export type RoomExchangePlan = { readonly refused: string } | {
 };
 
 const roomExchangeOptions = knownOptionKeys<RoomExchangeSpec>({
-  withTerminals: true, withModelTerminals: true, withModelHVAC: true, withRadiation: true, withOutdoorAir: true, withOpenings: true, playbackFrames: true, withLiveJets: true,
+  withTerminals: true, withModelTerminals: true, withModelHVAC: true, adaptiveTimeStep: true, withRadiation: true, withOutdoorAir: true, withOpenings: true, playbackFrames: true, withLiveJets: true,
   spaceId: true, caseId: true, maxCellM: true, start: true, intervals: true, substeps: true,
 });
 
@@ -1139,7 +1141,7 @@ export const thermal = {
     return { status: "review", plans };
   },
 
-  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system. */
+  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system. */
   planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
     assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
     let maxCellM = spec.maxCellM;
@@ -1147,6 +1149,10 @@ export const thermal = {
     if (withModelHVAC !== undefined && typeof withModelHVAC !== "boolean") {
       return { refused: "Choose whether to read HVAC from the model." };
     }
+    if (spec.adaptiveTimeStep !== undefined && typeof spec.adaptiveTimeStep !== "boolean") {
+      return { refused: "Choose fixed or adaptive air steps." };
+    }
+    const adaptiveTimeStep = spec.adaptiveTimeStep ?? withModelHVAC;
     const withTerminals = spec.withTerminals ?? withModelHVAC;
     const withModelTerminals = spec.withModelTerminals ?? withModelHVAC;
     if (withModelHVAC && (!withTerminals || !withModelTerminals)) {
@@ -1217,9 +1223,10 @@ export const thermal = {
       const budget = roomPlaybackBudget(cells, intervals, substeps, playbackFrames);
       if ("refused" in budget) return budget;
     }
-    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(withTerminals && { withTerminals }), ...(withModelTerminals && { withModelTerminals }), ...(withModelHVAC && { withModelHVAC }), ...(withRadiation && { withRadiation }), ...(withOutdoorAir && { withOutdoorAir }), ...(withOpenings && { withOpenings }), ...(playbackFrames && { playbackFrames }), ...(withLiveJets && { withLiveJets }) },
+    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(adaptiveTimeStep && { adaptiveTimeStep }), ...(withTerminals && { withTerminals }), ...(withModelTerminals && { withModelTerminals }), ...(withModelHVAC && { withModelHVAC }), ...(withRadiation && { withRadiation }), ...(withOutdoorAir && { withOutdoorAir }), ...(withOpenings && { withOpenings }), ...(playbackFrames && { playbackFrames }), ...(withLiveJets && { withLiveJets }) },
       revision: ctx.model.revision, ...(modelId && { modelId }), originM, dimensionsM, counts, cells,
       review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
+        ...(adaptiveTimeStep ? ["Review adaptive air steps and retries. Keep the EnergyPlus clock and playback times. Reject any run exceeding the Courant limit or approved budget."] : []),
         withOpenings
           ? "Use six opaque thermal faces. Verify the opening airflow approximation and exclude other infiltration or ventilation loads."
           : "Match all six opaque faces and the zone clock to the selected thermal case.",

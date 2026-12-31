@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { airSchedule, AirStepError, maxCo } from "./air-steps.mjs";
 import { reviewOutdoorAir } from "./outdoor-air.mjs";
 import { apertureFlow, apertureDifference } from "./dynamic-openings.mjs";
 import { checkHVAC, checkLiveCase, hvacBalance, hvacReport } from "./live-hvac.mjs";
@@ -72,7 +73,7 @@ export function checkAir(air,gains,durationS,acceptedCount) {
   if (air.start !== acceptedCount*durationS || air.end-air.start !== durationS) {
     throw Error("OpenFOAM and EnergyPlus intervals differ.");
   }
-  if (air.maxCo > 0.5) throw Error("Courant number "+air.maxCo+" exceeds 0.5. Refine the timestep.");
+  if (!Number.isFinite(air.maxCo) || air.maxCo<0 || air.maxCo>maxCo) throw Error("Courant number "+air.maxCo+" exceeds 0.5. Refine the timestep.");
   if (Math.abs(air.residualJ) > Math.max(0.05*durationS,0.01*scaleJ)) {
     throw Error("Sensible storage imbalance of "+air.residualJ+" J. Review mesh and timestep.");
   }
@@ -80,12 +81,13 @@ export function checkAir(air,gains,durationS,acceptedCount) {
 
 // Each trial starts from the same committed air fields and identical EnergyPlus
 // history. A failed window never returns its partial fields as a coupled result.
-export async function solveWindow({captureFrames,model,weather,dimensionsM,spec,originM,occupied,terminals,liveHVAC,jets,openings},signal = AbortSignal.timeout(1800000)) {
+export async function solveWindow({captureFrames,model,weather,dimensionsM,spec,originM,occupied,terminals,liveHVAC,jets,openings},signal = AbortSignal.timeout(1800000),schedule,stage = 0) {
   signal.throwIfAborted();
   z.array(number.positive()).length(3).parse(dimensionsM);
   z.looseObject({start:z.int().min(0).max(1439),intervals:z.int().min(1).max(48),
-    maxCellM:number.positive(),substeps:z.int().min(1).max(2000)}).parse(spec);
+    adaptiveTimeStep:z.boolean().optional(),maxCellM:number.positive(),substeps:z.int().min(1).max(2000)}).parse(spec);
   const { start, intervals, substeps, maxCellM } = spec;
+  if (spec.adaptiveTimeStep && !schedule) schedule = airSchedule(spec,captureFrames,true);
   checkLiveCase(liveHVAC,terminals,jets);
   reviewOutdoorAir(spec,liveHVAC,model);
   if (Boolean(openings)!==(spec.withOpenings ?? false) || (openings && ((liveHVAC && !spec.withOutdoorAir) || jets))) throw Error("Check the opening study mode.");
@@ -118,20 +120,18 @@ export async function solveWindow({captureFrames,model,weather,dimensionsM,spec,
         if (Math.abs(areaM2-room.areas[p]) > areaM2*1e-6) throw Error("CFD area mismatch.");
         return {id,areaM2,temperatureK};
       });
-      const outcome = await examineExchange({
-        stepId,surfaces:interfaces,iterations:12,relaxation:0.8,
-        toleranceK:0.005,toleranceW:0.05,maxResidualW:1e-5,timeoutMs:300000,
-      },{
+      const timeStep = schedule?.interval(accepted.length,stage,durationS);
+      const adapters = {
         async trialAir({surfaces},deadline) {
           const temperatureK = byPatch((_,i) => surfaces[i].temperatureK);
           deadline.throwIfAborted();
           try {
             appliedHVAC = (envelope ?? predictor).hvac;
             const openingFlow = openings && apertureFlow(openings,accepted.length,(envelope ?? predictor).airK);
-            inFlight = room.trial({temperatureK,internalW:gains,durationS,steps:substeps,hvac:appliedHVAC,openingFlow});
+            inFlight = room.trial({temperatureK,internalW:gains,durationS,steps:timeStep?.steps() ?? substeps,hvac:appliedHVAC,openingFlow,timeStep});
             air = await inFlight;
           } catch (error) {
-            if (error instanceof JetRangeError) throw error;
+            if (error instanceof JetRangeError || error instanceof AirStepError) throw error;
             throw Error("OpenFOAM trial failed. Check the engine, restart and heat samples.");
           }
           deadline.throwIfAborted();
@@ -159,9 +159,21 @@ export async function solveWindow({captureFrames,model,weather,dimensionsM,spec,
               replaced:f.coefficient === 0 && f.nativeToAirW === 0 && Math.abs(f.toAirW-rates[p]) <= 1e-6};
           })};
         },
-      });
+      };
+      const exchange = limits => {
+        signal.throwIfAborted();
+        // Reset the fixed point with the checkpoint. Rates from different
+        // air step counts cannot be used as evidence of convergence.
+        air = envelope = rates = terminalW = previousW = appliedHVAC = undefined;
+        return examineExchange({
+          stepId,surfaces:interfaces,relaxation:0.8,...limits,
+          toleranceK:0.005,toleranceW:0.05,maxResidualW:1e-5,
+        },adapters);
+      };
+      const outcome = timeStep ? await timeStep.run(exchange) : await exchange({iterations:12,timeoutMs:300000});
       signal.throwIfAborted();
-      if (outcome.mode !== "interface-test") return {mode:"one-way",parent,stepId,reason:outcome.reason,history:outcome.history};
+      const timing = timeStep ? {timeStep:timeStep.report()} : {};
+      if (outcome.mode !== "interface-test") return {mode:"one-way",parent,stepId,...timing,reason:outcome.reason,history:outcome.history};
       // Commit exactly the trial that satisfied both solvers. Never recompute it.
       if (liveHVAC) {
         try { hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS); }
@@ -174,7 +186,7 @@ export async function solveWindow({captureFrames,model,weather,dimensionsM,spec,
       imposed?.push(terminalW);
       // The predictor gain was actually applied to this air solve. The envelope
       // replay checks that rate independently, with a tolerance expressed in watts.
-      steps.push({stepId,durationS,appliedGainsJ:gains*durationS,history:outcome.history,air,envelope,...(liveHVAC && {appliedHVAC})});
+      steps.push({stepId,durationS,...timing,appliedGainsJ:gains*durationS,history:outcome.history,air,envelope,...(liveHVAC && {appliedHVAC})});
     }
     return {mode:"two-way",qualified:false,parent,counts:room.counts,steps,
       ...(captureFrames && {fields:{widths:room.widths,frames:fields}})};

@@ -874,7 +874,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. Ask the operator to publish the reviewed field. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Use playbackFrames with this option to review the modeled motion and animate approved travel in the temperature cloud. Set withOutdoorAir with terminals for a live outdoor-air system.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. Ask the operator to publish the reviewed field. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Use playbackFrames with this option to review the modeled motion and animate approved travel in the temperature cloud. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -901,15 +901,24 @@ export default defineScript({
     maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
     start: { type: "number", label: "First zone interval (zero based)", default: 0 },
     intervals: { type: "number", label: "Intervals", default: 2 },
+    timeControl: {
+      type: "choice", label: "Air time steps", default: "default",
+      choices: [
+        { value: "default", label: "Adaptive for BIM HVAC" },
+        { value: "adaptive", label: "Allow bounded refinement" },
+        { value: "fixed", label: "Fixed step count" },
+      ],
+    },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withModelHVAC, withModelTerminals, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, timeControl, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withModelHVAC, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a rectangular space in the active model to review its thermal case.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
       spaceId, caseId: withModelHVAC && caseId === "example-only" ? spaceId : caseId, maxCellM, start, intervals, substeps, withOpenings,
+      ...(timeControl !== "default" && { adaptiveTimeStep: timeControl === "adaptive" }),
       ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation,
       ...(withModelHVAC ? { withModelHVAC, ...(withOutdoorAir && { withOutdoorAir }) } : { withOutdoorAir, withModelTerminals, withTerminals }),
     }));

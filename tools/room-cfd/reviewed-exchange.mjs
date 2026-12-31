@@ -16,6 +16,7 @@ import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
 import { occupiedPoints } from "./occupied-sampling.mjs";
 import { faceLedger } from "./face-ledger.mjs";
+import { airSchedule, timeReview } from "./air-steps.mjs";
 import { cavityBenchmark } from "./cavity.mjs";
 import { solveWindow } from "./coupled-window.mjs";
 import { liveJetChecks } from "./live-jet.mjs";
@@ -100,7 +101,7 @@ export function roomSnapshot(plan,current) {
   if ((spec.withLiveJets ?? false) !== Boolean(liveHVAC && jets)) throw Error("Live jet mode differs from the plan.");
   checkLiveCase(liveHVAC,terminals,jets);
   const outdoorAir = reviewOutdoorAir(spec,liveHVAC,epJSON);
-  checkTerminals(terminals,mesh,jets,model,openings,spec.maxCellM,spec.withModelTerminals);
+  const rate = checkTerminals(terminals,mesh,jets,model,openings,spec.maxCellM,spec.withModelTerminals);
   const active = liveHVAC ? {terminals,liveHVAC,protocol:{...protocol,version:3,
     scope:"One sensible ideal loads system. Live nodes replace both nominal flows and supply temperature. Research only.",
     ...(outdoorAir && {outdoorAir}),
@@ -109,6 +110,7 @@ export function roomSnapshot(plan,current) {
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
     protocol,epJSON,epw,occupied,...active,...(playback && {playback}),...(radiation && {radiation}),
+    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep)}),
     ...(hvacReview && {hvacReview}),
     ...(derived && {modelTerminalFaces:derived.faces,
       terminalReview:"Compare the mapped ceiling plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
@@ -166,20 +168,43 @@ export function sensitivity(first,second) {
   return differences;
 }
 
+// A later grid can discover a higher peak. Repeat only invalidated runs
+// and compare exactly N, N and 2N steps in each EnergyPlus interval.
+export async function roomRefinements(input,signal,solve) {
+  const {substeps,adaptiveTimeStep} = input.spec;
+  const schedule = adaptiveTimeStep ? airSchedule(input.spec) : undefined;
+  const runs = Array(3).fill(null);
+  let parent;
+  for (;;) {
+    signal.throwIfAborted();
+    const stage = runs.findIndex(r=>!r);
+    if (stage<0) return {runs};
+    const layers = stage===0 ? 4 : 6;
+    const n = stage===2 ? substeps*2 : substeps;
+    const captureFrames = stage===2 ? input.spec.playbackFrames : undefined;
+    const run = await solve({...input,captureFrames,spec:{...input.spec,layers,substeps:n}},signal,schedule,stage);
+    if (run.mode!=="two-way") return {failed:{...run,qualified:false,layers,substeps:run.timeStep?.steps ?? n}};
+    parent ??= JSON.stringify(run.parent);
+    if (parent!==JSON.stringify(run.parent)) throw Error("Parent changed during refinement.");
+    if (schedule) {
+      if (!schedule.matches(run,stage)) throw Error("Air steps differ from the reviewed schedule.");
+      runs.forEach((previous,i)=>{
+        if (previous && !schedule.matches(previous,i)) runs[i] = null;
+      });
+    }
+    runs[stage] = run;
+  }
+}
+
 async function verifyWindow(input,signal) {
   const reference = await cavityBenchmark(signal);
   const jetReference = input.jets && await roundJetBenchmark(signal);
   const {substeps} = input.spec;
-  const runs = [];
-  for (const [layers,n] of [[4,substeps],[6,substeps],[6,substeps*2]]) {
-    const captureFrames = runs.length===2 ? input.spec.playbackFrames : undefined;
-    const run = await solveWindow({...input,captureFrames,spec:{...input.spec,layers,substeps:n}},signal);
-    if (run.mode !== "two-way") return {...run,reference,qualified:false,layers,substeps:n};
-    if (runs.length && JSON.stringify(runs[0].parent) !== JSON.stringify(run.parent)) throw Error("Parent changed during refinement.");
-    runs.push(run);
-  }
+  const {runs,failed} = await roomRefinements(input,signal,solveWindow);
+  if (failed) return {...failed,reference};
   const refined = runs[2];
-  const diagnostics = {reference,...roomDiagnostics(runs)};
+  const diagnostics = {reference,...roomDiagnostics(runs),
+    ...(input.spec.adaptiveTimeStep && {timeSteps:runs.map(run=>run.steps.map(step=>step.timeStep))})};
   if (input.jets) {
     diagnostics.jetReference = jetReference;
     diagnostics.jets = input.liveHVAC ? liveJetChecks(runs) : runs.map(r => r.steps.at(-1)?.air.jetValidation);
@@ -194,7 +219,8 @@ async function verifyWindow(input,signal) {
   const radiation = input.radiation && occupiedRadiation(refined,input);
   const {fields,...result} = refined;
   const playback = input.spec.playbackFrames && projectPlayback(input,fields,result.steps);
-  return {...result,ledger,...(playback && {playback}),...(radiation && {radiation}),qualified:true,scope:input.protocol.scope,diagnostics,layers:6,substeps:substeps*2};
+  return {...result,ledger,...(playback && {playback}),...(radiation && {radiation}),qualified:true,scope:input.protocol.scope,diagnostics,layers:6,
+    ...(input.spec.adaptiveTimeStep ? {substepsByInterval:refined.steps.map(s=>s.timeStep.steps)} : {substeps:substeps*2})};
 }
 
 export function roomDiagnostics(runs) {

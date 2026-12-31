@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { boxMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 
+import { boundaryRate } from "./air-steps.mjs";
 import { occupiedCells, sampleOccupied } from "./occupied-sampling.mjs";
 import { faceAxis, patches } from "./room-faces.mjs";
 import { apertureBands, fittedCore, runApertures } from "./dynamic-openings.mjs";
@@ -136,11 +137,14 @@ function casePorts(terminals,openings,dims,widths) {
 }
 
 export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM,fitTerminals) {
-  if (terminals===undefined && jets===undefined && !openings) return;
+  if (terminals===undefined && jets===undefined && !openings) return 0;
+  let rate = 0;
   for (const layers of [4,6]) {
     const {widths} = graded(mesh,mesh.dimensionsM,layers,openings,terminals,maxCellM,fitTerminals);
-    prepareJets(jets,casePorts(terminals,openings,mesh.dimensionsM,widths),widths,300,model);
+    const {ports} = prepareJets(jets,casePorts(terminals,openings,mesh.dimensionsM,widths),widths,300,model);
+    rate = Math.max(rate,boundaryRate(ports,widths));
   }
+  return rate;
 }
 
 export function temperatureCells(text, cells) {
@@ -201,7 +205,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
   }
 
   let start = 0, airK = initialK, pending, busy = false;
-  async function trial({ temperatureK, internalW, durationS, steps, hvac, transferK, openingFlow }) {
+  async function trial({ temperatureK, internalW, durationS, steps, hvac, transferK, openingFlow, timeStep }) {
     if (busy) throw Error("One trial at a time.");
     pending = undefined;
     if (!Number.isSafeInteger(durationS) || durationS < 1 || durationS > 3600 ||
@@ -226,6 +230,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
           !ports.some(p => p.kind === "return")) throw Error("Check interzone transfer conditions.");
       operating = ports.map(p => p.kind === "supply" ? {...p,temperatureK:transferK} : p);
     }
+    timeStep?.before(operating,grid.widths);
     const bc = boundaries(p => temperatureK[p] === null ? "type zeroGradient;" :
       "type fixedValue; value uniform "+temperatureK[p]+";",operating,p => p.kind==="supply" && p.flowM3s>0
         ? "type fixedValue; value uniform "+p.temperatureK+";" : "type zeroGradient;");
@@ -287,6 +292,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
       const residualJ = storageJ-internalW*durationS-(ventilation?.netJ ?? 0)-Object.values(energyJ).reduce((a,b) => a+b,0);
       const courant = [...log.matchAll(/Courant Number mean: .*? max: (\S+)/g)].map(m => Number(m[1]));
       if (!courant.length || !courant.every(Number.isFinite)) throw Error("Missing Courant history.");
+      timeStep?.measured(Math.max(...courant));
       pending = Object.freeze({start,end,meanK,energyJ,storageJ,residualJ,...(ventilation && {ventilation}),
         ...(openingFlow && {openings:openingFlow}),...(samples && {occupied:samples}),...(jetValidation && {jetValidation}),maxCo:Math.max(...courant)});
       return pending;

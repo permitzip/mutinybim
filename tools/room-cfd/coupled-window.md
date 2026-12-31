@@ -9,3 +9,49 @@ This internal process links the [EnergyPlus hook](energyplus-exchange.md), [ther
 5. On convergence keep the exact last pair and advance once. A failed step returns the native parent with a diagnostic and no partial paired result. Failure to obtain even the parent stops the run. External cancellation discards the job.
 
 Run `RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/coupled-window.test.mjs` with Foundation 14 sourced and EnergyPlus 26.1 on PYTHONPATH. The uniform-grid control checks state, directions, conservation, cancellation and fallback. Its coarse wall flux is deliberately unqualified. Require independent cavity and room refinement checks before reporting a study. The first zone step begins from a mixed, still CFD initialization. Run enough preceding coupled intervals to remove startup effects before interpreting results.
+
+## Adaptive air steps
+
+Request `adaptiveTimeStep: true` with `thermal.planRoomExchange` for one
+room. The agent uses this mode by default for model-derived HVAC. An
+explicit false keeps the original fixed count. Interzone loops retain their
+fixed common clock. The operator reviews `timeControl` and approves the
+fingerprint before either engine runs. The requested `substeps` is a floor.
+The review shows the nominal boundary estimate when a zone frequency is
+available. `nominalAboveLimit` flags a possible budget conflict. Live supply
+and opening rates can differ from nominal flow.
+
+The host keeps the zone clock fixed and uses a uniform air step per trial.
+For the current supply, return, exhaust and opening patches, divide the
+absolute normal speed times the air step in seconds by the adjacent cell
+depth in metres. This estimates a normal crossing, so it cannot capture
+interior acceleration. The solver checks the measured peak as well. See
+OpenFOAM Foundation 14, `applications/modules/basicFluidSolver/basicFluidSolver.C`,
+`correctCoNum`, for the cell flux and volume definition.
+
+When either peak exceeds 0.5, multiply the base count by the peak divided
+by 0.4 and round up to preserve the frame cadence. The 0.4 target gives
+headroom for velocity changes. The hard ceiling stays at 1,000 base steps
+and 2,000 for the final time refinement, reduced when necessary to retain
+evenly spaced frames. If 0.4 cannot fit, try the ceiling only when a linear
+estimate can still reach 0.5. Otherwise return a diagnostic. The code
+never scales a terminal flow, area, zone duration or tolerance to fit.
+
+For example, 0.01 m³/s through a 0.25 m² port gives 0.04 m/s. Two steps
+over 60 seconds across 0.5 m cells give an estimated Courant number of 2.4.
+The first correction is 12 steps. The native test then detects a higher
+interior peak and repeats from the same checkpoint. Rejected attempts never
+advance either solver or supply samples to the published field.
+
+Each change clears the coupling history for that interval. Compare both
+meshes at the same count and refine time at twice that count. A later peak
+invalidates previous comparisons on a different schedule. Retries and
+repeated prefixes share each stage's original 12 attempts and 300 seconds
+per interval. The complete job retains its 30-minute deadline. All existing
+conservation, convergence, mesh and playback gates still apply. Inspect
+`steps[].timeStep` for counts, step duration, attempts and adjustments.
+`diagnostics.timeSteps` records all three comparisons and
+`substepsByInterval` gives the final counts for qualified adaptive results.
+
+Run `RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/air-steps.test.mjs`
+with the same native prerequisites as above.

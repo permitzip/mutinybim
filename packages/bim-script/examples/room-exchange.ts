@@ -20,15 +20,24 @@ export default defineScript({
     maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
     start: { type: "number", label: "First zone interval (zero based)", default: 0 },
     intervals: { type: "number", label: "Intervals", default: 2 },
+    timeControl: {
+      type: "choice", label: "Air time steps", default: "default",
+      choices: [
+        { value: "default", label: "Adaptive for BIM HVAC" },
+        { value: "adaptive", label: "Allow bounded refinement" },
+        { value: "fixed", label: "Fixed step count" },
+      ],
+    },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withModelHVAC, withModelTerminals, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, timeControl, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withModelHVAC, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a rectangular space in the active model to review its thermal case.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
       spaceId, caseId: withModelHVAC && caseId === "example-only" ? spaceId : caseId, maxCellM, start, intervals, substeps, withOpenings,
+      ...(timeControl !== "default" && { adaptiveTimeStep: timeControl === "adaptive" }),
       ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation,
       ...(withModelHVAC ? { withModelHVAC, ...(withOutdoorAir && { withOutdoorAir }) } : { withOutdoorAir, withModelTerminals, withTerminals }),
     }));

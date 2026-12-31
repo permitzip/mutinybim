@@ -153,7 +153,8 @@ it("requests model inputs without accepting script values or dropping the outdoo
   const hvac = { modelId: "branch", issues: [] as string[], modelTerminals: [{ id: "terminal", clearSizeM: [0.25,0.25], temperatureK: 290 }], sources: [{ id: "terminal", outdoorM3s: .005 }] };
   const local = { ...ctx, read: (id: string) => id === "mechanical.room-mesh" ? { mesh } : { mapping, hvac } } as unknown as ScriptContext;
   const plan = thermal.planRoomExchange(local, input);
-  expect(plan).toMatchObject({ status: "review", modelId: "branch", spec: { withModelHVAC: true, withTerminals: true, withModelTerminals: true, withOutdoorAir: true } });
+  expect(plan).toMatchObject({ status: "review", modelId: "branch", spec: { adaptiveTimeStep: true, withModelHVAC: true, withTerminals: true, withModelTerminals: true, withOutdoorAir: true } });
+  expect(thermal.planRoomExchange(local, { ...input, adaptiveTimeStep: false })).not.toHaveProperty("spec.adaptiveTimeStep");
   expect(JSON.stringify(plan)).not.toContain("temperatureK");
   expect(thermal.planRoomExchange(local, { ...input, withOutdoorAir: false })).toHaveProperty("refused");
   expect(thermal.planRoomExchange(local, { ...input, withModelTerminals: false })).toHaveProperty("refused");
@@ -163,4 +164,14 @@ it("requests model inputs without accepting script values or dropping the outdoo
   expect(thermal.planRoomExchange(local, input)).toHaveProperty("refused");
   hvac.issues.push("Supply temperature missing.");
   expect(thermal.planRoomExchange(local, input)).toEqual({ refused: "Supply temperature missing." });
+});
+
+it("only requests bounded air-step refinement by explicit choice for legacy plans", () => {
+  const input = { ...spec, adaptiveTimeStep: true };
+  expect(thermal.planRoomExchange(ctx, input)).toMatchObject({
+    status: "review", spec: input, review: expect.arrayContaining([expect.stringContaining("Courant")]),
+  });
+  expect(thermal.planRoomExchange(ctx, spec)).not.toHaveProperty("spec.adaptiveTimeStep");
+  expect(thermal.planRoomExchange(ctx, { ...input, adaptiveTimeStep: null as unknown as boolean })).toHaveProperty("refused");
+  expect(() => thermal.planRoomExchange(ctx, { ...input, ...{maxCourant: 1} })).toThrow(/maxCourant/);
 });
