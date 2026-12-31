@@ -1664,6 +1664,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bid package", "bid package scope", "scope sheet", "cover sheet", "furnish and install", "deliberate split", "splitRole", "drawings index", "open questions", "unshown elements", "live block", "cost.bidPackageScope", "cost.bidPackageScopeBlock", "cost.bidPackages"],
   },
   {
+    name: "bid-package-ledger",
+    title: "Bid package award and change-order ledger with scope-drift check",
+    builds: "Tracks an awarded bid package's baseline quantities alongside approved, proposed (pending), and rejected change orders with cost.bidPackageLedger, compares revised contract quantities against the live model to flag unaccounted scope drift, and evaluates optional private in-memory pricing without storing any money in the model.",
+    topics: ["bid package", "award", "change order", "change orders", "package ledger", "revised contract", "pending change orders", "scope drift", "scope creep", "unaccounted delta", "private pricing", "cost.bidPackageLedger", "cost.bidPackages"],
+  },
+  {
     name: "version-delta",
     title: "Quantity change between two saved versions",
     builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",

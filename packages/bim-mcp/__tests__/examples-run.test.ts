@@ -3553,6 +3553,27 @@ export default defineScript({
     expect(JSON.stringify(result.report)).not.toMatch(/USD|\$/);
   }, 120_000);
 
+  it("bid-package-ledger with showcase evaluates award baseline, change orders, drift, and private pricing with 0 edits (#2284)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["bid-package-ledger"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const [awardReport, pricingReport] = result.report as unknown as [
+      { label: string; value: { package: string; status: string; approvedCOs: string[]; pendingCOs: string[]; rejectedCOs: string[]; scopeDriftLines: number } },
+      { label: string; value: { currency: string; baselineMinor: number | null; approvedChangeOrdersMinor: number | null; revisedContractMinor: number | null; pendingExposureMinor: number | null } },
+    ];
+    expect(awardReport.label).toBe("Award & Change Orders");
+    expect(awardReport.value.package).toBe("BP-23 HVAC");
+    expect(awardReport.value.status).toBe("awarded");
+    expect(awardReport.value.approvedCOs).toEqual(["CO-001"]);
+    expect(awardReport.value.pendingCOs).toEqual(["CO-002"]);
+    expect(awardReport.value.rejectedCOs).toEqual(["CO-003"]);
+    expect(awardReport.value.scopeDriftLines).toBeGreaterThan(0);
+    expect(pricingReport.label).toBe("Private In-Memory Valuation");
+    expect(pricingReport.value.currency).toBe("USD");
+    expect(pricingReport.value.approvedChangeOrdersMinor).toBe(1_280_000); // 40 ft * $320/ft = $12,800
+    expect(pricingReport.value.pendingExposureMinor).toBe(2_425_000); // 1 ea * $24,250 = $24,250
+    expect(pricingReport.value.revisedContractMinor).toBe((pricingReport.value.baselineMinor ?? 0) + 1_280_000);
+  }, 120_000);
+
   it("blocking-input asks for the pad height every option waits on and ranks none, without applying anything", async () => {
     const result = await run("blocking-input");
     expect(result.steps).toBe(0);

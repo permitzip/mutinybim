@@ -21674,6 +21674,105 @@ export interface BidPackageScope {
   readonly namedProblems: readonly BidPackageNamedProblem[]; readonly pricing?: BidPackagePricingSummary;
 }
 export interface BidPackageScopeBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
+export type BidPackageAwardStatus = "bidding" | "awarded" | "closed";
+export type BidPackageChangeOrderStatus = "proposed" | "approved" | "rejected" | "void";
+export interface BidPackageBaselineLine {
+  readonly code: string; readonly measure: string; readonly quantity: number; readonly unit: string;
+  readonly work?: BidPackageWork; readonly label?: string; readonly system?: string;
+}
+export interface BidPackageDeltaLineInput {
+  readonly code: string; readonly measure: string; readonly deltaQuantity: number; readonly unit: string;
+  readonly work?: BidPackageWork; readonly label?: string; readonly system?: string;
+}
+export interface BidPackageChangeOrderInput {
+  readonly id: string; readonly number: string; readonly title: string; readonly status: BidPackageChangeOrderStatus;
+  readonly date: string; readonly reason: string;
+  readonly fromGate?: string; readonly toGate?: string; readonly lines?: readonly BidPackageDeltaLineInput[];
+  readonly questionIds?: readonly string[]; readonly determinationIds?: readonly string[]; readonly elementIds?: readonly string[];
+}
+export interface BidPackageAwardInput {
+  readonly package: BidPackageDef | BidPackageResult; readonly status: BidPackageAwardStatus;
+  readonly awardedTo?: string; readonly awardDate?: string;
+  readonly baselineGateId?: string; readonly baselineRevision?: number; readonly baselineLines?: readonly BidPackageBaselineLine[];
+  readonly changeOrders?: readonly BidPackageChangeOrderInput[];
+}
+export interface BidPackageLedgerPricingSpec {
+  readonly sourceId?: string; readonly reader?: ReaderParty; readonly sources?: ReaderCostSources; readonly extra?: ReaderCostSources;
+  readonly currency?: string; readonly awardAmountMinor?: number;
+  readonly awardAmountsMinor?: Readonly<Record<string, number>>; readonly changeOrderAmountsMinor?: Readonly<Record<string, number>>;
+}
+export interface BidPackageLedgerOptions { readonly system?: string; readonly phaseId?: string; readonly pricing?: BidPackageLedgerPricingSpec }
+export interface BidPackageQuantityLine {
+  readonly key: string; readonly work: BidPackageWork; readonly system: string | null; readonly code: string | null;
+  readonly groupKey: string; readonly groupLabel: string; readonly measure: string; readonly unit: string; readonly quantity: number;
+}
+export interface BidPackageDriftLine {
+  readonly key: string; readonly work: BidPackageWork; readonly system: string | null; readonly code: string | null;
+  readonly groupKey: string; readonly groupLabel: string; readonly measure: string; readonly unit: string;
+  readonly revisedQuantity: number; readonly liveQuantity: number; readonly deltaQuantity: number; readonly coveredByPending: boolean;
+}
+export interface BidPackageChangeOrderReferences {
+  readonly questionIds: readonly string[]; readonly determinationIds: readonly string[];
+  readonly elementIds: readonly string[]; readonly missingIds: readonly string[];
+}
+export interface BidPackageUnpricedLine { readonly work?: "demolition"; readonly group: string; readonly label: string }
+export interface BidPackagePricedSection {
+  readonly total: Money | null; readonly pricedLineCount: number; readonly unpricedLineCount: number;
+  readonly unpricedLines: readonly BidPackageUnpricedLine[]; readonly coverage: PricingCoverage;
+}
+export interface BidPackageChangeOrderPricing { readonly currency: string; readonly ratePriced?: BidPackagePricedSection; readonly contractAmount?: Money }
+export interface BidPackageChangeOrderRecord {
+  readonly id: string; readonly number: string; readonly title: string; readonly status: BidPackageChangeOrderStatus;
+  readonly date: string; readonly reason: string; readonly source: "gate_comparison" | "explicit_lines";
+  readonly fromGate?: { readonly id: string; readonly label: string; readonly revision: number };
+  readonly toGate?: { readonly id: string; readonly label: string; readonly revision: number };
+  readonly lines: readonly BidPackageQuantityLine[]; readonly references: BidPackageChangeOrderReferences;
+  readonly pricing?: BidPackageChangeOrderPricing;
+}
+export interface BidPackageContractPricing {
+  readonly currency: string; readonly awardAmount: Money | null; readonly approvedChangeOrdersAmount: Money | null;
+  readonly revisedContractAmount: Money | null; readonly pendingExposureAmount: Money | null;
+  readonly unpricedApprovedChangeOrderIds: readonly string[]; readonly unpricedPendingChangeOrderIds: readonly string[];
+}
+export interface BidPackageLedgerPricing {
+  readonly currency: string;
+  readonly source?: { readonly id: string; readonly partyLabel: string; readonly basis: string; readonly effectiveDate: string };
+  readonly baseline?: BidPackagePricedSection; readonly approvedChangeOrders?: BidPackagePricedSection;
+  readonly revisedContract?: BidPackagePricedSection; readonly pendingChangeOrders?: BidPackagePricedSection;
+  readonly unaccountedModelDrift?: BidPackagePricedSection; readonly contract?: BidPackageContractPricing;
+}
+export interface BidPackageLedgerEntry {
+  readonly package: BidPackageResult; readonly status: BidPackageAwardStatus;
+  readonly awardedTo: string | null; readonly awardDate: string | null;
+  readonly baselineSource: "gate" | "explicit_lines" | "live_model"; readonly baselineGate?: GateSummary;
+  readonly baselineRevision: number | null;
+  readonly baselineLines: readonly BidPackageQuantityLine[]; readonly approvedDeltaLines: readonly BidPackageQuantityLine[];
+  readonly revisedLines: readonly BidPackageQuantityLine[]; readonly pendingDeltaLines: readonly BidPackageQuantityLine[];
+  readonly liveModelLines: readonly BidPackageQuantityLine[]; readonly unaccountedModelDelta: readonly BidPackageDriftLine[];
+  readonly hasScopeDrift: boolean;
+  readonly changeOrders: readonly BidPackageChangeOrderRecord[]; readonly approvedChangeOrders: readonly BidPackageChangeOrderRecord[];
+  readonly pendingChangeOrders: readonly BidPackageChangeOrderRecord[]; readonly rejectedChangeOrders: readonly BidPackageChangeOrderRecord[];
+  readonly voidChangeOrders: readonly BidPackageChangeOrderRecord[]; readonly pricing?: BidPackageLedgerPricing;
+}
+export interface BidPackageLedgerSummary {
+  readonly packageCount: number; readonly awardedCount: number; readonly biddingCount: number; readonly closedCount: number;
+  readonly approvedChangeOrderCount: number; readonly pendingChangeOrderCount: number;
+  readonly rejectedChangeOrderCount: number; readonly voidChangeOrderCount: number;
+  readonly packagesWithScopeDrift: readonly string[];
+}
+export interface BidPackageLedgerRollupPricing {
+  readonly currency: string; readonly sourceId?: string;
+  readonly baselineTotal: Money | null; readonly approvedChangeOrdersTotal: Money | null;
+  readonly revisedContractTotal: Money | null; readonly pendingExposureTotal: Money | null;
+  readonly unaccountedDriftTotal: Money | null; readonly unpricedPackageIds: readonly string[];
+  readonly contractAwardTotal?: Money | null; readonly contractApprovedChangeOrdersTotal?: Money | null;
+  readonly contractRevisedTotal?: Money | null; readonly contractPendingExposureTotal?: Money | null;
+}
+export interface BidPackageLedger {
+  readonly packages: readonly BidPackageLedgerEntry[]; readonly groupedBy: string | null;
+  readonly phaseId: string | null; readonly modelRevision: number;
+  readonly summary: BidPackageLedgerSummary; readonly pricing?: BidPackageLedgerRollupPricing;
+}
 export interface GateSummary {
   readonly id: string; readonly stageId: string; readonly label: string; readonly purpose: string; readonly lineageId: string;
   readonly revision: number; readonly frozenBy: string; readonly frozenAt: string; readonly digest: string; readonly intact: boolean; readonly quantityLines: number;
