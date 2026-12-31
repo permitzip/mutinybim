@@ -328,6 +328,13 @@ export type { FabricDuctBodySpec, FabricDuctOutletsResult, FabricDuctOutletsSpec
 export type { DwellingVentilationAdjustment, DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 export type { DryerElbowConstruction, DryerExhaustSpec } from "./kit-dryer-exhaust";
 export type { CondensationRiskBlock, CondensationRiskBlockSpec, CondensationRiskLayerSpec, CondensationRiskSpec } from "./kit-condensation-risk";
+export type {
+  PlateHeatExchangerApplication,
+  PlateHeatExchangerBlock,
+  PlateHeatExchangerBlockSpec,
+  PlateHeatExchangerFluid,
+  PlateHeatExchangerSpec,
+} from "./kit-plate-heat-exchanger";
 export type { ClearDuctSize, DuctAcousticsResult, DuctAcousticsSpec, OctaveBandHz, OctaveBandLevels, OctaveBandValues, RoomCrosstalkResult, RoomCrosstalkSpec, SoundAbsorption, SoundIssue, SoundPathPiece, SoundPathResult, SoundRoomSpec, SoundSurfaceSpec } from "./kit-duct-acoustics";
 export type { AirCleanerRemoval, AirCleanerSpec, AreaEmissionUnit, ConcentrationUnit, ContaminantEmission, EmissionUnit, IaqAirResult, IaqOutcome, IaqTable, IndoorAirQualityReport, IndoorAirQualitySpec, IndoorContaminantSpec, KnownContaminantId } from "./kit-indoor-air-quality";
 export type { ScheduledFlowSource, UnitFlowLoadPoint, UnitFlowRow, UnitFlowTerminal, UnitFlowsOptions, UnitFlowsReport } from "./kit-unit-flow";
@@ -639,6 +646,16 @@ export type {
   NdsTimberColumnResult,
   NdsTimberColumnStatus,
 } from "./kit-nds-timber-column";
+export type {
+  RcBeamTorsionBlockResult,
+  RcBeamTorsionBlockSpec,
+  RcBeamTorsionCheckResult,
+  RcBeamTorsionResult,
+  RcBeamTorsionSectionType,
+  RcBeamTorsionSpec,
+  RcBeamTorsionStatus,
+  RcBeamTorsionType,
+} from "./kit-rc-beam-torsion";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();
