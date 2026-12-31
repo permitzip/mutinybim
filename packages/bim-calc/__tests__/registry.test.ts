@@ -74,7 +74,7 @@ describe("inputs", () => {
 
   it("an unknown calc lists what exists", () => {
     const r = registry.run({ calc: "nec.arc_flash", inputs: {} });
-    expect(!r.ok && r.reason).toMatch(/^No calc "nec\.arc_flash"\. Available: civil\.bioretention_basin, civil\.design_storm, civil\.detention_routing, civil\.earthwork_balance, civil\.esc_quantities, civil\.fire_flow, civil\.hec22_hgl, civil\.inlet_capacity, civil\.landscape_compliance, civil\.manning_full_capacity, civil\.pressure_hydraulics, civil\.rational_runoff, civil\.sanitary_hydraulics, civil\.sheet_pile_wall, civil\.site_statistics, civil\.surface_cut_fill, civil\.swept_path, civil\.time_of_concentration, civil\.utility_demand, electrical\.arc_flash_ieee1584/);
+    expect(!r.ok && r.reason).toMatch(/^No calc "nec\.arc_flash"\. Available: civil\.aashto_pavement_design, civil\.bioretention_basin, civil\.culvert_hydraulics, civil\.deep_foundation_pile, civil\.design_storm, civil\.detention_routing, civil\.earthwork_balance, civil\.esc_quantities, civil\.fire_flow, civil\.gravity_sewer, civil\.hec22_hgl, civil\.inlet_capacity, civil\.landscape_compliance, civil\.manning_full_capacity, civil\.pressure_hydraulics, civil\.rational_runoff, civil\.roadway_sight_distance, civil\.sanitary_hydraulics, civil\.sanitary_lift_station, civil\.sheet_pile_wall, civil\.site_statistics, civil\.slope_stability, civil\.soil_consolidation, civil\.surface_cut_fill, civil\.swept_path, civil\.time_of_concentration, civil\.utility_demand, civil\.weir_orifice_spillway, electrical\.arc_flash_ieee1584/);
     const ids = registry.list().map((calc) => calc.id);
     expect(!r.ok && r.reason).toBe(`No calc "nec.arc_flash". Available: ${ids.join(", ")}.`);
   });
@@ -117,25 +117,34 @@ describe("the catalogue", () => {
 
   it("lists all first-party calcs with a version, a JSON schema and an example", () => {
     expect(list.map((c) => c.id)).toEqual([
+      "civil.aashto_pavement_design",
       "civil.bioretention_basin",
+      "civil.culvert_hydraulics",
+      "civil.deep_foundation_pile",
       "civil.design_storm",
       "civil.detention_routing",
       "civil.earthwork_balance",
       "civil.esc_quantities",
       "civil.fire_flow",
+      "civil.gravity_sewer",
       "civil.hec22_hgl",
       "civil.inlet_capacity",
       "civil.landscape_compliance",
       "civil.manning_full_capacity",
       "civil.pressure_hydraulics",
       "civil.rational_runoff",
+      "civil.roadway_sight_distance",
       "civil.sanitary_hydraulics",
+      "civil.sanitary_lift_station",
       "civil.sheet_pile_wall",
       "civil.site_statistics",
+      "civil.slope_stability",
+      "civil.soil_consolidation",
       "civil.surface_cut_fill",
       "civil.swept_path",
       "civil.time_of_concentration",
       "civil.utility_demand",
+      "civil.weir_orifice_spillway",
       "electrical.arc_flash_ieee1584",
       "electrical.battery_ups_ieee485",
       "electrical.cable_tray_nec392",
