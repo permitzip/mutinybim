@@ -29,3 +29,13 @@ export function roomBoxesSeparated(a: RoomBox, b: RoomBox): boolean {
   return a.originM.some((v, i) => v + (a.dimensionsM[i] ?? NaN) < (b.originM[i] ?? NaN) - 1e-6 ||
     (b.originM[i] ?? NaN) + (b.dimensionsM[i] ?? NaN) < v - 1e-6);
 }
+
+/** Count only frames from the final, timestep-refined run. */
+export function roomPlaybackBudget(cells: number, intervals: number, substeps: number, perInterval: number) {
+  const frames = intervals * perInterval;
+  if (!Number.isSafeInteger(perInterval) || perInterval < 1 || perInterval > 32 ||
+      (2 * substeps) % perInterval !== 0 || frames < 2 || frames > 256 || cells * frames > 500_000) {
+    return { refused: "Choose 1–32 frames per interval dividing twice the air steps. Keep 2–256 frames and at most 500,000 cell samples." };
+  }
+  return { frames, samples: cells * frames };
+}

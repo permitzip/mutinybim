@@ -80,7 +80,7 @@ export function checkAir(air,gains,durationS,acceptedCount) {
 
 // Each trial starts from the same committed air fields and identical EnergyPlus
 // history. A failed window never returns its partial fields as a coupled result.
-export async function solveWindow({model,weather,dimensionsM,spec,originM,occupied,terminals,liveHVAC,jets,openings},signal = AbortSignal.timeout(1800000)) {
+export async function solveWindow({captureFrames,model,weather,dimensionsM,spec,originM,occupied,terminals,liveHVAC,jets,openings},signal = AbortSignal.timeout(1800000)) {
   signal.throwIfAborted();
   z.array(number.positive()).length(3).parse(dimensionsM);
   z.looseObject({start:z.int().min(0).max(1439),intervals:z.int().min(1).max(48),
@@ -103,9 +103,9 @@ export async function solveWindow({model,weather,dimensionsM,spec,originM,occupi
   const controller = new AbortController();
   let room, inFlight;
   const fallback = reason => ({mode:"one-way",parent,reason});
-  const accepted = [], loads = [], steps = [];
+  const accepted = [], loads = [], steps = [], fields = [];
   try {
-    room = await thermalRoom({dimensionsM,originM,occupied,initialK:parent.steps[0].initialK,maxCellM,terminals,jets,openings,layers:spec.layers ?? 4},AbortSignal.any([signal,controller.signal]));
+    room = await thermalRoom({captureFrames,dimensionsM,originM,occupied,initialK:parent.steps[0].initialK,maxCellM,terminals,jets,openings,layers:spec.layers ?? 4},AbortSignal.any([signal,controller.signal]));
     for (const base of parent.steps) {
       const durationS = base.durationS;
       const stepId = base.environment+"/"+base.index;
@@ -167,6 +167,7 @@ export async function solveWindow({model,weather,dimensionsM,spec,originM,occupi
         try { hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS); }
         catch { return fallback("Check the sensible heat difference between CFD and live HVAC."); }
       }
+      if (captureFrames) fields.push(...await room.capture(air));
       room.accept(air);
       accepted.push(envelope);
       loads.push(rates);
@@ -175,7 +176,8 @@ export async function solveWindow({model,weather,dimensionsM,spec,originM,occupi
       // replay checks that rate independently, with a tolerance expressed in watts.
       steps.push({stepId,durationS,appliedGainsJ:gains*durationS,history:outcome.history,air,envelope,...(liveHVAC && {appliedHVAC})});
     }
-    return {mode:"two-way",qualified:false,parent,counts:room.counts,steps};
+    return {mode:"two-way",qualified:false,parent,counts:room.counts,steps,
+      ...(captureFrames && {fields:{widths:room.widths,frames:fields}})};
   } catch {
     signal.throwIfAborted();
     return fallback("Cannot resume the coupled window. Check the room mesh, accepted prefix and solver environment.");

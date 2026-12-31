@@ -152,7 +152,7 @@ export function temperatureCells(text, cells) {
 }
 
 /** One serial worker per room. A trial always starts from the accepted checkpoint. */
-export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = false, layers = 0, terminals, openings, jets, occupied, originM = [0,0,0] }, signal) {
+export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFrames, symmetry = false, layers = 0, terminals, openings, jets, occupied, originM = [0,0,0] }, signal) {
   if (process.env.WM_PROJECT_VERSION !== "14") throw Error("Source the OpenFOAM Foundation 14 environment.");
   if (!Array.isArray(dimensionsM) || dimensionsM.length !== 3 ||
       !temperature(initialK)) throw Error("Check the room dimensions and air temperature.");
@@ -207,6 +207,10 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = 
         !Number.isInteger(steps) || steps < 1 || steps > 2000 ||
         !Number.isFinite(internalW) || Math.abs(internalW) > 1e6 ||
         !patches.every(p => temperatureK[p] === null || temperature(temperatureK[p]))) throw Error("Check thermal boundaries.");
+    if (captureFrames !== undefined && (!Number.isSafeInteger(captureFrames) || captureFrames<1 ||
+        captureFrames>32 || steps%captureFrames || grid.volumes.length*captureFrames>500000)) {
+      throw Error("Invalid room playback cadence.");
+    }
     const dt = durationS/steps, end = start+durationS;
     if (end > 172800) throw Error("Limit a study to 48 hours.");
     if (rans && !operate && hvac !== undefined) throw Error("A live flow cannot reuse fixed-flow jet observations.");
@@ -234,7 +238,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = 
         }
       }
       await rm(join(cwd,"postProcessing"),{recursive:true,force:true});
-      await control(start,end,dt,steps);
+      await control(start,end,dt,steps/(captureFrames ?? 1));
       await write("constant/fvModels",header("fvModels")+`gains { type heatSource; cellZone all; Q ${internalW}; }`);
       const file = join(cwd,String(start),"T");
       const source = start ? (await readFile(file,"utf8")).split("boundaryField")[0]+bc :
@@ -289,11 +293,37 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = 
       busy = false;
     }
   }
+  // Read only after a trial converges and before moving the restart.
+  // Retries erase all trial directories, including intermediate samples.
+  async function capture(result) {
+    if (!pending || result!==pending || !captureFrames || busy) throw Error("No current playback trial.");
+    busy = true;
+    try {
+      const names = await readdir(cwd);
+      const frames = [];
+      for (let i=1;i<=captureFrames;i++) {
+        signal?.throwIfAborted();
+        const endS = start+(result.end-start)*i/captureFrames;
+        const matches = names.filter(n=>Math.abs(Number(n)-endS)<1e-7);
+        if (matches.length!==1) throw Error("Missing or ambiguous field sample.");
+        const dir = join(cwd,matches[0]);
+        const clock = await readFile(join(dir,"uniform/time"),"utf8");
+        const time = Number(/^value\s+([^;]+);/m.exec(clock)?.[1]);
+        if (!Number.isFinite(time) || Math.abs(time-endS)>1e-7) throw Error("Field sample time differs.");
+        frames.push({endS,
+          temperaturesK:temperatureCells(await readFile(join(dir,"T"),"utf8"),grid.volumes.length),
+          velocitiesMps:velocityCells(await readFile(join(dir,"U"),"utf8"),grid.volumes.length)});
+      }
+      return frames;
+    } finally {
+      busy = false;
+    }
+  }
   function accept(result) {
     if (!pending || pending !== result || busy) throw Error("Stale trial.");
     start = pending.end;
     airK = pending.meanK;
     pending = undefined;
   }
-  return { trial, accept, dispose, counts: grid.counts, areas };
+  return { trial, accept, dispose, counts: grid.counts, areas, ...(captureFrames && {capture, widths:structuredClone(grid.widths)}) };
 }

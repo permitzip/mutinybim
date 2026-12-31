@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+// Shared between numerical tests and the offline report. Time in seconds,
+// distance in metres. One graded block, X fastest, then Y, then Z.
+export function fieldMesh({widths,originM,frames}) {
+  const stride = [1,widths[0].length,widths[0].length*widths[1].length];
+  const centres = [], edges = [], span = [];
+  for (const axis of widths) {
+    const e = [0];
+    centres.push(axis.map(w => {
+      e.push(e.at(-1)+w);
+      return e.at(-1)-w/2;
+    }));
+    edges.push(e);
+    span.push(e.at(-1));
+  }
+
+  // First entry strictly greater than value.
+  function upper(values,value) {
+    let lo = 0, hi = values.length;
+    while (lo<hi) {
+      const mid = (lo+hi)>>1;
+      if (values[mid]>value) hi = mid;
+      else lo = mid+1;
+    }
+    return lo;
+  }
+  const times = frames.map(f => f.endS);
+  const cell = (axis,m) => Math.min(centres[axis].length-1,Math.max(0,upper(edges[axis],m+1e-12)-1));
+  const index = point => point.reduce((i,m,d) => i+stride[d]*cell(d,m),0);
+  const local = positionM => positionM.map((p,d) => p-originM[d]);
+  const absolute = point => point.map((p,d) => p+originM[d]);
+
+  function at(seconds) {
+    if (!(seconds>=times[0] && seconds<=times.at(-1))) throw Error("Outside the solved window.");
+    const a = upper(times,seconds)-1;
+    const b = seconds===times[a] ? a : a+1;
+    const fraction = b===a ? 0 : (seconds-times[a])/(times[b]-times[a]);
+    const p = frames[a], q = frames[b];
+    const lerp = (x,y) => x+(y-x)*fraction;
+    const velocity = (i,d) => lerp(p.velocitiesMps[i][d],q.velocitiesMps[i][d]);
+    const celsius = i => lerp(p.temperaturesK[i],q.temperaturesK[i])-273.15;
+    const speed = i => Math.hypot(velocity(i,0),velocity(i,1),velocity(i,2));
+    // Boundary conditions are held over the interval ending at q.
+    return {a,b,frame:q,velocity,celsius,speed};
+  }
+
+  // Bracket the physical point with neighbouring cell centres. Clamp the
+  // half-cells at the walls rather than inventing values beyond the data.
+  function bracket(axis,x) {
+    const list = centres[axis], j = upper(list,x);
+    if (!j || j===list.length) return [j ? j-1 : 0,0,0];
+    return [j-1,stride[axis],(x-list[j-1])/(list[j]-list[j-1])];
+  }
+
+  function section(normal,layer) {
+    const [u,v] = [0,1,2].filter(d => d!==normal);
+    const w = span[u], h = span[v], base = layer*stride[normal];
+    const sliceM = centres[normal][layer];
+    const point = (x,y) => {
+      const p = [];
+      p[u] = x; p[v] = y; p[normal] = sliceM;
+      return p;
+    };
+    const inside = (x,y) => x>=0 && y>=0 && x<w && y<h;
+    const across = x => bracket(u,x), up = y => bracket(v,y);
+    function bilinear([i,dx,s],[j,dy,t],sample) {
+      const k = base+i*stride[u]+j*stride[v];
+      return (1-t)*((1-s)*sample(k)+s*sample(k+dx)) + t*((1-s)*sample(k+dy)+s*sample(k+dy+dx));
+    }
+    function projected(field,x,y) {
+      const i = across(x), j = up(y);
+      return [u,v].map(d => bilinear(i,j,k => field.velocity(k,d)));
+    }
+    // A 2D visual cue only. Ignore out-of-plane velocity and stop at an
+    // edge instead of wrapping into the opposite wall.
+    function advance(first,mid,x,y,dt) {
+      const [a,b] = projected(first,x,y);
+      const mx = x+a*dt/2, my = y+b*dt/2;
+      if (!inside(mx,my)) return;
+      const [c,d] = projected(mid,mx,my);
+      const nx = x+c*dt, ny = y+d*dt;
+      if (inside(nx,ny)) return [nx,ny];
+    }
+    function intersection(port) {
+      const axis = "xyz".indexOf(port.patch[0]);
+      if (axis===normal) return;
+      const [one] = [0,1,2].filter(d => d!==axis);
+      const k = one===normal ? 0 : 1;
+      if (sliceM<port.fromM[k] || sliceM>=port.toM[k]) return;
+      const plane = port.patch.endsWith("Max") ? span[axis] : 0;
+      const line = values => axis===u ? [plane,values[1-k]] : [values[1-k],plane];
+      return [line(port.fromM),line(port.toM)];
+    }
+    return {u,v,w,h,sliceM,point,across,up,bilinear,advance,intersection};
+  }
+
+  return {span,centres,edges,times,index,cell,local,absolute,section,at};
+}

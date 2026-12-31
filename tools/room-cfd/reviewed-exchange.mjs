@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { asElementId, computeAnalysisInputFingerprint } from "@permitzip/bim-kernel";
-import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
+import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid, roomPlaybackBudget } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { roomMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { extractRoomShell } from "../../packages/bim-pack-mechanical/src/airflow/room-shell.ts";
 import { outdoorSensitivity, reviewOutdoorAir } from "./outdoor-air.mjs";
@@ -19,6 +19,7 @@ import { solveWindow } from "./coupled-window.mjs";
 import { liveJetChecks } from "./live-jet.mjs";
 import { jetTolerance } from "./jet-profile.mjs";
 import { roundJetBenchmark } from "./round-jet.mjs";
+import { projectPlayback } from "./project-playback.mjs";
 import { checkTerminals, patches } from "./thermal-foam.mjs";
 
 const id = z.string().min(1).max(256).refine(s => s === s.trim());
@@ -26,7 +27,8 @@ const triple = z.array(z.number().finite()).length(3);
 export const roomRequest = z.strictObject({
   status:z.literal("review"), revision:z.int().nonnegative(), originM:triple, dimensionsM:triple,
   counts:triple, cells:z.int().positive().max(ROOM_EXCHANGE_CELL_LIMIT), review:z.array(z.string().max(512)).max(12),
-  spec:z.strictObject({withOpenings:z.boolean().optional(),withTerminals:z.boolean().optional(),withRadiation:z.boolean().optional(),withLiveJets:z.boolean().optional(),
+  spec:z.strictObject({playbackFrames:z.int().min(1).max(32).optional(),
+    withOpenings:z.boolean().optional(),withTerminals:z.boolean().optional(),withRadiation:z.boolean().optional(),withLiveJets:z.boolean().optional(),
     withOutdoorAir:z.boolean().optional(),spaceId:id,caseId:id,maxCellM:z.number().positive().finite(),start:z.int().min(0).max(1439),
     intervals:z.int().min(1).max(48),substeps:z.int().min(1).max(1000)}),
 });
@@ -41,7 +43,7 @@ const protocol = {
 export {protocol as roomProtocol};
 
 export function roomSnapshot(plan,current) {
-  const {model,spaceId,caseId,epJSON,terminals,liveHVAC,jets,openings:input,occupied:selection,radiation:assumptions,epw = null} = current();
+  const {model,spaceId,caseId,epJSON,playbackFrames,terminals,liveHVAC,jets,openings:input,occupied:selection,radiation:assumptions,epw = null} = current();
   const {spec} = plan;
   if (spaceId !== spec.spaceId || caseId !== spec.caseId || model.revision !== plan.revision ||
       !model.elements[spaceId] || !epJSON || Buffer.byteLength(JSON.stringify(epJSON)) > 2_000_000 ||
@@ -61,6 +63,11 @@ export function roomSnapshot(plan,current) {
   const {counts,cells} = grid;
   if (cells !== plan.cells || counts.some((n,i) => n !== plan.counts[i] ||
       dimensionsM[i] !== plan.dimensionsM[i] || originM[i] !== plan.originM[i])) throw Error("Rebuild the room plan.");
+  if (playbackFrames!==spec.playbackFrames) throw Error("Match the field export request to the trusted case.");
+  const budget = playbackFrames && roomPlaybackBudget(cells,spec.intervals,spec.substeps,playbackFrames);
+  if (budget && "refused" in budget) throw Error(budget.refused);
+  const playback = budget && {...budget,framesPerInterval:playbackFrames,
+    release:"Export the model ID, room, revision, case, geometry, probes, terminal conditions and full temperature and velocity fields. Shared offline copies cannot be revoked."};
   const occupied = occupiedPoints(selection,dimensionsM);
   const radiation = reviewRadiation(spec.withRadiation ?? false,assumptions);
   if ((spec.withTerminals ?? false) !== (terminals !== undefined)) throw Error("Terminal mode differs from the plan.");
@@ -75,7 +82,7 @@ export function roomSnapshot(plan,current) {
   }} : terminals === undefined ? {} : {terminals,protocol:{...protocol,version:2,
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
-    protocol,epJSON,epw,occupied,...active,...(radiation && {radiation}),
+    protocol,epJSON,epw,occupied,...active,...(playback && {playback}),...(radiation && {radiation}),
     ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:6,
       scope:"Dry pressure-driven openings in an equivalent opaque room. Zero heat through closed inserts. Prescribed reservoirs. With live HVAC, only opening heat is added separately. Research only.",
       pressure:"Review operability, effective free-area fractions and discharge coefficients. Check reservoir pressures at room floor. Add wind speed and coefficients only if wind is excluded from those pressures. Two equal-area strips per aperture. No solar gain, door swing, humidity or adjacent-zone feedback."}}),
@@ -132,7 +139,8 @@ async function verifyWindow(input,signal) {
   const {substeps} = input.spec;
   const runs = [];
   for (const [layers,n] of [[4,substeps],[6,substeps],[6,substeps*2]]) {
-    const run = await solveWindow({...input,spec:{...input.spec,layers,substeps:n}},signal);
+    const captureFrames = runs.length===2 ? input.spec.playbackFrames : undefined;
+    const run = await solveWindow({...input,captureFrames,spec:{...input.spec,layers,substeps:n}},signal);
     if (run.mode !== "two-way") return {...run,reference,qualified:false,layers,substeps:n};
     if (runs.length && JSON.stringify(runs[0].parent) !== JSON.stringify(run.parent)) throw Error("Parent changed during refinement.");
     runs.push(run);
@@ -151,7 +159,9 @@ async function verifyWindow(input,signal) {
   }
   const ledger = faceLedger(runs,input.originM,input.dimensionsM,protocol);
   const radiation = input.radiation && occupiedRadiation(refined,input);
-  return {...refined,ledger,...(radiation && {radiation}),qualified:true,scope:input.protocol.scope,diagnostics,layers:6,substeps:substeps*2};
+  const {fields,...result} = refined;
+  const playback = input.spec.playbackFrames && projectPlayback(input,fields,result.steps);
+  return {...result,ledger,...(playback && {playback}),...(radiation && {radiation}),qualified:true,scope:input.protocol.scope,diagnostics,layers:6,substeps:substeps*2};
 }
 
 export function roomDiagnostics(runs) {
@@ -171,7 +181,7 @@ export function roomConverged({mesh,time,airDifferenceK}) {
 async function run(receipt,signal) {
   const {epJSON:model,epw,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings} = receipt;
   return withWeather(epw,weather =>
-    verifyWindow({model,weather,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings,protocol:receipt.protocol},signal));
+    verifyWindow({modelId:receipt.modelId,revision:receipt.revision,model,weather,spec,dimensionsM,originM,occupied,terminals,liveHVAC,jets,radiation,openings,protocol:receipt.protocol},signal));
 }
 
 export async function withWeather(epw,work) {

@@ -286,3 +286,23 @@ test("review the host outdoor air schedule and invalidate that approval after an
   assert.equal(shown.schedule.hourly_value,0.5);
   assert.equal(shown.intake,"Intake");
 });
+
+test("a field export requires a matching host grant, bounded cadence and current authorization",async ()=>{
+  const request = {...plan,spec:{...spec,playbackFrames:6}};
+  const data = binding();
+  const current = ()=>data;
+  assert.throws(()=>reviewedExchange(request,{current}),/field export/);
+  data.playbackFrames=6;
+  assert.throws(()=>reviewedExchange(plan,{current}),/field export/);
+  assert.throws(()=>reviewedExchange({...request,spec:{...request.spec,intervals:48}},{current}),/frames/);
+  data.playbackFrames=7;
+  assert.throws(()=>reviewedExchange({...request,spec:{...spec,playbackFrames:7}},{current}),/frames/);
+  data.playbackFrames=6;
+  const job = reviewedExchange(request,{current,review:r=>{
+    assert.equal(r.playback.frames,12);
+    assert.equal(r.playback.samples,40500);
+    data.playbackFrames=undefined;
+    return r.fingerprint;
+  }});
+  assert.deepEqual(await job.done,{status:"stale"});
+});
