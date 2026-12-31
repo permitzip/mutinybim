@@ -83,7 +83,7 @@ import { activePackSet, installedFirstPartyPacks, modelPackSet, modelStatePackSe
 import { policyContextSchema, policyForModel, type PolicyContext } from "@permitzip/bim-kernel/policy";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 import type { ScanCloud } from "@permitzip/bim-kernel";
-import type { MergeProposalChecks } from "@permitzip/bim-lint";
+import type { MergeProposalChecks, RiskTrendReport } from "@permitzip/bim-lint";
 
 /**
  * The slice of a model a script reads (SCRIPTING-PROPOSAL §5.1): only what
@@ -282,6 +282,8 @@ export interface ModelSlice {
   readonly stageAt?: ScriptStageAt;
   /** `reads.metricsSeries`: a metrics milestone series across saved versions, read by the host, or why it couldn't be read (#2298). */
   readonly metricsSeries?: ScriptMetricsSeries;
+  /** `reads.riskTrend`: the risk report trend across saved versions, read by the host, or why it couldn't be read (#2282). */
+  readonly riskTrend?: ScriptRiskTrend;
   /** Project/model-scoped read-only firm & project policy snapshot (lookup tables, design limits, lifecycle stage) attached by the host. */
   readonly policy?: PolicyContext;
 }
@@ -343,6 +345,11 @@ export type ScriptVersionDelta =
       readonly lines: readonly QuantityDeltaEvidence[];
       readonly digest: string;
     }
+  | { readonly refused: string };
+
+/** What `reads.riskTrend` gives a run: the computed `RiskTrendReport` across saved versions, or the host's reason in words that it couldn't be read (#2282). */
+export type ScriptRiskTrend =
+  | { readonly modelId: string; readonly trend: RiskTrendReport }
   | { readonly refused: string };
 
 /** What `reads.asBuiltDifferences` gives a run: the two resolved versions and the kernel's `asBuiltDifferences` report, or why it couldn't be read (#2261). */
@@ -423,6 +430,8 @@ export interface SliceModelOptions {
   readonly stageAt?: ScriptStageAt;
   /** `reads.metricsSeries`: the metrics milestone series read across saved versions (or why it couldn't). */
   readonly metricsSeries?: ScriptMetricsSeries;
+  /** `reads.riskTrend`: what the host read across saved versions for `checks.riskTrend` (or why it couldn't). */
+  readonly riskTrend?: ScriptRiskTrend;
   /** Project/model-scoped read-only firm & project policy snapshot attached by the host. */
   readonly policy?: PolicyContext;
 }
@@ -727,6 +736,17 @@ export const modelSliceSchema = z.object({
   ]).optional(),
   metricsSeries: z.union([
     z.custom<MetricsPackageSeries>((v) => typeof v === "object" && v !== null && metricsPackageSeriesIntact(v as MetricsPackageSeries), "Invalid or tampered metrics milestone series"),
+    z.object({ refused: z.string().min(1).max(2000) }),
+  ]).optional(),
+  riskTrend: z.union([
+    z.object({
+      modelId: z.string().min(1).max(200),
+      trend: z.custom<RiskTrendReport>((v) =>
+        typeof v === "object" && v !== null
+        && Array.isArray((v as { milestones?: unknown }).milestones)
+        && Array.isArray((v as { buckets?: unknown }).buckets)
+        && Array.isArray((v as { levels?: unknown }).levels)),
+    }),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
   policy: policyContextSchema.optional(),
@@ -1329,6 +1349,7 @@ function sliceNow(
     ...(reads.asBuiltDifferences && options.asBuiltDifferences ? { asBuiltDifferences: options.asBuiltDifferences } : {}),
     ...(reads.stageAt && options.stageAt ? { stageAt: options.stageAt } : {}),
     ...(reads.metricsSeries && options.metricsSeries ? { metricsSeries: options.metricsSeries } : {}),
+    ...(reads.riskTrend && options.riskTrend ? { riskTrend: options.riskTrend } : {}),
     ...(options.policy ? { policy: policyForModel(options.policy, model.modelId) } : {}),
   };
 }

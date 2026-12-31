@@ -161,6 +161,7 @@ const SelectionPanel = dynamic(() => import('./SelectionPanel').then((m) => m.Se
 const GroupProperties = dynamic(() => import('./GroupProperties').then((m) => m.GroupProperties), { ssr: false, loading: () => <LoadingLine label="Loading selection properties…" /> })
 const StructuralMemberDesignSettings = dynamic(() => import('./structural/StructuralMemberDesignSettings').then((m) => m.StructuralMemberDesignSettings), { ssr: false, loading: () => <LoadingLine label="Loading structural settings…" /> })
 const ElementOrganizationFields = dynamic(() => import('./organization/ElementOrganizationFields').then((m) => m.ElementOrganizationFields), { ssr: false, loading: () => <LoadingLine label="Loading groups and phases…" /> })
+const ValueBasisSection = dynamic(() => import('./basis/ValueBasisSection').then((m) => m.ValueBasisSection), { ssr: false, loading: () => <LoadingLine label="Loading value basis…" /> })
 const LoadsBreakdownPopover = dynamic(() => import('./loads/LoadsBreakdownPopover').then((m) => m.LoadsBreakdownPopover), { ssr: false, loading: () => <LoadingLine label="Loading loads…" /> })
 const OriginOverlay = dynamic(() => import('./orientation/OriginOverlay').then((m) => m.OriginOverlay), {
   ssr: false,
@@ -307,6 +308,7 @@ import { typingInField } from './input/typing-in-field'
 import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
 import { useWalk, useWalking } from './walk/use-walk'
+import { ConstructionCost } from './cost/ConstructionCost'
 import { WalkShell } from './walk/WalkShell'
 import { pinWalkWallPull, wallPullRefusal } from './wall-change-revision'
 import { place3dView } from './walk/show-view-3d'
@@ -506,6 +508,8 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   const [renderExportOpen, setRenderExportOpen] = useState(false)
   const [siteContextOpen, setSiteContextOpen] = useState(false)
   const [decalPlacementOpen, setDecalPlacementOpen] = useState(false)
+  /** Opt-in interactive plan overlay of design risk buckets (#2282); off by default and never shown on sheets or prints. */
+  const [showRiskOverlay, setShowRiskOverlay] = useState(false)
   useEffect(() => {
     const q = viewer?.getRenderQuality?.()
     if (q) setRenderQualityState(q)
@@ -4257,6 +4261,16 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
           }
         : null
     })(),
+    riskOverlay: {
+      open: showRiskOverlay,
+      available: open.kind === 'view' && openView?.viewType === 'floor_plan',
+      toggle: () => {
+        if (open.kind === 'view' && openView?.viewType === 'floor_plan' && viewDisplay !== 'drawing') {
+          setViewDisplay('drawing')
+        }
+        setShowRiskOverlay((on) => !on)
+      },
+    },
     showPressure: () => {
       if (!revealControl(surfaceRef.current, '[data-testid="run-pressure"], [data-testid="run-pressure-unavailable"]', { focus: false })) {
         toast.info("No pressure to show: this piece isn't on a duct system with a fan yet.")
@@ -4403,6 +4417,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   })
   const headerStatus = (
     <div className="flex shrink-0 items-center gap-2">
+      <ConstructionCost key={authorityModelId ?? projectId} store={modelStore} projectId={projectId} room={walk.meet.room} />
       <MeetButton meet={walk.meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />
       {/* Guests keep walking when a meeting ends, so the way to close their link stays in sight. */}
       {invite?.link && !walk.meet.room && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive" disabled={invite.busy} title="Guests can still walk in this building. This puts them out." onClick={invite.end}>End guest link</Button>}
@@ -5608,6 +5623,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                 onPlanPointer={setSheetPlanPointer}
                 suppressHint={Boolean(toolHint || dragHint || blocker)}
                 scalarHeatmap={activeScalarHeatmap}
+                riskOverlay={open.kind === 'view' && openView?.viewType === 'floor_plan' ? { open: showRiskOverlay, onToggle: () => setShowRiskOverlay((on) => !on) } : null}
                 onPreviewBusyChange={setSheetPreviewBusy}
                 onFontsLoadingChange={setSheetNoteFontsLoading}
                 onOpenTagStyles={(styleId, sampleElementId) => setTagStylesOpen({ styleId, sampleElementId })}
@@ -6284,6 +6300,23 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                   {openView?.props?.diagram && selection.kind === 'authored' && (
                     <ModelFromStore store={modelStore}>
                       {(shown) => shown && <DiagramProperties model={shown} view={openView} selectedIds={selectedIds} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onSelect={(id) => modelEdit?.select(id)} />}
+                    </ModelFromStore>
+                  )}
+                  {selection.kind === 'authored' && (
+                    <ModelFromStore store={modelStore}>
+                      {(shown) =>
+                        shown && (
+                          <ValueBasisSection
+                            key={`basis:${selection.element.id}`}
+                            model={shown}
+                            elementId={selection.element.id}
+                            canEdit={canEdit}
+                            blockedReason={blockedReason}
+                            serverFeatures={sessionRef.current?.serverFeatures()}
+                            submit={submitWithUndo}
+                          />
+                        )
+                      }
                     </ModelFromStore>
                   )}
                   {(selection.kind === 'authored' || selection.kind === 'group') && (
