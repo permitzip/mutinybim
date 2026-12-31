@@ -1077,10 +1077,10 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const sided = cmd.domain === "duct" && (cmd.size.shape === "rect" || cmd.size.shape === "oval");
   const onSideAfter = new Map<number, number>();
   if (sided) {
-    const startWidth = start?.ref && isVertical(firstLeg) ? portWidthAxis(b.working, start.ref) : null;
+    const startWidth = start?.ref && Math.abs(firstLeg.z) >= 0.999 ? portWidthAxis(b.working, start.ref) : null;
     const frames = planDuctFrames(legs, cmd.size, startWidth);
     if (!frames.ok) refuse("unsupported_geometry", frames.reason);
-    const joining = end?.ref && isVertical(lastLeg) && hasSides(cmd.size) ? portWidthAxis(b.working, end.ref) : null;
+    const joining = end?.ref && Math.abs(lastLeg.z) >= 0.999 && hasSides(cmd.size) ? portWidthAxis(b.working, end.ref) : null;
     if (joining && Math.abs(dot3(joining, frames.widthAtEnd)) < 0.999) {
       refuse("unsupported_geometry", `${end?.label ?? "That riser"} is turned the other way; this ${sizeLabel(cmd.size)} riser would meet it twisted. Rise from a leg running the same way, or join it with square or round duct`);
     }

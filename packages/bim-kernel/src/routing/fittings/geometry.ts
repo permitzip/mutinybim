@@ -2,7 +2,7 @@ import { asElementId, type BimElement } from "../../types";
 import { add3, dir3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
 import { riserBranchFitTarget } from "../rules";
 import { isBranchTakeoff } from "../topology";
-import { AIR_RUN_DOMAIN, TAP_FITTING, type HostedOn, type PortRef, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "../types";
+import { AIR_RUN_DOMAIN, ELBOW_FITTING, TAP_FITTING, type HostedOn, type PortRef, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "../types";
 import { activePackSet } from "../../packs/scope";
 import { firstPartyBaseRevision, packSetReadsRecorded, type PackSet } from "../../packs/set";
 import { drawnWidth, pipeFittingBody } from "../pipe/geometry";
@@ -155,14 +155,44 @@ export function hostedBranchFitTarget(elements: Elements, host: RunSegment, on: 
 function joinedWidthAxis(elements: Elements, seg: RunSegment): RunPoint | null {
   const given = riserWidthAxis(elements, seg) ?? openingWidthAxis(elements, seg, new Set());
   if (given || seg.domain !== AIR_RUN_DOMAIN || (seg.size.shape !== "rect" && seg.size.shape !== "oval")) return given;
-  // A nearly upright run can still lean across the default riser width. Where nothing it joins sets its width,
-  // keep its faces square to travel just like any other slope. A true riser keeps the usual fallback.
+  // A nearly upright segment can still lean across the default width. Where nothing it joins sets its width
+  // and it does not join a genuinely upright segment (which keeps the default), keep its faces square to travel.
   const delta = sub3(seg.end, seg.start);
-  return isPlumbLeg(delta) || len3(delta) < 0.01 ? null : unit3(cross3(Z, delta));
+  return isPlumbLeg(delta) || len3(delta) < 0.01 || joinsPlumbLeg(elements, seg, new Set()) ? null : unit3(cross3(Z, delta));
 }
 
 /** Fittings that carry a run's width straight through, from one port to the other. */
 const carriesWidth = (f: RunFitting): boolean => f.fittingType === "transition" || f.fittingType === "offset" || f.fittingType === "accessory";
+
+/** A bend whose ports are both near-upright passes a section's width through unchanged in plan. */
+const isPlumbBend = (f: RunFitting): boolean => f.fittingType === ELBOW_FITTING && f.ports.length > 0 && f.ports.every((p) => isPlumb(p.direction));
+
+/** Whether this near-upright chain reaches a genuinely upright segment (which keeps the default width when nothing turns it). */
+function joinsPlumbLeg(elements: Elements, seg: RunSegment, seen: Set<string>): boolean {
+  if (seen.has(seg.id)) return false;
+  const delta = sub3(seg.end, seg.start);
+  if (!isPlumb(delta)) return false;
+  if (isPlumbLeg(delta)) return true;
+  seen.add(seg.id);
+  for (const port of ["start", "end"] as const) {
+    const link = seg.links[port];
+    if (link && joinsPlumbLegVia(elements, link, seen)) return true;
+  }
+  return false;
+}
+
+function joinsPlumbLegVia(elements: Elements, link: PortRef, seen: Set<string>): boolean {
+  if (seen.has(link.elementId)) return false;
+  const other = elements[link.elementId];
+  if (other?.kind === "run_segment") return joinsPlumbLeg(elements, other, seen);
+  if (other?.kind !== "run_fitting") return false;
+  seen.add(other.id);
+  if (!carriesWidth(other) && !isPlumbBend(other)) return false;
+  for (const p of other.ports) {
+    if (p.id !== link.port && p.link && joinsPlumbLegVia(elements, p.link, seen)) return true;
+  }
+  return false;
+}
 
 /** Two sizes that read as the same dimension (the tolerance `connectorAccepts` uses). */
 const sameDim = (a: number | undefined, b: number): boolean => a !== undefined && Math.abs(a - b) < 0.5;
@@ -216,7 +246,7 @@ function openingWidthVia(elements: Elements, link: PortRef, size: RunSize, seen:
   if (other?.kind === "run_segment") return openingWidthAxis(elements, other, seen);
   if (other?.kind !== "run_fitting") return null;
   seen.add(other.id);
-  if (!carriesWidth(other)) return null;
+  if (!carriesWidth(other) && !isPlumbBend(other)) return null;
   for (const p of other.ports) {
     const w = p.id !== link.port && p.link ? openingWidthVia(elements, p.link, p.size, seen) : null;
     if (w) return w;
@@ -248,7 +278,15 @@ function fittingWidthAt(elements: Elements, f: RunFitting, portId: string, seen:
   const others = f.ports.filter((p) => p.id !== portId);
   if (f.fittingType === "elbow") {
     const other = others[0];
-    return other && !isPlumb(other.direction) ? unit3(cross3(Z, unit3(other.direction))) : null;
+    if (!other) return null;
+    if (!isPlumb(other.direction)) return unit3(cross3(Z, unit3(other.direction)));
+    if (!isPlumbBend(f) || !other.link || seen.has(other.link.elementId)) return null;
+    const el = elements[other.link.elementId];
+    return el?.kind === "run_segment"
+      ? riserWidthAxis(elements, el, seen)
+      : el?.kind === "run_fitting"
+        ? fittingWidthAt(elements, el, other.link.port, seen)
+        : null;
   }
   if (!carriesWidth(f)) return null;
   for (const p of others) {
@@ -368,8 +406,8 @@ export function elbowFrame(f: Pick<RunFitting, "id" | "ports">, elements: Elemen
   const n = cross3(tin, tout);
   if (len3(n) < 1e-9) return null;
   const normal = unit3(n);
-  const riser = isPlumb(tin) ? linkedWidthAxisOf(elements, f, pa) : null;
-  const widthAxisIn = riser ?? widthAxisFor(tin, widthAxisFor(tout, p3(0, 1, 0)));
+  const riser = isPlumb(tin) ? linkedWidthAxisOf(elements, f, pa) ?? (isPlumb(tout) ? unturnedWidthAxisOf(elements, f) : null) : null;
+  const widthAxisIn = riser ?? widthAxisFor(tin, widthAxisFor(tout, RISER_DEFAULT_WIDTH_AXIS));
   // Stored r_over_w is a ratio to the trade size. Only the ring grows with the outside diameter.
   const d = "tradeSizeMm" in pa.size ? { w: pa.size.tradeSizeMm, h: pa.size.tradeSizeMm } : dims(pa.size);
   // Width square to the plane of the turn: the height is what bends.

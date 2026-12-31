@@ -20,6 +20,11 @@ const PARALLEL = 0.999;
 const MAX_WIDTH_SKEW = 0.03;
 
 const plumb = (d: RunPoint): boolean => Math.abs(unit3(d).z) >= PARALLEL;
+/** Genuinely upright (far below the minimum legal lean of 0.5°), which keeps the default width axis when nothing else turns it. */
+const upright = (d: RunPoint): boolean => {
+  const u = unit3(d);
+  return Math.hypot(u.x, u.y) < 1e-4 && Math.abs(u.z) > 0;
+};
 
 /** The width axis of a level or sloped leg. */
 export function levelWidthAxis(d: RunPoint): RunPoint {
@@ -56,7 +61,9 @@ export function planDuctFrames(legs: readonly RunPoint[], size: RunSize, startWi
   const first = legs[0];
   if (!first) return { ok: true, onSide: [], widthAtEnd: p3(0, 1, 0) };
   const sided = hasSides(size);
-  let w = plumb(first) ? unit3(startWidth ?? (legs[1] && !plumb(legs[1]) ? levelWidthAxis(legs[1]) : p3(0, 1, 0))) : levelWidthAxis(first);
+  const firstNonPlumb = legs.find((l) => !plumb(l));
+  const plumbFallback = firstNonPlumb ? levelWidthAxis(firstNonPlumb) : legs.some(upright) ? p3(0, 1, 0) : levelWidthAxis(first);
+  let w = plumb(first) ? unit3(startWidth ?? plumbFallback) : levelWidthAxis(first);
   const onSide: number[] = [];
   // Every leg this near to upright is drawn with its width level, the way a riser's is, whichever way it leans.
   const skewed = (leg: RunPoint, width: RunPoint): boolean => {
