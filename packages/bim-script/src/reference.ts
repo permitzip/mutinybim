@@ -6629,6 +6629,140 @@ export interface CompareScanToModelReport {
   readonly unmodeledPlanes: readonly CompareScanUnmodeledPlane[];
   readonly notes: readonly string[];
 }
+export type ScanProgressClassification =
+  | "newly_present"
+  | "newly_present_out_of_tolerance"
+  | "already_present"
+  | "still_absent"
+  | "removed_or_occluded";
+export type ScanProgressProposedStatus = "installed" | "inspected";
+export interface CompareScanProgressSpec {
+  readonly beforeScan: string;
+  readonly afterScan: string;
+  readonly beforeDate?: string;
+  readonly afterDate?: string;
+  readonly elementIds?: readonly string[];
+  readonly level?: string;
+  readonly kinds?: readonly ScanCompareElementKind[];
+  readonly tolerance?: Measure;
+  readonly maxTolerance?: Measure;
+  readonly searchBand?: Measure;
+  readonly minPoints?: number;
+  readonly minCoverageRatio?: number;
+  readonly proposedStatus?: ScanProgressProposedStatus;
+  readonly includeReasons?: boolean;
+}
+export interface CompareScanProgressElement {
+  readonly elementId: string;
+  readonly kind: ScanCompareElementKind;
+  readonly label: string;
+  readonly levelId: string | null;
+  readonly stageId: string | null;
+  readonly stageName: string | null;
+  readonly classification: ScanProgressClassification;
+  readonly beforeStatus: ScanCompareStatus;
+  readonly afterStatus: ScanCompareStatus;
+  readonly beforeSupportCount: number;
+  readonly afterSupportCount: number;
+  readonly beforeCoverage: number;
+  readonly afterCoverage: number;
+  readonly beforeRmsMm: number | null;
+  readonly afterRmsMm: number | null;
+  readonly beforeMaxDeviationMm: number | null;
+  readonly afterMaxDeviationMm: number | null;
+  readonly beforeSignedOffsetMm: number | null;
+  readonly afterSignedOffsetMm: number | null;
+  readonly deviationDeltaMm: number | null;
+  readonly signedOffsetDeltaMm: number | null;
+  readonly deviationChanged: boolean;
+  readonly installStatus: InstallStatus;
+  readonly installStatusProblem: string | null;
+  readonly reasons: readonly AsBuiltReason[];
+  readonly hasRecordedReason: boolean;
+  readonly reasonStatus: ScanCompareReasonStatus;
+  readonly reasonSummary: string | null;
+}
+export interface ScanProgressUpdateEvidence {
+  readonly beforeScanId: string;
+  readonly afterScanId: string;
+  readonly beforeDate: string | null;
+  readonly afterDate: string | null;
+  readonly beforeSupportCount: number;
+  readonly afterSupportCount: number;
+  readonly beforeCoverage: number;
+  readonly afterCoverage: number;
+  readonly afterRmsMm: number;
+  readonly afterMaxDeviationMm: number;
+  readonly toleranceMm: number;
+}
+export interface ScanProgressProposedUpdate {
+  readonly elementId: string;
+  readonly kind: ScanCompareElementKind;
+  readonly label: string;
+  readonly stageId: string | null;
+  readonly stageName: string | null;
+  readonly currentStatus: InstallStatus;
+  readonly proposedStatus: ScanProgressProposedStatus;
+  readonly suggestedOn: string | null;
+  readonly reason: string;
+  readonly evidence: ScanProgressUpdateEvidence;
+}
+export interface ScanProgressSkippedUpdate {
+  readonly elementId: string;
+  readonly kind: ScanCompareElementKind;
+  readonly label: string;
+  readonly stageId: string | null;
+  readonly stageName: string | null;
+  readonly classification: ScanProgressClassification;
+  readonly currentStatus: InstallStatus;
+  readonly reason: string;
+}
+export interface ScanProgressCounts {
+  readonly total: number;
+  readonly newlyPresent: number;
+  readonly newlyPresentOutOfTolerance: number;
+  readonly alreadyPresent: number;
+  readonly stillAbsent: number;
+  readonly removedOrOccluded: number;
+  readonly deviationChanged: number;
+  readonly proposedUpdatesCount: number;
+  readonly skippedUpdatesCount: number;
+}
+export interface ScanProgressStageRollup {
+  readonly stageId: string;
+  readonly stageName: string | null;
+  readonly order: number | null;
+  readonly plannedStart: string | null;
+  readonly plannedFinish: string | null;
+  readonly counts: ScanProgressCounts;
+  readonly elementIds: readonly string[];
+  readonly proposedElementIds: readonly string[];
+}
+export interface CompareScanProgressReport {
+  readonly beforeScan: string;
+  readonly afterScan: string;
+  readonly beforeLabel: string;
+  readonly afterLabel: string;
+  readonly beforeDate: string | null;
+  readonly afterDate: string | null;
+  readonly kinds: readonly ScanCompareElementKind[];
+  readonly tolerance: Measure;
+  readonly toleranceMm: number;
+  readonly maxTolerance: Measure | null;
+  readonly maxToleranceMm: number | null;
+  readonly searchBand: Measure;
+  readonly searchBandMm: number;
+  readonly minPoints: number;
+  readonly minCoverageRatio: number;
+  readonly proposedStatus: ScanProgressProposedStatus;
+  readonly counts: ScanProgressCounts;
+  readonly byStage: readonly ScanProgressStageRollup[];
+  readonly elements: readonly CompareScanProgressElement[];
+  readonly proposedStatusUpdates: readonly ScanProgressProposedUpdate[];
+  readonly skippedForStatusUpdate: readonly ScanProgressSkippedUpdate[];
+  readonly scope: string;
+  readonly caveats: readonly string[];
+}
 export interface AlignWallSpec {
   readonly wall: string;
   readonly align?: "center" | "left" | "right";
@@ -6812,8 +6946,8 @@ export interface RecordSetCheckInput { readonly sheet: string; readonly record: 
 export interface MlDsa87PublicKey { readonly subject: string; readonly displayName?: string; readonly keyId: string; readonly publicKey: string }
 /** A trusted interim P-384 public key: whose it is, its key id (sha512 of the key) and its SPKI bytes as base64url. Only accepted when paired with an ML-DSA-87 counter-signature. */
 export interface P384PublicKey { readonly subject: string; readonly displayName?: string; readonly keyId: string; readonly publicKey: string }
-/** documents.verifyRecordSet options. Omitted or empty trustedKeys: the signature reads unverifiable. */
-export interface RecordSetVerifyInput { readonly trustedKeys?: readonly MlDsa87PublicKey[]; readonly trustedInterimKeys?: readonly P384PublicKey[]; readonly trustedCounterSignKeys?: readonly MlDsa87PublicKey[] }
+/** documents.verifyRecordSet options. Omitted or empty trustedKeys: the signature reads unverifiable. metricsPayload checks an attached metrics report against the signed manifest. */
+export interface RecordSetVerifyInput { readonly trustedKeys?: readonly MlDsa87PublicKey[]; readonly trustedInterimKeys?: readonly P384PublicKey[]; readonly trustedCounterSignKeys?: readonly MlDsa87PublicKey[]; readonly metricsPayload?: unknown }
 /** One page against the manifest. now: the digest given, null when none. not_comparable: malformed, or another algorithm than recorded. */
 export interface RecordSetPageCheck { readonly sheetId: string; readonly number: string; readonly recorded: string; readonly now: string | null; readonly status: "matches" | "changed" | "missing" | "not_comparable" }
 /** Broken wins over unverifiable, which wins over unsigned. changedPages: sheet numbers not matching. extraPages: sheet ids given but not held. */
@@ -6822,7 +6956,7 @@ export interface RecordSetCheck {
   readonly signingMode?: "ml-dsa-87" | "es384+ml-dsa-87" | null;
   readonly signer: { readonly subject: string; readonly displayName?: string } | null; readonly keyId: string | null; readonly signedAt: string | null;
   readonly counterSignature?: { readonly alg: string; readonly signer: { readonly subject: string; readonly displayName?: string } | null; readonly keyId: string; readonly signedAt: string | null } | null;
-  readonly manifestDigest: string | null; readonly pages: readonly RecordSetPageCheck[]; readonly changedPages: readonly string[]; readonly extraPages: readonly string[]; readonly reasons: readonly string[];
+  readonly manifestDigest: string | null; readonly pages: readonly RecordSetPageCheck[]; readonly changedPages: readonly string[]; readonly extraPages: readonly string[]; readonly metricsReportVerified?: boolean; readonly reasons: readonly string[];
 }
 export interface DeliverableMatrix {
   readonly modelId: string; readonly modelRevision: number; readonly template: { readonly id: string; readonly version: string; readonly digest: string };
@@ -8955,7 +9089,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[]; metrics?: boolean }; savedVersionGuard?: { version: string | number; previousVersion?: string | number }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[]; metrics?: boolean }; savedVersionGuard?: { version: string | number; previousVersion?: string | number }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; metricsSeries?: { readonly set: MetricSet; readonly milestones: readonly MetricsSeriesMilestoneRef[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -13804,6 +13938,8 @@ export interface ScriptExportRequest {
   readonly findings?: readonly { readonly id: string; readonly rule: string; readonly severity: string; readonly message: string; readonly elementIds: readonly string[]; readonly linked?: readonly { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }[]; readonly level?: string; readonly point?: { readonly x: number; readonly y: number; readonly z: number }; readonly fixHint?: string }[];
   /** The metric set a \`metrics-json\` file computes on the saved revision. */
   readonly metrics?: MetricSet;
+  /** The intact milestone series a \`metrics-series-json\` file writes. */
+  readonly metricsSeries?: MetricsPackageSeries;
   /** Raster options for a saved sheet or view PNG export (\`target: "png"\`). */
   readonly image?: ScriptPngExportOptions;
 }
@@ -14085,6 +14221,8 @@ export interface ExportModelSpec {
   readonly findings?: readonly BcfFindingLike[];
   /** Format "metrics-json" only, and required there: the metric set the file computes on the saved revision. */
   readonly metrics?: MetricSet;
+  /** Format "metrics-series-json" only, and required there: an intact milestone series from documents.metricsSeries. */
+  readonly series?: MetricsPackageSeries;
   /** Format "metrics-json" only: optional design value ledger attached as a digested \`mech.design_value_ledger\` section. */
   readonly designValue?: DesignValueMetricsExportSpec;
   /** Format "metrics-json" only: optional registered \`METRICS_SECTION_POINT\` sections attached to the metrics package. */
@@ -14192,6 +14330,64 @@ export interface AnonymisedFactsReport {
   readonly json: string | null;
   readonly digest: string | null;
   readonly withheld: readonly AnonymisedFactsWithheldEntry[];
+}
+/** One per-metric delta between consecutive milestones in \`documents.metricsSeries\`. Never fills gaps or treats missing as zero. */
+export type MetricMilestoneDelta =
+  | { readonly id: string; readonly read: MetricReadId; readonly label: string; readonly state: "computed"; readonly from: number; readonly to: number; readonly delta: number; readonly percentChange: number | null; readonly unit: string }
+  | { readonly id: string; readonly read: MetricReadId; readonly label: string; readonly state: "not_available"; readonly reason: string };
+/** One consecutive transition in a metrics milestone series. */
+export interface MetricsSeriesStep { readonly fromIndex: number; readonly toIndex: number; readonly fromLabel: string; readonly toLabel: string; readonly fromRevision: number; readonly toRevision: number; readonly deltas: readonly MetricMilestoneDelta[] }
+/** One evaluated milestone inside a \`MetricsPackageSeries\`. */
+export interface MetricsSeriesMilestone { readonly label: string; readonly versionId?: string; readonly revision: number; readonly package: MetricsPackage }
+/** \`documents.metricsSeries\`: one metric set evaluated across ordered saved revisions, with consecutive deltas and a sha512 digest. */
+export interface MetricsPackageSeries {
+  readonly format: "mutinybim.metrics-package-series";
+  readonly version: 1;
+  readonly modelId: string;
+  readonly set: { readonly id: string; readonly label: string; readonly digest: string; readonly metrics: number };
+  readonly milestones: readonly MetricsSeriesMilestone[];
+  readonly steps: readonly MetricsSeriesStep[];
+  readonly digest: string;
+}
+/** One milestone package entry for direct package comparison in \`documents.metricsSeries(ctx, { packages })\`. */
+export interface MetricsSeriesPackageEntry { readonly label: string; readonly versionId?: string; readonly package: MetricsPackage }
+/** One milestone reference in \`reads.metricsSeries.milestones\`. */
+export type MetricsSeriesMilestoneRef = string | number | { readonly label: string; readonly at: string | number };
+/** \`documents.metricsSeries\` input. Omit to read \`reads.metricsSeries\`, or pass \`packages\` to compare intact packages directly. */
+export interface MetricsSeriesSpec { readonly packages?: readonly MetricsSeriesPackageEntry[]; readonly set?: MetricSet }
+/** Formal metrics report manifest signed via the #2294 ML-DSA-87 record-set flow. */
+export interface MetricsReportManifest {
+  readonly kind: "mutiny.metrics_report";
+  readonly v: 1;
+  readonly purpose: "record";
+  readonly name: string;
+  readonly source: RecordSetSource;
+  readonly modelId: string;
+  readonly revision: number;
+  readonly issuedAt: string;
+  readonly reportFormat: "mutinybim.metrics-package" | "mutinybim.metrics-package-series";
+  readonly setId: string;
+  readonly setDigest: string;
+  readonly reportDigest: string;
+  readonly valuesDigest?: string;
+  readonly milestones?: number;
+}
+/** \`documents.verifySignedMetricsPackage\` options. */
+export interface SignedMetricsVerifyInput { readonly trustedKeys?: readonly MlDsa87PublicKey[]; readonly trustedInterimKeys?: readonly P384PublicKey[]; readonly trustedCounterSignKeys?: readonly MlDsa87PublicKey[] }
+/** \`documents.verifySignedMetricsPackage\` result: signed, unsigned, broken or unverifiable. Any 1-byte mutation fails closed as broken. */
+export interface SignedMetricsReportCheck {
+  readonly status: "signed" | "unsigned" | "broken" | "unverifiable";
+  readonly alg: string | null;
+  readonly signingMode: "ml-dsa-87" | "es384+ml-dsa-87" | null;
+  readonly signer: { readonly subject: string; readonly displayName?: string } | null;
+  readonly keyId: string | null;
+  readonly signedAt: string | null;
+  readonly counterSignature: { readonly alg: string; readonly signer: { readonly subject: string; readonly displayName?: string } | null; readonly keyId: string; readonly signedAt: string | null } | null;
+  readonly manifestDigest: string | null;
+  readonly reportDigest: string | null;
+  readonly payloadIntact: boolean;
+  readonly payloadMatchesManifest: boolean;
+  readonly reasons: readonly string[];
 }
 /** \`documents.bcfTopics\`: what one BCF 3.0 topic of a question holds. Camera positions are metres on IFC axes. */
 export interface BcfTopicPlan {

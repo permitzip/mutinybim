@@ -118,6 +118,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["ScanDeviationSpec", "Same<K.ScanDeviationSpec, R.ScanDeviationSpec>"],
   ["ScanDeviationReport", "Same<K.ScanDeviationReport, R.ScanDeviationReport>"],
   ["WallDeviation", "Same<K.WallDeviation, R.ScanDeviationReport['walls'][number]>"],
+  ["CompareScanProgressSpec", "Same<K.CompareScanProgressSpec, R.CompareScanProgressSpec>"],
+  ["CompareScanProgressReport", "Same<K.CompareScanProgressReport, R.CompareScanProgressReport>"],
   ["LatestUnderlayOptions", "Same<K.LatestUnderlayOptions, R.LatestUnderlayOptions>"],
   ["UnderlayRevisionEntry", "Same<K.UnderlayRevisionEntry, R.UnderlayRevisionEntry>"],
   ["LatestUnderlayResult", "Same<K.LatestUnderlayResult, R.LatestUnderlayResult>"],
