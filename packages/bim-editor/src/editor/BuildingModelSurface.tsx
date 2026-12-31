@@ -5091,6 +5091,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               })
               return (
                 <AssetLibraryPanel
+                  unitSystem={unitSystem}
                   activeTab={librarySection}
                   onTabChange={setLibrarySection}
                   integrated
