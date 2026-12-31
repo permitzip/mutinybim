@@ -28,7 +28,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { prepareShowcaseCopies } from "@permitzip/bim-first-party/seed";
 import { outputHash, toolFamily } from "@permitzip/bim-mcp";
 import { KIT_EXAMPLE_SOURCES, parseScriptOutput, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -62,6 +62,11 @@ const REDIRECT = "https://assistant.example/oauth/callback";
 const EDIT_FAMILY = toolFamily("bim_create_level") ?? "";
 const runner = new LocalScriptRunner({ repoRoot: REPO_ROOT });
 const scripts: HostedScripts = localScripts(runner);
+// Build the shared local bundle before the first MCP request deadline,
+// even when a single preview or approval test runs on its own.
+beforeAll(async () => {
+  expect(await runner.availability()).toEqual({ ok: true });
+}, 180_000);
 afterAll(() => runner.dispose());
 
 let dataDir = "";
@@ -1857,10 +1862,24 @@ test("a reconnected assistant can discover and follow namespace pages or open th
     const schema = tools.find(t => t.name === tool)?.inputSchema;
     expect(schema?.properties?.offset).toMatchObject({ type: "integer", minimum: 0 });
     expect(schema?.required ?? []).not.toContain("offset");
-    const next = await call(fresh, tool, { ...args, offset: page.next_offset });
-    expect(next).toMatchObject({ namespace: args.namespace, search: args.search });
-    const functions = (next.functions as { name: string }[]).map(f => f.name);
-    const names = [...functions, ...(next.recipes as { name: string }[]).map(r => r.name)];
+    // The remaining catalog may span several pages as more routes are documented.
+    // A client that reconnected must reach every topic in the original order.
+    const names: string[] = [];
+    const functions = new Set<string>();
+    let offset = page.next_offset as number;
+    for (;;) {
+      const next = await call(fresh, tool, { ...args, offset });
+      expect(next).toMatchObject({ namespace: args.namespace, search: args.search });
+      expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThan(45_000);
+      const entries = (next.functions as { name: string }[]).map(f => f.name);
+      for (const name of entries) functions.add(name);
+      names.push(...entries, ...((next.recipes ?? []) as { name: string }[]).map(r => r.name));
+      if (next.next_offset === undefined) break;
+      expect(next.next_offset).toBeGreaterThan(offset);
+      expect(next.next_offset).toBe((page.next_offset as number) + names.length);
+      offset = next.next_offset as number;
+    }
+    expect(new Set(names).size).toBe(names.length);
     expect(names).toContain("routes.setBranchSystem");
     expect(names).toContain("Grade a vent header back to its stack");
 
@@ -1869,7 +1888,7 @@ test("a reconnected assistant can discover and follow namespace pages or open th
     expect(page.read_more).toContain("topic");
     for (const topic of names) {
       expect(await call(fresh, tool, { topic, target_add_ons: args.target_add_ons })).toMatchObject({
-        name: topic, kind: functions.includes(topic) ? "function" : "recipe", example: expect.any(String),
+        name: topic, kind: functions.has(topic) ? "function" : "recipe", example: expect.any(String),
       });
     }
   } finally { await fresh.close(); }
@@ -2949,8 +2968,8 @@ async function cli(access: string | undefined, ...argv: string[]) {
 }
 
 describe("with the sample project", () => {
-  // A run builds the Showcase once, for whichever file asks first. That takes longer than the exports, so it isn't on their clock.
-  beforeAll(() => { createShowcaseDemoModel(); }, 180_000);
+  // Prepare the same sample template the server copies when creating a project.
+  beforeAll(() => { prepareShowcaseCopies(); }, 180_000);
 
   test("a read grant exports Showcase IFC and a sheet from the selected model", async () => {
     const owner = await signUp("exports@example.test", "Exporter");
@@ -3973,8 +3992,6 @@ test("a script lists which elements and fields conflict on a model pull request,
 }, 120_000);
 
 test("showcase releases go through owner approval, reconnect and withdrawal over /mcp", async () => {
-  // Build the real script runner before starting the MCP client request clock.
-  expect(await runner.availability()).toEqual({ ok: true });
   if (!app) throw new Error("Missing host");
   const email = "publisher@example.test";
   const cookie = await signUp(email, "Publisher");
@@ -4042,7 +4059,6 @@ test("showcase releases go through owner approval, reconnect and withdrawal over
 }, 300_000);
 
 test("a company owner with view access approves a public cover on the web without gaining model or release controls", async () => {
-  expect(await runner.availability()).toEqual({ ok: true });
   if (!app) throw new Error("Missing host");
   const { db, models } = app;
   const publisher = await signUp("author@example.test", "Publisher");
