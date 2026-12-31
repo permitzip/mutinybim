@@ -4762,10 +4762,12 @@ test("headless reconciliation pins both models and stages only an approved desti
     expect(filtered).toMatchObject({ status: "reported", reconciliation: { total: 2, filteredTotal: 1,
       counts: { byKind: { level: 2 } }, filteredCounts: { byKind: { level: 1 } }, rows: [{ id: "roof" }] } });
     expect(filtered.reconciliation).not.toHaveProperty("next_offset");
+    expect(filtered.reconciliation).toMatchObject({ branchScope: { kind: "mapped", objects: 0 }, branchCheck: "no mapped changes" });
     const next = await preview(client, { source, revision: 1, destination: 0, name: "Roof review",
       "defer.level-1": true, "adopt.roof": false, limit: 1 });
     expect(next).toMatchObject({ status: "previewed", reconciliation: { next_offset: 1,
       rows: [{ id: "level-1" }], counts: { byAction: { adopt: 1, defer: 1 } }, changes: { creates: 1, edits: 0 },
+      branchScope: { kind: "adopted", objects: 1, maxBranches: 12, sampleLimit: 20 },
       branchCheck: "checked", branchImpacts: [{ branchId: saved.branch, revision: 1, total: 0 }] } });
     const staged = await call(client, "bim_apply_output", (next.apply_with as { args: Body }).args);
     expect(staged).toMatchObject({ status: "saved", revision: 1 });

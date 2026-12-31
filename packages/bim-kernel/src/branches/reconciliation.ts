@@ -343,20 +343,50 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
   return { rows, writes, add, changes, missing: [...missing], problems, removed };
 }
 
+interface ImpactBounds {
+  readonly ids: ReadonlySet<ElementId>;
+  readonly boxes: readonly PlanBox[];
+}
+
+function collectBounds(model: ModelState, ids: ReadonlySet<ElementId>, boxes: PlanBox[]) {
+  for (const id of ids) {
+    const el = model.elements[id];
+    const box = el && isLiveElement(el) && elementPlanBox(model, el);
+    if (box) boxes.push(box);
+  }
+}
+
+/** Before decisions, check only reviewed correspondences. Resolve bounds in each model's
+ * own type and host graph, then traverse sibling references using destination IDs only. */
+export function reconciliationImpactScope(local: ModelState, incoming: ModelState,
+  plan: ReturnType<typeof planReconciliation>, choices: readonly ReconcileChoice[]) {
+  if (choices.length) return { kind: "adopted" as const, objects: plan.changes.length, changes: plan.changes };
+  const ids = new Set(plan.removed);
+  const sourceIds = new Set<ElementId>();
+  for (const row of plan.rows) {
+    if (!row.target || (row.state !== "updated" && row.state !== "conflict")) continue;
+    ids.add(row.target);
+    sourceIds.add(row.id);
+  }
+  const boxes: PlanBox[] = [];
+  withModelStatePacks(local, () => collectBounds(local, ids, boxes));
+  withModelStatePacks(incoming, () => collectBounds(incoming, sourceIds, boxes));
+  return { kind: "mapped" as const, objects: ids.size, changes: { ids, boxes } };
+}
+
 /** Plan overlap is a coordination hint, never proof of a clash or a reason to edit a sibling. */
-export function reconciliationImpact(model: ModelState, changes: readonly BimElement[]) {
+export function reconciliationImpact(model: ModelState, changes: readonly BimElement[] | ImpactBounds) {
   return withModelStatePacks(model, () => impactInBranch(model, changes));
 }
 
-function impactInBranch(model: ModelState, changes: readonly BimElement[]) {
+function impactInBranch(model: ModelState, changes: readonly BimElement[] | ImpactBounds) {
   const reverse = new Map<ElementId, ElementId[]>();
-  const affected = new Set(changes.map(el => el.id));
-  const boxes: PlanBox[] = [];
-  for (const change of changes) {
-    for (const el of [model.elements[change.id], change]) if (el) {
-      const box = elementPlanBox(model, el);
-      if (box) boxes.push(box);
-    }
+  const affected = "ids" in changes ? changes.ids : new Set(changes.map(el => el.id));
+  const boxes = "boxes" in changes ? [...changes.boxes] : [];
+  collectBounds(model, affected, boxes);
+  if (!("ids" in changes)) for (const change of changes) {
+    const box = elementPlanBox(model, change);
+    if (box) boxes.push(box);
   }
   const nearby = new Set<ElementId>();
   for (const el of elementValues(model.elements)) {
