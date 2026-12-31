@@ -30,6 +30,8 @@ regexes = [
   '''^parkingRatioPer1000Sf$''',
   # A function name imported after linkedIndexesFromSources, which reads as "linkedIn" and an ID. Not a credential.
   '''^readLintConfig$''',
+  # IEEE 1584-2018 arc-flash incident energy calc output field keys (cal/cm² and J/cm² units, not credentials).
+  '''^(nominal_|reduced_)?incident_energy_(cal|j)_cm2$''',
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).
