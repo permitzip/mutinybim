@@ -8464,7 +8464,7 @@ export default defineScript({
 
 ## Plumbing venting check
 
-Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.
+Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses. Set capVent to see a capped vent reported: no air reaches the three traps that rely on it.
 
 Run it: `npm run example -- plumbing-venting-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plumbing-venting-check.ts`](../../packages/bim-script/examples/plumbing-venting-check.ts).
 
@@ -8480,6 +8480,11 @@ Run it: `npm run example -- plumbing-venting-check`, or paste it to an assistant
 // reports a vent pipe that ends open below the roof modeled over it. A linked model's roof counts too:
 // the check takes the highest roof over the vent. Where only the linked roof's bounds were read, it asks
 // for a look by hand, and it says when linked models were not fully read.
+//
+// With no roof modeled there, a building level above the open end is enough for the same rule to report it.
+//
+// Set `capVent` and the vent ends in a cap: no air reaches the lavatory, nor the two fixtures its drain
+// wet vents, and `unvented-fixture-trap` reports that one vent as an error that names all three.
 //
 // `checks.rules` lists the rule ids; `onlyRules` runs those rules and no others, so the check
 // costs what the venting rules cost, on a model of any size.
@@ -8497,8 +8502,9 @@ export default defineScript({
   parameters: {
     floorDrainArm: { type: "quantity", kind: "length", unit: "ft", label: "Floor drain to the wet-vented branch", default: ft(6), min: ft(2), max: ft(20) },
     ventTop: { type: "quantity", kind: "length", unit: "ft", label: "Top of the lavatory's vent above the floor", default: ft(12), min: ft(8), max: ft(14) },
+    capVent: { type: "boolean", label: "Cap the lavatory's vent (the check then reports it)", default: false },
   },
-  run(ctx, { floorDrainArm, ventTop }) {
+  run(ctx, { floorDrainArm, ventTop, capVent }) {
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     // Well clear of the Showcase building, on its own systems.
     const X = 200000;
@@ -8522,7 +8528,7 @@ export default defineScript({
     // well over 6 in. above its rim (IPC 905.4), then across and up to an open end above the roof over it. No roof terminal is specified.
     building.roof(ctx, { id: "venting-check-roof", level, points: [at(2, -8), at(7, -8), at(7, -3), at(2, -3)], form: "flat", baseOffset: ft(10) });
     const riser = (yMm: number, height: number) => ({ x: units.mm(units.in_(at(4, -3).x, "mm") - 55), y: units.mm(units.in_(at(4, -3).y, "mm") + yMm), height: ft(height) });
-    routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, units.in_(ventTop, "ft"))] });
+    routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), capEnd: capVent, points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, units.in_(ventTop, "ft"))] });
 
     // The venting rules by name, and what each one checks.
     const rules = checks.rules(ctx, { search: "IPC 9" }).filter((rule) => rule.pack === "systems" && rule.scope === "system");
@@ -24672,14 +24678,16 @@ Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an as
  * Showcase sheet G-011. Every zoning control is stated with its source. Floors outside the
  * parcel prevent a parcel FAR comparison. The pro forma and carbon assumptions are
  * PLACEHOLDERS and stay in the script (never stored in the model). Amounts print as
- * "withheld" unless you turn showAmounts on. When includeCarbon is false, carbon reads
- * "not estimated" (never zero). Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
+ * "withheld" unless you turn showAmounts on. When includeCarbon is false, site carbon reads
+ * "not estimated". Turn includeOptions on to print a separate unverified A1–A3 comparison.
+ * It counts slab area only, so changing the glass leaves that estimate unchanged.
+ * Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
  * update an existing sheet in place. The page gives no verdict. Print Proof checks the page
  * and gives its print hash; issue for decision via the drawing-set flow (purpose: "decision").
  *
- * npm run example -- site-summary-sheet
+ * npm run example -- site-summary-sheet --showcase
  */
-import { defineScript, documents, type ProFormaInput, type SiteSummaryCarbonSpec, type SiteSummarySheetSpec } from "@permitzip/bim-script";
+import { checks, defineScript, documents, type ProFormaInput, type SiteSummaryCarbonSpec, type SiteSummarySheetSpec } from "@permitzip/bim-script";
 
 const TABLE = "Synthetic C-2 zoning table (made-up figures)";
 const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
@@ -24730,13 +24738,26 @@ export default defineScript({
   parameters: {
     showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
     metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m²)", default: false },
+    includeOptions: { type: "boolean", label: "Compare glazing options using an illustrative slab factor", default: false },
     includeCarbon: { type: "boolean", label: "Include illustrative A1–A3 embodied carbon", default: false },
     refresh: { type: "boolean", label: "Refresh existing sheet in place", default: false },
   },
-  run(ctx, { showAmounts, metric, includeCarbon, refresh }) {
+  run(ctx, { showAmounts, metric, includeCarbon, includeOptions, refresh }) {
     ctx.label("One-page site summary for Parcel B-1");
     ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
+    const options = includeOptions ? checks.compareOptions(ctx, {
+      options: [{
+        scenario: { id: "triple-glazing", label: "Triple glazing", kind: "alternative" },
+        selectors: [{ where: { classId: "arch.window" }, values: { "architecture.thermal_transmittance": 1.0, "architecture.shgc": 0.25 } }],
+      }],
+      metrics: ["carbon"],
+      carbon: { source: {
+        id: "Illustrative slab area only",
+        factors: [{ materialId: "architecture.concrete_slab", kgCo2ePerUnit: 10, per: "m2", source: "Made up" }],
+      } },
+    }) : undefined;
     const page = documents.siteSummarySheet(ctx, {
+      ...(options ? { options } : {}),
       number: "G-011A",
       name: "SITE SUMMARY (SCRIPT)",
       sources,
@@ -32565,6 +32586,190 @@ export default defineScript({
       detailScale: detail.scale,
       detailBraceM: Math.round(units.in_(brace.quantity, "m") * 1000) / 1000,
       review: slab.review,
+    });
+  },
+});
+```
+
+## Cross-sheet duplicate detection and decisions across registered PDFs
+
+Links an overall floor plan PDF and a 4x enlarged plan PDF registered to the same level, records overlapping room areas (with shaft deductions) and wall lengths, flags the cross-sheet duplicates with documents.referenceMeasurementDuplicates, records explicit human decisions with documents.decideReferenceDuplicate (count_primary for area, keep_both for distinct linear scopes), and reads the updated documents.quantityHandoff totals without changing native model quantities.
+
+Run it: `npm run example -- reference-cross-sheet-duplicates`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reference-cross-sheet-duplicates.ts`](../../packages/bim-script/examples/reference-cross-sheet-duplicates.ts).
+
+```ts
+/**
+ * Cross-sheet duplicate detection across two registered PDFs on the same level: an overall floor plan at 100 mm/pt
+ * and a 4x enlarged plan at 25 mm/pt registered over the same room and partition. Both sheets measure the same room
+ * area (with a shaft deduction) and the same partition length. `documents.referenceMeasurementDuplicates` flags both
+ * overlapping pairs without silently dropping either measurement. The script then records the reviewer's explicit
+ * decision (`documents.decideReferenceDuplicate`) to keep the enlarged plan's room area and keep both linear runs as
+ * distinct scopes, and reads the updated `documents.quantityHandoff` totals. Native model quantities never change.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const overallDigest = "sha256:" + "1b2c".repeat(16);
+    const enlargedDigest = "sha256:" + "3d4e".repeat(16);
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const overallId = ctx.id("overall-plan");
+    const enlargedId = ctx.id("enlarged-plan");
+
+    ctx.label("Detect and decide overlapping PDF takeoff measurements across overall and enlarged plans");
+    ctx.note({
+      publicNote:
+        "Linked synthetic overall and enlarged PDF plans on the same level, flagged overlapping room area and partition length measurements, and recorded reviewed duplicate decisions for quantity handoff.",
+    });
+
+    // Place and register the overall plan (100 mm/pt, origin at model (0, 0))
+    ctx.edit({
+      type: "place_underlay",
+      underlayId: overallId,
+      levelId,
+      opacityPct: 0,
+      source: {
+        format: "pdf",
+        provider: "example.synthetic",
+        ref: "overall-plan-l1",
+        name: "A-101 Overall Floor Plan",
+        page: 1,
+        sourceDigest: overallDigest,
+      },
+    });
+    documents.calibrateUnderlay(ctx, {
+      underlayId: overallId,
+      expectedDigest: overallDigest,
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, distanceMm: 10_000 },
+      modelAt: { x: 0, y: 0 },
+    });
+
+    // Place and register the enlarged plan (25 mm/pt = 4x larger, origin at model (2000, 1000))
+    ctx.edit({
+      type: "place_underlay",
+      underlayId: enlargedId,
+      levelId,
+      opacityPct: 0,
+      source: {
+        format: "pdf",
+        provider: "example.synthetic",
+        ref: "enlarged-plan-l1",
+        name: "A-401 Enlarged Room Plan",
+        page: 1,
+        sourceDigest: enlargedDigest,
+      },
+    });
+    documents.calibrateUnderlay(ctx, {
+      underlayId: enlargedId,
+      expectedDigest: enlargedDigest,
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, distanceMm: 2_500 },
+      modelAt: { x: 2_000, y: 1_000 },
+    });
+
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ];
+
+    // Measure the same 5m x 4m room minus a 1m x 1m shaft (19 m² net) on both sheets
+    const overallRoomId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: overallId,
+      expectedDigest: overallDigest,
+      expectedMmPerUnit: 100,
+      pageSize: { x: 400, y: 300 },
+      kind: "area",
+      label: "Room 101 floor less shaft (A-101)",
+      outlines: [rect(20, 10, 70, 50)],
+      deductions: [rect(30, 20, 40, 30)],
+    });
+    const enlargedRoomId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: enlargedId,
+      expectedDigest: enlargedDigest,
+      expectedMmPerUnit: 25,
+      pageSize: { x: 400, y: 300 },
+      kind: "area",
+      label: "Room 101 floor less shaft (A-401)",
+      outlines: [rect(0, 0, 200, 160)],
+      deductions: [rect(40, 40, 80, 80)],
+    });
+
+    // Measure the same 5m north partition wall on both sheets
+    const overallWallId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: overallId,
+      expectedDigest: overallDigest,
+      expectedMmPerUnit: 100,
+      pageSize: { x: 400, y: 300 },
+      kind: "length",
+      label: "Room 101 north wall (A-101)",
+      points: [{ x: 20, y: 50 }, { x: 70, y: 50 }],
+    });
+    const enlargedWallId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: enlargedId,
+      expectedDigest: enlargedDigest,
+      expectedMmPerUnit: 25,
+      pageSize: { x: 400, y: 300 },
+      kind: "length",
+      label: "Room 101 north wall base trim (A-401)",
+      points: [{ x: 0, y: 160 }, { x: 200, y: 160 }],
+    });
+
+    // Step 1: Detect cross-sheet overlaps before deciding (neither measurement is auto-dropped)
+    const before = documents.referenceMeasurementDuplicates(ctx, {
+      lengthLateralTolerance: units.mm(150),
+    });
+    const handoffBefore = documents.quantityHandoff(ctx);
+    ctx.report("Duplicates before decision", {
+      unresolvedCount: before.unresolvedCount,
+      complete: before.complete,
+      activeAreaM2: Math.round(handoffBefore.referenceSummary.active.areaM2 * 100) / 100,
+      activeLengthM: Math.round(handoffBefore.referenceSummary.active.lengthM * 100) / 100,
+      pairs: before.pairs.map((p) => ({
+        kind: p.kind,
+        overlap: Math.round(p.overlap.value * 100) / 100,
+        overlapRatio: Math.round(p.overlapRatio * 100) / 100,
+        status: p.status,
+      })),
+    });
+
+    // Step 2: Record explicit human decisions for both overlapping pairs
+    const areaPair = before.pairs.find((p) => p.kind === "area");
+    const lengthPair = before.pairs.find((p) => p.kind === "length");
+    if (!areaPair || !lengthPair) throw new Error("Expected overlapping area and length pairs.");
+
+    documents.decideReferenceDuplicate(ctx, {
+      first: { underlayId: overallId, measurementId: overallRoomId },
+      second: { underlayId: enlargedId, measurementId: enlargedRoomId },
+      decision: "count_primary",
+      primary: { underlayId: enlargedId, measurementId: enlargedRoomId },
+      reason: "A-401 enlarged plan supersedes A-101 overall plan for Room 101 floor area.",
+      decidedBy: "Lead Estimator",
+      citation: "Sheet A-401 callout 1/A-101",
+      expectedBasisDigest: areaPair.basisDigest,
+    });
+
+    documents.decideReferenceDuplicate(ctx, {
+      first: { underlayId: overallId, measurementId: overallWallId },
+      second: { underlayId: enlargedId, measurementId: enlargedWallId },
+      decision: "keep_both",
+      reason: "A-101 measures partition framing length while A-401 measures finish base trim on the same line.",
+      decidedBy: "Lead Estimator",
+      expectedBasisDigest: lengthPair.basisDigest,
+    });
+
+    // Step 3: Read updated quantity handoff — excluded area is omitted from active totals with full audit trail
+    const handoffAfter = documents.quantityHandoff(ctx);
+    ctx.report("Quantity handoff after decisions", {
+      unresolvedCount: handoffAfter.referenceDuplicates.unresolvedCount,
+      resolvedCount: handoffAfter.referenceDuplicates.resolvedCount,
+      activeAreaM2: Math.round(handoffAfter.referenceSummary.active.areaM2 * 100) / 100,
+      activeLengthM: Math.round(handoffAfter.referenceSummary.active.lengthM * 100) / 100,
+      excludedCount: handoffAfter.referenceSummary.excludedByDuplicateDecision.count,
+      excludedAreaM2: Math.round(handoffAfter.referenceSummary.excludedByDuplicateDecision.areaM2 * 100) / 100,
     });
   },
 });
@@ -59351,6 +59556,80 @@ export default defineScript({
       ? { metric: v.id, value: v.value, unit: v.unit, source: v.source }
       : { metric: v.id, notAvailable: v.reason, source: v.source })));
     documents.exportModel(ctx, { format: "metrics-json", metrics: set, fileName: "starter-metrics.json", label: "Metrics package (JSON)" });
+  },
+});
+```
+
+## Metrics milestone series across saved versions
+
+Evaluates an agreed metric set across ordered saved versions named Issue 1 and Issue 2 with documents.metricsSeries, computing consecutive deltas and percentChange without filling gaps for unavailable values, and exports the verified series as metrics-series-json. Reports why when the model server keeps no saved versions.
+
+Run it: `npm run example -- metrics-series --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/metrics-series.ts`](../../packages/bim-script/examples/metrics-series.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Performance metrics milestone series across saved versions (#2298).
+ *
+ * Save versions in the Versions panel (for example "Issue 1" and "Issue 2").
+ * This script declares `reads.metricsSeries` with the agreed metric set and
+ * the ordered milestones: the host resolves each saved version on the model
+ * server, evaluates the metric set at every milestone, computes consecutive
+ * deltas (never filling gaps or treating unavailable values as zero), and
+ * returns a canonical sha512 digest. Export the verified JSON series with
+ * `documents.exportModel(ctx, { format: "metrics-series-json", series })`.
+ *
+ * On a model server without saved versions (or before both milestones are
+ * saved), the script reports why in plain words.
+ *
+ * Run it: `npm run example -- metrics-series --showcase`
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    metricsSeries: {
+      set: {
+        id: "starter-metrics",
+        label: "Starter metrics",
+        metrics: [
+          { id: "slab_area", read: "quantity.total", label: "Slab plan area", kinds: ["slab"], measure: "qto.area" },
+          { id: "rooms", read: "elements.count", label: "Rooms", kinds: ["room"] },
+          { id: "open_questions", read: "questions.count", label: "Open questions", statuses: ["open"] },
+          { id: "questions", read: "questions.count", label: "All questions" },
+          { id: "site_eui", read: "analysis.value", label: "Site energy use intensity", subject: "site", analysis: "energy.annual", quantity: "site_eui" },
+        ],
+      },
+      milestones: ["Issue 1", "Issue 2"],
+    },
+  },
+  parameters: {},
+  run(ctx) {
+    let series;
+    try {
+      series = documents.metricsSeries(ctx);
+    } catch (err) {
+      ctx.report("Metrics series", { evaluated: false, reason: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    ctx.report("Metrics series", {
+      evaluated: true,
+      set: series.set.id,
+      modelId: series.modelId,
+      digest: series.digest,
+      milestones: series.milestones.map((m) => ({ label: m.label, revision: m.revision, digest: m.package.digest })),
+      steps: series.steps.map((s) => ({
+        from: `${s.fromLabel} (Rev ${s.fromRevision})`,
+        to: `${s.toLabel} (Rev ${s.toRevision})`,
+        deltas: s.deltas.map((d) =>
+          d.state === "computed"
+            ? { metric: d.id, from: d.from, to: d.to, delta: d.delta, percentChange: d.percentChange, unit: d.unit }
+            : { metric: d.id, notAvailable: d.reason },
+        ),
+      })),
+    });
+    documents.exportModel(ctx, { format: "metrics-series-json", series, fileName: "starter-metrics-series.json", label: "Metrics milestone series (JSON)" });
   },
 });
 ```

@@ -194,6 +194,31 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "schedule.compareAssetRegisters",
+    summary: "Compare an operations copy's asset register with an as-built baseline register (or any two schedule.assetRegister reads): pass { baseline, current } or omit current / pass current: \"model\" (with optional filter) to read the live model's register. Classifies assets by stable elementId into added, removed, changed (field-by-field diff with before, after, beforeSource, afterSource across mark, type, level, space, system, manufacturer, model, warrantyStart, warrantyYears, warrantyEnd, expectedLifeYears, maintenance), rekeyed (unmatched removed+added pair sharing a unique non-empty mark, reported honestly when an element was replaced; ambiguous marks stay removed/added with a warning), and unchangedCount. Reports missing-field gap deltas (gaps.baselineMissing, gaps.currentMissing, gaps.delta, gaps.byField) so handover gap improvements or regressions show immediately, carries copy-role and revision provenance (as_built, operations, or unset) with expectRoles warnings and identical-snapshot warnings, and bounds lists with limit while keeping full counts. Strictly read-only.",
+    signature: "compareAssetRegisters(ctx: ScriptContext, spec: CompareAssetRegistersSpec): AssetRegisterComparison",
+    searchPhrases: ["compare asset registers", "operations copy vs as-built", "as-built vs operations asset register", "asset register diff", "compare operations and as-built asset register"],
+    topics: ["asset register", "compare asset register", "operations copy", "operations", "as built", "as-built", "handover", "facilities", "diff", "asset changes", "rekeyed", "gaps", "o&m", "closeout"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const baseline = schedule.assetRegister(ctx);
+    const current = schedule.assetRegister(ctx);
+    const diff = schedule.compareAssetRegisters(ctx, {
+      baseline,
+      current,
+      baselineRole: "as_built",
+      currentRole: "operations",
+      expectRoles: { baseline: "as_built", current: "operations" },
+    });
+    ctx.report("Operations vs As-Built", { counts: diff.counts, gaps: diff.gaps.totalDelta, warnings: diff.warnings });
+  },
+});`,
+  },
+  {
     name: "documents.designMetrics",
     summary: "Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind, optional cost, optional A1-A3 embodied carbon, and the latest recorded energy run with explicit current/stale freshness. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: \"ft2\" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. carbon: your private CarbonFactorSourceDef ({ id, name, version, factors() }); absent, carbon reads not_bound in words, and uncovered materials or elements are named in notEstimated, never counted as zero. Cost and carbon assumptions are yours and are never written to the model. energy reads saved analysis_result records and marks them stale when watched envelope or space inputs change (never runs EnergyPlus synchronously). The same incremental read powers the editor's metrics strip. Needs reads: { all: true }; refuses a level or zone slice.",
     signature: "designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput; carbon?: CarbonFactorSourceDef }): DesignMetricsRead",
@@ -610,9 +635,9 @@ export default defineScript({
   },
   {
     name: "cost.fromPricedDelta",
-    summary: "Turn the change order lines cost.priceDelta priced into a digest-pinned PinnedCostReport (kind approved_budget or detail_estimate, as you say) for cost.checkReport and cost.reconcile. Each row keeps its quantity in the rate's unit, the unit and the unit rate, so the arithmetic check sees quantity × rate; a credit (negative change) is marked deduction: true. Lines with no amount (noRate, unchanged, existing) are left out of the report and named in notPriced with the reason, never priced at $0, so a reconciliation shows them as missing. lineMap keys a priced line's label to { category, line } so it lines up with a contractor's quote; on a detail_estimate, lines mapped to the same key keep it and add up. Any other repeated line is numbered apart (#2, #3), past any line the change order already uses. Prices stay in the script; nothing is stored in the model.",
+    summary: "Turn the change order lines cost.priceDelta priced into a digest-pinned PinnedCostReport (kind approved_budget or detail_estimate, as you say) for cost.checkReport and cost.reconcile. Each row keeps its quantity in the rate's unit, the unit, the unit rate and its classification ({ system, code }) when priced from a classified rate or delta, so arithmetic and classification checks see them; a credit (negative change) is marked deduction: true. Lines with no amount (noRate, unchanged, existing) are left out of the report and named in notPriced with the reason, never priced at $0, so a reconciliation shows them as missing. lineMap keys a priced line's label to { category, line } so it lines up with a contractor's quote; on a detail_estimate, lines mapped to the same key keep it and add up. Any other repeated line is numbered apart (#2, #3), past any line the change order already uses. Prices stay in the script; nothing is stored in the model.",
     signature: "fromPricedDelta(priced: PricedDelta, input: PricedDeltaReportInput): PricedDeltaReport",
-    topics: ["cost", "change order", "quote", "priceDelta", "quantity delta", "reconcile", "checkReport", "arithmetic", "deduction", "credit", "5d", "G-906"],
+    topics: ["cost", "change order", "quote", "priceDelta", "quantity delta", "reconcile", "checkReport", "arithmetic", "classification", "deduction", "credit", "5d", "G-906"],
     searchPhrases: ["check a change order quote", "reconcile a change order with our own pricing", "change order arithmetic"],
     example: kitExampleSource("change-order-quote-check"),
   },
@@ -1152,9 +1177,9 @@ export default defineScript({
   },
   {
     name: "cost.reconcile",
-    summary: "Compare exact approved budget and detailed estimate snapshots with the same scope and currency. Report missing lines, explicit rounding tolerance, material differences and exact source rows (plus optional verified document evidence anchors). With checkReport: true (or { budgetSubtotals, estimateSubtotals }), also check each report's own arithmetic as cost.checkReport does, with the same tolerance, and return it in reportChecks beside the standings; the standings are the same either way. No edits or rates.",
+    summary: "Compare exact approved budget and detailed estimate snapshots with the same scope and currency. Report missing lines, explicit rounding tolerance, material differences and exact source rows (plus optional verified document evidence anchors). With checkReport: true (or { budgetSubtotals, estimateSubtotals, classification }), also check each report's own arithmetic and classification codes as cost.checkReport does, with the same tolerance, and return reportChecks ({ status, budget, estimate, classificationMismatches }) beside the standings — surfacing matched budget vs estimate lines carrying different classification codes without altering standings. No edits or rates.",
     signature: "reconcile(budget: PinnedCostReport, estimate: PinnedCostReport, options: CostReconcileOptions): CostReconciliation | CheckedCostReconciliation",
-    topics: ["budget", "estimate", "cost reconciliation", "rollup", "rounding", "pin", "check estimate", "arithmetic", "checkReport", "printed subtotal"],
+    topics: ["budget", "estimate", "cost reconciliation", "rollup", "rounding", "pin", "check estimate", "arithmetic", "checkReport", "printed subtotal", "classification", "classification mismatch"],
     example: kitExampleSource("budget-reconciliation"),
   },
   {
@@ -1166,9 +1191,10 @@ export default defineScript({
   },
   {
     name: "cost.checkReport",
-    summary: "Check a supplied budget or estimate's own arithmetic before it is pinned. Lines may carry optional quantity, unit (a bim-units code) and unitRate, and deduction: true. Findings cite each source row: amount_mismatch (quantity × rate against the amount, beyond the tolerance), unit_missing, negative_not_deduction, possible_subtotal (a warning naming the rows it equals) and subtotal_mismatch (printed subtotals passed apart from the lines). Never changes, approves or fixes the report. To carry the same findings in a reconciliation, pass checkReport to cost.reconcile. For change order lines cost.priceDelta priced, use cost.fromPricedDelta first.",
-    signature: "checkReport(report: CostReport, options: { readonly roundingTolerance: MoneyAmount; readonly subtotals?: readonly PrintedCostSubtotal[] }): CostReportCheck",
-    topics: ["estimate", "budget", "bill of quantities", "BOQ", "arithmetic", "quantity times rate", "subtotal", "deduction", "negative line", "check estimate", "G-906"],
+    summary: "Check a supplied budget or estimate's own arithmetic and classification codes before it is pinned. Lines may carry optional quantity, unit (a bim-units code), unitRate, deduction: true, and classification ({ system, code }). Findings cite each source row: amount_mismatch (quantity × rate against the amount, beyond the tolerance), unit_missing, negative_not_deduction, possible_subtotal (a warning naming the rows it equals), subtotal_mismatch (printed subtotals passed apart from the lines), malformed_classification, missing_classification (when classification: true or { required, expectedSystem, tables }), mixed_classification_system (across lines or against expectedSystem), and unknown_classification_code (against caller-supplied tables or loaded closed code lists). Never changes, approves or fixes the report. To carry the same findings and matched-line classificationMismatches in a reconciliation, pass checkReport to cost.reconcile. For change order lines cost.priceDelta priced, use cost.fromPricedDelta first.",
+    signature: "checkReport(report: CostReport, options: CostReportCheckOptions): CostReportCheck",
+    topics: ["estimate", "budget", "bill of quantities", "BOQ", "arithmetic", "quantity times rate", "subtotal", "deduction", "negative line", "check estimate", "classification", "classification code", "cost code", "expectedSystem", "unknown classification code", "mixed classification system", "missing classification", "G-906"],
+    searchPhrases: ["check classification codes on cost report", "validate cost report classification", "missing classification code in estimate", "mixed classification system"],
     example: kitExampleSource("estimate-arithmetic"),
   },
   {
@@ -2962,6 +2988,20 @@ export default defineScript({
     topics: ["metal deck", "deck check", "allowable load", "deck span", "capacity", "struct.metal_deck", "structure"],
   },
   {
+    name: "structural.rcBeamCheck",
+    summary: "Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax. Requires `{ value, source }` provenance on fc_psi and fy_psi (and optional stirrups.fyt_psi). Read-only.",
+    signature: "rcBeamCheck(ctx: ScriptContext, spec: RcBeamCheckSpec): RcBeamCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.rcBeamCheck(ctx, {\n      mark: "B-101",\n      bw_in: 14,\n      h_in: 24,\n      d_in: 21.5,\n      fc_psi: { value: 4000, source: "Synthetic structural notes" },\n      fy_psi: { value: 60000, source: "ASTM A615 Grade 60" },\n      tension_bars: { count: 4, bar_size: "#8" },\n      stirrups: { legs: 2, bar_size: "#3", spacing_in: 8 },\n      mu_kip_ft: 240,\n      vu_kip: 45,\n    });\n    ctx.report("RC beam check", { status: res.status, phiMnKipFt: res.detail.phiMnKipFt, phiVnKip: res.detail.phiVnKip });\n  },\n});\n`,
+    topics: ["structural", "concrete", "reinforced concrete", "rc beam", "t-beam", "flanged beam", "ACI 318", "ACI 318-19", "flexure", "one-way shear", "stirrups", "whitney stress block", "ductility", "beta1", "size effect", "struct.rc_beam"],
+  },
+  {
+    name: "structural.rcBeamBlock",
+    summary: "Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates all geometry, sourced material strengths (fc_psi, fy_psi), reinforcement, optional T-beam flange, compression steel, and stirrups upfront before placing on a sheet.",
+    signature: "rcBeamBlock(spec: RcBeamCheckSpec): RcBeamBlockResult",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const block = structural.rcBeamBlock({\n      mark: "B-101",\n      bw_in: 14,\n      h_in: 24,\n      d_in: 21.5,\n      fc_psi: { value: 4000, source: "Synthetic structural notes" },\n      fy_psi: { value: 60000, source: "ASTM A615 Grade 60" },\n      tension_bars: { count: 4, bar_size: "#8" },\n      stirrups: { legs: 2, bar_size: "#3", spacing_in: 8 },\n      mu_kip_ft: 240,\n      vu_kip: 45,\n    });\n    const sheet = documents.sheet(ctx, { number: "S-710", name: "RC BEAM CALCULATION" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(30), y: units.mm(30) }, { title: "RC BEAM B-101 (ACI 318-19)", options: block.options });\n  },\n});\n`,
+    topics: ["structural", "concrete", "rc beam", "t-beam", "ACI 318-19", "calc block", "live block", "sheet", "placeCalcBlock", "struct.rc_beam"],
+  },
+  {
     name: "building.annotateDeck",
     summary: "Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE \"B\"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.",
     signature: "annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void",
@@ -3144,6 +3184,34 @@ export default defineScript({
     ctx.report("As-built scan comparison", { counts: report.counts, outOfTolerance: report.elements.filter((e) => e.status === "out_of_tolerance"), unmodeled: report.unmodeledPlanes.length, notes: report.notes });`, '{ all: true, pointClouds: true }'),
     topics: ["point cloud", "as-built", "scan to model", "deviation", "out of tolerance", "unverified", "out of plumb", "unmodeled planes", "recorded reason", "slab elevation", "ceiling elevation", "wall verification"],
     searchPhrases: ["compare as-built scan with model", "compare point cloud against design model", "check walls and slabs against scan", "as-built scan differences with recorded reasons", "unmodeled walls in point cloud", "out of plumb wall from scan"],
+  },
+  {
+    name: "building.compareScanProgress",
+    summary: "Compare two dated linked point-cloud scans (`beforeScan` and `afterScan`, with optional `beforeDate` and `afterDate`) over the same modeled walls, slabs, and ceilings (`kinds`, `level`, or `elementIds`) using the shared scan-to-model comparison primitive (`tolerance` default 15 mm, `searchBand` default 250 mm, `minPoints` default 10, `minCoverageRatio` default 0.1). Classifies each element honestly as `\"newly_present\"` (unobserved before, matched within tolerance after), `\"newly_present_out_of_tolerance\"` (newly scanned after, exceeding tolerance — withheld for review), `\"already_present\"` (matched in both scans, with `deviationDeltaMm` and `signedOffsetDeltaMm` to detect shift/settlement), `\"still_absent\"` (unobserved in both scans), or `\"removed_or_occluded\"` (matched before, unobserved after — never falsely claiming demolition over occlusion). Preserves #2261 recorded reasons, rolls up by construction stage (`byStage`), and emits reviewable `proposedStatusUpdates` (default `proposedStatus: \"installed\"`) alongside `skippedForStatusUpdate` with plain-language reasons. Strictly read-only: never writes `installStatus`; apply selected proposals explicitly via `schedule.setInstallStatus(ctx, ...)`.",
+    signature: "compareScanProgress(ctx: ScriptContext, spec: CompareScanProgressSpec): CompareScanProgressReport",
+    example: layout(`    const scans = building.scanLinks(ctx);
+    if (scans.length >= 2) {
+      const progress = building.compareScanProgress(ctx, {
+        beforeScan: scans[0]!.link,
+        afterScan: scans[1]!.link,
+        beforeDate: "2026-05-01",
+        afterDate: "2026-06-01",
+        level: "Level 1",
+        tolerance: units.mm(15),
+        minCoverageRatio: 0.1,
+      });
+      ctx.report("Scan progress", {
+        counts: progress.counts,
+        byStage: progress.byStage,
+        proposed: progress.proposedStatusUpdates,
+        skipped: progress.skippedForStatusUpdate,
+        caveats: progress.caveats,
+      });
+    } else {
+      ctx.report("Scan progress", { note: "Link two dated point-cloud scans to compare progress." });
+    }`, '{ all: true, pointClouds: true }'),
+    topics: ["point cloud", "repeated scans", "scan progress", "construction progress", "install status", "newly present", "removed or occluded", "deviation delta", "4d progress", "as-built"],
+    searchPhrases: ["progress from repeated point cloud scans", "compare two dated scans for construction progress", "propose install status updates from point clouds", "which walls were built between two scans", "scan progress by construction stage"],
   },
   {
     name: "building.wallSupport",
@@ -5059,6 +5127,56 @@ export default defineScript({
     topics: ["PDF", "takeoff", "review reference measurement", "pending", "accepted", "omitted"],
   },
   {
+    name: "documents.referenceMeasurementDuplicates",
+    summary: "Detects overlapping area (multi-outline and deductions) and length reference measurements across different registered PDF underlays on the same model plane by projecting page points through each sheet's registration into shared model coordinates. Unregistered underlays, stale rows, and inset scale regions are listed explicitly instead of claiming zero duplicates. Never auto-drops a measurement or edits native model totals.",
+    signature: "referenceMeasurementDuplicates(ctx: ScriptContext, spec?: ReferenceDuplicatesSpec): ReferenceDuplicateReport",
+    example: layout(`    const report = documents.referenceMeasurementDuplicates(ctx, { lengthLateralTolerance: units.mm(150) });
+    ctx.report("Cross-sheet duplicates", {
+      unresolved: report.unresolvedCount,
+      resolved: report.resolvedCount,
+      stale: report.staleDecisionCount,
+      complete: report.complete,
+      unregistered: report.unregisteredUnderlays.length,
+    });`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "duplicates", "cross-sheet duplicates", "overlapping sheets", "enlarged plan", "overall plan", "registered PDF", "double count", "deduplicate"],
+    searchPhrases: ["detect duplicate pdf takeoff measurements across sheets", "find overlapping areas between overall plan and enlarged plan pdfs", "check registered pdf sheets for double counted measurements"],
+  },
+  {
+    name: "documents.decideReferenceDuplicate",
+    summary: "Records or reopens an explicit human decision (`\"count_primary\"`, `\"exclude_duplicate\"`, `\"keep_both\"`, or `\"reopen\"`) for two overlapping reference measurements on different registered PDF sheets, with a required reason and optional reviewer label, citation, and `expectedBasisDigest`. Persists across saves, invalidates automatically if either sheet's registration or measurement geometry changes, supports undo/redo, and omits the excluded side from active `quantityHandoff` PDF totals while preserving native model totals untouched.",
+    signature: "decideReferenceDuplicate(ctx: ScriptContext, input: DecideReferenceDuplicateInput): void",
+    example: layout(`    const report = documents.referenceMeasurementDuplicates(ctx);
+    const pair = report.pairs[0];
+    if (pair) {
+      documents.decideReferenceDuplicate(ctx, {
+        first: { underlayId: pair.first.underlayId, measurementId: pair.first.measurementId },
+        second: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        decision: "count_primary",
+        primary: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        reason: "Enlarged plan governs this room; exclude overall plan copy.",
+        decidedBy: "J. Reviewer",
+        expectedBasisDigest: pair.basisDigest,
+      });
+    } else {
+      ctx.report("Duplicates", { pairs: report.pairs.length });
+    }`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "duplicates", "decide duplicate", "exclude duplicate", "count primary", "keep both", "cross-sheet duplicates", "quantity handoff"],
+    searchPhrases: ["record human decision for overlapping pdf measurements", "exclude duplicate measurement on overall plan pdf", "resolve cross-sheet takeoff duplicate"],
+  },
+  {
+    name: "documents.quantityHandoff",
+    summary: "Reads the working quantity handoff snapshot for the current model state: native model quantities remain completely separate from PDF reference measurements, while `referenceDuplicates` and `referenceSummary` report unresolved cross-sheet overlap warnings, unregistered underlays, active PDF totals, and measurements explicitly excluded by current human duplicate decisions.",
+    signature: "quantityHandoff(ctx: ScriptContext, spec?: QuantityHandoffSpec): QuantityHandoffReport",
+    example: layout(`    const handoff = documents.quantityHandoff(ctx);
+    ctx.report("Quantity handoff", {
+      activeAreaM2: handoff.referenceSummary.active.areaM2,
+      excludedCount: handoff.referenceSummary.excludedByDuplicateDecision.count,
+      unresolvedDuplicates: handoff.referenceDuplicates.unresolvedCount,
+    });`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "quantity handoff", "duplicates", "reference summary", "active totals", "excluded duplicates"],
+    searchPhrases: ["read quantity handoff with cross-sheet duplicate decisions", "check pdf takeoff totals after excluding duplicates"],
+  },
+  {
     name: "documents.alignReferenceRevision",
     summary: "Aligns two revisions of a linked reference PDF or underlay from >= 2 corresponding landmark pairs (`{ base, revised, label? }` in page units or mm). Computes a deterministic rigid, similarity (default), or affine (>= 3 non-collinear landmarks) transform with scale X/Y, isotropic scale, rotation, translation, per-landmark residuals and RMS/max residual in mm, scale drift %, anisotropic stretch warnings, and pass/warn/fail status against explicit tolerances. Refuses degenerate, duplicate, zero-length, or collinear affine landmark sets cleanly. Pass `mapPoints`, `measurementIds`, or `includeMeasurements: true` to project points or existing reference measurement outlines onto the other revision without modifying stored measurements. Read-only.",
     signature: "alignReferenceRevision(ctx: ScriptContext, spec: AlignReferenceRevisionSpec): ReferenceRevisionAlignment",
@@ -6072,11 +6190,22 @@ export default defineScript({
   },
   {
     name: "documents.exportModel",
-    summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }), one standalone view (plan, section, elevation, 3D, detail, drafting, or schedule) as a review PDF sized to the view at its scale with `documents.exportModel(ctx, { format: \"pdf\", scope: { view: \"Floor Plan - Level 1\" } })`, one combined PDF in list order with `scope: { sheets: [\"M-201\", \"M-101\"] }` (unique saved sheet IDs or numbers), or a saved native sheet set in its authored print order with `scope: { sheetSet: \"Permit Set\" }` (by saved set ID or name; see `documents.sheetSet` and `sheet-sets`). Print up to 32 PDF sheets or views per run at their own paper sizes. See export-sheet-set-pdf. Use `format: \"png\"` with `scope: { sheet }` or `scope: { view }` (or pass `save: true` to `documents.renderSheet` / `documents.renderView` / `markups.renderSheet` / `markups.renderView`) to save a sheet or view PNG to Files with an authenticated download link. Format `landxml` writes a LandXML 1.2 `.xml` file of the saved model's grading TIN surfaces, alignments, and civil pipe networks (`civil.exportLandXmlFile`, `options`: `linearUnit`, `diameterUnit`, `includeSurfaces`, `includeAlignments`, `networkIds`, `projectName`; see export-landxml). Format `radiance` writes a deterministic LBNL Radiance scene `.zip` archive (`sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`, `sensors.pts`, `commands.txt`, `ies/*.ies`) ready for `oconv` and `rtrace` (`electrical.exportRadianceFile`, `options`: `skyModel`, `sunAzimuthDeg`, `sunElevationDeg`, `includeLuminaires`, `gridSpacingFt`, `workplaneHeightIn`; see export-radiance). Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf), or check findings instead (`findings`: from checks.clashes, one topic each; see documents.bcfFindingTopics and clash-findings-bcf). Format `metrics-json` writes a metrics package computed on the saved revision (`metrics`: the metric set; see documents.metricsPackage and metrics-package). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model, one level (`scope: { level }`), one model view (`scope: { view }`, see ifc-level-view-scope), or chosen rooms, ceilings, slabs, walls with their openings, parts, run segments and fittings (`scope: { elements: [...] }`, see campus-ifc), not one sheet. An IFC 4.3 file (`format: \"ifc\"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For an IFC handoff of air handlers, terminals, pumps, boilers, valves, tanks, or fixtures connected to supply/return/exhaust ducts or water pipes, or of data tray and busway runs with their bends, use `format: \"ifc\", schema: \"IFC4\"` on the whole model or one compliant level (`scope: { level }`). See ifc-interchange-equipment, ifc-interchange-mep-equipment, and ifc-interchange-tray-busway. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. With `include4d: true` a whole-model IFC4X3_ADD2 export also writes the construction stages as IFC work schedules: a `.PLANNED.` IfcWorkSchedule with one top-level IfcTask per stage (milestones too) carrying planned dates and recorded `IfcTaskTime.Completion`, split work segments as nested child IfcTasks via `IfcRelNests`, stage links as `IfcRelSequence` with calendar-day lag, assigned elements through `IfcRelAssignsToProcess`, and a second `.BASELINE.` IfcWorkSchedule when stages carry baseline dates; `metadata.counts` adds `workSchedules`, `tasks`, `milestones`, `nestedTasks`, `baselineTasks`, `taskSequences` and `taskAssignments`, and `warnings` names a stage written with no planned dates. Importing an IFC file containing `IfcWorkSchedule` and `IfcTask` restores those construction stages, dates, completion, split segments, links, and element assignments. See ifc-work-schedule. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.",
+    summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }), one standalone view (plan, section, elevation, 3D, detail, drafting, or schedule) as a review PDF sized to the view at its scale with `documents.exportModel(ctx, { format: \"pdf\", scope: { view: \"Floor Plan - Level 1\" } })`, one combined PDF in list order with `scope: { sheets: [\"M-201\", \"M-101\"] }` (unique saved sheet IDs or numbers), or a saved native sheet set in its authored print order with `scope: { sheetSet: \"Permit Set\" }` (by saved set ID or name; see `documents.sheetSet` and `sheet-sets`). Print up to 32 PDF sheets or views per run at their own paper sizes. See export-sheet-set-pdf. Use `format: \"png\"` with `scope: { sheet }` or `scope: { view }` (or pass `save: true` to `documents.renderSheet` / `documents.renderView` / `markups.renderSheet` / `markups.renderView`) to save a sheet or view PNG to Files with an authenticated download link. Format `landxml` writes a LandXML 1.2 `.xml` file of the saved model's grading TIN surfaces, alignments, and civil pipe networks (`civil.exportLandXmlFile`, `options`: `linearUnit`, `diameterUnit`, `includeSurfaces`, `includeAlignments`, `networkIds`, `projectName`; see export-landxml). Format `radiance` writes a deterministic LBNL Radiance scene `.zip` archive (`sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`, `sensors.pts`, `commands.txt`, `ies/*.ies`) ready for `oconv` and `rtrace` (`electrical.exportRadianceFile`, `options`: `skyModel`, `sunAzimuthDeg`, `sunElevationDeg`, `includeLuminaires`, `gridSpacingFt`, `workplaneHeightIn`; see export-radiance). Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf), or check findings instead (`findings`: from checks.clashes, one topic each; see documents.bcfFindingTopics and clash-findings-bcf). Format `metrics-json` writes a metrics package computed on the saved revision (`metrics`: the metric set; see documents.metricsPackage and metrics-package). Format `metrics-series-json` writes an intact metrics milestone series across saved versions (`series`: from documents.metricsSeries; see metrics-series). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model, one level (`scope: { level }`), one model view (`scope: { view }`, see ifc-level-view-scope), or chosen rooms, ceilings, slabs, walls with their openings, parts, run segments and fittings (`scope: { elements: [...] }`, see campus-ifc), not one sheet. An IFC 4.3 file (`format: \"ifc\"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For an IFC handoff of air handlers, terminals, pumps, boilers, valves, tanks, or fixtures connected to supply/return/exhaust ducts or water pipes, or of data tray and busway runs with their bends, use `format: \"ifc\", schema: \"IFC4\"` on the whole model or one compliant level (`scope: { level }`). See ifc-interchange-equipment, ifc-interchange-mep-equipment, and ifc-interchange-tray-busway. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. With `include4d: true` a whole-model IFC4X3_ADD2 export also writes the construction stages as IFC work schedules: a `.PLANNED.` IfcWorkSchedule with one top-level IfcTask per stage (milestones too) carrying planned dates and recorded `IfcTaskTime.Completion`, split work segments as nested child IfcTasks via `IfcRelNests`, stage links as `IfcRelSequence` with calendar-day lag, assigned elements through `IfcRelAssignsToProcess`, and a second `.BASELINE.` IfcWorkSchedule when stages carry baseline dates; `metadata.counts` adds `workSchedules`, `tasks`, `milestones`, `nestedTasks`, `baselineTasks`, `taskSequences` and `taskAssignments`, and `warnings` names a stage written with no planned dates. Importing an IFC file containing `IfcWorkSchedule` and `IfcTask` restores those construction stages, dates, completion, split segments, links, and element assignments. See ifc-work-schedule. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.",
     signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
     topics: ["export", "pdf", "print pdf", "view pdf", "export view pdf", "print view", "plan view pdf", "review pdf", "png", "save png", "sheet png", "view png", "save to files", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "DWG sheet", "DXF sheet", "CAD export", "CAD ZIP", "paper space", "editable dimensions", "DWG viewport", "DXF layout", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download", "pdf time limit", "export_note", "export ifc", "ifc 4.3", "skipped", "left out", "bcf", "bcf 3.0", "questions", "metrics-json", "metrics package", "record evidence", "globalid", "recordEvidenceIds", "ifc-record-evidence", "include4d", "4d export", "IFC work schedule", "IfcTask", "ifc-work-schedule", "IFC manhole", "storm structures", "ifc-storm-parts"],
     searchPhrases: ["print sheets", "files page", "export a view as PDF", "save a plan view PDF to Files", "print one view to PDF", "export a GLB", "export equipment by mark", "export object by mark", "DWG with images", "DXF with images", "DWG with PDF", "DXF with PDF", "CAD with attachments", "export CAD layers", "drawing zip", "package a drawing", "send a DXF", "sheet with pictures", "DWG references", "IFC handoff", "save an air handler to IFC"],
+  },
+  {
+    name: "documents.exportReport",
+    summary: "Preflight report for any registered export format (`glb`, `obj`, `stl`, `usdz`, `dwg`, `dxf`, `ifc`, or `<pack>.<name>`) that implements `report()`: runs the target's exact export pass without emitting bytes and returns `summary`, `counts`, `warnings`, `skipped` (records left out by kind and reason), `approximated` (elements simplified, flattened to 2D, using placeholder boxes, or omitting detailed 3D part models), `notes`, and format-specific `schema`, `byEntity`, and `coverage`. Accepts `scope` (`\"model\"`, `{ level }`, `{ elements }`, `{ view }`, or `{ sheet }`) or shorthand `levelId`, `viewId`, `sheetId`, plus format options (`detail`, `unit`, `upAxis`, `version`, `mode`, `centerAtOrigin`, `scaleDenominator`, `schema`, `include4d`, `options`). Strictly read-only: writes no file and makes no edit. Requires `reads: { all: true }`.",
+    signature: "exportReport(ctx: ScriptContext, spec: ExportReportSpec): ExportReportRead",
+    example: layout(`    const glb = documents.exportReport(ctx, { format: "glb", scope: "model", detail: "medium" });
+    const dxf = documents.exportReport(ctx, { format: "glb", scope: "model", mode: "2d", unit: "in" });
+    ctx.report("GLB preflight", { summary: glb.summary, counts: glb.counts, skipped: glb.skipped, approximated: glb.approximated.slice(0, 10), warnings: glb.warnings });
+    ctx.report("DXF preflight", { summary: dxf.summary, counts: dxf.counts, skipped: dxf.skipped, approximated: dxf.approximated.slice(0, 10), warnings: dxf.warnings });`, '{ all: true }'),
+    topics: ["export report", "export preflight", "preflight export", "glb", "gltf", "obj", "stl", "usdz", "dwg", "dxf", "ifc", "skipped", "approximated", "left out", "omitted", "detailed model", "warnings", "3d export", "cad export", "mesh export", "documents.exportReport"],
+    searchPhrases: ["what will a GLB export skip or approximate", "GLB export report", "DWG export report", "DXF export report", "preflight report for DWG or GLB export", "what does a 3D mesh export leave out", "check CAD export warnings and skipped elements", "export report before exporting"],
   },
   {
     name: "documents.layoutPoints",
@@ -6146,6 +6275,36 @@ export default defineScript({
     ctx.report("Metrics", { revision: pkg.revision, digest: pkg.digest, values: pkg.values });
     documents.exportModel(ctx, { format: "metrics-json", metrics: set, fileName: "ipd-2027.json" });`, '{ all: true }'),
     topics: ["metrics package", "metrics", "kpi", "key performance indicators", "performance-based contract", "integrated project delivery", "ipd", "shared savings", "milestone report", "agreed metrics", "digest", "sha512", "reproducible", "metrics-json", "design value metrics", "export design value", "gross area", "open questions", "energy use intensity", "eui", "documents.metricsPackage", "G-997"],
+  },
+  {
+    name: "documents.metricsSeries",
+    summary: "Evaluate an agreed metric set across an ordered list of saved versions (milestones) of this model, computing per-metric deltas and percentChange between consecutive milestones with a canonical sha512 digest. Never fills gaps or treats an unavailable value as zero: when either milestone is not_available (or units differ), the delta is not_available with the reason. Declare reads: { metricsSeries: { set, milestones } } with saved version names, version ids, revision numbers, or { label, at } so the host resolves each milestone from the model's history before the script runs without restoring a version; or pass { packages } to compare already-computed intact MetricsPackages directly in-script. Duplicate milestone labels, empty lists, backwards revision order, and cross-model packages are refused. Export the verified JSON series with documents.exportModel(ctx, { format: \"metrics-series-json\", series }). See metrics-series.",
+    signature: "metricsSeries(ctx: ScriptContext, spec?: MetricsSeriesSpec): MetricsPackageSeries",
+    example: kitExampleSource("metrics-series"),
+    topics: ["metrics series", "milestone series", "metrics across versions", "saved versions", "milestone comparison", "milestone delta", "metrics package", "performance-based contract", "ipd", "trend", "sha512", "metrics-series-json", "documents.metricsSeries"],
+  },
+  {
+    name: "documents.verifySignedMetricsPackage",
+    summary: "Verify a formally signed metrics package or metrics milestone series against its ML-DSA-87 (or CNSA 1.0 interim P-384 + host ML-DSA-87 counter-signature) report manifest and signature envelope from the #2294 record-set signing flow. Checks the payload's internal sha512 digests, checks every binding field against the manifest (modelId, revision, setDigest, reportDigest), and verifies the human signer's envelope against trustedKeys (or trustedInterimKeys + trustedCounterSignKeys). Any 1-byte mutation to a metric value, revision, or digest fails closed as broken. Scripts never hold private keys and never sign; only the responsible person signs on the host. Needs no model.",
+    signature: "verifySignedMetricsPackage(payload: unknown, manifest: unknown, envelope: unknown, options?: SignedMetricsVerifyInput): Promise<SignedMetricsReportCheck>",
+    example: `import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const pkg = documents.metricsPackage(ctx, {
+      set: {
+        id: "ipd-2027",
+        metrics: [{ id: "rooms", read: "elements.count", kinds: ["room"] }],
+      },
+    });
+    const check = await documents.verifySignedMetricsPackage(pkg, null, null);
+    ctx.report("Signed metrics report", { status: check.status, alg: check.alg, signer: check.signer, reportDigest: check.reportDigest, reasons: check.reasons });
+  },
+});`,
+    topics: ["verify signed metrics", "signed metrics package", "signed metrics report", "sign metrics", "ml-dsa-87", "record set", "formal report", "tamper check", "signature verification", "post-quantum", "cnsa", "documents.verifySignedMetricsPackage"],
   },
   {
     name: "documents.previewBcfImport",
