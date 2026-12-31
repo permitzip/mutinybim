@@ -735,8 +735,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.",
     topics: ["rendering.meetingLink", "booking", "schedule project meeting", "Google Calendar", "meeting link", "RFP"] },
   { name: "showcase-release", title: "Publish or withdraw a showcase release",
-    builds: "Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
-    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
+    builds: "Inspect hosted releases as the model owner or update a listed company cover with permission. Save a private walk with an optional drawing set, set a cover from an uploaded PNG or a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
+    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "upload cover", "cover-upload", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
@@ -4280,7 +4280,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "timber-post-and-beam-stages",
     title: "Staged timber frame: posts on posts and posts on beams",
-    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam warns and names that beam, since the load path doesn't carry the post's load into it yet. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
+    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam names the transfer beam and warns you to check it and the bearing seat. Pass loadPathStudy: true to give U-5 a catalogued W8x31 section and read struct.load_path as U-5's dead weight splits across mid-span of B-S into TF-1 and TF-2. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
     topics: ["timber", "wood frame", "timber frame", "post and beam", "post on beam", "post standing on a beam", "column on beam", "transfer beam", "what a post stands on", "no footing below", "unsupported column", "upper floor post", "two-storey", "construction stages", "4D", "schedule.addStage", "load path", "struct.column_on_beam", "struct.footing_unsupported", "struct.bearing_length", "structure", "S-508"],
   },
   {
@@ -4690,6 +4690,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Data center cooling, CRAC/CRAH redundancy & PUE sizing",
     builds: "Runs ASHRAE TC 9.9 thermal envelope, containment airflow, Uptime Institute redundancy (N+1 and N+2), and ASHRAE 90.4 MLC/PUE sizing for an enterprise data hall (DH-1) and a high-density AI/HPC pod (DH-2), placing both live calculation blocks side-by-side on sheet M-510.",
     topics: ["data center", "data hall", "ashrae tc 9.9", "ashrae 90.4", "crac", "crah", "hot aisle containment", "in-row cooling", "pue", "mlc", "redundancy", "calc block", "mech.data_center_cooling"],
+  },
+  {
+    name: "acid-neutralization-sizing",
+    title: "Laboratory acid waste neutralization basin sizing and live sheet blocks (IPC §803.2)",
+    builds: "Sizes and verifies two laboratory acid waste neutralization basins — ANT-1 (Teaching Chemistry Lab 500 gal central HDPE basin, PASS) and ANT-2 (High-Strength Research Lab 250 gal existing basin audit vs 1,500 gal required, FAIL) — via plumbing.acidNeutralizationBlock and places both live calculation blocks side-by-side on sheet P-512 with a Provenance Storybook note.",
+    topics: ["acid neutralization", "neutralization basin", "limestone chip", "lab acid waste", "corrosive waste", "ipc 803.2", "effluent ph", "hydraulic retention time", "calcium carbonate", "live block", "P-512"],
   },
 ];
 

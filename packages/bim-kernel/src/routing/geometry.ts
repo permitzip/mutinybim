@@ -54,6 +54,10 @@ export function angleBetween(a: RunPoint, b: RunPoint): number {
 
 export const isVertical = (d: RunPoint): boolean => Math.abs(d.x) < 1e-6 && Math.abs(d.y) < 1e-6 && Math.abs(d.z) > 0;
 
+/** Orientation tolerance for carrying a cross-section through a near-vertical
+ * run or fitting. Use isPlumbLeg for physical plan displacement in mm. */
+export const isRiserDirection = (direction: RunPoint): boolean => Math.abs(unit3(direction).z) >= 0.999;
+
 /** Test an unnormalized leg in millimetres. The plan residual allowed for a
  * plumb piece is independent of the tolerance between mating connectors. */
 export function isPlumbLeg(delta: RunPoint): boolean {
