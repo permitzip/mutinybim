@@ -4636,6 +4636,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "ashrae15-refrigerant-rcl",
+    title: "ASHRAE 15 refrigerant RCL & chiller machinery room emergency exhaust",
+    builds: "Evaluates ASHRAE 15-2022 & ASHRAE 34-2022 occupied-space VRF refrigerant concentration limits (commercial R-410A, 50% derated institutional R-410A, and Group A2L R-454B EDVC with mitigation advisory) and sizes R-514A centrifugal chiller machinery room emergency purge exhaust (100 * sqrt(G)), continuous normal ventilation, and makeup louver free area, placing live calculation blocks on sheet M-513.",
+    topics: ["ashrae 15", "ashrae 34", "refrigerant", "rcl", "edvc", "vrf", "a2l", "r-410a", "r-454b", "r-514a", "machinery room", "emergency exhaust", "chiller room", "M-513", "mech.ashrae15_refrigerant_rcl"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

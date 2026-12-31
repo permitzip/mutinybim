@@ -88,6 +88,13 @@ import {
   type CondensationRiskBlockSpec,
   type CondensationRiskSpec,
 } from "./kit-condensation-risk";
+import {
+  ashrae15RefrigerantRcl,
+  ashrae15RefrigerantRclBlock,
+  type Ashrae15RefrigerantRclBlock,
+  type Ashrae15RefrigerantRclBlockSpec,
+  type Ashrae15RefrigerantRclSpec,
+} from "./kit-ashrae15-refrigerant-rcl";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
@@ -2779,6 +2786,25 @@ export const mechanical = {
    */
   condensationRiskBlock(spec: CondensationRiskBlockSpec): CondensationRiskBlock {
     return condensationRiskBlock(spec);
+  },
+
+  /**
+   * ASHRAE Standard 15-2022 & ASHRAE Standard 34-2022 VRF / direct-expansion
+   * occupied-space Refrigerant Concentration Limit (RCL / EDVC) check and
+   * chiller machinery room emergency exhaust ventilation sizing. Edits nothing.
+   * Needs `mech.ashrae15_refrigerant_rcl` in reads.calc.
+   */
+  ashrae15RefrigerantRcl(ctx: ScriptContext, spec: Ashrae15RefrigerantRclSpec): RunResult {
+    return ashrae15RefrigerantRcl(ctx, spec);
+  },
+
+  /**
+   * Live ASHRAE 15 / 34 refrigerant RCL & machinery room ventilation
+   * calculation sheet block (`mech.ashrae15_refrigerant_rcl`) ready to hand to
+   * `documents.placeCalcBlock`.
+   */
+  ashrae15RefrigerantRclBlock(spec: Ashrae15RefrigerantRclBlockSpec): Ashrae15RefrigerantRclBlock {
+    return ashrae15RefrigerantRclBlock(spec);
   },
 
   /**

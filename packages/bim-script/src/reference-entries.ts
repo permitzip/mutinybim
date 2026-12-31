@@ -9324,6 +9324,43 @@ export default defineScript({
     searchPhrases: ["place Glaser condensation calc block on sheet", "wall condensation calculation sheet block"],
   },
   {
+    name: "mechanical.ashrae15RefrigerantRcl",
+    summary: "ASHRAE Standard 15-2022 & ASHRAE Standard 34-2022 refrigerant safety calculator with a built-in library (R-410A, R-134a, R-407C, R-513A, R-514A, R-123, R-32, R-454B, R-1234ze(E), R-1233zd(E)) plus custom RCL/safety-group overrides. In `occupied_space` mode (ASHRAE 15 §7.2 / §7.3 / §7.6), computes effective dispersal volume (room + connected spaces + eligible ducted plenum), institutional 50% RCL derating (§7.2.1), maximum allowable charge `M_max`, leaked concentration, utilization ratio, minimum required room volume `V_min`, and Group A2L EDVC + leak-detection/mitigation/shutoff advisories. In `machinery_room` mode (ASHRAE 15 §8.11.5), sizes emergency purge exhaust `Q = 100 * sqrt(G)`, continuous normal ventilation (`max(0.5 cfm/ft², 20 cfm/person)`), emergency ACH, makeup air intake louver free area (default 500 fpm), and Group A1/A2L/B1 leak-detector and Class I Div 2 electrical notes. Edits nothing. Put `mech.ashrae15_refrigerant_rcl` in reads.calc.",
+    signature: "ashrae15RefrigerantRcl(ctx: ScriptContext, spec: Ashrae15RefrigerantRclSpec): RunResult",
+    example: route(`    const res = mechanical.ashrae15RefrigerantRcl(ctx, {
+      application: "occupied_space",
+      spaceName: "Office 101",
+      systemName: "VRF-1",
+      refrigerant: "R-410A",
+      occupancyClass: "commercial",
+      totalChargeLb: 45,
+      roomArea: units.of("area", 200, "ft2"),
+      ceilingHeight: units.ft(10),
+    });
+    if (res.ok) ctx.report("ASHRAE 15 RCL", res.run.values);`, '{ calc: ["mech.ashrae15_refrigerant_rcl"] }'),
+    topics: ["mechanical", "hvac", "refrigerant", "ashrae 15", "ashrae 34", "rcl", "edvc", "vrf", "a2l", "r-410a", "r-454b", "r-32", "r-514a", "machinery room", "emergency exhaust", "chiller room", "refrigerant concentration limit", "leak detector", "mech.ashrae15_refrigerant_rcl"],
+    searchPhrases: ["ASHRAE 15 refrigerant concentration limit RCL check", "VRF refrigerant charge limit in occupied room", "A2L R-454B EDVC mitigation check", "chiller machinery room emergency exhaust ventilation 100 sqrt G"],
+  },
+  {
+    name: "mechanical.ashrae15RefrigerantRclBlock",
+    summary: "Builds a live ASHRAE 15 / 34 refrigerant concentration limit (RCL / EDVC) or chiller machinery room emergency exhaust calculation sheet block (`mech.ashrae15_refrigerant_rcl`) for `documents.placeCalcBlock`. Validates inputs upfront and returns `{ template, options }` to hand directly to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "ashrae15RefrigerantRclBlock(spec: Ashrae15RefrigerantRclBlockSpec): Ashrae15RefrigerantRclBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-513", name: "ASHRAE 15 Refrigerant RCL" });
+    const block = mechanical.ashrae15RefrigerantRclBlock({
+      mark: "VRF-1",
+      application: "occupied_space",
+      spaceName: "Office 101",
+      refrigerant: "R-410A",
+      occupancyClass: "commercial",
+      totalChargeLb: 45,
+      roomArea: units.of("area", 200, "ft2"),
+      ceilingHeight: units.ft(10),
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet"] }'),
+    topics: ["mechanical", "hvac", "refrigerant", "ashrae 15", "ashrae 34", "rcl", "vrf", "machinery room", "emergency exhaust", "calc block", "live block", "sheet", "placeCalcBlock", "mech.ashrae15_refrigerant_rcl"],
+    searchPhrases: ["place ASHRAE 15 refrigerant RCL calc block on sheet", "machinery room emergency exhaust calculation sheet block"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",

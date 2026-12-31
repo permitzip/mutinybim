@@ -18911,6 +18911,46 @@ export interface CondensationRiskBlock {
   readonly options: Readonly<Record<string, string | number>>;
 }
 
+export type Ashrae34SafetyGroup = "A1" | "A2L" | "A2" | "A3" | "B1" | "B2L" | "B2" | "B3";
+export type Ashrae15Application = "occupied_space" | "machinery_room";
+export type Ashrae15OccupancyClass = "commercial" | "institutional" | "public_assembly" | "residential" | "industrial";
+
+/** Inputs for mechanical.ashrae15RefrigerantRcl (ASHRAE 15-2022 & ASHRAE 34-2022). */
+export interface Ashrae15RefrigerantRclSpec {
+  readonly application?: Ashrae15Application;
+  readonly spaceName?: string;
+  readonly systemName?: string;
+  readonly basis?: string;
+  readonly refrigerant: string;
+  readonly customRclLbPerKcf?: number;
+  readonly safetyGroup?: Ashrae34SafetyGroup;
+  readonly customLflLbPerKcf?: number;
+  readonly occupancyClass?: Ashrae15OccupancyClass;
+  readonly totalChargeLb?: number;
+  readonly largestSystemChargeLb?: number;
+  readonly roomArea?: Measure | number;
+  readonly ceilingHeight?: Measure | number;
+  readonly effectiveVolume?: Measure | number;
+  readonly connectedVolume?: Measure | number;
+  readonly ductedPlenumVolume?: Measure | number;
+  readonly ductedSystem?: boolean;
+  readonly occupantCount?: number;
+  readonly providedEmergencyExhaustCfm?: number;
+  readonly providedNormalExhaustCfm?: number;
+  readonly maxLouverVelocityFpm?: number;
+}
+
+/** Inputs for mechanical.ashrae15RefrigerantRclBlock: same as Ashrae15RefrigerantRclSpec plus optional sheet title mark. */
+export interface Ashrae15RefrigerantRclBlockSpec extends Ashrae15RefrigerantRclSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface Ashrae15RefrigerantRclBlock {
+  readonly template: "mech.ashrae15_refrigerant_rcl";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

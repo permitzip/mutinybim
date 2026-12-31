@@ -38,6 +38,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
 - [`mechanical.condensationRisk`](#mechanicalcondensationrisk): ISO 13788 / ASHRAE Handbook—Fundamentals Ch. 25 steady-state Glaser interstitial condensation, interior surface mold risk (`f_Rsi`, `φ_si >= 80%`), and dew-point profile across an ordered multi-layer wall or roof assembly (interior to exterior).
 - [`mechanical.condensationRiskBlock`](#mechanicalcondensationriskblock): Builds a live Glaser condensation & dew-point profile calculation sheet block (`mech.condensation_risk`) for `documents.placeCalcBlock`.
+- [`mechanical.ashrae15RefrigerantRcl`](#mechanicalashrae15refrigerantrcl): ASHRAE Standard 15-2022 & ASHRAE Standard 34-2022 refrigerant safety calculator with a built-in library (R-410A, R-134a, R-407C, R-513A, R-514A, R-123, R-32, R-454B, R-1234ze(E), R-1233zd(E)) plus custom RCL/safety-group overrides.
+- [`mechanical.ashrae15RefrigerantRclBlock`](#mechanicalashrae15refrigerantrclblock): Builds a live ASHRAE 15 / 34 refrigerant concentration limit (RCL / EDVC) or chiller machinery room emergency exhaust calculation sheet block (`mech.ashrae15_refrigerant_rcl`) for `documents.placeCalcBlock`.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
 - [`mechanical.outdoorAirDelivery`](#mechanicaloutdoorairdelivery): One modeled room on one site summer day, 08–17 solar time.
@@ -2507,6 +2509,83 @@ export default defineScript({
         { name: "Mineral wool", thickness: units.mm(140), thermalConductivityWMK: 0.035, mu: 1, source: "ISO 10456 Table 4" },
         { name: "OSB sheathing", thickness: units.mm(12), thermalConductivityWMK: 0.13, mu: 50, source: "ISO 10456 Table 3" },
       ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## mechanical.ashrae15RefrigerantRcl
+
+ASHRAE Standard 15-2022 & ASHRAE Standard 34-2022 refrigerant safety calculator with a built-in library (R-410A, R-134a, R-407C, R-513A, R-514A, R-123, R-32, R-454B, R-1234ze(E), R-1233zd(E)) plus custom RCL/safety-group overrides. In `occupied_space` mode (ASHRAE 15 §7.2 / §7.3 / §7.6), computes effective dispersal volume (room + connected spaces + eligible ducted plenum), institutional 50% RCL derating (§7.2.1), maximum allowable charge `M_max`, leaked concentration, utilization ratio, minimum required room volume `V_min`, and Group A2L EDVC + leak-detection/mitigation/shutoff advisories. In `machinery_room` mode (ASHRAE 15 §8.11.5), sizes emergency purge exhaust `Q = 100 * sqrt(G)`, continuous normal ventilation (`max(0.5 cfm/ft², 20 cfm/person)`), emergency ACH, makeup air intake louver free area (default 500 fpm), and Group A1/A2L/B1 leak-detector and Class I Div 2 electrical notes. Edits nothing. Put `mech.ashrae15_refrigerant_rcl` in reads.calc.
+
+```ts
+ashrae15RefrigerantRcl(ctx: ScriptContext, spec: Ashrae15RefrigerantRclSpec): RunResult
+```
+
+Topics: mechanical, hvac, refrigerant, ashrae 15, ashrae 34, rcl, edvc, vrf, a2l, r-410a, r-454b, r-32, r-514a, machinery room, emergency exhaust, chiller room, refrigerant concentration limit, leak detector, mech.ashrae15_refrigerant_rcl
+
+Search phrases: ASHRAE 15 refrigerant concentration limit RCL check, VRF refrigerant charge limit in occupied room, A2L R-454B EDVC mitigation check, chiller machinery room emergency exhaust ventilation 100 sqrt G
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { calc: ["mech.ashrae15_refrigerant_rcl"] },
+  parameters: {},
+  run(ctx) {
+    const res = mechanical.ashrae15RefrigerantRcl(ctx, {
+      application: "occupied_space",
+      spaceName: "Office 101",
+      systemName: "VRF-1",
+      refrigerant: "R-410A",
+      occupancyClass: "commercial",
+      totalChargeLb: 45,
+      roomArea: units.of("area", 200, "ft2"),
+      ceilingHeight: units.ft(10),
+    });
+    if (res.ok) ctx.report("ASHRAE 15 RCL", res.run.values);
+  },
+});
+```
+
+</details>
+
+## mechanical.ashrae15RefrigerantRclBlock
+
+Builds a live ASHRAE 15 / 34 refrigerant concentration limit (RCL / EDVC) or chiller machinery room emergency exhaust calculation sheet block (`mech.ashrae15_refrigerant_rcl`) for `documents.placeCalcBlock`. Validates inputs upfront and returns `{ template, options }` to hand directly to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+ashrae15RefrigerantRclBlock(spec: Ashrae15RefrigerantRclBlockSpec): Ashrae15RefrigerantRclBlock
+```
+
+Topics: mechanical, hvac, refrigerant, ashrae 15, ashrae 34, rcl, vrf, machinery room, emergency exhaust, calc block, live block, sheet, placeCalcBlock, mech.ashrae15_refrigerant_rcl
+
+Search phrases: place ASHRAE 15 refrigerant RCL calc block on sheet, machinery room emergency exhaust calculation sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "M-513", name: "ASHRAE 15 Refrigerant RCL" });
+    const block = mechanical.ashrae15RefrigerantRclBlock({
+      mark: "VRF-1",
+      application: "occupied_space",
+      spaceName: "Office 101",
+      refrigerant: "R-410A",
+      occupancyClass: "commercial",
+      totalChargeLb: 45,
+      roomArea: units.of("area", 200, "ft2"),
+      ceilingHeight: units.ft(10),
     });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
