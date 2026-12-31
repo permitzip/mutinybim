@@ -209,6 +209,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["AnnualDaylightRoomResult", "Same<K.AnnualDaylightRoomResult, R.AnnualDaylightRoomResult>"],
   ["AnnualDaylightUnstudiedRoom", "Same<K.AnnualDaylightUnstudiedRoom, R.AnnualDaylightUnstudiedRoom>"],
   ["ExportModelSpec", "Same<K.ExportModelSpec, NonNullable<Parameters<typeof R.documents.exportModel>[1]>>"],
+  ["ExportReportSpec", "Same<K.ExportReportSpec, Parameters<typeof R.documents.exportReport>[1]>"],
+  ["ExportReportRead", "Same<K.ExportReportRead, ReturnType<typeof R.documents.exportReport>>"],
   ["SheetLayoutItemBox", "Same<K.SheetLayoutItemBox, R.SheetLayoutItemBox>"],
   ["InsertDisconnectSpec", "Same<K.InsertDisconnectSpec, R.InsertDisconnectSpec>"],
   ["InsertDisconnectResult", "Same<K.InsertDisconnectResult, R.InsertDisconnectResult>"],
