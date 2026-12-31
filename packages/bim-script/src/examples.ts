@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "fire-pump-nfpa20", title: "NFPA 20 stationary fire pump sizing, churn check, driver and jockey pump",
+    builds: "Sizes an electric 750 gpm fire pump and a high-elevation hydrant-tested diesel fire pump per NFPA 20-2022 (`plumbing.firePumpNfpa20`), checking 3-point curves, churn working pressure, Table 4.28(a) piping, 15 ft/s suction velocity, and jockey controller setpoints, and places live calculation blocks onto sheet FP-502 via `plumbing.firePumpNfpa20Block`.",
+    topics: ["fire pump", "NFPA 20", "stationary fire pump", "churn", "jockey pump", "Table 4.28(a)", "diesel fire pump", "electric fire pump", "hydrant flow test", "plumbing.firePumpNfpa20", "plumbing.firePumpNfpa20Block", "FP-502"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

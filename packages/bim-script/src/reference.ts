@@ -3837,6 +3837,57 @@ export interface RcBeamResult {
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
 export interface RcBeamBlockResult { readonly template: "struct.rc_beam"; readonly options: Readonly<Record<string, string | number>> }
+export type FirePumpNfpa20Status = "PASS" | "FAIL";
+export type FirePumpNfpa20DriverType = "electric" | "diesel";
+export type FirePumpNfpa20SuctionSource = "direct" | "flow_test";
+export type FirePumpNfpa20RatedFlowGpm = 25 | 50 | 100 | 150 | 200 | 250 | 300 | 400 | 450 | 500 | 750 | 1000 | 1250 | 1500 | 2000 | 2500 | 3000 | 3500 | 4000 | 4500 | 5000;
+export interface FirePumpNfpa20FlowTestSpec { readonly static_psi: number; readonly residual_psi: number; readonly test_flow_gpm: number }
+export interface FirePumpNfpa20Spec {
+  readonly mark?: string; readonly demand_flow_gpm: number; readonly demand_pressure_psi: number;
+  readonly suction_static_psi?: number; readonly suction_residual_psi?: number; readonly flow_test?: FirePumpNfpa20FlowTestSpec;
+  readonly rated_flow_gpm?: FirePumpNfpa20RatedFlowGpm; readonly rated_pressure_psi?: number; readonly max_operating_pct?: number;
+  readonly churn_factor?: number; readonly overload_factor?: number; readonly churn_pressure_psi?: number; readonly overload_pressure_psi?: number;
+  readonly component_rating_psi?: number; readonly min_suction_150_psi?: number; readonly suction_pipe_in?: number;
+  readonly driver_type?: FirePumpNfpa20DriverType; readonly driver_hp?: number;
+  readonly pump_efficiency_rated?: number; readonly pump_efficiency_overload?: number;
+  readonly service_factor?: number; readonly voltage_v?: number; readonly motor_efficiency?: number; readonly power_factor?: number; readonly lra_multiplier?: number;
+  readonly elevation_ft?: number; readonly ambient_temp_f?: number; readonly fire_pump_start_offset_psi?: number;
+}
+export interface FirePumpNfpa20PipeTableRow {
+  readonly ratedFlowGpm: FirePumpNfpa20RatedFlowGpm; readonly suctionIn: number; readonly dischargeIn: number;
+  readonly reliefValveIn: number; readonly reliefDischargeIn: number; readonly meterDeviceIn: number;
+  readonly hoseValveCount: number; readonly hoseValveSizeIn: number; readonly testHeaderSupplyIn: number;
+}
+export interface FirePumpNfpa20CurveCoefficients { readonly a: number; readonly b: number; readonly c: number }
+export interface FirePumpNfpa20Result {
+  readonly mark: string | null; readonly status: FirePumpNfpa20Status; readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+  readonly demandFlowGpm: number; readonly demandPressurePsi: number; readonly suctionSource: FirePumpNfpa20SuctionSource;
+  readonly suctionStaticPsi: number; readonly suctionResidualPsi: number; readonly suctionPressure150Psi: number;
+  readonly minSuction150Psi: number; readonly suctionPositiveOk: boolean; readonly netBoostRequiredPsi: number;
+  readonly ratedFlowGpm: FirePumpNfpa20RatedFlowGpm; readonly ratedFlowAutoSelected: boolean;
+  readonly operatingPct: number; readonly maxOperatingPct: number; readonly operatingPointOk: boolean; readonly operatingWithinTarget: boolean;
+  readonly ratedPressurePsi: number; readonly ratedPressureAutoSelected: boolean;
+  readonly churnPressurePsi: number; readonly churnRatio: number; readonly churnRatioOk: boolean;
+  readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
+  readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
+  readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
+  readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
+  readonly bhpAt100: number; readonly bhpAt150: number; readonly bhpPeak: number; readonly peakBhpPoint: "100%" | "150%";
+  readonly requiredDriverHp: number; readonly selectedDriverHp: number; readonly driverHpAutoSelected: boolean; readonly driverCapacityOk: boolean;
+  readonly serviceFactor: number | null; readonly voltageV: number | null; readonly motorEfficiency: number | null;
+  readonly powerFactor: number | null; readonly lraMultiplier: number | null;
+  readonly fullLoadAmps: number | null; readonly lockedRotorAmps: number | null; readonly minFeederAmpacityA: number | null;
+  readonly elevationFt: number | null; readonly ambientTempF: number | null;
+  readonly elevationDeratePct: number | null; readonly temperatureDeratePct: number | null; readonly totalDeratePct: number | null; readonly dieselDerateFactor: number | null;
+  readonly fuelUsableGal: number | null; readonly fuelExpansionGal: number | null; readonly fuelSumpGal: number | null; readonly minFuelTankGal: number | null;
+  readonly tableRow: FirePumpNfpa20PipeTableRow; readonly selectedSuctionPipeIn: number; readonly suctionPipeIdIn: number;
+  readonly suctionVelocity150Fps: number; readonly suctionSizeOk: boolean; readonly suctionVelocityOk: boolean;
+  readonly jockeyFlowGpm: number; readonly jockeyHeadPsi: number; readonly jockeyStopPsi: number; readonly jockeyStartPsi: number;
+  readonly firePumpStartPsi: number; readonly firePumpStartOffsetPsi: number; readonly firePumpStartMarginPsi: number;
+}
+export interface FirePumpNfpa20CheckResult { readonly calc: "plumbing.fire_pump_nfpa20"; readonly status: FirePumpNfpa20Status; readonly detail: FirePumpNfpa20Result; readonly calculation: RunResult }
+export interface FirePumpNfpa20BlockResult { readonly template: "plumbing.fire_pump_nfpa20"; readonly options: Readonly<Record<string, string | number>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }

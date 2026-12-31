@@ -252,6 +252,11 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
   ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
   ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
+  ["FirePumpNfpa20Spec", "Same<Parameters<typeof K.plumbing.firePumpNfpa20>[1], R.FirePumpNfpa20Spec>"],
+  ["FirePumpNfpa20FlowTestSpec", "Same<K.FirePumpNfpa20FlowTestSpec, R.FirePumpNfpa20FlowTestSpec>"],
+  ["FirePumpNfpa20Result", "Same<K.FirePumpNfpa20Result, R.FirePumpNfpa20Result>"],
+  ["FirePumpNfpa20CheckResult", 'Same<Omit<K.FirePumpNfpa20CheckResult, "calculation">, Omit<R.FirePumpNfpa20CheckResult, "calculation">>'],
+  ["FirePumpNfpa20BlockResult", "Same<ReturnType<typeof K.plumbing.firePumpNfpa20Block>, R.FirePumpNfpa20BlockResult>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

@@ -170,6 +170,7 @@ describe("the catalogue", () => {
       "nec.voltage_drop",
       "nec.wireway_fill",
       "plumbing.building_sewer",
+      "plumbing.fire_pump_nfpa20",
       "plumbing.gas_system",
       "plumbing.grease_interceptor",
       "plumbing.hunter_demand",

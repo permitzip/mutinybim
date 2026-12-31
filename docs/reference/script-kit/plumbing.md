@@ -33,6 +33,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.gasPressurePair`](#plumbinggaspressurepair): Check a gauge inlet and allowable pressure drop before running plumbing.size_gas.
 - [`plumbing.gasReport`](#plumbinggasreport): Runs `plumbing.gas_system` (IFGC 402.4 zone-by-zone sizing) on a fuel gas system and returns total MBH, pressure zones, pipe size proposals, and findings.
 - [`plumbing.waterReport`](#plumbingwaterreport): Runs `plumbing.size_system`, `plumbing.pipe_system`, and `plumbing.pressure_report` on a domestic water system, returning WSFU, design GPM, available/allowable friction, critical fixture pressure, proposals, and findings.
+- [`plumbing.firePumpNfpa20`](#plumbingfirepumpnfpa20): Size and verify a stationary fire pump per NFPA 20-2022 (`plumbing.fire_pump_nfpa20`): standard Table 4.28(a) rating selection (<= 140% target / <= 150% limit), hydrant flow-test Q^1.85 suction interpolation, 3-point performance curve (churn <= 140%, overload >= 65%), maximum system working pressure at churn vs component rating (§4.7.6), electric motor (1.15 SF, FLA, LRA, NEC 695 125% feeder) or diesel engine (altitude/ambient derating §11.2.2 + 1.10 gal/hp fuel tank §11.4.2.2), Table 4.28(a) minimum pipe/valve/test-header sizes with 15 ft/s suction velocity check (§4.15.3.1), and jockey pump / controller pressure setpoints (§4.26).
+- [`plumbing.firePumpNfpa20Block`](#plumbingfirepumpnfpa20block): Build a live `plumbing.fire_pump_nfpa20` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
 - [`plumbing.previewPipeGrade`](#plumbingpreviewpipegrade): The invert at both ends before and after `routes.slope` grades a pipe, without grading it.
 - [`plumbing.drainFall`](#plumbingdrainfall): Read signed downstream pipe fall using explicit upstream and downstream ends.
 - [`plumbing.outfallReport`](#plumbingoutfallreport): Audits every gravity drainage branch reaching one or all sewer outfalls (`plumbing.outfall_audit`): slope, invert clearance (IPC 712.1), per-branch fixture flood-level rim vs. manhole rim, and IPC 715.1 backwater valve protection (excluding vents and cleanout/VTR terminals).
@@ -1504,6 +1506,72 @@ export default defineScript({
     plumbing.setSystemDesign(ctx, "dcw-1", { demandCurve: "ashrae_d", staticPressurePsi: 60, fixedLossesPsi: 12, minFixturePressurePsi: 15 });
     const report = plumbing.waterReport(ctx, "dcw-1", { plumbingEdition: "2021" });
     ctx.report("Water report", { totalWsfu: report.totalWsfu, designGpm: report.designGpm, availablePsi: report.availablePsi });
+  },
+});
+```
+
+</details>
+
+## plumbing.firePumpNfpa20
+
+Size and verify a stationary fire pump per NFPA 20-2022 (`plumbing.fire_pump_nfpa20`): standard Table 4.28(a) rating selection (<= 140% target / <= 150% limit), hydrant flow-test Q^1.85 suction interpolation, 3-point performance curve (churn <= 140%, overload >= 65%), maximum system working pressure at churn vs component rating (§4.7.6), electric motor (1.15 SF, FLA, LRA, NEC 695 125% feeder) or diesel engine (altitude/ambient derating §11.2.2 + 1.10 gal/hp fuel tank §11.4.2.2), Table 4.28(a) minimum pipe/valve/test-header sizes with 15 ft/s suction velocity check (§4.15.3.1), and jockey pump / controller pressure setpoints (§4.26). Read-only.
+
+```ts
+firePumpNfpa20(ctx: ScriptContext, spec: FirePumpNfpa20Spec): FirePumpNfpa20CheckResult
+```
+
+Topics: fire pump, NFPA 20, stationary fire pump, churn, churn overpressure, jockey pump, Table 4.28(a), diesel fire pump, electric fire pump, hydrant flow test, suction velocity, fire protection, plumbing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, plumbing } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["plumbing.fire_pump_nfpa20"] },
+  parameters: {},
+  run(ctx) {
+    const res = plumbing.firePumpNfpa20(ctx, {
+      mark: "FP-1",
+      demand_flow_gpm: 750,
+      demand_pressure_psi: 125,
+      suction_static_psi: 55,
+      suction_residual_psi: 40,
+      driver_type: "electric",
+      voltage_v: 480,
+      component_rating_psi: 175,
+    });
+    ctx.report("Fire pump", { status: res.status, ratedGpm: res.detail.ratedFlowGpm, driverHp: res.detail.selectedDriverHp, churnMaxPsi: res.detail.maxSystemPressurePsi });
+  },
+});
+```
+
+</details>
+
+## plumbing.firePumpNfpa20Block
+
+Build a live `plumbing.fire_pump_nfpa20` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`. Validates inputs and flattens optional `flow_test` fields into deterministic scalar block options.
+
+```ts
+firePumpNfpa20Block(spec: FirePumpNfpa20Spec): FirePumpNfpa20BlockResult
+```
+
+Topics: fire pump block, NFPA 20 sheet, calculation sheet, plumbing.fire_pump_nfpa20, jockey pump, churn, FP-502
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"], calc: ["plumbing.fire_pump_nfpa20"] },
+  parameters: {},
+  run(ctx) {
+    const sheetId = documents.sheet(ctx, { number: "FP-502", name: "FIRE PUMP SIZING (NFPA 20)", discipline: "plumbing" });
+    const block = plumbing.firePumpNfpa20Block({ mark: "FP-1", demand_flow_gpm: 750, demand_pressure_psi: 125, suction_static_psi: 55, suction_residual_psi: 40 });
+    const blockId = documents.placeCalcBlock(ctx, sheetId, block.template, { x: units.mm(25), y: units.mm(30) }, { graphics: { maxWidthMm: 340 }, options: block.options });
+    ctx.note({ publicNote: "Placed NFPA 20 fire pump calculation block on sheet FP-502." });
+    ctx.report("Placed fire pump block", { sheetId, blockId });
   },
 });
 ```
