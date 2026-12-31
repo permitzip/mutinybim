@@ -2,7 +2,9 @@ import {
   builtinPartType,
   elementsOfKind,
   withLeadTime,
+  withProductSelection,
   type LeadTimeInput,
+  type ProductSelectionInput,
   ASSET_CARE_KEYS,
   withAssetCare,
   warrantyStartProblem,
@@ -3068,6 +3070,7 @@ export type { InteractionGrip } from "@permitzip/bim-kernel";
 export type { TypeChangeImpact, TypeChangeImpactSpec, TypeChangeInstance, TypeChangeValue } from "@permitzip/bim-kernel";
 
 const LEAD_TIME_OPTIONS = knownOptionKeys<LeadTimeInput>({ weeks: true, source: true, basis: true });
+const PRODUCT_SELECTION_OPTIONS = knownOptionKeys<ProductSelectionInput>({ state: true });
 const TYPE_CHANGE_IMPACT_OPTIONS = knownOptionKeys<TypeChangeImpactSpec>({ typeId: true, values: true });
 
 export interface PartTypeReloadSpec {
@@ -3090,10 +3093,53 @@ export interface RegisteredSystemKind {
 
 const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, economizer: true, economizerHighLimitF: true, economizerHighLimitBtuLb: true, damperActuators: true, relief: true, filterMerv: true, coolingStages: true, reheat: true, heat: true, smokeDetectors: true, connectors: true });
 
+/** Where a pipe joins a sprinkler head or other fire protection outlet, for `parts.addFpInlet`. */
+export interface FpInletSpec {
+  readonly kind: FpDeviceKind;
+  /** The end of the head's thread, in the part's own frame (x front, y left, z up). */
+  readonly at: readonly [Measure, Measure, Measure];
+  /** The way the inlet looks, toward its pipe: `"top"` for a pendent, `"bottom"` for an upright. */
+  readonly facing: ConnectorAtSpec["facing"];
+  /** The inlet's nominal pipe size. */
+  readonly size: Measure;
+  /** Default `"fire_protection_wet"`. */
+  readonly service?: "fire_protection_wet" | "fire_protection_dry";
+  /** The chosen head's own ratings. Left out, they stay unknown. */
+  readonly k?: Measure;
+  readonly minPressure?: Measure;
+}
+const FP_INLET_OPTIONS = knownOptionKeys<FpInletSpec>({ kind: true, at: true, facing: true, size: true, service: true, k: true, minPressure: true });
+
 export const parts = {
   /** Declare a single-inlet FP outlet, leaving any missing rating unknown. */
   fpDeviceType(base: PartTypeDefinition, kind: FpDeviceKind, k?: Measure, pressure?: Measure): PartTypeDefinition {
     return fpDeviceType(base, kind, k, pressure);
+  },
+  /**
+   * Gives a sprinkler head type that has no ports its fire protection inlet, so a branch can end on it and the wet
+   * reads count it. Heads already placed keep their id, mark, place and values. The type is named by id, family and
+   * type name, or a placed head's id or mark. Refused: a type that has a port already, or one that isn't a pipe
+   * accessory; change those heads to a library type with `equipment.changeType`.
+   */
+  addFpInlet(ctx: ScriptContext, partTypeRef: string, spec: FpInletSpec): { readonly typeId: string } {
+    assertKnownOptions(spec, FP_INLET_OPTIONS, "parts.addFpInlet");
+    const inlet = connectorOf(
+      { id: "inlet", label: spec.kind === "sprinkler" ? "Sprinkler inlet" : "Inlet", domain: "pipe", systemKind: spec.service ?? "fire_protection_wet", flowDirection: "in", role: "load", shape: "round", diameter: spec.size, endType: "plumbing_gas.threaded" },
+      [mm(spec.at[0], "Inlet x"), mm(spec.at[1], "Inlet y"), mm(spec.at[2], "Inlet z")], spec.facing);
+    const { typeId, definition } = onWorking(ctx, "parts.addFpInlet", (model) => {
+      let type;
+      try {
+        type = partTypeAt(model, partTypeRef);
+      } catch (err) {
+        throw new ScriptRunError(`parts.addFpInlet: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const d = type.definition;
+      if (d.category !== "pipe_accessory") throw new ScriptRunError(`parts.addFpInlet: ${d.familyName} is stored as ${d.category}, and the wet reads count only pipe accessories. Change these heads to a library head with equipment.changeType.`);
+      if (d.connectors.length > 0) throw new ScriptRunError(`parts.addFpInlet: ${d.familyName} already has a port (${d.connectors.map((c) => c.id).join(", ")}), and this helper never changes one. Declare its ratings with parts.fpDeviceType, or change these heads to a library head with equipment.changeType.`);
+      return { typeId: type.id, definition: fpDeviceType({ ...d, connectors: [inlet] }, spec.kind, spec.k, spec.minPressure) };
+    });
+    ctx.edit({ type: "save_part_types", label: `Add an inlet to ${definition.familyName} ${definition.typeName}`, preserveInstanceParams: true, types: [{ typeId, definition }] });
+    return { typeId };
   },
   previewParameterDefinitions,
   /**
@@ -3289,6 +3335,30 @@ export const parts = {
       }
     });
     ctx.edit({ type: "save_part_types", label: `Set the lead time of ${resolved.definition.familyName} ${resolved.definition.typeName}`, types: [{ typeId: resolved.typeId, definition: resolved.definition }] });
+    return { typeId: resolved.typeId };
+  },
+  /**
+   * Stores an explicit product selection state on a part type already in the model (`"allowance"` or `"generic"`).
+   * Marking `"allowance"` distinguishes an allowance item from an unselected generic item in the bill of materials,
+   * long-lead timeline and their live schedules without fabricating a manufacturer or model; refused when the type
+   * already names a manufacturer or model. Geometry, connectors and every other value are kept. One undo step.
+   */
+  setProductSelection(ctx: ScriptContext, partTypeRef: string, input: ProductSelectionInput): { readonly typeId: string } {
+    assertKnownOptions(input, PRODUCT_SELECTION_OPTIONS, "parts.setProductSelection");
+    const resolved = onWorking(ctx, "parts.setProductSelection", (model) => {
+      let pt;
+      try {
+        pt = partTypeAt(model, partTypeRef);
+      } catch (err) {
+        throw new ScriptRunError(`parts.setProductSelection: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      try {
+        return { typeId: pt.id, definition: withProductSelection(pt.definition, input) };
+      } catch (err) {
+        throw new ScriptRunError(`parts.setProductSelection: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+    ctx.edit({ type: "save_part_types", label: `Set product selection of ${resolved.definition.familyName} ${resolved.definition.typeName}`, types: [{ typeId: resolved.typeId, definition: resolved.definition }] });
     return { typeId: resolved.typeId };
   },
   /**

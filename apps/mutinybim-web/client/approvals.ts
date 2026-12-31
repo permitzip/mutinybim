@@ -5,7 +5,7 @@
  * look on the Approvals page.
  */
 import type { EditorApprovalsPort, EditorWaitingApproval } from "@permitzip/bim-editor-host";
-import { parseBranchModelId } from "@permitzip/bim-kernel";
+import { baseModelOf } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 export interface WaitingApproval extends EditorWaitingApproval {
@@ -83,10 +83,6 @@ export interface ApprovalDesk {
   /** The one being answered now. */
   readonly busy: string | null;
   readonly signedOut: boolean;
-}
-
-function baseModelOf(modelId: string): string {
-  return parseBranchModelId(modelId)?.baseModelId ?? modelId;
 }
 
 /** The editor banner, tab count and meeting share the open model's requests. */

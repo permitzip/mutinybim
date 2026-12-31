@@ -10,6 +10,7 @@ import { buildSheetSceneFor, executeCommand, renderCalcBlock, sceneToSvg, schedu
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, lintEdit, LintEngine } from "@permitzip/bim-lint";
 import { structuralLoadPath } from "@permitzip/bim-pack-structural";
+import { to } from "@permitzip/bim-units";
 import { createShowcaseDemoModel } from "../src/seed";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
@@ -25,7 +26,7 @@ const options = { config: DEFAULT_LINT_CONFIG, onlyRules: ["struct.footing_unsup
 const [, , , , onBeam] = POST_ON_BEAM_IDS.upperPosts;
 const [beam] = POST_ON_BEAM_IDS.beams;
 
-it("reports the one post on a beam and preserves the seventeen unsupported columns on S-506, S-507, S-510, S-533, A-203, G-962 and A-1120", () => {
+it("reports the one post on a beam and preserves the eighteen unsupported columns on S-506, S-507, S-510, S-533, A-203, G-962, A-1120 and A-1177", () => {
   withModelStatePacks(model, () => {
     const engine = new LintEngine();
     engine.build(model, []);
@@ -33,10 +34,10 @@ it("reports the one post on a beam and preserves the seventeen unsupported colum
     expect(findings.filter((f) => f.rule === "struct.footing_unsupported").flatMap((f) => f.elementIds).sort()).toEqual([
       SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"],
       ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts, ...FEEDBACK_LOG_COLUMNS,
-      "a1120-column-b2", "a1120-column-b3", "a1120-column-b4",
+      "a1120-column-b2", "a1120-column-b3", "a1120-column-b4", "a1177-column",
     ].sort());
     expect(findings.filter((f) => f.rule === "struct.column_on_beam").map((f) => [f.rule, f.severity, f.message])).toEqual([
-      ["struct.column_on_beam", "warning", "TP-9 stands on TB-1, but the load path does not yet carry its load into that beam"],
+      ["struct.column_on_beam", "warning", "TP-9 stands on TB-1; check the transfer beam and bearing seat"],
     ]);
     const mine = new Set<string>(Object.values(POST_ON_BEAM_IDS).flat());
     expect(engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule !== "struct.column_on_beam" && f.elementIds.some((id) => mine.has(id))).map((f) => f.message)).toEqual([]);
@@ -55,11 +56,34 @@ it("becomes the error when a saved edit deletes the beam", () => {
   });
 });
 
-it("carries none of the post's load into the beam, as the note says", () => {
-  const lp = structuralLoadPath(model);
-  expect(lp.columns.find((c) => c.id === onBeam)?.bearsOn).toBeNull();
+it("seats TP-9 at mid-span on TB-1 and splits a counted post weight between TF-1 and TF-2", () => {
+  const lp = withModelStatePacks(model, () => structuralLoadPath(model));
+  // The seed rounds both 6 ft and 12 ft to whole millimetres.
+  const mid = Math.round(6 * 304.8) / 1000;
+  expect(lp.columns.find((c) => c.id === onBeam)).toMatchObject({
+    bearsOn: { kind: "beam", id: beam, station: expect.closeTo(mid, 6) }, loadCounted: false,
+  });
+  expect(lp.beams.find((b) => b.id === beam)).toMatchObject({ pointLoads: [], loadCounted: false });
   for (const id of POST_ON_BEAM_IDS.upperPosts.slice(0, 4)) expect(lp.columns.find((c) => c.id === id)?.bearsOn?.kind).toBe("column");
   for (const id of POST_ON_BEAM_IDS.groundPosts) expect(lp.columns.find((c) => c.id === id)?.bearsOn?.kind).toBe("footing");
+
+  // Give only the in-memory post an exact 8 ft height and 31 lb/ft section.
+  const post = model.elements[onBeam];
+  if (post?.kind !== "column") throw new Error("Missing TP-9");
+  const edited: ModelState = { ...model, elements: { ...model.elements, [onBeam]: {
+    ...post, material: "steel", classId: "struct.column_steel", height: 8 * 304.8,
+    values: { ...post.values, "struct.section": "W8X31" },
+  } } };
+  const loaded = withModelStatePacks(edited, () => structuralLoadPath(edited));
+  const tb = loaded.beams.find((b) => b.id === beam)!;
+  expect(tb.pointLoads).toEqual([expect.objectContaining({ sourceMemberId: onBeam, loadCase: "dead", at: expect.closeTo(mid, 6) })]);
+  expect(to(tb.pointLoads[0]!.load, "lbf")).toBeCloseTo(248, 6);
+  for (const end of [tb.startReaction, tb.endReaction]) expect(to(end.total, "lbf")).toBeCloseTo(124, 6);
+  for (const id of POST_ON_BEAM_IDS.footings.slice(0, 2)) {
+    const footing = loaded.footings.find((f) => f.id === id)!;
+    expect(footing.loadCounted).toBe(true);
+    expect(to(footing.load.dead, "lbf")).toBeCloseTo(124, 6);
+  }
 });
 
 it("checks TB-1 as a wood beam with TP-9's load typed in (#2074)", () => {
