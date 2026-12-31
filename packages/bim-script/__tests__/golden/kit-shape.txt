@@ -494,6 +494,8 @@ civil.sanitaryHydraulics :: sanitaryHydraulics(ctx: ScriptContext, spec: CivilSa
 civil.scaleFigure :: scaleFigure(ctx: ScriptContext, spec: CivilScaleFigureSpec): PlacedPart
 civil.setSitePlanGraphics :: setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string
 civil.setZoningRequirements :: setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void
+civil.sheetPileWall :: sheetPileWall(ctx: ScriptContext, spec: CivilSheetPileWallSpec): RunResult
+civil.sheetPileWallBlock :: sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock
 civil.siteCompliance :: siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown
 civil.siteConstraints :: siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport
 civil.siteDiagnostics :: siteDiagnostics(ctx: ScriptContext, options?: CivilSiteDiagnosticsSpec): unknown

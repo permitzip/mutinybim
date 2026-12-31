@@ -10132,6 +10132,22 @@ export default defineScript({
     topics: ["civil", "narrative", "esc", "erosion control", "seeding", "seeding table", "stabilization", "general notes", "utility notes", "certification", "approval block", "model quantities", "disturbed area", "pipe length"],
   },
   {
+    name: "civil.sheetPileWall",
+    summary: "USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever and anchored (free-earth support) steel sheet pile wall design (`civil.sheet_pile_wall`). Computes Rankine (`wallFrictionDeg = 0`) or Coulomb (`wallFrictionDeg > 0`) active/passive coefficients (`Ka`, `Kp`, factored `Kp_design = Kp / passiveFs`), zero net lateral earth force depth `L3`, exact theoretical and design embedment (`+30%` cantilever, `+20%` anchored), total pile length, zero-shear depth, maximum bending moment `M_max` (kip-ft/ft), tieback anchor tension `T` and design tie-rod load (`1.25T`, anchored walls), required elastic section modulus `Sx` (`Fb = 0.65 Fy`), auto-selected lightest compliant standard PZ/PZC sheet pile (`PZC13`, `PZ22`, `PZ27`, `PZC18`, `PZC26`, `PZ35`, `PZ40`) or provided section/embedment pass-fail check, and simplified differential-head hydraulic piping screening. Read-only. Put `civil.sheet_pile_wall` in `reads.calc`.",
+    signature: "sheetPileWall(ctx: ScriptContext, spec: CivilSheetPileWallSpec): RunResult",
+    example: layout(`    const res = civil.sheetPileWall(ctx, {\n      wallType: "anchored_free_earth",\n      retainedHeight: units.ft(22),\n      anchorDepth: units.ft(4),\n      waterTableDepth: units.ft(5),\n      frictionAngleDeg: 34,\n      soilUnitWeightPcf: 120,\n      saturatedUnitWeightPcf: 125,\n      providedSection: "PZ35",\n    });\n    if (res.ok) ctx.report("Sheet pile wall", res.run.values);`, '{ calc: ["civil.sheet_pile_wall"] }'),
+    searchPhrases: ["sheet pile wall embedment depth USACE EM 1110-2-2504", "cantilever sheet pile wall bending moment and section modulus", "anchored bulkhead free earth support tieback force", "size PZ27 or PZC26 steel sheet piling", "sheet pile wall differential water head piping check"],
+    topics: ["civil", "geotechnical", "sheet pile", "sheet pile wall", "sheet piling", "bulkhead", "cantilever", "anchored", "free earth support", "tieback", "embedment", "rankine", "coulomb", "usace", "em 1110-2-2504", "pz22", "pz27", "pz35", "pz40", "pzc13", "pzc18", "pzc26", "piping", "civil.sheet_pile_wall"],
+  },
+  {
+    name: "civil.sheetPileWallBlock",
+    summary: "Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: \"civil.sheet_pile_wall\", options }`) for `documents.placeCalcBlock`. Validates geometry, soil, groundwater, and PZ/PZC section options upfront so sheet output matches `civil.sheetPileWall` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-509", name: "SHEET PILE WALL DESIGN", discipline: "civil" });\n    const block = civil.sheetPileWallBlock({\n      wallType: "cantilever",\n      retainedHeight: units.ft(12),\n      frictionAngleDeg: 32,\n      soilUnitWeightPcf: 120,\n      surchargePsf: 200,\n      mark: "SPW-1",\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet"] }'),
+    searchPhrases: ["place sheet pile wall calc block on sheet", "sheet pile calculation block USACE"],
+    topics: ["civil", "sheet pile", "sheet pile wall", "calc block", "live block", "sheet", "placeCalcBlock", "usace", "civil.sheet_pile_wall"],
+  },
+  {
     name: "branches.current",
     summary: "Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.",
     signature: "current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null",

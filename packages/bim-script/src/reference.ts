@@ -19740,6 +19740,35 @@ export interface CivilDesignStormSpec {
   readonly returnPeriodYr?: number;
   readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
 }
+export type CivilSheetPileWallType = "cantilever" | "anchored_free_earth";
+export type CivilSheetPileSection = "PZ22" | "PZ27" | "PZ35" | "PZ40" | "PZC13" | "PZC18" | "PZC26";
+export interface CivilSheetPileWallSpec {
+  readonly wallType: CivilSheetPileWallType;
+  readonly retainedHeight: Measure | number;
+  readonly anchorDepth?: Measure | number;
+  readonly waterTableDepth?: Measure | number;
+  readonly dredgeWaterDepth?: Measure | number;
+  readonly surchargePsf?: number;
+  readonly soilUnitWeightPcf?: number;
+  readonly saturatedUnitWeightPcf?: number;
+  readonly frictionAngleDeg: number;
+  readonly cohesionPsf?: number;
+  readonly wallFrictionDeg?: number;
+  readonly passiveFs?: number;
+  readonly embedmentIncreasePct?: number;
+  readonly steelFyKsi?: number;
+  readonly allowableStressFactor?: number;
+  readonly providedSection?: CivilSheetPileSection;
+  readonly providedSxIn3PerFt?: number;
+  readonly providedEmbedment?: Measure | number;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+export type CivilSheetPileWallBlockSpec = CivilSheetPileWallSpec;
+export interface CivilSheetPileWallBlock {
+  readonly template: "civil.sheet_pile_wall";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilDetentionRoutingSpec {
   readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
   readonly tcMin: number; readonly dtMin?: number;
