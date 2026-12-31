@@ -30,6 +30,8 @@ regexes = [
   '''^parkingRatioPer1000Sf$''',
   # A function name imported after linkedIndexesFromSources, which reads as "linkedIn" and an ID. Not a credential.
   '''^readLintConfig$''',
+  # Script-kit helper label passed after SPEC_KEYS to assertKnownOptions, not a credential.
+  '''^mechanical\.ashrae621Vrp(Block)?$''',
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).
