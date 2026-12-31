@@ -263,6 +263,9 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
   ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
   ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
+  ["LightningNfpa780Spec", "Same<K.LightningNfpa780Spec, R.LightningNfpa780Spec>"],
+  ["LightningNfpa780BlockSpec", "Same<K.LightningNfpa780BlockSpec, R.LightningNfpa780BlockSpec>"],
+  ["LightningNfpa780Block", "Same<K.LightningNfpa780Block, R.LightningNfpa780Block>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

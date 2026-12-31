@@ -16240,6 +16240,76 @@ export interface RecordLoadScenarioDraftOptions {
   readonly privateNote?: string;
   readonly confidence?: "high" | "medium" | "low";
 }
+
+export type LightningLocationClass = "surrounded_taller" | "surrounded_equal" | "isolated" | "hilltop";
+export type LightningConstructionClass =
+  | "steel_frame_metal_roof"
+  | "reinforced_concrete"
+  | "masonry_combustible_roof"
+  | "wood_frame_metal_roof"
+  | "wood_frame_combustible_roof";
+export type LightningContentsClass =
+  | "low_value_nonflammable"
+  | "standard"
+  | "high_value_combustible"
+  | "exceptional_or_hazardous";
+export type LightningOccupancyClass = "unoccupied" | "normally_occupied" | "difficult_to_evacuate";
+export type LightningConsequenceClass =
+  | "continuity_not_required"
+  | "continuity_required"
+  | "environmental_hazard";
+export type LightningSystemClass = "class_i" | "class_ii";
+export type LightningConductorMaterial = "copper" | "aluminum";
+
+/** Inputs for electrical.lightningNfpa780 (NFPA 780-2023 Annex L & Ch. 4). */
+export interface LightningNfpa780Spec {
+  readonly structureName?: string;
+  readonly basis?: string;
+  /** Length Measure (e.g. units.ft(200)) or positive number in feet. */
+  readonly length: Measure | number;
+  /** Length Measure (e.g. units.ft(120)) or positive number in feet. */
+  readonly width: Measure | number;
+  /** Length Measure (e.g. units.ft(40)) or positive number in feet. */
+  readonly height: Measure | number;
+  readonly flashDensityNg: number;
+  readonly locationClass?: LightningLocationClass;
+  readonly locationFactorC1?: number;
+  readonly constructionClass?: LightningConstructionClass;
+  readonly constructionFactorC2?: number;
+  readonly contentsClass?: LightningContentsClass;
+  readonly contentsFactorC3?: number;
+  readonly occupancyClass?: LightningOccupancyClass;
+  readonly occupancyFactorC4?: number;
+  readonly consequenceClass?: LightningConsequenceClass;
+  readonly consequenceFactorC5?: number;
+  readonly hazardousContents?: boolean;
+  readonly lpsProvided?: boolean;
+  readonly systemClass?: LightningSystemClass;
+  readonly conductorMaterial?: LightningConductorMaterial;
+  readonly conductorSizeCmil?: number;
+  readonly downConductorsProvided?: number;
+  /** Length Measure (e.g. units.in(12)) or positive number in inches. */
+  readonly airTerminalHeight?: Measure | number;
+  /** Length Measure (e.g. units.ft(20)) or positive number in feet. */
+  readonly perimeterTerminalSpacing?: Measure | number;
+  /** Length Measure (e.g. units.ft(45)) or positive number in feet. */
+  readonly midRoofTerminalSpacing?: Measure | number;
+  /** Length Measure (e.g. units.ft(1.5)) or non-negative number in feet. */
+  readonly edgeSetback?: Measure | number;
+  readonly spdProvided?: boolean;
+  readonly potentialEqualizationBonded?: boolean;
+}
+
+/** Inputs for electrical.lightningNfpa780Block: same as LightningNfpa780Spec plus optional sheet title mark. */
+export interface LightningNfpa780BlockSpec extends LightningNfpa780Spec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface LightningNfpa780Block {
+  readonly template: "electrical.lightning_nfpa780";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 /** Chapter 9 fill is separate from the current-carrying screen. Neither verifies final ampacity. */
 /** One currency. Per-metre material rates include no waste. Labor is on installed length. */
 export interface RacewayCostSpec {

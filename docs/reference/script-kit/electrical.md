@@ -21,6 +21,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.loadScenarios`](#electricalloadscenarios): Totals declared simultaneous-load scenarios on one panel's circuits: what if these circuits run together?
 - [`electrical.placeLoadScenarios`](#electricalplaceloadscenarios): Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals (including per-phase circuit totals excluding unassigned starting VA) are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before.
 - [`electrical.recordLoadScenarioDraft`](#electricalrecordloadscenariodraft): Saves one resolved declared simultaneous-load scenario on a panel as a status: "draft" decision record (ctx.decisions.record, key "electrical.load_scenario", anchored to the panel), recording its circuits, coincidence, optional starting load, per-phase circuit totals and basis as structured inputs so the assumption travels with the model.
+- [`electrical.lightningNfpa780`](#electricallightningnfpa780): Runs NFPA 780-2023 Annex L simplified lightning risk assessment (equivalent collection area Ae, annual strike frequency Nd, tolerable frequency Nc, risk ratio Nd/Nc, and whether an LPS is required) and Chapter 4 Lightning Protection System sizing & compliance check: Class I (height <= 75 ft) vs Class II (height > 75 ft), rolling-sphere radius (150 ft standard, 100 ft hazardous) and penetration sag, air terminal height (>= 10 in), perimeter/mid-roof spacing and edge setback, minimum perimeter down-conductors max(2, ceil(perimeter/100)), minimum copper/aluminum main conductor circular mils, and §4.18/§4.20 SPD & bonding advisories.
+- [`electrical.lightningNfpa780Block`](#electricallightningnfpa780block): Builds a live NFPA 780-2023 lightning risk assessment & Chapter 4 LPS sizing calculation sheet block (`electrical.lightning_nfpa780`) for `documents.placeCalcBlock`.
 - [`electrical.setLuminaireIes`](#electricalsetluminaireies): Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type.
 - [`electrical.saveDemandProfile`](#electricalsavedemandprofile): Keeps a demand profile with the project as a demand_profile catalog record named by the profile's id, and returns the id.
 - [`electrical.applyLibraryDemandProfile`](#electricalapplylibrarydemandprofile): Saves a copy of a firm library's demand profile item (type demand_profile) in this project, recording the library item id and revision it came from.
@@ -856,6 +858,109 @@ export default defineScript({
       ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
     }
     ctx.label(`Declared load scenarios on SC-1: largest ${result.largest ?? "none named"}`);
+  },
+});
+```
+
+</details>
+
+## electrical.lightningNfpa780
+
+Runs NFPA 780-2023 Annex L simplified lightning risk assessment (equivalent collection area Ae, annual strike frequency Nd, tolerable frequency Nc, risk ratio Nd/Nc, and whether an LPS is required) and Chapter 4 Lightning Protection System sizing & compliance check: Class I (height <= 75 ft) vs Class II (height > 75 ft), rolling-sphere radius (150 ft standard, 100 ft hazardous) and penetration sag, air terminal height (>= 10 in), perimeter/mid-roof spacing and edge setback, minimum perimeter down-conductors max(2, ceil(perimeter/100)), minimum copper/aluminum main conductor circular mils, and §4.18/§4.20 SPD & bonding advisories. Calls `electrical.lightning_nfpa780` with `reads: { calc: ["electrical.lightning_nfpa780"] }`. Read-only; edits nothing.
+
+```ts
+lightningNfpa780(ctx: ScriptContext, spec: LightningNfpa780Spec): RunResult
+```
+
+Topics: electrical, lightning, lightning protection, NFPA 780, Annex L, LPS, risk assessment, rolling sphere, air terminal, down conductor, strike frequency, tolerable frequency, SPD, electrical.lightning_nfpa780
+
+Search phrases: NFPA 780 lightning risk assessment, rolling sphere air terminal down conductor sizing, lightning protection system calculation
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.lightning_nfpa780"] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.lightningNfpa780(ctx, {
+      structureName: "Central Florida Healthcare Pavilion",
+      length: units.ft(200),
+      width: units.ft(120),
+      height: units.ft(40),
+      flashDensityNg: 12.0,
+      locationClass: "isolated",
+      constructionClass: "reinforced_concrete",
+      contentsClass: "high_value_combustible",
+      occupancyClass: "difficult_to_evacuate",
+      consequenceClass: "continuity_required",
+      lpsProvided: true,
+      systemClass: "class_i",
+      conductorMaterial: "copper",
+      conductorSizeCmil: 65300,
+      downConductorsProvided: 8,
+      airTerminalHeight: units.in(12),
+      perimeterTerminalSpacing: units.ft(20),
+      midRoofTerminalSpacing: units.ft(45),
+      edgeSetback: units.ft(1.5),
+      spdProvided: true,
+      potentialEqualizationBonded: true,
+    });
+    ctx.report("NFPA 780", res);
+  },
+});
+```
+
+</details>
+
+## electrical.lightningNfpa780Block
+
+Builds a live NFPA 780-2023 lightning risk assessment & Chapter 4 LPS sizing calculation sheet block (`electrical.lightning_nfpa780`) for `documents.placeCalcBlock`. Validates dimensions, flash density, Annex L coefficients, and Chapter 4 options upfront. Pass the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+lightningNfpa780Block(spec: LightningNfpa780BlockSpec): LightningNfpa780Block
+```
+
+Topics: electrical, lightning, lightning protection, NFPA 780, Annex L, LPS, calc block, live block, sheet, placeCalcBlock, electrical.lightning_nfpa780
+
+Search phrases: place NFPA 780 lightning calc block on sheet, lightning risk assessment sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-707", name: "Lightning Protection Risk Assessment" });
+    const block = electrical.lightningNfpa780Block({
+      mark: "PAVILION-1",
+      structureName: "Central Florida Healthcare Pavilion",
+      length: units.ft(200),
+      width: units.ft(120),
+      height: units.ft(40),
+      flashDensityNg: 12.0,
+      locationClass: "isolated",
+      constructionClass: "reinforced_concrete",
+      contentsClass: "high_value_combustible",
+      occupancyClass: "difficult_to_evacuate",
+      consequenceClass: "continuity_required",
+      lpsProvided: true,
+      systemClass: "class_i",
+      conductorMaterial: "copper",
+      conductorSizeCmil: 65300,
+      downConductorsProvided: 8,
+      airTerminalHeight: units.in(12),
+      perimeterTerminalSpacing: units.ft(20),
+      edgeSetback: units.ft(1.5),
+      spdProvided: true,
+      potentialEqualizationBonded: true,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
 });
 ```

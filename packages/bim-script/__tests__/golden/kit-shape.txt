@@ -969,6 +969,8 @@ electrical.enablePhotometricOverlay :: enablePhotometricOverlay(ctx: ScriptConte
 electrical.exportRadiance :: exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
 electrical.exportRadianceFile :: exportRadianceFile(ctx: ScriptContext, spec?: RadianceExportFileSpec): ScriptExportRequest
 electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult
+electrical.lightningNfpa780 :: lightningNfpa780(ctx: ScriptContext, spec: LightningNfpa780Spec): RunResult
+electrical.lightningNfpa780Block :: lightningNfpa780Block(spec: LightningNfpa780BlockSpec): LightningNfpa780Block
 electrical.loadBasis :: loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport
 electrical.loadScenarios :: loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
 electrical.luminaireSourceEvidence :: luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }

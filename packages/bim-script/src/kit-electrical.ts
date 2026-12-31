@@ -20,6 +20,7 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import { lightningNfpa780, lightningNfpa780Block } from "./kit-lightning-nfpa780";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -29,6 +30,18 @@ export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, P
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 export type { TransformerCandidateCheck, TransformerCandidatesResult, TransformerCandidatesSpec } from "./kit-transformer-candidates";
+export type {
+  LightningConductorMaterial,
+  LightningConsequenceClass,
+  LightningConstructionClass,
+  LightningContentsClass,
+  LightningLocationClass,
+  LightningNfpa780Block,
+  LightningNfpa780BlockSpec,
+  LightningNfpa780Spec,
+  LightningOccupancyClass,
+  LightningSystemClass,
+} from "./kit-lightning-nfpa780";
 export type {
   AnnualDaylightNoteCode,
   AnnualDaylightOccupiedHoursSpec,
@@ -1529,4 +1542,17 @@ export const electrical = {
     });
     return standard;
   },
+
+  /**
+   * Runs `electrical.lightning_nfpa780` (NFPA 780-2023 Annex L lightning risk
+   * assessment & Chapter 4 rolling-sphere, air terminal, and down-conductor
+   * sizing). Edits nothing.
+   */
+  lightningNfpa780,
+
+  /**
+   * Builds a live calculation sheet block payload (`electrical.lightning_nfpa780`)
+   * ready for `documents.placeCalcBlock`.
+   */
+  lightningNfpa780Block,
 };
