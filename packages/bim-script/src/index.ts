@@ -36,6 +36,10 @@ export {
   type SliceCompareToBase,
   type SliceCompareToBaseOptionSnapshot,
   type SliceCompareToBaseSnapshots,
+  type SliceOptionCopies,
+  type SliceOptionCopyRefusal,
+  type SliceOptionCopyRefusalReason,
+  type SliceOptionCopySnapshot,
   type SliceSavedVersionGuard,
   type SliceSavedVersionGuardReason,
   type SliceBranchProposal,
@@ -223,6 +227,23 @@ export type {
   ProposedScheduleSection,
 } from "@permitzip/bim-kernel";
 export type {
+  ApplyStarterRuleTableResult,
+  ApplyStarterRuleTableSpec,
+  ResolvedStarterRuleEntry,
+  ResolveStarterRuleTableSpec,
+  StarterRuleEntry,
+  StarterRuleEntryBasis,
+  StarterRuleOverride,
+  StarterRuleProvenanceRow,
+  StarterRuleScalar,
+  StarterRuleSubjectSpec,
+  StarterRuleTable,
+  StarterRuleTableHeader,
+  StarterRuleTableItem,
+  StarterRuleTableResolution,
+  StarterRuleUnitSystem,
+} from "./kit-starter-rule-table";
+export type {
   AsBuiltChangeCategory,
   AsBuiltDifferencesCounts,
   AsBuiltDifferencesReport,
@@ -275,6 +296,7 @@ export type { DuctBlankRow, DuctCutListReport, DuctCutListSettings, ExportDuctBl
 export type { FabricDuctBodySpec, FabricDuctOutletsResult, FabricDuctOutletsSpec, FabricDuctResult, FabricDuctRowResult, FabricDuctRowSpec, FabricDuctSpec, SourcedValue } from "./kit-fabric-duct";
 export type { DwellingVentilationAdjustment, DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 export type { DryerElbowConstruction, DryerExhaustSpec } from "./kit-dryer-exhaust";
+export type { CondensationRiskBlock, CondensationRiskBlockSpec, CondensationRiskLayerSpec, CondensationRiskSpec } from "./kit-condensation-risk";
 export type { ClearDuctSize, DuctAcousticsResult, DuctAcousticsSpec, OctaveBandHz, OctaveBandLevels, OctaveBandValues, RoomCrosstalkResult, RoomCrosstalkSpec, SoundAbsorption, SoundIssue, SoundPathPiece, SoundPathResult, SoundRoomSpec, SoundSurfaceSpec } from "./kit-duct-acoustics";
 export type { AirCleanerRemoval, AirCleanerSpec, AreaEmissionUnit, ConcentrationUnit, ContaminantEmission, EmissionUnit, IaqAirResult, IaqOutcome, IaqTable, IndoorAirQualityReport, IndoorAirQualitySpec, IndoorContaminantSpec, KnownContaminantId } from "./kit-indoor-air-quality";
 export type { ScheduledFlowSource, UnitFlowLoadPoint, UnitFlowRow, UnitFlowTerminal, UnitFlowsOptions, UnitFlowsReport } from "./kit-unit-flow";
@@ -317,6 +339,7 @@ export type {
   FfeValuesSpec,
 } from "./kit-ffe";
 export type {
+  CompareOptionCopyRef,
   CompareOptionsSpec,
   PlaceOptionComparisonSpec,
   DesignOptionCarbon,
@@ -327,6 +350,7 @@ export type {
   DesignOptionCarbonLine,
   DesignOptionCarbonSource,
   DesignOptionComparison,
+  DesignOptionCopyBasis,
   DesignOptionCost,
   DesignOptionEnergy,
   DesignOptionMaintenance,
@@ -339,6 +363,8 @@ export type {
   DesignOptionMetric,
   DesignOptionNotCompared,
   DesignOptionRow,
+  DesignOptionSourceKind,
+  DesignOptionSourceProvenance,
 } from "./kit-design-options";
 export type { DesignValueSpec, PlaceDesignValueSpec, DesignValueCarbon, DesignValueCarbonInput, DesignValueColumn, DesignValueDecisionInput, DesignValueEnergy, DesignValueEnergyCost, DesignValueEnergyPrice, DesignValueFirstCost, DesignValueLedger, DesignValueMaintenanceCost, DesignValueNotCompared, DesignValuePayback, DesignValueRecord, DesignValueRow, DesignValueTotal, EmbodiedCarbonCoverage, EmbodiedCarbonFactor, EmbodiedCarbonFactorRef, EmbodiedCarbonSource, EmbodiedCarbonUnfactored, MaintenanceCostRate, MaintenanceCostSource } from "./kit-design-value";
 export type { CompareMeasuredSpec, DegreeDayUnit, MeasuredEnergyAnnual, MeasuredEnergyComparison, MeasuredEnergyFuel, MeasuredEnergyMeter, MeasuredEnergyMeterBreakdown, MeasuredEnergyMeterMonthBreakdown, MeasuredEnergyMonth, MeasuredEnergyRecord, MeasuredEnergyRecordRef, MeasuredEnergyRevisionEntry, MeasuredEnergySharedMeter, MeasuredEnergySkipped, MeasuredEnergySource, MeasuredEnergySystemBreakdown, MeasuredEnergySystemLinkSource, MeasuredEnergySystemMonthBreakdown, MeasuredEnergySystemRef, MeasuredEnergyUnit, MeasuredEnergyUnlinkedMeter, MeasuredEnergyWeatherNormalization, MeasuredEnergyWithheld, MeasuredReading, MeasuredSeries, PlaceMeasuredEnergySpec, PredictedFuelSeries, PredictedRun, ReadingSource, SaveMeasuredSeriesSpec, SavedMeasuredSeriesResult, WeatherNormalizationFuelConfig, WeatherNormalizationInput, WeatherNormalizationMode, WeatherNormalizationTarget, WeatherNormalizedAnnual, WeatherNormalizedMonth } from "./kit-measured-energy";
