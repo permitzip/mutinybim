@@ -861,6 +861,19 @@ function checkCeilingAgainstBounds(
       elementIds: ids,
     });
   }
+  // A soffit may set the height at the probe without sealing the room.
+  if (kind === "soffit") {
+    const floorMm2 = floorPieces.reduce((sum, piece) => sum + Math.abs(signedPolygonArea(piece)), 0);
+    if (holeMm2 <= MIN_CEILING_HOLE_WARN_MM2 && solidCoveredMm2 < floorMm2 * MIN_CEILING_COVERAGE_RATIO) {
+      issues.push({
+        code: "partial_ceiling_coverage",
+        severity: "warning",
+        message: `Soffit ${ceiling.id} sets the height but covers only ${fmt2(100 * solidCoveredMm2 / floorMm2)}% of space ${spaceId}. Check the room height beyond the soffit.`,
+        elementIds: ids,
+      });
+    }
+    return false;
+  }
   return true;
 }
 
@@ -1272,9 +1285,14 @@ function openBoundedSpaceResult(elements: Elements, spaceId: ElementId): RoomShe
  */
 export function compileRoomShellFromBoundaries(
   elements: Elements,
-  boundaries: SpaceAnalyticalBoundaries,
+  input: SpaceAnalyticalBoundaries,
   opts?: AnalyticalBoundaryOptions,
 ): RoomShellResult {
+  // Keep the cached thermal projection intact for other readers.
+  const boundaries = input.surfaces.some(s => s.behindPartialCeilings) ? {
+    ...input,
+    surfaces: input.surfaces.map(s => s.behindPartialCeilings ? { ...s, ...s.behindPartialCeilings } : s),
+  } : input;
   const spaceId = boundaries.spaceId;
   const openResult = openBoundedSpaceResult(elements, spaceId);
   if (openResult) return openResult;

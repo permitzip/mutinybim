@@ -18357,6 +18357,12 @@ export interface AnalyticalSurface {
   readonly subSurfaces: readonly AnalyticalSubSurface[];
   /** Openings in the roof over the room that are counted as roof. Empty: nothing is in it, and the element is the roof. Unstated: what is in it states no SHGC or U-value. Partly: this much is beside the part that does. Ceiling: a ceiling closes the room off from this much of it. Unresolved: what other parts leave of a part that states one can't be worked out. */
   readonly roofedOpenings?: readonly { readonly hostElementId: string; readonly elementId: string; readonly reason: "empty" | "unstated" | "partly" | "ceiling" | "unresolved"; readonly areaM2: number }[];
+  /** Roof openings behind clouds and soffits. Use these areas for room air boundaries. The main fields retain the thermal view. */
+  readonly behindPartialCeilings?: {
+    readonly netAreaM2: number;
+    readonly subSurfaces: readonly AnalyticalSubSurface[];
+    readonly roofedOpenings: NonNullable<AnalyticalSurface["roofedOpenings"]>;
+  };
 }
 export interface SpaceAnalyticalBoundaries {
   readonly spaceId: string;
