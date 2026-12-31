@@ -18657,6 +18657,134 @@ export interface DryerExhaustSpec {
   readonly transitionDuct?: Measure;
 }
 
+export type ChilledBeamMode = "active" | "passive";
+export type ChilledBeamCondensationRisk = "safe" | "below_margin" | "condensing";
+export type ChilledBeamStatus = "PASS" | "FAIL";
+
+/** Inputs for mechanical.chilledBeamSizing and mechanical.chilledBeamBlock. */
+export interface ChilledBeamSizingSpec {
+  readonly mark?: string;
+  readonly mode: ChilledBeamMode;
+  readonly room_db_f: number;
+  readonly room_rh_pct: number;
+  readonly elevation_ft?: number;
+  readonly space_sensible_btuh: number;
+  readonly space_latent_btuh: number;
+  readonly primary_air_cfm?: number;
+  readonly primary_air_db_f?: number;
+  readonly primary_air_dp_f?: number;
+  readonly primary_air_wb_f?: number;
+  readonly primary_air_w_gr_lb?: number;
+  readonly induction_ratio?: number;
+  readonly nozzle_static_in_wg?: number;
+  readonly ewt_f: number;
+  readonly water_delta_t_f?: number;
+  readonly min_condensation_margin_f?: number;
+  readonly beam_rated_sensible_btuh_per_ft?: number;
+  readonly beam_length_ft?: number;
+  readonly beam_count?: number;
+  readonly space_heating_btuh?: number;
+  readonly heating_ewt_f?: number;
+  readonly heating_water_delta_t_f?: number;
+  readonly heating_room_db_f?: number;
+  readonly beam_rated_heating_btuh_per_ft?: number;
+}
+
+export interface ChilledBeamHeatingDetail {
+  readonly spaceHeatingBtuh: number;
+  readonly heatingRoomDbF: number;
+  readonly heatingEwtF: number;
+  readonly heatingLwtF: number;
+  readonly heatingMwtF: number;
+  readonly heatingWaterDeltaTF: number;
+  readonly dtHeatingWaterRoomF: number;
+  readonly ratedHeatingBtuhPerFt: number;
+  readonly effectiveHeatingBtuhPerFt: number;
+  readonly installedHeatingCapacityBtuh: number;
+  readonly heatingUtilizationPct: number | null;
+  readonly heatingHwGpm: number;
+  readonly heatingBeamGpm: number;
+  readonly heatingPass: boolean;
+  readonly stratificationWarning: boolean;
+}
+
+export interface ChilledBeamDetail {
+  readonly mark: string | null;
+  readonly mode: ChilledBeamMode;
+  readonly status: ChilledBeamStatus;
+  readonly elevationFt: number;
+  readonly barometricPressurePa: number;
+  readonly altitudeFactor: number;
+  readonly sensibleFactorIp: number;
+  readonly latentFactorGrIp: number;
+  readonly latentFactorKlbIp: number;
+  readonly roomDbF: number;
+  readonly roomRhPct: number;
+  readonly roomWbF: number;
+  readonly roomDpF: number;
+  readonly wRoomGrLb: number;
+  readonly primaryAirCfm: number;
+  readonly primaryAirDbF: number | null;
+  readonly primaryAirDpF: number | null;
+  readonly primaryAirWbF: number | null;
+  readonly wPaGrLb: number | null;
+  readonly spaceLatentBtuh: number;
+  readonly qLatentPaBtuh: number;
+  readonly latentSurplusBtuh: number;
+  readonly latentBalancePass: boolean;
+  readonly resultingRoomWGrLb: number | null;
+  readonly resultingRoomDpF: number | null;
+  readonly resultingRoomRhPct: number | null;
+  readonly secondaryCondensationRisk: boolean;
+  readonly ewtF: number;
+  readonly minCondensationMarginF: number;
+  readonly condensationMarginF: number;
+  readonly condensationRisk: ChilledBeamCondensationRisk;
+  readonly condensationPass: boolean;
+  readonly spaceSensibleBtuh: number;
+  readonly qSensiblePaBtuh: number;
+  readonly qCoilReqBtuh: number;
+  readonly inductionRatio: number;
+  readonly inducedAirCfm: number;
+  readonly totalSupplyCfm: number;
+  readonly dischargeDbF: number | null;
+  readonly dischargeComfortOk: boolean;
+  readonly nozzleStaticInWg: number | null;
+  readonly waterDeltaTF: number;
+  readonly lwtF: number;
+  readonly mwtF: number;
+  readonly dtRoomWaterF: number;
+  readonly ratedSensibleBtuhPerFt: number;
+  readonly effectiveSensibleBtuhPerFt: number;
+  readonly requiredBeamFt: number;
+  readonly beamLengthFt: number;
+  readonly requiredBeamCount: number;
+  readonly providedBeamCount: number;
+  readonly beamCountAutoSized: boolean;
+  readonly providedBeamFt: number;
+  readonly installedCoilCapacityBtuh: number;
+  readonly beamUtilizationPct: number | null;
+  readonly beamSizingPass: boolean;
+  readonly totalChwGpm: number;
+  readonly beamChwGpm: number;
+  readonly heating: ChilledBeamHeatingDetail | null;
+  readonly failedChecks: readonly string[];
+  readonly advisories: readonly string[];
+}
+
+export interface ChilledBeamSizingResult {
+  readonly calc: "mech.chilled_beam_sizing";
+  readonly status: ChilledBeamStatus;
+  readonly detail: ChilledBeamDetail;
+  readonly calculation: RunResult;
+}
+
+export interface ChilledBeamBlockResult {
+  readonly template: "mech.chilled_beam_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

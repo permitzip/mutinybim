@@ -36,6 +36,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.fabricDuctOutlets`](#mechanicalfabricductoutlets): The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down).
 - [`mechanical.dwellingVentilation`](#mechanicaldwellingventilation): The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s.
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
+- [`mechanical.chilledBeamSizing`](#mechanicalchilledbeamsizing): Sizes and checks an active or passive chilled beam zone per ASHRAE / REHVA Guidebook No. 5 (`mech.chilled_beam_sizing`): ASHRAE Ch. 1 room and DOAS psychrometrics at elevation (exact room dew point, humidity ratios, altitude-corrected sensible and latent air factors), DOAS latent load balance with steady-state resulting room dew point when latent load exceeds DOAS capacity, entering water condensation safety margin (EWT minus room dew point against `min_condensation_margin_f`, default 2.0 °F), sensible split between primary air and chilled-water coil, induced air balance and 60 °F discharge comfort check, hydronic chilled-water flow total and per beam (0.5–1.5 gpm advisory), auto-sized or verified beam count and utilization, and optional 4-pipe heating check.
+- [`mechanical.chilledBeamBlock`](#mechanicalchilledbeamblock): Validates ASHRAE / REHVA active or passive chilled beam sizing inputs and builds flat scalar calculation sheet block options (`template: "mech.chilled_beam_sizing"`, `title`, `options`) ready to pass into `documents.placeCalcBlock`.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
 - [`mechanical.outdoorAirDelivery`](#mechanicaloutdoorairdelivery): One modeled room on one site summer day, 08–17 solar time.
@@ -2423,6 +2425,290 @@ export default defineScript({
     // Nobody has said whether there is a transition duct.
     check("Transition duct not stated", { basis: maker, route });
     ctx.label("Dryer exhaust duct");
+  },
+});
+```
+
+</details>
+
+## mechanical.chilledBeamSizing
+
+Sizes and checks an active or passive chilled beam zone per ASHRAE / REHVA Guidebook No. 5 (`mech.chilled_beam_sizing`): ASHRAE Ch. 1 room and DOAS psychrometrics at elevation (exact room dew point, humidity ratios, altitude-corrected sensible and latent air factors), DOAS latent load balance with steady-state resulting room dew point when latent load exceeds DOAS capacity, entering water condensation safety margin (EWT minus room dew point against `min_condensation_margin_f`, default 2.0 °F), sensible split between primary air and chilled-water coil, induced air balance and 60 °F discharge comfort check, hydronic chilled-water flow total and per beam (0.5–1.5 gpm advisory), auto-sized or verified beam count and utilization, and optional 4-pipe heating check. Refuses unknown options upfront. Read-only.
+
+```ts
+chilledBeamSizing(ctx: ScriptContext, spec: ChilledBeamSizingSpec): ChilledBeamSizingResult
+```
+
+Topics: mechanical, hvac, chilled beam, active chilled beam, passive chilled beam, condensation, condensation margin, dew point, DOAS, latent balance, induction ratio, chilled water, hydronic coil, REHVA, mech.chilled_beam_sizing
+
+Search phrases: size active chilled beams, check chilled beam condensation risk, chilled beam dew point margin
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam cooling sizing,
+ * induced air balance, DOAS latent decoupling, and dew-point condensation safety
+ * margin (`mech.chilled_beam_sizing`) via `mechanical.chilledBeamSizing` and
+ * `mechanical.chilledBeamBlock`, placing a live calculation block on sheet M-509.
+ *
+ * Demonstrates:
+ * 1. Active chilled beam open-office zone (75 °F / 50% RH, 58 °F EWT, 4×8 ft beams, PASS)
+ * 2. Condensation failure when room humidity rises to 60% RH (60.3 °F DP > 58 °F EWT, FAIL)
+ * 3. Latent-capacity deficit where DOAS cannot handle 6,500 Btu/h latent load (resulting DP 62.3 °F, FAIL)
+ * 4. Passive chilled beam perimeter/lab zone (induction_ratio = 0, separate DOAS, 4×10 ft beams, PASS)
+ *
+ * Run it: `npm run example -- chilled-beam-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-509", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Chilled beam condensation & sizing calculation on sheet M-509");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam sizing via mechanical.chilledBeamSizing on synthetic office and lab cases, and place the live calculation block on sheet M-509.",
+    });
+
+    const officeSpec = {
+      mark: "ACB-1",
+      mode: "active" as const,
+      room_db_f: 75,
+      room_rh_pct: 50,
+      elevation_ft: 0,
+      space_sensible_btuh: 12_000,
+      space_latent_btuh: 2_400,
+      primary_air_cfm: 250,
+      primary_air_db_f: 55,
+      primary_air_dp_f: 46,
+      induction_ratio: 4.0,
+      nozzle_static_in_wg: 0.5,
+      ewt_f: 58,
+      water_delta_t_f: 4,
+      min_condensation_margin_f: 2.0,
+      beam_length_ft: 8,
+      beam_count: 4,
+    };
+
+    const activeOffice = mechanical.chilledBeamSizing(ctx, officeSpec);
+    const condensationFail = mechanical.chilledBeamSizing(ctx, {
+      ...officeSpec,
+      mark: "ACB-2",
+      room_rh_pct: 60,
+    });
+    const latentDeficit = mechanical.chilledBeamSizing(ctx, {
+      ...officeSpec,
+      mark: "ACB-3",
+      space_latent_btuh: 6_500,
+    });
+    const passiveLab = mechanical.chilledBeamSizing(ctx, {
+      mark: "PCB-1",
+      mode: "passive",
+      room_db_f: 75,
+      room_rh_pct: 50,
+      elevation_ft: 0,
+      space_sensible_btuh: 6_000,
+      space_latent_btuh: 1_200,
+      primary_air_cfm: 120,
+      primary_air_db_f: 60,
+      primary_air_dp_f: 48,
+      induction_ratio: 0,
+      ewt_f: 58,
+      water_delta_t_f: 4,
+      min_condensation_margin_f: 2.0,
+      beam_length_ft: 10,
+      beam_count: 4,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "mech.chilled_beam_sizing")?.references.count ?? 0;
+    ctx.report("Chilled beam sizing (ASHRAE / REHVA)", {
+      activeOffice: {
+        status: activeOffice.status,
+        roomDpF: Math.round(activeOffice.detail.roomDpF * 100) / 100,
+        condensationMarginF: Math.round(activeOffice.detail.condensationMarginF * 100) / 100,
+        qCoilReqBtuh: Math.round(activeOffice.detail.qCoilReqBtuh),
+        totalSupplyCfm: activeOffice.detail.totalSupplyCfm,
+        dischargeDbF: activeOffice.detail.dischargeDbF !== null ? Math.round(activeOffice.detail.dischargeDbF * 100) / 100 : null,
+        totalChwGpm: Math.round(activeOffice.detail.totalChwGpm * 1000) / 1000,
+        beamChwGpm: Math.round(activeOffice.detail.beamChwGpm * 1000) / 1000,
+        utilizationPct: activeOffice.detail.beamUtilizationPct !== null ? Math.round(activeOffice.detail.beamUtilizationPct * 100) / 100 : null,
+      },
+      condensationFail: {
+        status: condensationFail.status,
+        roomDpF: Math.round(condensationFail.detail.roomDpF * 100) / 100,
+        condensationRisk: condensationFail.detail.condensationRisk,
+        condensationMarginF: Math.round(condensationFail.detail.condensationMarginF * 100) / 100,
+      },
+      latentDeficit: {
+        status: latentDeficit.status,
+        latentBalancePass: latentDeficit.detail.latentBalancePass,
+        latentSurplusBtuh: Math.round(latentDeficit.detail.latentSurplusBtuh),
+        resultingRoomDpF: latentDeficit.detail.resultingRoomDpF !== null ? Math.round(latentDeficit.detail.resultingRoomDpF * 100) / 100 : null,
+        secondaryCondensationRisk: latentDeficit.detail.secondaryCondensationRisk,
+      },
+      passiveLab: {
+        status: passiveLab.status,
+        qCoilReqBtuh: Math.round(passiveLab.detail.qCoilReqBtuh),
+        requiredBeamCount: passiveLab.detail.requiredBeamCount,
+        dischargeDbF: passiveLab.detail.dischargeDbF !== null ? Math.round(passiveLab.detail.dischargeDbF * 100) / 100 : null,
+        totalChwGpm: Math.round(passiveLab.detail.totalChwGpm * 1000) / 1000,
+      },
+      reference_cases: refCount,
+    });
+
+    const block = mechanical.chilledBeamBlock(officeSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet || "M-509", name: "CHILLED BEAM SIZING (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## mechanical.chilledBeamBlock
+
+Validates ASHRAE / REHVA active or passive chilled beam sizing inputs and builds flat scalar calculation sheet block options (`template: "mech.chilled_beam_sizing"`, `title`, `options`) ready to pass into `documents.placeCalcBlock`.
+
+```ts
+chilledBeamBlock(spec: ChilledBeamSizingSpec): ChilledBeamBlockResult
+```
+
+Topics: mechanical, hvac, chilled beam, active chilled beam, passive chilled beam, condensation margin, calc block, sheet block, mech.chilled_beam_sizing, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam cooling sizing,
+ * induced air balance, DOAS latent decoupling, and dew-point condensation safety
+ * margin (`mech.chilled_beam_sizing`) via `mechanical.chilledBeamSizing` and
+ * `mechanical.chilledBeamBlock`, placing a live calculation block on sheet M-509.
+ *
+ * Demonstrates:
+ * 1. Active chilled beam open-office zone (75 °F / 50% RH, 58 °F EWT, 4×8 ft beams, PASS)
+ * 2. Condensation failure when room humidity rises to 60% RH (60.3 °F DP > 58 °F EWT, FAIL)
+ * 3. Latent-capacity deficit where DOAS cannot handle 6,500 Btu/h latent load (resulting DP 62.3 °F, FAIL)
+ * 4. Passive chilled beam perimeter/lab zone (induction_ratio = 0, separate DOAS, 4×10 ft beams, PASS)
+ *
+ * Run it: `npm run example -- chilled-beam-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-509", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Chilled beam condensation & sizing calculation on sheet M-509");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam sizing via mechanical.chilledBeamSizing on synthetic office and lab cases, and place the live calculation block on sheet M-509.",
+    });
+
+    const officeSpec = {
+      mark: "ACB-1",
+      mode: "active" as const,
+      room_db_f: 75,
+      room_rh_pct: 50,
+      elevation_ft: 0,
+      space_sensible_btuh: 12_000,
+      space_latent_btuh: 2_400,
+      primary_air_cfm: 250,
+      primary_air_db_f: 55,
+      primary_air_dp_f: 46,
+      induction_ratio: 4.0,
+      nozzle_static_in_wg: 0.5,
+      ewt_f: 58,
+      water_delta_t_f: 4,
+      min_condensation_margin_f: 2.0,
+      beam_length_ft: 8,
+      beam_count: 4,
+    };
+
+    const activeOffice = mechanical.chilledBeamSizing(ctx, officeSpec);
+    const condensationFail = mechanical.chilledBeamSizing(ctx, {
+      ...officeSpec,
+      mark: "ACB-2",
+      room_rh_pct: 60,
+    });
+    const latentDeficit = mechanical.chilledBeamSizing(ctx, {
+      ...officeSpec,
+      mark: "ACB-3",
+      space_latent_btuh: 6_500,
+    });
+    const passiveLab = mechanical.chilledBeamSizing(ctx, {
+      mark: "PCB-1",
+      mode: "passive",
+      room_db_f: 75,
+      room_rh_pct: 50,
+      elevation_ft: 0,
+      space_sensible_btuh: 6_000,
+      space_latent_btuh: 1_200,
+      primary_air_cfm: 120,
+      primary_air_db_f: 60,
+      primary_air_dp_f: 48,
+      induction_ratio: 0,
+      ewt_f: 58,
+      water_delta_t_f: 4,
+      min_condensation_margin_f: 2.0,
+      beam_length_ft: 10,
+      beam_count: 4,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "mech.chilled_beam_sizing")?.references.count ?? 0;
+    ctx.report("Chilled beam sizing (ASHRAE / REHVA)", {
+      activeOffice: {
+        status: activeOffice.status,
+        roomDpF: Math.round(activeOffice.detail.roomDpF * 100) / 100,
+        condensationMarginF: Math.round(activeOffice.detail.condensationMarginF * 100) / 100,
+        qCoilReqBtuh: Math.round(activeOffice.detail.qCoilReqBtuh),
+        totalSupplyCfm: activeOffice.detail.totalSupplyCfm,
+        dischargeDbF: activeOffice.detail.dischargeDbF !== null ? Math.round(activeOffice.detail.dischargeDbF * 100) / 100 : null,
+        totalChwGpm: Math.round(activeOffice.detail.totalChwGpm * 1000) / 1000,
+        beamChwGpm: Math.round(activeOffice.detail.beamChwGpm * 1000) / 1000,
+        utilizationPct: activeOffice.detail.beamUtilizationPct !== null ? Math.round(activeOffice.detail.beamUtilizationPct * 100) / 100 : null,
+      },
+      condensationFail: {
+        status: condensationFail.status,
+        roomDpF: Math.round(condensationFail.detail.roomDpF * 100) / 100,
+        condensationRisk: condensationFail.detail.condensationRisk,
+        condensationMarginF: Math.round(condensationFail.detail.condensationMarginF * 100) / 100,
+      },
+      latentDeficit: {
+        status: latentDeficit.status,
+        latentBalancePass: latentDeficit.detail.latentBalancePass,
+        latentSurplusBtuh: Math.round(latentDeficit.detail.latentSurplusBtuh),
+        resultingRoomDpF: latentDeficit.detail.resultingRoomDpF !== null ? Math.round(latentDeficit.detail.resultingRoomDpF * 100) / 100 : null,
+        secondaryCondensationRisk: latentDeficit.detail.secondaryCondensationRisk,
+      },
+      passiveLab: {
+        status: passiveLab.status,
+        qCoilReqBtuh: Math.round(passiveLab.detail.qCoilReqBtuh),
+        requiredBeamCount: passiveLab.detail.requiredBeamCount,
+        dischargeDbF: passiveLab.detail.dischargeDbF !== null ? Math.round(passiveLab.detail.dischargeDbF * 100) / 100 : null,
+        totalChwGpm: Math.round(passiveLab.detail.totalChwGpm * 1000) / 1000,
+      },
+      reference_cases: refCount,
+    });
+
+    const block = mechanical.chilledBeamBlock(officeSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet || "M-509", name: "CHILLED BEAM SIZING (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
   },
 });
 ```

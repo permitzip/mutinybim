@@ -136,6 +136,7 @@ describe("the catalogue", () => {
       "electrical.photometrics_normal",
       "electrical.photometrics_site",
       "mech.building_envelope_summary",
+      "mech.chilled_beam_sizing",
       "mech.dryer_exhaust_length",
       "mech.duct_acoustics",
       "mech.duct_friction",

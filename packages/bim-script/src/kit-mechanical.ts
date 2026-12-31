@@ -81,6 +81,7 @@ import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits, withWorkingPreview } from "./working";
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
+import { chilledBeam, type ChilledBeamBlockResult, type ChilledBeamSizingResult, type ChilledBeamSizingSpec } from "./kit-chilled-beam";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
@@ -2754,6 +2755,23 @@ export const mechanical = {
    */
   dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult {
     return dryerExhaustLength(ctx, spec);
+  },
+
+  /**
+   * ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam cooling/heating
+   * sizing, DOAS latent balance, dew-point condensation margin, induced air balance,
+   * and hydronic flow (`mech.chilled_beam_sizing`). Read-only.
+   */
+  chilledBeamSizing(ctx: ScriptContext, spec: ChilledBeamSizingSpec): ChilledBeamSizingResult {
+    return chilledBeam.chilledBeamSizing(ctx, spec);
+  },
+
+  /**
+   * Build a live `mech.chilled_beam_sizing` calculation sheet block spec
+   * (`{ template, title, options }`) for `documents.placeCalcBlock`.
+   */
+  chilledBeamBlock(spec: ChilledBeamSizingSpec): ChilledBeamBlockResult {
+    return chilledBeam.chilledBeamBlock(spec);
   },
 
   /**

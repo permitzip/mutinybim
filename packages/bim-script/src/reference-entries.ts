@@ -9194,6 +9194,21 @@ export default defineScript({
     searchPhrases: ["is the dryer vent too long", "how long can a dryer duct be"],
   },
   {
+    name: "mechanical.chilledBeamSizing",
+    summary: "Sizes and checks an active or passive chilled beam zone per ASHRAE / REHVA Guidebook No. 5 (`mech.chilled_beam_sizing`): ASHRAE Ch. 1 room and DOAS psychrometrics at elevation (exact room dew point, humidity ratios, altitude-corrected sensible and latent air factors), DOAS latent load balance with steady-state resulting room dew point when latent load exceeds DOAS capacity, entering water condensation safety margin (EWT minus room dew point against `min_condensation_margin_f`, default 2.0 °F), sensible split between primary air and chilled-water coil, induced air balance and 60 °F discharge comfort check, hydronic chilled-water flow total and per beam (0.5–1.5 gpm advisory), auto-sized or verified beam count and utilization, and optional 4-pipe heating check. Refuses unknown options upfront. Read-only.",
+    signature: "chilledBeamSizing(ctx: ScriptContext, spec: ChilledBeamSizingSpec): ChilledBeamSizingResult",
+    example: kitExampleSource("chilled-beam-sizing"),
+    topics: ["mechanical", "hvac", "chilled beam", "active chilled beam", "passive chilled beam", "condensation", "condensation margin", "dew point", "DOAS", "latent balance", "induction ratio", "chilled water", "hydronic coil", "REHVA", "mech.chilled_beam_sizing"],
+    searchPhrases: ["size active chilled beams", "check chilled beam condensation risk", "chilled beam dew point margin"],
+  },
+  {
+    name: "mechanical.chilledBeamBlock",
+    summary: "Validates ASHRAE / REHVA active or passive chilled beam sizing inputs and builds flat scalar calculation sheet block options (`template: \"mech.chilled_beam_sizing\"`, `title`, `options`) ready to pass into `documents.placeCalcBlock`.",
+    signature: "chilledBeamBlock(spec: ChilledBeamSizingSpec): ChilledBeamBlockResult",
+    example: kitExampleSource("chilled-beam-sizing"),
+    topics: ["mechanical", "hvac", "chilled beam", "active chilled beam", "passive chilled beam", "condensation margin", "calc block", "sheet block", "mech.chilled_beam_sizing", "documents.placeCalcBlock"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",
