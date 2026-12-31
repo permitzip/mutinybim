@@ -206,6 +206,8 @@ describe("the catalogue", () => {
       "struct.cfs_strap_wall",
       "struct.cfs_track",
       "struct.cfs_uplift",
+      // AISC 360-22 Chapter I composite steel beam with headed stud anchors (#76).
+      "struct.composite_steel_beam",
       "struct.diaphragm_shear",
       // Geotechnical bearing capacity and settlement (#2318).
       "struct.geo_bearing_capacity_general",

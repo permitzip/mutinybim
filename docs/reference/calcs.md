@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
+Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 12 / 62 | 40 | 4 |
-| **Total** | **29 / 132** | **74** | **22** |
+| `struct` | 13 / 63 | 44 | 5 |
+| **Total** | **30 / 133** | **78** | **23** |
 
 ## Calculations
 
@@ -110,6 +110,7 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `struct.cfs_strap_wall` | Strap-braced cold-formed steel wall (AISI S400-15 or S400-20 E3, S240-15 or S240-20 B5.3) | struct | One story of a wall braced by flat tension straps: strap yielding, the strap's ends, the chord studs, hold-down, track anchorage and drift. For seismic systems detailed to S400-15 everything but the strap holds the strap's expected strength, or the load with overstrength where that is less. Under S400-20 (edition 2020) the chords, hold-downs and track also hold the stated finish, and the strap's ends the strap alone. For wind and other systems it holds the stated load. Past 1.9 times as tall as long (past 2 outside S400, and at 2 under S240-20) it needs the top member and hold-down height, and works out the chords bending as a rigid frame. A seismic wall, and any wall under 2020, has to say whether its shear has the building's lean (P-Delta) in it, or give the B2 that multiplies it. | none yet |
 | `struct.cfs_track` | Track in bending (AISI S100-16, S240-15 or S240-20) | struct | A track bent by a load that lands between two studs, by studs that pull between its anchors, or across an opening by load on the wall. Weak-axis and strong-axis bending of the plain channel with local and lateral buckling, shear, and both together. A load within 3/4 in of a stud's center is in line and bends nothing. | none yet |
 | `struct.cfs_uplift` | Uplift through a steel stud to its anchor (AISI S100-16) | struct | Follows the net uplift on one stud down to what holds the wall: screws from track to stud (tilting, bearing, their own shear, tear-out), the stud's flanges at the screws, the stud, then either the bottom track bending between its anchors and the anchor, or a hold-down on the stud. Every link has to pass. | none yet |
+| `struct.composite_steel_beam` | Composite steel beam with headed stud anchors (AISC 360-22 Ch. I) | struct | LRFD composite steel W-shape beam check per AISC 360-22 Chapter I: effective slab width (§I3.1a), headed stud anchor strength Q_n with R_g/R_p (§I8.2a), full/partial composite plastic stress distribution across all 3 PNA regimes (§I3.2a, phi_b = 0.90), bare-steel unshored construction flexure (§F2.1), web shear (§I4/§G2.1), and serviceability deflections via I_tr, I_eff, and lower-bound I_LB (Commentary §I3.2). | 4 (4 hand; 1 edge) |
 | `struct.diaphragm_shear` | Diaphragm unit shear and chord force | struct | Flexible diaphragm with two supports and optional loaded overhangs: reactions, peak section shear per unit depth, maximum absolute moment, chord force T = C = M/B, aspect ratio L/B, and optional utilization against sourced shear and chord capacities (null with a Not checked warning when omitted). | 4 (4 hand) |
 | `struct.geo_bearing_capacity_general` | General bearing capacity of a shallow footing (Vesic / Meyerhof) | struct | General bearing capacity equation (Vesic 1973 or Meyerhof 1963) with bearing capacity, shape, depth and load inclination factors, Meyerhof effective area for eccentricity, and groundwater buoyancy adjustment. Soil parameters, groundwater depth and FS are inputs with their sources; none are built in. | 3 (3 hand) |
 | `struct.geo_consolidation_settlement` | Primary consolidation settlement of layered clay (1D Terzaghi) | struct | 1D primary consolidation settlement S_c across compressible clay layers beneath a rectangular footing, with 2:1 trapezoidal or Boussinesq center stress distribution and explicit NC, OC-below-pc' and OC-crossing-pc' regimes. Every soil parameter is an input with its source; none are built in. | 3 (3 hand) |

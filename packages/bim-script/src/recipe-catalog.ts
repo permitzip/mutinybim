@@ -51,6 +51,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "IFC import (app step)": { stage: "exchange", access: "app" },
   "Calculations": { stage: "check" },
   "Schematic development pro forma from the model": { stage: "check" },
+  "Composite steel beam with headed stud anchors (AISC 360-22 Ch. I)": { stage: "check", packs: ["struct"] },
   "Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)": { stage: "check", packs: ["struct"] },
   "Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)": { stage: "check", packs: ["struct"] },
   "Monthly development cash flow and IRR": { stage: "check" },

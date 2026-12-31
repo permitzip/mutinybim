@@ -52,6 +52,15 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   (`struct.simple_beam`: reactions, largest moment, utilisation and, given
   E and I or E with a verified catalogue `Ix`, the largest elastic deflection
   and where it is).
+- **Composite steel beam with headed stud anchors** (`struct.composite_steel_beam`):
+  AISC 360-22 Chapter I LRFD composite W-shape beam check (effective slab width
+  §I3.1a, concrete modulus `E_c = w_c^1.5·√f'c` §I2.1a, steel headed stud anchor
+  strength `Q_n` with `R_g`/`R_p` §I8.2a Eq. I8-1, exact 3-regime plastic neutral
+  axis solver for full/partial composite flexure §I3.2a with `phi_b = 0.90`,
+  bare-steel construction check §F2.1, web shear §I4/§G2.1, and transformed
+  `I_tr` / effective `I_eff` / lower-bound `I_LB` serviceability deflections per
+  Commentary §I3.2). Ships with four hand-worked reference cases and a live
+  calculation sheet block (`CALC_SHEET_POINT`).
 - **Seismic base shear** (`struct.asce7_seismic_base_shear`): the ASCE 7-22
   §12.8 equivalent lateral force base shear, run with `ctx.calc` and needing
   no model, and as a live block on a sheet (Showcase S-701). Site values and

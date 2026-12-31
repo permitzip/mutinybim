@@ -3187,6 +3187,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
   },
   {
+    name: "composite-steel-beam",
+    title: "Composite steel beam with headed stud anchors (AISC 360-22 Ch. I)",
+    builds: "Runs struct.composite_steel_beam with ctx.calc on an interior full-composite W16X26 solid-slab beam and an asymmetric W12X26 spandrel beam on perpendicular metal deck (effective width b_eff §I3.1a, headed stud Q_n with R_g/R_p §I8.2a, 3-regime PNA flexural capacity φ_b·M_n §I3.2a, construction check, web shear §I4/G2.1, and I_tr/I_eff/I_LB deflections), then places both as live calculation blocks on a new sheet.",
+    topics: ["composite steel beam", "composite beam", "headed stud", "shear stud", "stud anchor", "aisc 360", "chapter i", "plastic neutral axis", "pna", "metal deck", "formed steel deck", "effective slab width", "lower bound moment of inertia", "struct.composite_steel_beam", "structural calc", "calc block"],
+  },
+  {
     name: "seismic-vertical-distribution",
     title: "Seismic vertical force distribution, story shear, overturning and diaphragm Fpx (ASCE 7-22 §12.8.3)",
     builds: "Runs struct.asce7_seismic_vertical_distribution with ctx.calc on a synthetic 3-story frame: exponent k (interpolated between 1.0 and 2.0), C_vx (Eq. 12.8-12), lateral forces F_x (Eq. 12.8-11), cumulative story shears V_x (§12.8.4), story and base overturning moments M_x and M_base (§12.8.5), and bounded diaphragm design forces F_px (§12.10.1.1). Shows null + 'Not checked' when sds_g and ie are omitted, then places the live calculation block on a new sheet.",

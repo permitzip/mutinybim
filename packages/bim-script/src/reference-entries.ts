@@ -11384,6 +11384,37 @@ const authoredRecipes = defineRecipes([
     example: route(DRAIN),
   },
   {
+    name: "Composite steel beam with headed stud anchors (AISC 360-22 Ch. I)",
+    task: "composite steel beam",
+    summary:
+      "Check a simply supported LRFD composite steel W-shape beam with steel headed stud anchors per AISC 360-22 Chapter I using `struct.composite_steel_beam`: effective slab width b_eff (§I3.1a), concrete modulus E_c = w_c^1.5*sqrt(f'c) (§I2.1a), headed stud capacity Q_n with R_g and R_p (§I8.2a Eq. I8-1), full/partial composite plastic stress distribution across all 3 PNA regimes (§I3.2a, phi_b = 0.90), bare-steel unshored construction check (§F2.1), web shear (§I4/§G2.1), and serviceability deflections via I_tr, I_eff, and lower-bound I_LB (Commentary §I3.2).",
+    steps: [
+      "ctx.calc({ calc: \"struct.composite_steel_beam\", inputs }) with section (e.g. \"W16X26\") or custom section_props, span_ft, beam_spacing_ft (or left/right spacing & edge distances), fc_ksi, slab_depth_in, optional deck_orientation (solid_slab/perpendicular/parallel) with deck_depth_in and deck_rib_width_in, studs_per_half_span (or stud_spacing_in + studs_per_rib), and service loads (dead_construction_plf, superimposed_dead_plf, live_plf) or factored mu_kip_ft/vu_kip.",
+      "Read run.values by key: b_eff, q_n, sum_q_n, composite_action_pct, pna_location, phi_m_n, flexure_utilization, phi_v_n, shear_utilization, i_tr, i_eff, i_lb, delta_const, delta_live, passes, governing_check.",
+      "On a sheet: documents.placeCalcBlock(ctx, sheet, \"struct.composite_steel_beam\", at, { title, options }) with the same flat inputs.",
+    ],
+    uses: ["ctx.calc", "ctx.calcs", "documents.sheet", "documents.placeCalcBlock", "ctx.report"],
+    topics: [
+      "composite steel beam",
+      "composite beam",
+      "steel headed stud",
+      "headed stud anchor",
+      "shear stud",
+      "stud anchor",
+      "AISC 360 Chapter I",
+      "AISC 360-22",
+      "plastic neutral axis",
+      "PNA",
+      "effective slab width",
+      "metal deck composite",
+      "formed steel deck",
+      "lower bound moment of inertia",
+      "struct.composite_steel_beam",
+      "structural calc",
+    ],
+    example: kitExampleSource("composite-steel-beam"),
+  },
+  {
     name: "Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)",
     task: "seismic vertical distribution",
     summary:

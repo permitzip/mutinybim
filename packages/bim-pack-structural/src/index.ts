@@ -269,6 +269,38 @@ export {
   modeledShearWallSheetOptions,
   modeledShearWallSheetSpec,
 } from "./modeled-shear-wall-sheet";
+export {
+  AISC_360_22_COMP,
+  COMPOSITE_DECK_ORIENTATIONS,
+  COMPOSITE_STEEL_BEAM_CALC,
+  COMPOSITE_STEEL_BEAM_CALC_ID,
+  COMPOSITE_STEEL_BEAM_CALC_VERSION,
+  COMPOSITE_STEEL_BEAM_EXAMPLE,
+  COMPOSITE_STEEL_BEAM_SCOPE_NOTE,
+  DEFLECTION_INERTIA_BASES,
+  compositeSteelBeam,
+  compositeSteelBeamInputSchema,
+  customWideFlangePropsSchema,
+  runCompositeSteelBeam,
+  type CompositeDeckOrientation,
+  type CompositeSteelBeamInput,
+  type CompositeSteelBeamParsed,
+  type CompositeSteelBeamResult,
+  type CustomWideFlangeProps,
+  type DeflectionInertiaBasis,
+  type PnaLocation,
+  type ResolvedSteelSection,
+} from "./composite-steel-beam";
+export { COMPOSITE_STEEL_BEAM_REFERENCES } from "./composite-steel-beam-references";
+export {
+  COMPOSITE_STEEL_BEAM_CUSTOM_SECTION_KEYS,
+  COMPOSITE_STEEL_BEAM_PLAIN_KEYS,
+  COMPOSITE_STEEL_BEAM_SHEET,
+  COMPOSITE_STEEL_BEAM_SHEET_ID,
+  COMPOSITE_STEEL_BEAM_SOURCED_KEYS,
+  compositeSteelBeamInputsFromOptions,
+  compositeSteelBeamSheetSpec,
+} from "./composite-steel-beam-sheet";
 export { W_BEAM_STRENGTH_CALC, W_BEAM_STRENGTH_CALC_ID, W_BEAM_STRENGTH_CALC_VERSION, W_BEAM_STRENGTH_MODEL_CALC, W_BEAM_STRENGTH_MODEL_CALC_ID, W_BEAM_STRENGTH_MODEL_CALC_VERSION, runWBeamStrength, runWBeamStrengthOnModel, wBeamStrengthInputSchema, wBeamStrengthModelInputSchema, type WBeamStrengthInput, type WBeamStrengthModelInput, type WBeamStrengthResult, type WBeamStrengthStatus, type WBeamStrengthOutcome, type WBeamFlexureState } from "./w-beam-strength";
 export { W_BEAM_DESIGN_CALC, W_BEAM_DESIGN_CALC_ID, W_BEAM_DESIGN_CALC_VERSION, runWBeamDesign, wBeamDesignInputSchema, type WBeamDesignInput, type WBeamDesignResult, type WBeamCandidateResult, type WBeamCandidateStatus, type WBeamCandidateEvaluation } from "./w-beam-design";
 export { SET_W_BEAM_SECTION_COMMAND, SET_W_BEAM_SECTION_COMMAND_DEF, setWBeamSectionCommandSchema, W_BEAM_SIZING_STATE_KEY, W_BEAM_SIZING_SECTION_KEY, W_BEAM_SIZING_RUN_KEY, W_BEAM_SIZING_CATALOGUE_KEY, W_BEAM_SIZING_REASON_KEY } from "./w-beam-sizing";
