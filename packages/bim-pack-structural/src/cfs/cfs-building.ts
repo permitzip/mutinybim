@@ -308,17 +308,24 @@ class Search {
     this.shapes.set(key, n);
     return n;
   }
-  private above(i: number, picks: Picks): readonly number[] {
+  // The load path is fixed for the whole comparison. Cache only the set
+  // indices. The choice on each set still comes from the current branch.
+  private readonly ancestry = new Map<number, readonly number[]>();
+  private above(i: number): readonly number[] {
+    const cached = this.ancestry.get(i);
+    if (cached) return cached;
     const all = new Set<number>();
     const walk = (j: number) => { for (const o of this.set(j).over) if (!all.has(o)) { all.add(o); walk(o); } };
     walk(i);
-    return [...all].sort((a, b) => a - b).filter((o) => picks[o] !== undefined);
+    const sorted = [...all].sort((a, b) => a - b);
+    this.ancestry.set(i, sorted);
+    return sorted;
   }
 
   /** One set's option under what is picked over it. Null when no more may be checked. */
   check(i: number, k: number, picks: Picks): { readonly c: CfsFramingCandidate; readonly read: FramingRead | null } | null {
     const s = this.set(i);
-    const over = s.linked ? this.above(i, picks) : [];
+    const over = s.linked ? this.above(i).filter((o) => picks[o] !== undefined) : [];
     const state = over.map((o) => this.shape(o, picks[o] ?? -1)).join(",");
     const key = `${i}|${k}|${state}`;
     const had = this.checks.get(key);
@@ -371,10 +378,15 @@ class Search {
     for (let i = n - 1; i >= 0; i--) rest[i] = (rest[i + 1] ?? 0) + (least[i] ?? 0);
     const agree = (i: number, k: number, picks: Picks) => groups.every((_, x) => !member[x]?.[i] || picks.every((had, j) => !member[x]?.[j] || value(x, j, had) === value(x, i, k)));
     // What is left can only tell apart where members stand over it, and what a group has settled on.
+    // After the last downstream set has been chosen, its upstream shapes
+    // no longer distinguish two otherwise equivalent branches.
+    const lastUse = new Map<number, number>();
+    sets.forEach((s, i) => {
+      if (s.linked) for (const j of this.above(i)) lastUse.set(j, i);
+    });
     const goesOn = (picks: Picks) => {
       const d = picks.length;
-      const seen = picks.filter((_, j) => sets.some((_s, i) => i >= d && this.above(i, picks).includes(j)));
-      const over = picks.flatMap((k, j) => (seen.length && sets.some((s, i) => i >= d && s.linked && this.above(i, picks).includes(j)) ? [`${j}=${this.shape(j, k)}`] : []));
+      const over = picks.flatMap((k, j) => ((lastUse.get(j) ?? -1) >= d ? [`${j}=${this.shape(j, k)}`] : []));
       const settled = groups.flatMap((_, x) => (member[x]?.some((is, i) => is && i >= d) ? [`${x}:${picks.map((k, j) => (member[x]?.[j] ? value(x, j, k) : "")).find((v) => v) ?? ""}`] : []));
       return `${d}|${over.join(",")}|${settled.join(",")}`;
     };
@@ -549,11 +561,12 @@ function compared(elements: Elements, path: BimElement, input: CfsBuildingSearch
   if (!current) return { refused: `The search may check only ${s.limits.checked} sets, fewer than the ${sets.length} it has to read as they stand. Raise most.checked.` };
   const grouped = !!q.groups?.length;
   const main = s.solve({ grouped });
-  const chosen = add(grouped ? "Lightest with the sizes that have to agree" : "Lightest together", main.picks);
+  const rank = (r: Solved) => r.exhaustive && !p.cut ? "Lightest" : "Lightest found";
+  const chosen = add(grouped ? `${rank(main)} with the sizes that have to agree` : `${rank(main)} together`, main.picks);
   let exhaustive = main.exhaustive;
   const free = grouped ? s.solve({ grouped: false }) : main;
   exhaustive &&= free.exhaustive;
-  const freed = grouped ? add("Lightest, each wall its own sizes", free.picks) : chosen;
+  const freed = grouped ? add(`${rank(free)}, each wall its own sizes`, free.picks) : chosen;
 
   // Each group's every value, so that what one size for all costs is there to see.
   const groups: CfsGroupResult[] = (q.groups ?? []).map((g) => {
@@ -564,20 +577,20 @@ function compared(elements: Elements, path: BimElement, input: CfsBuildingSearch
       const r = s.solve({ grouped: true, values: new Map([[g.name, value]]) });
       exhaustive &&= r.exhaustive;
       const c = add(`${g.name}: ${value}`, r.picks);
-      return { value, weightLb: c?.weightLb ?? null, configuration: c?.id ?? null, why: c ? "" : !r.exhaustive ? "Not settled: the search stopped at its limit" : r.stopped };
+      return { value, weightLb: c?.weightLb ?? null, configuration: c?.id ?? null, why: c ? "" : p.cut || !r.exhaustive ? "Not settled: the search stopped at its limit" : r.stopped };
     }).sort((a, b) => (a.weightLb ?? Infinity) - (b.weightLb ?? Infinity) || (a.value < b.value ? -1 : 1));
     return { name: g.name, sets: g.sets, same: g.same.map((k) => lower(choiceName(k))), options };
   });
 
   // What each set would take by itself, the rest as it stands: put together, they need not pass.
   const alone = sets.map((x, i) => (x.searched ? x.options.findIndex((_, k) => s.check(i, k, standing)?.c.standing === "feasible") : -1));
-  if (sets.length > 1 && !alone.some((k, i) => k < 0 && sets[i]?.searched)) add("Each set's own lightest, chosen apart", alone);
+  if (sets.length > 1 && !alone.some((k, i) => k < 0 && sets[i]?.searched)) add(p.cut ? "Each set chosen apart, search incomplete" : "Each set's own lightest, chosen apart", alone);
   // A floor or roof lighter than the chosen one passes by itself. This is what it does to the rest.
   if (main.picks) for (const [i, x] of sets.entries()) {
     if (x.kind === "wall" || !x.searched || (alone[i] ?? -1) < 0 || alone[i] === main.picks[i]) continue;
     const r = s.solve({ grouped, fixed: new Map([[i, alone[i] ?? 0]]) });
     exhaustive &&= r.exhaustive;
-    add(`Lightest that keeps ${x.host}'s own lightest`, r.picks);
+    add(`${rank(r)} that keeps ${x.host}'s individual choice`, r.picks);
   }
 
   const [w, now] = [chosen?.weightLb ?? null, current.weightLb];
@@ -600,10 +613,12 @@ function compared(elements: Elements, path: BimElement, input: CfsBuildingSearch
   const complete = read.result.missing.length === 0 && read.complete;
   const result: CfsBuildingComparison = {
     path: path.id, basis: p.basis, order: sets.map((x) => x.id), current, outcome, recommended: outcome === "change" ? chosen?.id ?? null : null,
-    why: outcome === "none" ? `Nothing listed passes in every set. ${main.stopped}${main.stopped ? "." : ""}${main.exhaustive ? "" : " The search stopped at its limit, so one that does may be missed."}`
-      : outcome === "keep" ? `The framing as it stands passes, and nothing listed that passes is lighter: ${pounds(now ?? 0)} of steel in ${sets.length} sets.`
+    why: outcome === "none" ? (exhaustive
+      ? `Nothing listed passes in every set. ${main.stopped}${main.stopped ? "." : ""}`
+      : "No passing combination was found before the search stopped. One may be missed.")
+      : outcome === "keep" ? `The framing as it stands passes, and ${exhaustive ? "nothing listed that passes is lighter" : "no lighter passing combination was found before the limit"}: ${pounds(now ?? 0)} of steel in ${sets.length} sets.`
         : `${exhaustive ? "The lightest that passes in every set" : "The lightest found that passes in every set"}: ${pounds(w ?? 0)} of steel in ${sets.length} sets${less === null ? "" : less >= 0 ? `, ${pounds(less)} less than now` : `, ${pounds(-less)} more than now, which ${current.standing === "incomplete" ? "isn't settled" : "doesn't pass"}`}.`,
-    configurations: [...configurations.values()], groups, groupsAddLb: grouped && w !== null && freed?.weightLb !== null && freed?.weightLb !== undefined ? w - freed.weightLb : null,
+    configurations: [...configurations.values()], groups, groupsAddLb: grouped && !p.cut && main.exhaustive && free.exhaustive && w !== null && freed?.weightLb !== null && freed?.weightLb !== undefined ? w - freed.weightLb : null,
     reactions: reactionsOf(read, after, elements),
     searched: {
       possible, generated: p.generated, same: p.same, evaluated: s.evaluated, feasible: tally.feasible, failed: tally.failed + p.ruledOut.filter((c) => c.standing === "failed").length, incomplete: tally.incomplete + p.ruledOut.filter((c) => c.standing === "incomplete").length, unsupported: tally.unsupported + p.ruledOut.filter((c) => c.standing === "unsupported").length,

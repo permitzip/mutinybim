@@ -42,7 +42,9 @@ function buildingSheet(model: ModelState, request: CalcSheetBuildRequest): CalcS
   const heaviest = (c: CfsBuildingConfiguration) => c.sets.reduce<CfsBuildingChoice | undefined>((m, s) => ((s.governs?.ratio ?? -1) > (m?.governs?.ratio ?? -1) ? s : m), undefined);
   const row = (name: string, c: CfsBuildingConfiguration) => { const h = heaviest(c); return [print(name), lb(c.weightLb), String(c.studSizes), h ? `${print(h.host)}: ${worst(h)}` : "-", SAID[c.standing]]; };
   const others = r.configurations.filter((c) => c !== best && c.id !== r.current.id);
-  const stands = r.outcome === "change" ? "a lighter one passes, or this one doesn't" : r.outcome === "keep" ? "nothing listed that passes is lighter" : "nothing listed passes";
+  const stands = !r.searched.exhaustive
+    ? (best ? "a passing choice found, search incomplete" : "none found, search incomplete")
+    : r.outcome === "change" ? "a lighter one passes, or this one doesn't" : r.outcome === "keep" ? "nothing listed that passes is lighter" : "nothing listed passes";
   const failing = [r.current, ...others].filter((c) => c.standing !== "feasible" && c.why);
   const shown = best ?? r.current;
   return {
@@ -57,10 +59,10 @@ function buildingSheet(model: ModelState, request: CalcSheetBuildRequest): CalcS
     ],
     sections: [
       { title: "Compared", headers: ["Framing", "Weight", "Stud sizes", "Worst ratio", "Result"], rows: [
-        ...(first === null ? [] : [["As first drawn", lb(first), "-", "-", "-"]]), row("IN THE MODEL", r.current), ...(best && best !== r.current ? [row(`LIGHTEST THAT PASSES: ${best.name}`, best)] : []), ...others.slice(0, 8).map((c) => row(c.name, c)),
+        ...(first === null ? [] : [["As first drawn", lb(first), "-", "-", "-"]]), row("IN THE MODEL", r.current), ...(best && best !== r.current ? [row(`${r.searched.exhaustive ? "LIGHTEST THAT PASSES" : "LIGHTEST FOUND"}: ${best.name}`, best)] : []), ...others.slice(0, 8).map((c) => row(c.name, c)),
       ] },
-      { title: best ? (best === r.current ? "Each set, as it is in the model" : "Each set in the lightest that passes") : "Each set, as it is in the model", headers: ["On", "Framing", "Uprights", "Weight", "Worst ratio", "Result"], rows: shown.sets.map((s) => [`${print(s.host)}${s.searched ? "" : " (as it is)"}`, print(s.label), studs(s), lb(s.weightLb), worst(s), SAID[s.standing]]) },
-      ...r.groups.filter((g) => g.options.length).map((g) => ({ title: print(`The same ${g.same.join(" and ")} for ${g.name}`), headers: ["Size", "Lightest with it", "Why not"], rows: g.options.map((o) => [print(o.value), lb(o.weightLb), print(o.why.slice(0, 200)) || "-"]) })),
+      { title: best ? (best === r.current ? "Each set, as it is in the model" : r.searched.exhaustive ? "Each set in the lightest that passes" : "Each set in the lightest found") : "Each set, as it is in the model", headers: ["On", "Framing", "Uprights", "Weight", "Worst ratio", "Result"], rows: shown.sets.map((s) => [`${print(s.host)}${s.searched ? "" : " (as it is)"}`, print(s.label), studs(s), lb(s.weightLb), worst(s), SAID[s.standing]]) },
+      ...r.groups.filter((g) => g.options.length).map((g) => ({ title: print(`The same ${g.same.join(" and ")} for ${g.name}`), headers: ["Size", r.searched.exhaustive ? "Lightest with it" : "Best found", "Why not"], rows: g.options.map((o) => [print(o.value), lb(o.weightLb), print(o.why.slice(0, 200)) || "-"]) })),
       ...(r.reactions.length ? [{ title: "What reaches what isn't this steel, lb by load case", headers: ["On", "Load", "Left to do"], rows: r.reactions.slice(0, 20).map((x) => [print(x.label), cases(x.afterLb), print(x.outstanding)]) }] : []),
       ...(failing.length ? [{ title: "Why the others don't pass", headers: ["Framing", "Reason"], rows: failing.map((c) => [print(c === r.current ? "In the model" : c.name), print(c.why.slice(0, 240))]) }] : []),
       { title: "What was looked at", headers: ["Item", "Said"], rows: [

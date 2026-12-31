@@ -37,14 +37,14 @@ function optionsSheet(model: ModelState, request: CalcSheetBuildRequest): CalcSh
   const row = (c: CfsFramingCandidate, as: readonly string[]): string[] => [
     print([...as, c.label].join(": ")), lb(c.amounts.weightLb), String(c.amounts.members), lengthText(c.amounts.cutLengthMm, units), c.governs ? `${ratioText(c.governs.ratio)}, ${print(c.governs.target)}: ${print(c.governs.check)}` : "-", SAID[c.standing],
   ];
-  const marks = (c: CfsFramingCandidate) => [...(first && c.id === candidateId(first.change) ? ["AS FIRST DRAWN"] : []), ...(c === now ? ["IN THE MODEL"] : []), ...(c.id === r.recommended ? ["LIGHTEST THAT PASSES"] : [])];
+  const marks = (c: CfsFramingCandidate) => [...(first && c.id === candidateId(first.change) ? ["AS FIRST DRAWN"] : []), ...(c === now ? ["IN THE MODEL"] : []), ...(c.id === r.recommended ? [r.searched.exhaustive ? "LIGHTEST THAT PASSES" : "LIGHTEST PASS CHECKED"] : [])];
   // What it had first and what it has now are always there, listed among the choices or not.
   const ends = [...(first && !r.candidates.some((c) => marks(c).includes("AS FIRST DRAWN")) ? [row(first, ["AS FIRST DRAWN"])] : []), ...(now ? [] : [row(r.current, ["IN THE MODEL"])])];
   const marked = r.candidates.filter((c) => marks(c).length);
   const others = r.candidates.filter((c) => !marks(c).length).slice(0, Math.max(0, MOST - ends.length - marked.length));
   const shown = r.candidates.filter((c) => marked.includes(c) || others.includes(c));
   const saved = first?.amounts.weightLb != null && r.current.amounts.weightLb != null ? r.current.amounts.weightLb - first.amounts.weightLb : null;
-  const stands = r.outcome === "change" ? "a lighter one passes, or this one doesn't" : r.outcome === "keep" ? "nothing listed that passes is lighter" : "nothing listed passes";
+  const stands = !r.searched.exhaustive ? "partial search" : r.outcome === "change" ? "a lighter one passes, or this one doesn't" : r.outcome === "keep" ? "nothing listed that passes is lighter" : "nothing listed passes";
   const failing = shown.filter((c) => c.standing !== "feasible");
   return {
     template: CFS_OPTIONS_SHEET_ID,
@@ -57,7 +57,7 @@ function optionsSheet(model: ModelState, request: CalcSheetBuildRequest): CalcSh
       { section: "Not covered", note: "Choices that weren't listed, other framing, and what this framing's reactions do to the walls and beams under it." },
     ],
     sections: [
-      { title: "Choices, lightest that passes first", headers: ["Framing", "Weight", "Pieces", "Total length", "Worst ratio", "Result"], rows: [...ends, ...shown.map((c) => row(c, marks(c)))] },
+      { title: r.searched.exhaustive ? "Choices, lightest that passes first" : "Checked choices, lightest pass first", headers: ["Framing", "Weight", "Pieces", "Total length", "Worst ratio", "Result"], rows: [...ends, ...shown.map((c) => row(c, marks(c)))] },
       ...(failing.length ? [{ title: "Why the others don't pass", headers: ["Framing", "Reason"], rows: failing.map((c) => [print(c.label), `${print((c.reasons[0] ?? "-").slice(0, 200))}${c.reasons.length > 1 ? ` (and ${c.reasons.length - 1} more)` : ""}`]) }] : []),
       { title: "What was looked at", headers: ["Item", "Said"], rows: [
         ["Search", print(r.searched.said)], ...(saved === null || !first || now === r.candidates.find((c) => same(c, first)) ? [] : [["Now, against first drawn", `${lb(Math.abs(saved))} ${saved <= 0 ? "less" : "more"} steel`]]),
