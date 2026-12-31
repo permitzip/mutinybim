@@ -4247,7 +4247,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const clashesArg = z
     .union([z.boolean(), z.record(z.string(), z.unknown())])
     .optional()
-    .describe("For a report, pass true or set options such as scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in and max_findings (up to 100). coverage.whole_model: false means a 0 covers only part of the model; use scope: \"all\" for all of it. If a report has next_offset, pass it as offset to read on. Set compare: true to see introduced, retained and resolved clashes. Use changes.next_offset to page through changes.");
+    .describe("Pass true or options: scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in, max_findings (<=100). coverage.whole_model: false covers part of the model (use scope: \"all\" for all). Pass next_offset as offset; compare: true shows introduced/retained/resolved; page changes with changes.next_offset.");
 
   server.registerTool(
     "bim_run_script",
@@ -4261,7 +4261,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         governance: z.enum(["compact", "full"]).optional(),
         resume_render: resumeRender.optional(),
         request: z.string().min(1).max(100).optional().describe("The id of the request this is for (wait_for_requests)."),
-        queue_in_editor: z.boolean().optional().describe("Send a checked edits preview to the editor review queue without saving.") },
+        queue_in_editor: z.boolean().optional().describe("Queue edits preview in editor.") },
     },
     async (args, extra) => onceThrough("run", args, extra, async () => {
       const startedAt = Date.now();
