@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **35/138 calcs** (99 cases, 30 edge-of-range) — `civil`: 6/19 (16 cases, 6 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (49 cases, 6 edge).
+Reference case coverage: **36/139 calcs** (103 cases, 32 edge-of-range) — `civil`: 6/19 (16 cases, 6 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 6/18 (16 cases, 8 edge), `struct`: 14/64 (49 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 6 / 19 | 16 | 6 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
-| `plumbing` | 5 / 17 | 12 | 6 |
+| `plumbing` | 6 / 18 | 16 | 8 |
 | `struct` | 14 / 64 | 49 | 6 |
-| **Total** | **35 / 138** | **99** | **30** |
+| **Total** | **36 / 139** | **103** | **32** |
 
 ## Calculations
 
@@ -79,6 +79,7 @@ Reference case coverage: **35/138 calcs** (99 cases, 30 edge-of-range) — `civi
 | `nec.voltage_drop` | Voltage drop (NEC Chapter 9 Table 9) | electrical | Effective impedance Ze = R x PF + XL x sin(arccos PF) from Chapter 9 Table 9 (75°C, by raceway), then 2 x I x Ze x L single-phase or √3 x I x Ze x L three-phase; percent of the nominal voltage, against the design target. | 2 (2 hand; 1 edge) |
 | `nec.wireway_fill` | Metal wireway or auxiliary gutter fill | electrical | Check one clear rectangular section under NEC 376 or 366. Count all conductors for 20% and include extra splice or tap area for 75%. Flag over 30 current-carrying conductors. Check pull space, bend room, ampacity and listing separately. | 1 (1 hand) |
 | `plumbing.building_sewer` | Building sewer: gravity, backwater valves and drain capacity | plumbing | Which floors drain to the sewer by gravity (712.1: the rest need a sewage pump or ejector), which sit below the next upstream manhole cover and need a backwater valve (715.1), and the fixture units at the connection against the building drain's size and slope (Table 710.1(1)). | none yet |
+| `plumbing.compressed_air_receiver` | Compressed air receiver, compressor, dryer & header sizing (ASPE / CAGI) | plumbing | Sizes an ASME compressed air receiver tank (pump-down surge storage vs compressor control cycling floor), checks compressor duty-cycle SCFM and specific BHP, accounts for refrigerated or heatless desiccant dryer purge air, and verifies distribution header velocity and Harris friction loss per ASPE Vol. 3 Ch. 4 and CAGI. | 4 (4 hand; 2 edge) |
 | `plumbing.fire_hydraulics` | Fire sprinkler hydraulics (NFPA 13 Hazen-Williams) | plumbing | NFPA 13 (2022) Hazen-Williams remote branch-line K-factor balancing, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems. | 4 (4 hand; 2 edge) |
 | `plumbing.gas_system` | Gas system sizing by pressure zone (IFGC 402.4) | plumbing | Sizes a drawn gas system zone by zone (each regulator starts a zone at its outlet pressure and allowable drop) from the Table 402.4(n) for the gas, material and pressure, by longest or branch length. Returns each pipe's needed size against the drawn size, findings (undersized pipe, regulator missing between zones, appliance below its minimum inlet), the gas equipment schedule, each outlet's developed length and sizing basis, and total input. Proposes only; bim_size_pipes applies it. | none yet |
 | `plumbing.grease_interceptor` | Grease interceptor flow and retention | plumbing | Required flow rating by the PDI G101 fixture-volume method (volume × fill factor / drain-down time) and the grease retention capacity from Table 1003.3.5.1 (twice the rating over 100 gpm); checks a rated unit. Given an interceptor in the model, sizes from its drain loads. A sink can use the live sheet’s numeric bowl_length_in, bowl_width_in, bowl_depth_in and bowl_count for one load covering all bowls. Never names a product. | 2 (2 hand; 1 edge) |

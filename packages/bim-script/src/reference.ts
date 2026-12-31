@@ -17498,6 +17498,96 @@ export interface FireHydraulicsBlockResult {
   readonly options: Readonly<Record<string, string>>;
   readonly result: FireHydraulicsResult;
 }
+export type CompressedAirDryerType = "refrigerated" | "desiccant_heatless" | "none";
+export type CompressedAirControlMode = "load_unload" | "modulating" | "vsd";
+export type CompressedAirStatus = "PASS" | "FAIL";
+export interface CompressedAirReceiverSpec {
+  readonly mark?: string;
+  readonly peak_demand_scfm?: number;
+  readonly average_demand_scfm?: number;
+  readonly compressor_capacity_scfm?: number;
+  readonly duty_cycle_fraction?: number;
+  readonly max_duty_cycle_fraction?: number;
+  readonly leakage_allowance_fraction?: number;
+  readonly future_growth_factor?: number;
+  readonly dryer_type?: CompressedAirDryerType;
+  readonly dryer_purge_fraction?: number;
+  readonly control_mode?: CompressedAirControlMode;
+  readonly gal_per_scfm_override?: number;
+  readonly receiver_pressure_psig?: number;
+  readonly min_system_pressure_psig?: number;
+  readonly atmospheric_pressure_psia?: number;
+  readonly storage_time_min?: number;
+  readonly provided_receiver_gal?: number;
+  readonly distribution_pipe_id_in: number;
+  readonly equivalent_length_ft: number;
+  readonly air_temperature_f?: number;
+  readonly max_velocity_fps?: number;
+  readonly max_friction_loss_psi?: number;
+}
+export interface CompressedAirReceiverChecksOutput {
+  readonly dutyCycleOk: boolean;
+  readonly receiverVolumeOk: boolean;
+  readonly headerVelocityOk: boolean;
+  readonly headerFrictionOk: boolean;
+}
+export interface CompressedAirReceiverResult {
+  readonly runKey: string;
+  readonly status: CompressedAirStatus;
+  readonly pass: boolean;
+  readonly mark: string | null;
+  readonly demandMode: "average_and_peak" | "peak_burst_with_compressor";
+  readonly designAverageScfm: number | null;
+  readonly designPeakScfm: number;
+  readonly dryerType: CompressedAirDryerType;
+  readonly dryerPurgeScfm: number;
+  readonly dryerRatedScfm: number;
+  readonly requiredCompressorScfm: number;
+  readonly effectiveCompressorScfm: number;
+  readonly netCompressorScfm: number;
+  readonly actualDutyCycleFraction: number | null;
+  readonly surgeDeficitScfm: number;
+  readonly controlMode: CompressedAirControlMode;
+  readonly galPerScfmFactor: number;
+  readonly surgeReceiverCuft: number;
+  readonly surgeReceiverGal: number;
+  readonly controlFloorReceiverGal: number;
+  readonly requiredReceiverCuft: number;
+  readonly requiredReceiverGal: number;
+  readonly governingReceiverBasis: "surge_storage" | "control_cycling_floor";
+  readonly recommendedReceiverGal: number | null;
+  readonly parallelTanksRecommended: number;
+  readonly providedReceiverGal: number | null;
+  readonly evaluatedReceiverGal: number;
+  readonly receiverUtilization: number;
+  readonly headerAcfm: number;
+  readonly headerVelocityFps: number;
+  readonly maxVelocityFps: number;
+  readonly headerFrictionPsi: number;
+  readonly maxFrictionLossPsi: number;
+  readonly compressionRatio: number;
+  readonly specificScfmPerBhp: number;
+  readonly estimatedCompressorBhp: number;
+  readonly checks: CompressedAirReceiverChecksOutput;
+  readonly failedChecks: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface CompressedAirReceiverBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CompressedAirReceiverSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface CompressedAirReceiverBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.compressed_air_receiver";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: CompressedAirReceiverResult;
+}
 
 export interface HotWaterLoopSpec {
   /** The water heater. */

@@ -4658,6 +4658,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Evaluates CWP Simple Method Water Quality Volume (WQv), multi-layer ponding/media/stone storage, Modified Darcy filter area, native subsoil draindown, perforated underdrain Manning capacity, sharp-crested emergency overflow weir, and seasonal groundwater separation via civil.bioretentionBasin, then places side-by-side live BIO-1 (full infiltration) and BIO-2 (underdrained urban planter) calculation blocks on sheet C-501.",
     topics: ["civil calc", "bioretention", "rain garden", "infiltration basin", "water quality volume", "wqv", "darcy filter", "exfiltration", "draindown", "underdrain", "overflow weir", "groundwater separation", "stormwater bmp", "civil.bioretentionBasin", "civil.bioretentionBasinBlock", "civil.bioretention_basin"],
   },
+  {
+    name: "compressed-air-receiver-sizing",
+    title: "ASPE / CAGI compressed air receiver, compressor, dryer & header sizing",
+    builds: "Sizes ASME compressed air receiver tanks (pump-down surge storage vs compressor control cycling floor), checks compressor duty-cycle SCFM and specific BHP, adds heatless desiccant dryer purge air, and verifies distribution header velocity and Harris friction loss via plumbing.compressedAirReceiver, placing side-by-side live CA-1 (PASS) and CA-2 (FAIL) calculation blocks on sheet P-513.",
+    topics: ["plumbing calc", "compressed air", "air receiver", "receiver tank", "asme receiver", "cagi", "aspe compressed air", "compressor sizing", "duty cycle", "desiccant dryer", "refrigerated dryer", "purge air", "header velocity", "harris friction loss", "scfm", "acfm", "plumbing.compressedAirReceiver", "plumbing.compressedAirReceiverBlock", "plumbing.compressed_air_receiver"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

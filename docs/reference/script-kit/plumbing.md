@@ -40,6 +40,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.serviceDemand`](#plumbingservicedemand): Water and sewer demand for a utility service-availability letter (`plumbing.service_demand`) from a unit mix (`{ "1BR": 120, "2BR": 80 }`, or the model's unit spaces) and amenities (pool, clubhouse, fitness, retail): total WSFU, peak gpm on a demand curve, average-day gpd, meter and service size, sewer average gpd by bedroom and use, peak factor and peak flow, every rate cited and overridable (the utility's rates govern). `table` places a Utility demand summary on a sheet.
 - [`plumbing.fireHydraulics`](#plumbingfirehydraulics): NFPA 13 (2022) Hazen-Williams fire sprinkler remote branch-line and feed-main hydraulic demand calculator (`plumbing.fire_hydraulics`).
 - [`plumbing.fireHydraulicsBlock`](#plumbingfirehydraulicsblock): Places a live NFPA 13 (2022) fire sprinkler hydraulic demand calculation sheet block (`plumbing.fire_hydraulics`) on a sheet: design basis, remote branch and main segment friction/elevation/velocity schedule, and water supply margin summary (`PASS`/`FAIL`).
+- [`plumbing.compressedAirReceiver`](#plumbingcompressedairreceiver): ASPE Vol. 3 Ch. 4 & CAGI compressed air receiver tank storage volume, compressor duty-cycle SCFM / BHP, refrigerated or heatless desiccant dryer purge air, and distribution header velocity & Harris friction loss calculator (`plumbing.compressed_air_receiver`, v1.0.0).
+- [`plumbing.compressedAirReceiverBlock`](#plumbingcompressedairreceiverblock): Places a live ASPE / CAGI compressed air receiver & header sizing calculation sheet block (`plumbing.compressed_air_receiver`) on a sheet: demand & dryer purge basis, compressor duty-cycle/BHP, ASME tank selection, and distribution header velocity & Harris friction loss summary (`PASS`/`FAIL`).
 - [`plumbing.connectCombustionVent`](#plumbingconnectcombustionvent): Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.
 - [`plumbing.getCodeRules`](#plumbinggetcoderules): Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, trap to vent distance by trap size (IPC Table 909.1), back-to-back water closets and pumped-discharge restrictions on short-pattern double sanitary tees (IPC 706.3: backToBackWcMinIn, doubleSanitaryTeeProhibitPumped), dry vent rise above the flood level rim, air admittance valve limits, water velocities & PRV, drainage slopes).
 - [`plumbing.configureCodeRules`](#plumbingconfigurecoderules): Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards). venting takes the limits the venting lint rules read: trapToVentMaxFtByTrapIn (IPC Table 909.1; replaces the table whole), trapArmMaxFallDiameters (909.2), backToBackWcMinIn (706.3 exception: back-to-back water closets on a double sanitary tee; 0 for none), doubleSanitaryTeeProhibitPumped (706.3: prohibit pumped-discharge fixtures, appliances or lifted runs on a short-pattern double sanitary tee; default true), fixtureOutletToTrapMaxIn (1002.1), wetVentMaxUpstreamFixtures (912.2.1), dryVentMinRiseAboveFloodRimIn (905.4 / 905.5), aavMinAboveDrainIn, aavStackMinAboveFloodRimIn, aavRequireSameFloor and aavRequireOpenAirVent (918), ventUpsizeOverFt (906.2).
@@ -1813,6 +1815,92 @@ export default defineScript({
       },
     });
     ctx.report("Placed NFPA 13 block", { itemId: placed.itemId, status: placed.result.status, marginPsi: placed.result.pressureMarginPsi });
+  },
+});
+```
+
+</details>
+
+## plumbing.compressedAirReceiver
+
+ASPE Vol. 3 Ch. 4 & CAGI compressed air receiver tank storage volume, compressor duty-cycle SCFM / BHP, refrigerated or heatless desiccant dryer purge air, and distribution header velocity & Harris friction loss calculator (`plumbing.compressed_air_receiver`, v1.0.0). Evaluates pump-down surge storage vs compressor control cycling floor (load/unload, modulating, VSD), selects standard ASME receiver tank sizes (30 to 2,100 gal), checks header ACFM velocity (20-30 fps target) and Harris friction loss, and returns overall PASS/FAIL compliance status. Read-only.
+
+```ts
+compressedAirReceiver(ctx: ScriptContext, spec: CompressedAirReceiverSpec): CompressedAirReceiverResult
+```
+
+Topics: plumbing, compressed air, air receiver, receiver tank, asme receiver, cagi, aspe, compressor sizing, duty cycle, bhp, desiccant dryer, refrigerated dryer, purge air, header velocity, harris friction loss, scfm, acfm, compressed_air_receiver
+
+Search phrases: compressed air receiver, air receiver tank sizing, aspe compressed air, cagi receiver volume, desiccant dryer purge air
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, calc: ["plumbing.compressed_air_receiver"] },
+  parameters: {},
+  run(ctx) {
+    const res = plumbing.compressedAirReceiver(ctx, {
+      mark: "CA-1",
+      average_demand_scfm: 80,
+      peak_demand_scfm: 140,
+      dryer_type: "desiccant_heatless",
+      control_mode: "load_unload",
+      receiver_pressure_psig: 120,
+      min_system_pressure_psig: 95,
+      storage_time_min: 2.0,
+      provided_receiver_gal: 660,
+      distribution_pipe_id_in: 2.067,
+      equivalent_length_ft: 250,
+    });
+    ctx.report("Compressed air receiver", { status: res.status, requiredGal: res.requiredReceiverGal, recommendedGal: res.recommendedReceiverGal, headerVelocityFps: res.headerVelocityFps, headerFrictionPsi: res.headerFrictionPsi, bhp: res.estimatedCompressorBhp });
+  },
+});
+```
+
+</details>
+
+## plumbing.compressedAirReceiverBlock
+
+Places a live ASPE / CAGI compressed air receiver & header sizing calculation sheet block (`plumbing.compressed_air_receiver`) on a sheet: demand & dryer purge basis, compressor duty-cycle/BHP, ASME tank selection, and distribution header velocity & Harris friction loss summary (`PASS`/`FAIL`). Validates all inputs through `plumbing.compressed_air_receiver` before placing.
+
+```ts
+compressedAirReceiverBlock(ctx: ScriptContext, spec: CompressedAirReceiverBlockSpec): CompressedAirReceiverBlockResult
+```
+
+Topics: plumbing, compressed air, air receiver, calc block, sheet block, aspe compressed air, cagi, receiver tank, placeCalcBlock, plumbing.compressed_air_receiver
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"], calc: ["plumbing.compressed_air_receiver"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "P-513", name: "COMPRESSED AIR RECEIVER SIZING", discipline: "plumbing" });
+    const placed = plumbing.compressedAirReceiverBlock(ctx, {
+      sheet,
+      at: { x: units.mm(22), y: units.mm(22) },
+      mark: "CA-1",
+      inputs: {
+        mark: "CA-1",
+        average_demand_scfm: 80,
+        peak_demand_scfm: 140,
+        dryer_type: "desiccant_heatless",
+        control_mode: "load_unload",
+        receiver_pressure_psig: 120,
+        min_system_pressure_psig: 95,
+        storage_time_min: 2.0,
+        provided_receiver_gal: 660,
+        distribution_pipe_id_in: 2.067,
+        equivalent_length_ft: 250,
+      },
+    });
+    ctx.report("Placed compressed air block", { itemId: placed.itemId, status: placed.result.status, requiredGal: placed.result.requiredReceiverGal });
   },
 });
 ```

@@ -157,6 +157,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["CivilBioretentionBasinCheckResult", 'Same<Omit<K.CivilBioretentionBasinCheckResult, "calculation">, Omit<R.CivilBioretentionBasinCheckResult, "calculation">>'],
   ["CivilBioretentionBasinBlockSpec", "Same<Parameters<typeof K.civil.bioretentionBasinBlock>[0], R.CivilBioretentionBasinBlockSpec>"],
   ["CivilBioretentionBasinBlockResult", "Same<ReturnType<typeof K.civil.bioretentionBasinBlock>, R.CivilBioretentionBasinBlockResult>"],
+  ["CompressedAirReceiverSpec", "Same<Parameters<typeof K.plumbing.compressedAirReceiver>[1], R.CompressedAirReceiverSpec>"],
+  ["CompressedAirReceiverResult", "Same<ReturnType<typeof K.plumbing.compressedAirReceiver>, R.CompressedAirReceiverResult>"],
+  ["CompressedAirReceiverBlockSpec", "Same<Parameters<typeof K.plumbing.compressedAirReceiverBlock>[1], R.CompressedAirReceiverBlockSpec>"],
+  ["CompressedAirReceiverBlockResult", "Same<ReturnType<typeof K.plumbing.compressedAirReceiverBlock>, R.CompressedAirReceiverBlockResult>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],

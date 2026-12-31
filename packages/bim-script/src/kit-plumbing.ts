@@ -66,6 +66,24 @@ import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type 
 export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
 import {
+  compressedAirReceiver,
+  compressedAirReceiverBlock,
+  type CompressedAirReceiverBlockResult,
+  type CompressedAirReceiverBlockSpec,
+  type CompressedAirReceiverResult,
+  type CompressedAirReceiverSpec,
+} from "./kit-compressed-air-receiver";
+export type {
+  CompressedAirControlMode,
+  CompressedAirDryerType,
+  CompressedAirReceiverBlockResult,
+  CompressedAirReceiverBlockSpec,
+  CompressedAirReceiverChecksOutput,
+  CompressedAirReceiverResult,
+  CompressedAirReceiverSpec,
+  CompressedAirStatus,
+} from "./kit-compressed-air-receiver";
+import {
   fireHydraulics,
   fireHydraulicsBlock,
   type FireHydraulicsBlockResult,
@@ -3558,6 +3576,26 @@ export const plumbing = {
    */
   fireHydraulicsBlock(ctx: ScriptContext, spec: FireHydraulicsBlockSpec): FireHydraulicsBlockResult {
     return fireHydraulicsBlock(ctx, spec);
+  },
+
+  /**
+   * ASPE Vol. 3 Ch. 4 & CAGI compressed air receiver storage volume, compressor
+   * duty-cycle SCFM and specific BHP, refrigerated/desiccant dryer purge air,
+   * and distribution header velocity and Harris friction loss calculation
+   * (`plumbing.compressed_air_receiver`, v1.0.0).
+   */
+  compressedAirReceiver(ctx: ScriptContext, spec: CompressedAirReceiverSpec): CompressedAirReceiverResult {
+    return compressedAirReceiver(ctx, spec);
+  },
+
+  /**
+   * Validates and places a live ASPE / CAGI compressed air receiver & header
+   * sizing calculation block (`plumbing.compressed_air_receiver`) on a sheet:
+   * demand & dryer purge basis, compressor duty-cycle/BHP, ASME tank selection,
+   * and distribution header velocity and Harris friction loss summary.
+   */
+  compressedAirReceiverBlock(ctx: ScriptContext, spec: CompressedAirReceiverBlockSpec): CompressedAirReceiverBlockResult {
+    return compressedAirReceiverBlock(ctx, spec);
   },
 
   /**

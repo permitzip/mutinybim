@@ -9102,6 +9102,21 @@ export default defineScript({
     topics: ["nfpa 13", "fire sprinkler calc block", "hydraulic calculation sheet", "sprinkler sheet block", "placeCalcBlock", "plumbing.fire_hydraulics", "water supply margin"],
   },
   {
+    name: "plumbing.compressedAirReceiver",
+    summary: "ASPE Vol. 3 Ch. 4 & CAGI compressed air receiver tank storage volume, compressor duty-cycle SCFM / BHP, refrigerated or heatless desiccant dryer purge air, and distribution header velocity & Harris friction loss calculator (`plumbing.compressed_air_receiver`, v1.0.0). Evaluates pump-down surge storage vs compressor control cycling floor (load/unload, modulating, VSD), selects standard ASME receiver tank sizes (30 to 2,100 gal), checks header ACFM velocity (20-30 fps target) and Harris friction loss, and returns overall PASS/FAIL compliance status. Read-only.",
+    signature: "compressedAirReceiver(ctx: ScriptContext, spec: CompressedAirReceiverSpec): CompressedAirReceiverResult",
+    example: layout(`    const res = plumbing.compressedAirReceiver(ctx, {\n      mark: "CA-1",\n      average_demand_scfm: 80,\n      peak_demand_scfm: 140,\n      dryer_type: "desiccant_heatless",\n      control_mode: "load_unload",\n      receiver_pressure_psig: 120,\n      min_system_pressure_psig: 95,\n      storage_time_min: 2.0,\n      provided_receiver_gal: 660,\n      distribution_pipe_id_in: 2.067,\n      equivalent_length_ft: 250,\n    });\n    ctx.report("Compressed air receiver", { status: res.status, requiredGal: res.requiredReceiverGal, recommendedGal: res.recommendedReceiverGal, headerVelocityFps: res.headerVelocityFps, headerFrictionPsi: res.headerFrictionPsi, bhp: res.estimatedCompressorBhp });`, '{ levels: true, calc: ["plumbing.compressed_air_receiver"] }'),
+    searchPhrases: ["compressed air receiver", "air receiver tank sizing", "aspe compressed air", "cagi receiver volume", "desiccant dryer purge air"],
+    topics: ["plumbing", "compressed air", "air receiver", "receiver tank", "asme receiver", "cagi", "aspe", "compressor sizing", "duty cycle", "bhp", "desiccant dryer", "refrigerated dryer", "purge air", "header velocity", "harris friction loss", "scfm", "acfm", "compressed_air_receiver"],
+  },
+  {
+    name: "plumbing.compressedAirReceiverBlock",
+    summary: "Places a live ASPE / CAGI compressed air receiver & header sizing calculation sheet block (`plumbing.compressed_air_receiver`) on a sheet: demand & dryer purge basis, compressor duty-cycle/BHP, ASME tank selection, and distribution header velocity & Harris friction loss summary (`PASS`/`FAIL`). Validates all inputs through `plumbing.compressed_air_receiver` before placing.",
+    signature: "compressedAirReceiverBlock(ctx: ScriptContext, spec: CompressedAirReceiverBlockSpec): CompressedAirReceiverBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "P-513", name: "COMPRESSED AIR RECEIVER SIZING", discipline: "plumbing" });\n    const placed = plumbing.compressedAirReceiverBlock(ctx, {\n      sheet,\n      at: { x: units.mm(22), y: units.mm(22) },\n      mark: "CA-1",\n      inputs: {\n        mark: "CA-1",\n        average_demand_scfm: 80,\n        peak_demand_scfm: 140,\n        dryer_type: "desiccant_heatless",\n        control_mode: "load_unload",\n        receiver_pressure_psig: 120,\n        min_system_pressure_psig: 95,\n        storage_time_min: 2.0,\n        provided_receiver_gal: 660,\n        distribution_pipe_id_in: 2.067,\n        equivalent_length_ft: 250,\n      },\n    });\n    ctx.report("Placed compressed air block", { itemId: placed.itemId, status: placed.result.status, requiredGal: placed.result.requiredReceiverGal });`, '{ levels: true, kinds: ["sheet"], calc: ["plumbing.compressed_air_receiver"] }'),
+    topics: ["plumbing", "compressed air", "air receiver", "calc block", "sheet block", "aspe compressed air", "cagi", "receiver tank", "placeCalcBlock", "plumbing.compressed_air_receiver"],
+  },
+  {
     name: "plumbing.connectCombustionVent",
     summary: "Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.",
     signature: "connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult",
