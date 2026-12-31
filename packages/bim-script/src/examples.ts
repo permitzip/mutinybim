@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "sheet-pile-wall-design", title: "Cantilever and anchored sheet pile wall design (USACE EM 1110-2-2504)",
+    builds: "Designs a 12 ft cantilever retaining wall (SPW-1) in dry sand and an 18 ft anchored free-earth waterfront bulkhead (SPW-2) with 6 ft unbalanced water head using `civil.sheetPileWall`, records the geotechnical design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-509 via `civil.sheetPileWallBlock` and `documents.placeCalcBlock`.",
+    topics: ["sheet pile wall", "sheet piling", "USACE EM 1110-2-2504", "cantilever sheet pile", "anchored bulkhead", "free earth support", "embedment depth", "tieback anchor force", "PZ22", "PZ27", "PZC13", "PZC26", "PZ35", "civil.sheetPileWall", "civil.sheetPileWallBlock", "civil.sheet_pile_wall", "hydraulic piping", "earth retention"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },
@@ -4648,6 +4651,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Rename and renumber rooms in place",
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
+  },
+  {
+    name: "bioretention-basin-sizing",
+    title: "Stormwater bioretention, rain garden & infiltration basin sizing (WQv & Darcy)",
+    builds: "Evaluates CWP Simple Method Water Quality Volume (WQv), multi-layer ponding/media/stone storage, Modified Darcy filter area, native subsoil draindown, perforated underdrain Manning capacity, sharp-crested emergency overflow weir, and seasonal groundwater separation via civil.bioretentionBasin, then places side-by-side live BIO-1 (full infiltration) and BIO-2 (underdrained urban planter) calculation blocks on sheet C-501.",
+    topics: ["civil calc", "bioretention", "rain garden", "infiltration basin", "water quality volume", "wqv", "darcy filter", "exfiltration", "draindown", "underdrain", "overflow weir", "groundwater separation", "stormwater bmp", "civil.bioretentionBasin", "civil.bioretentionBasinBlock", "civil.bioretention_basin"],
   },
 ];
 
