@@ -18,7 +18,7 @@ import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
 import { clashDelta, type ClashDelta } from "./merge-clash-comparison";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
-import { clashComparisonKey, componentAssumedBody, DUPLICATE_PIPE_RULE, STRUCTURAL_PART_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, effectiveRuleParams, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity, type VerificationCoverageItem, type VerificationCoverageReport, type VerificationCoverageSummary, type VerificationPoint, type VerificationRuleCoverageCounts, type VerificationStatus } from "@permitzip/bim-lint";
+import { clashComparisonKey, componentAssumedBody, DUPLICATE_PIPE_RULE, STRUCTURAL_PART_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, CHECK_RULE_STAGES, RULE_UNAVAILABLE_SUBJECT, findingId, finish, stepsWithin, findingOnLevel, LintEngine, lintStageProblem, ruleNotChecked, activeLintRules, ruleOverrideProblems, type LintStage, type RuleParamValue, type RuleSettingStagePatch, type StageSeverityFloors, effectiveLintConfig, effectiveRuleParams, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity, type VerificationCoverageItem, type VerificationCoverageReport, type VerificationCoverageSummary, type VerificationPoint, type VerificationRuleCoverageCounts, type VerificationStatus } from "@permitzip/bim-lint";
 export type { VerificationCoverageItem, VerificationCoverageReport, VerificationCoverageSummary, VerificationPoint, VerificationRuleCoverageCounts, VerificationStatus };
 import {
   DEFAULT_SETTINGS,
@@ -264,6 +264,11 @@ export type ClashScope = (typeof CLASH_SCOPES)[number];
 /** The severities a clash check keeps, worst first (`minSeverity` / `min_severity`). */
 export const CLASH_SEVERITIES = ["error", "warning", "info"] as const satisfies readonly Severity[];
 
+/** Check stages that can apply per-stage severity floors (`author`, `review`, `issue`). */
+export const CHECK_STAGES = CHECK_RULE_STAGES;
+export type CheckStage = LintStage;
+export type { RuleSettingStagePatch, StageSeverityFloors };
+
 /** Words people send for a severity, and the severity each means. */
 const SEVERITY_WORDS: Readonly<Record<string, Severity>> = {
   critical: "error", severe: "error", high: "error", major: "error", fatal: "error", blocking: "error", errors: "error",
@@ -296,7 +301,7 @@ const listed = (xs: readonly string[]) => xs.map((x) => `"${x}"`).join(", ");
  * "tool" spells the fields as `bim_run_script`'s `clashes` option does
  * (`min_severity`); "script" as `checks.clashes` does (`minSeverity`).
  */
-export function clashOptionsIssue(spec: { readonly scope?: unknown; readonly minSeverity?: unknown; readonly types?: unknown; readonly detail?: unknown; readonly offset?: unknown; readonly idPrefix?: unknown }, keys: "tool" | "script" = "script"): string | null {
+export function clashOptionsIssue(spec: { readonly scope?: unknown; readonly minSeverity?: unknown; readonly types?: unknown; readonly detail?: unknown; readonly offset?: unknown; readonly idPrefix?: unknown; readonly stage?: unknown }, keys: "tool" | "script" = "script"): string | null {
   const sev = keys === "tool" ? "min_severity" : "minSeverity";
   const problems: string[] = [];
   const word = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
@@ -335,6 +340,13 @@ export function clashOptionsIssue(spec: { readonly scope?: unknown; readonly min
   }
   if (spec.idPrefix !== undefined && !(typeof spec.idPrefix === "string" && spec.idPrefix.length > 0)) {
     problems.push(`${keys === "tool" ? "id_prefix" : "idPrefix"} is the start of an element id, e.g. "duct-"; ${JSON.stringify(spec.idPrefix)} isn't one.`);
+  }
+  if (spec.stage !== undefined) {
+    const stageErr = lintStageProblem(spec.stage);
+    if (stageErr) {
+      const meant = nearestOf(word(spec.stage), CHECK_STAGES);
+      problems.push(`${stageErr}${meant ? ` Did you mean stage: "${meant}"?` : ""}`);
+    }
   }
   return problems.length > 0 ? problems.join(" ") : null;
 }
@@ -379,6 +391,8 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1
 export interface ClashCheckSpec {
   /** "coordination" (default: hard and soft clashes, clearances), "default", "documents" or "issue". */
   readonly ruleset?: Ruleset;
+  /** Optional check stage ("author", "review", or "issue") that applies configured per-stage severity floors (raise-only; omitting stage preserves default behavior). */
+  readonly stage?: CheckStage;
   /** Filter findings to specific clash categories ("hard", "self", "soft", "penetrations", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure": member against member, precast bearing and beam ends on nothing; "door_clearance": Beams, MEP and components in a door's swing or landing; "drawings": walls and columns off a linked CAD or vector PDF drawing; "duplicates": slabs, same-category parts or matching straight walls on one footprint and same-service pipes run twice; "nearby_family": same-level parts of one family under 1 m apart; "structural_parts": tendons, tie rods, bars and other structural parts against each other and against beams, columns and footings). */
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
@@ -485,6 +499,7 @@ export interface RawClashReportOptions {
   readonly verificationCoverage?: boolean;
   readonly scope?: ClashScope;
   readonly ruleset?: Ruleset;
+  readonly stage?: CheckStage;
   readonly types?: readonly ClashType[];
   readonly minSeverity?: Severity;
   readonly detail?: ClashDetailLevel;
@@ -513,6 +528,10 @@ export interface CheckRuleInfo {
   readonly severity: Severity;
   /** The severity the rule ships with. */
   readonly defaultSeverity: Severity;
+  /** Effective per-stage severity floors (`author`, `review`, `issue`) when set. */
+  readonly stages?: StageSeverityFloors;
+  /** True when the rule must be available to run (failing with an error finding when unavailable). */
+  readonly requireAvailable?: boolean;
   readonly version: number;
   /** The rule's group ("coordination", "systems", "documents", an add-on's own name, ...). */
   readonly pack: string;
@@ -545,6 +564,8 @@ export interface CheckRulesSpec {
   readonly ids?: readonly string[];
   /** Only rules the model's stored settings change. */
   readonly changedOnly?: boolean;
+  /** Optional check stage ("author", "review", or "issue") to evaluate each rule's effective severity floor at that stage. */
+  readonly stage?: CheckStage;
 }
 
 export interface CompactClashFinding {
@@ -675,9 +696,11 @@ function rulesetsByRule(): ReadonlyMap<string, readonly Ruleset[]> {
  * changing a rule's severity and parameters.
  */
 export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckRulesSpec = {}): readonly CheckRuleInfo[] {
+  const stageProblem = lintStageProblem(spec.stage);
+  if (stageProblem) throw new ScriptBuildError(`checks.rules: ${stageProblem}`);
   const words = (spec.search ?? "").toLowerCase().split(/\s+/).filter((w) => w.length > 0);
   const sets = rulesetsByRule();
-  const session = readLintConfig({ ruleset: spec.ruleset ?? "default" });
+  const session = readLintConfig({ ruleset: spec.ruleset ?? "default", ...(spec.stage !== undefined ? { stage: spec.stage } : {}) });
   const builtin = new Set(ALL_RULES.map((r) => r.id));
   const sources = ruleSettingSources(model, session);
   const only = spec.ids && spec.ids.length > 0 ? new Set(spec.ids) : null;
@@ -698,6 +721,8 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
       title: e.title,
       severity: e.severity,
       defaultSeverity: e.defaultSeverity,
+      ...(e.stages ? { stages: e.stages } : {}),
+      ...(e.requireAvailable !== undefined ? { requireAvailable: e.requireAvailable } : {}),
       version: e.version,
       pack: e.pack,
       source: e.source,
@@ -962,6 +987,7 @@ function* scopedClashSteps(
   const config = readLintConfig({
     ruleset,
     include_linked: effectiveIncludeLinked,
+    ...(options.stage !== undefined ? { stage: options.stage } : {}),
     ...(options.toleranceIn !== undefined ? { tolerance_in: options.toleranceIn } : {}),
     ...(options.softClearanceIn !== undefined ? { soft_clearance_in: options.softClearanceIn } : {}),
     ...(options.structureClearanceIn !== undefined ? { structure_clearance_in: options.structureClearanceIn } : {}),
@@ -1061,6 +1087,7 @@ function* scopedClashSteps(
   const wantedLevel = options.level ? clashLevelName(model, options.level).toLowerCase() : null;
   const kept = raw.filter((f) => {
     if (rules && !rules.has(f.rule)) return false;
+    if (f.subject === RULE_UNAVAILABLE_SUBJECT) return true;
     if (idSet && (f.rule === "duplicate-footprint" || f.rule === DUPLICATE_PIPE_RULE.id || f.rule === NEARBY_FAMILY_RULE.id) &&
         !f.elementIds.some((id) => idSet.has(id))) return false;
     if (SEVERITY_RANK[f.severity] > minRank) {
@@ -1576,6 +1603,7 @@ function toRawOptions(spec: ClashReportSpec): RawClashReportOptions {
   return {
     ...(spec.scope ? { scope: spec.scope } : {}),
     ...(spec.ruleset ? { ruleset: spec.ruleset } : {}),
+    ...(spec.stage !== undefined ? { stage: spec.stage } : {}),
     ...(spec.types ? { types: spec.types } : {}),
     ...(spec.minSeverity ? { minSeverity: spec.minSeverity } : {}),
     ...(spec.detail ? { detail: spec.detail } : {}),
@@ -1916,7 +1944,7 @@ export interface RiskReportSpec extends Omit<RiskReportOptions, "changes"> {
 }
 
 const RISK_CLASH_OPTIONS = knownOptionKeys<NonNullable<RiskReportSpec["clashes"]>>({
-  types: true, minSeverity: true, scope: true, level: true, ids: true, involving: true,
+  stage: true, types: true, minSeverity: true, scope: true, level: true, ids: true, involving: true,
   idPrefix: true, includeLinked: true, tolerance: true, softClearance: true, structureClearance: true,
   skipRules: true, onlyRules: true, ruleParams: true,
 });
@@ -1992,9 +2020,11 @@ export interface ConstructabilitySpec {
   readonly maxFindings?: number;
   /** Check against attached linked models too (default true when any is attached). */
   readonly includeLinked?: boolean;
+  /** Optional check stage ("author", "review", or "issue") to apply per-stage severity floors (raise-only). */
+  readonly stage?: CheckStage;
 }
 
-const CONSTRUCTABILITY_OPTIONS = knownOptionKeys<ConstructabilitySpec>({ levels: true, categories: true, minSeverity: true, maxFindings: true, includeLinked: true });
+const CONSTRUCTABILITY_OPTIONS = knownOptionKeys<ConstructabilitySpec>({ levels: true, categories: true, minSeverity: true, maxFindings: true, includeLinked: true, stage: true });
 
 const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
@@ -2357,6 +2387,7 @@ export const checks = {
         ...(spec.categories !== undefined ? { categories: spec.categories } : {}),
         ...(spec.minSeverity !== undefined ? { minSeverity: spec.minSeverity } : {}),
         ...(spec.maxFindings !== undefined ? { maxFindings: spec.maxFindings } : {}),
+        ...(spec.stage !== undefined ? { stage: spec.stage } : {}),
       };
       const problem = constructabilityOptionsProblem(model, options);
       if (problem) throw new ScriptBuildError(`checks.constructability: ${problem}`);
