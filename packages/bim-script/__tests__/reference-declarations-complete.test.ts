@@ -205,6 +205,13 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["PlanReadWindow", "Same<K.PlanReadWindow, G.PlanReadWindow>"],
   ["PlanRead", "Same<K.PlanRead, G.PlanRead>"],
   ["PlanFrame", "Same<K.PlanFrame, G.PlanFrame>"],
+  ["StarterRuleEntry", "Same<K.StarterRuleEntry, R.StarterRuleEntry>"],
+  ["StarterRuleTableItem", "Same<K.StarterRuleTableItem, R.StarterRuleTableItem>"],
+  ["StarterRuleOverride", "Same<K.StarterRuleOverride, R.StarterRuleOverride>"],
+  ["ResolveStarterRuleTableSpec", "Same<K.ResolveStarterRuleTableSpec, R.ResolveStarterRuleTableSpec>"],
+  ["StarterRuleTableResolution", "Same<K.StarterRuleTableResolution, R.StarterRuleTableResolution>"],
+  ["ApplyStarterRuleTableSpec", "Same<K.ApplyStarterRuleTableSpec, R.ApplyStarterRuleTableSpec>"],
+  ["ApplyStarterRuleTableResult", "Same<K.ApplyStarterRuleTableResult, R.ApplyStarterRuleTableResult>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {

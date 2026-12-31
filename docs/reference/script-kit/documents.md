@@ -249,6 +249,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.recordValidity`](#documentsrecordvalidity): Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
 - [`documents.applyDecisionTemplate`](#documentsapplydecisiontemplate): Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.
 - [`documents.exportDecisionTemplate`](#documentsexportdecisiontemplate): Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`).
+- [`documents.resolveStarterRuleTable`](#documentsresolvestarterruletable): Read-only resolution of a firm's reviewed Starter Rule Table (`StarterRuleTableItem`) against optional caller overrides and target unit system (`imperial` or `metric`).
+- [`documents.applyStarterRuleTable`](#documentsapplystarterruletable): Resolve a firm's reviewed Starter Rule Table (`StarterRuleTableItem`) with optional caller overrides, stage a Storybook determination pinning `libraryTemplateRef` (`id`, `revision`, `contentHash`), and optionally stamp `set_element_basis` onto target `elementIds` (per-field via `elementKeyMap`, or record-level) as one atomic previewable edit.
 - [`documents.addCodeReference`](#documentsaddcodereference): Record a model-linked project Code Reference / Study (`rule`) in your own words (never third-party code text), anchored to elements/spaces and linked to Storybook decisions or RFIs.
 - [`documents.audienceWithheld`](#documentsaudiencewithheld): Before sharing, issuing or exporting, counts the private notes a reader would not see: every legacy `privateNote` and every other firm's `privateNotes`, across all record kinds.
 - [`documents.impactedSheets`](#documentsimpactedsheets): Lists every drawing sheet impacted by the script's staged edits (or a specific list of element ids), with paper-space highlight boxes (mm) for affected viewports, schedules, and sheet notes.
@@ -11844,6 +11846,61 @@ export default defineScript({
     ctx.edit({ type: "record_determination", determinationId: detId, subject: { kind: "model" }, key: "firm:cooling.redundancy", value: "N+1", reasoning: "Mission critical white-space cooling.", decidedBy: "K. Example, PE", confidence: "high" });
     const tpl = documents.exportDecisionTemplate(ctx, detId, { discipline: "mechanical", tags: ["data-hall"] });
     ctx.report("Exported template", { id: tpl.id, key: tpl.key });
+  },
+});
+```
+
+</details>
+
+## documents.resolveStarterRuleTable
+
+Read-only resolution of a firm's reviewed Starter Rule Table (`StarterRuleTableItem`) against optional caller overrides and target unit system (`imperial` or `metric`). Validates required plain-language sources, entry types, and min/max bounds fail-closed, returning resolved values, provenance rows, `overridesApplied`, `unverifiedKeys`, and `basisByKey` (`ValueBasis`) with zero model edits.
+
+```ts
+resolveStarterRuleTable(ctx: ScriptContext, table: StarterRuleTableItem, spec?: ResolveStarterRuleTableSpec): StarterRuleTableResolution
+```
+
+Topics: firm library, starter rule table, starter defaults, rule table, provenance, overrides, value basis, reviewed library item
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const resolved = documents.resolveStarterRuleTable(ctx, { id: "starter_rule_table:firm:starter.warehouse_bay", key: "firm:starter.warehouse_bay", revision: 1, name: "Warehouse Bay Starter Defaults", templateKey: "warehouse_bay", unitSystem: "imperial", entries: [{ key: "bay.width", label: "Bay width", value: 40, unit: "ft", basis: "firm_standard", source: "Firm industrial planning guide", min: 20, max: 80 }, { key: "bay.clear_height", label: "Clear height", value: 32, unit: "ft", basis: "rule_of_thumb", source: "Preliminary racking clearance assumption", min: 14, max: 60 }] }, { overrides: { "bay.clear_height": { value: 36, basis: "owner_brief", source: "Owner brief §2.1", note: "High-bay racking" } } });
+    ctx.report("Starter rules", { summary: resolved.summary, values: resolved.values, overridesApplied: resolved.overridesApplied, unverifiedKeys: resolved.unverifiedKeys });
+  },
+});
+```
+
+</details>
+
+## documents.applyStarterRuleTable
+
+Resolve a firm's reviewed Starter Rule Table (`StarterRuleTableItem`) with optional caller overrides, stage a Storybook determination pinning `libraryTemplateRef` (`id`, `revision`, `contentHash`), and optionally stamp `set_element_basis` onto target `elementIds` (per-field via `elementKeyMap`, or record-level) as one atomic previewable edit.
+
+```ts
+applyStarterRuleTable(ctx: ScriptContext, table: StarterRuleTableItem, spec: ApplyStarterRuleTableSpec): ApplyStarterRuleTableResult
+```
+
+Topics: firm library, starter rule table, apply starter rule table, storybook, determination, provenance, value basis, reviewed library item
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Apply reviewed firm starter rule table" });
+    const applied = documents.applyStarterRuleTable(ctx, { id: "starter_rule_table:firm:starter.warehouse_bay", key: "firm:starter.warehouse_bay", revision: 1, name: "Warehouse Bay Starter Defaults", templateKey: "warehouse_bay", unitSystem: "imperial", entries: [{ key: "bay.width", label: "Bay width", value: 40, unit: "ft", basis: "firm_standard", source: "Firm industrial planning guide", min: 20, max: 80 }, { key: "bay.clear_height", label: "Clear height", value: 32, unit: "ft", basis: "rule_of_thumb", source: "Preliminary racking clearance assumption", min: 14, max: 60 }] }, { decidedBy: "A. Engineer", overrides: { "bay.clear_height": { value: 36, basis: "owner_brief", source: "Owner brief §2.1" } } });
+    ctx.report("Applied starter rule table", { determinationId: applied.determinationId, summary: applied.resolution.summary, overridesApplied: applied.resolution.overridesApplied });
   },
 });
 ```

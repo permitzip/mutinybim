@@ -147,6 +147,23 @@ export type { ZoneAssemblyComparison, ZoneAssemblyFact, ZoneAssemblySource, Zone
 export type { SpaceRejoinEffect, SpaceRejoinList, SpaceRejoinReference, SpaceRejoinReview, SpaceRejoinSnapshot, SpaceRejoinSpec } from "./space-rejoin-review";
 export * from "./kit-documents";
 export type {
+  ApplyStarterRuleTableResult,
+  ApplyStarterRuleTableSpec,
+  ResolvedStarterRuleEntry,
+  ResolveStarterRuleTableSpec,
+  StarterRuleEntry,
+  StarterRuleEntryBasis,
+  StarterRuleOverride,
+  StarterRuleProvenanceRow,
+  StarterRuleScalar,
+  StarterRuleSubjectSpec,
+  StarterRuleTable,
+  StarterRuleTableHeader,
+  StarterRuleTableItem,
+  StarterRuleTableResolution,
+  StarterRuleUnitSystem,
+} from "./kit-starter-rule-table";
+export type {
   AsBuiltChangeCategory,
   AsBuiltDifferencesCounts,
   AsBuiltDifferencesReport,
