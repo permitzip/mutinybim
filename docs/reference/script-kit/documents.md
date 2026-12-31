@@ -181,7 +181,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.findUnderlayVectorMarks`](#documentsfindunderlayvectormarks): Find every copy of a chosen exemplar on a linked vector PDF page, or only inside a region (page points).
 - [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks.
 - [`documents.readDrawingSchedule`](#documentsreaddrawingschedule): Read a calibrated vector plan schedule by source column edges (left inclusive, right exclusive) and inclusive y range without the header.
-- [`documents.proposeCitedPdfHeadings`](#documentsproposecitedpdfheadings): Propose ordered schedule column headings and legend code/description entries from a cited linked vector PDF page (drawing_underlay), with exact page numbers, digests, bounding boxes in PDF points, confidence levels, and warnings.
+- [`documents.proposeCitedPdfHeadings`](#documentsproposecitedpdfheadings): Propose ordered schedule column headings and legend code/description entries from a cited vector PDF underlay (drawing_underlay), with exact sheet indices, digests, bounding boxes in PDF points, confidence levels, and warnings.
 - [`documents.applyCitedPdfHeadings`](#documentsapplycitedpdfheadings): Stage creating a cited static schedule table and/or cited legend table (and optional sheet placement via sheet, scheduleAt, legendAt) from a linked vector PDF page as one atomic, reviewable, single-undo edit.
 - [`documents.readDrawingTags`](#documentsreaddrawingtags): Reads tags like WC-1 from a scaled plan linked on a level: mark, model position and layer of each, and a count per mark.
 - [`documents.reviewSourceIntake`](#documentsreviewsourceintake): Review declared source mount candidates and copy/link destination conflicts without reading, renaming or writing source files.
@@ -8222,13 +8222,13 @@ export default defineScript({
 
 ## documents.proposeCitedPdfHeadings
 
-Propose ordered schedule column headings and legend code/description entries from a cited linked vector PDF page (drawing_underlay), with exact page numbers, digests, bounding boxes in PDF points, confidence levels, and warnings. Optionally scope with scheduleRegion, legendRegion, or layers. Read-only: changes nothing and fails closed on raster, text-less, or non-PDF underlays without guessing. Follow with documents.applyCitedPdfHeadings to stage both as one atomic edit. Example cited-pdf-schedule-legend.
+Propose ordered schedule column headings and legend code/description entries from a cited vector PDF underlay (drawing_underlay), with exact sheet indices, digests, bounding boxes in PDF points, confidence levels, and warnings. Optionally scope with scheduleRegion, legendRegion, or layers. Read-only: changes nothing and fails closed on raster, text-less, or non-PDF underlays without guessing. Follow with documents.applyCitedPdfHeadings to stage both as one atomic edit. Example cited-pdf-schedule-legend.
 
 ```ts
 proposeCitedPdfHeadings(ctx: ScriptContext, spec: ProposeCitedPdfHeadingsSpec): CitedPdfHeadingsProposal
 ```
 
-Topics: cited schedule headings, pdf schedule headings, pdf legend, propose schedule headings, vector PDF, underlay, schedule headings, legend entries, source citation, page citation, drawing_underlay
+Topics: cited schedule headings, pdf schedule headings, pdf legend, propose schedule headings, vector PDF, underlay, schedule headings, legend entries, source citation, drawing_underlay
 
 Search phrases: propose schedule headings from PDF, extract schedule headings and legend from PDF, cited PDF schedule headings, propose legend from vector PDF, read PDF table headings
 
