@@ -403,6 +403,7 @@ checks.openSpaceBoundaries :: openSpaceBoundaries(ctx: ScriptContext, spec: Open
 checks.orphanRuns :: orphanRuns(ctx: ScriptContext, options?: OrphanRunsOptions): OrphanRunsReport
 checks.partInventory :: partInventory(ctx: ScriptContext, spec: PartInventorySpec): PartInventoryReport
 checks.partialApplyPlan :: partialApplyPlan(ctx: ScriptContext, spec: { commands: readonly Record<string, unknown>[]; keep: readonly string[] }): { ok: boolean; same: boolean; changes: readonly { id: string; kind: string; label: string; status: "added" | "modified" | "removed"; kept: boolean }[]; kept: readonly string[]; dropped: readonly string[]; unknown: readonly string[]; missingDependencies: readonly { kept: string; needs: string }[]; problem?: string; writes: readonly { elementId: string; removed: boolean }[] }
+checks.placedPartFit :: placedPartFit(ctx: ScriptContext, spec: PlacedPartFitSpec): Promise<PartPlacementAnswer>
 checks.rebaseCommands :: rebaseCommands(ctx: ScriptContext, spec: { base: Record<string, unknown>; head?: Record<string, unknown>; commands: readonly Record<string, unknown>[]; overrideDeterminationIds?: readonly string[] }): { status: "clean" | "rebased" | "conflict"; baseRevision: number; headRevision: number; conflicts: readonly { stepIndex: number; commandType: string; code: string; message: string; elementIds: readonly string[]; blockingDeterminationIds: readonly string[]; canResolveWithOverride: boolean }[]; canAutoRebaseWithOverrides: boolean; allBlockingDeterminationIds: readonly string[] }
 checks.removeFloorFinishCoverage :: removeFloorFinishCoverage(ctx: ScriptContext, targetId: string): { readonly targetId: string }
 checks.removeOperation :: removeOperation(ctx: ScriptContext, partId: string, operationId: string): void
@@ -1214,7 +1215,7 @@ plumbing.markWetTee :: markWetTee(ctx: ScriptContext, spec: WetTeeStudy): string
 plumbing.moveStack :: moveStack(ctx: ScriptContext, spec: MoveStackSpec): MovedRiser
 plumbing.outfallReport :: outfallReport(ctx: ScriptContext, outfallOrOpts?: string | OutfallReportOptions, opts?: OutfallReportOptions): OutfallReport
 plumbing.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult
-plumbing.placeRoofScupper :: placeRoofScupper(ctx: ScriptContext, spec: { level: string; wall: string; along: Measure; outside: PlanPoint; kind?: "scupper" | "nozzle"; height: Measure; type?: string; cutWall?: boolean; mark?: string; id?: string }): PlacedPart & { readonly leader: ReturnType<PlacedPart["connector"]>; readonly opening: string | null }
+plumbing.placeRoofScupper :: placeRoofScupper(ctx: ScriptContext, spec: { level: string; wall: string; along: Measure; outside: PlanPoint; kind?: "scupper" | "nozzle"; height: Measure; type?: string; cutWall?: boolean; connection?: Measure; projection?: Measure; mark?: string; id?: string }): PlacedPart & { readonly leader: ReturnType<PlacedPart["connector"]>; readonly opening: string | null }
 plumbing.previewPipeGrade :: previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): PipeGradePreview
 plumbing.proposeCleanouts :: proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult
 plumbing.readFixtureSymbols :: readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead

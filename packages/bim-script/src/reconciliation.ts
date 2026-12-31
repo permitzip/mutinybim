@@ -22,6 +22,10 @@ export interface ReconciliationRequest {
   readonly destination?: number;
   readonly name?: string;
   readonly choices?: readonly ReconcileChoice[];
+  readonly state?: "new" | "ambiguous" | "match" | "accepted" | "updated" | "local edits" | "conflict";
+  readonly kind?: string;
+  readonly query?: string;
+  readonly focus?: "edits" | "conflicts" | "reference-only" | "dependencies" | "impacts" | "blocked";
   readonly offset?: number;
   readonly limit?: number;
 }
@@ -32,15 +36,23 @@ export interface ReconciliationCall {
   readonly values: Record<string, string | number | boolean>;
 }
 
+const filters = {
+  state: z.enum(["new", "ambiguous", "match", "accepted", "updated", "local edits", "conflict"]).optional(),
+  kind: z.string().trim().min(1).max(80).optional(),
+  query: z.string().trim().min(1).max(200).optional(),
+  focus: z.enum(["edits", "conflicts", "reference-only", "dependencies", "impacts", "blocked"]).optional(),
+};
+
 /** Each MCP value is scalar, with a 400 character limit. Keep one decision per key. */
 export const reconciliationValuesSchema = z.looseObject({
   source: reconciliationModelId,
   revision: revision.nullable().default(null),
   destination: revision.optional(),
   name: z.string().trim().min(1).max(72).optional(),
+  ...filters,
   offset: z.int().nonnegative().default(0),
   limit: z.int().min(1).max(50).default(20),
-}).transform(({ source, revision, destination, name, offset, limit, ...rest }, ctx) => {
+}).transform(({ source, revision, destination, name, state, kind, query, focus, offset, limit, ...rest }, ctx) => {
   const choices: ReconcileChoice[] = [];
   const assigned = new Set<string>();
   if (name && (revision === null || destination === undefined)) {
@@ -60,13 +72,13 @@ export const reconciliationValuesSchema = z.looseObject({
     assigned.add(object);
     choices.push({ id: object, action, ...(target !== true && { target: target === false ? null : target }) });
   }
-  return { source, revision, destination, name, choices, offset, limit };
+  return { source, revision, destination, name, choices, state, kind, query, focus, offset, limit };
 });
 
 export function reconciliationCall(modelId: string, request: ReconciliationRequest): ReconciliationCall {
   const checked = reconciliationSelection.extend({
     revision: revision.optional(), choices: reconciliationSelection.shape.choices.default([]),
-    offset: z.int().optional(), limit: z.int().optional(),
+    ...filters, offset: z.int().optional(), limit: z.int().optional(),
   }).safeParse(request);
   if (!checked.success || !reconciliationModelId.safeParse(modelId).success || modelId === checked.data.source)
     throw new ScriptBuildError("Choose distinct native Main models and check the reconciliation request.");
