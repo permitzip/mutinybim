@@ -2,7 +2,7 @@ import { organizationOf, phasesCoexist } from "../organization/model";
 import { openEndValueRefusal } from "../connections/open-end-values";
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
-import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
+import { authoredFieldValue, finish, guard, PLACE_PREFIX, refuse, sameValue, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { fineLengthText, lengthText, unitSystemOf } from "../display-units";
 import { roundVec } from "../geometry";
 import { activeClassRegistry } from "../registry";
@@ -15,6 +15,7 @@ import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm, store
 import { fieldValueProblem, withPackParameters, yieldingValueRefusal } from "../fields/pack-parameters";
 import { PACK_PARAMETER_KEY, PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_PACK_VALUES_FEATURE } from "../parts";
 import { KEYNOTE_FIELD } from "../annotation/keynotes";
+import { LAYOUT_POINT_NAME_ALIAS_KEY, LAYOUT_POINT_NAME_KEY, layoutPointNameValueRefusal } from "../datums/layout-points";
 import { glazingMaterialProblem, isKernelMaterialValueKey, validateKernelMaterialValue } from "../materials";
 import { runLabel } from "../routing/run-label";
 import type { RunFitting } from "../routing/types";
@@ -38,7 +39,8 @@ import "../placement/anchor-follow";
 import "../part-model/unit-gate";
 import { anchorCommandSchemas, executeAnchorCommand, isAnchorCommand } from "../placement/anchor-commands";
 import { elementTypeSize, starterElementType, starterTypeRecord } from "./starter-types";
-import { COLUMNS_HEAD_CUT_FEATURE, SLABS_EDGE_THICKENING_FEATURE, WALLS_CUTS_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "../contract-features";
+import { BEAMS_END_CUTS_FEATURE, COLUMNS_HEAD_CUT_FEATURE, SLABS_EDGE_THICKENING_FEATURE, WALLS_CUTS_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "../contract-features";
+import { BEAM_END_CUT_MAX_DEG, beamEndCutProblem, roundBeamEndCutDeg } from "./beam-prism";
 import { roundColumnHeadCut, validateColumnHeadCut } from "./column-prism";
 import { resolvedColumnSpan } from "../placement/top-tie";
 import { elementLevel } from "../surfaces/faces";
@@ -70,7 +72,7 @@ import { upgradeToElementCore } from "./upgrade";
 import { sectionParameterDetailedBy, sectionParameterFor } from "./section-parameter-point";
 import { ELEMENTS_LINKED_COPY_FEATURE, PARTS_LINKED_COPY_FEATURE } from "../reference-geometry/linked-copy-feature";
 import { storedField, storedFields } from "../stored-record";
-import { basisTable, KNOWN_BASIS_SOURCE_KINDS, VALUES_BASIS_FEATURE } from "../basis/types";
+import { basisTable, KNOWN_BASIS_SOURCE_KINDS, valueBasisSchema, VALUES_BASIS_FEATURE } from "../basis/types";
 
 /**
  * Typed-element commands: set an element's class, type, values or geometric
@@ -184,18 +186,7 @@ export const elementCommandSchemas = strictCommands([
     /** One value's key as the record stores it (`height`, `zz.risers`). Omit for the whole record. */
     key: z.string().max(REGISTRY_ID_MAX_LENGTH).regex(BASIS_KEY_PATTERN, "a value key (height, zz.risers)").optional(),
     /** Null clears this entry only. */
-    basis: z.object({
-      /** A registered rung (`assumed`, `calculated`, `measured`, a pack's `zz.rung`). */
-      maturity: paramKey,
-      source: z.object({
-        /** person, agent, calc, vendor_doc, survey, lidar or old_drawings. */
-        kind: paramKey,
-        ref: z.string().trim().min(1).max(500).optional(),
-      }).strict().optional(),
-      confidence: z.enum(["high", "medium", "low"]).optional(),
-      /** ISO 8601. */
-      at: z.iso.datetime({ offset: true }).optional(),
-    }).strict().nullable(),
+    basis: valueBasisSchema.nullable(),
   }),
   z.object({
     type: z.literal("set_element_values"),
@@ -309,6 +300,15 @@ export const elementCommandSchemas = strictCommands([
     measured: z.enum(BEAM_DEPTH_MEASURES).optional(),
     /** The stated depth, mm, of a rectangular beam. A beam with a catalogue section or an outline takes its depth from that. Absent: unchanged. */
     depthMm: z.number().positive().max(20_000).optional(),
+  }),
+  z.object({
+    type: z.literal("set_beam_end_cuts"),
+    /** Rectangular beams whose plan end-mitre angles are updated in place. */
+    elementIds: z.array(idSchema).min(1).max(MAX_IDS),
+    /** Plan mitre angle at the start end, degrees from square ([-60, 60]; null or 0 restores square; absent leaves unchanged). */
+    startCutDeg: z.number().finite().min(-BEAM_END_CUT_MAX_DEG).max(BEAM_END_CUT_MAX_DEG).nullable().optional(),
+    /** Plan mitre angle at the end, degrees from square ([-60, 60]; null or 0 restores square; absent leaves unchanged). */
+    endCutDeg: z.number().finite().min(-BEAM_END_CUT_MAX_DEG).max(BEAM_END_CUT_MAX_DEG).nullable().optional(),
   }),
   z.object({
     type: z.literal("set_opening_size"),
@@ -506,6 +506,9 @@ function packPartValueRefusal(model: ModelState, part: PartInstance, key: string
     if (typeof value !== "string") return "Keynote must be text";
     return value.length <= 24 ? null : "Keynote must be at most 24 characters";
   }
+  if (key === LAYOUT_POINT_NAME_KEY || key === LAYOUT_POINT_NAME_ALIAS_KEY) {
+    return layoutPointNameValueRefusal(value);
+  }
   if (isKernelMaterialValueKey(key)) {
     return validateKernelMaterialValue(key, value);
   }
@@ -533,6 +536,14 @@ const SLAB_THICKNESS_KEYS = new Set(["thickness", "thicknessMm", "thickness_mm",
  * any pack-kind `validateValues` guard registered on `kernel.element_kind`.
  */
 function geometryValueRefusal(el: BimElement, incoming: Readonly<Record<string, ParamValue | null>>, elements: Readonly<Record<string, BimElement>>): string | null {
+  if (LAYOUT_POINT_NAME_KEY in incoming) {
+    const why = layoutPointNameValueRefusal(incoming[LAYOUT_POINT_NAME_KEY]);
+    if (why) return why;
+  }
+  if (LAYOUT_POINT_NAME_ALIAS_KEY in incoming) {
+    const why = layoutPointNameValueRefusal(incoming[LAYOUT_POINT_NAME_ALIAS_KEY]);
+    if (why) return why;
+  }
   const keys = Object.keys(incoming);
   if (el.kind === "opening") {
     for (const k of keys) {
@@ -1144,6 +1155,58 @@ function createElementType(reader: TrackedReader, working: Record<string, BimEle
   return finish(reader, working, [id], [], () => [], { summary: [`Made the type ${command.name}`] });
 }
 
+/** The fields a command sets on purpose, and those it may also change on the way (a type brings its thickness). */
+function fieldsChosenBy(command: ElementCommand): { readonly set: readonly string[]; readonly carried?: readonly string[] } {
+  switch (command.type) {
+    case "set_element_class":
+      return { set: ["classId"] };
+    case "set_element_type":
+      return { set: ["typeId"], carried: ["thickness", "depthMm", "width", "height"] };
+    case "set_element_thickness":
+      return { set: ["thickness"] };
+    case "set_element_placement":
+      return { set: ["placement"], carried: ["start", "end", "height"] };
+    case "set_beam_depth":
+      return { set: [...(command.depthMm === undefined ? [] : ["depthMm"]), ...(command.measured === undefined ? [] : ["depthMeasured"])] };
+    default:
+      return { set: [] };
+  }
+}
+
+/** The fields an add-on's own move changed on its record: a roof's outline and holes, a stair's ends and tread. */
+function fieldsMovedBy(was: BimElement, now: BimElement): string[] {
+  const before = storedFields(was), after = storedFields(now);
+  const differs = (a: unknown, b: unknown): boolean => canonicalJson(a ?? null) !== canonicalJson(b ?? null);
+  const names = (a: object, b: object): string[] => [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
+  const moved = names(before, after).flatMap((name) => {
+    if (name === "version" || name === "authoredRev" || !differs(before[name], after[name])) return [];
+    if (name !== "values") return [`${PLACE_PREFIX}${name}`];
+    const a = storedFields(before.values ?? {}), b = storedFields(after.values ?? {});
+    return names(a, b).filter((key) => differs(a[key], b[key])).map((key) => `values.${key}`);
+  });
+  // A value that would put the record somewhere else belongs to the move, even one the record doesn't have yet.
+  return moved.length === 0 ? moved : [...new Set([...moved, ...(kindRowOf(now.kind)?.create?.placeValues ?? []).map((key) => `values.${key}`)])];
+}
+
+/** Values that would replace what this command chose: a beam's named section brings a depth of its own. */
+function valuesOverriding(command: ElementCommand, el: BimElement): string[] {
+  return command.type === "set_beam_depth" && command.depthMm !== undefined ? memberSectionFields(el).map((key) => `values.${key}`) : [];
+}
+
+/** What this command chose, as saved: a competing choice on the same field then conflicts instead of replacing it. */
+function choicesOf(command: ElementCommand, before: ModelState["elements"], after: ModelState["elements"], ids: readonly string[]): AuthoredWrite[] {
+  const { set, carried = [] } = fieldsChosenBy(command);
+  return ids.flatMap((id) => {
+    const was = before[id], now = after[id];
+    if (!was || !now) return [];
+    if (command.type === "set_element_placement" && !isCoreElement(now)) {
+      return fieldsMovedBy(was, now).map((field) => ({ elementId: now.id, field, value: authoredFieldValue(now, field) ?? null }));
+    }
+    const changed = carried.filter((field) => !sameValue(authoredFieldValue(was, field), authoredFieldValue(now, field)));
+    return [...set, ...changed, ...valuesOverriding(command, now)].map((field) => ({ elementId: now.id, field, value: authoredFieldValue(now, field) ?? null }));
+  });
+}
+
 export function executeElementCommand(model: ModelState, command: ElementCommand, context: ElementCommandContext = {}): ExecuteResult {
   return guard(() => {
     const reader = new TrackedReader(model);
@@ -1585,6 +1648,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             reader.find(member.id);
             writable(member);
             write(member, current(next));
+            // The section reaches this beam through its type, so it conflicts with a depth someone else gave the beam itself.
+            if (next.kind === "beam" && member.kind === "beam" && next.depthMm !== member.depthMm) valueWrites.push({ elementId: next.id, field: "depthMm", value: next.depthMm ?? null });
           }
         }
         // Removing an override may expose an incompatible inherited weight. Check
@@ -1712,6 +1777,32 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         summary = targets.length === 1 && first ? `${coreElementName(first)}'s depth: ${what}` : `Set the depth of ${plural(targets.length, "beam")}: ${what}`;
         break;
       }
+      case "set_beam_end_cuts": {
+        if (command.startCutDeg === undefined && command.endCutDeg === undefined) {
+          refuse("invalid_value", "Give startCutDeg, endCutDeg, or both");
+        }
+        if (!peerReads(BEAMS_END_CUTS_FEATURE)) {
+          refuse("invalid_value", "Beam plan end cuts require every connected peer to support beams:end_cuts. Nothing changed.");
+        }
+        const targets = core();
+        for (const el of targets) {
+          const base = current(el);
+          if (base.kind !== "beam") refuse("wrong_kind", `${coreElementName(el)} isn't a beam; set_beam_end_cuts changes beams only`, [el.id]);
+          const nextStart = command.startCutDeg === undefined ? roundBeamEndCutDeg(base.startCutDeg) : roundBeamEndCutDeg(command.startCutDeg);
+          const nextEnd = command.endCutDeg === undefined ? roundBeamEndCutDeg(base.endCutDeg) : roundBeamEndCutDeg(command.endCutDeg);
+          const problem = beamEndCutProblem(base, working, nextStart, nextEnd);
+          if (problem) refuse("invalid_value", problem, [el.id]);
+          const { startCutDeg: _s, endCutDeg: _e, ...rest } = base;
+          write(el, {
+            ...rest,
+            ...(nextStart !== undefined ? { startCutDeg: nextStart } : {}),
+            ...(nextEnd !== undefined ? { endCutDeg: nextEnd } : {}),
+          });
+        }
+        const first = targets[0];
+        summary = targets.length === 1 && first ? `Updated end cuts on ${coreElementName(first)}` : `Updated end cuts on ${plural(targets.length, "beam")}`;
+        break;
+      }
       case "set_opening_size": {
         if (command.widthMm === undefined && command.heightMm === undefined) refuse("invalid_value", "Give the new width, the new height, or both");
         const units = unitSystemOf(model);
@@ -1762,7 +1853,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         return withLockChange(touched, () => finish(reader, working, touched, [], () => [], { summary: [summary] }));
       }
     }
-    return finish(reader, working, touched, valueWrites, () => [], { summary: [summary] });
+    return finish(reader, working, touched, [...valueWrites, ...choicesOf(command, model.elements, working, ids)], () => [], { summary: [summary] });
   });
 }
 

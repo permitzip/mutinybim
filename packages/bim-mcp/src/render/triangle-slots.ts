@@ -8,7 +8,8 @@ export function retainedBoundary(slots: Uint32Array | null, boundary: number): n
   let hi = slots.length;
   while (lo < hi) {
     const mid = lo + Math.floor((hi - lo) / 2);
-    if (slots[mid]! < boundary) lo = mid + 1;
+    const slot = slots[mid];
+    if (slot !== undefined && slot < boundary) lo = mid + 1;
     else hi = mid;
   }
   return lo;

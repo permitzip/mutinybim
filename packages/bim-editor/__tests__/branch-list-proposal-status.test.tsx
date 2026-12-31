@@ -1,7 +1,9 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import type { BranchRef } from '@permitzip/bim-kernel'
-import type { BranchRequest, BranchServerMessage } from '@permitzip/bim-sync'
+import { toast } from 'sonner'
+import { Button } from '@permitzip/bim-ui'
+import type { BranchRequest, BranchServerMessage, PullRequestView } from '@permitzip/bim-sync'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
 import { jsonAnswer } from '../src/host/local-data'
@@ -379,4 +381,120 @@ it('groups my open branches first and labels people from the current review resp
   expect(rows[12]).toHaveTextContent('Layout 9')
   expect(rows[13]).toHaveTextContent('Closed')
   expect(menu).not.toHaveTextContent('agent:')
+})
+
+const assigned: PullRequestView = {
+  id: 'discussion', proposalId: 'old-approval-id', number: 5, version: 2, status: 'open',
+  title: 'West hall layout', body: '', author: { id: 'author', name: 'Sam' },
+  createdAt: PROPOSED.createdAt, updatedAt: PROPOSED.createdAt, branchId: PROPOSED.branchId,
+  branchName: PROPOSED.name, branchHead: 11, mainHead: 10, targetName: 'Main', targetId: null, baseRevision: 10,
+  reviewers: [{ id: 'me', name: 'Jo', state: 'pending' }], checks: null, blockers: ['Review needed'],
+  elementIds: [], threads: [], events: [], canReview: true, canManage: false, canComment: true, canMerge: false,
+}
+
+function showReviewHeader(pulls: PullRequestView[]) {
+  const server = serverChannel([PLAIN, PROPOSED])
+  const local = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync', userId: 'me' })
+  const request = jest.fn(async () => ({ viewerId: 'me', canConfigure: false, pulls, candidates: [] }))
+  const host = { ...local, data: { ...local.data, pullRequests: { request } } }
+  const openPull = jest.fn()
+  const header = (key: number) => <EditorHostProvider host={host}><TooltipProvider>
+    <BranchHeader channel={server.channel} connected canEdit revision={10} versions={[]} projectId="demo" onOpenPullRequest={openPull} proposalsRefreshKey={key} />
+  </TooltipProvider></EditorHostProvider>
+  const { rerender } = render(header(0))
+  return { request, openPull, setKey: (key: number) => rerender(header(key)) }
+}
+
+test('the approval notice and badge open the assigned discussion, sharing the branch list read', async () => {
+  const info = jest.spyOn(toast, 'info').mockReturnValue('notice')
+  try {
+    const { request, openPull } = showReviewHeader([
+      { ...assigned, id: 'draft', status: 'draft' },
+      { ...assigned, id: 'approved', reviewers: [{ id: 'me', name: 'Jo', state: 'approved' }] },
+      { ...assigned, id: 'another', reviewers: [{ id: 'other', name: 'Lee', state: 'pending' }] },
+      assigned,
+    ])
+    const badge = await screen.findByTestId('merge-approvals-badge')
+    expect(badge).toHaveTextContent('1')
+    fireEvent.click(badge)
+    expect(openPull).toHaveBeenCalledWith('discussion')
+    const action = info.mock.calls[0]?.[1]?.action
+    if (!action || typeof action !== 'object' || !('onClick' in action)) throw new Error('Expected review action')
+    expect(action.label).toContain('#5')
+    fireEvent.click(render(<Button onClick={action.onClick}>Open review</Button>).getByText('Open review'))
+    expect(openPull.mock.calls).toEqual([['discussion'], ['discussion']])
+    expect(request.mock.calls).toEqual([[{ action: 'pullList' }]])
+  } finally {
+    info.mockRestore()
+  }
+})
+
+test('several pending reviews offer direct links to each discussion', async () => {
+  const second = { ...assigned, branchId: PLAIN.branchId, id: 'second', number: 9, title: 'East hall layout' }
+  const { openPull } = showReviewHeader([assigned, second])
+  expect(await screen.findByTestId('merge-approvals-badge')).toHaveTextContent('2')
+  const menu = await openMenu(/Pull requests waiting for your review/)
+  fireEvent.click(within(menu).getByText(/East hall layout/))
+  expect(openPull).toHaveBeenCalledWith('second')
+})
+
+test('opening the review desk does not start a duplicate header read and leaving it refreshes the badges', async () => {
+  const { request, setKey } = showReviewHeader([assigned])
+  await screen.findByTestId('merge-approvals-badge')
+  setKey(-1)
+  expect(request).toHaveBeenCalledTimes(1)
+  setKey(0)
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+})
+
+test('#1492 observer on an open branch refreshes cleanly when merged elsewhere without listing errors and can return to Main', async () => {
+  const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    let active: BranchRef = { ...PROPOSED }
+    let listed: BranchRef[] = [active, PLAIN]
+    let listCalls = 0
+    const channel: BranchChannel = {
+      branchesAvailable: () => true,
+      mergeIntoAvailable: () => false,
+      branch: () => active,
+      request: async () => {
+        listCalls += 1
+        return { type: 'branches', requestId: `r-${listCalls}`, branches: [...listed] }
+      },
+    }
+    const local = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync', userId: 'me' })
+    const host = { ...local, data: { ...local.data, responsibilities: { ...local.data.responsibilities!,
+      merges: async () => jsonAnswer({ modelId: 'demo', viewerId: 'me', powers: {}, proposals: [] }),
+    } } }
+    const onPersonChose = jest.fn()
+    const ui = (canEdit: boolean) => (
+      <EditorHostProvider host={host}>
+        <TooltipProvider>
+          <BranchHeader channel={channel} connected canEdit={canEdit} revision={11} versions={[]} projectId="demo" onPersonChose={onPersonChose} />
+        </TooltipProvider>
+      </EditorHostProvider>
+    )
+    const { rerender } = render(ui(true))
+    await waitFor(() => expect(listCalls).toBe(1))
+    expect(screen.getByRole('status')).toHaveTextContent('Main is not changed.')
+
+    // Another editor merges the branch: socket stays connected, branch transitions to merged,
+    // write access downgrades to view-only, and BranchHeader refreshes branch_list cleanly.
+    active = { ...PROPOSED, state: 'merged' }
+    listed = [active, PLAIN]
+    rerender(ui(false))
+
+    await waitFor(() => expect(listCalls).toBe(2))
+    const banner = screen.getByRole('status')
+    expect(banner).toHaveTextContent('This branch was merged. Start a new branch to keep working.')
+    expect(banner).not.toHaveTextContent('Main is not changed.')
+    expect(within(banner).queryByTestId('branch-update-from-main')).toBeNull()
+    expect(within(banner).queryByTestId('branch-propose-merge')).toBeNull()
+    expect(consoleError).not.toHaveBeenCalled()
+
+    fireEvent.click(within(banner).getByRole('button', { name: 'Back to Main' }))
+    expect(onPersonChose).toHaveBeenCalledWith(null)
+  } finally {
+    consoleError.mockRestore()
+  }
 })

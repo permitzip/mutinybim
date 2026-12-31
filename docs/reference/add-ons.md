@@ -26,7 +26,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Catalog record types | 6 |
 | Commands | 2 |
 | Connection fields | 3 |
-| Demand rule sets | 12 |
+| Demand rule sets | 14 |
 | Derived-zone rules | 1 |
 | Design limit defaults | 7 |
 | Diagram graphs | 3 |
@@ -40,13 +40,13 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
-| Lint rules | 24 |
+| Lint rules | 25 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 34 |
-| Parameter sets | 8 |
+| Pack reads | 35 |
+| Parameter sets | 9 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
@@ -67,14 +67,15 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 4 |
+| Add-on library rows | 5 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 134 |
-| Calculation sheets | 10 |
-| Calculations | 16 |
+| Built-in part types | 137 |
+| Calculation sheets | 11 |
+| Calculations | 17 |
 | Catalog record types | 2 |
 | Commands | 4 |
+| Connection fields | 2 |
 | Connection quantity checks | 1 |
 | Connector end types | 20 |
 | Design limit defaults | 9 |
@@ -87,16 +88,16 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Field resolvers | 4 |
 | Fitting families | 67 |
 | Form schedules | 3 |
-| Gravity outfalls | 1 |
+| Gravity outfalls | 2 |
 | Linked model categories in plans | 2 |
 | Lint rules | 45 |
 | Load sections | 3 |
 | Materials | 18 |
-| Measure rules | 1 |
+| Measure rules | 2 |
 | Network adapters | 1 |
 | Network couplings | 1 |
-| Pack reads | 9 |
-| Parameter sets | 1 |
+| Pack reads | 10 |
+| Parameter sets | 2 |
 | Pipe products | 16 |
 | Pipe run checks | 2 |
 | Proposers | 1 |
@@ -106,7 +107,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Services that allow intentional open ends | 2 |
 | Services that branch off other services | 2 |
 | Sheet chart kinds | 2 |
-| Starter connection types | 92 |
+| Starter connection types | 94 |
 | System words | 1 |
 | Tag style presets | 10 |
 | Values a guest's walk reads | 1 |
@@ -123,14 +124,14 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 7 |
 | Block tables | 7 |
 | Built-in part types | 44 |
-| Calculation sheets | 5 |
-| Calculations | 24 |
+| Calculation sheets | 8 |
+| Calculations | 27 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
 | Chart data sources | 5 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
-| Commands | 10 |
+| Commands | 11 |
 | Connector end types | 7 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |
@@ -138,8 +139,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Diagram graphs | 12 |
 | Diagram layouts | 12 |
 | Disciplines | 2 |
-| Element classes | 3 |
-| Element kinds | 9 |
+| Element classes | 4 |
+| Element kinds | 10 |
 | Export formats | 1 |
 | Field providers | 5 |
 | Field resolvers | 1 |
@@ -151,7 +152,9 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Load save checks | 1 |
 | Load sections | 1 |
 | Materials | 7 |
-| Measure rules | 1 |
+| Measure rules | 2 |
+| Metric reads | 3 |
+| Metrics package sections | 1 |
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Occupant density tables | 1 |
@@ -183,6 +186,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 
 | What it contributes | Items |
 | --- | --- |
+| Built-in part types | 3 |
 | Disciplines | 3 |
 | Form schedules | 1 |
 | Linked model categories in plans | 1 |
@@ -202,7 +206,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 4 |
-| Calculation sheets | 21 |
+| Calculation sheets | 22 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 20 |
@@ -212,10 +216,11 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
-| Lint rules | 28 |
+| Lint rules | 30 |
 | Material layer sets | 9 |
 | Materials | 43 |
 | Measure rules | 2 |
+| Open-state obstacles for hosted openings | 1 |
 | Pack reads | 1 |
 | Parameter sets | 3 |
 | Plan graphics by class | 4 |
@@ -240,8 +245,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Bodies by class | 26 |
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
-| Calculation sheets | 35 |
-| Calculations | 53 |
+| Calculation sheets | 47 |
+| Calculations | 65 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
@@ -255,11 +260,11 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 59 |
+| Lint rules | 60 |
 | Materials | 12 |
 | Measure rules | 9 |
 | Network adapters | 1 |
-| Pack reads | 2 |
+| Pack reads | 3 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
@@ -287,9 +292,9 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Add-on library rows | 11 |
 | Block dependencies | 1 |
 | Built-in part types | 17 |
-| Calculation sheets | 12 |
-| Calculations | 17 |
-| Commands | 14 |
+| Calculation sheets | 14 |
+| Calculations | 19 |
+| Commands | 15 |
 | Element classes | 56 |
 | Element kinds | 10 |
 | Existing conditions | 2 |
@@ -300,7 +305,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 7 |
 | Network adapters | 1 |
-| Pack reads | 32 |
+| Pack reads | 38 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 3 |

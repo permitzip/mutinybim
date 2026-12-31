@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { availableParallelism } from "node:os";
 import {
+  draftElements,
   kindRowOf,
+  terrainRecords,
   mergeViewAtmosphere,
   resolveViewElement,
   sampleCameraPath,
@@ -247,6 +249,18 @@ function stillCamera(model: ModelState, job: Extract<PresentationRenderJob, { ki
  */
 const STILL_GROUND_DROP_MM = 3;
 
+/** Apply the saved view's terrain switch before extraction, so hidden ground
+ * also leaves the still's bounds and triangle budget. Keep export and the saved view untouched. */
+function withoutTerrain(model: ModelState, view: ViewElement): ModelState {
+  const terrain = terrainRecords(model.elements);
+  if (!terrain.length) return model;
+  const hidden = new Set(view.props?.hiddenElementIds);
+  for (const surface of terrain) hidden.add(surface.id);
+  const elements = draftElements(model.elements);
+  elements[view.id] = { ...view, props: { ...view.props, hiddenElementIds: [...hidden] } };
+  return { ...model, elements };
+}
+
 /** Kept outside the crop box, mm: more than the ground drop and a shadow ray's start offset. The tracer clips to the box itself. */
 const CROP_MARGIN_MM = 10;
 
@@ -469,18 +483,20 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
   const maxTriangles = Math.min(options.maxTriangles ?? PRESENTATION_RENDER_LIMITS.maxTriangles, PRESENTATION_RENDER_LIMITS.maxTriangles);
   // Modeled parts are traced from their solids: every host (this machine, the hosted app, a render machine) loads the engine here first.
   const engineWords = await solidEngineFor(model, options.solidEngine);
-  const { mesh, bounds, warnings, skippedNoGeometry, glowingTriangles: emitters } = traceMeshOf(model, view, threads > 1, maxTriangles);
-  if (!bounds) {
+  const base = view?.props?.atmosphere;
+  const stillLook = job.kind === "still" ? mergeViewAtmosphere(base, job.atmosphere) : undefined;
+  const sceneModel = view && stillLook?.siteContext?.terrain === false ? withoutTerrain(model, view) : model;
+  const { mesh, bounds, warnings, skippedNoGeometry, glowingTriangles: emitters } = traceMeshOf(sceneModel, view, threads > 1, maxTriangles);
+  if (!bounds || (mesh.indices.length === 0 && mesh.wholeDiagonalMm === undefined)) {
     if (view) throw new RenderJobError(`3D view "${view.name}" has no visible geometry. Check its visibility settings. Nothing was rendered.`);
     throw new RenderJobError("The saved model has nothing to render: no element has 3D geometry. Nothing was rendered.");
   }
-  const base = mergeViewAtmosphere(view?.props?.atmosphere, undefined);
   const frames: RenderFrameSpec[] = [];
   let lightWords: string;
   let camera: TraceCamera | undefined;
   if (job.kind === "still") {
     camera = stillCamera(model, job, view, bounds);
-    const light = renderLighting(model, mergeViewAtmosphere(base, job.atmosphere));
+    const light = renderLighting(model, stillLook);
     lightWords = light.words;
     frames.push({ camera, lighting: light.lighting });
   } else {

@@ -1,13 +1,14 @@
-import { activeClassRegistry, FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, MESH_GEOMETRY, OUTLINE_WITH_HOLES, TOP_CUTS, matchesStatedRunLength, paramUnitBinding, pipeMaterialWordKey, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type IfcKeptMeasure, type IfcKeptProperty, type IfcKeptQuantityKind, type IfcKeptScalar, type IfcKeptSet, type IfcKeptValue, type ParamValue, type ImportPoint, type ImportMesh } from "@permitzip/bim-kernel";
+import { activeClassRegistry, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, MESH_GEOMETRY, matchesStatedRunLength, paramUnitBinding, pipeMaterialWordKey, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type IfcKeptMeasure, type IfcKeptProperty, type IfcKeptQuantityKind, type IfcKeptScalar, type IfcKeptSet, type IfcKeptValue, type ParamValue, type ImportPoint, type ImportMesh, type ImportWholeRef } from "@permitzip/bim-kernel";
 import { UNITS, parameterUnit, fromCanonical, fromSI, isUnitCode, kindsOfUnit, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { isIfcGuid } from "../guid";
-import { boxClass, generalEntitiesOf, isPhysicalEntity, PIECED_ENTITIES } from "../mapping";
+import { boxClass, generalEntitiesOf, isPhysicalEntity, PIECED_ENTITIES, refinedComponentCategory } from "../mapping";
 import { collectSpatialLevels, FACILITY_PART_STEP_TYPES, FACILITY_ROOT_STEP_TYPES } from "../facility-tree";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
 import { fittingMakeOf } from "../fitting-params";
 import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-evidence";
 import { SYSTEM_PIPE_PLAN_HEADINGS, readSystemPipePlanHeadings } from "../system-heading-evidence";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, THERMAL_UNIT_TYPE, glassLabel, glassLayerCount, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "../glazing-pset";
+import { decodeHandoverDurationYears, handoverPartParameter, isDerivedHandoverProperty, isDurationHandoverProperty } from "../warranty-pset";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
 import { CONNECTOR_KIND, CONNECTOR_SET, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
 import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
@@ -16,12 +17,14 @@ import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, IDENTITY, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 import { boxEvidence, pieceEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
+import { cutsUnread } from "./side-cuts";
 import { buildAlignmentNestsIndex, readSemanticAlignment, resolveLinearStation, type AlignmentCurveCache } from "./alignment-reader";
 import { refs, str } from "./step-values";
 import { classificationRefsByObject } from "./classification-refs";
+import { readWorkSchedules } from "./work-schedule";
 import { isLayerMaterial, readMaterialLayers } from "./material-layers";
 import { readOneMaterial } from "./material-style";
-import { revitNominalMm, revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
+import { namedFlexible, revitNominalMm, revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
 
 /** Read as "its shape is …": a faced box whose stated length names none of its edges, or more than one. */
 const FACED_BOX_UNREAD = "a box of flat faces, and the file states no length that is one of its edges alone, so which way it runs is unknown";
@@ -595,61 +598,59 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       else if (made === "IFCROOF" || isFlightOrLanding(file.entities.get(id))) parts.add(part);
     }
   }
-  // A shapeless curtain wall is absent from the products passed to the kernel.
-  // Resolve its identity before that filtering, including collisions with other products.
-  const curtainWalls = new Map<string, number>();
-  for (const wall of all("IFCCURTAINWALL")) {
-    const id = globalIdOf(wall);
-    if (isIfcGuid(id)) curtainWalls.set(id, wall.id);
+  // A shapeless whole can be absent from the products passed to the kernel.
+  // Check GlobalIds against all rows once, including groups and spatial containers.
+  const wholes = new Set(parent.values());
+  const wholeGuids = new Map<string, number>();
+  for (const id of wholes) {
+    const row = file.entities.get(id);
+    const guid = row ? globalIdOf(row) : null;
+    if (isIfcGuid(guid)) wholeGuids.set(guid, id);
   }
-  if (curtainWalls.size) {
-    // GlobalIds also identify groups and spatial containers. Check the first
-    // attribute directly to avoid allocating a second list of rooted entities.
+  if (wholeGuids.size) {
     for (const row of file.entities.values()) {
-      const id = globalIdOf(row);
-      if (id && curtainWalls.has(id) && curtainWalls.get(id) !== row.id) curtainWalls.delete(id);
+      const guid = globalIdOf(row);
+      if (guid && wholeGuids.has(guid) && wholeGuids.get(guid) !== row.id) wholeGuids.delete(guid);
     }
   }
-  // Share work across deep assemblies. null means no curtain wall, false an
-  // uncertain path (also the provisional value for detecting a cycle).
-  const curtainByAncestor = new Map<number, string | null | false>();
-  const curtainWallOf = (id: number): string | null => {
-    if (!curtainWalls.size || uncertainParent.has(id) || !parent.has(id)) return null;
-    const path: number[] = [];
-    let at = parent.get(id);
-    while (at !== undefined && !curtainByAncestor.has(at)) {
-      curtainByAncestor.set(at, false);
-      path.push(at);
-      at = parent.get(at);
-    }
-    const known = at === undefined ? null : curtainByAncestor.get(at);
-    let owner: string | null | false = known === undefined ? false : known;
-    for (let stepId = path.pop(); stepId !== undefined; stepId = path.pop()) {
-      const row = file.entities.get(stepId);
-      if (!row || uncertainParent.has(stepId)) owner = false;
-      else if (row.type === "IFCCURTAINWALL") {
-        const guid = globalIdOf(row);
-        owner = owner === null && guid && curtainWalls.get(guid) === stepId ? guid : false;
+
+  // Trace each shared path once per policy, regardless of STEP order or depth.
+  // null means no owner. false marks an uncertain path, including cycles.
+  function aggregateOwner<T extends string | number>(choose: (step: ReadEntity, above: T | null) => T | null | false) {
+    const memo = new Map<number, T | null | false>();
+    return (id: number): T | null | false => {
+      if (uncertainParent.has(id)) return false;
+      let at = parent.get(id);
+      const path: number[] = [];
+      while (at !== undefined && !memo.has(at)) {
+        memo.set(at, false);
+        path.push(at);
+        at = parent.get(at);
       }
-      curtainByAncestor.set(stepId, owner);
-    }
-    return owner || null;
-  };
+      const known = at === undefined ? null : memo.get(at);
+      let owner: T | null | false = known === undefined ? false : known;
+      for (let step = path.pop(); step !== undefined; step = path.pop()) {
+        const row = file.entities.get(step);
+        owner = owner === false || !row || uncertainParent.has(step) ? false : choose(row, owner);
+        memo.set(step, owner);
+      }
+      return owner;
+    };
+  }
+  const curtainWallOf = aggregateOwner<string>((row, above) => {
+    if (row.type !== "IFCCURTAINWALL") return above;
+    const guid = globalIdOf(row);
+    return above === null && guid && wholeGuids.get(guid) === row.id ? guid : false;
+  });
+  const stairOf = aggregateOwner<number>((row, above) => {
+    if (row.type !== "IFCSTAIR") return above;
+    const guid = globalIdOf(row);
+    return above === null && guid && wholeGuids.get(guid) === row.id ? row.id : false;
+  });
   const stairsOfFlights = new Set<number>();
   for (const [child, whole] of parent) if (madeParts.has(whole) && file.entities.get(child)?.type === "IFCSTAIRFLIGHT") stairsOfFlights.add(whole);
-  // An element other elements are aggregated into (a curtain wall, a ramp, a roof of slabs) is what they make up.
-  const wholes = new Set(parent.values());
   const drawnWholes = new Set<number>();
-  const layers = new Map<number, number>();
-  /** Whether a whole this is part of has a shape of its own (a wall drawn as one solid and again as its layers): the part is drawn already. */
-  const drawnByWhole = (id: number): boolean => {
-    const seen = new Set<number>();
-    for (let at = parent.get(id); at !== undefined && !seen.has(at); at = parent.get(at)) {
-      seen.add(at);
-      if (drawnWholes.has(at)) return true;
-    }
-    return false;
-  };
+  const aggregatedProducts = new Map<number, number>();
   const container = new Map<number, number>();
   const containedContainerIds = new Set<number>();
   /** Object evidence only: each product's explicit containments, so one stated twice (or once in a malformed list) stays unread. */
@@ -717,6 +718,17 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     if (!whole || storeyIds.has(id) || !isPhysicalEntity(whole.type)) continue;
     if (geo.hasBody(whole.args[6]) || refs(typeOf.get(id)?.args[6]).some((m) => geo.isBody(file.entities.get(m)?.args[1]))) drawnWholes.add(id);
   }
+  const wholeIdentity = (stepId: number): ImportWholeRef | null => {
+    const row = file.entities.get(stepId);
+    if (!row || NOT_PRODUCTS.has(row.type) || storeyIds.has(stepId) || groupIds.has(stepId)) return null;
+    if (row.type === "IFCPROJECT" || row.type === "IFCSPACE" || row.type === "IFCEXTERNALSPATIALELEMENT" || row.type.startsWith("IFCSPATIAL")) return null;
+    const id = globalIdOf(row);
+    if (!id || wholeGuids.get(id) !== stepId) return null;
+    const written = schemaEntity(row.type);
+    const entity = specificEntityOf(written, typeOf.get(stepId)?.type) ?? written;
+    const name = str(row.args[2])?.trim() || null;
+    return { sourceId: id, entity, name };
+  };
   const psetsOf = new Map<number, number[]>();
   for (const r of all("IFCRELDEFINESBYPROPERTIES")) for (const o of refs(r.args[4])) psetsOf.set(o, [...(psetsOf.get(o) ?? []), ...refs(r.args[5])]);
   const voidHost = new Map<number, number>();
@@ -1435,10 +1447,18 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     let unnamed = 0;
     for (const r of read) {
       if (isParameterKeysSet(r.set)) continue;
-      const parameter: ImportValueParameter | null = keyAt?.(r) ?? baselinePartParameter(r.set, r.name);
+      const parameter: ImportValueParameter | null = keyAt?.(r) ?? baselinePartParameter(r.set, r.name) ?? handoverPartParameter(r.set, r.name);
       if (!parameter) {
-        if (r.quantity === null && (!r.set.startsWith(OWN_SETS) || r.set === UNMAPPED_PARAMETER_SET)) unnamed += 1;
+        if (r.quantity === null && (!r.set.startsWith(OWN_SETS) || r.set === UNMAPPED_PARAMETER_SET) && !isDerivedHandoverProperty(r.set, r.name)) unnamed += 1;
         continue;
+      }
+      if (isDurationHandoverProperty(r.set, r.name) && parameter.kind === "number") {
+        const years = decodeHandoverDurationYears(r.value, r.unit !== null, r.unitNamed);
+        if (years !== null) {
+          const unit = unstatedUnit(parameter);
+          values.push({ set: r.set, property: r.name, value: years, ...(unit ? { unit } : {}), parameter });
+          continue;
+        }
       }
       if (typeof r.value !== "number") {
         values.push({ set: r.set, property: r.name, value: r.value, parameter });
@@ -1832,8 +1852,10 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     const widthIndex = ownIndex(entity, "OverallWidth");
     const heightIndex = ownIndex(entity, "OverallHeight");
     const flexible = entity === "IfcDuctSegment" && predefinedType === "FLEXIBLESEGMENT";
+    // The words settle only what the predefined type leaves open, on what the file already says is a duct.
+    const calledFlexible = entity === "IfcDuctSegment" && unset(predefinedType) && !ambiguousPredefinedType && namedFlexible(type ? str(type.args[2]) : null);
     // A flex duct's centreline is its own Axis representation, read only from a measured local placement: never inferred from the tube.
-    const flexCentreline = flexible && readsProjectLengths() && geo.readsLocalPlacement(placementRef) ? geo.readPolylineAxis(e.args[6], frame) : undefined;
+    const flexCentreline = (flexible || calledFlexible) && readsProjectLengths() && geo.readsLocalPlacement(placementRef) ? geo.readPolylineAxis(e.args[6], frame) : undefined;
     const ports = (portsOf.get(e.id) ?? []).flatMap((pid) => readPort(pid, flexible));
     const host = filledHost.get(e.id);
     const hostId = host !== undefined ? gid(host) : null;
@@ -1943,6 +1965,11 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     const depthMeasured = entity === "IfcBeam" ? sets[PLACEMENT_SET]?.DepthMeasured : undefined;
     const statedDepth = lengths?.[PLACEMENT_SET]?.StatedDepth;
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
+    const statedHome = statedClassId ? activeClassRegistry().getClass(statedClassId)?.ifc?.entity : undefined;
+    const roundTripGeneral = statedHome === "IfcFurnishingElement" && refinedComponentCategory(entity, predefinedType) !== null && stairOf(e.id) === null
+      && !general.includes("IfcFurnishingElement")
+      ? [...general, "IfcFurnishingElement"]
+      : general;
     const exactPart = nativeSet(e.id, "MutinyBIM_Part");
     const partClass = exactPart?.get("Class"), category = exactPart?.get("Category"), connectorCount = exactPart?.get("ConnectorCount");
     // A straight piece's stated length: it says which way a piece drawn as a box runs.
@@ -1950,6 +1977,7 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     const stated = run ? statedRunLengthMm(ownRunValues, typeRunValues, lengthMetres) : undefined;
     if (stated === null) shape.unread ??= "a run with conflicting lengths in the file";
     const runLength = stated ?? undefined;
+    const statedDiameter = calledFlexible || flexible ? statedRunLengthMm(ownRunValues, typeRunValues, lengthMetres, "Diameter") : undefined;
     // A box read from flat faces runs along the one edge its stated length names; with no such edge, which way it runs is unknown.
     if (shape.facedBoxEdges && shape.facedBoxEdges.filter((edge) => matchesStatedRunLength(edge, runLength)).length !== 1) shape.unread ??= FACED_BOX_UNREAD;
     // A pipe the file names no material for, whose Revit properties do (`revitPipeMaterialOf`).
@@ -1980,6 +2008,7 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       ...(typeof storedRun?.material === "string" ? { material: storedRun.material } : {}),
       ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
       ...(typeof storedRun?.spec === "string" ? { spec: storedRun.spec } : {}),
+      ...(storedRun?.pumped === true ? { pumped: true } : {}),
       ...(revitMaterial?.material ? { material: revitMaterial.material, materialWords: revitMaterial.words } : {}),
     } : undefined;
     // Its own layer set (or a usage of one), else its type's, unless it has a material of another kind of its own.
@@ -1994,7 +2023,7 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     // shape reading, including mapped fallback, even when no representation is named Body.
     if (hasShape && wholes.has(e.id) && isPhysicalEntity(entity)) drawnWholes.add(e.id);
     const physical = isPhysicalEntity(entity) && !wholes.has(e.id);
-    if (physical && parent.has(e.id)) layers.set(products.length, e.id);
+    if (parent.has(e.id)) aggregatedProducts.set(products.length, e.id);
     // A separate IfcRelVoidsElement removes material even when the body alone is rectangular.
     const evidence = physical && !openings && local
       ? boxEvidence(geo, frame, scale, e.args[6], type?.args[6]) : undefined;
@@ -2021,7 +2050,7 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       sourceId,
       entity,
       ...(receiptEntity !== entity ? { writtenEntity: receiptEntity } : {}),
-      ...(general.length > 0 ? { generalEntities: general } : {}),
+      ...(roundTripGeneral.length > 0 ? { generalEntities: roundTripGeneral } : {}),
       ...(partExportClass ? { partExportClass } : {}),
       // A whole made of other elements isn't boxed when no class takes it: its parts come in on their own. Nor is a part its whole already draws.
       ...(physical ? { physical: true } : {}),
@@ -2055,13 +2084,14 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       geometry: {
         extrusions: shape.extrusions,
         ...(flexCentreline ? { axis: flexCentreline } : {}),
+        ...((flexible || calledFlexible) && !flexCentreline && geo.hasAxis(e.args[6]) ? { axisUnread: true } : {}),
         ...(shape.sweptDisks.length > 0 ? { sweptDisks: shape.sweptDisks } : {}),
         ...(shape.meshes.length > 0 ? { meshes: shape.meshes } : {}),
         bounds: boundsOf(shape.meshWorldCorners.length ? shape.points.concat(shape.meshWorldCorners) : shape.points, shape.sweptDisks),
         ...(evidence ? { boxEvidence: evidence } : {}),
         ...(pieces ? { pieces } : {}),
         ...(mesh ? { mesh } : {}),
-        unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null),
+        unread: shape.unread ?? cutsUnread(shape),
       },
       ...(semanticAlignment ? { alignment: semanticAlignment } : {}),
       ...(positioningStation ? { positioningStation } : {}),
@@ -2108,18 +2138,38 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       ...(oneMaterial ? { oneMaterial } : {}),
       ...(runSizing ? { runSizing } : {}),
       ...(runLength !== undefined ? { runLength } : {}),
+      ...(calledFlexible ? { calledFlexible } : {}),
+      ...(statedDiameter !== undefined ? { statedDiameter } : {}),
       ports,
       ...(parts.length > 0 ? { parts } : {}),
     });
   }
-  // A child can precede its whole in STEP. Only consider it a fallback if no ancestor draws it.
-  for (const [index, id] of layers) {
-    const layer = products[index];
-    if (layer && drawnByWhole(id)) products[index] = { ...layer, physical: false };
+  // A child can precede its whole in STEP. Only consider it a fallback if no ancestor draws it,
+  // and record which drawn whole covers it so the planner can follow that whole without duplicating it.
+  const drawnOwner = aggregateOwner<number>((row, above) => drawnWholes.has(row.id) ? row.id : above);
+  for (const [index, id] of aggregatedProducts) {
+    const item = products[index];
+    const direct = parent.get(id);
+    if (!item || direct === undefined) continue;
+    const drawn = drawnOwner(id);
+    const stair = item.entity === "IfcMember" ? stairOf(id) : null;
+    // A conflicting owner could already draw this child. Keep it linked rather
+    // than duplicating it or assigning it to the last parent in file order.
+    const partOf = drawn === false ? null : (typeof stair === "number" ? wholeIdentity(stair) : null) ?? wholeIdentity(direct);
+    const drawnByWhole = typeof drawn === "number" ? wholeIdentity(drawn) : null;
+    if (drawn === null && stair === null && !partOf) continue;
+    const clearPhysical = drawn !== null || typeof stair === "number";
+    products[index] = {
+      ...item,
+      ...(item.physical && clearPhysical ? { physical: false } : {}),
+      ...(partOf ? { partOf: drawnByWhole ? { ...partOf, drawnByWhole } : partOf } : {}),
+    };
   }
   for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
   for (const { system, members } of madeSystems.values()) groups.push(revitSystemGroup(system, members));
+  const workSchedules = readWorkSchedules(file, all, gid);
   return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable,
+    ...(workSchedules.length > 0 ? { workSchedules } : {}),
     ...(unreadableObjects ? { unreadableObjects } : {}), ...(duplicateSourceIds ? { duplicateSourceIds: [...duplicateSourceIds] } : {}) };
 }
 

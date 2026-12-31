@@ -1,4 +1,4 @@
-import { elementValues, type BimElement, type ModelState, type PartInstance, linksFedFrom, type ServiceLink, fieldText, resolveField, roomOf, roomText, type FieldOptions, type FormScheduleDef, formScheduleKindLabel, type FormColumn, type ScheduleSource, type FormNote, type FormScheduleDefinition, type EvaluatedForm, type FormAlign, type FormGrid, formScheduleSupport } from "@permitzip/bim-kernel";
+import { serviceLinkName, elementValues, type BimElement, type ModelState, type PartInstance, linksFedFrom, type ServiceLink, fieldText, resolveField, roomOf, roomText, type FieldOptions, type FormScheduleDef, formScheduleKindLabel, type FormColumn, type ScheduleSource, type FormNote, type FormScheduleDefinition, type EvaluatedForm, type FormAlign, type FormGrid, formScheduleSupport } from "@permitzip/bim-kernel";
 import type { LinkLoad, NodeLoads } from "../connections/engine";
 import { parseLoadClass } from "../catalog/load-classes";
 import { isCircuitableLoad, isSpareBranch, memberName, panelSchedule } from "../connections/panel";
@@ -7,12 +7,12 @@ import { feederTypeField } from "../fields/electrical-resolver";
 import { feederTypeRows } from "../fields/feeder-types";
 import { hasIncompleteLoad } from "../connections/engine";
 import { notTheRecordedCode } from "@permitzip/bim-calc";
-import { modelCodeOutsideNec } from "../connections/recorded-code";
-import { electricalEngineForNode, electricalNodeDisplayReport } from "../fields/rules-registry";
+import { modelElectricalCodeContext } from "../connections/recorded-code";
+import { electricalEngineForNode, electricalNodeDisplayReport, electricalRulesById } from "../fields/rules-registry";
 import { CONNECTION_TYPES_TEMPLATE, EQUIPMENT_CONNECTIONS_TEMPLATE, FEEDER_TEMPLATE, LIGHTING_CONTROLS_TEMPLATE, PANEL_TEMPLATE, SWITCHBOARD_TEMPLATE } from "./distribution-templates";
 import { PHOTOMETRIC_FORM_ROWS } from "../photometrics/schedules";
-import { isLightingController } from "../controls/switch-groups";
-import { preferZoneProtocol, readControlEmergencyMode, readControlProtocol, switchedLegOf } from "../controls/values";
+import { lightingZonePower, lightingZones } from "../controls/switch-groups";
+import { preferZoneProtocol, readControlEmergencyMode, readControlProtocol } from "../controls/values";
 
 const { COLLATOR, cell, empty, headerOf, listForm, options, partOf, titleOf, typeOf } = formScheduleSupport;
 
@@ -139,13 +139,27 @@ function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinit
   }
   // A saved profile that can't be used keeps its own words (what is wrong with it), not the general no-edition line.
   // A project recorded under a code MutinyBIM has no tables for: connected loads say so in the rules' own words, and NEC figures somebody asked for say they aren't that code's.
-  const outsideNec = modelCodeOutsideNec(model);
-  const footer = hold ? `${hold.message} ${report.rules.label}` : !report.rules.placeholder ? `Demand: ${report.rules.label}` : refused || outsideNec ? report.rules.label : "Connected loads only: no code edition chosen for demand factors";
+  // A schedule pinned to a different NEC edition than the model's recorded code prints both editions.
+  const codeCtx = modelElectricalCodeContext(model);
+  const outsideNec = codeCtx.outsideNec;
+  const unsupportedCode = outsideNec ?? codeCtx.unsupportedNec;
+  const footer = hold ? `${hold.message} ${report.rules.label}` : !report.rules.placeholder ? `Demand: ${report.rules.label}` : refused || unsupportedCode ? report.rules.label : "Connected loads only: no code edition chosen for demand factors";
   const sentence = (text: string, next: string) => `${text}${/[.!?]$/.test(text) ? "" : "."} ${next}`;
   const chosen = override ? sentence(footer, override.says) : footer;
+  const rulesEdition = !report.rules.placeholder ? electricalRulesById(report.rules.id, model).necEdition : undefined;
+  const editionMismatch =
+    !outsideNec && rulesEdition
+      ? codeCtx.necEdition && rulesEdition !== codeCtx.necEdition
+        ? `Run under NEC ${rulesEdition}. The project is NEC ${codeCtx.necEdition}.`
+        : codeCtx.unsupportedNec
+          ? `Run under NEC ${rulesEdition}. The project is ${codeCtx.unsupportedNec}.`
+          : null
+      : null;
   const choice = outsideNec && !report.rules.placeholder
     ? sentence(override?.used ? `Advisory comparison. ${chosen}` : chosen, notTheRecordedCode(outsideNec))
-    : chosen;
+    : editionMismatch
+      ? sentence(chosen, editionMismatch)
+      : chosen;
   const warning = incomplete ? "INCOMPLETE LOADS. Verify circuits and feeders before sizing. " : "";
   const area = report.demand.areaBasis;
   return { summary, totals, footer: warning + (area ? `${choice} · ${area.review}` : choice) };
@@ -228,10 +242,13 @@ function distributionBody(model: Pick<ModelState, "elements">, def: FormSchedule
       if (!s || !circuit || s.phase !== name) return "";
       const l = byLink.get(circuit.linkId);
       if (!l) return "";
-      if (l.incomplete) return "?";
       const idx = PHASE_NAMES.indexOf(name);
       const onPhase = circuit.positions.filter((x) => schedule?.slots[x - 1]?.phase === name).length || 1;
-      return kva((l.inventory.perPhase[idx] ?? 0) / onPhase);
+      const recorded = (l.inventory.perPhase[idx] ?? 0) / onPhase;
+      // The phase total includes recorded members even when a sibling has no VA.
+      // Keep their contribution visible without presenting a complete circuit.
+      if (l.incomplete) return recorded > 0 ? `${kva(recorded)}+?` : "?";
+      return kva(recorded);
     });
     return [...texts, ...phaseTexts];
   };
@@ -341,29 +358,6 @@ const CONTROL_PROTOCOL_NAMES: Readonly<Record<string, string>> = {
 
 function evaluateLightingControls(model: Pick<ModelState, "elements">, def: FormScheduleDefinition): EvaluatedForm {
   const elements = model.elements;
-  const opts = options(def);
-  const byLeg = new Map<string, { controllers: PartInstance[]; loads: PartInstance[] }>();
-  const unswitchedEm: PartInstance[] = [];
-
-  for (const el of elementValues(elements)) {
-    if (el.kind !== "part" || el.planned !== undefined || ("deleted" in el && el.deleted)) continue;
-    const t = typeOf(elements, el);
-    if (!t) continue;
-    const cat = t.definition.category;
-    if (cat !== "lighting_fixture" && cat !== "electrical_device") continue;
-    const leg = switchedLegOf(el, t);
-    if (leg) {
-      const bucket = byLeg.get(leg) ?? { controllers: [], loads: [] };
-      if (isLightingController(el, t)) bucket.controllers.push(el);
-      else bucket.loads.push(el);
-      byLeg.set(leg, bucket);
-    } else if (cat === "lighting_fixture") {
-      if (readControlEmergencyMode(el, t) === "unswitched") {
-        unswitchedEm.push(el);
-      }
-    }
-  }
-
   const partLabel = (p: PartInstance): string => p.mark?.trim() || (typeof p.values.type_mark === "string" ? p.values.type_mark.trim() : "") || p.id;
   const rows: Array<{ readonly ids: readonly string[]; readonly value: (path: string) => string }> = [];
 
@@ -381,7 +375,9 @@ function evaluateLightingControls(model: Pick<ModelState, "elements">, def: Form
           .filter(Boolean),
       ),
     ];
-    const circuits = [...new Set(all.map((p) => fieldText(elements, p.id, "circuit", opts).trim()).filter(Boolean))];
+    const { feeds, controls } = lightingZonePower(elements, controllers, loads, isUnswitchedEm);
+    const circuits = feeds.map(link => serviceLinkName(elements, link)).sort();
+    const power = controls.map(link => serviceLinkName(elements, link)).sort();
     let protocol = "";
     let hasUnswitched = isUnswitchedEm;
     let hasSwitched = false;
@@ -418,7 +414,7 @@ function evaluateLightingControls(model: Pick<ModelState, "elements">, def: Form
     const map: Readonly<Record<string, string>> = {
       zone,
       room: rooms.join(", ") || "—",
-      controllers: controllers.map(partLabel).join(", ") || (isUnswitchedEm ? "Unswitched" : "—"),
+      controllers: [controllers.map(partLabel).join(", "), power.length ? `Power: ${power.join(", ")}` : ""].filter(Boolean).join(" · ") || (isUnswitchedEm ? "Unswitched" : "—"),
       loads: loads.map(partLabel).join(", ") || "—",
       protocol: protocolText,
       circuit: circuits.join(", ") || "—",
@@ -431,12 +427,9 @@ function evaluateLightingControls(model: Pick<ModelState, "elements">, def: Form
     });
   };
 
-  for (const [leg, bucket] of [...byLeg].sort(([a], [b]) => COLLATOR.compare(a, b))) {
-    pushZoneRow(leg.toUpperCase(), bucket.controllers, bucket.loads, false);
-  }
-  if (unswitchedEm.length > 0) {
-    pushZoneRow("EM", [], unswitchedEm, true);
-  }
+  const zones = lightingZones(elements).sort((a, b) =>
+    Number(a.constantHot) - Number(b.constantHot) || COLLATOR.compare(a.leg, b.leg));
+  for (const zone of zones) pushZoneRow(zone.leg.toUpperCase(), zone.controllers, zone.loads, zone.constantHot);
 
   return listForm(model, def, rows);
 }
