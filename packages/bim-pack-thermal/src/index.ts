@@ -80,6 +80,7 @@ export * from "./design-value-metrics";
 export * from "./velocity-slice";
 export { tracerFramePeaks, tracerPassageCells, tracerPassagesKeys, type TracerPassagesInput, encodeTracerRuns, tracerBand, tracerVolumeBands, tracerVolumeInputKeys, VOLUME_THRESHOLDS, type TracerVolumeInput } from "./tracer-volume";
 export * from "./velocity-playback";
+export * from "./room-field";
 export * from "./measured-energy";
 export * from "./measured-energy-record";
 export * from "./measured-energy-sheet";

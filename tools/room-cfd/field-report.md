@@ -61,3 +61,18 @@ failed sensitivity check or stale authorization cannot produce HTML.
 An exported report contains identifying project data. It remains a
 snapshot after release. Keep it private, check the revision and discard
 it when conditions change. Local copies cannot be revoked.
+
+## Replay in the Mutiny 3D model
+
+Ask the agent to prepare a `room-exchange` plan with `playbackFrames` and review the model, branch, room, case and output scope. On the protected host select the viewer export instead of HTML.
+
+```sh
+umask 077
+node --import tsx tools/room-cfd/room-review.mjs plan.json current.json --viewer > room.json
+```
+
+The operator confirms the fingerprint in the terminal. The host checks qualification and rechecks authorization before writing a compact snapshot. Transfer this file only to authorized recipients. It contains coordinates, identifiers and solved values. Its geometry binding detects accidental mismatches and cannot authenticate an edited file. Confirm the source and branch independently.
+
+In **Thermal & Loads**, open **Room CFD in 3D** and select the file. Check the displayed case and revision. Choose **Show in 3D** and **Frame room**. Orbit, step through solved frames or press Play. Arrows use the actual graded cell centres in model coordinates. The overview selects at most ten locations per axis for readability. Length is fixed. Blue to red spans the speed or temperature range across all saved frames. Occupied probes use the full resolution and indicate the requested location. Boundary flows include any mixed outdoor component exactly once.
+
+The overlay stays local to this editor session. It never changes the model, sheet or solver settings. Closing it or changing project revision unloads the file. The host cannot revoke an already downloaded copy. Discard outdated files and re-run after edits.

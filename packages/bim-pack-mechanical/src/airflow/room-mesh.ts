@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ModelState } from "@permitzip/bim-kernel";
+import { asElementId, computeAnalysisInputFingerprint, type ModelState } from "@permitzip/bim-kernel";
 import { extractRoomShell } from "./room-shell";
 export interface RoomMeshSpec {
   readonly spaceId: string;
@@ -72,3 +72,24 @@ export const roomMeshRead: MechanicalPackRead = {
     }
   },
 };
+
+/** Tie a released field to this model's actual room. Reuse the solver's box
+ * eligibility checks, including missing boundaries and concavity refusals.
+ * A coarse preflight here only checks extents, never resamples the field. */
+export function roomFieldBinding(model: ModelState, field: {
+  modelId: string; revision: number; spaceId: string;
+  originM: readonly number[]; widths: readonly (readonly number[])[];
+}): string {
+  const { spaceId, originM, widths } = field;
+  if (field.modelId !== model.modelId || field.revision !== model.revision) {
+    throw Error("Select the model and revision used for this run.");
+  }
+  const { mesh } = roomMesh(model, { spaceId, maxCellM: 100, maxCells: 50000 });
+  if (!mesh || widths.length !== 3 || originM.length !== 3 ||
+    mesh.originM.some((x,i) => !(Math.abs(x - (originM[i] ?? NaN)) <= 1e-7)) ||
+    mesh.dimensionsM.some((x,i) => !(Math.abs(x - (widths[i]?.reduce((s,v) => s+v,0) ?? NaN)) <= 1e-7))) {
+    throw Error("The solved region does not fit this room. Check its location and dimensions.");
+  }
+  const { shell } = extractRoomShell(model, spaceId);
+  return computeAnalysisInputFingerprint(model, [asElementId(spaceId)], { shell });
+}

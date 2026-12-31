@@ -6,63 +6,7 @@ import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button, Card, Field, Input, Label, NativeSelect, themeStyleSheet } from "@permitzip/bim-ui";
-import { z } from "zod";
-import { fieldMesh } from "./field-plane.mjs";
-import { patches } from "./room-faces.mjs";
-
-const id = z.string().min(1).max(256).refine(s => !/[\p{Cc}\p{Bidi_Control}]/u.test(s));
-const vector = z.array(z.number()).length(3);
-const point = z.array(z.number().nonnegative()).length(2);
-const terminal = z.strictObject({
-  id,kind:z.enum(["supply","return","exhaust"]),patch:z.enum(patches),fromM:point,toM:point,
-  flowM3s:z.number().nonnegative(),temperatureK:z.number().optional(),
-  openingId:id.optional(),band:z.enum(["low","high"]).optional(),fraction:z.number().min(0).max(1).optional(),
-});
-const axis = z.array(z.number().positive()).min(1).max(50000);
-const report = z.strictObject({
-  modelId:id,spaceId:id,caseId:id,revision:z.int().nonnegative(),
-  originM:vector,widths:z.tuple([axis,axis,axis]),
-  occupied:z.array(z.strictObject({id,positionM:vector})).max(128).optional(),
-  frames:z.array(z.strictObject({
-    endS:z.number().nonnegative(),temperaturesK:z.unknown(),velocitiesMps:z.unknown(),
-    terminals:z.array(terminal).max(64).optional(),outdoorFlowKgS:z.number().nonnegative().optional(),
-  })).min(2).max(256),
-});
-
-// Bound before scanning the dense fields. Copy only primitive vectors so no
-// solver or host metadata can be embedded by object serialization.
-function projection(input) {
-  const result = report.safeParse(input);
-  if (!result.success) throw Error("Check the room field report and its identifiers.");
-  const data = result.data;
-  const count = data.widths.reduce((n,w) => n*w.length,1);
-  if (count>50000 || count*data.frames.length>500000) throw Error("Room field report exceeds the sample limit.");
-  const mesh = fieldMesh(data);
-  if (mesh.span.some((s,d) => !Number.isFinite(s+data.originM[d]) || s+data.originM[d]<=data.originM[d])) {
-    throw Error("Invalid room extent.");
-  }
-  for (const p of data.occupied ?? []) {
-    if (mesh.local(p.positionM).some((x,d) => x<=0 || x>=mesh.span[d])) throw Error("Point outside room.");
-  }
-  for (const [i,f] of data.frames.entries()) {
-    if (i && f.endS<=data.frames[i-1].endS) throw Error("Check field time order.");
-    const {temperaturesK,velocitiesMps} = f;
-    if (![temperaturesK,velocitiesMps].every(a => Array.isArray(a) && a.length===count)) throw Error("Missing room cells.");
-    f.temperaturesK = Array.from(temperaturesK,k => {
-      if (!Number.isFinite(k) || k<260 || k>340) throw Error("Invalid room temperature.");
-      return k;
-    });
-    f.velocitiesMps = Array.from(velocitiesMps,v => {
-      if (!Array.isArray(v) || v.length!==3 || ![v[0],v[1],v[2]].every(Number.isFinite)) throw Error("Invalid room velocity.");
-      return [v[0],v[1],v[2]];
-    });
-    for (const p of f.terminals ?? []) {
-      const dims = mesh.span.filter((_,d) => d!=="xyz".indexOf(p.patch[0]));
-      if (p.toM.some((x,d) => x<=p.fromM[d] || x>dims[d]+1e-8)) throw Error("Terminal outside room.");
-    }
-  }
-  return data;
-}
+import { projectRoomField as projection } from "../../packages/bim-pack-thermal/src/room-field.ts";
 
 const style = `
 *{box-sizing:border-box}

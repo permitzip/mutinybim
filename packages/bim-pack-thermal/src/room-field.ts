@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Apache-2.0
+import { z } from "zod";
+
+const id = z.string().min(1).max(256).refine(s => !/[\p{Cc}\p{Bidi_Control}]/u.test(s));
+const vector = z.tuple([z.number(),z.number(),z.number()]);
+const point = z.tuple([z.number().nonnegative(),z.number().nonnegative()]);
+const terminal = z.strictObject({
+  id,kind:z.enum(["supply","return","exhaust"]),patch:z.enum(["xMin","xMax","yMin","yMax","zMin","zMax"]),fromM:point,toM:point,
+  flowM3s:z.number().nonnegative(),temperatureK:z.number().optional(),
+  openingId:id.optional(),band:z.enum(["low","high"]).optional(),fraction:z.number().min(0).max(1).optional(),
+});
+const axis = z.array(z.number().positive()).min(1).max(50000);
+const report = z.strictObject({
+  modelId:id,spaceId:id,caseId:id,revision:z.int().nonnegative(),
+  originM:vector,widths:z.tuple([axis,axis,axis]),
+  occupied:z.array(z.strictObject({id,positionM:vector})).max(128).optional(),
+  frames:z.array(z.strictObject({
+    endS:z.number().nonnegative(),temperaturesK:z.unknown(),velocitiesMps:z.unknown(),
+    terminals:z.array(terminal).max(64).optional(),outdoorFlowKgS:z.number().nonnegative().optional(),
+  })).min(2).max(256),
+});
+
+// Bound before scanning the dense fields. Copy only primitive vectors so no
+// solver or host metadata can be embedded by object serialization.
+export function projectRoomField(input: unknown) {
+  const result = report.safeParse(input);
+  if (!result.success) throw Error("Check the room field report and its identifiers.");
+  const data = result.data;
+  const count = data.widths.reduce((n,w) => n*w.length,1);
+  if (count>50000 || count*data.frames.length>500000) throw Error("Room field report exceeds the sample limit.");
+  const span = data.widths.map(widths => widths.reduce((a,b) => a+b,0));
+  if (span.some((s,d) => !Number.isFinite(s+(data.originM[d] ?? NaN)) || s+(data.originM[d] ?? NaN)<=(data.originM[d] ?? NaN))) {
+    throw Error("Invalid room extent.");
+  }
+  for (const p of data.occupied ?? []) {
+    if (p.positionM.some((x,d) => x<=(data.originM[d] ?? NaN) || x>=(data.originM[d] ?? NaN)+(span[d] ?? NaN))) throw Error("Point outside room.");
+  }
+  const frames = data.frames.map((f,i) => {
+    if (i && f.endS<=(data.frames[i-1]?.endS ?? Infinity)) throw Error("Check field time order.");
+    const {temperaturesK,velocitiesMps} = f;
+    if (!Array.isArray(temperaturesK) || !Array.isArray(velocitiesMps) || temperaturesK.length!==count || velocitiesMps.length!==count) throw Error("Missing room cells.");
+    const temperatures = Array.from(temperaturesK,(k: unknown) => {
+      if (typeof k!=="number" || !Number.isFinite(k) || k<260 || k>340) throw Error("Invalid room temperature.");
+      return k;
+    });
+    const velocities = Array.from(velocitiesMps,(v: unknown): [number,number,number] => {
+      if (!Array.isArray(v) || v.length!==3 || ![v[0],v[1],v[2]].every((x: unknown) => typeof x==="number" && Number.isFinite(x) && Math.abs(x)<=1e4)) throw Error("Invalid room velocity.");
+      return [Number(v[0]),Number(v[1]),Number(v[2])];
+    });
+    for (const p of f.terminals ?? []) {
+      const dims = span.filter((_,d) => d!=="xyz".indexOf(p.patch.charAt(0)));
+      if (p.toM.some((x,d) => x<=(p.fromM[d] ?? NaN) || x>(dims[d] ?? NaN)+1e-8)) throw Error("Terminal outside room.");
+    }
+    return {...f, temperaturesK:temperatures, velocitiesMps:velocities};
+  });
+  return {...data,frames};
+}
+
+export type RoomField = ReturnType<typeof projectRoomField>;
+export const ROOM_FIELD_FILE_LIMIT = 64000000;
+const release = z.strictObject({
+  format: z.literal("mutiny-room-field-v1"), binding: z.string().min(1).max(256), playback: z.unknown(),
+});
+
+/** The file is an operator-provided local snapshot. Its binding detects
+ * mistakes, not authorship. Never use it to authorize a run or an edit. */
+export function readRoomField(input: unknown, bind: (field: RoomField) => string): RoomField {
+  const envelope = release.parse(input);
+  const field = projectRoomField(envelope.playback);
+  if (bind(field) !== envelope.binding) throw Error("Room geometry changed. Ask for a new run.");
+  return field;
+}
+
+type Triple = [number,number,number];
+type Frame = RoomField["frames"][number];
+
+/** Physical coordinates on the solver's nonuniform X-fastest mesh. Display
+ * at most ten distinct cells per axis. Probes always read the full grid. */
+export function roomFieldGrid(field: RoomField) {
+  const axes = field.widths.map((widths,d) => {
+    const origin = field.originM[d] ?? 0;
+    let edge = 0;
+    const centres = widths.map(w => (edge += w) - w/2);
+    const span = edge;
+    const ends = centres.map((x,i) => x + (widths[i] ?? 0)/2);
+    const cell = (x: number) => {
+      const i = ends.findIndex(end => end > x + 1e-12);
+      return i < 0 ? widths.length-1 : i;
+    };
+    const selected = new Set(Array.from({length:10},(_,i) => cell(span*(i+0.5)/10)));
+    return { span, origin, cell, centres, selected };
+  });
+  const [x,y,z] = axes;
+  if (!x || !y || !z) throw Error("Missing room axes.");
+  const index = (i: number,j: number,k: number) => i + x.centres.length*(j + y.centres.length*k);
+  const samples: { centerMm: Triple; cell: number }[] = [];
+  for (const k of z.selected) for (const j of y.selected) for (const i of x.selected) {
+    samples.push({ centerMm: [1000*(x.origin+(x.centres[i] ?? 0)),1000*(y.origin+(y.centres[j] ?? 0)),
+      1000*(z.origin+(z.centres[k] ?? 0))], cell: index(i,j,k) });
+  }
+  const probes = (field.occupied ?? []).map(({id,positionM:p}) => ({
+    id, positionM:p, cell:index(x.cell(p[0]-x.origin),y.cell(p[1]-y.origin),z.cell(p[2]-z.origin)),
+  }));
+  let low = Infinity, high = -Infinity, peak = 0;
+  for (const frame of field.frames) {
+    for (const t of frame.temperaturesK) { low = Math.min(low,t); high = Math.max(high,t); }
+    for (const v of frame.velocitiesMps) peak = Math.max(peak,Math.hypot(...v));
+  }
+  const lengthMm = 75*Math.min(x.span,y.span,z.span);
+  function arrows(frame: Frame, temperature: boolean) {
+    return samples.flatMap(({centerMm,cell}) => {
+      const direction = frame.velocitiesMps[cell], t = frame.temperaturesK[cell];
+      if (!direction || t === undefined) return [];
+      const fraction = temperature ? (high===low ? 0.5 : (t-low)/(high-low)) : (peak ? Math.hypot(...direction)/peak : 0);
+      const color = "hsl(" + Math.round(220-216*fraction) + ", 85%, 47%)";
+      return [{ centerMm, direction, lengthMm, color }];
+    });
+  }
+  return { probes, arrows, low, high, peak };
+}

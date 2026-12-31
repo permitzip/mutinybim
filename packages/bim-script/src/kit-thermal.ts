@@ -1115,7 +1115,7 @@ export const thermal = {
           : "Check the occupied-zone grid or seat locations with the operator. Samples report air temperature and velocity only.",
         ...(withOutdoorAir ? ["Review the outdoor node, outdoor air schedule, mixed supply and relief path. Count outdoor air only once."] : []),
         ...(withOpenings ? ["Review all door and window IDs, free-area fractions, discharge coefficients, weather and adjacent pressures at each interval."] : []),
-        ...(playbackFrames ? ["Confirm the field export, sample interval and review scope. The offline report contains project geometry and cannot be revoked after export."] : []),
+        ...(playbackFrames ? ["For 3D playback in Thermal and Loads ask the operator for --viewer. Confirm the field export, sample interval and review scope. The offline report contains project geometry and cannot be revoked after export."] : []),
         ...(withLiveJets ? ["Review the HVAC node pair, diffuser connector, measured operating points and allowed flow range."] : []),
         "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
     };

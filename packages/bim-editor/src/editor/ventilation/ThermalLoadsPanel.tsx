@@ -86,6 +86,7 @@ import { loadRunSchema, solved } from './load-run-answer'
 import { ventilationEngine } from './pack'
 import type { RailSectionProps } from '../contributions/types'
 import { VelocityPlaybackPanel } from './VelocityPlaybackPanel'
+import { RoomFieldPanel } from './RoomFieldPanel'
 
 const LazyScenarioComparePanel = lazy(() =>
   import('./ScenarioComparePanel').then((m) => ({ default: m.ScenarioComparePanel })),
@@ -1582,7 +1583,9 @@ export function ThermalLoadsPanel({
         </p>
       ) : null}
 
-      <VelocityPlaybackPanel key={viewRequest?.nonce} model={model} initialPlanId={viewRequest?.viewId} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d} />
+      <RoomFieldPanel key={viewRequest?.nonce} model={model} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d}>
+        <VelocityPlaybackPanel model={model} initialPlanId={viewRequest?.viewId} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d} />
+      </RoomFieldPanel>
       <Tabs defaultValue="loads" className="flex flex-col gap-3">
         <TabsList className="grid h-auto w-full grid-cols-4 [&>button]:h-full [&>button]:min-w-0 [&>button]:whitespace-normal [&>button]:px-0.5" aria-label="Thermal analysis views">
           <TabsTrigger value="loads" className="text-xs" data-testid="thermal-tab-loads">

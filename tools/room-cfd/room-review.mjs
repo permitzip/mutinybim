@@ -10,7 +10,9 @@ import { openingSpec } from "./dynamic-openings.mjs";
 import { terminalSpec } from "./terminal-ports.mjs";
 import { radiationSpec } from "./occupied-radiation.mjs";
 import { occupiedSelection } from "./occupied-sampling.mjs";
-import { reviewedExchange } from "./reviewed-exchange.mjs";
+import { roomFieldBinding } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
+import { projectRoomField, ROOM_FIELD_FILE_LIMIT } from "../../packages/bim-pack-thermal/src/room-field.ts";
+import { reviewedExchange, roomSnapshot } from "./reviewed-exchange.mjs";
 
 const id = z.string().min(1).max(256);
 const revision = z.int().nonnegative();
@@ -97,15 +99,34 @@ export async function confirmSummary(receipt,signal,summary) {
   }
 }
 
-export async function localStudy(planFile,caseFile,signal,html=false) {
+// Keep model elements, solver settings and authorization out of the viewer.
+export function viewerFile(record,model) {
+  if (record.status!=="complete" || record.result?.mode!=="two-way" || record.result.qualified!==true) {
+    throw Error("Only a qualified two-way study can release a 3D field.");
+  }
+  const playback = projectRoomField(record.result.playback);
+  const binding = roomFieldBinding(model,playback);
+  const text = JSON.stringify({format:"mutiny-room-field-v1",binding,playback});
+  if (Buffer.byteLength(text)>ROOM_FIELD_FILE_LIMIT) throw Error("Reduce the field size before export.");
+  return text;
+}
+
+export async function localStudy(planFile,caseFile,signal,html=false,viewer=false) {
   // The only untrusted input is a bounded copy of the agent's report value.
   // reviewedExchange owns its strict schema and re-derives the grid and limits.
   const plan = load(planFile,16_384);
-  if (html && !plan.spec?.playbackFrames) throw Error("Request playback before exporting a section.");
+  if ((html || viewer) && !plan.spec?.playbackFrames) throw Error("Request playback before exporting a section.");
   const job = reviewedExchange(plan,{current:() => currentCase(caseFile),review:terminalReview},signal);
   const timer = setInterval(job.read,5000);
   try {
     const record = await job.done;
+    if (viewer && record.status==="complete" && record.result.qualified) {
+      const current = currentCase(caseFile);
+      if (roomSnapshot(plan,()=>current).fingerprint!==record.fingerprint) return {status:"stale"};
+      const text = viewerFile(record,current.model);
+      const latest = job.read();
+      return latest.status==="complete" ? {status:"complete",viewer:text} : latest;
+    }
     if (html && record.status==="complete" && record.result.qualified && record.result.playback) {
       const {renderFieldReport} = await import("./field-report.mjs");
       const page = renderFieldReport(record.result.playback);
@@ -121,8 +142,9 @@ export async function localStudy(planFile,caseFile,signal,html=false) {
 
 async function main() {
   const html = process.argv.length===5 && process.argv[4]==="--html";
-  if ((!html && process.argv.length !== 4) || !process.stdin.isTTY || !process.stderr.isTTY) {
-    process.stderr.write("Use a human terminal: node --import tsx tools/room-cfd/room-review.mjs plan.json current.json [--html]\n");
+  const viewer = process.argv.length===5 && process.argv[4]==="--viewer";
+  if ((!html && !viewer && process.argv.length !== 4) || !process.stdin.isTTY || !process.stderr.isTTY) {
+    process.stderr.write("Use a human terminal: node --import tsx tools/room-cfd/room-review.mjs plan.json current.json [--html|--viewer]\n");
     process.exitCode = 2;
     return;
   }
@@ -131,14 +153,15 @@ async function main() {
   process.once("SIGINT",stop);
   process.once("SIGTERM",stop);
   try {
-    const result = await localStudy(process.argv[2],process.argv[3],cancel.signal,html);
-    if (html) {
-      if (result.status!=="complete" || !result.html) {
+    const result = await localStudy(process.argv[2],process.argv[3],cancel.signal,html,viewer);
+    if (html || viewer) {
+      const output = html ? result.html : result.viewer;
+      if (result.status!=="complete" || !output) {
         process.stderr.write("No qualified playback. Check field approval and numerical diagnostics.\n");
         process.exitCode = 1;
         return;
       }
-      process.stdout.write(result.html);
+      process.stdout.write(output);
       return;
     }
     process.stdout.write(JSON.stringify(result)+"\n");
