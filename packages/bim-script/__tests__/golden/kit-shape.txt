@@ -402,6 +402,7 @@ checks.safetyZones :: safetyZones(ctx: ScriptContext, spec: SafetyZoneCheckSpec)
 checks.saveOperation :: saveOperation(ctx: ScriptContext, spec: SaveOperationSpec): SavedOperationSummary
 checks.scissorLift :: scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>
 checks.servicesIn :: servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult
+checks.servicesInLayoutPoints :: servicesInLayoutPoints(ctx: ScriptContext, spec: ServicesInSpec, options?: ServicesInLayoutPointsOptions): ServicesInLayoutPointSet
 checks.setRoutingZoneRules :: setRoutingZoneRules(ctx: ScriptContext, rules: readonly RoutingZoneRule[]): SetRoutingZoneRulesResult
 checks.sprinklered :: sprinklered(ctx: ScriptContext, notes?: readonly string[]): SprinkleredReport
 checks.stairArrival :: stairArrival(ctx: ScriptContext, stairId: string, spec?: { readonly tolerance?: Measure }): StairArrivalCheck

@@ -10244,6 +10244,45 @@ export interface ServicesInResult {
   readonly notChecked: readonly { readonly id: string; readonly element: string; readonly reason: string }[];
   readonly note: string;
 }
+export interface ServicesInLayoutPointsOptions {
+  readonly includeZoneBounds?: boolean;
+  readonly endpoints?: boolean;
+  readonly prefix?: string;
+}
+export type ServicesInLayoutPointRole = "crossing" | "entry" | "exit" | "zone_center" | "zone_bound";
+export type ServicesInLayoutPointTrade = "plumbing" | "hvac" | "electrical" | "fire_protection" | "other";
+export interface ServicesInLayoutPoint extends LayoutPointRow {
+  readonly name: string;
+  readonly code: string;
+  readonly local: { readonly x: number; readonly y: number; readonly z: number };
+  readonly model: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+  readonly site: { readonly northing: number; readonly easting: number; readonly elevation: number } | null;
+  readonly role: ServicesInLayoutPointRole;
+  readonly elementId: string | null;
+  readonly element: string | null;
+  readonly kind: string | null;
+  readonly trade: ServicesInLayoutPointTrade | null;
+  readonly system: string | null;
+  readonly systemId: string | null;
+  readonly carries: string | null;
+  readonly size: string | null;
+  readonly depthFromFace: Measure | null;
+  readonly clearFromFace: Measure | null;
+  readonly inCut: boolean;
+  readonly linked: boolean;
+  readonly circuits: readonly ServiceCircuit[];
+}
+export interface ServicesInLayoutPointSet extends LayoutPointSet {
+  readonly zone: ServicesInResult["zone"];
+  readonly margin: Measure;
+  readonly points: readonly ServicesInLayoutPoint[];
+  readonly basis: string | null;
+  readonly unit: "m" | "ft" | "ftUS" | null;
+  readonly basisProblem?: string;
+  readonly skipped: readonly string[];
+  readonly notChecked: ServicesInResult["notChecked"];
+  readonly note: string;
+}
 export interface InsulationPenetrationSpec {
   readonly insulationId: string;
   readonly counterpartId: string;

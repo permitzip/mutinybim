@@ -34,6 +34,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.confirmFloorFinishExclusion`](#checksconfirmfloorfinishexclusion): Attach an explicit exclusion or uncovered-strip confirmation bound to the confirmationDigest returned by checks.validateFloorFinishCoverage onto the script's emitted edit batch.
 - [`checks.floorFinishCoverageTargets`](#checksfloorfinishcoveragetargets): List all opted-in floor-finish coverage targets configured on the model (target room/zone, phaseId, finishIds, permanent exclusions, and tolerance).
 - [`checks.servicesIn`](#checksservicesin): What is inside or behind a wall, a floor or a ceiling before anyone cuts or cores it.
+- [`checks.servicesInLayoutPoints`](#checksservicesinlayoutpoints): Convert the hidden services found by checks.servicesIn in a wall, wall opening, floor slab, floor opening, ceiling plenum or 3D box into field stakeout layout points with model coordinates and `#2277` survey site coordinates (northing, easting, elevation in the saved projected CRS unit), ready for documents.exportModel in "layout-points-csv", "layout-points-dxf" or "layout-points-landxml".
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
 - [`checks.stairArrival`](#checksstairarrival): Read a native stair by ID.
@@ -1429,6 +1430,40 @@ export default defineScript({
     ctx.report("Inside the wall, or within 4 in. of it, from the north face", wholeWall.items.map(row));
     ctx.report("Note", cut.note);
     ctx.label(`Plan a wall opening: it would cut ${cut.items.length} service item(s)`);
+  },
+});
+```
+
+</details>
+
+## checks.servicesInLayoutPoints
+
+Convert the hidden services found by checks.servicesIn in a wall, wall opening, floor slab, floor opening, ceiling plenum or 3D box into field stakeout layout points with model coordinates and `#2277` survey site coordinates (northing, easting, elevation in the saved projected CRS unit), ready for documents.exportModel in "layout-points-csv", "layout-points-dxf" or "layout-points-landxml". Each point carries a unique, stable total-station name (honouring stored layout.point_name or part mark/id, optionally prefixed via prefix), a short code (pipe, duct, conduit, cable_tray, electrical_part, plumbing_part, hvac_part, fire_part, service, or cut_zone), crossing center coordinates (plus run entry -S and exit -E points when endpoints: true, and cut-zone center/bounds when includeZoneBounds: true), and full field metadata (elementId, trade, system, carries, size, depthFromFace, clearFromFace, inCut, linked, circuits). Refuses partial reads (needs reads: { all: true }), never guesses site coordinates without a saved survey basis (site: null + basisProblem, and exportModel refuses), preserves notChecked and skipped so unread services are never hidden, and carries the safety note that modeled circuits may be live and must be confirmed on site before cutting or coring. Read only.
+
+```ts
+servicesInLayoutPoints(ctx: ScriptContext, spec: ServicesInSpec, options?: ServicesInLayoutPointsOptions): ServicesInLayoutPointSet
+```
+
+Topics: hidden services, site coordinates, survey coordinates, total station, robotic total station, layout points, stakeout, field export, site tools, before cutting, before coring, core drill, cut zone, cut_zone, layout-points-csv, layout-points-dxf, layout-points-landxml, northing easting, servicesIn, servicesInLayoutPoints, checks.servicesInLayoutPoints, circuit, notChecked
+
+Search phrases: export hidden services for site tools, hidden services site coordinates, export hidden services for total station, stakeout hidden services before cutting, core drill hidden services layout points
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    building.setSiteCrs(ctx, { crsCode: "EPSG:2283", crsLabel: "NAD83 / Virginia North (ftUS)", verticalDatum: "NAVD88", linearUnit: "ftUS", projectBaseElevation: units.ft(102) });
+    const wall = building.wall(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(8), height: units.ft(10) });
+    routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(1), "copper"), height: units.ft(4), insulation: null, system: { id: "dcw", kind: "domestic_cold_water", name: "Domestic cold water" }, points: [{ x: units.ft(5), y: units.ft(-3) }, { x: units.ft(5), y: units.ft(3) }] });
+    const pts = checks.servicesInLayoutPoints(ctx, { wall, face: "left", region: { from: units.ft(3), to: units.ft(7), bottom: units.ft(2), top: units.ft(6) } }, { includeZoneBounds: true, endpoints: true });
+    ctx.report("Hidden services site points", pts.points.map((p) => ({ name: p.name, code: p.code, role: p.role, ...p.site, circuits: p.circuits.map((c) => c.circuit) })));
+    if (!pts.basisProblem && pts.points.length) documents.exportModel(ctx, { format: "layout-points-csv", points: pts, fileName: "wall-hidden-services.csv" });
   },
 });
 ```

@@ -113,7 +113,7 @@ import {
 } from "./floor-finish-coverage";
 import { readFindingLedger, type FindingLedgerSpec } from "./finding-trace";
 import type { FindingTrace } from "@permitzip/bim-kernel/findings";
-import { servicesIn } from "./services-in";
+import { servicesIn, servicesInLayoutPoints } from "./services-in";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
@@ -187,7 +187,19 @@ export type {
   FloorFinishCoverageValidationSpec,
   FloorFinishExclusionConfirmationSpec,
 } from "./floor-finish-coverage";
-export type { ServiceCircuit, ServiceInZone, ServicesInPlanRegion, ServicesInRegion, ServicesInResult, ServicesInSpec } from "./services-in";
+export type {
+  ServiceCircuit,
+  ServiceInZone,
+  ServicesInLayoutPoint,
+  ServicesInLayoutPointRole,
+  ServicesInLayoutPointsOptions,
+  ServicesInLayoutPointSet,
+  ServicesInLayoutPointTrade,
+  ServicesInPlanRegion,
+  ServicesInRegion,
+  ServicesInResult,
+  ServicesInSpec,
+} from "./services-in";
 export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResult, InsulationPenetrationSpec };
 
 /**
@@ -2208,6 +2220,14 @@ export const checks = {
    * it never says a circuit is off. Needs `reads: { all: true }`.
    */
   servicesIn,
+  /**
+   * Hidden services in a cut/core zone as field layout points with `#2277` survey site coordinates
+   * (`northing`, `easting`, `elevation`), directly accepted by `documents.exportModel` for
+   * `layout-points-csv`, `layout-points-dxf`, and `layout-points-landxml`. Reuses `checks.servicesIn`
+   * and the model's saved survey basis (refusing without one, never guessing coordinates), carrying
+   * circuit/system metadata, `notChecked`, and the live-circuit safety note. Needs `reads: { all: true }`.
+   */
+  servicesInLayoutPoints,
   /** Check a selected insulation proxy against one solid, without inferring material or intent. */
   insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult {
     return onWorking(ctx, "checks.insulationPenetration", model =>
