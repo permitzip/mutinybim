@@ -910,7 +910,7 @@ Topics: apply a plan, send the plan, batch, rebalance, room template
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], closed: true, thickness: units.in(6), height: units.ft(9) });
@@ -959,7 +959,7 @@ export default defineScript({
 
 ## ctx.read
 
-Reads the current model through an add-on. Refusal stops the script and explains why. Apply plan commands with ctx.editSteps. For `electrical.loads`, `electrical.check` and `electrical.feeder_proposal`, omit `nec_edition` to follow `code_of_record.electrical`, then `jurisdiction` adoption. A different explicit edition adds an override note. Without a verified NEC basis, report connected load only. A panel profile with a reason is advisory. For incomplete loads, `electrical.load_inventory` with `{ panel }` lists recorded VA and missing evidence. Never size from a subtotal. `electrical.check` covers the whole model unless given a `panel` mark, name or id. Then it checks that panel and its downstream nodes, excludes loads without circuits and returns `scope: { panel, nodes }`. The three design reads accept `occupancy` (`dwelling`, `hospital`, `hotel`, `warehouse`, default all others) for lighting demand. The `dwelling_standard` (220.52-220.55) and `dwelling_optional` (220.82) methods require positive floor area and are unverified. Omit `rules` on documents.formSchedule to follow the recorded code, or pass `rules.id` to pin it. Showcase E-204 compares `ctx.read("electrical.loads", { panel: "HP-1", nec_edition: "2023" })` with `occupancy: "hospital"`, and E-210 compares following vs pinned schedules. Confirm both `loadBasis.sizingVa` (profile) and `loadBasis.feederSizingVa` (125% continuous). For `profile` (saved name or profile) and `facts` (`{ floor_area: 250 }`), see electrical.saveDemandProfile and electrical.setDemandProfile. Copy `bim_script_reference({ example: "demand-profile" })`. `ctx.read("electrical.conduit_fill", { segmentId })` checks modeled EMT and supported FMC fill with recorded NEC and assigned conductors.
+Reads the current model through an add-on. Refusal stops the script and explains why. Apply plan commands with ctx.editSteps. For `electrical.loads`, `electrical.check` and `electrical.feeder_proposal`, omit `nec_edition` to follow `code_of_record.electrical`, then `jurisdiction` adoption. A different explicit edition adds an override note. Without a verified NEC basis, report connected load only. A panel profile with a reason is advisory. For incomplete loads, `electrical.load_inventory` with `{ panel }` lists recorded VA and missing evidence. Never size from a subtotal. `electrical.check` covers the whole model unless given a `panel` mark, name or id. Then it checks that panel and its downstream nodes, excludes loads without circuits and returns `scope: { panel, nodes }`. The three design reads accept `occupancy` (`dwelling`, `hospital`, `hotel`, `warehouse`, default all others) for lighting demand. The `dwelling_standard` (220.52-220.55) and `dwelling_optional` (220.82) methods require positive floor area and are unverified. The panel, feeder and transformer reads refuse an option or a given profile's field they don't know, and name it. Omit `rules` on documents.formSchedule to follow the recorded code, or pass `rules.id` to pin it. Showcase E-204 compares `ctx.read("electrical.loads", { panel: "HP-1", nec_edition: "2023" })` with `occupancy: "hospital"`, and E-210 compares following vs pinned schedules. Confirm both `loadBasis.sizingVa` (profile) and `loadBasis.feederSizingVa` (125% continuous). For `profile` (saved name or profile) and `facts` (`{ floor_area: 250 }`), see electrical.saveDemandProfile and electrical.setDemandProfile. Copy `bim_script_reference({ example: "demand-profile" })`. `ctx.read("electrical.conduit_fill", { segmentId })` checks modeled EMT and supported FMC fill with recorded NEC and assigned conductors.
 
 ```ts
 read<T = unknown>(id: string, input?: unknown): T
@@ -1029,7 +1029,7 @@ Topics: receptacles, receptacle spacing, outlets, nec 210.52, propose devices, c
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], closed: true, thickness: units.in(6), height: units.ft(9) });
@@ -1060,7 +1060,7 @@ Topics: accept, place proposed, keep some, receptacles
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], closed: true, thickness: units.in(6), height: units.ft(9) });

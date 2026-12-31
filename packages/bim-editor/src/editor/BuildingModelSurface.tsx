@@ -20,11 +20,12 @@ import TableProperties from 'lucide-react/icons/table-properties'
 import Wind from 'lucide-react/icons/wind'
 import X from 'lucide-react/icons/x'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
-import { AUTO_TAG_CATEGORIES, CONSTRUCTION_STAGES_FEATURE, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, planReferenceViews, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf, titleBlocksInUse } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, CONSTRUCTION_STAGES_FEATURE, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, branchAcceptsEdits, branchClosedMessage, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, planReferenceViews, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf, titleBlocksInUse } from '@permitzip/bim-kernel'
 import { siteContextImportCommand } from './lighting/site-context-import-command'
 import { useModelLamps } from './lighting/use-model-lamps'
 import { useViewLight } from './lighting/use-view-light'
 import { viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
+import { FlythroughPreviewOverlay } from './lighting/FlythroughPreviewOverlay'
 import { useRenderExportController } from './lighting/useRenderExportController'
 import { CameraPosePublisher, type ConnectionStatus, type Presence, type SaveState } from '@permitzip/bim-sync'
 import { editAccess } from './edit-access'
@@ -205,7 +206,7 @@ const CropBox3dOverlay = dynamic(() => import('./views-sheets/CropBox3dOverlay')
 })
 import type { SaveLabel } from './PartProperties'
 import { LoadingLine } from './LoadingLine'
-import { DEFAULT_ROUTE, routeFittings, routeSize, systemKindsFor, type ExistingSystem, type RouteChoices } from './route-config'
+import { DEFAULT_ROUTE, routeFittings, routeHeightFt, routeSize, routeStartIn, systemKindsFor, type ExistingSystem, type RouteChoices } from './route-config'
 import { choicesWithDefaults } from './route-defaults'
 import { useRoofOff } from './use-roof-off'
 import { useVisualStyle } from './use-visual-style'
@@ -222,7 +223,7 @@ import { getSelectionLocks, setSelectionLocks } from './selection-locks'
 import { readLastOpenItem, readOpenTabs, writeLastOpenItem, writeOpenTabs } from './views-sheets/last-open-view'
 import { matchesGuide } from './proposals/review-guide-context'
 import { ReviewGuideTab, type ReviewGuide } from './proposals/ReviewGuide'
-import type { PublishedModelReview } from './proposals/published-comparison'
+import type { ModelComparisonReview } from './proposals/published-comparison'
 import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
@@ -365,7 +366,7 @@ interface Props {
   initialSheetNumber?: string
   initialHubSection?: ProjectHubSection
   /** Navigation and actions supplied by a standalone web host. */
-  workspaceActions?: ReactElement
+  workspaceActions?: ReactElement | ((connectedModel: ModelState | null) => ReactElement)
   /** The standalone native host can end the current tab's session. */
   onSignOut?: () => void
   /** Open this view (a schedule from the project tree) as soon as the model shows it; a new id opens that one. */
@@ -378,7 +379,7 @@ interface Props {
   reviewGuide?: ReviewGuide | null
   branchReview?: import('./branches/VisualBranchDiff').BranchReview
   /** Host-owned watched publication; cleared immediately on access/context loss. */
-  publishedReview?: PublishedModelReview | null
+  publishedReview?: ModelComparisonReview | null
   onClosePublishedReview?: () => void
   onPublishedReviewDetails?: () => void
   publishedReviewDetailsLabel?: string
@@ -714,6 +715,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     if (routeChoicesTouchedRef.current) return
     setRouteChoices((c) => rows.reduce((acc, r) => (r.effective ? choicesWithDefaults(acc, r.domain, r.effective) : acc), c))
   })
+  useEffect(() => setRouteChoices((c) => routeStartIn(c, unitSystem)), [unitSystem])
   /** Id a new system gets when the next route creates it (kept while you draw, so retries make one system). */
   const [newSystemId, setNewSystemId] = useState(() => newElementId('sys'))
   const [routePoints, setRoutePoints] = useState(0)
@@ -1018,7 +1020,6 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   shownRef.current = open
   const openView = vanished ? null : requestedView
   openViewTypeRef.current = openView?.viewType ?? null
-  const renderExport = useRenderExportController(viewer, model, openView?.name, pageBranch ? undefined : host.data.saveRender)
   const openSheet = vanished ? null : requestedSheet
   const openViewAtmosphere = useMemo(() => {
     if (!model || !openView || openView.viewType !== 'three_d') return undefined
@@ -1250,7 +1251,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     return () => viewer.setXrayOverlay(null)
   }, [viewer, live3dOpen, witness])
   const pendingInspection = useRef<SampledCameraPose | null>(null)
-  const [previewCanvas, setPreviewCanvas] = useState<{ review: PublishedModelReview; viewer: ModelViewer3D } | null>(null)
+  const [previewCanvas, setPreviewCanvas] = useState<{ review: ModelComparisonReview; viewer: ModelViewer3D } | null>(null)
   // Read before the canvas resizes under the drawing and the viewer re-fits the plan beneath it.
   useLayoutEffect(() => {
     if (viewer && showDrawing && shownCamera.current?.viewer === viewer) topDownPlan.current.coveredByDrawing(viewer, shownCamera.current.key)
@@ -1577,11 +1578,13 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   }, [connectedId, connectedName, onBranchChange])
   const [approvalsOnMain, setApprovalsOnMain] = useState(false)
   const showBranches = syncChannel !== null && (onBranch !== null || (socketLive && sessionChrome.branchesAvailable))
-  const mergeBlocked = !canEdit ? blockedReason
-    : host.data.responsibilities?.unavailable ? host.data.responsibilities.unavailable
-    : !connectedBranch ? 'Wait for the branch to finish connecting.'
-      : !sessionChrome.mergeAvailable ? 'Merge reviews are unavailable. Ask the model server administrator to connect an approval provider.'
-        : save.pending > 0 ? 'Wait for your edits to finish saving before reviewing the merge.' : null
+  const branchEnded = onBranch && !branchAcceptsEdits(onBranch.state) ? branchClosedMessage(onBranch.state) : null
+  const mergeBlocked = branchEnded
+    ?? (!canEdit ? blockedReason
+      : host.data.responsibilities?.unavailable ? host.data.responsibilities.unavailable
+      : !connectedBranch ? 'Wait for the branch to finish connecting.'
+        : !sessionChrome.mergeAvailable ? 'Merge reviews are unavailable. Ask the model server administrator to connect an approval provider.'
+          : save.pending > 0 ? 'Wait for your edits to finish saving before reviewing the merge.' : null)
   /** Manage › Copies: one copy question to the model server. */
   const askCopies = useCallback((msg: LineageRequest) => (syncChannel ? syncChannel.lineageRequest(msg) : Promise.reject(new Error('Not connected to the model server yet. Try again in a moment.'))), [syncChannel])
   const requestMergePreview = useCallback(async (targetId?: string): Promise<MergePreview> => {
@@ -1992,6 +1995,14 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     [submit],
   )
 
+  const renderExport = useRenderExportController(
+    viewer,
+    model,
+    openView?.name,
+    pageBranch ? undefined : host.data.saveRender,
+    { canEdit, submitWithUndo },
+  )
+
   // Sync 3D Focus / X-Ray isolation to ModelViewer3D and allow Escape to exit focus cleanly.
   useEffect(() => {
     const v = viewer ?? sessionRef.current?.viewer ?? null
@@ -2222,7 +2233,11 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
             context={displayContextOf(view)}
             disabledReason={canEdit ? null : blockedReason}
             onEditFilters={() => setOrganizationDialog('filters')}
-            onChange={(change) => submitWithUndo({ type: 'set_view_properties', viewId: view.id, props: change }, change.phaseId ? 'change the view phase' : 'change the phase filter')}
+            onChange={(change) => {
+              const refusal = submitWithUndo({ type: 'set_view_properties', viewId: view.id, props: change }, change.phaseId ? 'change the view phase' : 'change the phase filter')
+              if (refusal) toast.error(refusal)
+              return refusal
+            }}
           />
         )
       }
@@ -2752,7 +2767,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     () => (tool === 'route' ? systemRecords.flatMap((el) => (el.kind === 'mep_system' ? [{ id: el.id, name: el.name, kind: el.systemKind, domain: el.domain, ...(el.design ? { design: el.design } : {}) }] : [])) : []),
     [systemRecords, tool],
   )
-  const routeSizeOrReason = useMemo(() => routeSize(routeChoices), [routeChoices])
+  const routeSizeOrReason = useMemo(() => routeSize(routeChoices, unitSystem), [routeChoices, unitSystem])
   // In a saved view, new work goes on the view's own model level unless you pick another (a view opened on a sheet too).
   const sheetOpenedView = model && sheetModelView ? model.elements[sheetModelView] : undefined
   const levelView = openView ?? (sheetOpenedView?.kind === 'view' && !sheetOpenedView.deleted ? sheetOpenedView : null)
@@ -2951,10 +2966,10 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
       return
     }
     const slope = pick.slopeInPerFt !== undefined ? slopeChoiceOf(pick.slopeInPerFt) : ''
-    chooseRoute({ ...base, elevationFt: String(Math.round((pick.elevationMm / MM_PER_FT) * 10000) / 10000), ...(slope ? { slopeInPerFt: slope } : {}) })
+    chooseRoute({ ...base, elevationFt: String(Math.round((pick.elevationMm / MM_PER_FT) * 1e7) / 1e7), ...(slope ? { slopeInPerFt: slope } : {}) })
     setPlaceLevel(pick.levelId)
-    setToolHint(`Inherited from the ${pick.label}: ${feetInches(pick.elevationMm)}${pick.element ? ', its size and system' : ''}${slope ? ` and ${slope}" per ft` : ''}. Click where the route starts.`)
-  }, [routeChoices, chooseRoute])
+    setToolHint(`Inherited from the ${pick.label}: ${feetInches(pick.elevationMm, unitSystem)}${pick.element ? ', its size and system' : ''}${slope ? ` and ${slope}" per ft` : ''}. Click where the route starts.`)
+  }, [routeChoices, chooseRoute, unitSystem])
   useEffect(() => {
     applyInheritRef.current = applyInherit
   }, [applyInherit])
@@ -2985,7 +3000,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   useEffect(() => {
     const session = sessionRef.current
     if (!session) return
-    const elevationFt = Number(routeChoices.elevationFt)
+    const elevationFt = routeHeightFt(routeChoices)
     if (tool !== 'route' || !activeLevel || typeof routeSizeOrReason === 'string' || !Number.isFinite(elevationFt)) {
       session.armRoute(null)
       return
@@ -3093,6 +3108,21 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
       offMove()
       offStill()
       setCameraStill(true)
+    }
+  }, [viewer])
+
+  // Whether the 3D/plan viewer still has unrendered scene geometry, deferred draws, outlines, or shader compilation pending.
+  const [viewerDrawing, setViewerDrawing] = useState(false)
+  useEffect(() => {
+    if (!viewer || typeof viewer.isDrawing !== 'function' || typeof viewer.onDrawingChange !== 'function') {
+      setViewerDrawing(false)
+      return undefined
+    }
+    setViewerDrawing(Boolean(viewer.isDrawing()))
+    const off = viewer.onDrawingChange((drawing) => setViewerDrawing(Boolean(drawing)))
+    return () => {
+      off()
+      setViewerDrawing(false)
     }
   }, [viewer])
 
@@ -3341,7 +3371,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
         if (key === 'shift') session?.setShiftHeld(true)
         if (key === ']' || key === '[') {
           e.preventDefault()
-          const ft = Number(routeChoices.elevationFt)
+          const ft = routeHeightFt(routeChoices)
           if (Number.isFinite(ft)) chooseRoute({ ...routeChoices, elevationFt: String(Math.round((ft + (key === ']' ? 1 : -1)) * 100) / 100) })
           return
         }
@@ -4416,7 +4446,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
             riseStyle: routeChoices.riseStyle,
             setRiseStyle: (style) => chooseRoute({ ...routeChoices, riseStyle: style }),
             rise: (ft) => {
-              const now = Number(routeChoices.elevationFt)
+              const now = routeHeightFt(routeChoices)
               if (Number.isFinite(now)) chooseRoute({ ...routeChoices, elevationFt: String(Math.round((now + ft) * 100) / 100) })
             },
             lock: axisLock,
@@ -4513,7 +4543,14 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   })
   const headerStatus = (
     <div className="flex shrink-0 items-center gap-2">
-      <ConstructionCost key={authorityModelId ?? projectId} store={modelStore} projectId={projectId} room={walk.meet.room} />
+      <ConstructionCost
+        key={assistantScope}
+        store={modelStore}
+        projectId={projectId}
+        room={walk.meet.room}
+        branch={canEdit && !sessionChrome.viewOnly && socketLive && authorityModelId && model?.modelId === authorityModelId && !loadError && !problem &&
+          (onBranch?.branchId ?? null) === pageBranch ? pageBranch ?? parseBranchModelId(projectId)?.branchId ?? 'main' : null}
+      />
       <MeetButton meet={walk.meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />
       {/* Guests keep walking when a meeting ends, so the way to close their link stays in sight. */}
       {invite?.link && !walk.meet.room && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive" disabled={invite.busy} title="Guests can still walk in this building. This puts them out." onClick={invite.end}>End guest link</Button>}
@@ -4758,6 +4795,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
       tool === 'route'
         ? {
             choices: { ...routeChoices, system: routeSystem },
+            units: unitSystem,
             onChange: chooseRoute,
             systems,
             catalog: routeCatalog,
@@ -4819,7 +4857,13 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               onApprovalsOnMain={setApprovalsOnMain}
               revision={shown?.revision ?? null}
               {...(live && main && main.modelId === authorityModelId && shown?.modelId === main.modelId ? {
-                approvals: { main, pending: save.pending > 0, submit: rule => live.setBranchApprovals(main, rule), submitCoordinationPolicy: policy => live.setCoordinationPolicy(main, policy) },
+                approvals: {
+                  main,
+                  pending: save.pending > 0,
+                  submit: rule => live.setBranchApprovals(main, rule),
+                  submitReviewRules: rules => live.setBranchReviewRules(main, rules),
+                  submitCoordinationPolicy: policy => live.setCoordinationPolicy(main, policy),
+                },
               } : {})}
               versions={versionEntries}
               versionError={versions.state.status === 'error' ? versions.state.message : undefined}
@@ -4855,7 +4899,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                         return next
                       })
                     }}
-                    aria-label="Compare" title="Compare" className="gap-1.5 px-1.5 text-xs"
+                    aria-label="Compare" aria-pressed={reviewDrawer === 'branch_diff'} title="Compare" className="gap-1.5 px-1.5 text-xs"
                     data-testid="visual-branch-diff-toggle"
                   >
                     <GitCompare className="size-4" aria-hidden />
@@ -4876,6 +4920,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                         })
                       }}
                       aria-label={branchCoordination.unreadCount > 0 ? `Coordination ${branchCoordination.unreadCount} waiting` : 'Coordination'}
+                      aria-pressed={reviewDrawer === 'coordination'}
                       title="Cross-branch coordination"
                       className="gap-1.5 px-1.5 text-xs"
                       data-testid="branch-coordination-toggle"
@@ -4915,7 +4960,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                           return next
                         })
                       }}
-                      aria-label={proposalQueue.pendingCount > 0 ? `Review queue ${proposalQueue.pendingCount} waiting` : 'Review queue'} title="Review queue" className="gap-1.5 px-1.5 text-xs"
+                      aria-label={proposalQueue.pendingCount > 0 ? `Review queue ${proposalQueue.pendingCount} waiting` : 'Review queue'} aria-pressed={reviewDrawer === 'proposals'} title="Review queue" className="gap-1.5 px-1.5 text-xs"
                       data-testid="agent-proposal-queue-toggle"
                     >
                       <Inbox className="size-4" aria-hidden />
@@ -4990,7 +5035,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     loadingPanel: pendingChunks.panel > 0,
     drawing:
       (showDrawing && open.kind !== 'sheet' && sheetPreviewBusy) ||
-      (canvasVisible && (!cameraStill || cameraPlacingBusy || loadingReferenceIds.size > 0)),
+      (canvasVisible && (!cameraStill || cameraPlacingBusy || viewerDrawing || loadingReferenceIds.size > 0)),
     fontsLoading: !fontsReady || (showDrawing && sheetNoteFontsLoading),
   })
 
@@ -5033,7 +5078,9 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
       )}
       <WorkspaceBand>
         {studio ? (
-          <ProjectBar status={hosted ? null : <><OpenTitle className="sr-only" data-testid="open-title">{openTitle}</OpenTitle>{headerStatus}</>} actions={workspaceActions}>
+          <ProjectBar status={hosted ? null : <><OpenTitle className="sr-only" data-testid="open-title">{openTitle}</OpenTitle>{headerStatus}</>} actions={typeof workspaceActions === 'function'
+            ? <ModelFromStore store={measureStore}>{shown => workspaceActions(socketLive && !loadError && !problem ? shown : null)}</ModelFromStore>
+            : workspaceActions}>
             {documents}
           </ProjectBar>
         ) : documents}
@@ -5091,6 +5138,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               })
               return (
                 <AssetLibraryPanel
+                  unitSystem={unitSystem}
                   activeTab={librarySection}
                   onTabChange={setLibrarySection}
                   integrated
@@ -5258,6 +5306,13 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
             data-tool={tool}
             data-plan-up={planUpDeg}
           />
+          {!showDrawing && renderExport.previewingFlythrough && renderExport.livePreviewOverlay ? (
+            <FlythroughPreviewOverlay
+              overlay={renderExport.livePreviewOverlay}
+              aspect={renderExport.aspectPreset}
+              onStop={renderExport.onStopPreviewFlythrough}
+            />
+          ) : null}
           {viewer && openView && !showDrawing && !drawingSection && openView.viewType !== 'detail' && openView.viewType !== 'three_d' && openView.props?.cropView !== false && openView.props?.showCropBox !== false && (
             <CropBoxOverlay
               key={openView.id}
@@ -5487,7 +5542,10 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                 onClose={() => setInstallFilter(null)}
                 savedView={openView && (openView.viewType === 'floor_plan' || openView.viewType === 'ceiling_plan' || openView.viewType === 'section' || openView.viewType === 'elevation' || openView.viewType === 'three_d') ? { id: openView.id, name: openView.name, filter: openView.props?.installStatusFilter ?? null } : null}
                 canSaveToView={canEdit}
-                onSaveToView={openView ? (next) => { submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { installStatusFilter: next } }, next ? `save installed-status filter on ${openView.name}` : `clear installed-status filter on ${openView.name}`) } : undefined}
+                onSaveToView={openView ? (next) => {
+                  const refusal = submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { installStatusFilter: next } }, next ? `save installed-status filter on ${openView.name}` : `clear installed-status filter on ${openView.name}`)
+                  if (refusal) toast.error(refusal)
+                } : undefined}
               />}
             </ModelFromStore>
           )}
@@ -6165,7 +6223,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               side="right"
               surface={PROPERTIES_SURFACE}
               title={
-                publishedReview ? (publishedReview.publicationPreview ? 'Publication preview' : 'Published comparison') : !redlineReview && (activeReview || reviewDrawer === 'branch_diff')
+                publishedReview ? ('native' in publishedReview.comparison ? 'Reconciliation' : publishedReview.publicationPreview ? 'Publication preview' : 'Published comparison') : !redlineReview && (activeReview || reviewDrawer === 'branch_diff')
                   ? activeReview ? 'Review changes' : 'Compare branches'
                   : !redlineReview && reviewDrawer === 'proposals' && proposalQueue.available
                     ? 'Agent review queue'
@@ -6652,7 +6710,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                               return
                             }
                             const nextAtmosphere = viewAtmosphereFromControls(viewLight.value)
-                            submitWithUndo(
+                            const refusal = submitWithUndo(
                               {
                                 type: 'set_view_properties',
                                 viewId: openView.id,
@@ -6660,7 +6718,8 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                               },
                               `save atmosphere onto ${openView.name}`,
                             )
-                            toast.success(`Saved atmosphere to "${openView.name}"`)
+                            if (refusal) toast.error(refusal)
+                            else toast.success(`Saved atmosphere to "${openView.name}"`)
                           }
                         : undefined
                     }
@@ -6670,7 +6729,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                     decalCount={site.visualContext?.decals?.length ?? 0}
                   />
                   <RenderExportDialog
-                    {...renderExport}
+                    {...(({ livePreviewOverlay: _overlay, ...dialogProps }) => dialogProps)(renderExport)}
                     open={renderExportOpen}
                     onOpenChange={setRenderExportOpen}
                     hideTrigger
@@ -6933,6 +6992,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
             }}
             projectId={projectId}
             branchId={onBranch.branchId}
+            branchState={onBranch.state}
             targetName={mergeTarget.name}
             targetId={compareMergeItems ? mergeTarget.id : undefined}
             branchChannel={compareMergeItems && connectedBranch && !mergeBlocked ? syncChannel : null}
@@ -7284,7 +7344,7 @@ function DeleteViewConfirm({ view, model, onCancel, onDelete }: { view: ViewElem
   const placedOn = useMemo(() => {
     if (!model) return null
     const index = documentIndex(model)
-    const numbers = (index.placementsByView.get(view.id) ?? []).map((vp) => index.sheets.find((s) => s.id === vp.sheetId)?.number ?? 'a sheet')
+    const numbers = [...new Set((index.placementsByView.get(view.id) ?? []).map((vp) => index.sheets.find((s) => s.id === vp.sheetId)?.number ?? 'a sheet'))]
     return numbers.length > 0 ? numbers.join(', ') : null
   }, [model, view.id])
   return (
@@ -7408,7 +7468,7 @@ export function resolveCreateSimilarRoute(
           ? el.start.z
           : Math.round(((el.start.z + el.end.z) / 2) * 1000) / 1000
         : el.position.z
-  const elevationFt = String(Math.round((sourceElevationMm / MM_PER_FT) * 10000) / 10000)
+  const elevationFt = String(Math.round((sourceElevationMm / MM_PER_FT) * 1e7) / 1e7)
   return {
     choices: { ...base, elevationFt },
     levelId: el.levelId,

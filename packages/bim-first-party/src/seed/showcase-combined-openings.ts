@@ -63,7 +63,7 @@ export function showcaseCombinedOpeningsSheet(model: ModelState): readonly Comma
   return [
     { type: "create_group", groupId, name: "A-1196 Combined openings", description: "Synthetic walls shown only on A-1196.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: [...pieces(first), ...pieces(raised), duct], groupId },
-    { type: "create_sheet", sheetId, number: "A-1196", name: "COMBINE OPENINGS IN A RAISED WALL", discipline: "architecture", group: "Architectural", sortOrder: 1196, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "A-1196", name: "RAISED WALL OPENINGS", discipline: "architecture", group: "Architectural", sortOrder: 1196, titleBlock: "ansi_b_mutinybim" },
     ...elevation(first, "A, as first drawn", 95),
     ...elevation(raised, "B, after raising the wall", 95),
     showcaseTable(sheetId, "note-a1196-read", 2.4, 30, 165, 170, "READ BACK FROM THE MODEL", [
@@ -75,7 +75,7 @@ export function showcaseCombinedOpeningsSheet(model: ModelState): readonly Comma
     {
       type: "create_text_note", itemId: "note-a1196-how", ownerId: sheetId, at: { x: 215, y: 165 }, width: 90,
       paragraphs: [
-        { runs: [{ text: "SHOWCASE: COMBINE OPENINGS IN A RAISED WALL", bold: true }] },
+        { runs: [{ text: "SHOWCASE: RAISED WALL OPENINGS", bold: true }] },
         { runs: [{ text: "LV-C starts inside LV-B. Both keep their own record, and the part they share is cut once. The door and the sleeve didn't change." }] },
         { runs: [{ text: "Script: building.wallOpening(ctx, { ..., combineWith: louver }). What carries the wall over the wider hole isn't checked. Synthetic." }] },
       ],

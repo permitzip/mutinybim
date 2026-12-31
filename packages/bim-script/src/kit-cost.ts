@@ -3,6 +3,8 @@ import { readRunInsulation, type RunInsulationSpec, type RunInsulationTakeoff } 
 import {
   auditPricingIntegrity,
   constructionCostSummary,
+  constructionEstimate,
+  type ConstructionEstimate,
   constructionAllowances,
   bidPackageLedger,
   bidPackageLedgerProblems,
@@ -242,11 +244,17 @@ export type {
   CostLineComparison,
   CostRate,
   CostRateBreakdown,
+  CheckedCostReconciliation,
   CheckedCostSubtotal,
+  CostReconcileOptions,
+  CostReconcileReportCheck,
   CostReconciliation,
   CostReport,
   CostReportCheck,
   CostReportCheckOptions,
+  CostReportClassificationCheckOptions,
+  CostReportClassificationMismatch,
+  CostReportClassificationTable,
   CostReportFinding,
   CostReportFindingKind,
   CostReportLine,
@@ -376,6 +384,7 @@ export type {
   ProFormaColumn,
   ProFormaColumnBy,
   ProFormaCountInput,
+  ProFormaExisting,
   ProFormaFigures,
   ProFormaIncomeRate,
   ProFormaInput,
@@ -589,7 +598,7 @@ const CASH_FLOW_INPUT_OPTIONS = knownOptionKeys<CashFlowInput>({
   occupancyKey: true, unitTypeKey: true, stallCountKeys: true, timing: true, loan: true,
 });
 const CASH_FLOW_TIMING_OPTIONS = knownOptionKeys<CashFlowTimingInput>({
-  landMonth: true, softCostSpread: true, leaseUpMonths: true, holdMonthsAfterBuild: true,
+  landMonth: true, softCostSpread: true, leaseUpMonths: true, existingIncomeShare: true, holdMonthsAfterBuild: true,
   saleMonth: true, sellingCostShare: true, exitCapRate: true, stageDates: true,
 });
 const CASH_FLOW_STAGE_DATE_OPTIONS = knownOptionKeys<CashFlowStageDateOverride>({ start: true, finish: true });
@@ -685,6 +694,10 @@ function checkElementIds(ids: readonly string[] | undefined, helper: string): vo
 export const cost = {
   /** Read-only construction discussion, grouped from the caller's priced takeoff. */
   constructionSummary: constructionCostSummary,
+  /** Private time and materials by 4D stage, with the same total as the discussion summary. */
+  constructionEstimate(ctx: ScriptContext, priced: PricedTakeoff): ConstructionEstimate {
+    return onWorking(ctx, "cost.constructionEstimate", (model) => constructionEstimate(model, priced));
+  },
   constructionAllowances,
   /** Apply a declared repeating pattern to one face, separately from model totals. */
   repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
@@ -1372,8 +1385,9 @@ export const cost = {
    * A schematic development pro forma of the working model, per design phase, construction stage or building:
    * gross floor area by use from the floors' use tags (the takeoff's own floor areas), dwelling units and parking
    * stalls from the model when modelled (else from `input`), then hard and soft cost, land, total development cost,
-   * rent, vacancy, NOI, yield on cost, value at the cap rate, profit and residual land value. The assumptions are the
-   * script's own and are never written to the model; `sources` says where each count came from. Reads the whole model.
+   * rent, vacancy, NOI, yield on cost, value at the cap rate, profit and residual land value. What was there before the
+   * job counts toward area and rent and adds no hard cost (`existing`). The assumptions are the script's own and are
+   * never written to the model; `sources` says where each count came from. Reads the whole model.
    */
   proForma(ctx: ScriptContext, input: ProFormaInput): ProFormaReport {
     if (Array.isArray(ctx) || !input || typeof input !== "object") {
@@ -1395,7 +1409,7 @@ export const cost = {
   /**
    * Monthly development cash flow, optional construction loan, and unlevered / levered IRR of the working model:
    * takes the same pro forma assumptions as `cost.proForma` plus `timing` (land month, soft-cost spread, lease-up
-   * months, hold period or sale month, selling cost share, optional exit cap rate and stage date overrides) and an
+   * months, the share of existing floors' income kept until the build ends, hold period or sale month, selling cost share, optional exit cap rate and stage date overrides) and an
    * optional `loan` (`maxLtc`, `annualInterestRate`, optional `originationFeeShare` or flat `originationFee`).
    * Spreads each construction stage's hard cost evenly in whole cents across its planned calendar months so monthly
    * totals reconcile exactly to the pro forma. When `loan` is supplied, equity funds project costs first up to
@@ -1474,21 +1488,23 @@ export const cost = {
   fromPricedTakeoff: pricedTakeoffToCostReport,
   /**
    * Turn the change order lines `cost.priceDelta` priced into a digest-pinned report for `cost.checkReport` and
-   * `cost.reconcile`, each row with its quantity, unit and unit rate. Credits are marked as deductions. Lines with no
-   * amount are left out of the report and named in `notPriced`, never priced at zero.
+   * `cost.reconcile`, each row with its quantity, unit, unit rate and classification code when present. Credits are
+   * marked as deductions. Lines with no amount are left out of the report and named in `notPriced`, never priced at zero.
    */
   fromPricedDelta: pricedDeltaToCostReport,
   /** Canonical SHA-256 digest for pinning a structured `CostReport`. */
   reportDigest: costReportDigest,
   /**
    * Reconcile an approved budget against a detailed estimate with exact line/category rollups. With `checkReport`,
-   * also check each report's own arithmetic (as `cost.checkReport` does, with the same tolerance) and carry the
-   * findings in `reportChecks` beside the standings. The standings are the same either way.
+   * also check each report's own arithmetic and classification codes (as `cost.checkReport` does, with the same
+   * tolerance) and surface matched-line `classificationMismatches` in `reportChecks` beside the standings. The
+   * standings are the same either way.
    */
   reconcile: reconcileCheckedCostReports,
   /**
-   * Check a supplied report's own arithmetic before it is pinned: quantity × unit rate against the amount,
-   * units, unmarked negative rows, rows that look like subtotals, and the sheet's printed subtotals. Reports only.
+   * Check a supplied report's own arithmetic and classification codes before it is pinned: quantity × unit rate
+   * against the amount, units, unmarked negative rows, rows that look like subtotals, the sheet's printed subtotals,
+   * and line classification well-formedness, presence, single-system consistency and table membership. Reports only.
    */
   checkReport(report: CostReport, options: CostReportCheckOptions): CostReportCheck {
     try {

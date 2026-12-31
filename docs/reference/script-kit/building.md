@@ -74,6 +74,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.fitWallOpenings`](#buildingfitwallopenings): Candidate door, window and cased openings fitted from voids in a wall's scan points.
 - [`building.scanDeviation`](#buildingscandeviation): How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points.
 - [`building.compareScanToModel`](#buildingcomparescantomodel): Compare a linked as-built point cloud (`scan`) against modeled building elements (`wall`, `slab`, `ceiling`, filtered by `include`, `level`, or `elementIds`).
+- [`building.compareScanProgress`](#buildingcomparescanprogress): Compare two dated linked point-cloud scans (`beforeScan` and `afterScan`, with optional `beforeDate` and `afterDate`) over the same modeled walls, slabs, and ceilings (`kinds`, `level`, or `elementIds`) using the shared scan-to-model comparison primitive (`tolerance` default 15 mm, `searchBand` default 250 mm, `minPoints` default 10, `minCoverageRatio` default 0.1).
 - [`building.wallSupport`](#buildingwallsupport): Reads where a structural wall stands: `state` is one of unlinked, ok, moved (a fixed wall whose footing top is no longer at its base), stale, off_footing, broken (the footing is no longer in the model) or incompatible, with `footingId`, `mode` and a plain-words `message`.
 - [`building.setBeamBlockouts`](#buildingsetbeamblockouts): Replace a precast beam's blockouts, or clear them with `[]` or null.
 - [`building.beamBlockouts`](#buildingbeamblockouts): Read a precast beam's blockouts as `building.setBeamBlockouts` takes them, `[]` when it has none.
@@ -3252,6 +3253,54 @@ export default defineScript({
       searchBand: units.mm(250),
     });
     ctx.report("As-built scan comparison", { counts: report.counts, outOfTolerance: report.elements.filter((e) => e.status === "out_of_tolerance"), unmodeled: report.unmodeledPlanes.length, notes: report.notes });
+  },
+});
+```
+
+</details>
+
+## building.compareScanProgress
+
+Compare two dated linked point-cloud scans (`beforeScan` and `afterScan`, with optional `beforeDate` and `afterDate`) over the same modeled walls, slabs, and ceilings (`kinds`, `level`, or `elementIds`) using the shared scan-to-model comparison primitive (`tolerance` default 15 mm, `searchBand` default 250 mm, `minPoints` default 10, `minCoverageRatio` default 0.1). Classifies each element honestly as `"newly_present"` (unobserved before, matched within tolerance after), `"newly_present_out_of_tolerance"` (newly scanned after, exceeding tolerance — withheld for review), `"already_present"` (matched in both scans, with `deviationDeltaMm` and `signedOffsetDeltaMm` to detect shift/settlement), `"still_absent"` (unobserved in both scans), or `"removed_or_occluded"` (matched before, unobserved after — never falsely claiming demolition over occlusion). Preserves #2261 recorded reasons, rolls up by construction stage (`byStage`), and emits reviewable `proposedStatusUpdates` (default `proposedStatus: "installed"`) alongside `skippedForStatusUpdate` with plain-language reasons. Strictly read-only: never writes `installStatus`; apply selected proposals explicitly via `schedule.setInstallStatus(ctx, ...)`.
+
+```ts
+compareScanProgress(ctx: ScriptContext, spec: CompareScanProgressSpec): CompareScanProgressReport
+```
+
+Topics: point cloud, repeated scans, scan progress, construction progress, install status, newly present, removed or occluded, deviation delta, 4d progress, as-built
+
+Search phrases: progress from repeated point cloud scans, compare two dated scans for construction progress, propose install status updates from point clouds, which walls were built between two scans, scan progress by construction stage
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, pointClouds: true },
+  parameters: {},
+  run(ctx) {
+    const scans = building.scanLinks(ctx);
+    if (scans.length >= 2) {
+      const progress = building.compareScanProgress(ctx, {
+        beforeScan: scans[0]!.link,
+        afterScan: scans[1]!.link,
+        beforeDate: "2026-05-01",
+        afterDate: "2026-06-01",
+        level: "Level 1",
+        tolerance: units.mm(15),
+        minCoverageRatio: 0.1,
+      });
+      ctx.report("Scan progress", {
+        counts: progress.counts,
+        byStage: progress.byStage,
+        proposed: progress.proposedStatusUpdates,
+        skipped: progress.skippedForStatusUpdate,
+        caveats: progress.caveats,
+      });
+    } else {
+      ctx.report("Scan progress", { note: "Link two dated point-cloud scans to compare progress." });
+    }
   },
 });
 ```
@@ -9594,7 +9643,7 @@ export default defineScript({
 
 ## building.hostReview
 
-Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, over_opening, off_slab (the slab was cut back from under it), past_wall_end (beyond a wall's visible face, including its joined outer-corner extension, or off a wall's start/end face width), above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Devices seated on a wall's start/end face or on a joined outer-corner stretch are sound. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.
+Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, host_demolished (while the part stays), over_opening, off_slab (the slab was cut back from under it), past_wall_end (beyond a wall's visible face, including its joined outer-corner extension, or off a wall's start/end face width), above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Devices seated on a wall's start/end face or on a joined outer-corner stretch are sound. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.
 
 ```ts
 hostReview(ctx: ScriptContext, spec?: HostReviewSpec): HostReview

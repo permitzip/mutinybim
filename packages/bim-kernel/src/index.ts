@@ -44,6 +44,7 @@ export { onTimedWork, timedSteps, timedWork, type WorkPiece } from "./work-clock
 export * from "./validate-state";
 export * from "./solver";
 export * from "./commands";
+export { starterModel } from "./starter-model";
 export * from "./parts";
 export * from "./straight-slider";
 export * from "./saved-operations";
@@ -108,6 +109,7 @@ export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";
 export * from "./documents/metrics-package";
+export * from "./documents/anonymised-facts";
 export * from "./documents/change-summary";
 export * from "./commands/views";
 export * from "./commands/batch";
@@ -117,6 +119,7 @@ export * from "./schedules/definition";
 export { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter, scheduleExclusions } from "./schedules/filter-list";
 // The schedule engine is on `@permitzip/bim-kernel/schedules` (round 13): schedules open on demand, so the first download leaves it out.
 export * from "./schedules/paper";
+export * from "./schedules/sections";
 export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidth, scheduleViewColumns, type ScheduleViewColumn } from "./schedules/view";
 export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
@@ -146,6 +149,7 @@ export * from "./project-parameters";
 export * from "./project-publication";
 export * from "./construction/calendar-review";
 export * from "./construction/stage-at";
+export * from "./construction/progress-baseline";
 export * from "./annotation/keynotes";
 export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
@@ -182,6 +186,7 @@ export * from "./commands/levels";
 export * from "./routing/types";
 export * from "./routing/rules";
 export * from "./routing/geometry";
+export { barrelOverlapMm, type RunCylinder } from "./routing/cylinder-overlap";
 export { BRANCH_PORT, OPPOSITE_BRANCH_PORT, DOUBLE_STATION_TOL_MM, doubleFamiliesOf, doubleFamilyFor, isDoubleBranch, singleFamilyOf } from "./routing/hosted-double";
 export * from "./routing/topology";
 export { previewRunDelete, type RunDeleteKept, type RunDeleteOpening, type RunDeletePiece, type RunDeletePreview, type RunDeleteTag } from "./routing/delete-preview";
@@ -662,6 +667,7 @@ export { convexPlanUnionRings, sweptPlanRings } from "./placement/convex-plan-un
 export * from "./view-atmosphere";
 export * from "./camera-path";
 export * from "./flythrough";
+export * from "./presentation-template";
 export * from "./drawing/spec-sheet";
 // Configurable spatial containment and routing-zone policy rules.
 export * from "./policy/routing-zones";
