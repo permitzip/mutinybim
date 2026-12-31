@@ -3130,6 +3130,34 @@ export default defineScript({
     searchPhrases: ["compare as-built scan with model", "compare point cloud against design model", "check walls and slabs against scan", "as-built scan differences with recorded reasons", "unmodeled walls in point cloud", "out of plumb wall from scan"],
   },
   {
+    name: "building.compareScanProgress",
+    summary: "Compare two dated linked point-cloud scans (`beforeScan` and `afterScan`, with optional `beforeDate` and `afterDate`) over the same modeled walls, slabs, and ceilings (`kinds`, `level`, or `elementIds`) using the shared scan-to-model comparison primitive (`tolerance` default 15 mm, `searchBand` default 250 mm, `minPoints` default 10, `minCoverageRatio` default 0.1). Classifies each element honestly as `\"newly_present\"` (unobserved before, matched within tolerance after), `\"newly_present_out_of_tolerance\"` (newly scanned after, exceeding tolerance — withheld for review), `\"already_present\"` (matched in both scans, with `deviationDeltaMm` and `signedOffsetDeltaMm` to detect shift/settlement), `\"still_absent\"` (unobserved in both scans), or `\"removed_or_occluded\"` (matched before, unobserved after — never falsely claiming demolition over occlusion). Preserves #2261 recorded reasons, rolls up by construction stage (`byStage`), and emits reviewable `proposedStatusUpdates` (default `proposedStatus: \"installed\"`) alongside `skippedForStatusUpdate` with plain-language reasons. Strictly read-only: never writes `installStatus`; apply selected proposals explicitly via `schedule.setInstallStatus(ctx, ...)`.",
+    signature: "compareScanProgress(ctx: ScriptContext, spec: CompareScanProgressSpec): CompareScanProgressReport",
+    example: layout(`    const scans = building.scanLinks(ctx);
+    if (scans.length >= 2) {
+      const progress = building.compareScanProgress(ctx, {
+        beforeScan: scans[0]!.link,
+        afterScan: scans[1]!.link,
+        beforeDate: "2026-05-01",
+        afterDate: "2026-06-01",
+        level: "Level 1",
+        tolerance: units.mm(15),
+        minCoverageRatio: 0.1,
+      });
+      ctx.report("Scan progress", {
+        counts: progress.counts,
+        byStage: progress.byStage,
+        proposed: progress.proposedStatusUpdates,
+        skipped: progress.skippedForStatusUpdate,
+        caveats: progress.caveats,
+      });
+    } else {
+      ctx.report("Scan progress", { note: "Link two dated point-cloud scans to compare progress." });
+    }`, '{ all: true, pointClouds: true }'),
+    topics: ["point cloud", "repeated scans", "scan progress", "construction progress", "install status", "newly present", "removed or occluded", "deviation delta", "4d progress", "as-built"],
+    searchPhrases: ["progress from repeated point cloud scans", "compare two dated scans for construction progress", "propose install status updates from point clouds", "which walls were built between two scans", "scan progress by construction stage"],
+  },
+  {
     name: "building.wallSupport",
     summary: "Reads where a structural wall stands: `state` is one of unlinked, ok, moved (a fixed wall whose footing top is no longer at its base), stale, off_footing, broken (the footing is no longer in the model) or incompatible, with `footingId`, `mode` and a plain-words `message`. A broken or moved wall is reported and left where it is, never silently moved.",
     signature: "wallSupport(ctx: ScriptContext, wallId: string): SupportStatus",
