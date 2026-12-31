@@ -30,7 +30,7 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { fittingBody, drawingCaps, activeClassRegistry, crossCheckUnderlayPair, spaceRoleOf, openingBottomOffsetMm, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { fittingBody, drawingCaps, activeClassRegistry, crossCheckUnderlayPair, openingReviewSchedule, resolveLatestUnderlay, spaceRoleOf, openingBottomOffsetMm, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetIndexCheck, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
@@ -39,7 +39,7 @@ import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { pipeSystemReport, plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { SHOWCASE_LOAD_PATH_WARNINGS } from "./showcase-precast-weights";
-import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
+import { createShowcaseDemoModel, G025_DRAWING_INDEX, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
 import { showcaseDataHall } from "../src/seed/showcase-data-hall";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
@@ -229,6 +229,32 @@ describe("createShowcaseDemoModel", () => {
     expect(svg).toContain("LOCK CHANGED");
   });
 
+  it("prints a live sheet list schedule on G-025 within ANSI B in both unit systems, checked cleanly by sheetIndexCheck", () => {
+    const view = model.elements[G025_DRAWING_INDEX.viewId];
+    expect(view).toMatchObject({ kind: "view", viewType: "schedule", name: G025_DRAWING_INDEX.name, props: { discipline: "general" } });
+    const indexedSheetIds = Object.values(model.elements)
+      .filter((e) => e.kind === "sheet" && !e.deleted && (G025_DRAWING_INDEX.sheets as readonly string[]).includes(e.number))
+      .map((e) => e.id);
+    expect(indexedSheetIds).toHaveLength(G025_DRAWING_INDEX.sheets.length);
+
+    for (const sheet of [model, showcaseInUnits(model, "metric")]) {
+      const options = { projectName: "Showcase" };
+      const svg = sceneToSvg(buildSheetSceneFor(sheet, G025_DRAWING_INDEX.sheetId, options));
+      for (const text of ["DRAWING INDEX", "G-025", "G-035", "G-036", "A-101", "M-101", "E-101", "P-101"]) expect(svg).toContain(text);
+      const proof = sheetProof(sheet, G025_DRAWING_INDEX.sheetId, options);
+      expect(proof.findings.filter((f) => !(f.kind === "unit_leak" && f.source === "typed"))).toEqual([]);
+      if (unitSystemOf(sheet) === "imperial") expect(proof.findings).toEqual([]);
+      const checked = sheetIndexCheck(sheet, { scheduleIds: [G025_DRAWING_INDEX.viewId], sheetIds: indexedSheetIds });
+      expect(checked.source).toBe("schedule");
+      expect(checked.schedules).toEqual([{ scheduleId: G025_DRAWING_INDEX.viewId, name: G025_DRAWING_INDEX.name, placedOn: ["G-025"] }]);
+      expect(checked.entries).toBe(G025_DRAWING_INDEX.sheets.length);
+      expect(checked.findings).toEqual([]);
+      expect(checked.counts).toEqual({ not_in_set: 0, not_in_index: 0, title_differs: 0, revision_differs: 0, number_format: 0 });
+    }
+    const defaultIndex = sheetIndexCheck(model);
+    expect(defaultIndex.schedules).toContainEqual({ scheduleId: G025_DRAWING_INDEX.viewId, name: G025_DRAWING_INDEX.name, placedOn: ["G-025"] });
+  });
+
   it("prints the G-035 plan, schedule and audit within ANSI B in both unit systems", () => {
     for (const sheet of [model, showcaseInUnits(model, "metric")]) {
       const options = { projectName: "Showcase" };
@@ -397,6 +423,10 @@ describe("createShowcaseDemoModel", () => {
     expect(pair).toMatchObject({ agreedCount: 2, cadOnlyCount: 1, sheetOnlyCount: 0 });
     expect(pair.cadOnly[0]).toMatchObject({ change: "added", layer: "A-WALL" });
     expect(pair.cadOnly[0]?.startMm.x).toBe(Math.round(25 * 304.8));
+    // Latest-revision query resolves A-101 Rev B separately for DWG and PDF, and reports ambiguity without format.
+    expect(resolveLatestUnderlay(model, { drawing: "A-101", format: "dwg" }).latest?.id).toBe("cad-arch-plan-l1-rev-b");
+    expect(resolveLatestUnderlay(model, { drawing: "A-101", format: "pdf" }).latest?.id).toBe("cad-arch-plan-l1-rev-b-pdf");
+    expect(resolveLatestUnderlay(model, { drawing: "A-101" }).status).toBe("ambiguous");
     // G-948 prints that answer: the two grid C rows shown on the PDF, the partition not.
     const rows = showcaseCadRevisionPairRows(model);
     expect(rows.map((row) => [row.change, row.file, row.layer, row.other])).toEqual([
@@ -1120,9 +1150,9 @@ describe("createShowcaseDemoModel", () => {
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
-    // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, S-625's four, six on S-646 to S-648, three steel roofs on S-637 and S-638, and P-119's flat roof.
+    // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, S-625's four, six on S-646 to S-648, three steel roofs on S-637 and S-638, and P-119's two flat roofs.
     // S-656 adds two crossed roofs, S-640 and S-634 one each, and G-057 a shed roof and a two-plane gable from its asset basis.
-    expect(count("architecture.roof")).toBe(47);
+    expect(count("architecture.roof")).toBe(48);
     // The building's own, S-623's framed bay and A-1118's measured stair.
     expect(count("architecture.stair")).toBe(3);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1708,7 +1738,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("places A-1263's wall opening from the DXF line on A-OPENING and refuses the wall face and the arc", () => {
+  it("places A-1263's wall opening from the DXF line on A-OPENING, records its review with interface request and owners, and refuses the wall face and the arc", () => {
     const opening = model.elements["a1263-opening"];
     if (opening?.kind !== "opening") throw new Error("Missing A-1263 opening");
     // 1100 mm wide and centred 2950 mm along: the A-OPENING line from 2400 to 3500 mm, not a typed size.
@@ -1716,13 +1746,31 @@ describe("createShowcaseDemoModel", () => {
     expect(opening.values).toMatchObject({ "opening.cad_underlay": "a1263-arch-dxf", "opening.cad_layer": "A-OPENING",
       "opening.cad_line": "2400,0 3500,0" });
     expect(model.elements["a1263-not-placed"]).toBeUndefined();
+    const reviewSchedule = openingReviewSchedule(model, ["a1263-arch-dxf"]);
+    expect(reviewSchedule.accepted).toContainEqual(expect.objectContaining({
+      reviewId: "a1263-opening-review",
+      openingId: "a1263-opening",
+      owner: "Architecture",
+      sleeveOwner: "Mechanical contractor",
+      firestopOwner: "Firestop subcontractor",
+      interfaceRequest: expect.objectContaining({
+        equipmentId: "a1263-ahu",
+        widthMm: 1100,
+        heightMm: 1100,
+        diameterMm: null,
+        toleranceMm: 25,
+      }),
+    }));
     const sheet = active.find((el) => el.kind === "sheet" && el.number === "A-1263");
     if (!sheet) throw new Error("Missing A-1263");
     const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain(drawingCaps("Placed: OP-1, 1100 mm wide"));
     expect(svg).toContain(drawingCaps("which is not one of the named opening layers"));
-    // The rejection wraps across SVG text runs when the drawing prints in capitals.
+    // Long lines and table cells wrap across SVG text runs when the drawing prints in capitals.
     const printed = flat(svg);
+    expect(printed).toContain(drawingCaps("Mechanical contractor"));
+    expect(printed).toContain(drawingCaps("Firestop subcontractor"));
+    expect(printed).toContain(drawingCaps("Reviewed openings — interface & ownership"));
     expect(printed).toContain(drawingCaps("as an arc or polyline does"));
     expect(printed).toContain(drawingCaps("Not placed, one chord of the arc on A-OPENING: The line continues into another line on an opening layer, as an arc or polyline does. Only a single straight line places an opening."));
     expect(sheetProof(model, sheet.id, { projectName: "Showcase" }).findings).toHaveLength(0);
@@ -1755,6 +1803,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1077",
       "A-1080",
       "A-1081",
+      "A-1082",
       "A-109",
       "A-1090",
       "A-1093",
@@ -2775,13 +2824,21 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(20);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IBC 2021 GEOMETRY CHECK");
       } else if (sh.number === "A-1081") {
-        // The Level 2 plan with its unguarded runs tagged, beside the printed fall-hazard review.
+        // The Level 2 plan with its unguarded runs tagged, beside the printed fall-hazard review and 4D stage exposure.
         expect(scene.primitives.length).toBeGreaterThan(100);
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("FALL-HAZARD DESIGN REVIEW");
         expect(text).toContain("FH-1");
         // The terrace guard goes up in a later stage, so its edges are open only during construction.
         expect(text).toContain("CONSTRUCTION ONLY");
+        expect(text).toContain("4D STAGE EXPOSURE");
+        expect(text).toContain("NOT A CODE COMPLIANCE CHECK");
+      } else if (sh.number === "A-1082") {
+        // Per-level fall-hazard plan for the upper Roof level.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("FALL-HAZARD DESIGN REVIEW: UPPER ROOF LEVEL");
+        expect(text).toContain("FH-1");
         expect(text).toContain("NOT A CODE COMPLIANCE CHECK");
       } else if (sh.number === "A-501") {
         // A small sample pavilion in plan and in a realistic 3D view beside the assemblies' printed R and U.
@@ -3471,8 +3528,9 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g986-inspection-checklist")).toBe(true);
       } else if (sh.number === "G-011") {
-        // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
-        expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
+        // Text only: the site summary's title, scope, five blocks and footer, with no drawing behind them.
+        expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(8);
+        expect(scene.textBlocks?.some((block) => block.itemId === "g011-options")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-465") {
         // A small plan of two round ducts, a beam and a supply duct, and two live readings (showcase-round-clearance.test.ts).
@@ -3568,9 +3626,9 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c303-cad-regrade")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-119") {
-        // One elevation of four vents, each labeled where it ends, and what the check says (showcase-vent-open-ends.test.ts).
+        // One elevation of five vents and three fixtures, each labeled where it ends, and what the check says (showcase-vent-open-ends.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const text of ["A: THROUGH ROOF", "B: OPEN IN ATTIC", "C: OPEN IN ROOM", "D: CAPPED"]) expect(printed).toContain(text);
+        for (const text of ["A: THROUGH ROOF", "B: OPEN IN ATTIC", "C: OPEN IN ROOM", "D: CAPPED", "E: OPEN, NO ROOF", "F: LAVATORY, VENT CAPPED", "G: BATHTUB, VENTED", "H: WET VENTED BY G"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p119-vent-ends")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "M-224") {
@@ -3612,6 +3670,12 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-utility-boundary")).toBe(true);
         // The fourth table compares transformer candidates for LP-1 without selecting one.
         for (const text of ["TRANSFORMERS COMPARED FOR LP-1", "FAULT AT SECONDARY", "OF 45 kVA", "OF 75 kVA", "OF 112.5 kVA"]) expect(printed).toContain(text);
+        // The fifth table: rooftop equipment & roof interface on roof-east-flat and RTU-1 (showcase-handoff-roof-foundation.test.ts).
+        for (const text of ["ROOF EQUIPMENT INTERFACE", "ROOF-EAST-FLAT", "RTU-1"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-roof-interface")).toBe(true);
+        // The sixth table: foundation / pad anchor handoff for F1A, F2A and AF-1 with BP1 (showcase-handoff-roof-foundation.test.ts).
+        for (const text of ["FOUNDATION / PAD ANCHOR HANDOFF", "EPSG:2283", "BP1", "RX-2A-UPLIFT"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-foundation-handoff")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-947") {
         // One small plan of G-940's rooms, each boxed where Issue 2 changed it and labeled with both counts (risk-report-showcase.test.ts).

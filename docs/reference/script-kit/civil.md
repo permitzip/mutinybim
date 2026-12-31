@@ -7,7 +7,7 @@ Pack-decoupled civil site engineering: LandXML TIN import, feature lines, Constr
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`civil.importLandXml`](#civilimportlandxml): Imports LandXML 1.2 TIN surfaces into the model as `civil.grading_surface` elements (`civil.import_landxml_surfaces`).
-- [`civil.safetyZones`](#civilsafetyzones): Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`).
+- [`civil.safetyZones`](#civilsafetyzones): Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), plus optional unguarded slab and roof fall-hazard edges via `fallHazards: { guardHeight, minDrop, ids?, reach?, band?, maxGap?, maxItems?, stages?, timing? }` (both `guardHeight` and `minDrop` are required — no threshold is assumed; needs `reads: { all: true }`), emitted as linear `kind: "hazard"` zones (`lines` -> GeoJSON `LineString` / `MultiLineString`) with `top` at the edge elevation, `bottom` at the landing elevation below, and 4D stage windows on construction-only runs when stages carry planned dates.
 - [`civil.safetyZoneSeries`](#civilsafetyzoneseries): The site safety zones in force period by period, as the 4D schedule plans them, for a tracking system that loads one zone file per period.
 - [`civil.createSafetyZone`](#civilcreatesafetyzone): Creates an operational site-safety zone (`gen.zone`) carrying a kind (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, or `reversing_path`), a polygon `outline` or circular `circle` footprint (`{ center, radius, segments? }`, circumscribed so points at exact radius lie safely inside), vertical range (`bottom`, `top`), an active time window (`from`/`to` ISO 8601 dates or date-times) or linked 4D construction `stage` id, audience `rules` (`machines`, `people`, or a named role such as `signaller` with policy `exclude`, `warn`, or `permit`), and an optional motion `trigger` (`always`, `moving`, `slewing`, or `reversing`).
 - [`civil.markSafetyZone`](#civilmarksafetyzone): Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and either an optional time window `from` / `to` (ISO 8601 date or date-time, from before to) or a construction `stage` to follow (`site_safety.stage`: the zone is in force from the stage's planned start to its planned finish, and moves when they move; the stage needs both dates).
@@ -58,7 +58,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.escTakeoff`](#civilesctakeoff): Phased E&SC BMP takeoffs (SF, SSF, CE, IP, LOD, seeding), soils & inlet checks (`civil.esc_quantities`).
 - [`civil.landscapeCompliance`](#civillandscapecompliance): Live Plant Schedule & interior/peripheral parking lot landscaping compliance (`civil.landscape_compliance`).
 - [`civil.sweptPath`](#civilsweptpath): Check a preset or custom vehicle swept path in plan or on terrain.
-- [`civil.setZoningRequirements`](#civilsetzoningrequirements): Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.
+- [`civil.setZoningRequirements`](#civilsetzoningrequirements): Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, max lot coverage %, setbacks, height cap + basis, recorded lot area, parking ratio, ITE code) on a parcel zone, and optionally records shared ValueBasis provenance on those parcel parameters via set_element_basis (either one valueBasis for all written fields or a per-field map).
 - [`civil.siteEvidencePins`](#civilsiteevidencepins): Capture SHA-256 pins of the precise native records in the script's model slice.
 - [`civil.siteConstraints`](#civilsiteconstraints): Compare exact site evidence to authored criteria.
 - [`civil.alignment`](#civilalignment): Draw a stationed road centreline on a level: corner points in order, a radius where a corner is rounded by a tangent curve, and heights by station.
@@ -76,7 +76,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.reviewCadastralParcels`](#civilreviewcadastralparcels): Reads every parcel in one GeoJSON FeatureCollection (with a crs member), WKT GEOMETRYCOLLECTION, WKT MULTIPOLYGON or WKT file with one POLYGON per line, in the saved site's projected CRS, for lot consolidation.
 - [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
 - [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, optional per-storey step-back breakdown and unit mix schedule, the binding control and the result, as civil.yieldStudy works them.
-- [`civil.zoningEnvelope`](#civilzoningenvelope): Derives a parcel's buildable footprint and optional 3D envelope prism from per-edge setbacks and typed zoning controls (heightCap with explicit measurement datum/basis such as grade or datum, maxLotCoverage, maxFar, and recordedLotArea): give each parcel edge a role (front, side or rear, in outline order) and each control a typed Measure or ratio with its source and verified state, or fromParcel: true to read stored parcel values (unit-neutral mm or legacy ft).
+- [`civil.zoningEnvelope`](#civilzoningenvelope): Derives a parcel's buildable footprint and optional 3D envelope prism from per-edge setbacks and typed zoning controls (heightCap with explicit measurement datum/basis such as grade or datum, maxLotCoverage, maxFar, and recordedLotArea): give each parcel edge a role (front, side or rear, in outline order) and each control a typed Measure or ratio with its source, verified state, and optional ValueBasis provenance, or fromParcel: true to read stored parcel values and their ValueBasis (unit-neutral mm or legacy ft).
 - [`civil.checkZoning`](#civilcheckzoning): Checks a parcel's real modeled buildings — or a specific massing option group (spec.group) — directly against the derived buildable footprint and 3D height cap (not only a hand-drawn setback zone): footprint encroachments (area, regions, and vertices outside the derived envelope), building height vs heightCap (explicitly naming the height datum/basis), lot coverage vs maxLotCoverage (reporting both recorded and drawn lot areas and stating which one ratios use), and FAR vs maxFar.
 - [`civil.massingFit`](#civilmassingfit): Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap.
 - [`civil.placeMassingFit`](#civilplacemassingfit): Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them.
@@ -92,6 +92,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.pathReview`](#civilpathreview): Reviews a network of walks or paths against a grading surface.
 - [`civil.plantSpread`](#civilplantspread): Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed.
 - [`civil.siteCompliance`](#civilsitecompliance): Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
+- [`civil.standardDetails`](#civilstandarddetails): Lists and filters the 12 built-in versioned, vector-clean parametric civil standard detail templates (`builtin:detail_assembly:civil_*`): asphalt pavement section, curb & gutter, sidewalk, dumpster pad/enclosure, bollard, ADA sign, fire hydrant & valve box, utility trench bedding, sanitary cleanout, and E&SC silt fence, construction entrance, and inlet protection.
+- [`civil.placeStandardDetail`](#civilplacestandarddetail): Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`.
+- [`civil.standardNarratives`](#civilstandardnarratives): Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings.
+- [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
 
 ## civil.importLandXml
 
@@ -122,13 +126,15 @@ export default defineScript({
 
 ## civil.safetyZones
 
-Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: "site-zones-geojson", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file's `mutinybim` metadata names the model revision (no digest is embedded in the GeoJSON), and the host's export record carries the file's digest (`digest` as `sha384:<hex>`, alongside legacy `sha256` during transition). Reads every level, site, zone, space, room and slab, and construction stages when a zone follows one; a level or zone filtered run is refused. For the zones in force period by period, see civil.safetyZoneSeries. See site-safety-zones.
+Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), plus optional unguarded slab and roof fall-hazard edges via `fallHazards: { guardHeight, minDrop, ids?, reach?, band?, maxGap?, maxItems?, stages?, timing? }` (both `guardHeight` and `minDrop` are required — no threshold is assumed; needs `reads: { all: true }`), emitted as linear `kind: "hazard"` zones (`lines` -> GeoJSON `LineString` / `MultiLineString`) with `top` at the edge elevation, `bottom` at the landing elevation below, and 4D stage windows on construction-only runs when stages carry planned dates. Each zone carries its outlines (`polygons`) or polylines (`lines`) in model millimetres, its level, its elevation range and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre (or longest polyline midpoint) and the elevation range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements or edges that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused; passing `fallHazards` with `include` excluding `"hazard"` is refused). Write the file with documents.exportModel(ctx, { format: "site-zones-geojson", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), polygons for outlined zones, LineString/MultiLineString for linear hazard lines, muster points as points, refused without a survey basis; the file's `mutinybim` metadata names the model revision (no digest is embedded in the GeoJSON), and the host's export record carries the file's digest (`digest` as `sha384:<hex>`, alongside legacy `sha256` during transition). Reads every level, site, zone, space, room and slab, construction stages when a zone follows one, or `reads: { all: true }` when `fallHazards` is set; a level or zone filtered run is refused. For the zones in force period by period, see civil.safetyZoneSeries. See site-safety-zones.
 
 ```ts
-safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
+safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[]; fallHazards?: SafetyZoneFallHazardsSpec }): SafetyZoneSet
 ```
 
-Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone, muster point, assembly point, level boundary, floor boundary, worker tracking, equipment tracking, geofence, geojson, site-zones-geojson, site logistics, crane swing, survey basis, C-120
+Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone, hazard lines, fall hazard lines, linestring, muster point, assembly point, level boundary, floor boundary, worker tracking, equipment tracking, geofence, geojson, site-zones-geojson, site logistics, crane swing, survey basis, C-120
+
+Search phrases: export fall hazard lines as GeoJSON, fall hazard edges in site safety zones, site safety zones hazard lines, unguarded edges GeoJSON, site-zones-geojson hazard lines
 
 <details><summary>Example script</summary>
 
@@ -150,13 +156,13 @@ export default defineScript({
 
 ## civil.safetyZoneSeries
 
-The site safety zones in force period by period, as the 4D schedule plans them, for a tracking system that loads one zone file per period. A new period starts each day a zone's window opens or the day after it closes, and each day a construction stage (not a milestone) is planned to start or the day after it is planned to finish; back-to-back periods with the same zones and stages are joined. Each period gives `from` and `until` (YYYY-MM-DD; null for the opening period before anything starts or stops, and for the last one, which runs on), the construction `stages` planned on site on every day of it, and `items`, the zones in force (as civil.safetyZones returns them). A window of date-times covers each day it touches. A zone that follows a stage (civil.markSafetyZone with `stage`) takes the stage's planned dates, read again each run. `from` / `to` limit the series to a stretch of days; `include` and `levels` filter as in civil.safetyZones. `zones` is the whole read. Pass a period to documents.exportModel(ctx, { format: "site-zones-geojson", zones: period }) for that period's file (at most 6 files a run). Planned dates only, never what was built. Reads every level, site, zone, space, room, slab and construction stage. See site-safety-zone-series.
+The site safety zones in force period by period, as the 4D schedule plans them, for a tracking system that loads one zone file per period. A new period starts each day a zone's window opens or the day after it closes, and each day a construction stage (not a milestone) is planned to start or the day after it is planned to finish; back-to-back periods with the same zones and stages are joined. Each period gives `from` and `until` (YYYY-MM-DD; null for the opening period before anything starts or stops, and for the last one, which runs on), the construction `stages` planned on site on every day of it, and `items`, the zones in force (as civil.safetyZones returns them). A window of date-times covers each day it touches. A zone that follows a stage (civil.markSafetyZone with `stage`) takes the stage's planned dates, read again each run. Optional `fallHazards` includes unguarded fall-hazard edges as linear hazard zones (`LineString`), with construction-only edges scoped to their planned stage dates (needs `reads: { all: true }`). `from` / `to` limit the series to a stretch of days; `include` and `levels` filter as in civil.safetyZones. `zones` is the whole read. Pass a period to documents.exportModel(ctx, { format: "site-zones-geojson", zones: period }) for that period's file (at most 6 files a run). Planned dates only, never what was built. Reads every level, site, zone, space, room, slab and construction stage (or `reads: { all: true }` with `fallHazards`). See site-safety-zone-series.
 
 ```ts
-safetyZoneSeries(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[]; from?: string; to?: string }): SafetyZoneSeries
+safetyZoneSeries(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[]; fallHazards?: SafetyZoneFallHazardsSpec; from?: string; to?: string }): SafetyZoneSeries
 ```
 
-Topics: site safety, safety zones, 4d, construction stage, schedule, series, period, time window, crane swing, worker tracking, geofence, geojson, site-zones-geojson, site logistics, C-129
+Topics: site safety, safety zones, 4d, construction stage, schedule, series, period, time window, crane swing, fall hazard lines, hazard lines, worker tracking, geofence, geojson, site-zones-geojson, site logistics, C-129
 
 <details><summary>Example script</summary>
 
@@ -1882,7 +1888,7 @@ export default defineScript({
 
 ## civil.setZoningRequirements
 
-Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.
+Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, max lot coverage %, setbacks, height cap + basis, recorded lot area, parking ratio, ITE code) on a parcel zone, and optionally records shared ValueBasis provenance on those parcel parameters via set_element_basis (either one valueBasis for all written fields or a per-field map).
 
 ```ts
 setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void
@@ -2988,7 +2994,7 @@ export default defineScript({
 
 ## civil.zoningEnvelope
 
-Derives a parcel's buildable footprint and optional 3D envelope prism from per-edge setbacks and typed zoning controls (heightCap with explicit measurement datum/basis such as grade or datum, maxLotCoverage, maxFar, and recordedLotArea): give each parcel edge a role (front, side or rear, in outline order) and each control a typed Measure or ratio with its source and verified state, or fromParcel: true to read stored parcel values (unit-neutral mm or legacy ft). A convex parcel's footprint is exact; a concave one's is flagged approximate: true (corners mitred), and one whose offset folds over itself is blocked. When heightCap is supplied, returns envelope3d (baseElevation, topElevation, heightCap, maxEnvelopeVolume, and 3D prism faces). Reports drawn vs recorded lot areas, typed controls (unset controls report not_set, never a silent default; unverified controls stay not_checked, never pass), and checks any drawn civil.setback zone against the derived footprint. Writes nothing.
+Derives a parcel's buildable footprint and optional 3D envelope prism from per-edge setbacks and typed zoning controls (heightCap with explicit measurement datum/basis such as grade or datum, maxLotCoverage, maxFar, and recordedLotArea): give each parcel edge a role (front, side or rear, in outline order) and each control a typed Measure or ratio with its source, verified state, and optional ValueBasis provenance, or fromParcel: true to read stored parcel values and their ValueBasis (unit-neutral mm or legacy ft). Surfaces per-control valueBasis / valueBasisWords and an aggregated basisSummary rollup (unstated controls stay not recorded, never upgraded). A convex parcel's footprint is exact; a concave one's is flagged approximate: true (corners mitred), and one whose offset folds over itself is blocked. When heightCap is supplied, returns envelope3d (baseElevation, topElevation, heightCap, maxEnvelopeVolume, and 3D prism faces). Reports drawn vs recorded lot areas, typed controls (unset controls report not_set, never a silent default; unverified controls stay not_checked, never pass), and checks any drawn civil.setback zone against the derived footprint. Writes nothing.
 
 ```ts
 zoningEnvelope(ctx: ScriptContext, parcelId: string, spec: CivilZoningEnvelopeSpec): CivilZoningEnvelope
@@ -3079,7 +3085,7 @@ export default defineScript({
 
 ## civil.checkZoning
 
-Checks a parcel's real modeled buildings — or a specific massing option group (spec.group) — directly against the derived buildable footprint and 3D height cap (not only a hand-drawn setback zone): footprint encroachments (area, regions, and vertices outside the derived envelope), building height vs heightCap (explicitly naming the height datum/basis), lot coverage vs maxLotCoverage (reporting both recorded and drawn lot areas and stating which one ratios use), and FAR vs maxFar. Every control row carries { control, label, value, limit, source, verified, result, detail } where result is strictly pass, fail, not_checked, or not_set (never pass when unverified or unset, and never a silent default). Needs zone and slab in reads.kinds (plus wall and architecture.roof for roof/wall height, and organization for spec.group). Writes nothing.
+Checks a parcel's real modeled buildings — or a specific massing option group (spec.group) — directly against the derived buildable footprint and 3D height cap (not only a hand-drawn setback zone): footprint encroachments (area, regions, and vertices outside the derived envelope), building height vs heightCap (explicitly naming the height datum/basis), lot coverage vs maxLotCoverage (reporting both recorded and drawn lot areas and stating which one ratios use), and FAR vs maxFar. Every control row carries { control, label, value, limit, source, verified, result, detail, valueBasis, valueBasisWords } and the check returns an aggregated basisSummary rollup across all evaluated controls (unstated controls stay not recorded), where result is strictly pass, fail, not_checked, or not_set (never pass when unverified or unset, and never a silent default). Needs zone and slab in reads.kinds (plus wall and architecture.roof for roof/wall height, and organization for spec.group). Writes nothing.
 
 ```ts
 checkZoning(ctx: ScriptContext, parcelId: string, spec: CivilZoningCheckSpec): CivilZoningCheck
@@ -4123,6 +4129,126 @@ export default defineScript({
   run(ctx) {
     const sc = civil.siteCompliance(ctx);
     ctx.report("Site compliance", sc);
+  },
+});
+```
+
+</details>
+
+## civil.standardDetails
+
+Lists and filters the 12 built-in versioned, vector-clean parametric civil standard detail templates (`builtin:detail_assembly:civil_*`): asphalt pavement section, curb & gutter, sidewalk, dumpster pad/enclosure, bollard, ADA sign, fire hydrant & valve box, utility trench bedding, sanitary cleanout, and E&SC silt fence, construction entrance, and inlet protection. Pure read; returns each template's default scale and parameter bounds.
+
+```ts
+standardDetails(spec?: CivilStandardDetailsFilter): readonly CivilStandardDetailSummary[]
+```
+
+Topics: civil, standard detail, detail library, pavement, curb, gutter, sidewalk, bollard, dumpster, ada sign, hydrant, trench, cleanout, silt fence, inlet protection, construction entrance
+
+Search phrases: list civil standard details, available civil detail templates, parametric civil details catalog
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const details = civil.standardDetails({ category: "utilities" });
+    ctx.report("Civil standard details", details.map((d) => ({ id: d.id, name: d.name, scale: d.defaultScale })));
+  },
+});
+```
+
+</details>
+
+## civil.placeStandardDetail
+
+Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`. Creates a civil detail view with recorded library provenance, formats callout dimensions in the model's display units, refuses invalid/negative parameters fail-closed, and returns the exact printed paper size.
+
+```ts
+placeStandardDetail(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, detailId: string, options?: CivilPlaceStandardDetailOptions): CivilPlacedStandardDetail
+```
+
+Topics: civil, standard detail, place detail, curb, gutter, trench, bedding, pavement, sidewalk, bollard, dumpster, ada sign, hydrant, valve box, cleanout, silt fence, construction entrance, inlet protection, detail sheet
+
+Search phrases: civil standard detail curb trench, place civil standard detail on sheet, curb and gutter detail, utility trench bedding detail, silt fence detail, hydrant valve box detail, pavement section detail, dumpster pad detail, bollard detail, ada sign detail, inlet protection detail
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "view"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-501", name: "Civil Standard Details", discipline: "civil" });
+    const curb = civil.placeStandardDetail(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "builtin:detail_assembly:civil_curb_and_gutter", { parameters: { curbHeightMm: units.in(6), gutterWidthMm: units.in(24) } });
+    const trench = civil.placeStandardDetail(ctx, sheet, { x: units.mm(25 + curb.paperWidthMm + 20), y: units.mm(25) }, "builtin:detail_assembly:civil_utility_trench_bedding");
+    ctx.report("Placed civil details", { curb, trench });
+  },
+});
+```
+
+</details>
+
+## civil.standardNarratives
+
+Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings. Pure read.
+
+```ts
+standardNarratives(spec?: CivilStandardNarrativesFilter): readonly CivilStandardNarrativeSummary[]
+```
+
+Topics: civil, narrative, general notes, utility notes, esc sequence, seeding table, certification block, specification
+
+Search phrases: list civil narrative templates, available civil notes and seeding tables, civil specification blocks
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const narratives = civil.standardNarratives({ category: "esc" });
+    ctx.report("Civil narratives", narratives.map((n) => ({ id: n.id, kind: n.kind, quantities: n.supportedQuantities })));
+  },
+});
+```
+
+</details>
+
+## civil.placeNarrativeBlock
+
+Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`. Automatically binds live model quantities (disturbed area, impervious area, parcel area, storm/sanitary/water/fire pipe lengths, silt fence & curb lengths, construction entrances, inlet protections) in the model's display units and prints "not modeled" whenever a quantity is absent or zero.
+
+```ts
+placeNarrativeBlock(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, narrativeId: string, options?: CivilPlaceNarrativeBlockOptions): CivilPlacedNarrativeBlock
+```
+
+Topics: civil, narrative, esc, erosion control, seeding, seeding table, stabilization, general notes, utility notes, certification, approval block, model quantities, disturbed area, pipe length
+
+Search phrases: civil narrative E&SC seeding, place civil general notes on sheet, E&SC construction sequence notes, seeding and stabilization table, civil utility separation notes, site plan certification approval block, bind model quantities to civil notes
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "view", "zone", "run_segment", "mep_system", "part", "civil.feature_line"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-002", name: "Civil Notes & E&SC Sequence", discipline: "civil" });
+    const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });
+    const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");
+    ctx.report("Placed civil narratives", { seq, seed });
   },
 });
 ```

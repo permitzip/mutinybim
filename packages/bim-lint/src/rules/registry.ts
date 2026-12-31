@@ -1,4 +1,5 @@
 import { recordsOfKinds, sha384Digest, type BimElement, type Component, type ADDON_HOSTED_ELEMENT_KINDS, type ElementKind, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { valueBasisProblem, type ValueBasis } from "@permitzip/bim-kernel/basis";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import type { PolicyContext, PolicyDependency } from "@permitzip/bim-kernel/policy";
 import type { Aabb, PairMeasure } from "../geometry/convex";
@@ -35,6 +36,8 @@ export interface RuleContext {
   readonly readIssue?: (element: BimElement, end?: string) => string | undefined;
   /** An absent record can be outside a partial read rather than deleted. */
   readonly mayBeUnread?: (id: string) => boolean;
+  /** On a partial script read, whether every element of `kind` is loaded in scope. */
+  readonly holdsAllKinds?: (kind: string) => boolean;
   /** True when the run is over an incomplete/partial model slice. */
   readonly partial?: boolean;
   /** Elements whose solid bodies could not be read when indexing this model. */
@@ -85,6 +88,11 @@ export interface RuleContext {
   surfacesNear(box: Aabb): Surface[];
   /** Run elements (segments, fittings) of a system, and the parts they connect. */
   systemMembers(systemId: string): readonly string[];
+  /**
+   * True when this run calls that system rule on that system: the rule is on and asked for, and the system is in
+   * scope. A rule that leaves a finding to another rule asks first, so neither stays silent when only one runs.
+   */
+  runsOnSystem(ruleId: string, systemId: string): boolean;
   /** Clash measurements already made for this pair (to this far distance), kept until either element changes. */
   measured(a: string, b: string, far: number): PairMeasure | undefined;
   remember(a: string, b: string, far: number, m: PairMeasure): void;
@@ -123,6 +131,8 @@ export interface AvailabilityContext {
   /** A before/after comparison with explicit pair subjects, rather than a catalog or full scan. */
   readonly scopedEdit?: boolean;
   readonly model: ModelState;
+  /** Effective lint configuration (firm, project and session overrides merged). */
+  readonly config?: LintConfig;
   /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
   readonly hasNativeCeilings: boolean;
@@ -208,6 +218,12 @@ export interface RuleDef {
      * kinds change. Use for associations that need no physical contact. */
     readonly fullScopeOn?: readonly LintElementKind[];
   };
+  /**
+   * Strictly off by default in every ruleset (`default`, `coordination`, `documents`,
+   * `issue`, `constructability`) unless explicitly enabled via `rule_overrides[id].enabled = true`
+   * (or requested by name in `onlyRules` from a script).
+   */
+  readonly offByDefault?: boolean;
   /**
    * Where the rule runs among the others, lower first (built-in groups are
    * 100–1200 in steps of 100). A rule without one runs after every ranked
@@ -307,7 +323,7 @@ function membershipOf(ruleset: Ruleset): RulesetMembership {
 }
 
 export function ruleInRuleset(rule: RuleDef, ruleset: Ruleset): boolean {
-  return includedInRuleset(rule, membershipOf(ruleset));
+  return !rule.offByDefault && includedInRuleset(rule, membershipOf(ruleset));
 }
 
 function includedInRuleset(rule: RuleDef, { packs, withPackRules, byCategory }: RulesetMembership): boolean {
@@ -344,6 +360,8 @@ export interface RuleOverride {
   readonly stages?: StageSeverityFloors;
   readonly requireAvailable?: boolean;
   readonly params?: Readonly<Record<string, RuleParamValue>>;
+  /** Per-parameter value basis (shared `ValueBasis` schema, #2315). */
+  readonly paramBasis?: Readonly<Record<string, ValueBasis>>;
   /** Why the rule departs from how it ships. */
   readonly note?: string;
 }
@@ -365,6 +383,8 @@ export interface RuleParamEntry extends RuleParamDef {
   readonly value: RuleParamValue;
   /** True when a setting replaced the default. */
   readonly overridden: boolean;
+  /** Recorded `ValueBasis` for this parameter when supplied in firm, project, or session settings. */
+  readonly basis?: ValueBasis;
 }
 
 /** Inspectable metadata for one lint rule under a given configuration. */
@@ -413,12 +433,28 @@ export function mergeRuleOverrides(base?: RuleOverrideMap, patch?: RuleOverrideM
       merged[ruleId] = next;
     } else {
       const params = prev.params || next.params ? { ...(prev.params ?? {}), ...(next.params ?? {}) } : undefined;
+      let paramBasis: Record<string, ValueBasis> | undefined;
+      if (prev.paramBasis || next.paramBasis) {
+        paramBasis = { ...(prev.paramBasis ?? {}) };
+        // Honesty invariant: a higher layer overriding a parameter's value without supplying
+        // a new basis must not silently inherit the lower layer's provenance.
+        for (const name of Object.keys(next.params ?? {})) {
+          if (!next.paramBasis || !Object.hasOwn(next.paramBasis, name)) delete paramBasis[name];
+        }
+        for (const [name, basis] of Object.entries(next.paramBasis ?? {})) {
+          paramBasis[name] = basis;
+        }
+        if (Object.keys(paramBasis).length === 0) paramBasis = undefined;
+      }
       const stages = prev.stages || next.stages ? { ...(prev.stages ?? {}), ...(next.stages ?? {}) } : undefined;
+      const { paramBasis: _prevBasis, ...prevRest } = prev;
+      const { paramBasis: _nextBasis, ...nextRest } = next;
       merged[ruleId] = {
-        ...prev,
-        ...next,
+        ...prevRest,
+        ...nextRest,
         ...(stages ? { stages } : {}),
         ...(params ? { params } : {}),
+        ...(paramBasis ? { paramBasis } : {}),
       };
     }
   }
@@ -463,6 +499,15 @@ export function ruleOverrideProblems(rule: Pick<RuleDef, "id" | "params">, overr
     }
     const problem = ruleParamProblem(name, def, value);
     if (problem) out.push(`${rule.id}: ${problem}`);
+  }
+  for (const [name, basis] of Object.entries(override.paramBasis ?? {})) {
+    if (!declared[name]) {
+      const names = Object.keys(declared);
+      out.push(`${rule.id} has no parameter "${name}" for paramBasis${names.length > 0 ? ` (it takes ${names.join(", ")})` : " (it takes none)"}`);
+      continue;
+    }
+    const problem = valueBasisProblem(basis);
+    if (problem) out.push(`${rule.id} paramBasis.${name}: ${problem}`);
   }
   return out;
 }
@@ -515,16 +560,17 @@ export function resolveRuleConfig(
   setBy?: readonly RuleSettingSource[],
 ): RuleConfigEntry {
   const off = new Set(config.disabled_rules);
-  const inRuleset = includedInRuleset(rule, membershipOf(config.ruleset));
+  const inRuleset = !rule.offByDefault && includedInRuleset(rule, membershipOf(config.ruleset));
   const override = config.rule_overrides?.[rule.id];
   const enabled =
-    override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(rule.id);
+    override?.enabled !== undefined ? override.enabled : !rule.offByDefault && inRuleset && !off.has(rule.id);
   const stageFloor = config.stage ? override?.stages?.[config.stage] : undefined;
   const severity = raiseSeverity(override?.severity ?? rule.severity, stageFloor);
   const params = effectiveRuleParams(rule, override?.params);
   const parameters = Object.entries(rule.params ?? {}).map(([name, def]): RuleParamEntry => {
     const value = params[name] ?? def.default;
-    return { name, ...def, value, overridden: !sameValue(value, def.default) };
+    const basis = override?.paramBasis?.[name];
+    return { name, ...def, value, overridden: !sameValue(value, def.default), ...(basis ? { basis } : {}) };
   });
   const hasStages = override?.stages !== undefined && Object.keys(override.stages).length > 0;
   const hasOverride =
@@ -533,7 +579,8 @@ export function resolveRuleConfig(
       override.severity !== undefined ||
       hasStages ||
       override.requireAvailable !== undefined ||
-      (override.params !== undefined && Object.keys(override.params).length > 0));
+      (override.params !== undefined && Object.keys(override.params).length > 0) ||
+      (override.paramBasis !== undefined && Object.keys(override.paramBasis).length > 0));
   return {
     id: rule.id,
     version: rule.version,
@@ -565,7 +612,7 @@ export function inspectLintRules(
   return rules.map((r) => resolveRuleConfig(r, config, builtinIds, setBy?.[r.id]));
 }
 
-export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig): RuleDef[] {
+export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig, onlyRules?: ReadonlySet<string>): RuleDef[] {
   const membership = membershipOf(config.ruleset);
   const off = new Set(config.disabled_rules);
   const overrides = config.rule_overrides;
@@ -573,7 +620,8 @@ export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig
   for (const r of rules) {
     const override = overrides?.[r.id];
     const inRuleset = includedInRuleset(r, membership);
-    const enabled = override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(r.id);
+    const optedIn = !r.offByDefault || Boolean(onlyRules?.has(r.id));
+    const enabled = override?.enabled !== undefined ? override.enabled : optedIn && inRuleset && !off.has(r.id);
     if (!enabled) continue;
     // A rule can escalate a finding above its declared severity. An explicit setting covers those findings;
     // a stage floor only raises severity (never lowers a natural or configured severity).
