@@ -87,6 +87,27 @@ export type {
   RouteBasisStatus,
 } from "@permitzip/bim-kernel";
 export * from "./kit-building";
+export type {
+  CivilBoundQuantityRow,
+  CivilDetailCategory,
+  CivilDetailParamUnit,
+  CivilDetailParameterSpec,
+  CivilNarrativeCategory,
+  CivilNarrativeId,
+  CivilNarrativeKind,
+  CivilNarrativeQuantities,
+  CivilPlaceNarrativeBlockOptions,
+  CivilPlaceStandardDetailOptions,
+  CivilPlacedNarrativeBlock,
+  CivilPlacedStandardDetail,
+  CivilQuantityKey,
+  CivilSheetPoint,
+  CivilStandardDetailId,
+  CivilStandardDetailSummary,
+  CivilStandardDetailsFilter,
+  CivilStandardNarrativeSummary,
+  CivilStandardNarrativesFilter,
+} from "./kit-civil-library";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
   CompareScanToModelCounts,
@@ -173,6 +194,23 @@ export type { FloorAreaBudget, FloorAreaBudgetInput, FloorAreaBudgetRoom, FloorR
 export type { ZoneAssemblyComparison, ZoneAssemblyFact, ZoneAssemblySource, ZoneCeilingAssemblyReport, ZoneCeilingAssemblyRoom, ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 export type { SpaceRejoinEffect, SpaceRejoinList, SpaceRejoinReference, SpaceRejoinReview, SpaceRejoinSnapshot, SpaceRejoinSpec } from "./space-rejoin-review";
 export * from "./kit-documents";
+export type {
+  CitedPdfHeadingsProposal,
+  CitedPdfHeadingsProposed,
+  CitedPdfHeadingsUnavailable,
+  CitedPdfItemCitation,
+  CitedPdfProposalWarning,
+  CitedPdfRegion,
+  CitedPdfSource,
+  CitedPdfUnavailableCode,
+  CitedProposalConfidence,
+  CitedProposalWarningCode,
+  CitedScheduleProposalSpec,
+  ProposedLegendEntry,
+  ProposedLegendSection,
+  ProposedScheduleHeading,
+  ProposedScheduleSection,
+} from "@permitzip/bim-kernel";
 export type {
   AsBuiltChangeCategory,
   AsBuiltDifferencesCounts,
