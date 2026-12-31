@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ASSET_INTAKE } from "./showcase-asset-intake";
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
+import { COMBINED_OPENINGS } from "./showcase-combined-openings";
 import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
 import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
@@ -231,6 +232,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   GATE_COMPARE_GROUP,
   RUN_PARTS_GROUP,
   "group-g057-hall",
+  COMBINED_OPENINGS.groupId,
 ] as const;
 export const EXCLUDE_SHOWCASE_STUDIES = scheduleExclusions("group_id", SHOWCASE_STUDY_GROUPS);
 const studyGroups = new Set<string>(SHOWCASE_STUDY_GROUPS);

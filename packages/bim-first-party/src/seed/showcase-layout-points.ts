@@ -12,7 +12,7 @@ export function showcaseLayoutPointsSheet(): Command[] {
   return [
     {
       type: "create_view", viewId: LAYOUT_POINTS_SHOWCASE_VIEW, name: "Layout points in site coordinates", viewType: "schedule",
-      props: { discipline: "architecture", formSchedule: { kind, elementId: "L1", template: builtinFormTemplate(kind), textSizeMm: 2 } },
+      props: { discipline: "architecture", formSchedule: { kind, elementId: "L1", template: builtinFormTemplate(kind), textSizeMm: 1.8 } },
     },
     { type: "create_sheet", sheetId: SHEET, number: "G-945", name: "LAYOUT POINTS", discipline: "general", group: "General", sortOrder: 945, titleBlock: "iso_a2_mutinybim" },
     {
@@ -22,6 +22,6 @@ export function showcaseLayoutPointsSheet(): Command[] {
         { runs: [{ text: "Each point is read from the model and turned into the saved survey system: project base point, true north, the combined grid scale factor from the base point, and the coordinate system's unit. Anchor rows (RS-1-A1, RS-1-A2) are the run support's drill holes at the slab underside, the same holes E-105 rings. The layout-points and anchor-layout-points examples write these points as a CSV file (name, northing, easting, elevation, code) for a total station, layout tool or drilling robot. A model with no saved survey basis is refused, never guessed." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g945-layout-points", sheetId: SHEET, viewId: LAYOUT_POINTS_SHOWCASE_VIEW, center: { x: 251, y: 225 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g945-layout-points", sheetId: SHEET, viewId: LAYOUT_POINTS_SHOWCASE_VIEW, center: { x: 251, y: 230 }, title: "none" },
   ];
 }

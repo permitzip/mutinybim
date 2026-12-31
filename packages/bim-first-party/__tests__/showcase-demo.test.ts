@@ -12,6 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
+import { showcaseCombinedOpeningsRows } from "../src/seed/showcase-combined-openings";
 import { VEHICLE_STEER_SHOWCASE } from "../src/seed/showcase-vehicle-steer";
 import { ROUND_CLEARANCE_BEAM } from "../src/seed/showcase-round-clearance";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
@@ -2276,6 +2277,7 @@ describe("createShowcaseDemoModel", () => {
       "S-702",
       "S-703",
       sweepPrecisionSheet,
+      "A-1196",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2733,6 +2735,13 @@ describe("createShowcaseDemoModel", () => {
         // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PRINTED 3D VIEWS DRAW FLOORS, ROOFS AND CEILINGS");
+      } else if (sh.number === "A-1196") {
+        // Raising B changed no opening. LV-C adds its own area less what LV-B already cut.
+        expect(showcaseCombinedOpeningsRows(model)).toEqual([
+          { openings: ["LV-A 800 x 400 at 2300"], cut: 2.241 },
+          { openings: ["LV-B 800 x 400 at 2300", "LV-C 500 x 700 at 2550"], cut: 2.539 },
+        ]);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === sweepPrecisionSheet) {
         // At 1:1 each of the two trims must draw two ends exactly 6.35 mm wide on paper.
         const ends = scene.primitives.filter((p) => p.kind === "line" && p.a.x === p.b.x && Math.round(Math.abs(p.a.y - p.b.y) * 1000) === 6350);

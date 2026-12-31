@@ -3867,6 +3867,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall opening", "sleeve", "wall head", "top of wall", "head of wall", "pastTop", "combine", "overlapping openings", "opening above the top", "would overlap", "pipe sleeve", "penetration", "louver", "coordination"],
   },
   {
+    name: "combine-openings",
+    title: "Raise a wall and run a new opening into one already there",
+    builds: "A 20 ft wall with a door and a louver opening, raised from 8 to 12 ft. A duct opening that starts inside the louver opening is refused, then lands with `combineWith`; the louver opening is then widened into a third the same way. Each keeps its own record, and the report gives what is cut from the wall before and after.",
+    topics: ["wall opening", "combineWith", "combine", "merge openings", "overlapping openings", "raise wall", "wall height", "resize opening", "would overlap", "louver", "architecture"],
+  },
+  {
     name: "duct-through-wall-opening",
     title: "Ducts through wall openings",
     builds: "A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.",
