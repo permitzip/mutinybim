@@ -1,14 +1,17 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { execFile } from "node:child_process";
+import { execFile, fork } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { readIfcFile } from "@permitzip/bim-ifc";
 import { cutInput } from "../src/ifc-plan-input";
 import { placement } from "../src/ifc-references";
-import { packagePlanWorker } from "../src/ifc-plan-package";
+import { linkedReaderLaunch, packageLinkedReader, packagePlanWorker } from "../src/ifc-plan-package";
 
 test("the packaged plan worker cuts a rotated IFC without a TS loader, shared cache or host credentials", async () => {
   const dir = await mkdtemp(join(tmpdir(), "ifc-worker-"));
@@ -58,3 +61,35 @@ test("the plan worker accepts host placements and rejects incomplete matrices", 
   expect(cutInput.safeParse({ ...input, placement: matrix?.slice(1) }).success).toBe(false);
   expect(cutInput.safeParse({ ...input, placement: matrix?.map(row => row.slice(1)) }).success).toBe(false);
 });
+
+test("the image reads linked services in a fresh child without tsx and still checks the file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ifc-reader-"));
+  try {
+    expect(linkedReaderLaunch(dir)).toEqual({ worker: expect.stringMatching(/linked-read\.ts$/), loader: ["--import", "tsx"] });
+    const file = await packageLinkedReader(dir);
+    await expect(packageLinkedReader(dir)).rejects.toMatchObject({ code: "EEXIST" });
+    const { worker, loader } = linkedReaderLaunch(dir);
+    expect({ worker, loader }).toEqual({ worker: file, loader: [] });
+
+    const ifcPath = fileURLToPath(new URL("../../../scripts/bim/services.ifc", import.meta.url));
+    const bytes = await readFile(ifcPath);
+    const read = { sourceId: "services", label: "Services", disciplines: ["mechanical", "plumbing"], collectObjectEvidence: true };
+    const run = async (expectedSha256: string) => {
+      const child = fork(worker, [], {
+        cwd: dir, env: { PATH: process.env.PATH, TMPDIR: dir }, execArgv: loader,
+        serialization: "advanced", timeout: 45_000, killSignal: "SIGKILL",
+      });
+      let answer: unknown;
+      child.once("message", message => { answer = message; });
+      child.send({ ifcPath, expectedSha256, read });
+      expect(await once(child, "close")).toEqual([0, null]);
+      return answer;
+    };
+    const source = readIfcFile(bytes.toString("utf8"), `sha384:${createHash("sha384").update(bytes).digest("hex")}`, read);
+    expect(source.products.length).toBeGreaterThan(0);
+    expect(await run(createHash("sha256").update(bytes).digest("hex"))).toEqual({ ok: true, source });
+    expect(await run("0".repeat(64))).toEqual({ ok: false, message: expect.stringMatching(/no longer matches/) });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 120_000);
