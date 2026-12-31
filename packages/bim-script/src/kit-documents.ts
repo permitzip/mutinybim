@@ -4131,7 +4131,7 @@ export interface ExportModelSpec {
   readonly recordEvidenceIds?: readonly string[];
   /** IFC only. IFC4 requires the whole model or one level (`scope: { level }`) and a supported coordination profile. Defaults to IFC4X3_ADD2. */
   readonly schema?: "IFC4" | "IFC4X3_ADD2";
-  /** IFC only, the whole model in IFC4X3_ADD2: also write the construction stages as a work schedule (tasks, dates, links and assigned elements). `metadata.counts` gains `tasks`, `milestones`, `taskSequences` and `taskAssignments`. */
+  /** IFC only (IFC4X3_ADD2 model/level/view/elements, or IFC4 model/level): also write the construction stages as IFC work schedules (planned + baseline, dates, Completion, nested split segments, links and exported assigned elements). `metadata.counts` gains `workSchedules`, `tasks`, `milestones`, `nestedTasks`, `baselineTasks`, `taskSequences` and `taskAssignments`. */
   readonly include4d?: boolean;
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";

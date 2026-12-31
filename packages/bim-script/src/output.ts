@@ -495,10 +495,12 @@ export const RECORD_EVIDENCE_SCOPE_ERROR = "Record evidence applies only to a fu
 export function acceptsRecordEvidence(target: string, scope: string): boolean {
   return target === "ifc" && (scope === "model" || scope === "elements");
 }
-export const WORK_SCHEDULE_SCOPE_ERROR = "include4d writes the construction stages into a whole-model IFC4X3_ADD2 export only.";
-/** The construction stages go out as an IFC work schedule in a whole-model IFC 4.3 export only (#2306). */
+export const WORK_SCHEDULE_SCOPE_ERROR = "include4d writes the construction stages into an IFC export only (model, level, view, or elements for IFC4X3_ADD2; model or level for IFC4).";
+/** The construction stages go out as an IFC work schedule in any valid IFC export (#2306). */
 export function acceptsWorkSchedule(target: string, scope: string, schema?: string): boolean {
-  return target === "ifc" && scope === "model" && schema !== "IFC4";
+  if (target !== "ifc") return false;
+  if (schema === "IFC4") return scope === "model" || scope === "level";
+  return scope === "model" || scope === "level" || scope === "view" || scope === "elements";
 }
 
 const exportOptionPrimitiveSchema = z.union([
