@@ -1,7 +1,7 @@
 import { OutlineGrid } from "../outline-grid";
 import { lengthText, unitSystemOf } from "../display-units";
-import { ceilingHeightAt } from "../ceilings/ceiling-index";
-import { asCeiling, ceilingLabel } from "../ceilings/read";
+import { ceilingsAt, type CeilingHeightAt } from "../ceilings/ceiling-index";
+import { asCeiling, ceilingLabel, isOpenToStructure } from "../ceilings/read";
 import { modelLevels } from "../levels";
 import { inSlabOpening } from "../placement/slab-top";
 import { areaConvexPieces, convexIntersection } from "../placement/area-pieces";
@@ -657,8 +657,18 @@ export function surfacesAt(model: ModelState, target: SurfacesTarget, linked: re
   let linkedCeiling: LinkedFace | null = null;
   for (const f of faces) if (f.kind === "covering" && f.bottom > z && (structure === null || f.bottom < structure.elevationMm) && (!linkedCeiling || f.bottom < linkedCeiling.bottom)) linkedCeiling = f;
   const space = probe.level ? spaceAt(model.elements, probe.level.id, point) : null;
-  const typed = probe.level ? ceilingHeightAt(model.elements, probe.level.id, point) : null;
-  const typedCeiling = typed ? asCeiling(model.elements[typed.ceilingId]) : null;
+  let typed: CeilingHeightAt | null = null;
+  let typedCeiling: ReturnType<typeof asCeiling> = null;
+  if (probe.level) {
+    for (const hit of ceilingsAt(model.elements, probe.level.id, point)) {
+      const actual = asCeiling(model.elements[hit.ceilingId]);
+      if (actual && !isOpenToStructure(actual)) {
+        typed = hit;
+        typedCeiling = actual;
+        break;
+      }
+    }
+  }
   if (typed && typedCeiling && probe.level) {
     // A typed ceiling is a statement too, and the more specific one: it is drawn where it is.
     const at = probe.level.elevationMm + typed.heightMm;

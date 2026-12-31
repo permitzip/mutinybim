@@ -54,4 +54,26 @@ describe("c7c surfacesAt prefers a typed ceiling", () => {
     expect(r.ceiling?.source.kind).toBe("ceiling");
     expect(r.notes.join(" ")).toMatch(/Ceiling c1 is at 9'-0", but the linked model shows ACT ceiling at 8'-0" above the floor; the drawn ceiling is used/);
   });
+
+  it.each([
+    ["form", { form: "open_to_structure" }],
+    ["role", { form: "flat", role: "open_to_structure" }],
+  ])("skips an open-to-structure marker (stored %s) below a real ceiling", (_label, marker) => {
+    let m = commit(officeModel(), { type: "create_ceiling", ceilings: [{ ceilingId: "open", levelId: "lvl-1", spaceId: "s101", outline: OFFICE, heightMm: 7 * FT, ...marker }] });
+    m = commit(m, { type: "create_ceiling", ceilings: [{ ceilingId: "real", levelId: "lvl-1", spaceId: "s101", outline: OFFICE, heightMm: 8 * FT }] });
+    const r = surfacesAt(m, { point: { x: 10 * FT, y: 7 * FT }, levelId: L1 });
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.ceiling).toMatchObject({ role: "ceiling", elevationMm: 8 * FT, aboveFloorMm: Math.round(8 * FT), source: { kind: "ceiling", id: "real", name: "Ceiling real", form: "flat", surfaceRole: "ceiling" } });
+    expect(r.notes).toContain("Space 101 states its ceiling at 9'-0\", but Ceiling real is drawn at 8'-0\" here; the drawn ceiling is used");
+  });
+
+  it.each([
+    ["form", { form: "open_to_structure" }],
+    ["role", { form: "flat", role: "open_to_structure" }],
+  ])("falls back to the space's stated height when only an open-to-structure marker (stored %s) exists", (_label, marker) => {
+    const m = commit(officeModel(), { type: "create_ceiling", ceilings: [{ ceilingId: "open", levelId: "lvl-1", spaceId: "s101", outline: OFFICE, heightMm: 7 * FT, ...marker }] });
+    const r = surfacesAt(m, { point: { x: 10 * FT, y: 7 * FT }, levelId: L1 });
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.ceiling).toMatchObject({ role: "ceiling", elevationMm: 9 * FT, aboveFloorMm: Math.round(9 * FT), source: { kind: "space", id: "s101", name: "101 Office" } });
+  });
 });

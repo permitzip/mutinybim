@@ -602,7 +602,7 @@ describe("extractRoomShell", () => {
       );
     });
 
-    it("rejects open_to_structure ceilings chosen by the kernel and warns on cloud or holed ceilings", () => {
+    it("skips open_to_structure markers for bounds, guards stale precomputed bounds, and warns on cloud or holed ceilings", () => {
       const l1 = makeLevel("L1", "Level 1", 0);
       const l2 = makeLevel("L2", "Level 2", 3600);
       const openClg = makeCeiling("clg-open", l1.id, outline, 2700, { form: "open_to_structure" });
@@ -610,10 +610,34 @@ describe("extractRoomShell", () => {
       const holedClg = makeCeiling("clg-hole", l1.id, outline, 2700, { holes: [rect(1000, 1000, 2000, 2000)] });
       const sp = makeOutlineSpace("sp-1", "101", "Room", l1.id, outline);
 
-      const openRes = extractRoomShell(directModel([l1, l2, openClg, sp]), sp.id);
-      expect(openRes.usable).toBe(false);
+      const withoutOpen = extractRoomShell(directModel([l1, l2, sp]), sp.id);
+      const withOpen = directModel([l1, l2, openClg, sp]);
+      const openRes = extractRoomShell(withOpen, sp.id);
+      expect(openRes.usable).toBe(withoutOpen.usable);
+      expect(openRes.shell?.verticalBounds).toEqual(withoutOpen.shell?.verticalBounds);
+      expect(openRes.shell?.verticalBounds.ceilingElementId).toBeUndefined();
       expect(openRes.shell?.verticalBounds.solidCeilingIds).toBeUndefined();
+      expect(openRes.issues).toEqual(withoutOpen.issues);
       expect(openRes.issues).toContainEqual(
+        expect.objectContaining({ code: "fallback_height_source", severity: "warning", elementIds: [sp.id] }),
+      );
+
+      // Keep the defensive guard for precomputed bounds that still cite an open-to-structure marker.
+      const baseBounds = extractSpaceAnalyticalBoundaries(withOpen, sp.id);
+      if (!baseBounds) throw new Error("expected analytical boundaries");
+      const staleRes = compileRoomShellFromBoundaries(withOpen.elements, {
+        ...baseBounds,
+        verticalBounds: {
+          ...baseBounds.verticalBounds,
+          source: "ceiling_surface",
+          ceilingElementId: openClg.id,
+          heightMm: 2700,
+          topElevationMm: 2700,
+        },
+      });
+      expect(staleRes.usable).toBe(false);
+      expect(staleRes.shell?.verticalBounds.solidCeilingIds).toBeUndefined();
+      expect(staleRes.issues).toContainEqual(
         expect.objectContaining({ code: "open_to_structure_ceiling", severity: "error", elementIds: [sp.id, openClg.id] }),
       );
 
