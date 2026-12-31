@@ -23,38 +23,35 @@ import {
 } from "@permitzip/bim-kernel";
 import type { ScriptCoordinationAction, SliceCoordination } from "@permitzip/bim-script";
 import type { AgentSession } from "@permitzip/bim-sync";
+import { pinApplyLines } from "./scripts/apply-ledger";
 
 function coordinationSupported(session: AgentSession): boolean {
   return session.coordinationAvailable();
 }
 
-/** Advisory read of cross-branch coordination state for the current session. Never mutates anything. */
+/** Reads the coordination board without changing it. Null means the host has none. A failed read throws, so no caller mistakes it for an empty board. */
 export async function readCoordinationForSession(
   session: AgentSession,
   opts: { readonly sinceSeq?: number; readonly unreadOnly?: boolean; readonly includeClosed?: boolean } = {},
 ): Promise<SliceCoordination | null> {
   if (!coordinationSupported(session)) return null;
-  try {
-    const reply = await session.request({
-      type: "coordination_read",
-      ...(opts.sinceSeq !== undefined ? { sinceSeq: opts.sinceSeq } : {}),
-      ...(opts.unreadOnly !== undefined ? { unreadOnly: opts.unreadOnly } : {}),
-      ...(opts.includeClosed !== undefined ? { includeClosed: opts.includeClosed } : {}),
-    });
-    if (reply.type !== "coordination_state") return null;
-    return {
-      policy: reply.policy,
-      cursorSeq: reply.cursorSeq,
-      latestSeq: reply.latestSeq,
-      assignments: reply.assignments,
-      dependencies: reply.dependencies,
-      notices: reply.notices,
-      proposals: reply.proposals,
-      decisions: reply.decisions,
-    };
-  } catch {
-    return null;
-  }
+  const reply = await session.request({
+    type: "coordination_read",
+    ...(opts.sinceSeq !== undefined ? { sinceSeq: opts.sinceSeq } : {}),
+    ...(opts.unreadOnly !== undefined ? { unreadOnly: opts.unreadOnly } : {}),
+    ...(opts.includeClosed !== undefined ? { includeClosed: opts.includeClosed } : {}),
+  });
+  if (reply.type !== "coordination_state") throw new Error("The coordination board could not be read.");
+  return {
+    policy: reply.policy,
+    cursorSeq: reply.cursorSeq,
+    latestSeq: reply.latestSeq,
+    assignments: reply.assignments,
+    dependencies: reply.dependencies,
+    notices: reply.notices,
+    proposals: reply.proposals,
+    decisions: reply.decisions,
+  };
 }
 
 /** Compact coordination block for `bim_model_summary`. Returns undefined when nothing active exists (zero noise). */
@@ -381,6 +378,8 @@ export async function executeCoordinationActions(
         });
         if (reply.type === "request_refused") return { ok: false, message: reply.reason };
         if (reply.type !== "coordination_dependency_saved") return { ok: false, message: "Unexpected response recording dependency." };
+        // The answer now shows these branches' values, so a repeat of it needs them readable.
+        pinApplyLines((reply.dependency.differences ?? []).map(d => d.sourceBranchId));
         results.push({ action: act.action, dependency: reply.dependency });
         break;
       case "remove_dependency":

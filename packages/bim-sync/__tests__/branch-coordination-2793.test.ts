@@ -381,6 +381,34 @@ describe("bim-sync cross-branch coordination (#2793)", () => {
       expect(recovered).not.toHaveProperty("unchecked");
     });
 
+    it("never compares a moved watch with the values of the item it left", async () => {
+      const { host, client, id } = await setup();
+      const first = await client.request(watch);
+      if (first.type !== "coordination_dependency_saved") throw new Error(first.type);
+      const branch = await host.open(`proj-2793~${id}`);
+      const head = await branch!.sequencer.head();
+      const placed = await branch!.sequencer.submit({
+        actor, idempotencyKey: "only-here", baseRevision: head.revision,
+        command: { type: "place_part", partId: "rtu-9", typeId: "t-rtu", levelId: "Roof", discipline: "mechanical",
+          position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "RTU-9", values: { weight: 9000 } } as Command,
+      });
+      expect(placed.status).toBe("committed");
+      const moved = await client.request({ ...watch, dependencyId: first.dependency.id, elementId: "rtu-9" });
+      expect(moved).toMatchObject({ dependency: { status: "active", unchecked: true } });
+      expect(moved).not.toHaveProperty("dependency.differences");
+    });
+
+    it("says a watch was saved, unchecked, when the check after it fails", async () => {
+      const { host, client } = await setup();
+      const list = host.registry.list.bind(host.registry);
+      jest.spyOn(host.registry, "list").mockImplementation(async (model) => {
+        if ((await host.coordination.read("proj-2793")).dependencies.length) throw new Error("registry offline");
+        return list(model);
+      });
+      expect(await client.request(watch)).toMatchObject({ type: "coordination_dependency_saved", dependency: { unchecked: true } });
+      expect((await host.coordination.read("proj-2793")).dependencies).toHaveLength(1);
+    });
+
     it("rechecks access and omits both restricted sources and their effect on an unqualified watch", async () => {
       const { host, client, edit, id } = await setup();
       await client.request(watch);
@@ -395,6 +423,7 @@ describe("bim-sync cross-branch coordination (#2793)", () => {
       });
       const state = await read(restricted);
       expect(state.dependencies.map(d => d.status)).toEqual(["active"]);
+      expect(state.dependencies[0]?.updatedAt).toBe(state.dependencies[0]?.createdAt);
       expect(state.notices).toEqual([]);
       expect(JSON.stringify(state)).not.toMatch(/Mechanical|12400/);
     });

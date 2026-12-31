@@ -1067,8 +1067,9 @@ export class BranchService {
           assumption: msg.assumption,
           ...(baseline ? { baseline } : {}),
         });
-        const [checked] = await this.checkDependencies([dependency], readableBranchIds);
-        return { type: "coordination_dependency_saved", requestId, dependency: checked ?? dependency };
+        // It is saved by now, so a failed check must not read as a refusal: a retry would record it twice.
+        const [checked] = await this.checkDependencies([dependency], readableBranchIds).catch(() => []);
+        return { type: "coordination_dependency_saved", requestId, dependency: checked ?? { ...dependency, unchecked: true } };
       }
       case "coordination_remove_dependency": {
         await this.requireBranchCoordinationEdit(who, currentBranchId);

@@ -15,7 +15,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { CORE_TOOL_BUDGET, LOCAL_SCHEMAS, createBimToolServer, elicitationApproval, type ApprovalGate } from "../src";
+import { AgentSession } from "@permitzip/bim-sync";
+import { CORE_TOOL_BUDGET, LOCAL_SCHEMAS, createBimToolServer, elicitationApproval, type ApprovalGate, type BimToolHost } from "../src";
 import { createLocalHost, startInMemoryModelServer, type LocalModelServer } from "../src/local";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -92,7 +93,7 @@ describe("MCP cross-branch agent coordination (#2793)", () => {
     await models.close();
   });
 
-  async function connectAgent(approve: "ask" | "auto", elicitAccept?: boolean, duringApproval?: () => Promise<void>) {
+  async function connectAgent(approve: "ask" | "auto", elicitAccept?: boolean, duringApproval?: () => Promise<void>, over: Partial<BimToolHost> = {}) {
     const local = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve });
     let prompts = 0;
     const inner = elicitationApproval();
@@ -111,7 +112,7 @@ describe("MCP cross-branch agent coordination (#2793)", () => {
             },
           }
         : undefined;
-    const host = customGate ? { ...local, approvals: customGate } : local;
+    const host = { ...local, ...over, ...(customGate ? { approvals: customGate } : {}) };
     const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS });
     const client = new Client({ name: "agent-client", version: "1.0.0" });
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -289,6 +290,117 @@ describe("MCP cross-branch agent coordination (#2793)", () => {
     } finally {
       await agentAsk.close();
       await agentAutoNoElicit.close();
+    }
+  }, 60_000);
+
+  it("refuses to save when the coordination board can't be read, and saves once it can", async () => {
+    const agent = await connectAgent("auto");
+    const real = AgentSession.prototype.request;
+    let offline = false;
+    const request = jest.spyOn(AgentSession.prototype, "request").mockImplementation(function (this: AgentSession, message) {
+      return offline && message.type === "coordination_read" ? Promise.reject(new Error("board offline")) : real.call(this, message);
+    });
+    const preview = (name: string) => agent.call("bim_run_script", {
+      model_id: "coord-mcp",
+      script: { source: `import { defineScript } from "@permitzip/bim-script";
+        export default defineScript({ kind: "layout", reads: { ids: ["Roof"] }, run(ctx) {
+          ctx.edit({ type: "update_level", levelId: "Roof", name: ${JSON.stringify(name)} });
+          ctx.label("Rename the roof level");
+        } });` },
+    });
+    const apply = (seen: Record<string, unknown>) =>
+      agent.call("bim_apply_output", (seen.apply_with as { args: Record<string, unknown> }).args);
+    try {
+      for (const previewOffline of [true, false]) {
+        offline = previewOffline;
+        const seen = await preview(`Roof ${previewOffline}`);
+        expect(seen.status).toBe("previewed");
+        if (previewOffline) expect(seen.coordination).toEqual({ unchecked: true });
+        offline = true;
+        expect(await apply(seen)).toMatchObject({ status: "stale_preview", nothing_changed: true, message: expect.stringContaining("could not be read") });
+        offline = false;
+        expect((await apply(seen)).status).toBe("saved");
+      }
+      offline = true;
+      expect(await agent.call("bim_model_summary", { model_id: "coord-mcp" })).toMatchObject({ coordination: { unchecked: true } });
+    } finally {
+      request.mockRestore();
+      await agent.close();
+    }
+  }, 60_000);
+
+  it("checks analysis writebacks too, and withholds a kept answer once its source branch is closed to the reader", async () => {
+    const inner = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
+    let hidden: string | undefined;
+    let analyses = 0;
+    const over: Partial<BimToolHost> = {
+      withModel: (extra, args, read) => hidden && JSON.stringify(args).includes(hidden)
+        ? Promise.reject(new Error("No access to this branch.")) : inner.withModel(extra, args, read),
+      runAnalyses: async ({ dryRun }) => {
+        if (!dryRun) analyses += 1;
+        return [{ engine: "mock-energy", status: "completed", writebackCommands: [{ type: "update_level", levelId: "Roof", name: "Analyzed" } as Command] }];
+      },
+    };
+    const agent = await connectAgent("auto", undefined, undefined, over);
+    const run = (body: string, branch?: string, by = agent) => by.call("bim_run_script", {
+      model_id: "coord-mcp", ...(branch ? { branch } : {}),
+      script: { source: `import { branches, defineScript } from "@permitzip/bim-script";
+        export default defineScript({ kind: "layout", reads: { ids: ["rtu-3", "Roof"], partTypes: ["t-rtu"] }, run(ctx) { ${body} } });` },
+    });
+    const argsOf = (seen: Record<string, unknown>) => (seen.apply_with as { args: Record<string, unknown> }).args;
+    const save = async (body: string, branch?: string) => {
+      const args = argsOf(await run(body, branch));
+      const saved = await agent.call("bim_apply_output", args);
+      expect(saved.status).toBe("saved");
+      return { args, saved };
+    };
+    const weigh = (weight: number) => save(`ctx.edit({ type: "set_parameters", id: "rtu-3", scope: "instance", values: { weight: ${weight} } });`, "Air");
+    const analyze = 'ctx.analyze({ engine: "mock-energy", writeback: true });';
+    const stale = { status: "stale_preview", nothing_changed: true };
+    try {
+      const air = await save('branches.create(ctx, { name: "Air" });');
+      await save('branches.create(ctx, { name: "Frame" });');
+      await save('branches.dependOn(ctx, { elementId: "rtu-3", fields: ["values.weight"], assumption: "Beams" });', "Frame");
+
+      const before = argsOf(await run(analyze, "Frame"));
+      await weigh(12100);
+      expect(await agent.call("bim_apply_output", before)).toMatchObject(stale);
+      const waiting = await connectAgent("ask", true, async () => { await weigh(12200); }, over);
+      try {
+        expect(await waiting.call("bim_apply_output", argsOf(await run(analyze, "Frame", waiting)))).toMatchObject(stale);
+        expect(waiting.prompts()).toBe(1);
+      } finally {
+        await waiting.close();
+      }
+      expect(analyses).toBe(0);
+      expect((await run(analyze, "Frame")).coordination).toMatchObject({ changed_assumptions: expect.arrayContaining([expect.objectContaining({
+        source_branch: "Air", changes: [{ field: "values.weight", previous: 10800, current: 12200 }],
+      })]) });
+      const real = AgentSession.prototype.request;
+      const request = jest.spyOn(AgentSession.prototype, "request").mockImplementation(function (this: AgentSession, message) {
+        return message.type === "coordination_read" ? Promise.reject(new Error("board offline")) : real.call(this, message);
+      });
+      try {
+        expect((await run(analyze, "Frame")).coordination).toEqual({ unchecked: true });
+      } finally {
+        request.mockRestore();
+      }
+
+      await save('branches.create(ctx, { name: "Late" });');
+      const watched = await save('branches.dependOn(ctx, { elementId: "rtu-3", fields: ["values.weight"], assumption: "Curb" });', "Late");
+      expect(JSON.stringify(watched.saved)).toContain("12200");
+      const { args, saved } = await save('ctx.edit({ type: "update_level", levelId: "Roof", name: "Frame roof" });', "Frame");
+      expect(JSON.stringify(saved)).toContain("12200");
+      expect(await agent.call("bim_apply_output", args)).toMatchObject({ status: "saved" });
+      hidden = (air.saved.branch as { id: string }).id;
+      const leaks: string[] = [];
+      for (const [name, again] of Object.entries({ same: args, askFirst: { ...args, ask_first: true }, watch: watched.args })) {
+        if (/12200|Air/.test(JSON.stringify(await agent.call("bim_apply_output", again)))) leaks.push(name);
+      }
+      expect(leaks).toEqual([]);
+    } finally {
+      await agent.close();
+      inner.dispose();
     }
   }, 60_000);
 });
