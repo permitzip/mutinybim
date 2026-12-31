@@ -948,9 +948,9 @@ export default defineScript({
 });
 ```
 
-## Generate a structured mesh for a rectangular room
+## Inspect a room mesh with furniture, obstructions and irregular boundaries
 
-Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.
+Inspect an orthogonal room footprint, furniture and internal obstructions from the analytical shell. Check element IDs and grid cuts before a study. Only unobstructed boxes provide a benchmark blockMeshDict.
 
 Run it: `npm run example -- room-mesh --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-mesh.ts`](../../packages/bim-script/examples/room-mesh.ts).
 
@@ -962,14 +962,14 @@ import { defineScript, thermal } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: {},
-  run(ctx) {
-    if (!ctx.model.find("sp-217")) {
-      ctx.report("Input", "Select a sealed rectangular space or open Showcase and use sp-217.");
+  parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-217" } },
+  run(ctx, { spaceId }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed orthogonal space or open Showcase and use sp-217.");
       return;
     }
-    ctx.report("Rectangular domain preflight", thermal.roomMesh(ctx, {
-      spaceId: "sp-217", maxCellM: 0.25, maxCells: 120000,
+    ctx.report("Review the air volume and obstruction IDs", thermal.roomMesh(ctx, {
+      spaceId, maxCellM: 0.25, maxCells: 120000,
     }));
   },
 });

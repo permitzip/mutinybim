@@ -25,6 +25,14 @@ function ReviewInputs({ data }: { data: RoomStudySummary }) {
   return <>
     <p className="tabular-nums">{spec.caseId} · Revision {data.revision} · {data.weather}</p>
     <p>{protocol.engines.join(' + ')} · {data.cells.toLocaleString()} cells · {data.playback.frames} frames</p>
+    {data.domainReview && <div className="grid gap-1">
+      <p className="font-medium">{data.domainReview.airVolumeM3.toFixed(2)} m³ of air · {data.domainReview.fluidCells.toLocaleString()} fluid cells</p>
+      <p>Excluded {data.domainReview.omittedGridPoints} grid points outside the air volume.</p>
+      {!!data.domain?.obstructions.length && <details>
+        <summary>Insulated obstructions ({data.domain.obstructions.length})</summary>
+        <p>{data.domain.obstructions.map(o => o.elementId).join(', ')}</p>
+      </details>}
+    </div>}
     <p>Start at interval {spec.start} · {spec.intervals} intervals · {spec.substeps} air steps each</p>
     <p>{hvacReview.scope}</p>
     <p>{protocol.scope}</p>

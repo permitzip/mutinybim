@@ -31,8 +31,9 @@ starts at 600 air steps per interval and a maximum cell width of 0.5 m.
 Review the adaptive limits before approval. Both wall grids can use up to
 1,000 steps per interval and the refined run up to 2,000. The worker
 withholds results if it cannot meet the Courant and convergence checks
-within the approved limits. The current rectangular
-room, terminal and ideal-loads restrictions in [room review](room-review.md)
+within the approved limits. Review the net air volume, excluded probe count and obstruction IDs
+when the room has an orthogonal outline or solid furniture. The
+terminal and ideal-loads restrictions in [room review](room-review.md)
 still apply. A configured workstation needs no user-prepared solver file
 for a complete supported model. A room with doors or windows also needs
 reviewed pressure, reservoir and opening schedules.

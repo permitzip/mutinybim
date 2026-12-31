@@ -24,7 +24,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   BUILT_IN_WEATHER_STATIONS,
-  ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid, roomBoxesSeparated, roomPlaybackBudget, roomIntake,
+  ROOM_EXCHANGE_CELL_LIMIT, domainCounts, roomExchangeGrid, roomBoxesSeparated, roomPlaybackBudget, roomIntake,
   mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
   motorHeatBalance, type MotorHeatBalanceSpec, type MotorHeatBalanceResult,
@@ -338,7 +338,16 @@ export interface RoomMeshResult {
     readonly dimensionsM: readonly number[];
     readonly counts: readonly number[];
     readonly cells: number;
-    readonly blockMeshDict: string;
+    readonly blockMeshDict?: string;
+    readonly domain?: {
+      readonly footprintM: readonly (readonly [number, number])[];
+      readonly cutsM: readonly (readonly number[])[];
+      readonly obstructions: readonly {
+        readonly elementId: string;
+        readonly fromM: readonly number[];
+        readonly toM: readonly number[];
+      }[];
+    };
   };
 }
 
@@ -534,7 +543,7 @@ export interface RoomTerminalsResult {
 // cell counts without moving a single terminal or exceeding the requested width.
 // The host independently checks placement, both wall grids and any opening bands.
 function terminalSpacing(dimensions: readonly number[], requested: number,
-  faces: readonly RoomTerminalFace[], ports: readonly { id: string; clearSizeM: readonly [number, number] }[]) {
+  faces: readonly RoomTerminalFace[], ports: readonly { id: string; clearSizeM: readonly [number, number] }[], cutsM?: readonly (readonly number[])[]) {
   const edges: [number[], number[]] = [[], []];
   for (const face of faces) {
     const port = ports.find(p => p.id === face.id);
@@ -544,6 +553,7 @@ function terminalSpacing(dimensions: readonly number[], requested: number,
       edges[axis].push((twice - port.clearSizeM[axis]) / 2, (twice + port.clearSizeM[axis]) / 2);
     }
   }
+  if (cutsM) return { spacing: requested, counts: domainCounts(cutsM, requested, edges) };
   let spacing = requested;
   for (;;) {
     const counts = dimensions.map(length => Math.max(2, Math.ceil(length / spacing)));
@@ -1048,6 +1058,127 @@ const pvBenchmarkKeys = knownOptionKeys<PvBenchmarkSpec>({
   includeHourlySeries: true,
 });
 
+function planExchange(ctx: ScriptContext, spec: RoomExchangeSpec, interzone: boolean): RoomExchangePlan {
+  assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
+  let maxCellM = spec.maxCellM;
+  const { spaceId, caseId, start, intervals, substeps, withModelHVAC, withRadiation, withOpenings, playbackFrames, withLiveJets } = spec;
+  if (withModelHVAC !== undefined && typeof withModelHVAC !== "boolean") {
+    return { refused: "Choose whether to read HVAC from the model." };
+  }
+  if (spec.adaptiveTimeStep !== undefined && typeof spec.adaptiveTimeStep !== "boolean") {
+    return { refused: "Choose fixed or adaptive air steps." };
+  }
+  const adaptiveTimeStep = spec.adaptiveTimeStep ?? withModelHVAC;
+  const withTerminals = spec.withTerminals ?? withModelHVAC;
+  const withModelTerminals = spec.withModelTerminals ?? withModelHVAC;
+  if (withModelHVAC && (!withTerminals || !withModelTerminals)) {
+    return { refused: "Keep model terminals enabled when deriving HVAC." };
+  }
+  let modelId: string | undefined;
+  let withOutdoorAir = spec.withOutdoorAir;
+  if (withModelTerminals !== undefined && (typeof withModelTerminals !== "boolean" || (withModelTerminals && withTerminals !== true))) {
+    return { refused: "Enable terminals to request automatic model mapping." };
+  }
+  if (withOutdoorAir !== undefined && (typeof withOutdoorAir !== "boolean" || (withOutdoorAir && withTerminals !== true))) {
+    return { refused: "Request mixed outdoor air only with a live terminal case." };
+  }
+  if (withOpenings !== undefined && (typeof withOpenings !== "boolean" ||
+      (withOpenings && (withLiveJets || withRadiation)))) {
+    return { refused: "Use scheduled openings alone or with balanced terminals, including mixed outdoor air. Separate jets and radiant cases." };
+  }
+  if (withLiveJets !== undefined && (typeof withLiveJets !== "boolean" || (withLiveJets && withTerminals !== true))) {
+    return { refused: "Request live diffuser jets only with a terminal case." };
+  }
+  if (withRadiation !== undefined && typeof withRadiation !== "boolean") {
+    return { refused: "Choose whether to request radiant and operative temperatures." };
+  }
+  if (withTerminals !== undefined && typeof withTerminals !== "boolean") {
+    return { refused: "Choose a sealed room or a host case with balanced terminals." };
+  }
+  if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
+      !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
+      !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
+      !Number.isInteger(substeps) || substeps < 1 || substeps > 1000) {
+    return { refused: "Specify a room, thermal case, positive cell size, start index 0–1439, 1–48 intervals and 1–1000 substeps." };
+  }
+  if (ctx.model.find(spaceId)?.kind !== "space") {
+    return { refused: "Select a space in this model and supply its space ID." };
+  }
+  const { mesh, refused, openingMotion } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
+  if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
+  if (interzone && mesh.domain) return { refused: "Study irregular or obstructed rooms separately before planning an interzone loop." };
+  if (mesh.domain && (withOpenings || withRadiation || withLiveJets || openingMotion?.length)) {
+    return { refused: "An irregular or obstructed room requires opaque faces without openings, radiation or measured jets." };
+  }
+  let coreCounts = mesh.domain ? domainCounts(mesh.domain.cutsM, maxCellM) : mesh.counts;
+  if (withModelTerminals) {
+    const terminals = thermal.roomTerminals(ctx, { spaceId });
+    if (!terminals.mapping || terminals.mapping.issues.length) {
+      return { refused: terminals.refused ?? terminals.mapping?.issues.join(" ") ?? "Check the terminal mapping." };
+    }
+    if (withModelHVAC) {
+      const { hvac, mapping } = terminals;
+      if (!hvac || hvac.issues.length || !hvac.modelTerminals?.length || mapping.revision !== ctx.model.revision || mapping.spaceId !== spaceId || !hvac.modelId) {
+        return { refused: hvac?.issues.join(" ") || "Refresh the saved model and review the HVAC input sources." };
+      }
+      const fit = terminalSpacing(mesh.dimensionsM, maxCellM, mapping.faces, hvac.modelTerminals, mesh.domain?.cutsM);
+      if (!fit) return { refused: "Review terminal edges and the refined room cell budget." };
+      maxCellM = fit.spacing;
+      coreCounts = fit.counts;
+      modelId = hvac.modelId;
+      const [width, depth] = mesh.dimensionsM;
+      if (width === undefined || depth === undefined) return { refused: "Check the room floor dimensions." };
+      const outline = mesh.domain?.footprintM;
+      const area = outline ? Math.abs(outline.reduce((sum, [x, y], i) => {
+        const next = outline[(i + 1) % outline.length];
+        return next ? sum + x * next[1] - y * next[0] : sum;
+      }, 0)) / 2 : width * depth;
+      const rate = onWorkingIfAny(ctx, model => roomIntake(model, spaceId, area));
+      const intake = (rate?.m3PerS ?? 0) > 0 || hvac.sources.some(source => (source.outdoorM3s ?? 0) > 0);
+      if (intake && withOutdoorAir === false) return { refused: "Keep the connected outdoor air intake in this study." };
+      withOutdoorAir ??= intake;
+    }
+  }
+  const { originM, dimensionsM } = mesh;
+  // Report the largest grid in the host's 4-layer / 6-layer comparison.
+  const grid = roomExchangeGrid(dimensionsM, coreCounts, 6);
+  if ("refused" in grid) return grid;
+  const { counts, cells } = grid;
+  if (playbackFrames !== undefined) {
+    const budget = roomPlaybackBudget(cells, intervals, substeps, playbackFrames);
+    if ("refused" in budget) return budget;
+  }
+  return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(adaptiveTimeStep && { adaptiveTimeStep }), ...(withTerminals && { withTerminals }), ...(withModelTerminals && { withModelTerminals }), ...(withModelHVAC && { withModelHVAC }), ...(withRadiation && { withRadiation }), ...(withOutdoorAir && { withOutdoorAir }), ...(withOpenings && { withOpenings }), ...(playbackFrames && { playbackFrames }), ...(withLiveJets && { withLiveJets }) },
+    revision: ctx.model.revision, ...(modelId && { modelId }), originM, dimensionsM, counts, cells,
+    review: [mesh.domain
+      ? "Review the orthogonal footprint and " + mesh.domain.obstructions.length + " fixed insulated obstructions. Counts bound the grid before removing solids and exterior cells. Compare four and six outer wall layers and twice the air steps."
+      : "Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
+      ...(adaptiveTimeStep ? ["Review adaptive air steps and retries. Keep the EnergyPlus clock and playback times. Reject any run exceeding the Courant limit or approved budget."] : []),
+      withOpenings
+        ? "Use six opaque thermal faces. Verify the opening airflow approximation and exclude other infiltration or ventilation loads."
+        : mesh.domain ? "Match each floor, roof and wall to its EnergyPlus surface. Confirm the net air volume and occupied points."
+        : "Match all six opaque faces and the zone clock to the selected thermal case.",
+      withTerminals
+        ? "Verify terminal IDs, locations, supply temperatures, balanced return and exhaust flows in the trusted case."
+        : withOpenings ? "Verify reservoir air temperatures and wind or stack pressure. No mechanical terminals."
+        : "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
+      withRadiation
+        ? "Review grid or seat locations, six opaque face temperatures and clothing surface temperature. Exclude direct sun and obstructions."
+        : "Check the occupied-zone grid or seat locations with the operator. Samples report air temperature and velocity only.",
+      ...(withModelHVAC ? ["Review the model-derived terminal openings, airflow, supply temperatures, equipment sources and thermal case." +
+        (maxCellM < spec.maxCellM ? " The plan refines the grid to fit terminal edges." : "")] : withModelTerminals ? ["Compare mapped plates and neck flows with the effective openings in the protected case."] : []),
+      ...(withOutdoorAir ? ["Review the outdoor node, outdoor air schedule, mixed supply and relief path. Count outdoor air only once."] : []),
+      ...(withOpenings ? ["Review all door and window IDs, free-area fractions, discharge coefficients, weather and adjacent pressures at each interval."] : []),
+      ...(withOpenings && playbackFrames && openingMotion?.length ? [
+        "Review mechanical travel separately from free area. Openings without travel stay still. " +
+        openingMotion.map(p => p.elementId + " (" + (p.operation ?? "fixed or missing motion") + ")").join(", ").slice(0,420),
+      ] : []),
+      ...(playbackFrames ? ["For 3D playback in Thermal and Loads review publication with the operator. Confirm the field export, sample interval and review scope. The offline report contains project geometry and cannot be revoked after export."] : []),
+      ...(withLiveJets ? ["Review the HVAC node pair, diffuser connector, measured operating points and allowed flow range."] : []),
+      "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
+  };
+}
+
 export const thermal = {
   /**
    * Simulate integrated rooftop PV generation, building electricity demand,
@@ -1136,8 +1267,8 @@ export const thermal = {
     for (const room of spec.rooms) {
       if (!room || plans.some(p => p.spec.spaceId === room.spaceId)) return { refused: "Select distinct rooms." };
       assertKnownOptions(room, interzoneRoom, "thermal.planInterzoneExchange.rooms");
-      const next = thermal.planRoomExchange(ctx, { spaceId: room.spaceId, caseId: room.caseId,
-        start, intervals, substeps, maxCellM, withTerminals: true });
+      const next = planExchange(ctx, { spaceId: room.spaceId, caseId: room.caseId,
+        start, intervals, substeps, maxCellM, withTerminals: true }, true);
       if ("refused" in next) return next;
       for (const previous of plans) {
         if (!roomBoxesSeparated(previous, next)) {
@@ -1174,115 +1305,10 @@ export const thermal = {
 
   /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system. */
   planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
-    assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
-    let maxCellM = spec.maxCellM;
-    const { spaceId, caseId, start, intervals, substeps, withModelHVAC, withRadiation, withOpenings, playbackFrames, withLiveJets } = spec;
-    if (withModelHVAC !== undefined && typeof withModelHVAC !== "boolean") {
-      return { refused: "Choose whether to read HVAC from the model." };
-    }
-    if (spec.adaptiveTimeStep !== undefined && typeof spec.adaptiveTimeStep !== "boolean") {
-      return { refused: "Choose fixed or adaptive air steps." };
-    }
-    const adaptiveTimeStep = spec.adaptiveTimeStep ?? withModelHVAC;
-    const withTerminals = spec.withTerminals ?? withModelHVAC;
-    const withModelTerminals = spec.withModelTerminals ?? withModelHVAC;
-    if (withModelHVAC && (!withTerminals || !withModelTerminals)) {
-      return { refused: "Keep model terminals enabled when deriving HVAC." };
-    }
-    let modelId: string | undefined;
-    let withOutdoorAir = spec.withOutdoorAir;
-    if (withModelTerminals !== undefined && (typeof withModelTerminals !== "boolean" || (withModelTerminals && withTerminals !== true))) {
-      return { refused: "Enable terminals to request automatic model mapping." };
-    }
-    if (withOutdoorAir !== undefined && (typeof withOutdoorAir !== "boolean" || (withOutdoorAir && withTerminals !== true))) {
-      return { refused: "Request mixed outdoor air only with a live terminal case." };
-    }
-    if (withOpenings !== undefined && (typeof withOpenings !== "boolean" ||
-        (withOpenings && (withLiveJets || withRadiation)))) {
-      return { refused: "Use scheduled openings alone or with balanced terminals, including mixed outdoor air. Separate jets and radiant cases." };
-    }
-    if (withLiveJets !== undefined && (typeof withLiveJets !== "boolean" || (withLiveJets && withTerminals !== true))) {
-      return { refused: "Request live diffuser jets only with a terminal case." };
-    }
-    if (withRadiation !== undefined && typeof withRadiation !== "boolean") {
-      return { refused: "Choose whether to request radiant and operative temperatures." };
-    }
-    if (withTerminals !== undefined && typeof withTerminals !== "boolean") {
-      return { refused: "Choose a sealed room or a host case with balanced terminals." };
-    }
-    if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
-        !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
-        !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
-        !Number.isInteger(substeps) || substeps < 1 || substeps > 1000) {
-      return { refused: "Specify a room, thermal case, positive cell size, start index 0–1439, 1–48 intervals and 1–1000 substeps." };
-    }
-    if (ctx.model.find(spaceId)?.kind !== "space") {
-      return { refused: "Select a rectangular space in this model and supply its space ID." };
-    }
-    const { mesh, refused, openingMotion } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
-    if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
-    let coreCounts = mesh.counts;
-    if (withModelTerminals) {
-      const terminals = thermal.roomTerminals(ctx, { spaceId });
-      if (!terminals.mapping || terminals.mapping.issues.length) {
-        return { refused: terminals.refused ?? terminals.mapping?.issues.join(" ") ?? "Check the terminal mapping." };
-      }
-      if (withModelHVAC) {
-        const { hvac, mapping } = terminals;
-        if (!hvac || hvac.issues.length || !hvac.modelTerminals?.length || mapping.revision !== ctx.model.revision || mapping.spaceId !== spaceId || !hvac.modelId) {
-          return { refused: hvac?.issues.join(" ") || "Refresh the saved model and review the HVAC input sources." };
-        }
-        const fit = terminalSpacing(mesh.dimensionsM, maxCellM, mapping.faces, hvac.modelTerminals);
-        if (!fit) return { refused: "Review terminal edges and the refined room cell budget." };
-        maxCellM = fit.spacing;
-        coreCounts = fit.counts;
-        modelId = hvac.modelId;
-        const [width, depth] = mesh.dimensionsM;
-        if (width === undefined || depth === undefined) return { refused: "Check the room floor dimensions." };
-        const rate = onWorkingIfAny(ctx, model => roomIntake(model, spaceId, width * depth));
-        const intake = (rate?.m3PerS ?? 0) > 0 || hvac.sources.some(source => (source.outdoorM3s ?? 0) > 0);
-        if (intake && withOutdoorAir === false) return { refused: "Keep the connected outdoor air intake in this study." };
-        withOutdoorAir ??= intake;
-      }
-    }
-    const { originM, dimensionsM } = mesh;
-    // Report the largest grid in the host's 4-layer / 6-layer comparison.
-    const grid = roomExchangeGrid(dimensionsM, coreCounts, 6);
-    if ("refused" in grid) return grid;
-    const { counts, cells } = grid;
-    if (playbackFrames !== undefined) {
-      const budget = roomPlaybackBudget(cells, intervals, substeps, playbackFrames);
-      if ("refused" in budget) return budget;
-    }
-    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(adaptiveTimeStep && { adaptiveTimeStep }), ...(withTerminals && { withTerminals }), ...(withModelTerminals && { withModelTerminals }), ...(withModelHVAC && { withModelHVAC }), ...(withRadiation && { withRadiation }), ...(withOutdoorAir && { withOutdoorAir }), ...(withOpenings && { withOpenings }), ...(playbackFrames && { playbackFrames }), ...(withLiveJets && { withLiveJets }) },
-      revision: ctx.model.revision, ...(modelId && { modelId }), originM, dimensionsM, counts, cells,
-      review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
-        ...(adaptiveTimeStep ? ["Review adaptive air steps and retries. Keep the EnergyPlus clock and playback times. Reject any run exceeding the Courant limit or approved budget."] : []),
-        withOpenings
-          ? "Use six opaque thermal faces. Verify the opening airflow approximation and exclude other infiltration or ventilation loads."
-          : "Match all six opaque faces and the zone clock to the selected thermal case.",
-        withTerminals
-          ? "Verify terminal IDs, locations, supply temperatures, balanced return and exhaust flows in the trusted case."
-          : withOpenings ? "Verify reservoir air temperatures and wind or stack pressure. No mechanical terminals."
-          : "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
-        withRadiation
-          ? "Review grid or seat locations, six opaque face temperatures and clothing surface temperature. Exclude direct sun and obstructions."
-          : "Check the occupied-zone grid or seat locations with the operator. Samples report air temperature and velocity only.",
-        ...(withModelHVAC ? ["Review the model-derived terminal openings, airflow, supply temperatures, equipment sources and thermal case." +
-          (maxCellM < spec.maxCellM ? " The plan refines the grid to fit terminal edges." : "")] : withModelTerminals ? ["Compare mapped plates and neck flows with the effective openings in the protected case."] : []),
-        ...(withOutdoorAir ? ["Review the outdoor node, outdoor air schedule, mixed supply and relief path. Count outdoor air only once."] : []),
-        ...(withOpenings ? ["Review all door and window IDs, free-area fractions, discharge coefficients, weather and adjacent pressures at each interval."] : []),
-        ...(withOpenings && playbackFrames && openingMotion?.length ? [
-          "Review mechanical travel separately from free area. Openings without travel stay still. " +
-          openingMotion.map(p => p.elementId + " (" + (p.operation ?? "fixed or missing motion") + ")").join(", ").slice(0,420),
-        ] : []),
-        ...(playbackFrames ? ["For 3D playback in Thermal and Loads review publication with the operator. Confirm the field export, sample interval and review scope. The offline report contains project geometry and cannot be revoked after export."] : []),
-        ...(withLiveJets ? ["Review the HVAC node pair, diffuser connector, measured operating points and allowed flow range."] : []),
-        "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
-    };
+    return planExchange(ctx, spec, false);
   },
 
-  /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
+  /** Inspect an orthogonal room CFD mesh including L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict. */
   roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
     assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
     return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);

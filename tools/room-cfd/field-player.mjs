@@ -93,6 +93,7 @@ function playFields(makeMesh) {
     let k = 0;
     for (const y of ys) for (const x of xs) {
       const value = section.bilinear(x,y,sample);
+      if (!Number.isFinite(value)) { image.data[k+3]=0; k+=4; continue; }
       const t = max===min ? (speedMode() ? 0 : 0.5) : (value-min)/(max-min);
       const p = 4*Math.round(255*Math.max(0,Math.min(1,t)));
       image.data[k++] = palette[p];
@@ -104,6 +105,7 @@ function playFields(makeMesh) {
     // Include the previous terminal strokes and probe halos beyond the wall.
     const w = section.w*plot.ppm, h = section.h*plot.ppm;
     ctx.clearRect(plot.left-9,plot.top-9,w+18,h+18);
+    ctx.imageSmoothingEnabled = !data.activeCells;
     ctx.drawImage(surface,plot.left,plot.top,w,h);
   }
 
@@ -124,7 +126,7 @@ function playFields(makeMesh) {
     ctx.beginPath();
     for (const dot of dots) {
       let [a,b,age] = dot;
-      if (dt) {
+      if (dt && !data.activeCells) {
         const next = age<2 && section.advance(start,mid,a,b,dt);
         if (next) [a,b] = next;
         else { a = Math.random()*section.w; b = Math.random()*section.h; age = 0; }
@@ -136,7 +138,7 @@ function playFields(makeMesh) {
       const component = d => section.bilinear(i,j,k => field.velocity(k,d));
       const du = component(section.u), dv = -component(section.v);
       const mag = Math.hypot(du,dv);
-      if (mag<1e-6) continue;
+      if (!Number.isFinite(mag) || mag<1e-6) continue;
       const l = Math.min(16,4+mag*ppm*0.4);
       const dx = du/mag, dy = dv/mag;
       const px = x(a), py = y(b);
@@ -201,6 +203,11 @@ function playFields(makeMesh) {
     const i = mesh.index(position);
     const coordinates = mesh.absolute(position).map(format).join(", ");
     write("location","XYZ · "+coordinates+" m");
+    if (i<0) {
+      write("vector","");
+      write("reading","Outside the solved air volume");
+      return;
+    }
     write("vector","U · "+[0,1,2].map(d => format(field.velocity(i,d))).join(", ")+" m/s");
     write("reading",field.celsius(i).toFixed(2)+" °C · "+field.speed(i).toFixed(3)+" m/s");
     const x = plot.x(position[u]), y = plot.y(position[v]);

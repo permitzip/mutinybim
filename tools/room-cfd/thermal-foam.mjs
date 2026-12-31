@@ -9,7 +9,8 @@ import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-p
 import { boxMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 
 import { boundaryRate } from "./air-steps.mjs";
-import { occupiedCells, sampleOccupied } from "./occupied-sampling.mjs";
+import { domainGrid } from "./domain-grid.mjs";
+import { domainProbes, occupiedCells, sampleOccupied } from "./occupied-sampling.mjs";
 import { faceAxis, patches } from "./room-faces.mjs";
 import { apertureBands, fittedCore, runApertures } from "./dynamic-openings.mjs";
 import { compilePorts, portGeometry, operatingPorts, portDictionary, portMonitors, portVelocity, terminalBudget } from "./terminal-ports.mjs";
@@ -57,8 +58,8 @@ const properties = (initialK, centre, rans) => ({
   ...rans?.files,
 });
 
-function boundaries(entry,ports=[],portEntry=entry) {
-  return "boundaryField {\n"+patches.map((p,i) => p+" { "+entry(p,i)+" }").concat(ports.map(p => p.name+" { "+portEntry(p)+" }")).join("\n")+"\n}\n";
+function boundaries(walls,entry,ports=[],portEntry=entry) {
+  return "boundaryField {\n"+walls.map((p,i) => p+" { "+entry(p,i)+" }").concat(ports.map(p => p.name+" { "+portEntry(p)+" }")).join("\n")+"\n}\n";
 }
 
 function field(name, dimensions, initial, boundary) {
@@ -68,13 +69,14 @@ function field(name, dimensions, initial, boundary) {
 
 export function integrateHeat(text, areas, start, dt, steps) {
   const seen = new Set();
-  const joules = Object.fromEntries(patches.map(p => [p,0]));
+  const walls = Object.keys(areas);
+  const joules = Object.fromEntries(walls.map(p => [p,0]));
   for (const line of text.trim().split("\n")) {
     if (line.startsWith("#") || !line.trim()) continue;
     const [time,p,min,max,q,mean,...extra] = line.trim().split(/\s+/);
     const n = Math.round((Number(time)-start)/dt);
     const id = n+"/"+p;
-    if (!patches.includes(p) || extra.length || ![time,min,max,q,mean].every(v => Number.isFinite(Number(v))) ||
+    if (!Object.hasOwn(areas,p) || extra.length || ![time,min,max,q,mean].every(v => Number.isFinite(Number(v))) ||
         n < 0 || n > steps || Math.abs(start+n*dt-Number(time)) > 1e-7 || seen.has(id) ||
         Math.abs(Number(q)-areas[p]*Number(mean)) > 1e-6*Math.max(1,Math.abs(Number(q)))) {
       throw Error("Invalid wall heat sample.");
@@ -83,7 +85,11 @@ export function integrateHeat(text, areas, start, dt, steps) {
     // Foundation 14 wallHeatFlux Q = sum(magSf * qp), positive into fluid.
     if (n > 0) joules[p] += Number(q)*dt;
   }
-  if (seen.size !== (steps+1)*6 || !Object.values(joules).every(Number.isFinite)) throw Error("Missing wall heat samples.");
+  if (seen.size !== (steps+1)*walls.length || !Object.values(joules).every(Number.isFinite)) throw Error("Missing wall heat samples.");
+  if (Object.hasOwn(joules,"obstacle")) {
+    if (Math.abs(joules.obstacle)>1e-6) throw Error("Unexpected heat through an insulated obstruction.");
+    delete joules.obstacle;
+  }
   return joules;
 }
 
@@ -157,7 +163,7 @@ export function temperatureCells(text, cells) {
 }
 
 /** One serial worker per room. A trial always starts from the accepted checkpoint. */
-export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFrames, fitTerminals, symmetry = false, layers = 0, terminals, openings, jets, occupied, originM = [0,0,0] }, signal) {
+export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, initialK, captureFrames, fitTerminals, symmetry = false, layers = 0, terminals, openings, jets, occupied, originM = [0,0,0] }, signal) {
   if (process.env.WM_PROJECT_VERSION !== "14") throw Error("Source the OpenFOAM Foundation 14 environment.");
   if (!Array.isArray(dimensionsM) || dimensionsM.length !== 3 ||
       !temperature(initialK)) throw Error("Check the room dimensions and air temperature.");
@@ -165,13 +171,18 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
   const { mesh, refused } = boxMesh({ spaceId: "air", maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT },[0,0,0],dims);
   if (!mesh) throw Error(refused);
   if (openings && jets) throw Error("Request a laminar opening study.");
-  const grid = graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals);
-  const probes = occupied === undefined ? undefined : occupiedCells(occupied,grid.widths,originM,dims);
-  const areas = Object.freeze(Object.fromEntries(patches.map((p,i) => [p,product(dims)/dims[faceAxis(i)]])));
-  const {ports,rans,operate} = prepareJets(jets,casePorts(terminals,openings,dims,grid.widths),grid.widths,initialK);
+  if (domain && (openings || jets || symmetry || !mapping)) throw Error("Check the irregular room study mode.");
+  const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true)
+    : graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals);
+  const probes = occupied === undefined ? undefined : domain ? domainProbes(occupied,grid,originM,dims,true)
+    : occupiedCells(occupied,grid.widths,originM,dims);
+  const areas = Object.freeze(grid.areas ?? Object.fromEntries(patches.map((p,i) => [p,product(dims)/dims[faceAxis(i)]])));
+  const {ports,rans,operate} = prepareJets(jets,grid.ports ?? casePorts(terminals,openings,dims,grid.widths),grid.widths,initialK);
   if (symmetry && ports.length) throw Error("No terminals on the reference cavity.");
-  const solidAreas = {...areas};
-  for (const port of ports) solidAreas[port.patch] -= port.areaM2;
+  const solidAreas = grid.solidAreas ?? {...areas};
+  if (!domain) for (const port of ports) solidAreas[port.patch] -= port.areaM2;
+  const walls = Object.keys(solidAreas);
+  const reference = domain ? Math.floor(grid.volumes.length/2) : grid.counts.reduceRight((a,n)=>a*n+Math.floor(n/2),0);
   const cwd = await mkdtemp(join(tmpdir(),"mutiny-thermal-"));
   const dispose = () => rm(cwd,{recursive:true,force:true});
   const execute = async tool => (await run(tool,[],{cwd, signal, timeout:120000, maxBuffer:32*1024*1024})).stdout;
@@ -183,21 +194,26 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
   const slip = i => symmetry && (i === 2 || i === 3);
   try {
     for (const folder of ["constant","system","0"]) await mkdir(join(cwd,folder));
-    for (const [path,data] of Object.entries(properties(initialK,grid.counts.reduceRight((a,n) => a*n+Math.floor(n/2),0),rans))) await write(path,path==="system/functions" ? data+"\n"+portMonitors(ports) : data);
-    await write("system/blockMeshDict",grid.blockMeshDict.replaceAll("type patch;", "type wall;"));
+    for (const [path,data] of Object.entries(properties(initialK,reference,rans))) await write(path,path==="system/functions" ? data+"\n"+portMonitors(ports) : data);
     await control(0,1,1,1);
-    await execute("blockMesh");
-    if (ports.length) {
+    if (domain) {
+      await mkdir(join(cwd,"constant/polyMesh"));
+      for (const [name,text] of Object.entries(grid.files)) await write("constant/polyMesh/"+name,text);
+    } else {
+      await write("system/blockMeshDict",grid.blockMeshDict.replaceAll("type patch;", "type wall;"));
+      await execute("blockMesh");
+    }
+    if (!domain && ports.length) {
       await write("system/createPatchDict",header("createPatchDict")+portDictionary(ports));
       await execute("createPatch");
     }
-    await write("0/U",field("U","velocity","(0 0 0)",boundaries((_,i) => slip(i) ? "type slip;" : "type noSlip;",ports,portVelocity)));
+    await write("0/U",field("U","velocity","(0 0 0)",boundaries(walls,(_,i) => slip(i) ? "type slip;" : "type noSlip;",ports,portVelocity)));
     // The fluid module derives p_rgh from p at startup. Balance gravity at each cell centre.
     const hydrostatic = grid.centres.map(z => -1.2*9.81*z);
     await write("0/p",header("p","volScalarField")+"dimensions [pressure];\n"+
       `internalField nonuniform List<scalar> ${grid.volumes.length} ( ${hydrostatic.join(" ")} );\n`+
-      boundaries(() => "type calculated; value uniform 0;",ports));
-    await write("0/p_rgh",field("p_rgh","pressure",0,boundaries(() => "type fixedFluxPressure; value uniform 0;",ports)));
+      boundaries(walls,() => "type calculated; value uniform 0;",ports));
+    await write("0/p_rgh",field("p_rgh","pressure",0,boundaries(walls,() => "type fixedFluxPressure; value uniform 0;",ports)));
     if (!(await execute("checkMesh")).includes("Mesh OK.")) throw Error("Invalid thermal mesh.");
   } catch (e) {
     await dispose();
@@ -211,7 +227,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
     if (!Number.isSafeInteger(durationS) || durationS < 1 || durationS > 3600 ||
         !Number.isInteger(steps) || steps < 1 || steps > 2000 ||
         !Number.isFinite(internalW) || Math.abs(internalW) > 1e6 ||
-        !patches.every(p => temperatureK[p] === null || temperature(temperatureK[p]))) throw Error("Check thermal boundaries.");
+        !Object.keys(areas).every(p => temperatureK[p] === null || temperature(temperatureK[p]))) throw Error("Check thermal boundaries.");
     if (captureFrames !== undefined && (!Number.isSafeInteger(captureFrames) || captureFrames<1 ||
         captureFrames>32 || steps%captureFrames || grid.volumes.length*captureFrames>500000)) {
       throw Error("Invalid room playback cadence.");
@@ -231,7 +247,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
       operating = ports.map(p => p.kind === "supply" ? {...p,temperatureK:transferK} : p);
     }
     timeStep?.before(operating,grid.widths);
-    const bc = boundaries(p => temperatureK[p] === null ? "type zeroGradient;" :
+    const bc = boundaries(walls,p => p==="obstacle" || temperatureK[p] === null ? "type zeroGradient;" :
       "type fixedValue; value uniform "+temperatureK[p]+";",operating,p => p.kind==="supply" && p.flowM3s>0
         ? "type fixedValue; value uniform "+p.temperatureK+";" : "type zeroGradient;");
     busy = true;
@@ -259,7 +275,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
           if (parts.length !== 2 || !bc) throw Error("Invalid air checkpoint.");
           await writeFile(path,parts[0]+bc);
         };
-        await replace("U",boundaries(() => "type noSlip;",operating,portVelocity));
+        await replace("U",boundaries(walls,() => "type noSlip;",operating,portVelocity));
         if (liveJet) {
           for (const name of ["k","epsilon"]) {
             const text = liveJet.rans.files["0/"+name];
@@ -288,7 +304,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
       const velocities = (rans || probes) && velocityCells(await readFile(join(cwd,String(end),"U"),"utf8"),grid.volumes.length);
       const jetValidation = liveJet ? liveJet.compare(velocities) : rans && jetComparison(ports,velocities);
       const samples = probes && sampleOccupied(probes,temperatures,velocities);
-      const storageJ = product(dims)*1.2*1005*(meanK-airK);
+      const storageJ = (grid.airVolumeM3 ?? product(dims))*1.2*1005*(meanK-airK);
       const residualJ = storageJ-internalW*durationS-(ventilation?.netJ ?? 0)-Object.values(energyJ).reduce((a,b) => a+b,0);
       const courant = [...log.matchAll(/Courant Number mean: .*? max: (\S+)/g)].map(m => Number(m[1]));
       if (!courant.length || !courant.every(Number.isFinite)) throw Error("Missing Courant history.");
@@ -332,5 +348,6 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, captureFram
     airK = pending.meanK;
     pending = undefined;
   }
-  return { trial, accept, dispose, counts: grid.counts, areas, ...(captureFrames && {capture, widths:structuredClone(grid.widths)}) };
+  return { trial, accept, dispose, counts: grid.counts, areas, ...(captureFrames && {capture, widths:structuredClone(grid.widths),
+    ...(domain && {activeCells:grid.activeCells})}) };
 }

@@ -85,3 +85,20 @@ test("embed case text only as inert data with an offline content policy",() => {
   const hash = createHash("sha384").update(code).digest("base64");
   assert.ok(html.includes("script-src 'sha384-"+hash+"'"));
 });
+
+test("irregular slices, probes and arrows use the same compact order",async ()=>{
+  const {projectRoomField,roomFieldGrid} = await import("../../packages/bim-pack-thermal/src/room-field.ts");
+  const activeCells = [0,1,10];
+  const compact = projectRoomField({...data,activeCells,frames:frames.map(f=>({...f,
+    temperaturesK:activeCells.map(i=>f.temperaturesK[i]),velocitiesMps:activeCells.map(i=>f.velocitiesMps[i])}))});
+  const volume = fieldMesh(compact);
+  const grid = roomFieldGrid(compact);
+  assert.equal(grid.probes[0].cell,2);
+  assert.equal(volume.index([0.25,1,1.5]),2);
+  assert.equal(volume.index([0.25,1,0.5]),-1);
+  const p = volume.section(2,0);
+  assert.ok(Number.isNaN(p.bilinear(p.across(0.25),p.up(1.2),volume.at(5).celsius)));
+  assert.equal(p.bilinear(p.across(0.25),p.up(0.5),volume.at(5).celsius),21);
+  assert.throws(()=>projectRoomField({...compact,activeCells:[0,1,1]}),/order/);
+  assert.throws(()=>projectRoomField({...compact,activeCells:[0,1,8]}),/probe/);
+});

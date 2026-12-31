@@ -13,6 +13,7 @@ const axis = z.array(z.number().positive()).min(1).max(50000);
 const report = z.strictObject({
   modelId:id,spaceId:id,caseId:id,revision:z.int().nonnegative(),
   originM:vector,widths:z.tuple([axis,axis,axis]),
+  activeCells:z.array(z.int().nonnegative()).min(1).max(50000).optional(),
   occupied:z.array(z.strictObject({id,positionM:vector})).max(128).optional(),
   frames:z.array(z.strictObject({
     endS:z.number().nonnegative(),temperaturesK:z.unknown(),velocitiesMps:z.unknown(),
@@ -26,8 +27,11 @@ export function projectRoomField(input: unknown) {
   const result = report.safeParse(input);
   if (!result.success) throw Error("Check the room field report and its identifiers.");
   const data = result.data;
-  const count = data.widths.reduce((n,w) => n*w.length,1);
-  if (count>50000 || count*data.frames.length>500000) throw Error("Room field report exceeds the sample limit.");
+  const dense = data.widths.reduce((n,w) => n*w.length,1);
+  if (dense>50000 || dense*data.frames.length>500000) throw Error("Room field report exceeds the sample limit.");
+  const count = data.activeCells?.length ?? dense;
+  if (data.activeCells && (data.widths.some(w=>w.length>256) ||
+      data.activeCells.some((cell,i,list)=>cell>=dense || cell<=(list[i-1] ?? -1)))) throw Error("Check fluid cell order.");
   const span = data.widths.map(widths => widths.reduce((a,b) => a+b,0));
   if (span.some((s,d) => !Number.isFinite(s+(data.originM[d] ?? NaN)) || s+(data.originM[d] ?? NaN)<=(data.originM[d] ?? NaN))) {
     throw Error("Invalid room extent.");
@@ -71,7 +75,9 @@ export function projectRoomField(input: unknown) {
     }
     return {...f, temperaturesK:temperatures, velocitiesMps:velocities};
   });
-  return {...data,frames};
+  const field = {...data,frames};
+  if (field.activeCells && field.occupied?.length) checkedPoints(field);
+  return field;
 }
 
 export type RoomField = ReturnType<typeof projectRoomField>;
@@ -94,7 +100,7 @@ type Frame = RoomField["frames"][number];
 
 /** Physical coordinates on the solver's nonuniform X-fastest mesh. Display
  * at most ten distinct cells per axis. Probes always read the full grid. */
-export function roomFieldGrid(field: RoomField) {
+function checkedPoints(field: z.infer<typeof report>) {
   const axes = field.widths.map((widths,d) => {
     const origin = field.originM[d] ?? 0;
     let edge = 0;
@@ -110,21 +116,32 @@ export function roomFieldGrid(field: RoomField) {
   });
   const [x,y,z] = axes;
   if (!x || !y || !z) throw Error("Missing room axes.");
-  const index = (i: number,j: number,k: number) => i + x.centres.length*(j + y.centres.length*k);
+  const ids = field.activeCells && new Map(field.activeCells.map((key,i) => [key,i]));
+  const index = (i: number,j: number,k: number) => {
+    const key = i + x.centres.length*(j + y.centres.length*k);
+    return ids ? ids.get(key) ?? -1 : key;
+  };
   const samples: { centerMm: Triple; cell: number }[] = [];
   for (const k of z.selected) for (const j of y.selected) for (const i of x.selected) {
+    if (index(i,j,k)<0) continue;
     samples.push({ centerMm: [1000*(x.origin+(x.centres[i] ?? 0)),1000*(y.origin+(y.centres[j] ?? 0)),
       1000*(z.origin+(z.centres[k] ?? 0))], cell: index(i,j,k) });
   }
   const probes = (field.occupied ?? []).map(({id,positionM:p}) => ({
     id, positionM:p, cell:index(x.cell(p[0]-x.origin),y.cell(p[1]-y.origin),z.cell(p[2]-z.origin)),
   }));
+  if (probes.some(p => p.cell<0)) throw Error("Move the probe into the solved air volume.");
+  return { probes, samples, lengthMm: 75*Math.min(x.span,y.span,z.span) };
+}
+
+export function roomFieldGrid(field: RoomField) {
+  const { probes, samples, lengthMm } = checkedPoints(field);
   let low = Infinity, high = -Infinity, peak = 0;
   for (const frame of field.frames) {
     for (const t of frame.temperaturesK) { low = Math.min(low,t); high = Math.max(high,t); }
     for (const v of frame.velocitiesMps) peak = Math.max(peak,Math.hypot(...v));
   }
-  const lengthMm = 75*Math.min(x.span,y.span,z.span);
+
   function arrows(frame: Frame, temperature: boolean) {
     return samples.flatMap(({centerMm,cell}) => {
       const direction = frame.velocitiesMps[cell], t = frame.temperaturesK[cell];

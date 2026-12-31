@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { activeClassRegistry, classSolidsOf, asElementId, computeAnalysisInputFingerprint, type ModelState } from "@permitzip/bim-kernel";
 import { extractRoomShell } from "./room-shell";
+import { activeCellIds, roomDomain, type RoomDomain } from "./room-domain";
+export { activeCellIds, axisBreaks, type RoomDomain } from "./room-domain";
+
 export interface RoomMeshSpec {
   readonly spaceId: string;
   readonly maxCellM: number;
@@ -15,7 +18,8 @@ export interface RoomMeshResult {
     readonly dimensionsM: readonly number[];
     readonly counts: readonly number[];
     readonly cells: number;
-    readonly blockMeshDict: string;
+    readonly blockMeshDict?: string;
+    readonly domain?: RoomDomain;
   };
 }
 
@@ -30,20 +34,31 @@ function motions(model: ModelState, id: string) {
 
 export function roomMesh(model: ModelState, spec: RoomMeshSpec): RoomMeshResult {
   const { shell, usable, issues } = extractRoomShell(model, spec.spaceId);
-  if (!shell || !usable || !shell.watertight || !shell.isConvex || shell.excludedVoidAreaM2 ||
+  if (!shell || !usable || !shell.watertight || shell.excludedVoidAreaM2 ||
       shell.surfaces.some(s => s.subSurfaces.some(f => f.role === "open") || s.roofedOpenings?.length)) {
-    return { refused: "Select a sealed convex space. " + issues.map(i => i.message).join(" ") };
+    return { refused: "Select a sealed room without interior voids. " + issues.map(i => i.message).join(" ") };
   }
   const points = shell.surfaces.flatMap(s => s.verticesM);
   const low = shell.originM.map((_,i) => Math.min(...points.map(p => p[i] ?? NaN)));
   const dimensions = low.map((v,i) => Math.max(...points.map(p => p[i] ?? NaN)) - v);
-  // Closed convex solid contained in its AABB with equal volume. Filled glazing remains a wall.
   const volume = dimensions.reduce((a,b) => a * b, 1);
-  if (Math.abs(volume - shell.volumeM3) > 1e-8 * volume ||
-      shell.surfaces.some(s => !s.normal.some(n => Math.abs(n) > 1 - 1e-10))) {
-    return { refused: "Select an axis-aligned rectangular room. The bounding box would change the air volume." };
+  if (shell.surfaces.some(s => !s.normal.some(n => Math.abs(n) > 1 - 1e-10))) {
+    return { refused: "Select an axis-aligned room with vertical walls and a flat ceiling." };
   }
-  const result = boxMesh(spec, shell.originM.map((v,i) => v + (low[i] ?? NaN)), dimensions);
+  const originM = shell.originM.map((v,i) => v + (low[i] ?? NaN));
+  const box = boxMesh(spec, originM, dimensions);
+  if (!box.mesh) return box;
+  const rectangular = shell.isConvex && Math.abs(volume - shell.volumeM3) <= 1e-8 * volume;
+  let domain: RoomDomain | undefined;
+  try {
+    domain = roomDomain(model,shell,originM,dimensions,rectangular);
+  } catch (error) {
+    return { refused:error instanceof Error ? error.message : "Check the room footprint and obstructions." };
+  }
+  // No rectangular solver dictionary for an occupied or irregular domain.
+  // The reviewed solver fits the base counts to cuts and terminal edges.
+  const { spaceId,dimensionsM,counts,cells } = box.mesh;
+  const result = domain ? {mesh:{spaceId,originM,dimensionsM,counts,cells,domain}} : box;
   const openingMotion = shell.surfaces.flatMap(s => s.subSurfaces.map(({elementId}) => {
     const kinds = new Set(motions(model,elementId).map(m => "shiftMm" in m ? (m.shiftMm.z ? "lift" : "slide")
       : m.foldTowardMm ? "fold" : "swing"));
@@ -78,7 +93,7 @@ export function boxMesh(spec: RoomMeshSpec, originM: number[], dimensionsM: numb
 import type { MechanicalPackRead } from "../agent-tools";
 
 export const roomMeshRead: MechanicalPackRead = {
-  id: "mechanical.room-mesh", label: "Generate a structured mesh for a rectangular room",
+  id: "mechanical.room-mesh", label: "Inspect the room footprint, obstructions and mesh limits",
   run(model, input, scope) {
     if (!scope?.complete) return { refused: "Use reads.all on the complete model." };
     try {
@@ -89,11 +104,9 @@ export const roomMeshRead: MechanicalPackRead = {
   },
 };
 
-/** Tie a released field to this model's actual room. Reuse the solver's box
- * eligibility checks, including missing boundaries and concavity refusals.
- * A coarse preflight here only checks extents, never resamples the field. */
+/** Bind a release to its exact air volume, including every solid placement. */
 export function roomFieldBinding(model: ModelState, field: {
-  modelId: string; revision: number; spaceId: string;
+  modelId: string; revision: number; spaceId: string; activeCells?: readonly number[];
   frames?: readonly { terminals?: readonly {
     openingId?: string; travel?: number; patch: string; fromM: readonly number[]; toM: readonly number[]; band?: string;
   }[] }[];
@@ -112,6 +125,15 @@ export function roomFieldBinding(model: ModelState, field: {
   const { shell } = extractRoomShell(model, spaceId);
   const moving = field.frames?.[0]?.terminals?.filter(p => p.travel !== undefined && p.band === "low") ?? [];
   const ids = [asElementId(spaceId)];
+  if (mesh.domain) {
+    const active = activeCellIds(mesh.domain,widths);
+    if (field.activeCells?.length !== active.length || active.some((v,i) => field.activeCells?.[i] !== v)) {
+      throw Error("Check the active cells against the saved room and obstructions.");
+    }
+    for (const solid of mesh.domain.obstructions) ids.push(solid.elementId);
+  } else if (field.activeCells !== undefined) {
+    throw Error("The active cells do not match this empty rectangular room.");
+  }
   const hardware = moving.map(p => {
     const surface = shell?.surfaces.find(s => s.subSurfaces.some(f => f.elementId === p.openingId));
     const fill = surface?.subSurfaces.find(f => f.elementId === p.openingId);
@@ -130,5 +152,5 @@ export function roomFieldBinding(model: ModelState, field: {
     ids.push(asElementId(fill.elementId));
     return body;
   });
-  return computeAnalysisInputFingerprint(model, ids, { shell, ...(moving.length && { hardware }) });
+  return computeAnalysisInputFingerprint(model, ids, { shell, ...(mesh.domain && {domain:mesh.domain}), ...(moving.length && { hardware }) });
 }

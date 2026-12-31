@@ -60,7 +60,40 @@ def box(model):
     return zone, sizes, mapped
 
 
-def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_loads=None):
+def domain_surfaces(model, faces):
+    """Recheck the host mapping and each signed, axis-aligned polygon area."""
+    zones = model["Zone"]
+    rules, = model["GlobalGeometryRules"].values()
+    zone, = zones
+    require(zones[zone].get("multiplier", 1) == 1 and rules["coordinate_system"].lower() == "world"
+            and rules["vertex_entry_direction"].lower() == "counterclockwise", "Check the CFD zone coordinates.")
+    surfaces = model["BuildingSurface:Detailed"]
+    require(6 <= len(surfaces) <= 258 and len(faces) == len(surfaces)
+            and {f["id"] for f in faces.values()} == set(surfaces), "Check the coupled surface IDs.")
+    points = []
+    mapped = {}
+    for i in range(len(surfaces)):
+        key = "face"+str(i)
+        require(key in faces, "Check the CFD face key.")
+        face = faces[key]
+        surface = surfaces[face["id"]]
+        vertices = [tuple(v[f"vertex_{d}_coordinate"] for d in "xyz") for v in surface["vertices"]]
+        require(surface["zone_name"].upper() == zone.upper() and 4 <= len(vertices) <= 256
+                and all(math.isfinite(x) for p in vertices for x in p), "Check zone surface coordinates.")
+        points.extend(vertices)
+        flat = [i for i in range(3) if all(abs(p[i]-vertices[0][i]) < 1e-7 for p in vertices)]
+        require(len(flat) == 1, "Check the surface plane.")
+        a, b = [i for i in range(3) if i not in flat]
+        x, y = vertices[0][a], vertices[0][b]
+        area = abs(sum((p[a]-x)*(q[b]-y)-(p[b]-y)*(q[a]-x)
+                       for p, q in zip(vertices, vertices[1:]+vertices[:1])))/2
+        require(area > 0 and math.isclose(area, face["areaM2"], abs_tol=1e-7), "Check coupled surface area.")
+        mapped[key] = {"id": face["id"], "areaM2": area}
+    sizes = [max(col)-min(col) for col in zip(*points)]
+    return zone, sizes, mapped
+
+
+def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_loads=None, faces=None):
     # Never let a case load plugins,
     # file schedules, external interfaces or a second owner of convection.
     allowed = {"Version", "Building", "Timestep", "SimulationControl", "Site:Location",
@@ -84,11 +117,11 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
             "Reserved exchange name.")
     require(type(start) is int and 0 <= start < 1440 and 1 <= len(loads) <= 48, "Check interval limits.")
     model = copy.deepcopy(source)
-    zone, sizes, mapped = box(model)
+    zone, sizes, mapped = box(model) if faces is None else domain_surfaces(model, faces)
     for row in loads:
         if row is not None:
-            require(set(row) == set(PATCHES) and all(type(q) in (float, int) and math.isfinite(q)
-                    and abs(q) <= 1e6 for q in row.values()), "Expected six finite wall-to-air rates in W.")
+            require(set(row) == set(mapped) and all(type(q) in (float, int) and math.isfinite(q)
+                    and abs(q) <= 1e6 for q in row.values()), "Expected finite wall-to-air rates in W.")
     if terminal_loads is not None:
         require(isinstance(terminal_loads, list) and len(terminal_loads) == len(loads)
                 and all(q is None if row is None else
@@ -114,9 +147,9 @@ def convective_load(zone, schedule):
             "fraction_radiant": 0, "fraction_lost": 0}
 
 
-def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=None, opening_loads=None):
+def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=None, opening_loads=None, faces=None):
     """Replay the entire accepted prefix, then one candidate, in a fresh process."""
-    model, zone, sizes, mapped = prepare(source, start, loads, terminal_loads, live_hvac, opening_loads)
+    model, zone, sizes, mapped = prepare(source, start, loads, terminal_loads, live_hvac, opening_loads, faces)
     if opening_loads is not None:
         terminal_loads = opening_loads
     from pyenergyplus.api import EnergyPlusAPI
@@ -268,5 +301,5 @@ if __name__ == "__main__":
     request = json.load(sys.stdin)
     result = replay(request["model"], request["start"], request["loads"], *sys.argv[1:],
                     terminal_loads=request.get("terminalLoads"), live_hvac=request.get("liveHVAC"),
-                    opening_loads=request.get("openingLoads"))
+                    opening_loads=request.get("openingLoads"), faces=request.get("faces"))
     print(json.dumps(result, allow_nan=False))

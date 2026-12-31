@@ -175,3 +175,14 @@ it("only requests bounded air-step refinement by explicit choice for legacy plan
   expect(thermal.planRoomExchange(ctx, { ...input, adaptiveTimeStep: null as unknown as boolean })).toHaveProperty("refused");
   expect(() => thermal.planRoomExchange(ctx, { ...input, ...{maxCourant: 1} })).toThrow(/maxCourant/);
 });
+
+it("budgets the enclosing mesh without offering a solid cell as air", () => {
+  const local = { ...ctx, read: () => ({ mesh: { ...mesh, domain: {
+    footprintM: [[0,0],[4,0],[4,1],[1,1],[1,3],[0,3]],
+    obstructions: [{ elementId: "desk" }], cutsM: [[0,0.25,1,4],[0,1,3],[0,3]],
+  } } }) } as unknown as ScriptContext;
+  expect(thermal.planRoomExchange(local,spec)).toMatchObject({
+    counts:[17,15,15],review:expect.arrayContaining([expect.stringContaining("1 fixed insulated")]),
+  });
+  expect(thermal.planRoomExchange(local,{...spec,withRadiation:true})).toHaveProperty("refused");
+});

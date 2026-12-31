@@ -13,6 +13,12 @@ const summary = z.looseObject({
   protocol: z.looseObject({ budget: id, scope: id, engines: z.array(id).min(1) }),
   playback: z.looseObject({ frames: z.int().positive(), release: id }),
   weather: id,
+  domainReview: z.looseObject({
+    airVolumeM3: z.number().positive(), fluidCells: z.int().positive(), omittedGridPoints: index,
+  }).optional(),
+  domain: z.looseObject({
+    obstructions: z.array(z.looseObject({ elementId: id })).max(128),
+  }).optional(),
   timeControl: z.looseObject({
     policy: id, maxCo: z.number().positive(), nominalBoundaryCo: z.number().nonnegative().optional(),
     nominalAboveLimit: z.boolean().optional(),

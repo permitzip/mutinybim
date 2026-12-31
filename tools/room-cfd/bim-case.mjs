@@ -59,7 +59,7 @@ function projection(doc,zone) {
   for (const type of ["Site:Location","Version","Timestep"]) single(type);
   single("SimulationControl").do_zone_sizing_calculation = "No";
   const surfaces = select(surfaceType,s=>s.zone_name===zone);
-  if (surfaces.length!==6) throw Error("The isolated room needs six complete thermal faces.");
+  if (surfaces.length<6 || surfaces.length>256) throw Error("Select a room with 6 to 256 thermal faces.");
   for (const surface of surfaces) {
     if (surface.outside_boundary_condition==="Surface") {
       surface.outside_boundary_condition = "Adiabatic";

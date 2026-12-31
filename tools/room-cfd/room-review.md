@@ -29,12 +29,17 @@ This is a trusted operator adapter for [reviewed exchange](reviewed-exchange.md)
 
 ### Engineering limits
 
-Use a rectangular space with six matching faces, site location and a design
+Use one axis-aligned room with matching surface IDs, site location and a design
 day or protected weather. The [terminal mapping](terminal-ports.md) uses
 supported ceiling terminals. Balanced prescribed conditions can use multiple
 terminals. An authored outdoor intake or live jet request requires one supply
 and one return with a sensible ideal-loads system. Confirm any compiler
 defaults and the selected thermostat limits. Adjacent faces are adiabatic.
+For an orthogonal footprint or internal solids, inspect the local vertices
+and solid element IDs with `room-mesh`. Compare the volume and active cells
+in both grids. Only the connected air participates. Supported solids are
+fixed, insulated and axis-aligned. The envelope retains gross thermal areas.
+Openings, radiation, jets and interzone studies require the box workflow.
 This research projection excludes detailed plant control and solar gains
 through glazing. Unknown supply temperatures and clear areas block the study.
 

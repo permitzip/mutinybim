@@ -19,7 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.planInterzoneExchange`](#thermalplaninterzoneexchange): Plan multi-zone CFD for two to four separated rooms.
 - [`thermal.proposeRoomStudy`](#thermalproposeroomstudy): Propose an in-app CFD run for one saved BIM room.
 - [`thermal.planRoomExchange`](#thermalplanroomexchange): Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request.
-- [`thermal.roomMesh`](#thermalroommesh): Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell.
+- [`thermal.roomMesh`](#thermalroommesh): Inspect an orthogonal room CFD mesh including L-shaped footprints, furniture and internal obstructions.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
 - [`thermal.mapRoomBoundaries`](#thermalmaproomboundaries): Read a single EnergyPlus ESO timestep for named supply nodes and inside faces.
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
@@ -1332,15 +1332,15 @@ export default defineScript({
 
 ## thermal.roomMesh
 
-Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.
+Inspect an orthogonal room CFD mesh including L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict.
 
 ```ts
 roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult
 ```
 
-Topics: room mesh, blockMesh, CFD domain
+Topics: room mesh, blockMesh, CFD domain, irregular room, L-shaped room, furniture CFD, internal obstructions, air volume, room solids, obstructed airflow, concave room CFD, room footprint
 
-Search phrases: room mesh, blockMesh, CFD domain
+Search phrases: room mesh, blockMesh, CFD domain, irregular room, L-shaped room, furniture CFD, internal obstructions, air volume, room solids, obstructed airflow, concave room CFD, room footprint
 
 <details><summary>Example script</summary>
 
@@ -1352,14 +1352,14 @@ import { defineScript, thermal } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: {},
-  run(ctx) {
-    if (!ctx.model.find("sp-217")) {
-      ctx.report("Input", "Select a sealed rectangular space or open Showcase and use sp-217.");
+  parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-217" } },
+  run(ctx, { spaceId }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed orthogonal space or open Showcase and use sp-217.");
       return;
     }
-    ctx.report("Rectangular domain preflight", thermal.roomMesh(ctx, {
-      spaceId: "sp-217", maxCellM: 0.25, maxCells: 120000,
+    ctx.report("Review the air volume and obstruction IDs", thermal.roomMesh(ctx, {
+      spaceId, maxCellM: 0.25, maxCells: 120000,
     }));
   },
 });

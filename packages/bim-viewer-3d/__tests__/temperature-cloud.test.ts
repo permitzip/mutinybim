@@ -83,3 +83,17 @@ it("keeps measured grilles and hides an opening outline at the recorded zero-flo
   expect(lines.geometry.drawRange.count).toBe(20);
   view.dispose();
 });
+
+it("uses actual cell edges and skips the exterior of a concave room", () => {
+  const field = { ...series, widths:[[1,3],[1,1],[1]], activeCells:[0,2] };
+  const view = new TemperatureCloud(field);
+  expect(view.seek(4)).toBe(true);
+  const mesh = view.scene.children[0] as THREE.Mesh<THREE.BoxGeometry,THREE.ShaderMaterial>;
+  const cells = mesh.material.uniforms.voxels?.value as THREE.Data3DTexture;
+  expect(Array.from(cells.image.data ?? [])).toEqual([0,85,255,0,0,0,0,0,170,255,255,0,0,0,0,0]);
+  const edges = mesh.material.uniforms.edges?.value as THREE.DataTexture;
+  expect(edges.image.data?.[0]).toEqual(.25);
+  expect(mesh.material.uniforms.reference?.value).toBeCloseTo(1/3);
+  expect(() => new TemperatureCloud({...field,activeCells:[2,2]})).toThrow(/cell order/);
+  view.dispose();
+});

@@ -26,5 +26,5 @@ export function projectPlayback(input,fields,steps) {
       frames.push({endS,temperaturesK,velocitiesMps,terminals:ports,...(outdoor && {outdoorFlowKgS:outdoor.massFlowKgS})});
     }
   }
-  return {modelId,revision,spaceId,caseId,originM,widths:fields.widths,occupied,frames};
+  return {modelId,revision,spaceId,caseId,originM,widths:fields.widths,...(fields.activeCells && {activeCells:fields.activeCells}),occupied,frames};
 }

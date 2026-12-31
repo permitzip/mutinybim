@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared between numerical tests and the offline report. Time in seconds,
 // distance in metres. One graded block, X fastest, then Y, then Z.
-export function fieldMesh({widths,originM,frames}) {
+export function fieldMesh({widths,originM,frames,activeCells}) {
   const stride = [1,widths[0].length,widths[0].length*widths[1].length];
   const centres = [], edges = [], span = [];
   for (const axis of widths) {
@@ -26,7 +26,11 @@ export function fieldMesh({widths,originM,frames}) {
   }
   const times = frames.map(f => f.endS);
   const cell = (axis,m) => Math.min(centres[axis].length-1,Math.max(0,upper(edges[axis],m+1e-12)-1));
-  const index = point => point.reduce((i,m,d) => i+stride[d]*cell(d,m),0);
+  const ids = activeCells && new Map(activeCells.map((key,i)=>[key,i]));
+  const index = point => {
+    const key = point.reduce((i,m,d) => i+stride[d]*cell(d,m),0);
+    return ids ? ids.get(key) ?? -1 : key;
+  };
   const local = positionM => positionM.map((p,d) => p-originM[d]);
   const absolute = point => point.map((p,d) => p+originM[d]);
 
@@ -47,6 +51,7 @@ export function fieldMesh({widths,originM,frames}) {
   // Bracket the physical point with neighbouring cell centres. Clamp the
   // half-cells at the walls rather than inventing values beyond the data.
   function bracket(axis,x) {
+    if (ids) return [cell(axis,x),0,0];
     const list = centres[axis], j = upper(list,x);
     if (!j || j===list.length) return [j ? j-1 : 0,0,0];
     return [j-1,stride[axis],(x-list[j-1])/(list[j]-list[j-1])];
@@ -65,6 +70,7 @@ export function fieldMesh({widths,originM,frames}) {
     const across = x => bracket(u,x), up = y => bracket(v,y);
     function bilinear([i,dx,s],[j,dy,t],sample) {
       const k = base+i*stride[u]+j*stride[v];
+      if (ids) return ids.has(k) ? sample(ids.get(k)) : NaN;
       return (1-t)*((1-s)*sample(k)+s*sample(k+dx)) + t*((1-s)*sample(k+dy)+s*sample(k+dy+dx));
     }
     function projected(field,x,y) {
@@ -74,6 +80,7 @@ export function fieldMesh({widths,originM,frames}) {
     // A 2D visual cue only. Ignore out-of-plane velocity and stop at an
     // edge instead of wrapping into the opposite wall.
     function advance(first,mid,x,y,dt) {
+      if (ids) return; // No path interpolation through unsolved space.
       const [a,b] = projected(first,x,y);
       const mx = x+a*dt/2, my = y+b*dt/2;
       if (!inside(mx,my)) return;

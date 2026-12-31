@@ -17,7 +17,7 @@ function refinement(previousJ,currentJ,durationS,limit) {
 
 /** Derive the face and room accounts inside the trusted host, after all release checks.
  * A room-wide pass cannot resolve a local mesh warning. */
-export function faceLedger(runs,originM,dimensionsM,limits) {
+export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
   if (originM.length !== 3 || dimensionsM.length !== 3 || !originM.every(Number.isFinite) ||
       !dimensionsM.every(d => Number.isFinite(d) && d > 0) ||
       ![limits.meshFraction,limits.timeFraction].every(v => Number.isFinite(v) && v >= 0)) {
@@ -35,9 +35,10 @@ export function faceLedger(runs,originM,dimensionsM,limits) {
           steps[i].air.start !== air.start || steps[i].air.end !== air.end)) throw Error("Room ledger intervals differ.");
     seen.add(stepId);
     const ids = new Set();
-    const faces = patches.map((patch,j) => {
+    const names = geometry ? Object.keys(geometry) : patches;
+    const faces = names.map((patch,j) => {
       const f = envelope.faces[patch];
-      const centreM = patchCentre(j,originM,dimensionsM);
+      const centreM = geometry ? geometry[patch].centreM.map((v,d)=>v+originM[d]) : patchCentre(j,originM,dimensionsM);
       if (!f.id || ids.has(f.id) || !(f.areaM2>0) || runs.some(r => {
         const other = r.steps[i].envelope.faces[patch];
         return other.id !== f.id || other.areaM2 !== f.areaM2;
