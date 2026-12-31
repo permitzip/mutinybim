@@ -619,8 +619,8 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
       for (let j = i + 1; j < tables.length; j++) {
         const b = tables[j];
         if (!b || b.box.min.x >= a.box.max.x) break;
-        const hit = printedIntersection([a.box], [b.box]);
-        if (!hit || Math.min(hit.max.x - hit.min.x, hit.max.y - hit.min.y) <= tol) continue;
+        const hit = printedIntersection([a.box], [b.box], Math.max(0, tol));
+        if (!hit) continue;
         findings.push({
           kind: "collision", ids: [a.item.id, b.item.id],
           at: round({ x: (hit.min.x + hit.max.x) / 2, y: (hit.min.y + hit.max.y) / 2 }),

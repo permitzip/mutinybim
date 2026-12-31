@@ -55,6 +55,16 @@ describe("sheetProof", () => {
     expect(sheetProof(crowded, "s-1", { labelsOnly: true }).counts.collision).toBe(0);
     expect(sheetProof(crowded, "s-1", { overlapToleranceMm: 100 }).counts.collision).toBe(0);
     expect(kinds(legend(base, "devices", 220), "collision")).toEqual([]);
+
+    // Measure the real legend, so changing its font or line height cannot
+    // silently turn this into a test of two disjoint boxes.
+    const box = buildSheetSceneFor(base, "s-1", { projectName: "Test" }).itemBounds?.["fixtures"];
+    if (!box) throw new Error("missing printed legend");
+    for (const depth of [0, 0.2, 0.4, 0.6, 1]) {
+      const pair = legend(base, "devices", box.y + box.h - depth);
+      expect(sheetProof(pair, "s-1").counts.collision).toBe(depth > 0.3 ? 1 : 0);
+      expect(sheetProof(pair, "s-1", { overlapToleranceMm: 0.8 }).counts.collision).toBe(depth > 0.8 ? 1 : 0);
+    }
   });
 
   it.each([false, true])("draws once per viewport on cold and warm proof (labelsOnly=%s)", (labelsOnly) => {
