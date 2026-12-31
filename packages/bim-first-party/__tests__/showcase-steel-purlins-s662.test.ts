@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * Showcase S-662: Z purlins lapped over frames, others on simple spans, and Z girts on a wall. What reaches the
- * frames is held to a hand count, every check is worked out, and a guest gets the steel without its loads.
+ * frames is held to a hand count, the lapped lines stay provisional, and a guest gets the steel without its loads.
  */
 import { buildSheetSceneFor, playCopy, sheetProof, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
@@ -17,10 +17,12 @@ const read = (id: string) => withModelStatePacks(model, () => cfsPurlinsOf(model
 const { shed, canopy } = STEEL_PURLINS;
 
 describe("Showcase S-662", () => {
-  it("lays out each set and works out every check, and all pass", () => {
+  it("lays out each set. The simple spans pass every check, and the lapped ones stay open at their laps alone", () => {
     for (const [id, lines, spans] of [[shed.purlins, 7, 3], [canopy.purlins, 5, 1], [shed.girts, 3, 3]] as const) {
       const r = read(id);
-      expect([id, r.complete, r.engineering, r.unresolved]).toEqual([id, true, "complete", []]);
+      const lapped = id !== canopy.purlins;
+      expect([id, r.complete, r.engineering, r.unresolved.length > 0]).toEqual([id, true, lapped ? "open" : "complete", lapped]);
+      for (const x of r.rows) expect(x.result?.checks.filter((c) => c.status !== "ok").map((c) => c.key)).toEqual(lapped ? ["lap_stiffness", "lap_holes"] : []);
       expect(r.lines).toHaveLength(lines); expect(r.lines.every((x) => x.spansMm.length === spans)).toBe(true);
       const worst = Math.max(...r.rows.map((x) => x.result?.worst ?? NaN));
       expect(worst).toBeGreaterThan(0.4); expect(worst).toBeLessThanOrEqual(1);
@@ -40,7 +42,7 @@ describe("Showcase S-662", () => {
     expect(blocksOver(model, STEEL_PURLIN_SHEET)).toEqual([]);
     const drawn = JSON.stringify(withModelStatePacks(model, () => buildSheetSceneFor(model, STEEL_PURLIN_SHEET, { projectName: "Showcase" }))).toUpperCase();
     const words = [...drawn.matchAll(/"TEXT":"([^"]*)"/g)].map((m) => m[1]).join(" ");
-    for (const said of ["LAPPED, 2'-0", "SIMPLE SPANS", "8Z2.75X085", "CHECKED ELSEWHERE", "I6.4.1", "WIND LIFTING", "CUT LIST"]) expect(words).toContain(said);
+    for (const said of ["PROVISIONAL, LAPS NOT PROVEN", "EVERY CHECK WORKED OUT", "PROVISIONAL: HOW STIFF THE LAPS ARE", "BOLT HOLES AT THE LAPS", "LAPPED, 2'-0", "SIMPLE SPANS", "8Z2.75X085", "CHECKED ELSEWHERE", "I6.4.1", "WIND LIFTING", "CUT LIST"]) expect(words).toContain(said);
     // Other buildings' levels have no place in this shed's section.
     expect(words).toContain("LEVEL 1"); expect(words).not.toMatch(/LEVEL 2|L1 CEILING/);
   });
@@ -55,8 +57,11 @@ describe("Showcase S-662", () => {
     return { ...few, elements: { ...few.elements, [id]: { ...el(few, id), values: Object.fromEntries(Object.entries(out.values).filter(([, v]) => v !== null)) } as BimElement } };
   };
 
-  it("raises no error in the model check, and no finding of its own", () => {
-    expect(lint(few).filter((f) => f.severity === "error" || f.rule.startsWith("struct.cfs_purlin")).map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
+  it("raises no error in the model check, and a warning for the lapped sets alone", () => {
+    expect(lint(few).filter((f) => f.severity === "error").map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
+    const own = lint(few).filter((f) => f.rule.startsWith("struct.cfs_purlin"));
+    expect(new Set(own.map((f) => `${f.severity} ${f.rule} ${f.elementIds[0]}`))).toEqual(new Set([shed.purlins, shed.girts].map((id) => `warning struct.cfs_purlin_review ${id}`)));
+    for (const f of own) expect(f.message).toMatch(/PROVISIONAL/);
   });
 
   it("is found when it can't be framed, is over its strength, or is left open", () => {

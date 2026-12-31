@@ -19,21 +19,31 @@ import { zeeBending, zeeCrippling, zeeGross, zeeLimit, zeeLocalBending, zeeServi
  * Two Zs in a lap don't act as one solid section, and tests disagree on how
  * stiff the lap is. So the line is solved twice: once with the lap as stiff as
  * both sections together, which puts the most moment over the supports, and
- * once with it no stiffer than the lighter one, and less for a short lap, which
- * puts the most in the spans. Every check takes the worse. Inside the lap each
- * section carries its own share and is checked by itself.
+ * once with it under every test found of that kind of hole, which puts the most
+ * in the spans. Every check takes the worse. That is still not a lap shown to
+ * be this stiff, so a lapped line always leaves its laps open. Inside the lap
+ * each section carries its own share and is checked by itself.
  *
  * Loads are positive toward the frames. A moment that compresses the outer
  * flange is positive. Kips and inches inside; lb and ft where a name says so.
  */
 
+/** Lap lengths over depth, and depths in inches, that the bolted Z laps with each kind of hole were tested at. */
+const LAPS_TESTED = {
+  standard: { by: "Chung and Ho 2004", lengths: [1.2, 6], depths: [5.9, 9.8] },
+  slotted_in_lap: { by: "Liu, Xu and Fox 2014", lengths: [2.67, 7.25], depths: [8, 12] },
+} as const;
 /**
  * The least a lap is taken to stiffen the line, as a share of the lighter
- * section, by its whole length over the depth. The slope is the lower edge of
- * published tests on bolted Z laps (Ho and Chung, 2004). They measured it
- * against another base, so this reads it the severe way, and never over one.
+ * section, by its whole length between end bolts over the depth. Standard holes
+ * take the lower of the two lines Chung and Ho (2004) fit under their tests, the
+ * one for six bolts. Slotted holes slip, and their line is drawn here under all
+ * 42 results of Liu, Xu and Fox (2014). Neither is an S100 rule.
  */
-export const leastLapStiffness = (lengthOverDepth: number): number => Math.min(1, Math.max(0.1, 0.23 * lengthOverDepth - 0.18));
+export const leastLapStiffness = (lengthOverDepth: number, holes: keyof typeof LAPS_TESTED): number => {
+  const round = 0.23 * lengthOverDepth - 0.33;
+  return Math.min(1, Math.max(0.1, holes === "standard" ? round : Math.min(round, 0.11 * lengthOverDepth - 0.17)));
+};
 /** Steps each length between breakpoints is read in: at least this many. */
 const STEPS = 12;
 const MOST_RUN = 8;
@@ -173,6 +183,10 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
   const governing = new Governing();
   const ends = Array.from({ length: n + 1 }, () => ({ most: 0, least: 0, cases: {} as Partial<Record<CfsPurlinCase, number>> }));
   const peak = { outer: 0, inner: 0 };
+  /** The largest moments of the lapped beams, first with the laps at their stiffest and then at their least. */
+  const lapPeaks = [{ outer: 0, inner: 0 }, { outer: 0, inner: 0 }];
+  const lapLength = (support: number, j: CfsLap): number => ((j.leftFt + j.rightFt) * 12) / section(pick(which, support)).depthIn;
+  const leastOf = (support: number, j: CfsLap): number => leastLapStiffness(lapLength(support, j), j.bolt.holes);
   let placings = 0;
   const deflect = new Map<string, { name: string; spanFt: number; sagIn: number; limitIn: number; ratio: number; source: string }>();
 
@@ -228,7 +242,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
       const lap = lapAt(x);
       const each = sectionsAt(x).map((k) => gross(k).ixIn4);
       if (!lap) return pick(each, 0);
-      return most ? each.reduce((sum, v) => sum + v, 0) : Math.min(...each) * leastLapStiffness(((lap.lap.leftFt + lap.lap.rightFt) * 12) / section(pick(which, lap.support)).depthIn);
+      return most ? each.reduce((sum, v) => sum + v, 0) : Math.min(...each) * leastOf(lap.support, lap.lap);
     };
     const models = (run.laps.size ? [true, false] : [true]).map((most) => solveBeams(breaks, run.supports, cases.map((q) => q.load), middles.map((x) => CFS_E * stiffness(x, most)), STEPS));
     if (models.some((r) => !r)) { list.open("line", "The line's support", "The line can move freely as described.", "C1", null, "1", "unsupported"); return; }
@@ -313,6 +327,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
       return h > 1e-6 ? m0 + (v0 * v0 * h) / (2 * (v0 - v1)) : m0;
     };
 
+    const noted = (s: CfsStrength, ...notes: readonly string[]): CfsStrength => (s.ok ? { ...s, notes: [...s.notes, ...notes] } : s);
     const bending = (moment: number, s: CfsStrength, key: string, label: string) => governing.take(key, s.ok ? Math.abs(moment) / able(s) : Infinity, (out) => out.strength(key, label, "lbf.ft", Math.abs(moment), s));
 
     const evaluate = (): void => {
@@ -346,12 +361,14 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
           }
           return out;
         };
+        /** Where a length ends at a change of sign or a lap and not at something that holds the flange, whose word that is. */
+        const braceNote = (s: { readonly a: number; readonly b: number }): readonly string[] => (restraint.inflection && (s.a > seg.a + 1e-6 || s.b < seg.b - 1e-6) ? [`ended where the moment changes sign or at a lap, on ${restraint.inflection.source}, not an S100 rule`] : []);
         if (outerMost > 1e-9) {
           const tested = restraint.tested?.gravity !== undefined ? testedAt(pick(run.bays, bay)) : null;
           if (tested && "why" in tested) bending(outerMost, { ok: false, clause: "I6.2.2", reason: tested.why }, `outer_${word}`, `Bending that compresses the outer flange, ${word}`);
           else if (tested && restraint.tested?.gravity !== undefined) bending(outerMost, factored(localOf(k, "top"), restraint.tested.gravity, `R ${restraint.tested.gravity} by ${restraint.tested.report}`, "I6.2.2"), `outer_${word}`, `Bending that compresses the outer flange, ${word}`);
-          else if (restraint.panel) bending(outerMost, bendOf(k, "top", null, 1), `outer_${word}`, `Bending that compresses the outer flange, ${word}`);
-          else for (const s of stretch(1)) bending(s.big > outerMost ? outerMost : s.big, bendOf(k, "top", s.b - s.a, cbOf(s.a, s.b, s.big)), `outer_${word}`, `Bending that compresses the outer flange, ${word}`);
+          else if (restraint.panel) bending(outerMost, noted(bendOf(k, "top", null, 1), `flange held all along by the panel, on ${restraint.panel.source}`), `outer_${word}`, `Bending that compresses the outer flange, ${word}`);
+          else for (const s of stretch(1)) bending(s.big > outerMost ? outerMost : s.big, noted(bendOf(k, "top", s.b - s.a, cbOf(s.a, s.b, s.big)), ...braceNote(s)), `outer_${word}`, `Bending that compresses the outer flange, ${word}`);
         }
         if (innerMost > 1e-9) {
           const rule = pick(suction, bay);
@@ -362,7 +379,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
           else for (const s of stretch(-1)) {
             const strength = bendOf(k, "bottom", s.b - s.a, cbOf(s.a, s.b, s.big));
             const note = away && restraint.panel && "why" in rule ? [rule.why] : [];
-            bending(Math.min(s.big, innerMost), strength.ok ? { ...strength, notes: [...strength.notes, `${((s.b - s.a) / 12).toFixed(2)} ft unbraced`, ...note] } : strength, key, label);
+            bending(Math.min(s.big, innerMost), noted(strength, `${((s.b - s.a) / 12).toFixed(2)} ft unbraced`, ...braceNote(s), ...note), key, label);
           }
         }
         // Shear, and shear with bending, wherever one section stands alone.
@@ -448,6 +465,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
 
     const [most, fewest] = [new Float64Array(run.supports.length).fill(-Infinity), new Float64Array(run.supports.length).fill(Infinity)];
     asArrays.forEach((parts, model) => {
+      const mine = run.laps.size ? pick(lapPeaks, model) : null;
       for (const combo of combos) {
         const factor = (c: CfsPurlinCase): number => combo.factors[c] ?? 0;
         governing.combination.name = combo.name;
@@ -467,7 +485,7 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
             for (let z = 0; z < R.length; z++) R[z] = pick(R, z) + part * pick(p.r, z);
           });
           placings++;
-          for (let z = 0; z < size; z++) { const v = crest(z); if (v > peak.outer) peak.outer = v; else if (-v > peak.inner) peak.inner = -v; }
+          for (let z = 0; z < size; z++) { const v = crest(z); if (v > peak.outer) peak.outer = v; else if (-v > peak.inner) peak.inner = -v; if (mine) { if (v > mine.outer) mine.outer = v; else if (-v > mine.inner) mine.inner = -v; } }
           R.forEach((v, z) => { if (v > pick(most, z)) most[z] = v; if (v < pick(fewest, z)) fewest[z] = v; });
           evaluate();
         }
@@ -559,8 +577,27 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
 
   for (const d of deflect.values()) list.sum(`deflection_${d.name}`, `Deflection, ${d.name}`, d.sagIn, d.limitIn, "L2", d.source, "in");
   if (!i.service.length) list.open("deflection", "Deflection", "State a service load and its limit.", "L2", null, "in");
-  if (joints.some((j) => typeof j === "object")) external.push(`Holes in the laps' webs and flanges are not taken off the sections. The lap's own basis: ${[...new Set(joints.flatMap((j) => (typeof j === "object" ? [j.source] : [])))].join("; ")}.`);
-  if (restraint.inflection) external.push(`Counting a change of sign in the moment and the lap as braces is a customary method, not an S100 rule: ${restraint.inflection.source}.`);
+  const laps = joints.flatMap((j, k) => (typeof j === "object" ? [{ j, no: k + 1 }] : []));
+  if (laps.length) {
+    // Two bounds are not evidence that this lap lies between them, so nothing stated here closes these.
+    const lengths = laps.map((x) => lapLength(x.no, x.j));
+    const slotted = laps.some((x) => x.j.bolt.holes === "slotted_in_lap");
+    const outside = laps.some((x, k) => { const t = LAPS_TESTED[x.j.bolt.holes]; const [d, z] = [section(pick(which, x.no)).depthIn, pick(lengths, k)]; return z < t.lengths[0] - 1e-6 || z > t.lengths[1] + 1e-6 || d < t.depths[0] - 1e-6 || d > t.depths[1] + 1e-6; });
+    const least = Math.min(...laps.map((x) => leastOf(x.no, x.j)));
+    const lbFt = (kipIn: number) => Math.round((kipIn * 1000) / 12).toLocaleString("en-US");
+    const [stiff, soft] = [pick(lapPeaks, 0), pick(lapPeaks, 1)];
+    const by = [...new Set(laps.map((x) => LAPS_TESTED[x.j.bolt.holes].by))].join("; ");
+    list.open("lap_stiffness", "PROVISIONAL: how stiff the laps are", `Solved with each lap as stiff as both sections and at ${least.toFixed(2)} of one: up to ${lbFt(stiff.inner)} or ${lbFt(soft.inner)} lb-ft pressing the inner flange, ${lbFt(stiff.outer)} or ${lbFt(soft.outer)} the outer. The worse counts. No test shows this lap is between them (${by}${outside ? ", and it is outside the sizes tested" : ""}).`, "C1", null, "1");
+    list.open("lap_holes", "Bolt holes at the laps", `Not worked out: bending on the net section at the web and flange bolts, rupture in shear, tension and block shear at the end bolts (J6), effective widths with holes${slotted ? ", and slotted webs. Most tested slotted laps failed just past the lap, under the bending and shear curve used here" : ""}.`, "J6", null, "1");
+    external.push(`The laps' own basis: ${[...new Set(laps.map((x) => x.j.source))].join("; ")}.`);
+  }
+  // A bolt through the section where it bends takes steel out of it. At the end of a simple span there is no moment.
+  const bent = Array.from({ length: n + 1 }, (_, no) => no).filter((no) => (no > 0 && no < n ? joints[no - 1] === "through" : no === 0 ? left > 0 : right > 0));
+  const bored = bent.filter((no) => { const s = pick(supportsOf, no); return s.holes !== "none" && (s.on === "web" || s.fastened); });
+  if (bored.length) list.open("support_holes", `Bolt holes at ${bored.length > 1 ? "supports" : "support"} ${bored.map((no) => no + 1).join(", ")}`, "The section bends here, and its net section, rupture (J6) and effective widths with holes are not worked out. State supports.holes as none if it is welded or clamped.", "J6", null, "1");
+  if (bridging && bridging.holes !== "none") list.open("bridging_holes", "Holes for the bridging", "Bending, shear and effective widths of a section with holes for its braces are not worked out. State bridging.holes as none if they are clamped, welded or clipped to it.", "J6", null, "1");
+  if (restraint.inflection) external.push(`Assumed: the compressed flange is braced where the moment changes sign, and all along a lap. That is a customary method, not an S100 rule, and nothing here shows it holds: ${restraint.inflection.source}.`);
+  if (present.some((c) => c === "W" || c === "Wu")) external.push("Wind is put on every span at once, at the pressures stated. Less of it on some spans is not tried, and can press the inner flange harder. A zone with its own pressure goes in loads.strips.");
   external.push("The frames, walls or beams this line bears on, and the roof or wall as a diaphragm.");
 
   const said = governing.into(list);

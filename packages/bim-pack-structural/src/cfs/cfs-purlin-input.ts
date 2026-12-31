@@ -101,6 +101,8 @@ export const cfsBridgingSchema = z.strictObject({
   ...basis,
   /** What takes the braces' force out of the line. */
   anchorage: words,
+  /** none: clamped, welded or clipped on. Left out, or bolted, the holes stay an open check. */
+  holes: z.enum(["none", "bolted"]).optional(),
   /** Weight of the braces of one line, lb per ft of brace, for the steel's total. */
   plf: zero.default(0),
 });
@@ -124,6 +126,8 @@ export const cfsPurlinSupportSchema = z.strictObject({
   bearingIn: plus.max(40).optional(),
   /** The flange is bolted or welded to the support. */
   fastened: z.boolean().default(false),
+  /** none: welded or clamped. Left out, or bolted, the holes stay an open check wherever the section bends over the support. */
+  holes: z.enum(["none", "bolted"]).optional(),
   /** Strength of the connection each way, by the design method, with its own limits compared by the engineer. down is only for a web connection. */
   downLb: plus.optional(), upLb: plus.optional(),
   source: words.optional(),

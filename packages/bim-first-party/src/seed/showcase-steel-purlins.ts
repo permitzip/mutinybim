@@ -49,7 +49,7 @@ const DESIGN: Design = {
     panel: { basis: "tested", source: "Synthetic panel test", sidewaysPlf: 150, anchorage: "Synthetic eave strut", holdsTwist: true },
     throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.0236, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "Synthetic roof detail" },
     inflection: { source: "Synthetic design basis" },
-    bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "Synthetic bridging", anchorage: "Synthetic eave strut", plf: 1.2 },
+    bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "Synthetic bridging", anchorage: "Synthetic eave strut", holes: "none", plf: 1.2 },
   },
   panelScrews: { elsewhere: "Synthetic panel maker" }, service: [{ name: "roof live", factors: { Lr: 1 }, spanOver: 150, source: "Synthetic limit" }],
 };
@@ -114,7 +114,7 @@ export function showcaseSteelPurlinsSheet(): readonly Command[] {
     schedule("calc-s662-girts", SHED.girts, "GIRTS LAPPED OVER THE COLUMNS (SYNTHETIC)", 630, 24),
     {
       type: "create_text_note", itemId: "note-s662-basis", ownerId: STEEL_PURLIN_SHEET, at: { x: 540, y: 420 }, width: 230, textSize: 2.4, paragraphs: [{ runs: [{ text: "Z PURLINS AND GIRTS", bold: true }] }, ...[
-        "1. WHERE TWO ZS LAP THEY ARE NOT ONE SECTION TWICE AS STIFF. EACH TAKES A SHARE OF THE MOMENT AND IS CHECKED ALONE, AND THE BOLTS TAKE WHAT STATICS PUTS ON THEM.",
+        "1. WHERE TWO ZS LAP THEY ARE NOT ONE SECTION TWICE AS STIFF. EACH TAKES A SHARE OF THE MOMENT AND IS CHECKED ALONE, AND THE BOLTS TAKE WHAT STATICS PUTS ON THEM. HOW STIFF A LAP IS HAS NOT BEEN PROVEN AND ITS BOLT HOLES ARE NOT WORKED OUT, SO THE LAPPED PURLINS AND GIRTS ARE PROVISIONAL AND STAY OPEN.",
         "2. ROOF LOAD PRESSES THE TOP FLANGE BETWEEN FRAMES. WIND THAT LIFTS THE ROOF PRESSES THE FREE FLANGE BELOW. BOTH ARE CHECKED IN EVERY SPAN.",
         "3. THE PANEL, BRIDGING AND CLIPS COUNT ONLY BECAUSE THEIR STRENGTH IS STATED, WITH WHERE IT COMES FROM.",
         "4. A LAP UNDER 1.5 DEPTHS EACH SIDE, OR ANY OTHER THE PUBLISHED TESTS DON'T STAND FOR, GETS NO MOMENT AND NO STRENGTH.",

@@ -2792,7 +2792,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "steel-purlins-and-girts",
     title: "Z purlins and girts",
-    builds: "Lapped cold-formed Z purlins on a 76 ft x 30 ft shed roof over four frames, and Z girts on a wall over four columns, from stated SAMPLE loads and evidence. Checked to AISI S100-16 under gravity and wind lifting: bending with either flange pressed, shear, web crippling, the lap's sections and bolts, and deflection. A lap under 1.5 depths is refused with its reason, and lines with no evidence of what holds them stay open. Lighter sections, simple spans and longer laps are compared by steel weight, and the lightest that passes is used and accepted.",
+    builds: "Lapped cold-formed Z purlins on a 76 ft x 30 ft shed roof over four frames, and Z girts on a wall over four columns, from stated SAMPLE loads and evidence. Checked to AISI S100-16 under gravity and wind lifting: bending with either flange pressed, shear, web crippling, the lap's sections and bolts, and deflection. A lap under 1.5 depths is refused with its reason, any other lap stays provisional because no test shows how stiff it is, and lines with no evidence of what holds them stay open. Lighter sections, simple spans and longer laps are compared by steel weight. The lightest one with every check worked out is used and accepted: simple spans, not the lighter lapped ones.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "Z purlin", "zee purlin", "purlin", "girt", "lapped purlin", "metal building", "wind uplift", "bridging", "sag rod", "web crippling", "lightest", "weight"],
   },
   {

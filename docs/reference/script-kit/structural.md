@@ -11288,7 +11288,7 @@ export default defineScript({
 
 ## structural.steelPurlins
 
-Lay cold-formed Z purlins on a roof's planes, or Z girts on a wall, over the frames, walls or columns named under them, and check them to AISI S100-16. on is the roof or wall. layout states supports (ids), sections (name, depthIn, topFlangeIn, bottomFlangeIn, lipIn, lipAngleDeg, thicknessIn, radiusIn, source), spacingMm or atMm, and optionally spanSections, lowEdgeMm, highEdgeMm, planes, directionDeg (a flat roof needs it), outerFlange and joints: through, meet, or a lap { leftFt, rightFt, bolt, boltsEachEnd, flangeBolts, nested, source }. design states method, steel, support (on the flange or by the web, bearingIn, connection strengths, heldBy), loads (deadPsf on the surface; roofLivePsf and snowPsf on plan; windPressurePsf and windSuctionPsf, both positive; strips, points, notActing), restraint, panelScrews and service limits. Nothing holds a flange unless restraint says what does and where that is shown: panel, bridging, throughFastened (the S100 I6.2.1 roof), tested or inflection. Only rectangular planes, square crossings and laps the published tests stand for are worked out; anything else is refused or left open with its reason. No frame moves, and frames, columns and footings are not checked. Returns the set's id.
+Lay cold-formed Z purlins on a roof's planes, or Z girts on a wall, over the frames, walls or columns named under them, and check them to AISI S100-16. on is the roof or wall. layout states supports (ids), sections (name, depthIn, topFlangeIn, bottomFlangeIn, lipIn, lipAngleDeg, thicknessIn, radiusIn, source), spacingMm or atMm, and optionally spanSections, lowEdgeMm, highEdgeMm, planes, directionDeg (a flat roof needs it), outerFlange and joints: through, meet, or a lap { leftFt, rightFt, bolt, boltsEachEnd, flangeBolts, nested, source }. design states method, steel, support (on the flange or by the web, bearingIn, connection strengths, heldBy), loads (deadPsf on the surface; roofLivePsf and snowPsf on plan; windPressurePsf and windSuctionPsf, both positive; strips, points, notActing), restraint, panelScrews and service limits. Nothing holds a flange unless restraint says what does and where that is shown: panel, bridging, throughFastened (the S100 I6.2.1 roof), tested or inflection. Only rectangular planes, square crossings and laps of the kind in the published tests are worked out; anything else is refused or left open with its reason. Every lapped line stays open and PROVISIONAL: it is worked out with the lap at its stiffest and at its least stiff, no test shows this lap lies between them, and its bolt holes are not worked out. State holes: none on support and bridging that take no bolt through the Z. No frame moves, and frames, columns and footings are not checked. Returns the set's id.
 
 ```ts
 steelPurlins(ctx: ScriptContext, spec: SteelPurlinsSpec): string
@@ -11311,10 +11311,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    one below. The two sections of a lap are never one section twice as stiff.
  * 3. What holds the steel is stated with its source, or counts for nothing: the
  *    panel, the bridging, the clips at the frames. A lap the published tests
- *    don't stand for stops the line, with the reason.
+ *    don't stand for stops the line, with the reason. Any other lap is worked
+ *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
+ *    between the two, and its bolt holes are not worked out.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
- *    holds for another choice only if carries says why.
+ *    holds for another choice only if carries says why. A lapped one is never
+ *    recommended, however light.
  *
  * The frames, their columns, the footings and the roof as a diaphragm are not
  * checked here. supportLoads says what each frame gets.
@@ -11340,7 +11343,7 @@ const zee = (name: string, thicknessIn: number) => ({ name, depthIn: 8, topFlang
 const lap = (feet: number) => ({ leftFt: feet, rightFt: feet, bolt: { type: "A307", diameterIn: 0.5, holes: "slotted_in_lap", washers: "both_sides" }, boltsEachEnd: 2, flangeBolts: 2, nested: true, source: "SAMPLE: the purlin maker's lap detail" }) as const;
 const panel: NonNullable<NonNullable<Design["restraint"]>["panel"]> = { basis: "tested", source: "SAMPLE: panel test report 7", sidewaysPlf: 150, anchorage: "SAMPLE: the eave strut, calculation 4", holdsTwist: true, conditions: ["26 gauge ribbed panel, screws at 12 in"] };
 const restraint: NonNullable<Design["restraint"]> = {
-  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", plf: 1.2 },
+  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", holes: "none", plf: 1.2 },
   throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.018, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "SAMPLE: roof detail 3" },
 };
 const design: Design = {
@@ -11393,11 +11396,11 @@ export default defineScript({
     structural.steelPurlins(ctx, { on: roof, layout, design });
 
     const search = {
-      sections: [zee("8Z2.75x079", 0.079), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
+      sections: [zee("8Z2.75x120", 0.12), zee("8Z2.75x105", 0.105), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
       carries: { support: "SAMPLE: calculation 6 covers 0.070 in and thicker", panel: "SAMPLE: report 7 covers every section listed" },
     };
     const best = structural.steelPurlinOptions(ctx, roof, search);
-    ctx.report("6. Compared by steel weight", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
+    ctx.report("6. Compared by steel weight. The lighter ones that lap are left open, so none of them is recommended", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
     ctx.report("7. The same with nothing carried over", structural.steelPurlinOptions(ctx, roof, { ...search, carries: {} }).why);
     if (best.recommended) structural.useSteelPurlins(ctx, roof, search, { id: best.recommended, basis: best.basis });
     structural.acceptSteelPurlins(ctx, roof);
@@ -11442,10 +11445,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    one below. The two sections of a lap are never one section twice as stiff.
  * 3. What holds the steel is stated with its source, or counts for nothing: the
  *    panel, the bridging, the clips at the frames. A lap the published tests
- *    don't stand for stops the line, with the reason.
+ *    don't stand for stops the line, with the reason. Any other lap is worked
+ *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
+ *    between the two, and its bolt holes are not worked out.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
- *    holds for another choice only if carries says why.
+ *    holds for another choice only if carries says why. A lapped one is never
+ *    recommended, however light.
  *
  * The frames, their columns, the footings and the roof as a diaphragm are not
  * checked here. supportLoads says what each frame gets.
@@ -11471,7 +11477,7 @@ const zee = (name: string, thicknessIn: number) => ({ name, depthIn: 8, topFlang
 const lap = (feet: number) => ({ leftFt: feet, rightFt: feet, bolt: { type: "A307", diameterIn: 0.5, holes: "slotted_in_lap", washers: "both_sides" }, boltsEachEnd: 2, flangeBolts: 2, nested: true, source: "SAMPLE: the purlin maker's lap detail" }) as const;
 const panel: NonNullable<NonNullable<Design["restraint"]>["panel"]> = { basis: "tested", source: "SAMPLE: panel test report 7", sidewaysPlf: 150, anchorage: "SAMPLE: the eave strut, calculation 4", holdsTwist: true, conditions: ["26 gauge ribbed panel, screws at 12 in"] };
 const restraint: NonNullable<Design["restraint"]> = {
-  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", plf: 1.2 },
+  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", holes: "none", plf: 1.2 },
   throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.018, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "SAMPLE: roof detail 3" },
 };
 const design: Design = {
@@ -11524,11 +11530,11 @@ export default defineScript({
     structural.steelPurlins(ctx, { on: roof, layout, design });
 
     const search = {
-      sections: [zee("8Z2.75x079", 0.079), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
+      sections: [zee("8Z2.75x120", 0.12), zee("8Z2.75x105", 0.105), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
       carries: { support: "SAMPLE: calculation 6 covers 0.070 in and thicker", panel: "SAMPLE: report 7 covers every section listed" },
     };
     const best = structural.steelPurlinOptions(ctx, roof, search);
-    ctx.report("6. Compared by steel weight", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
+    ctx.report("6. Compared by steel weight. The lighter ones that lap are left open, so none of them is recommended", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
     ctx.report("7. The same with nothing carried over", structural.steelPurlinOptions(ctx, roof, { ...search, carries: {} }).why);
     if (best.recommended) structural.useSteelPurlins(ctx, roof, search, { id: best.recommended, basis: best.basis });
     structural.acceptSteelPurlins(ctx, roof);
@@ -11573,10 +11579,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    one below. The two sections of a lap are never one section twice as stiff.
  * 3. What holds the steel is stated with its source, or counts for nothing: the
  *    panel, the bridging, the clips at the frames. A lap the published tests
- *    don't stand for stops the line, with the reason.
+ *    don't stand for stops the line, with the reason. Any other lap is worked
+ *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
+ *    between the two, and its bolt holes are not worked out.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
- *    holds for another choice only if carries says why.
+ *    holds for another choice only if carries says why. A lapped one is never
+ *    recommended, however light.
  *
  * The frames, their columns, the footings and the roof as a diaphragm are not
  * checked here. supportLoads says what each frame gets.
@@ -11602,7 +11611,7 @@ const zee = (name: string, thicknessIn: number) => ({ name, depthIn: 8, topFlang
 const lap = (feet: number) => ({ leftFt: feet, rightFt: feet, bolt: { type: "A307", diameterIn: 0.5, holes: "slotted_in_lap", washers: "both_sides" }, boltsEachEnd: 2, flangeBolts: 2, nested: true, source: "SAMPLE: the purlin maker's lap detail" }) as const;
 const panel: NonNullable<NonNullable<Design["restraint"]>["panel"]> = { basis: "tested", source: "SAMPLE: panel test report 7", sidewaysPlf: 150, anchorage: "SAMPLE: the eave strut, calculation 4", holdsTwist: true, conditions: ["26 gauge ribbed panel, screws at 12 in"] };
 const restraint: NonNullable<Design["restraint"]> = {
-  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", plf: 1.2 },
+  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", holes: "none", plf: 1.2 },
   throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.018, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "SAMPLE: roof detail 3" },
 };
 const design: Design = {
@@ -11655,11 +11664,11 @@ export default defineScript({
     structural.steelPurlins(ctx, { on: roof, layout, design });
 
     const search = {
-      sections: [zee("8Z2.75x079", 0.079), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
+      sections: [zee("8Z2.75x120", 0.12), zee("8Z2.75x105", 0.105), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
       carries: { support: "SAMPLE: calculation 6 covers 0.070 in and thicker", panel: "SAMPLE: report 7 covers every section listed" },
     };
     const best = structural.steelPurlinOptions(ctx, roof, search);
-    ctx.report("6. Compared by steel weight", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
+    ctx.report("6. Compared by steel weight. The lighter ones that lap are left open, so none of them is recommended", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
     ctx.report("7. The same with nothing carried over", structural.steelPurlinOptions(ctx, roof, { ...search, carries: {} }).why);
     if (best.recommended) structural.useSteelPurlins(ctx, roof, search, { id: best.recommended, basis: best.basis });
     structural.acceptSteelPurlins(ctx, roof);
@@ -11704,10 +11713,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    one below. The two sections of a lap are never one section twice as stiff.
  * 3. What holds the steel is stated with its source, or counts for nothing: the
  *    panel, the bridging, the clips at the frames. A lap the published tests
- *    don't stand for stops the line, with the reason.
+ *    don't stand for stops the line, with the reason. Any other lap is worked
+ *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
+ *    between the two, and its bolt holes are not worked out.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
- *    holds for another choice only if carries says why.
+ *    holds for another choice only if carries says why. A lapped one is never
+ *    recommended, however light.
  *
  * The frames, their columns, the footings and the roof as a diaphragm are not
  * checked here. supportLoads says what each frame gets.
@@ -11733,7 +11745,7 @@ const zee = (name: string, thicknessIn: number) => ({ name, depthIn: 8, topFlang
 const lap = (feet: number) => ({ leftFt: feet, rightFt: feet, bolt: { type: "A307", diameterIn: 0.5, holes: "slotted_in_lap", washers: "both_sides" }, boltsEachEnd: 2, flangeBolts: 2, nested: true, source: "SAMPLE: the purlin maker's lap detail" }) as const;
 const panel: NonNullable<NonNullable<Design["restraint"]>["panel"]> = { basis: "tested", source: "SAMPLE: panel test report 7", sidewaysPlf: 150, anchorage: "SAMPLE: the eave strut, calculation 4", holdsTwist: true, conditions: ["26 gauge ribbed panel, screws at 12 in"] };
 const restraint: NonNullable<Design["restraint"]> = {
-  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", plf: 1.2 },
+  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", holes: "none", plf: 1.2 },
   throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.018, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "SAMPLE: roof detail 3" },
 };
 const design: Design = {
@@ -11786,11 +11798,11 @@ export default defineScript({
     structural.steelPurlins(ctx, { on: roof, layout, design });
 
     const search = {
-      sections: [zee("8Z2.75x079", 0.079), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
+      sections: [zee("8Z2.75x120", 0.12), zee("8Z2.75x105", 0.105), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
       carries: { support: "SAMPLE: calculation 6 covers 0.070 in and thicker", panel: "SAMPLE: report 7 covers every section listed" },
     };
     const best = structural.steelPurlinOptions(ctx, roof, search);
-    ctx.report("6. Compared by steel weight", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
+    ctx.report("6. Compared by steel weight. The lighter ones that lap are left open, so none of them is recommended", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
     ctx.report("7. The same with nothing carried over", structural.steelPurlinOptions(ctx, roof, { ...search, carries: {} }).why);
     if (best.recommended) structural.useSteelPurlins(ctx, roof, search, { id: best.recommended, basis: best.basis });
     structural.acceptSteelPurlins(ctx, roof);
@@ -11812,7 +11824,7 @@ export default defineScript({
 
 ## structural.steelPurlinOptions
 
-Compare Z sections, steels, spacings, joints and bridging for one set by total steel weight, laps and bridging counted. Each combination is laid out and weighed, then checked from the lightest up by the set's own checks. A strength or test stated for the lines as they are holds for another choice only if carries (support, panel, tested, panelScrews, bridging, load) says why. One with an open lap, connection or restraint is incomplete and is never recommended. searched says whether everything was looked at. Changes nothing.
+Compare Z sections, steels, spacings, joints and bridging for one set by total steel weight, laps and bridging counted. Each combination is laid out and weighed, then checked from the lightest up by the set's own checks. A strength or test stated for the lines as they are holds for another choice only if carries (support, panel, tested, panelScrews, bridging, load) says why. One with an open connection or restraint is incomplete and is never recommended, and every lapped one is open. searched says whether everything was looked at. Changes nothing.
 
 ```ts
 steelPurlinOptions(ctx: ScriptContext, idOrHost: string, choices: CfsPurlinSearchInput): CfsPurlinComparison
@@ -11835,10 +11847,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    one below. The two sections of a lap are never one section twice as stiff.
  * 3. What holds the steel is stated with its source, or counts for nothing: the
  *    panel, the bridging, the clips at the frames. A lap the published tests
- *    don't stand for stops the line, with the reason.
+ *    don't stand for stops the line, with the reason. Any other lap is worked
+ *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
+ *    between the two, and its bolt holes are not worked out.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
- *    holds for another choice only if carries says why.
+ *    holds for another choice only if carries says why. A lapped one is never
+ *    recommended, however light.
  *
  * The frames, their columns, the footings and the roof as a diaphragm are not
  * checked here. supportLoads says what each frame gets.
@@ -11864,7 +11879,7 @@ const zee = (name: string, thicknessIn: number) => ({ name, depthIn: 8, topFlang
 const lap = (feet: number) => ({ leftFt: feet, rightFt: feet, bolt: { type: "A307", diameterIn: 0.5, holes: "slotted_in_lap", washers: "both_sides" }, boltsEachEnd: 2, flangeBolts: 2, nested: true, source: "SAMPLE: the purlin maker's lap detail" }) as const;
 const panel: NonNullable<NonNullable<Design["restraint"]>["panel"]> = { basis: "tested", source: "SAMPLE: panel test report 7", sidewaysPlf: 150, anchorage: "SAMPLE: the eave strut, calculation 4", holdsTwist: true, conditions: ["26 gauge ribbed panel, screws at 12 in"] };
 const restraint: NonNullable<Design["restraint"]> = {
-  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", plf: 1.2 },
+  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", holes: "none", plf: 1.2 },
   throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.018, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "SAMPLE: roof detail 3" },
 };
 const design: Design = {
@@ -11917,11 +11932,11 @@ export default defineScript({
     structural.steelPurlins(ctx, { on: roof, layout, design });
 
     const search = {
-      sections: [zee("8Z2.75x079", 0.079), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
+      sections: [zee("8Z2.75x120", 0.12), zee("8Z2.75x105", 0.105), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
       carries: { support: "SAMPLE: calculation 6 covers 0.070 in and thicker", panel: "SAMPLE: report 7 covers every section listed" },
     };
     const best = structural.steelPurlinOptions(ctx, roof, search);
-    ctx.report("6. Compared by steel weight", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
+    ctx.report("6. Compared by steel weight. The lighter ones that lap are left open, so none of them is recommended", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
     ctx.report("7. The same with nothing carried over", structural.steelPurlinOptions(ctx, roof, { ...search, carries: {} }).why);
     if (best.recommended) structural.useSteelPurlins(ctx, roof, search, { id: best.recommended, basis: best.basis });
     structural.acceptSteelPurlins(ctx, roof);
@@ -11966,10 +11981,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, Z purlin, ze
  *    one below. The two sections of a lap are never one section twice as stiff.
  * 3. What holds the steel is stated with its source, or counts for nothing: the
  *    panel, the bridging, the clips at the frames. A lap the published tests
- *    don't stand for stops the line, with the reason.
+ *    don't stand for stops the line, with the reason. Any other lap is worked
+ *    out twice, stiff and loose, and stays PROVISIONAL: no test shows it lies
+ *    between the two, and its bolt holes are not worked out.
  * 4. structural.steelPurlinOptions compares sections, spacings, laps and
  *    bridging by weight, laps counted. What was stated for the lines as they are
- *    holds for another choice only if carries says why.
+ *    holds for another choice only if carries says why. A lapped one is never
+ *    recommended, however light.
  *
  * The frames, their columns, the footings and the roof as a diaphragm are not
  * checked here. supportLoads says what each frame gets.
@@ -11995,7 +12013,7 @@ const zee = (name: string, thicknessIn: number) => ({ name, depthIn: 8, topFlang
 const lap = (feet: number) => ({ leftFt: feet, rightFt: feet, bolt: { type: "A307", diameterIn: 0.5, holes: "slotted_in_lap", washers: "both_sides" }, boltsEachEnd: 2, flangeBolts: 2, nested: true, source: "SAMPLE: the purlin maker's lap detail" }) as const;
 const panel: NonNullable<NonNullable<Design["restraint"]>["panel"]> = { basis: "tested", source: "SAMPLE: panel test report 7", sidewaysPlf: 150, anchorage: "SAMPLE: the eave strut, calculation 4", holdsTwist: true, conditions: ["26 gauge ribbed panel, screws at 12 in"] };
 const restraint: NonNullable<Design["restraint"]> = {
-  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", plf: 1.2 },
+  panel, inflection: { source: "SAMPLE: the project's design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "SAMPLE: calculation 5", anchorage: "SAMPLE: the eave strut, calculation 5", holes: "none", plf: 1.2 },
   throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.018, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "SAMPLE: roof detail 3" },
 };
 const design: Design = {
@@ -12048,11 +12066,11 @@ export default defineScript({
     structural.steelPurlins(ctx, { on: roof, layout, design });
 
     const search = {
-      sections: [zee("8Z2.75x079", 0.079), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
+      sections: [zee("8Z2.75x120", 0.12), zee("8Z2.75x105", 0.105), zee("8Z2.75x070", 0.07)], joints: ["meet" as const, lap(3)], stockMm: [30 * FT, 40 * FT],
       carries: { support: "SAMPLE: calculation 6 covers 0.070 in and thicker", panel: "SAMPLE: report 7 covers every section listed" },
     };
     const best = structural.steelPurlinOptions(ctx, roof, search);
-    ctx.report("6. Compared by steel weight", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
+    ctx.report("6. Compared by steel weight. The lighter ones that lap are left open, so none of them is recommended", { why: best.why, searched: best.searched.said, checked: best.candidates.map((c) => `${c.label}: ${c.standing}, ${Math.round(c.weight.totalLb)} lb${c.reasons[0] ? `. ${c.reasons[0].slice(0, 160)}` : ""}`) });
     ctx.report("7. The same with nothing carried over", structural.steelPurlinOptions(ctx, roof, { ...search, carries: {} }).why);
     if (best.recommended) structural.useSteelPurlins(ctx, roof, search, { id: best.recommended, basis: best.basis });
     structural.acceptSteelPurlins(ctx, roof);

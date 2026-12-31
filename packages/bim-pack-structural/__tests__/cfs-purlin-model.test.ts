@@ -13,7 +13,7 @@ import { pieceLofts, purlinStations, zeePlates } from "../src/cfs/cfs-purlin-lay
 import { CFS_PURLIN_BODY, CFS_PURLIN_PLAN_GRAPHICS, cfsPurlinSheet } from "../src/cfs/cfs-purlin-views";
 import { zeeGross } from "../src/cfs/cfs-zee";
 import { edit, failure, FT, ft, IN, inch, run } from "./fixtures/steel-deck";
-import { codes, DESIGN, frame, GIRT_DESIGN, girtWall, LAP, LIGHT, PLUMB, purlinRoof, read, ZEE } from "./fixtures/purlins";
+import { codes, DESIGN, frame, GIRT_DESIGN, girtWall, LAP, LIGHT, PLUMB, purlinRoof, read, SIMPLE, ZEE } from "./fixtures/purlins";
 
 const messages = (m: ModelState, id = "ZP") => read(m, id).findings.map((f) => f.message).join("\n");
 const info = async (m: ModelState, id: string) => { let out: ReturnType<typeof structural.steelPurlinsOf> | undefined; await run(m, (ctx) => { out = structural.steelPurlinsOf(ctx, id); ctx.report("read", 1); }); if (!out) throw new Error("not read"); return out; };
@@ -21,7 +21,7 @@ const info = async (m: ModelState, id: string) => { let out: ReturnType<typeof s
 describe("purlins laid on a roof", () => {
   it("runs level lines up the slope, each bearing on every frame it crosses and lapped over the inner two", async () => {
     const r = read(await purlinRoof());
-    expect(r.complete).toBe(true); expect(codes(r)).toEqual([]);
+    expect(r.complete).toBe(true); expect(codes(r)).toEqual(["design-open", "design-open"]);
     expect(r.lines.map((x) => x.key)).toEqual(["f0-P1", "f0-P2", "f0-P3", "f0-P4", "f0-P5", "f0-P6", "f0-P7"]);
     const [x] = r.lines;
     expect(x?.spansMm.map((v) => v / FT)).toEqual([expect.closeTo(25.5, 6), expect.closeTo(25, 6), expect.closeTo(25.5, 6)]);
@@ -69,7 +69,11 @@ describe("purlins laid on a roof", () => {
   it("checks each distinct line by the one engine, and hands its reactions to the frames with their signs", async () => {
     const r = read(await purlinRoof());
     expect(r.rows.map((x) => x.lines.length)).toEqual([2, 5]);
-    expect(r.rows.map((x) => [x.status, x.why])).toEqual([["ok", ""], ["ok", ""]]); expect(r.engineering).toBe("complete");
+    // Every number passes, and a lap still leaves the line open.
+    for (const x of r.rows) { expect(x.status).toBe("not_checked"); expect(x.why).toMatch(/^PROVISIONAL: how stiff the laps are.*Bolt holes at the laps/); expect(x.result?.worst).toBeLessThan(1); expect(x.result?.checks.filter((c) => c.ratio === null).map((c) => c.key)).toEqual(["lap_stiffness", "lap_holes"]); }
+    expect(r.engineering).toBe("open");
+    const simple = read(await purlinRoof({ layout: SIMPLE }));
+    expect(simple.rows.map((x) => [x.status, x.why])).toEqual(simple.rows.map(() => ["ok", ""])); expect(simple.engineering).toBe("complete"); expect(codes(simple)).toEqual([]);
     const input = purlinInput(r.settings, r.settings.design!, "purlin", r.lines[2]!);
     expect(r.rows[1]?.result).toEqual(checkCfsPurlin(input));
     const total = (c: "D" | "Lr" | "Wu") => r.supportLoads.reduce((sum, s) => sum + (s.cases[c] ?? 0), 0);
@@ -140,7 +144,8 @@ describe("what it won't frame", () => {
 describe("girts on a wall", () => {
   it("runs them on the wall's face to each column, with wind each way and weight down the wall", async () => {
     const r = read(await girtWall(), "ZG");
-    expect(codes(r)).toEqual([]); expect(r.role).toBe("girt"); expect(r.engineering).toBe("complete");
+    expect(new Set(codes(r))).toEqual(new Set(["design-open"])); expect(r.role).toBe("girt"); expect(r.engineering).toBe("open"); expect(r.worst).toBeLessThan(1);
+    expect(read(await girtWall({ layout: { joints: "meet" }, design: { ...GIRT_DESIGN, loads: { ...GIRT_DESIGN.loads, windPressurePsf: 15, windSuctionPsf: 15 } } }), "ZG").engineering).toBe("complete");
     expect(r.lines.map((x) => Math.round(x.upMm / FT * 100) / 100)).toEqual([3.5, 9.25, 15]);
     expect(r.lines.reduce((sum, x) => sum + x.tributaryMm, 0) / FT).toBeCloseTo(16, 6);
     const w = (c: "W" | "Wu" | "D") => r.supportLoads.reduce((sum, s) => sum + (s.cases[c] ?? 0), 0);
@@ -159,7 +164,7 @@ describe("girts on a wall", () => {
 });
 
 describe("acceptance", () => {
-  const accepted = async () => edit(await purlinRoof(), (ctx) => structural.acceptSteelPurlins(ctx, "RF"));
+  const accepted = async () => edit(await purlinRoof({ layout: SIMPLE }), (ctx) => structural.acceptSteelPurlins(ctx, "RF"));
   it("stands for the loads and geometry it was given for, and no others", async () => {
     const m = await accepted();
     expect(read(m).choice).toBe("current");
@@ -174,7 +179,8 @@ describe("acceptance", () => {
   });
   it("is refused while anything is open, unless a reason is given", async () => {
     const { source: _s, upLb: _u, ...support } = DESIGN.support;
-    const m = await purlinRoof({ design: { ...DESIGN, support } });
+    const m = await purlinRoof({ layout: SIMPLE, design: { ...DESIGN, support } });
+    expect(await failure(await purlinRoof(), (ctx) => structural.acceptSteelPurlins(ctx, "ZP"))).toMatch(/PROVISIONAL/);
     expect(await failure(m, (ctx) => structural.acceptSteelPurlins(ctx, "ZP"))).toMatch(/Pull off the support/);
     const forced = await edit(m, (ctx) => structural.acceptSteelPurlins(ctx, "ZP", { despite: "Synthetic reason, stated here" }));
     expect(codes(read(forced))).toContain("accepted-open"); expect(read(forced).engineering).toBe("open");
@@ -186,15 +192,29 @@ describe("the lightest that passes", () => {
   const compare = async (m: ModelState, choices: Parameters<typeof structural.steelPurlinOptions>[2]) => { let out: ReturnType<typeof structural.steelPurlinOptions> | undefined; await run(m, (ctx) => { out = structural.steelPurlinOptions(ctx, "ZP", choices); ctx.report("read", 1); }); if (!out) throw new Error("not compared"); return out; };
   const carries = { support: "Synthetic: one clip for both", panel: "Synthetic: one panel", panelScrews: "Synthetic: one maker" };
   it("won't recommend a lighter one whose evidence was given for another", async () => {
-    const m = await purlinRoof();
+    const m = await purlinRoof({ layout: SIMPLE });
     const bare = await compare(m, { sections: [LIGHT] });
     expect(bare.recommended).toBeNull(); expect(bare.candidates[0]?.standing).toBe("incomplete"); expect(bare.candidates[0]?.reasons.join()).toMatch(/carries\.support/);
     const backed = await compare(m, { sections: [LIGHT], carries });
     expect(backed.outcome).toBe("change"); expect(backed.candidates[0]?.weight.totalLb).toBeLessThan(backed.current.weight.totalLb);
   });
+  it("never recommends a lapped one, however light, and says why", async () => {
+    const m = await purlinRoof({ layout: SIMPLE });
+    const lap = { ...LAP, leftFt: 1.5, rightFt: 1.5 };
+    const r = await compare(m, { sections: [LIGHT], joints: [lap], spacingsMm: [5 * FT], carries });
+    const lapped = r.candidates.filter((c) => /lapped/.test(c.label));
+    expect(lapped.length).toBeGreaterThan(1); expect(lapped.some((c) => (c.worst ?? 9) < 1 && c.weight.totalLb < r.current.weight.totalLb)).toBe(true);
+    for (const c of lapped) { expect(["incomplete", "failed"]).toContain(c.standing); if (c.standing === "incomplete") expect(c.reasons.join()).toMatch(/PROVISIONAL.*Bolt holes at the laps/); }
+    expect(r.candidates.find((c) => c.id === r.recommended)?.label ?? "").not.toMatch(/lapped/);
+    const open = lapped.find((c) => c.standing === "incomplete")!;
+    expect(await failure(m, (ctx) => void structural.useSteelPurlins(ctx, "ZP", { sections: [LIGHT], joints: [lap], spacingsMm: [5 * FT], carries }, { id: open.id, basis: r.basis }))).toMatch(/incomplete/);
+    // Lapped as they are, nothing about them passes or fails.
+    expect((await compare(await purlinRoof(), { sections: [LIGHT], carries })).recommended).toBeNull();
+    expect((await compare(await purlinRoof(), { joints: ["meet"], spacingsMm: [3 * FT], carries })).why).toMatch(/isn't fully checked/);
+  });
   it("counts what laps weigh, fails what is over, and leaves an unsupported lap out", async () => {
     const m = await purlinRoof({ design: { ...DESIGN, loads: { ...DESIGN.loads, roofLivePsf: 16 } } });
-    expect(read(m).engineering).toBe("complete");
+    expect(read(m).engineering).toBe("open");
     const r = await compare(m, { joints: ["meet", { ...LAP, leftFt: 3, rightFt: 3 }, { ...LAP, nested: false }], carries, stockMm: [30 * FT] });
     const by = (label: RegExp) => r.candidates.find((c) => label.test(c.label));
     const meet = by(/simple/);
@@ -204,9 +224,9 @@ describe("the lightest that passes", () => {
     expect(meet?.waste).not.toBeNull();
   });
   it("says when it stopped short, uses only a choice that passes, and refuses one compared before a change", async () => {
-    const m = await purlinRoof();
+    const m = await purlinRoof({ layout: SIMPLE });
     const thin = { ...LIGHT, name: "8Z2.75x060", thicknessIn: 0.06 };
-    const choices = { sections: [thin, LIGHT], spacingsMm: [3 * FT, 4 * FT], carries, most: 1 };
+    const choices = { sections: [thin, LIGHT], spacingsMm: [3.5 * FT, 4 * FT], carries, most: 1 };
     const short = await compare(m, choices);
     expect(short.searched.exhaustive).toBe(false); expect(short.why).toMatch(/not checked/);
     const all = { sections: [LIGHT], carries };
@@ -225,6 +245,7 @@ describe("where it shows", () => {
     const sheet = cfsPurlinSheet(m, { subjectId: "ZP" } as Parameters<typeof cfsPurlinSheet>[1]);
     if ("refused" in sheet) throw new Error(sheet.refused);
     const words = JSON.stringify(sheet);
+    expect(sheet.title).toMatch(/PROVISIONAL, laps not proven$/); expect(words).toMatch(/PROVISIONAL: how stiff the laps are/);
     for (const w of ["Lapped", "Load brought to each support", "Cut list", "Of that, in laps", "Checked elsewhere", "Wind lifting"]) expect(words).toContain(w);
     const guest = playCopy(m).model;
     expect(JSON.stringify(guest.elements)).not.toMatch(/Synthetic|fyKsi|deadPsf|windSuction|A307|upLb|sidewaysPlf/);
@@ -237,7 +258,7 @@ describe("where it shows", () => {
   });
   it("gives a script the same read", async () => {
     const i = await info(await purlinRoof(), "RF");
-    expect(i.engineering).toBe("complete"); expect(i.lines[0]?.from.x).toBeCloseTo(-0.5 * FT, 3); expect(i.lines[0]?.to.x).toBeCloseTo(75.5 * FT, 3); expect(i.supportLoads).toHaveLength(4); expect(i.checkedElsewhere.length).toBeGreaterThan(2);
+    expect(i.engineering).toBe("open"); expect(i.unresolved.join()).toMatch(/PROVISIONAL/); expect(i.lines[0]?.from.x).toBeCloseTo(-0.5 * FT, 3); expect(i.lines[0]?.to.x).toBeCloseTo(75.5 * FT, 3); expect(i.supportLoads).toHaveLength(4); expect(i.checkedElsewhere.length).toBeGreaterThan(2);
     expect(await failure(await purlinRoof(), (ctx) => void structural.steelPurlins(ctx, { on: "F1", layout: layoutSpec }))).toMatch(/not a roof or a wall/);
   });
   it("carries its roof's plan once on the gravity path, by the frames named", async () => {

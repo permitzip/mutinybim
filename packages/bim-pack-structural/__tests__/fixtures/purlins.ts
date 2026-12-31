@@ -14,9 +14,12 @@ export const PANEL = { basis: "tested", source: "Synthetic panel test", sideways
 export const DESIGN = {
   method: "ASD", fyKsi: 55, fuKsi: 70, materialSource: "Synthetic steel", support: { on: "flange", bearingIn: 5, fastened: true, upLb: 4000, source: "Synthetic clip", heldBy: "Synthetic antiroll clip" }, loadOffWebIn: 0.9,
   loads: { edition: "2022", deadPsf: 2, selfWeight: "added", roofLivePsf: 12, windSuctionPsf: 18, notActing: { S: "Synthetic: no snow", W: "Synthetic: suction only" }, source: "Synthetic loads" },
-  restraint: { panel: PANEL, throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.0236, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "Synthetic roof" }, inflection: { source: "Synthetic design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "Synthetic bridging", anchorage: "Synthetic eave strut" } },
+  restraint: { panel: PANEL, throughFastened: { panelDepthIn: 1.25, panelThicknessIn: 0.0236, panelFyKsi: 80, ribSpacingIn: 12, insulationIn: 0, fastener: "no_12_screw_or_larger", washerIn: 0.5, standoff: false, spacingIn: 12, centered: true, source: "Synthetic roof" }, inflection: { source: "Synthetic design basis" }, bridging: { perSpan: 2, kind: "bridging", eachFlangeLb: 500, basis: "calculated", source: "Synthetic bridging", anchorage: "Synthetic eave strut", holes: "none" } },
   panelScrews: { elsewhere: "Synthetic panel maker" }, service: [{ name: "roof live", factors: { Lr: 1 }, spanOver: 150, source: "Synthetic limit" }],
 } as const satisfies Design;
+
+/** Simple spans 3 ft apart: no lap, so every check can be worked out. */
+export const SIMPLE = { joints: "meet", spacingMm: 3 * FT } as const;
 
 const SLOPE = 1 / 12;
 export const PLUMB = 8 * Math.sqrt(1 + SLOPE ** 2);

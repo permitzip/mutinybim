@@ -148,7 +148,8 @@ export function cfsPurlinSheet(model: ModelState, request: CalcSheetBuildRequest
   const word = read.role === "girt" ? "Girts" : "Purlins";
   const CASE = { ...CASE_WORDS, ...(read.role === "girt" ? { Wu: "Wind pulling" } : {}) };
   const { layout: l, design: d } = read.settings;
-  const state = !read.complete ? "INCOMPLETE" : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every check worked out" : read.engineering === "none" ? "strength not checked" : "strength not fully checked";
+  const lapped = read.rows.some((x) => x.result?.checks.some((c) => c.key === "lap_stiffness"));
+  const state = !read.complete ? "INCOMPLETE" : lapped ? `${read.engineering === "over" ? "OVER STRENGTH, " : ""}PROVISIONAL, laps not proven` : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every check worked out" : read.engineering === "none" ? "strength not checked" : "strength not fully checked";
   const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS, GEOMETRY OR EDITIONS" : "not accepted";
   const slope = Math.max(0, ...read.lines.map((x) => x.slope));
   const framing: string[][] = !l ? [["-", "NOT STATED"]] : [
@@ -156,7 +157,7 @@ export function cfsPurlinSheet(model: ModelState, request: CalcSheetBuildRequest
     ["Spacing", l.atMm ? "Each line where it is stated" : `Not over ${say(l.spacingMm)}`], ...(slope > 0 ? [["Slope", pitchText(slope, units)]] : []),
     ["Outer flange points", l.outerFlange === "upslope" ? "Up" : "Down"],
     ...(Array.isArray(l.joints) ? l.joints.map((j, k) => [`At support ${k + 2}`, jointText(j, say)]) : [["At each inner support", jointText(l.joints, say)]]),
-    ["Bears on", l.supports.join(", ")], ["Acceptance", print(accepted)], ["Coating", l.coating ? print(l.coating) : "NOT STATED"],
+    ["Bears on", l.supports.join(", ")], ["Checks", print(state)], ["Acceptance", print(accepted)], ["Coating", l.coating ? print(l.coating) : "NOT STATED"],
   ];
   const r = d?.restraint;
   const conditions: string[][] = !d ? [["-", read.settings.drawingOnly ? "NOT SHARED" : "NO LOADS STATED"]] : [
@@ -182,7 +183,7 @@ export function cfsPurlinSheet(model: ModelState, request: CalcSheetBuildRequest
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "AISI S100-16 (2020) with S2-20", note: !read.code.ok ? print(read.code.reason) : "Effective Width Method for local buckling, distortional buckling with the flanges alone, and H1 to H3 for loads together. Z-sections in bending, shear, crippling and at laps." },
-      { section: "Laps", note: "The two sections share moment past the lap's bolts only as the lap's own limits allow. Moments are taken for the stiffest and the least stiff lap the published tests found, and the worse counts." },
+      { section: "Laps", note: "The two sections share moment past the lap's bolts only as the lap's own limits allow. Moments are taken for a lap as stiff as both sections and for one under every published test found, and the worse counts. That is provisional: no test shows a lap here is between the two, so a lapped line is never fully checked." },
       { section: "Not covered", note: "Primary frames, columns, foundations, diaphragms, the panel itself, and the anchorage of the roof against rolling and sliding (S100 I6.4.1)." },
     ],
     sections: [

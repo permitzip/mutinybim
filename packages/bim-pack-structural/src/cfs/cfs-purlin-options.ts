@@ -178,7 +178,7 @@ export function compareCfsPurlins(elements: Elements, el: BimElement, input: Cfs
   if (outcome === "none") for (const c of candidates) for (const what of new Set(c.reasons.map((x) => x.replace(/^[^:]*: /, "")))) stops.set(what, (stops.get(what) ?? 0) + 1);
   return {
     set: el.id, basis: basisOf(now, s), current, candidates, outcome, recommended: wins?.id ?? null,
-    why: wins ? `${wins.label}: ${lb(wins.weight.totalLb)} of steel against ${lb(current.weight.totalLb)} now${current.standing === "feasible" ? "" : ", which doesn't pass"}. ${limits}`
+    why: wins ? `${wins.label}: ${lb(wins.weight.totalLb)} of steel against ${lb(current.weight.totalLb)} now${current.standing === "feasible" ? "" : current.standing === "failed" ? ", which doesn't pass" : ", which isn't fully checked"}. ${limits}`
       : outcome === "keep" ? `Nothing listed that passes is lighter than the lines as they are, ${lb(current.weight.totalLb)}. ${limits}` : `Nothing listed passes, and neither do the lines as they are. ${limits}`,
     stops: [...stops].map(([what, count]) => ({ what, count })).sort((a, b) => b.count - a.count).slice(0, 8),
     searched: { possible, made: made.length, same, checked: checked.length, heavier, unchecked: unchecked + notMade, exhaustive, said: `${possible} choices: ${checked.length} checked, ${heavier} heavier than one that passes, ${same} the same as another, ${unchecked + notMade} not checked.` },

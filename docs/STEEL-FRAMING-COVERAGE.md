@@ -58,7 +58,7 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 | Rafter ties | `cfs-roof-ties`, S-640 | Complete | A plain gable. No wind along the slope |
 | Loads | Areas, lines, points, tapers and cases; `cfs-deck-loads` | Complete | Unbalanced snow, drift and ponding are stated, not worked out from a site |
 | Trusses | Fit, loads and reactions of a supplier's truss; `cfs-deck-trusses`, S-634 | Complete | The truss's own strength and joints are the supplier's. A truss is never swapped for rafters |
-| Z purlins on a roof | `structural.steelPurlins`, `struct.cfs_purlin`; `cfs-purlin`, `cfs-purlin-model`, S-662 | Partial | S100-16. Simple, continuous and lapped spans under gravity and suction, on rectangular planes over square supports. Laps only as the published tests had them. The panel and bridging count only with a source. Anchorage (I6.4.1), frames and diaphragm are elsewhere. [Each check](review/cfs-verification/PURLINS.md) |
+| Z purlins on a roof | `structural.steelPurlins`, `struct.cfs_purlin`; `cfs-purlin`, `cfs-purlin-model`, S-662 | Partial | S100-16. Simple, continuous and lapped spans under gravity and suction, on rectangular planes over square supports. Laps are worked out and stay open: their stiffness is provisional and their bolt holes aren't checked. The panel and bridging count only with a source. Anchorage (I6.4.1), frames and diaphragm are elsewhere. [Each check](review/cfs-verification/PURLINS.md) |
 | Z girts on a wall | The same, on a wall; S-662 | Partial | Wind both ways, and the cladding's weight along the wall. Not on the gravity path |
 | Diaphragm | None | Not supported | Listed as open until the engineer says where it is settled |
 

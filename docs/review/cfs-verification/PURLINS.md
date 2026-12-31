@@ -5,7 +5,8 @@ each rule comes from and what was checked. Written 2026-12-31 by one coding agen
 also wrote the code, its tests and the second calculations. None of this is independent
 verification, which #144 stays open for. The decisions are
 [CFS-P7-01 to -14](../../structural-decisions/steel-verification.md#z-purlins-laps-and-girts),
-all proposed.
+approved for the scope they state, except CFS-P7-06. **How stiff a lap is stays provisional, so no lapped
+line here is ever complete.**
 
 It checks the purlins and girts. It is not the design of a metal building: frames, columns,
 foundations, diaphragms and the roof's anchorage are named as somebody else's in every result.
@@ -34,7 +35,7 @@ Every row needs AISI S100-16 (2020) with S2-20 on record. S240 isn't asked for: 
 | Section | Two flanges with lips at 40 to 90 degrees, one thickness, any bend | Lips past those angles, flats past S100's limits, holes in the web |
 | Flanges of two widths | With the pressed flange held all along | Unbraced, since S100 F2.1.3 is for equal ones |
 | Spans | Up to 30, equal or not; 8 or fewer joined into one beam; an overhang at each end | More, since every placing of load is tried. An overhang's free end until something is stated to hold it |
-| Joints over a support | One piece through, pieces that only meet, or a lap | One piece through a change of section |
+| Joints over a support | One piece through, pieces that only meet. A lap is worked out and **always left open** | One piece through a change of section |
 | Lap | Webs in contact, same depth, 1.5 depths or more each side, thicknesses within 1.3 times, 2 or more web bolts at each end and 2 through the flanges, h/t to 150, bends to 5.5 thicknesses, Fy to 70 ksi | Anything else. **The whole line then has no moment, reaction or strength**, because each depends on the lap |
 | Roof | Rectangular planes: shed, gable, flat with a stated direction | Hips, L-shapes and any other plane, by name |
 | Supports | Beams, walls and columns named, crossed squarely and touched | One that is skewed, off by more than a small gap, or missing. Nothing is moved to meet a line |
@@ -68,7 +69,11 @@ All use the Effective Width Method. ASD divides by the first factor, LRFD multip
 | Clips, uplift, web connections | the document stated | against a stated strength | The strength is available strength, by the method in use | - |
 | Deflection | L2 | - | Service loads only, with the least effective section of the span along all of it | By hand |
 
-Not checked: the net section at lap holes, twist (S100 H4 gives no reduction for a Z), and bending
+Left open by name, since nothing here works them out: at every lap, and at bolted bridging and bolted supports
+where the section bends, the net section, rupture in shear and tension, block shear (J6), effective widths with
+holes, and slotted webs. `holes: "none"` on a support or its bridging says it takes no bolt through the Z.
+
+Not checked: twist (S100 H4 gives no reduction for a Z), and bending
 about the other axis. Where one of these would matter and nothing shows it doesn't, the line is left open.
 
 ## How a lap is worked out
@@ -76,27 +81,70 @@ about the other axis. Where one of these would matter and nothing shows it doesn
 Two Zs that overlap aren't one section twice as stiff. Bolts slip in their holes and the webs give at the lap's ends,
 so a lap takes less moment to the support than two joined sections would, by an amount that depends on the detail.
 
-1. **Moments are worked out twice**, for the stiffest a lap can be, both sections added, and for the least stiff that
-   published tests of bolted Z laps found for its length. Each check takes the worse one. The least is a fit to
-   those tests, `0.23 (total lap / depth) - 0.18` of one section, and never more than one section.
+1. **Moments are worked out twice**, with the lap as stiff as both sections together and at a least stiffness under
+   every published test found with that kind of hole. Each check takes the worse one.
 2. Over the support, each section takes its share of the moment by its own stiffness and is checked alone.
 3. Each section's far end is held by the bolts there. Statics gives their force, and the shear it puts in the webs.
 4. At a lap's end one section is left with all of the moment and shear, and is checked for both.
 
-Basis: AISI's tests and design guide for lapped Z purlins (CF97-1, D111-09), Murray and Elhouar (1994), CCFSS
-Technical Bulletin of August 1992, and Ho and Chung's tests (2004). **The fit was read in an abstract of the last
-one, not the paper.** What its ratio is taken against isn't certain from that, so it is held to one section at most.
-It only ever makes the span moments larger. The upper end, both sections in full, is the usual design assumption.
+5. The result still says PROVISIONAL and stays open. It isn't recommended by the comparison, and it can be accepted
+   only with a stated reason. Both analyses' moments are in the open item, for study.
 
-Against the four-span ASD example in the 1992 bulletin, 25 ft spans:
+Basis for the method: AISI's tests and design guide for lapped Z purlins (CF97-1, D111-09), Murray and Elhouar (1994)
+and CCFSS Technical Bulletin of August 1992.
 
-| Moment, kip-ft | Published | Here |
+## What is known of a lap's stiffness
+
+Read in full 2026-12-31. All three are open conference papers by the people who ran the tests. Stiffness is a share of
+one section's, and length is the whole lap over the depth.
+
+| Tests | What was tested | What they found |
 | --- | --- | --- |
-| First inner support | 13.1 | 12.95 |
-| End of its lap | 8.03 | 7.89 |
-| End span | 7.90 | 8.57 |
+| [Chung and Ho, 2004](https://scholarsmine.mst.edu/isccss/17iccfss/17iccfss-session9/6) | 26 laps, 150 and 250 mm deep, round holes, 4 or 6 web bolts, length 1.2 to 6 | 0.10 to 1.74. Lower lines of `0.23x - 0.18` for 4 bolts and `0.23x - 0.33` for 6 |
+| [Liu, Xu and Fox, 2014](https://scholarsmine.mst.edu/isccss/22iccfss/session10/2/) | 42 laps, 8 to 12 in deep, slotted holes, 1/2 in bolts, length 2.67 to 7.25 | 0.27 to 1.21. About 7.7 depths before a slotted lap is as stiff as one section |
+| [Robertson and Kurt, 1986](https://scholarsmine.mst.edu/isccss/8iccfss/8iccfss-session2/3) | 8 and 9.5 in deep | Bolts only finger tight lose about half the stiffness |
 
-The end span is larger here because the least stiff lap governs it.
+**The least stiffness used before was too high.** It was the first line above, read in an abstract. Three of the six-bolt
+laps fell under it. So did slotted laps, which every lapped design in the Showcase and the example uses: at a length of 6 it
+gave 1.00 where slotted laps near that length measured 0.63 to 0.67. It is now:
+
+- round holes: `0.23x - 0.33`, the lower of the two published lines;
+- slotted holes: the lower of that and `0.11x - 0.17`. **The second is this program's own line, drawn under all 42 results.**
+  No paper gives it;
+- never under 0.1 or over 1.
+
+A test holds both under each length's lowest result. The stiffest end, 2.0, is over the highest, 1.74.
+
+What isn't shown, so the decision stays provisional:
+
+- In the first two, every test was one simple span with one load, on web bolts alone. None had flanges bolted to a support, a
+  uniform load over several spans, a panel, or two thicknesses in one lap.
+- The program asks for 2 or more flange bolts and allows thicknesses within 1.3 times. No test found covers that lap.
+- None was loaded as wind lifts, though the first paper takes its deflections 15% low for it.
+- Tight bolts are assumed. Nothing in the model shows them.
+- Not had: the journal versions (Ho and Chung 2004, Chung and Ho 2005), Zhang and Tong (2007, 2008), Dubina and Ungureanu
+  (2010), and any maker's lap tests.
+- **Most slotted laps failed just past the lap, below the curve for bending with shear that H2 gives.** Bending there was
+  about 0.6 to 1 of the section's strength. The program uses H2, so a slotted lap's check there may read too low.
+
+To close it: a maker's tests of the lap as built, or a published series with the flanges bolted down over several spans,
+loaded both ways, and the net section and slotted web worked out (CFS-P7-07).
+
+### Against the 1992 bulletin
+
+Its four-span ASD example, 25 ft spans, kip-ft. The bulletin takes its laps as fully stiff.
+
+| Moment | Published | Laps fully stiff | Least stiff, round holes | Least stiff, slotted holes |
+| --- | --- | --- | --- | --- |
+| First inner support | 13.1 | **12.95** | 11.38 | 10.17 |
+| End of its lap | 8.03 | **7.89** | | |
+| End span | 7.90 | 7.96 | **8.57** | **9.06** |
+
+Bold is what governs here.
+
+With the same assumption as the bulletin the two agree within 2%. **The whole of the 8.5% is the least stiff lap**, which sends
+moment from the support to the end span. With slotted holes it is now 14.7%. Which figure is right depends on how stiff
+the lap is, and the bulletin doesn't show that either.
 
 ## What holds the steel
 
@@ -105,7 +153,8 @@ A panel or a brace that is drawn counts for nothing. What counts is stated under
 - `panel`: a strength against the sideways force, and what takes it from there. It holds the outer flange only.
 - `bridging`: a strength at each flange, and its anchorage.
 - `throughFastened`: the panel's own details, for suction by I6.2.1.
-- `inflection`: counting the place where the moment changes sign as a brace. It is customary and S100 doesn't give it, so it takes a source.
+- `inflection`: counting the place where the moment changes sign, and a lap, as holding the pressed flange. It is customary
+  and S100 doesn't give it, so it takes a source. Each check it changes says so and names the source.
 
 With none of them, a line is checked with its flange free from support to support, and what holds it is an open item.
 
@@ -118,14 +167,32 @@ that force out for each line. A girt differs: its own weight and its cladding's 
 
 | Case | Result |
 | --- | --- |
-| 0.085 in, 2 ft laps | Passes at 0.89, 2,748 lb |
-| 0.079 in, 2 ft laps | Passes, 2,572 lb, the lightest listed |
-| 0.079 in, simple spans | Fails at 1.26 |
+| 0.085 in, 2 ft laps | **Provisional.** Its numbers reach 0.93, 2,748 lb |
+| 0.085 in, 3 ft laps | **Provisional**, 2,869 lb, lighter than what is recommended |
+| 0.105 in, simple spans | Passes every check, 3,033 lb. The lightest listed that does |
+| 0.085 in, simple spans | Fails at 1.14 |
 | 0.75 ft laps | Refused: under 1.5 depths |
-| No evidence of what holds the lines | Fails, at 6 times what the free flange can take |
+| No evidence of what holds the lines | Fails, at over 6 times what the free flange can take |
 
 Showcase sheet S-662 draws the same shed with 0.085 in purlins and lapped girts on its low wall, beside a small canopy
-whose purlins are simple spans. Every check on it is worked out and passes, and the model check finds nothing.
+whose purlins are simple spans. The canopy passes every check. The lapped sets are labeled provisional on the sheet, and
+the model check warns of them.
+
+## Where live load and snow go
+
+Every mix of loaded and unloaded spans is run, up to 8 joined spans. A single placing isn't conservative by itself: load
+on the next span takes away from this one's moment. What counts is the worst over all of them, checked against:
+
+- each span's own influence on each moment and reaction, from a separate three-moment solution, added where it hurts;
+- every placing run by hand as its own line, with a panel, with only a change of sign to hold it, and with laps. This is
+  the one that tests the checks where two forces act together, or where the free length changes with the load.
+
+Roof live load is full or absent. Snow is full or half. Both agree to 1 part in 10,000 or better.
+
+**Suction isn't placed that way.** It is on every span at once, at the pressures stated. Suction left off some spans raises
+bending that presses the inner flange, by 2.5 to 4.4 times in the spans of the line tried with a panel, and lifts supports up to
+1.4 times as hard. That test leaves it off completely, the extreme case. Each result says it isn't tried. A zone
+with its own pressure goes in `loads.strips`.
 
 ## Speed
 

@@ -223,12 +223,89 @@ describe("several spans", () => {
   });
 });
 
+/**
+ * Every way to load some spans and not others, tried a second way. A line is linear, so an effect at one place is worst with
+ * each span's load on where it adds and off where it takes away: a sum over spans, with no list of patterns to miss one from.
+ */
+describe("the placing of loads", () => {
+  /** Moments over the supports of one beam with a load on each span, by the three-moment equation, and the moment anywhere. */
+  const beam = (L: readonly number[], w: readonly number[]) => {
+    const n = L.length;
+    const a = Array.from({ length: n - 1 }, (_, i) => Array.from({ length: n - 1 }, (_, j) => (i === j ? 2 * (L[i]! + L[i + 1]!) : Math.abs(i - j) === 1 ? L[Math.max(i, j)]! : 0)));
+    const b = Array.from({ length: n - 1 }, (_, i) => -(w[i]! * L[i]! ** 3 + w[i + 1]! * L[i + 1]! ** 3) / 4);
+    for (let i = 0; i < n - 1; i++) for (let k = i + 1; k < n - 1; k++) { const f = a[k]![i]! / a[i]![i]!; for (let j = i; j < n - 1; j++) a[k]![j]! -= f * a[i]![j]!; b[k]! -= f * b[i]!; }
+    const M = Array<number>(n + 1).fill(0);
+    for (let i = n - 2; i >= 0; i--) M[i + 1] = (b[i]! - a[i]!.slice(i + 1).reduce((t, v, j) => t + v * M[i + 2 + j]!, 0)) / a[i]![i]!;
+    const end = (k: number, right: boolean) => (w[k]! * L[k]!) / 2 + (right ? M[k]! - M[k + 1]! : M[k + 1]! - M[k]!) / L[k]!;
+    return { at: (k: number, x: number) => (w[k]! * x * (L[k]! - x)) / 2 + M[k]! * (1 - x / L[k]!) + (M[k + 1]! * x) / L[k]!, reaction: (s: number) => (s > 0 ? end(s - 1, true) : 0) + (s < n ? end(s, false) : 0) };
+  };
+  const L = [18, 25, 22, 15];
+  const one = (k: number, w: number) => L.map((_, q) => (q === k ? w : 0));
+  /** The worst of each effect with `all` on every span and `more` on whichever make it worse. */
+  const envelope = (all: number, more: number) => {
+    const [base, each] = [beam(L, L.map(() => all)), L.map((_, k) => beam(L, one(k, more)))];
+    const worst = (of: (b: ReturnType<typeof beam>) => number, sign: 1 | -1) => sign * (sign * of(base) + each.reduce((t, b) => t + Math.max(0, sign * of(b)), 0));
+    let [outer, inner] = [0, 0];
+    for (const [k, l] of L.entries()) for (let q = 0; q <= 2000; q++) { const at = (b: ReturnType<typeof beam>) => b.at(k, (l * q) / 2000); outer = Math.max(outer, worst(at, 1)); inner = Math.max(inner, -worst(at, -1)); }
+    return { outer, inner, most: [0, 1, 2, 3, 4].map((s) => worst((b) => b.reaction(s), 1)), least: [0, 1, 2, 3, 4].map((s) => worst((b) => b.reaction(s), -1)) };
+  };
+  const run = (o: Partial<Loads>, more: Partial<CfsPurlinInput> = {}) => solve({ joints: "through", spansFt: L, loads: loads(o), service: [], panelScrews: { elsewhere: "Synthetic" }, ...more });
+  it.each([
+    ["roof live load", { roofLivePsf: 20 }, 15, 100], ["snow, half of it left on", { snowPsf: 30, edition: "2016" }, 15 + 75, 75],
+  ] as const)("finds the worst moments and reactions of %s by each span's own influence", (_what, l, all, more) => {
+    const r = run(l);
+    const e = envelope(all, more);
+    expect(r.momentsLbFt.outer / e.outer).toBeCloseTo(1, 4); expect(r.momentsLbFt.inner / e.inner).toBeCloseTo(1, 4);
+    r.reactions.forEach((x, k) => { expect(x.mostLb / e.most[k]!).toBeCloseTo(1, 5); });
+    // Dead load alone is a combination too, so the least is under both.
+    r.reactions.forEach((x, k) => expect(x.leastLb).toBeCloseTo(Math.min(e.least[k]!, beam(L, L.map(() => 15)).reaction(k)), 1));
+  });
+  /** The same loads put on span by span as separate lines, one for each pattern, and the worst of each check over them. */
+  const byHand = (kind: "D" | "Wu", all: number, more: number, o: Partial<CfsPurlinInput>, dead = 0) => {
+    const worst = new Map<string, number>();
+    const each: Map<string, number>[] = [];
+    for (let bit = 0; bit < 2 ** L.length; bit++) {
+      let at = 0;
+      const strips = L.flatMap((l, k) => { const fromFt = at; at += l; return (bit >> k) & 1 ? [{ case: kind, fromFt, toFt: at, psf: more }] : []; });
+      const r = run(kind === "D" ? { deadPsf: all, strips } : { deadPsf: dead, windSuctionPsf: all, strips }, o);
+      each.push(new Map(r.checks.map((c) => [c.key, c.ratio ?? 0])));
+      for (const c of r.checks) worst.set(c.key, Math.max(worst.get(c.key) ?? 0, c.ratio ?? 0));
+    }
+    return { worst, each };
+  };
+  // With forces that act at once, and lengths and Cb that change with each pattern, no sum over spans will do: every pattern is run by itself.
+  const ways = [["a panel", { restraint: { panel: PANEL } }], ["nothing but changes of sign", { restraint: { inflection: { source: "Synthetic" } } }], ["laps", { joints: LAP, restraint: { panel: PANEL } }]] as const;
+  it.each(ways)("never gives a check less than any one pattern would, roof live load or snow, with %s", (_what, o) => {
+    for (const [l, all, more] of [[{ roofLivePsf: 20 }, 3, 20], [{ snowPsf: 30, edition: "2016" }, 18, 15]] as const) {
+      const r = run(l, o);
+      const { worst } = byHand("D", all, more, o);
+      for (const c of r.checks.filter((x) => x.ratio !== null && !x.key.startsWith("panel_"))) {
+        // Equal where the full load governs. A lighter combination can only add to it.
+        expect([c.key, (c.ratio ?? 0) - (worst.get(c.key) ?? 0) > -1e-6]).toEqual([c.key, true]);
+        if (c.combination === "D + Lr" || c.combination === "D + S") expect([c.key, c.ratio]).toEqual([c.key, expect.closeTo(worst.get(c.key) ?? 0, 6)]);
+      }
+    }
+  });
+  it("puts suction on every span at once, as stated, and says that is all it tries", () => {
+    for (const [, o] of ways) {
+      const r = run({ windSuctionPsf: 30 }, o);
+      const { worst, each } = byHand("Wu", 0, 30, o, 3);
+      const all = each[each.length - 1]!;
+      for (const c of r.checks.filter((x) => x.ratio !== null)) expect([c.key, c.ratio]).toEqual([c.key, expect.closeTo(all.get(c.key) ?? NaN, 6)]);
+      // Suction on some spans and none on others, the severest placing there is, raises some checks a lot. It is not tried, so it has to be said.
+      const rise = Math.max(...r.checks.filter((c) => c.key.startsWith("inner_")).map((c) => (worst.get(c.key) ?? 0) / (c.ratio ?? 1)));
+      expect(rise).toBeGreaterThan(2);
+      expect(r.external.join()).toMatch(/every span at once/);
+    }
+  });
+});
+
 describe("a lap", () => {
   const lapped = (o: Partial<CfsPurlinInput> = {}) => solve({ joints: LAP, spansFt: [20, 20], loads: loads({ deadPsf: 20 }), service: [], ...o });
   it("takes the worse of the stiffest and least stiff lap, by the integral of a beam of changing stiffness", () => {
     const r = lapped({ joints: { ...LAP, leftFt: 1, rightFt: 1 } });
     const [w, L, t] = [100, 20, 1];
-    const least = leastLapStiffness(24 / 8);
+    const least = leastLapStiffness(24 / 8, "slotted_in_lap");
     expect(least).toBeLessThan(1);
     const moment = (k: number) => {
       let [top, bottom] = [0, 0];
@@ -240,6 +317,27 @@ describe("a lap", () => {
     const Mb = moment(least);
     expect(r.momentsLbFt.outer).toBeCloseTo((w * L / 2 - Mb / L) ** 2 / (2 * w), -1);
     expect(moment(2)).toBeGreaterThan(moment(1)); expect(Mb).toBeLessThan(moment(1));
+  });
+  it("takes its least stiffness under every published test found of that kind of hole", () => {
+    // Lap length over depth and the lowest stiffness measured at it, as a share of one section. Chung and Ho (2004), 26 tests with web bolts; Liu, Xu and Fox (2014), 42 with slots.
+    const round = [[1.2, 0.103], [1.6, 0.165], [2, 0.236], [2.4, 0.382], [3.6, 0.807], [4, 0.699], [4.8, 1.097], [6, 1.065]] as const;
+    const slots = [[2.67, 0.294], [3.2, 0.317], [3.83, 0.579], [4, 0.27], [4.83, 0.715], [5.8, 0.673], [7.25, 0.628]] as const;
+    for (const [z, k] of round) expect(leastLapStiffness(z, "standard")).toBeLessThanOrEqual(k + 1e-9);
+    for (const [z, k] of slots) { expect(leastLapStiffness(z, "slotted_in_lap")).toBeLessThanOrEqual(k + 1e-9); expect(leastLapStiffness(z, "slotted_in_lap")).toBeLessThanOrEqual(leastLapStiffness(z, "standard")); }
+    // Robertson and Kurt (1986) with bolts only finger tight: half of their fit for tight ones.
+    for (const half of [1.1, 2.06]) expect(leastLapStiffness(2 * half, "standard")).toBeLessThan(0.5 * 1.099 * (half - 0.374) ** 0.4);
+    expect(leastLapStiffness(0.5, "standard")).toBe(0.1); expect(leastLapStiffness(20, "slotted_in_lap")).toBe(1);
+  });
+  it("is never complete: its stiffness is provisional and its bolt holes are not worked out", () => {
+    for (const holes of ["standard", "slotted_in_lap"] as const) {
+      const r = lapped({ joints: { ...LAP, bolt: { ...LAP.bolt, holes } }, service: [{ name: "dead", factors: { D: 1 }, spanOver: 60, source: "Synthetic" }] });
+      expect(open(r)).toEqual(["lap_stiffness", "lap_holes"]); expect(r.complete).toBe(false); expect(r.passes).toBe(false);
+      expect(check(r, "lap_stiffness").how).toMatch(holes === "standard" ? /at 1\.00 of one/ : /at 0\.49 of one/);
+      expect(check(r, "lap_holes").how).toMatch(/block shear/); expect(/slotted webs/.test(check(r, "lap_holes").how)).toBe(holes === "slotted_in_lap");
+      // The numbers stay, to look into.
+      expect(r.worst).toBeGreaterThan(0); expect(r.reactions).toHaveLength(3);
+    }
+    expect(check(lapped({ joints: { ...LAP, leftFt: 4, rightFt: 4 } }), "lap_stiffness").how).toMatch(/outside the sizes tested/);
   });
   it("shares its moment so each section, its bolts and its shear balance", () => {
     const r = lapped({ joints: { ...LAP, leftFt: 2.5, rightFt: 2 } });
@@ -260,7 +358,11 @@ describe("a lap", () => {
     expect(Math.abs(r.momentsLbFt.inner / 13_100 - 1)).toBeLessThan(0.02);
     expect(Math.abs((check(r, "inner_span 1").demand ?? 0) / 8030 - 1)).toBeLessThan(0.02);
     // Published 7,900. The least stiff lap sends more to the span, which is the safe way round.
-    expect(r.momentsLbFt.outer).toBeGreaterThan(7900); expect(r.momentsLbFt.outer).toBeLessThan(1.1 * 7900);
+    expect(r.momentsLbFt.outer).toBeGreaterThan(7900); expect(r.momentsLbFt.outer).toBeLessThan(1.25 * 7900);
+    // All of the difference is the least stiff lap. Taken fully stiff, as the bulletin takes it, the end span is within 1%.
+    expect(check(r, "lap_stiffness").how).toMatch(/12,950 or 10,169 lb-ft pressing the inner flange, 7,964 or 9,060 the outer/);
+    const round = lapped({ sections: [ends, { ...ends, name: "in", thicknessIn: 0.084 }], spanSections: [0, 1, 1, 0], spansFt: [25, 25, 25, 25], joints: [lap(2, 3), lap(3, 3), lap(3, 2)].map((j) => ({ ...j, bolt: { ...j.bolt, holes: "standard" as const } })), loads: loads({ deadPsf: 35 }) });
+    expect(round.momentsLbFt.outer / 7900).toBeCloseTo(1.085, 2);
   });
   it("gives no moments or strengths for a lap no test here stands for, and says each reason", () => {
     const wrong = [[{ ...LAP, leftFt: 0.8 }, /1\.5 depths/], [{ ...LAP, nested: false }, /nested/], [{ ...LAP, boltsEachEnd: 1 }, /two web bolts/], [{ ...LAP, flangeBolts: 0 }, /flanges/], [{ ...LAP, leftFt: 15, rightFt: 15 }, null]] as const;
@@ -307,7 +409,34 @@ describe("what governs", () => {
   });
 });
 
+describe("bolt holes", () => {
+  const through = { joints: "through", spansFt: [20, 20], loads: loads({ deadPsf: 10 }), service: [{ name: "dead", factors: { D: 1 }, spanOver: 60, source: "Synthetic" }] } as const;
+  const support = { on: "flange", bearingIn: 4, fastened: true, upLb: 5000, source: "Synthetic clip", heldBy: "Synthetic" } as const;
+  const of = (s: object) => open(solve({ ...through, spansFt: [20, 20], service: [...through.service], supports: { ...support, ...s } }));
+  it("stay open where the section bends over a support, unless it is said to have none", () => {
+    expect(of({})).toEqual(["support_holes"]); expect(of({ holes: "bolted" })).toEqual(["support_holes"]);
+    expect(of({ holes: "none" })).toEqual([]); expect(of({ fastened: false })).toEqual([]);
+    expect(of({ on: "web", bearingIn: undefined, fastened: false, downLb: 5000 })).toEqual(["support_holes"]);
+    // Nothing bends at the ends of simple spans.
+    expect(open(solve({ joints: "meet", spansFt: [20, 20] }))).toEqual([]);
+  });
+  it("stay open at the bridging the same way", () => {
+    const at = (holes?: "none" | "bolted") => open(solve({ restraint: { panel: PANEL, bridging: { perSpan: 1, kind: "sag_rod", eachFlangeLb: 900, basis: "calculated", source: "Synthetic", anchorage: "Synthetic", ...(holes ? { holes } : {}) } } }));
+    expect(at()).toEqual(["bridging_holes"]); expect(at("bolted")).toEqual(["bridging_holes"]); expect(at("none")).toEqual([]);
+  });
+});
+
 describe("evidence", () => {
+  it("names the assumption that a change of sign braces the flange, and whose it is, on each check it changes", () => {
+    const o = { joints: "through", spansFt: [20, 20], loads: loads({ deadPsf: 15 }) } as const;
+    const at = (inflection: boolean) => solve({ ...o, spansFt: [20, 20], restraint: { panel: PANEL, ...(inflection ? { inflection: { source: "Synthetic design basis" } } : {}) } });
+    const [without, using] = [at(false), at(true)];
+    expect(check(using, "inner_span 1").how).toMatch(/changes sign or at a lap, on Synthetic design basis, not an S100 rule/);
+    expect(using.external.join()).toMatch(/^.*Assumed: the compressed flange is braced where the moment changes sign/);
+    expect(check(without, "inner_span 1").how).not.toMatch(/changes sign/); expect(check(without, "inner_span 1").how).toMatch(/20\.00 ft unbraced/);
+    expect(check(without, "inner_span 1").capacity).toBeLessThan(check(using, "inner_span 1").capacity ?? 0);
+    expect(check(using, "outer_span 1").how).toMatch(/held all along by the panel, on Synthetic panel test/);
+  });
   it("counts no panel, brace or support hold that isn't backed", () => {
     const bare = solve({ restraint: {}, supports: { on: "flange", bearingIn: 4, fastened: true } });
     expect(open(bare)).toEqual(expect.arrayContaining(["support_held", "held"])); expect(bare.passes).toBe(false);
