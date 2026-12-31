@@ -3784,6 +3784,7 @@ export default defineScript({
           governs_minimum: false,
           base_shear_kip: 111.2,
           base_overturning_moment_kip_ft: 3444.26,
+          reference_cases: 4,
         },
       },
       {
