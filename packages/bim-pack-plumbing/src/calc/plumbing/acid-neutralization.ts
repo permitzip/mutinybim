@@ -91,7 +91,7 @@ const CITE_EPA_403: Citation = {
   code: "EPA 40 CFR",
   edition: null,
   clause: "403.5(b)(2)",
-  detail: "POTW pretreatment discharge prohibition on corrosive pH (standard 5.5–9.5 or local 6.0–9.0)",
+  detail: "Corrosive structural damage prohibited. Discharge below pH 5.0 prohibited unless the works is specifically designed for it. Verify local limits.",
   text: "EPA 40 CFR 403.5(b)(2): POTW corrosive discharge pH limit",
 };
 
@@ -183,13 +183,17 @@ export const acidNeutralizationInputSchema = z
       .optional()
       .default(2.5)
       .describe("Design influent acid waste pH (0.5..6.5; default 2.5)."),
+    titratable_acidity_mg_l_as_caco3: z.number().positive().max(1_000_000).optional()
+      .describe("Titratable acidity to the project endpoint (mg/L as CaCO3). Used for bed consumption when provided."),
+    measured_effluent_ph: z.number().min(0).max(14).optional()
+      .describe("Effluent sample pH for an independent check against the project minimum."),
     target_min_effluent_ph: z
       .number()
       .min(5.0)
       .max(6.9)
       .optional()
       .default(5.5)
-      .describe("Minimum compliant POTW discharge pH (default 5.5 per EPA 40 CFR 403.5(b)(2); use 6.0 for strict local limits)."),
+      .describe("Project minimum discharge pH (default 5.5). Check local limits and acceptance conditions."),
     min_contact_time_min: z
       .number()
       .min(5)
@@ -270,7 +274,7 @@ export const acidNeutralizationInputSchema = z
       .positive()
       .max(12)
       .optional()
-      .describe("Provided acid-resistant vent pipe diameter (in.). Defaults to code minimum (2.0 in. central basin, 1.5 in. point-of-use)."),
+      .describe("Provided acid-resistant vent pipe diameter (in.). Uses a preliminary allowance (2.0 in. central basin, 1.5 in. point-of-use)."),
   })
   .strict();
 
@@ -335,6 +339,7 @@ export interface AcidNeutralizationLimestoneSummary {
   readonly initialChargeLb: number;
   readonly effectiveCaco3Lb: number;
   readonly influentHPlusMolPerL: number;
+  readonly titratableAcidityMgLAsCaCO3: number | null;
   readonly dailyHEquivalents: number;
   readonly dailyLimestoneLb: number;
   readonly annualLimestoneLb: number;
@@ -352,6 +357,8 @@ export interface AcidNeutralizationCompliance {
   readonly contactTimeOk: boolean;
   readonly limestonePurityOk: boolean;
   readonly ventOk: boolean;
+  readonly measuredEffluentPh: number | null;
+  readonly sampleMeetsMinimum: boolean | null;
   readonly effluentPhOk: boolean;
   readonly overallPass: boolean;
   readonly status: "PASS" | "FAIL";
@@ -529,7 +536,12 @@ export function runAcidNeutralization(rawInput: AcidNeutralizationInput): CalcOu
   const effectiveCaco3Lb = initialChargeLb * (input.limestone_purity_pct / 100);
 
   const influentHPlusMolPerL = 10 ** -input.influent_ph;
-  const dailyHEquivalents = dailyAcidWasteGal * LITERS_PER_GAL * influentHPlusMolPerL;
+  // A pH reading alone misses buffered acidity. The measured titration already includes free acid.
+  const titratableAcidityMgLAsCaCO3 = input.titratable_acidity_mg_l_as_caco3 ?? null;
+  const eqPerLiter = titratableAcidityMgLAsCaCO3 === null
+    ? influentHPlusMolPerL
+    : titratableAcidityMgLAsCaCO3 / (1000 * CACO3_GRAMS_PER_EQ);
+  const dailyHEquivalents = dailyAcidWasteGal * LITERS_PER_GAL * eqPerLiter;
   const dailyPureCaco3Grams = dailyHEquivalents * CACO3_GRAMS_PER_EQ;
   const dailyLimestoneLb = dailyPureCaco3Grams / GRAMS_PER_LB / (input.limestone_purity_pct / 100);
   const annualLimestoneLb = dailyLimestoneLb * input.operating_days_per_year;
@@ -550,12 +562,25 @@ export function runAcidNeutralization(rawInput: AcidNeutralizationInput): CalcOu
   const limestonePurityOk = input.limestone_purity_pct >= MIN_LIMESTONE_PURITY_PCT;
   const ventOk = ventDiameterIn >= minVentDiameterIn - 1e-6;
   const effluentPhOk = estimatedEffluentPh >= input.target_min_effluent_ph - 1e-6;
-  const overallPass = volumeOk && contactTimeOk && limestonePurityOk && ventOk && effluentPhOk;
+  const measuredEffluentPh = input.measured_effluent_ph ?? null;
+  const sampleMeetsMinimum = measuredEffluentPh === null ? null : measuredEffluentPh >= input.target_min_effluent_ph;
+  const overallPass = volumeOk && contactTimeOk && limestonePurityOk && ventOk && effluentPhOk && sampleMeetsMinimum !== false;
   const status: "PASS" | "FAIL" = overallPass ? "PASS" : "FAIL";
 
   // Warnings & Issues
   const warnings: string[] = [];
   const issues: CalcIssue[] = [];
+
+  if (titratableAcidityMgLAsCaCO3 === null) {
+    warnings.push("The free-acid estimate can understate bed consumption in buffered waste. Enter titratable acidity before planning recharge.");
+  }
+  if (sampleMeetsMinimum === null) {
+    warnings.push("No effluent sample. The modeled pH is a sizing estimate only. Measure the outlet and verify all local discharge limits.");
+  } else if (!sampleMeetsMinimum) {
+    const message = "Measured effluent pH is below the project minimum. Review treatment before discharge.";
+    warnings.push(message);
+    issues.push({ severity: "warning", message, cite: [CITE_EPA_403] });
+  }
 
   if (!volumeOk) {
     const recText =
@@ -574,7 +599,7 @@ export function runAcidNeutralization(rawInput: AcidNeutralizationInput): CalcOu
   }
 
   if (!effluentPhOk) {
-    const msg = `Estimated effluent pH (${round(estimatedEffluentPh, 2)}) is below the ${round(input.target_min_effluent_ph, 2)} POTW minimum discharge limit.`;
+    const msg = `Estimated effluent pH (${round(estimatedEffluentPh, 2)}) is below the ${round(input.target_min_effluent_ph, 2)} project minimum discharge limit.`;
     warnings.push(msg);
     issues.push({ severity: "warning", message: msg, cite: [CITE_EPA_403, CITE_IPC_803_2] });
   }
@@ -627,13 +652,15 @@ export function runAcidNeutralization(rawInput: AcidNeutralizationInput): CalcOu
 
   const assumptions: string[] = [
     `Effective liquid void ratio = 1 - ${round(input.limestone_fill_fraction, 2)} * (1 - ${round(input.limestone_bed_void_fraction, 2)}) = ${round(effectiveVoidRatio, 4)}.`,
-    `Stoichiometric CaCO3 consumption assumes monoprotic H+ neutralization at 50 g CaCO3/eq (pH ${round(input.influent_ph, 2)} -> [H+] = ${influentHPlusMolPerL.toExponential(3)} mol/L) with 30% bed depletion recharge threshold.`,
+    titratableAcidityMgLAsCaCO3 !== null
+      ? `Bed demand uses titratable acidity of ${titratableAcidityMgLAsCaCO3} mg/L as CaCO3 to the project endpoint.`
+      : `Stoichiometric CaCO3 consumption assumes monoprotic H+ neutralization at 50 g CaCO3/eq (pH ${round(input.influent_ph, 2)} -> [H+] = ${influentHPlusMolPerL.toExponential(3)} mol/L) with 30% bed depletion recharge threshold.`,
     `Passive limestone chip beds neutralize strong mineral acids (HCl, HNO3, dilute H2SO4) only; organic solvents, heavy metals, and alkaline/caustic streams require separate collection or active pH control.`,
     ACID_PIPING_MATERIAL_NOTE,
   ];
   if (ventAssumedDefault) {
     assumptions.push(
-      `Vent diameter defaulted to the ${round(minVentDiameterIn, 2)} in. code minimum for ${input.system_mode === "point_of_use" ? "point-of-use" : "central basin"} installations.`,
+      `Vent diameter defaulted to the ${round(minVentDiameterIn, 2)} in. screening allowance for ${input.system_mode === "point_of_use" ? "point-of-use" : "central basin"} installations.`,
     );
   }
 
@@ -662,9 +689,9 @@ export function runAcidNeutralization(rawInput: AcidNeutralizationInput): CalcOu
     { key: "contact_time_ok", label: "Actual HRT meets minimum contact time", value: contactTimeOk, unit: null, cite: [CITE_ASPE_VOL2] },
     { key: "limestone_purity_ok", label: "Limestone chip purity >= 90% CaCO3", value: limestonePurityOk, unit: null, cite: [CITE_ASPE_VOL2] },
     { key: "vent_ok", label: "Acid-resistant vent meets minimum diameter", value: ventOk, unit: null, cite: [CITE_IPC_803_2, CITE_IPC_702_6] },
-    { key: "effluent_ph_ok", label: "Estimated effluent pH meets POTW minimum", value: effluentPhOk, unit: null, cite: [CITE_EPA_403] },
-    { key: "overall_pass", label: "Overall acid neutralization compliance", value: overallPass, unit: null, cite: [CITE_IPC_803_2, CITE_EPA_403] },
-    { key: "status", label: "Compliance status", value: status, unit: null, cite: [CITE_IPC_803_2, CITE_EPA_403] },
+    { key: "effluent_ph_ok", label: "Estimated pH meets the project minimum", value: effluentPhOk, unit: null, cite: [CITE_EPA_403] },
+    { key: "overall_pass", label: "Basin sizing and supplied sample checks", value: overallPass, unit: null, cite: [CITE_IPC_803_2, CITE_EPA_403] },
+    { key: "status", label: "Sizing status, verify local discharge acceptance", value: status, unit: null, cite: [CITE_IPC_803_2, CITE_EPA_403] },
   ];
 
   const steps: CalcStep[] = [
@@ -742,6 +769,7 @@ export function runAcidNeutralization(rawInput: AcidNeutralizationInput): CalcOu
       bedVolumeFt3,
       initialChargeLb,
       effectiveCaco3Lb,
+      titratableAcidityMgLAsCaCO3,
       influentHPlusMolPerL,
       dailyHEquivalents,
       dailyLimestoneLb,
@@ -759,6 +787,8 @@ export function runAcidNeutralization(rawInput: AcidNeutralizationInput): CalcOu
       contactTimeOk,
       limestonePurityOk,
       ventOk,
+      measuredEffluentPh,
+      sampleMeetsMinimum,
       effluentPhOk,
       overallPass,
       status,

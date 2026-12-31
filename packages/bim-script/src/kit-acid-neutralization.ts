@@ -39,7 +39,11 @@ export interface AcidNeutralizationSpec {
   readonly simultaneous_use_factor?: number;
   /** Influent acid waste pH (0.5..6.5; default 2.5). */
   readonly influent_ph?: number;
-  /** Minimum compliant POTW discharge pH (default 5.5 per EPA 40 CFR 403.5(b)(2), or 6.0 strict). */
+  /** Measured acidity titrated to the project endpoint, in mg/L as CaCO3. Overrides free H+ for bed demand. */
+  readonly titratable_acidity_mg_l_as_caco3?: number;
+  /** Field sample compared separately with the project minimum. */
+  readonly measured_effluent_ph?: number;
+  /** Project minimum pH (default 5.5). Verify local limits. */
   readonly target_min_effluent_ph?: number;
   /** Optional override for minimum hydraulic retention time (minutes). */
   readonly min_contact_time_min?: number;
@@ -118,6 +122,7 @@ export interface AcidNeutralizationLimestoneOutput {
   readonly initialChargeLb: number;
   readonly effectiveCaco3Lb: number;
   readonly influentHPlusMolPerL: number;
+  readonly titratableAcidityMgLAsCaCO3: number | null;
   readonly dailyHEquivalents: number;
   readonly dailyLimestoneLb: number;
   readonly annualLimestoneLb: number;
@@ -135,6 +140,8 @@ export interface AcidNeutralizationComplianceOutput {
   readonly contactTimeOk: boolean;
   readonly limestonePurityOk: boolean;
   readonly ventOk: boolean;
+  readonly measuredEffluentPh: number | null;
+  readonly sampleMeetsMinimum: boolean | null;
   readonly effluentPhOk: boolean;
   readonly overallPass: boolean;
   readonly status: "PASS" | "FAIL";
@@ -198,6 +205,8 @@ const ACID_NEUTRALIZATION_OPTIONS = knownOptionKeys<AcidNeutralizationSpec>({
   diversity_factor: true,
   simultaneous_use_factor: true,
   influent_ph: true,
+  titratable_acidity_mg_l_as_caco3: true,
+  measured_effluent_ph: true,
   target_min_effluent_ph: true,
   min_contact_time_min: true,
   daily_acid_waste_gal: true,

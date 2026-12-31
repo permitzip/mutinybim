@@ -193,7 +193,7 @@ export function acidNeutralizationSheetSpec(
       "Estimated effluent pH",
       "1",
       round(sizing.estimatedEffluentPh, 2),
-      `POTW limit >= ${fmt(sizing.targetMinEffluentPh, 1)} (${okLabel(compliance.effluentPhOk)})`,
+      `Project target >= ${fmt(sizing.targetMinEffluentPh, 1)} (${okLabel(compliance.effluentPhOk)})`,
       2,
     ),
   ];
@@ -213,6 +213,7 @@ export function acidNeutralizationSheetSpec(
     ["Limestone Bed Fill Volume", `${fmt(limestone.bedVolumeGal, 1)} gal (${fmt(limestone.bedVolumeFt3, 2)} ft3)`],
     ["Initial Limestone Charge Weight", `${fmt(limestone.initialChargeLb, 1)} lb (${fmt(limestone.effectiveCaco3Lb, 1)} lb CaCO3)`],
     ["Chip Specification", `${fmt(limestone.purityPct, 1)}% CaCO3, ${fmt(limestone.chipSizeIn, 1)} in. nominal, ${fmt(limestone.bulkDensityLbPerFt3, 0)} lb/ft3`],
+    ["Bed demand basis", limestone.titratableAcidityMgLAsCaCO3 === null ? "Free acid only. Verify by titration." : `${limestone.titratableAcidityMgLAsCaCO3} mg/L as CaCO3 (titrated)`],
     ["Daily Acid Waste Volume", `${fmt(flow.dailyAcidWasteGal, 1)} gpd (${fmt(limestone.dailyHEquivalents, 2)} eq H+/day)`],
     ["Stoichiometric Limestone Consumption", `${fmt(limestone.dailyLimestoneLb, 2)} lb/day; ${fmt(limestone.annualLimestoneLb, 1)} lb/yr`],
     ["Estimated Recharge Interval (30% Depletion)", `${fmt(limestone.rechargeIntervalMonths, 1)} months (inspect annually)`],
@@ -225,7 +226,8 @@ export function acidNeutralizationSheetSpec(
     ["Acid-Resistant Vent Diameter", `${fmt(compliance.ventDiameterIn, 2)} vs min ${fmt(compliance.minVentDiameterIn, 2)} in.`, okLabel(compliance.ventOk)],
     ["Estimated Effluent Discharge pH", `pH ${fmt(sizing.estimatedEffluentPh, 2)} vs min ${fmt(sizing.targetMinEffluentPh, 2)}`, okLabel(compliance.effluentPhOk)],
     ["pH Monitoring / Sampling Port", compliance.phMonitoringPortRequired ? "Required (central >= 55 gal or pH < 2.0)" : "Recommended grab-sample port", compliance.phMonitoringPortRequired ? "REQUIRED" : "OPTIONAL"],
-    ["Overall Neutralization Status", "IPC 803.2, ASPE Vol. 2, EPA 40 CFR 403.5", compliance.status],
+    ["Sample vs project minimum", compliance.measuredEffluentPh === null ? "No outlet sample" : `pH ${compliance.measuredEffluentPh}`, compliance.sampleMeetsMinimum === null ? "UNKNOWN" : okLabel(compliance.sampleMeetsMinimum)],
+    ["Sizing checks", "Verify local discharge acceptance", compliance.status],
   ];
 
   const sections = [
@@ -273,7 +275,7 @@ export function acidNeutralizationSheetSpec(
       { section: "IPC §803.2", edition: "2021", note: "Neutralizing device required for corrosive liquids prior to sanitary discharge" },
       { section: "IPC §702.6", edition: "2021", note: "Corrosion-resistant chemical waste/vent piping (borosilicate glass, FRPP, PVDF, high-silicon cast iron)" },
       { section: "ASPE Vol. 2", note: "Lab acid neutralization basin HRT (15/30/60 min), sink table, 1-3 in. >= 90% CaCO3 limestone chips" },
-      { section: "EPA 40 CFR 403.5(b)(2)", note: "POTW corrosive pH discharge limit (default min pH 5.5; verify local POTW limit)" },
+      { section: "EPA 40 CFR 403.5(b)(2)", note: "Below pH 5.0 prohibited unless works specifically designed for it. Check local rules." },
     ],
     sections,
     result: { key: "hrt_margin", label: `Retention time margin (${compliance.status}) [min]` },

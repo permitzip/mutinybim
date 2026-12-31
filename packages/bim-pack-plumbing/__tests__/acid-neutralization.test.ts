@@ -262,3 +262,19 @@ describe("plumbing.acid_neutralization live calc sheet block", () => {
     expect(rendered.text).toContain("Section: Engineering Notes & Warnings");
   });
 });
+
+it("counts measured acidity once and keeps a low outlet sample from passing", () => {
+  const load = { ...ACID_NEUTRALIZATION_EXAMPLE, daily_acid_waste_gal: 100, limestone_purity_pct: 100 };
+  const estimate = runAcidNeutralization(load).detail;
+  expect(estimate.compliance.sampleMeetsMinimum).toBeNull();
+  expect(estimate.limestone.titratableAcidityMgLAsCaCO3).toBeNull();
+  const measured = runAcidNeutralization({ ...load, titratable_acidity_mg_l_as_caco3: 500, measured_effluent_ph: 4.9 }).detail;
+  expect(measured.limestone.dailyLimestoneLb).toBeCloseTo(100 * 3.785411784 * 0.5 / 453.59237, 8);
+  expect(measured.limestone.dailyLimestoneLb).toBeGreaterThan(estimate.limestone.dailyLimestoneLb);
+  expect(measured.sizing.estimatedEffluentPh).toEqual(estimate.sizing.estimatedEffluentPh);
+  expect(measured.compliance.effluentPhOk).toBe(true);
+  expect(measured.compliance.sampleMeetsMinimum).toBe(false);
+  expect(measured.compliance.overallPass).toBe(false);
+  expect(runAcidNeutralization({ ...load, measured_effluent_ph: 5.5 }).detail.compliance.sampleMeetsMinimum).toBe(true);
+  expect(() => runAcidNeutralization({ ...load, titratable_acidity_mg_l_as_caco3: -1 })).toThrow();
+});
