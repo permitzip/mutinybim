@@ -169,7 +169,7 @@ import {
 } from "@permitzip/bim-pack-civil";
 import { unitAirPath } from "@permitzip/bim-pack-thermal";
 import { LIGHTING_FIXTURE_SCHEDULE, branchWireSettingsCommand, conduitFill, conduitFillReader, conduitInternalAreas, conduitOutsideDiameterMm, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modeledSupplyPaths } from "@permitzip/bim-pack-electrical";
-import { convert, measureIn, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
+import { convert, measureIn, parseQuantity, PROFILE_METRIC_MM, qty, to } from "@permitzip/bim-units";
 import { officeReceptacleMinimum2020, SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
   AIR_DEVICE_SCHEDULE,
@@ -622,6 +622,7 @@ import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseSeismicBaseShearSheet } from "./showcase-seismic-base-shear";
 import { showcaseLateralCalcsSheets } from "./showcase-lateral-calcs";
+import { showcaseRcBeamTorsionSheet } from "./showcase-rc-beam-torsion";
 import { velocityPlans, velocitySheet } from "./showcase-velocity-playback";
 import { showcaseTracerPlans, showcaseTracerSheet } from "./showcase-tracer";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
@@ -5124,7 +5125,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models for the wall below. The screen matches, the post is new. Use reconcile-branch to preview a review branch. Check hosted devices first." }] },
+        { runs: [{ text: "Run reconcile-models for the wall below. The screen matches, the post is new. Use reconcile-branch to compare a shared model. Only an owned source can create a branch." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -5984,7 +5985,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "A demand profile is the set of rules that turns everything connected below a panel into its calculated load. All four schedules read panel HP-1; only the rules differ. Each schedule names the rules it used." }] },
         { runs: [{ text: "Left: the NEC 2023 standard method. Right: the same method with the hospital lighting demand steps, so only the lighting line and the total change. Below left, a project profile changes the lighting line and records why. Below right, the same estimates appear as inventory only, with sizing withheld. A schedule's Demand figures setting lists every registered rule set and every profile saved in the project." }] },
         { runs: [{ text: "SHOWCASE EXERCISE: A PROJECT PROFILE", bold: true }] },
-        { runs: [{ text: "Run the demand-profile example, or read HP-1 with ctx.read(\"electrical.loads\", { panel: \"HP-1\", nec_edition: \"2023\", profile }). Give a profile derived from nec-2023 with one line changed and a reason; the reason prints as that line's citation. Nothing is saved by the read. To keep one, save it as a demand_profile catalog record: its name is what a schedule stores." }] },
+        { runs: [{ text: "Run the demand-profile example, or read HP-1 with ctx.read(\"electrical.loads\", { panel: \"HP-1\", nec_edition: \"2023\", profile }). Give a profile derived from nec-2023 with one line changed and a reason; the reason prints as that line's citation. A misspelled option or profile field is refused by name. Nothing is saved by the read. To keep one, save it as a demand_profile catalog record: its name is what a schedule stores." }] },
         { runs: [{ text: "A panel can also name its own profile with a reason (select the panel; in its Electrical properties, the Demand profile control takes the profile and its reason). Panel LP-1 does: its schedule on E-101 prints the profile and the reason. Without a reason the profile is not used, and the schedule says so. Demand facts typed on a panel feed a profile that reads them. They are written like floor_area=120; laundry_circuits=1 (made-up example values; no Showcase panel sets any)." }] },
         { runs: [{ text: `Office building example  /  NEC 2020 220.14(I), (K)  /  1,000 ft² and four duplex yokes give ${Math.round(officeReceptacleMinimum2020(measure("area", 1000, "ft2"), 4).minimumVa)} VA before demand. Verify rates. Run office-receptacles.` }] },
         { runs: [{ text: `Separate school example  /  NEC 2020 Table 220.12  /  1,000 ft² gives ${schoolLightingVaPer1000Ft2()} VA minimum including continuous loading. Verify the adopted rate. Run school-lighting to check another area.` }] },
@@ -6948,6 +6949,10 @@ function buildShowcase(modelId: string): ModelState {
 
   // Solve live FHWA HEC-22 10-yr hydraulics on the Showcase storm network and generate live HGL/EGL profile overlays (Issue #316).
   const showcaseHydraulics = solveStormHydraulics(m.elements, { returnPeriodYr: 10, useIdf: true });
+  // The same pipes with rainfall depths given in place of the built-in table. These depths are made up too.
+  const givenDepths = [{ durationMin: 5, depthIn: 0.6 }, { durationMin: 10, depthIn: 0.95 }, { durationMin: 60, depthIn: 2.2 }];
+  const givenHydraulics = solveStormHydraulics(m.elements, { returnPeriodYr: 10, rainfallDepths: givenDepths.map((d) => ({ durationMin: d.durationMin, depth: qty("length", d.depthIn, "in") })) });
+  const outfallFlow = (solved: typeof showcaseHydraulics) => `${(solved.structures.find((s) => s.id === "of-1")?.accumQ ?? NaN).toFixed(2)} cfs`;
   const lineAHydraulicSeries = stormProfileHydraulicSeries(
     showcaseHydraulics,
     { "ci-1": Math.round(10 * FT), "smh-1": Math.round(64 * FT), "of-1": Math.round(82 * FT) },
@@ -7816,6 +7821,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `VOLUME RESIDUAL: ${showcaseDetention.detail.routing.volumeBalanceResidualFt3.toExponential(2)} ft³   |   20 ft³ TEST BASIN: ${storageTrial}` }] },
         { runs: [{ text: `NEAR-DRY CHAMBER TEST (SEPARATE FROM SITE): PEAK STORAGE ${chamberControl.maxStorageFt3.toFixed(3)} ft³   |   PEAK FLOW ${chamberControl.peakOutflowCfs.toFixed(6)} cfs` }] },
         { runs: [{ text: `OUTFALL RIPRAP APRON (FHWA HEC-14, 18" RCP): L = ${showcaseApron.apronLengthFt.toFixed(1)} ft, W = ${showcaseApron.upstreamWidthFt.toFixed(1)}' to ${showcaseApron.downstreamWidthFt.toFixed(1)}', D50 = ${showcaseApron.d50In.toFixed(1)}" (${showcaseApron.riprapClass})` }] },
+        { runs: [{ text: `10-YR FLOW AT OF-1: ${outfallFlow(showcaseHydraulics)} FROM THE BUILT-IN RAINFALL TABLE   |   ${outfallFlow(givenHydraulics)} FROM GIVEN DEPTHS OF ${givenDepths.map((d) => `${d.depthIn.toFixed(2)} in / ${d.durationMin} MIN`).join(", ")} (BOTH MADE UP)` }] },
         { runs: [{ text: "NOTE: Preliminary hydraulic & detention calculations. Not for permit." }] },
       ],
     },
@@ -10473,6 +10479,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSeismicBaseShearSheet());
   // S-702 & S-703 (#2318): ASCE 7-22 Ch. 27 wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear live blocks.
   m = runCmds(m, showcaseLateralCalcsSheets());
+  // S-705: a torsion check that leaves out a flange too thin to help, and says so (struct.rc_beam_torsion).
+  m = runCmds(m, showcaseRcBeamTorsionSheet());
   // M-330: live annual energy performance and two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
   m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.

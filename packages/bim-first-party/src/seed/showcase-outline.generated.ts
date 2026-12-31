@@ -567,6 +567,7 @@ export const SHOWCASE_OUTLINE_ROWS: {
     ["S-701","SEISMIC BASE SHEAR (ASCE 7-22 ELF)"],
     ["S-702","WIND MWFRS PRESSURES"],
     ["S-703","DIAPHRAGM AND SHEAR WALL"],
+    ["S-705","CONCRETE BEAM TORSION"],
   ],
   pins: [],
 };

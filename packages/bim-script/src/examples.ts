@@ -708,7 +708,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws a level domestic-water offset with a continuous 45 degree PEX field bend at 8 times the outside diameter and a tangent diagram on P-904. Set rise to use a jointed elbow and try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
     topics: ["pipe", "pipe plan offset", "PEX field bend", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
   { name: "reconcile-branch", title: "Preview a reconciliation branch",
-    builds: "Prepare a hosted model comparison and a pinned keep, adopt or defer selection for approval. The example itself opens no second model.",
+    builds: "Prepare a shared model comparison and a pinned selection. Only a source you own can offer branch creation. The example itself opens no second model.",
     topics: ["branches.reconcileModel", "host.reconciliation", "reconcile into a branch", "independent models"] },
   { name: "reconcile-models", title: "Match independent model objects", fixture: "showcase",
     builds: "Compare an independent screen and post against the native wall on G-058. Inspect candidates without editing.",
@@ -766,7 +766,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
   { name: "construction-cost", title: "Review construction cost assumptions before a meeting", fixture: "showcase",
-    builds: "Read gross floor area and extend private labor and material allowances in cents per square metre. With no rates the report asks for inputs. Nothing is published.",
+    builds: "Price Showcase door D104 with a sample JSON price book for the construction cost ribbon. Separately extend labor and material allowances by gross floor area. Nothing is published.",
     topics: ["cost.constructionAllowances", "cost.constructionSummary", "cost of construction", "trade costs", "labor", "MEP", "RFP"] },
   { name: "meeting-link", title: "Preview a booking page and request a Mutiny Meet link", fixture: "showcase",
     builds: "Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.",
@@ -2721,6 +2721,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.reviewCadastralParcels", "cadastral", "parcels", "lot consolidation", "survey file", "geojson", "featurecollection", "C-140"],
   },
   {
+    name: "terrain-benchmarks",
+    title: "Compare terrain with surveyed benchmarks",
+    builds: "Makes a synthetic site and a sloping terrain, then compares them with building.compareBenchmarksWithTerrain: one benchmark is 4.2 m under the terrain, one agrees and one is off the edge. The same terrain stated in EGM2008 isn't compared with NAVD88 benchmarks. On a model that already has a site it stops and changes nothing.",
+    topics: ["building.compareBenchmarksWithTerrain", "terrain", "benchmark", "dem", "vertical datum", "survey", "civil"],
+  },
+  {
     name: "survey-control",
     title: "Check a received survey control list against the saved benchmarks (C-134)",
     builds: "Compares a made-up owner's control list (EPSG:2283, NAD83, NAVD88, US survey feet) with the site's saved benchmarks: BM-2 matches, BM-3 is 30 mm off, CP-10 is new and BM-4 came in international feet, so it is not compared. Stages CP-10 as a site benchmark, saved only when the run is applied. On a new model it first saves the same made-up site frame.",
@@ -3062,6 +3068,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Cold-formed steel walls and joists",
     builds: "A small room framed in cold-formed steel, with one wall in wood: studs, track, headers, jacks, kings, cripples and channel bridging worked out from each wall and its door and window, steel floor joists and their gravity path, member checks to AISI S100-16 from stated SAMPLE loads, sections compared, and an acceptance recorded for those loads.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "bridging", "punchout", "cut list", "joist", "screw"],
+  },
+  {
+    name: "steel-framing-options",
+    title: "Lighter cold-formed steel framing, compared",
+    builds: "A wall with a door, a floor with a hole and a gable roof in cold-formed steel, each compared among listed sections, spacings and ridge sizes by the weight of all its steel and checked to AISI S100-16 from stated SAMPLE loads. The lightest that passes is previewed and put on the wall and the roof, the floor keeps what it has, and the wall compared with nothing carried over stays incomplete.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "optimize", "lightest", "weight", "alternatives", "spacing", "stud", "joist", "rafter", "ridge", "preview", "apply"],
   },
   {
     name: "steel-floor-framing",
