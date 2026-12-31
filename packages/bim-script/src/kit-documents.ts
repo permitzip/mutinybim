@@ -1396,6 +1396,8 @@ export interface Crop3dSpec {
 
 /** A saved 3D view with optional camera (`fovDeg`, `lookFrom`, `eye`/`target`), projection, and 3D crop box. */
 export interface View3dSpec extends Camera3dSpec {
+  /** A project image and its original Walk position. This supplies the camera. */
+  readonly walkPhoto?: NonNullable<ViewProps["walkPhoto"]>;
   /** Per-link display keyed by link or model ID. Explicit category visibility includes that category overhead in printed 3D views. */
   readonly references?: Extract<Command, { type: "create_3d_view" }>["references"];
   readonly name: string;
@@ -2221,6 +2223,8 @@ export interface PlanViewSpec {
   readonly viewBottom?: Measure;
   /** Plans: view depth below `viewBottom`. */
   readonly viewDepth?: Measure;
+  /** Floor plans: also draw this level's own equipment below `viewBottom` and its depth, and nothing from the floors below. Default false. */
+  readonly equipmentBelowBottom?: boolean;
   /** Coarse: all runs single-line schematic. Medium: duct double-line, pipe/conduit single-line schematic. Fine: all double-line, and at 1:50 or larger the joints between a cut wall's material layers. */
   readonly detailLevel?: DetailLevel;
   /** Visual style: wireframe, hidden_line, shaded, shaded_edges, realistic. */
@@ -2333,6 +2337,8 @@ export interface ViewChanges {
   readonly viewBottom?: Measure | null;
   /** Plans: view depth below `viewBottom`. */
   readonly viewDepth?: Measure;
+  /** Floor plans: also draw this level's own equipment below `viewBottom` and its depth, and nothing from the floors below. Default false. */
+  readonly equipmentBelowBottom?: boolean;
   /** Ceiling plans: draw floor-level doors, swings, fixtures, and casework below the cut plane screened for coordination. */
   readonly showFloorUnderlay?: boolean;
   /**
@@ -2436,7 +2442,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   level: true, markerLevelId: true,
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
+  viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, halftoneElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
@@ -2810,6 +2816,7 @@ export interface ViewTemplateSpec {
   readonly viewBottom?: Measure;
   readonly viewDepth?: Measure;
   readonly showFloorUnderlay?: boolean;
+  readonly equipmentBelowBottom?: boolean;
   readonly detailLevel?: DetailLevel;
   readonly visualStyle?: VisualStyle;
   /** Shaded styles: surfaces in their materials' colors (`material`, the default) or gray (`gray`). */
@@ -2944,6 +2951,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.viewBottom !== undefined ? { viewBottomMm: mm(spec.viewBottom, "View bottom") } : {}),
     ...(spec.viewDepth !== undefined ? { viewDepthMm: mm(spec.viewDepth, "View depth") } : {}),
     ...(spec.showFloorUnderlay !== undefined ? { showFloorUnderlay: spec.showFloorUnderlay } : {}),
+    ...(spec.equipmentBelowBottom !== undefined ? { equipmentBelowBottom: spec.equipmentBelowBottom } : {}),
     ...(spec.detailLevel !== undefined ? { detailLevel: spec.detailLevel } : {}),
     ...(spec.visualStyle !== undefined ? { visualStyle: spec.visualStyle } : {}),
     ...(spec.surfaceColors !== undefined ? { surfaceColors: spec.surfaceColors } : {}),
@@ -2982,7 +2990,7 @@ const HIDE_LATER_NAMES = { ...HIDE_CATEGORY_NAMES, hide: HIDE_AFTER, hiddenCateg
 
 const PLAN_VIEW_KEYS = {
   level: true, name: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
+  viewBottom: true, viewDepth: true, equipmentBelowBottom: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
   stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true, symbolScale: true, hide: true, hideElements: true,
   showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, crop: true, cropPolygon: true, viewTemplate: true,
   id: true,
@@ -2997,7 +3005,7 @@ const VERTICAL_VIEW_OPTIONS = knownOptionKeys<VerticalViewSpec>({
 const CAMERA_KEYS = { lookFrom: true, eye: true, target: true, up: true, fovDeg: true, orthoHeight: true, projection: true } as const;
 const CAMERA_OPTIONS = knownOptionKeys<Camera3dSpec>(CAMERA_KEYS);
 const VIEW_3D_OPTIONS = knownOptionKeys<View3dSpec>({
-  ...CAMERA_KEYS, references: true, name: true, fitElements: true, fitRegion: true, cropBox: true, cropView: true, showCropBox: true, id: true,
+  ...CAMERA_KEYS, walkPhoto: true, references: true, name: true, fitElements: true, fitRegion: true, cropBox: true, cropView: true, showCropBox: true, id: true,
 });
 type CropBox3dCorners = Extract<CropBox3dSpec, { readonly min: Point3Spec }>;
 const CROP_BOX_3D_CORNER_OPTIONS = knownOptionKeys<CropBox3dCorners>({ min: true, max: true });
@@ -3017,7 +3025,7 @@ const CROP_OPTIONS = knownOptionKeys<CropBoxSpec>({
 });
 const VIEW_TEMPLATE_OPTIONS = knownOptionKeys<ViewTemplateSpec>({
   id: true, name: true, description: true, viewTypes: true, locks: true, discipline: true, browserGroup: true, scale: true, cutHeight: true,
-  viewTop: true, viewTopRef: true, viewBottom: true, viewDepth: true, showFloorUnderlay: true, detailLevel: true, visualStyle: true,
+  viewTop: true, viewTopRef: true, viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, detailLevel: true, visualStyle: true,
   surfaceColors: true, showHiddenLines: true, hiddenLineCategories: true, cutPattern: true, cutFill: true, embeddedBeyond: true, lineWeights: true,
   showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true,
   symbolScale: true, hide: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, packProps: true,
@@ -3069,6 +3077,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.viewBottom !== undefined ? { viewBottomMm: mm(spec.viewBottom, "View bottom") } : {}),
     ...(spec.viewDepth !== undefined ? { viewDepthMm: mm(spec.viewDepth, "View depth") } : {}),
     ...(spec.showFloorUnderlay !== undefined ? { showFloorUnderlay: spec.showFloorUnderlay } : {}),
+    ...(spec.equipmentBelowBottom !== undefined ? { equipmentBelowBottom: spec.equipmentBelowBottom } : {}),
     ...(spec.detailLevel ? { detailLevel: spec.detailLevel } : {}),
     ...(spec.visualStyle ? { visualStyle: spec.visualStyle } : {}),
     ...(spec.surfaceColors !== undefined ? { surfaceColors: spec.surfaceColors } : {}),
@@ -4064,6 +4073,7 @@ export interface ViewSettingsReport {
     readonly viewBottomMm: number | null;
     readonly viewDepthMm: number | null;
     readonly showFloorUnderlay: boolean;
+    readonly equipmentBelowBottom: boolean;
     readonly effectiveLowMm: number | null;
     readonly effectiveHighMm: number | null;
     readonly autoTopDescription: string | null;
@@ -4837,6 +4847,13 @@ export const documents = {
           throw new ScriptRunError("documents.siteSummarySheet: site summary fits at most 3 options side by side alongside the baseline.");
         }
         const cmp = compareOptions(ctx, cmpSpec);
+        const toSiteOptionRow = (
+          row: typeof cmp.baseline,
+          carbon?: SiteSummaryCarbonRead | null,
+        ): SiteSummaryOptionsRead["baseline"] => {
+          const { carbon: _designCarbon, ...rest } = row;
+          return carbon ? { ...rest, carbon } : rest;
+        };
         if (carbonFactorSource) {
           const overlays = readDesignOptions(cmpSpec.options);
           const carbonByOption = new Map<string, SiteSummaryCarbonRead>();
@@ -4846,15 +4863,17 @@ export const documents = {
           }
           optionsRead = {
             basis: cmp.basis,
-            baseline: { ...cmp.baseline, ...(working.carbonRead ? { carbon: working.carbonRead } : {}) },
-            rows: cmp.rows.map((r) => {
-              const optionCarbon = carbonByOption.get(r.option);
-              return optionCarbon ? { ...r, carbon: optionCarbon } : r;
-            }),
+            baseline: toSiteOptionRow(cmp.baseline, working.carbonRead),
+            rows: cmp.rows.map((r) => toSiteOptionRow(r, carbonByOption.get(r.option))),
             warnings: cmp.warnings,
           };
         } else {
-          optionsRead = cmp;
+          optionsRead = {
+            basis: cmp.basis,
+            baseline: toSiteOptionRow(cmp.baseline),
+            rows: cmp.rows.map((r) => toSiteOptionRow(r)),
+            warnings: cmp.warnings,
+          };
         }
       } else if ("baseline" in rawOpt && "rows" in rawOpt && "basis" in rawOpt) {
         const cmp = rawOpt as SiteSummaryOptionsRead;
@@ -5164,7 +5183,7 @@ export const documents = {
   longLeadTimelineSchedule,
   /** Creates a live FF&E schedule: furniture by tag, item, item code and room, with vendor, finish, fabric, the vendor's size and a count. */
   ffeSchedule: ffeScheduleView,
-  /** One sheet per prefab pipe spool, each printing its cut list, fittings and joints live; optionally a spool schedule sheet. */
+  /** One sheet per prefab pipe or duct spool, each printing its cut list, fittings and joints live beside an annotated isometric; optionally a spool schedule sheet. */
   spoolSheets,
   /** Converts an ordered list of prefab spools (#2293) into an `#2288` install sequence ready for `documents.installSequence` or `documents.installSheet`. */
   spoolInstallSequence: spoolInstallSequenceRead,
@@ -5839,6 +5858,7 @@ export const documents = {
       type: "create_3d_view",
       viewId,
       name: spec.name,
+      ...(spec.walkPhoto ? { walkPhoto: spec.walkPhoto } : {}),
       ...(resolved.camera ? { camera: resolved.camera } : {}),
       ...(!resolved.camera && spec.lookFrom ? { lookFrom: spec.lookFrom } : {}),
       ...(!resolved.camera && spec.fovDeg !== undefined ? { fovDeg: spec.fovDeg } : {}),
@@ -6114,6 +6134,7 @@ export const documents = {
         ...(changes.viewBottom !== undefined ? { viewBottomMm: changes.viewBottom === null ? null : mm(changes.viewBottom, "View bottom") } : {}),
         ...(changes.viewDepth !== undefined ? { viewDepthMm: mm(changes.viewDepth, "View depth") } : {}),
         ...(changes.showFloorUnderlay !== undefined ? { showFloorUnderlay: changes.showFloorUnderlay } : {}),
+        ...(changes.equipmentBelowBottom !== undefined ? { equipmentBelowBottom: changes.equipmentBelowBottom } : {}),
         ...(changes.siteImagery !== undefined ? { siteImagery: viewSiteImageryPatch(changes.siteImagery) } : {}),
         ...(changes.cutFill !== undefined ? { cutFill: changes.cutFill } : {}),
         ...(changes.embeddedBeyond !== undefined ? { embeddedBeyond: changes.embeddedBeyond } : {}),
@@ -6426,6 +6447,7 @@ export const documents = {
           viewBottomMm: props.viewBottomMm ?? null,
           viewDepthMm: props.viewDepthMm ?? null,
           showFloorUnderlay: props.showFloorUnderlay === true,
+          equipmentBelowBottom: props.equipmentBelowBottom === true,
           effectiveLowMm: reach?.lowMm ?? null,
           effectiveHighMm: reach?.highMm ?? null,
           autoTopDescription: planAutoTopDescription(m, resolvedView),
