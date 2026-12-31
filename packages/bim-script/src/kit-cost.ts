@@ -4,11 +4,16 @@ import {
   auditPricingIntegrity,
   constructionCostSummary,
   constructionAllowances,
+  bidPackageLedger,
+  bidPackageLedgerProblems,
   bidPackageProblems,
   bidPackageScope,
   bidPackageScopeProblems,
   bidPackageSplit,
+  type BidPackageAwardInput,
   type BidPackageDef,
+  type BidPackageLedger,
+  type BidPackageLedgerOptions,
   type BidPackageOptions,
   type BidPackageResult,
   type BidPackageScope,
@@ -153,15 +158,35 @@ import { finishAssembly as finishAssemblyRead, type FinishAssemblySpec } from ".
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
 export type {
+  BidPackageAwardInput,
+  BidPackageAwardStatus,
+  BidPackageBaselineLine,
+  BidPackageChangeOrderInput,
+  BidPackageChangeOrderPricing,
+  BidPackageChangeOrderRecord,
+  BidPackageChangeOrderReferences,
+  BidPackageChangeOrderStatus,
+  BidPackageContractPricing,
   BidPackageDef,
   BidPackageDeliberateSplit,
+  BidPackageDeltaLineInput,
   BidPackageDoubleAssignment,
   BidPackageDrawingRef,
+  BidPackageDriftLine,
+  BidPackageLedger,
+  BidPackageLedgerEntry,
+  BidPackageLedgerOptions,
+  BidPackageLedgerPricing,
+  BidPackageLedgerPricingSpec,
+  BidPackageLedgerRollupPricing,
+  BidPackageLedgerSummary,
   BidPackageLine,
   BidPackageNamedProblem,
   BidPackageOpenQuestion,
   BidPackageOptions,
+  BidPackagePricedSection,
   BidPackagePricingSummary,
+  BidPackageQuantityLine,
   BidPackageQuestionMatch,
   BidPackageResult,
   BidPackageScope,
@@ -169,6 +194,7 @@ export type {
   BidPackageScopePriceSpec,
   BidPackageSplit,
   BidPackageSplitAssignment,
+  BidPackageUnpricedLine,
   BidPackageWork,
   CaseworkGap,
   CaseworkJoint,
@@ -216,11 +242,17 @@ export type {
   CostLineComparison,
   CostRate,
   CostRateBreakdown,
+  CheckedCostReconciliation,
   CheckedCostSubtotal,
+  CostReconcileOptions,
+  CostReconcileReportCheck,
   CostReconciliation,
   CostReport,
   CostReportCheck,
   CostReportCheckOptions,
+  CostReportClassificationCheckOptions,
+  CostReportClassificationMismatch,
+  CostReportClassificationTable,
   CostReportFinding,
   CostReportFindingKind,
   CostReportLine,
@@ -350,6 +382,7 @@ export type {
   ProFormaColumn,
   ProFormaColumnBy,
   ProFormaCountInput,
+  ProFormaExisting,
   ProFormaFigures,
   ProFormaIncomeRate,
   ProFormaInput,
@@ -563,7 +596,7 @@ const CASH_FLOW_INPUT_OPTIONS = knownOptionKeys<CashFlowInput>({
   occupancyKey: true, unitTypeKey: true, stallCountKeys: true, timing: true, loan: true,
 });
 const CASH_FLOW_TIMING_OPTIONS = knownOptionKeys<CashFlowTimingInput>({
-  landMonth: true, softCostSpread: true, leaseUpMonths: true, holdMonthsAfterBuild: true,
+  landMonth: true, softCostSpread: true, leaseUpMonths: true, existingIncomeShare: true, holdMonthsAfterBuild: true,
   saleMonth: true, sellingCostShare: true, exitCapRate: true, stageDates: true,
 });
 const CASH_FLOW_STAGE_DATE_OPTIONS = knownOptionKeys<CashFlowStageDateOverride>({ start: true, finish: true });
@@ -1291,6 +1324,32 @@ export const cost = {
     return { template: BID_PACKAGE_SCOPE_SHEET_ID, options: flat };
   },
   /**
+   * Track bid package awards and change orders (#2284, step 3): computes per-package award baseline quantities (from
+   * a frozen baseline gate, explicit baseline snapshot, or live `cost.bidPackages`), approved change-order deltas,
+   * revised contract quantities (`baseline + approved COs`), pending (proposed) change-order deltas, rejected and void
+   * change orders kept strictly separate, and live-model scope drift (`unaccountedModelDelta`: quantities in the live
+   * model differing from `baseline + approved COs`, flagging whether a pending CO covers each delta). Change orders
+   * can be gate-backed (`fromGate`/`toGate`, reusing `cost.compareGates`) or explicit quantity delta lines. Optional
+   * private pricing (`options.pricing`: rate source via `sourceId`/`reader`/`sources` or `extra`, and/or private
+   * lump-sum contract amounts) is evaluated strictly in memory in the reader's process — never stored in the model,
+   * and unpriced lines are reported honestly rather than counted as $0. Needs `reads: { all: true }`.
+   */
+  bidPackageLedger(ctx: ScriptContext, awards: readonly BidPackageAwardInput[], options: BidPackageLedgerOptions = {}): BidPackageLedger {
+    const helper = "cost.bidPackageLedger";
+    if (awards === undefined) {
+      throw new ScriptRunError(`${helper}(ctx, awards, options?) takes a list of package awards: [{ package, status, awardedTo?, awardDate?, baselineGateId?, baselineLines?, changeOrders? }].`);
+    }
+    const problems = bidPackageLedgerProblems(awards, options);
+    if (problems.length > 0) throw new ScriptRunError(`${helper}: ${problems.join("; ")}.`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return bidPackageLedger(model, awards, options);
+      } catch (err) {
+        throw new ScriptRunError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+  },
+  /**
    * Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. With
    * `scope: <bid package>` (#2284) the bids are leveled within that package alone: a package as `cost.bidPackages`
    * takes it, or one it returned. The package is split again on this revision, only its elements are priced and
@@ -1320,8 +1379,9 @@ export const cost = {
    * A schematic development pro forma of the working model, per design phase, construction stage or building:
    * gross floor area by use from the floors' use tags (the takeoff's own floor areas), dwelling units and parking
    * stalls from the model when modelled (else from `input`), then hard and soft cost, land, total development cost,
-   * rent, vacancy, NOI, yield on cost, value at the cap rate, profit and residual land value. The assumptions are the
-   * script's own and are never written to the model; `sources` says where each count came from. Reads the whole model.
+   * rent, vacancy, NOI, yield on cost, value at the cap rate, profit and residual land value. What was there before the
+   * job counts toward area and rent and adds no hard cost (`existing`). The assumptions are the script's own and are
+   * never written to the model; `sources` says where each count came from. Reads the whole model.
    */
   proForma(ctx: ScriptContext, input: ProFormaInput): ProFormaReport {
     if (Array.isArray(ctx) || !input || typeof input !== "object") {
@@ -1343,7 +1403,7 @@ export const cost = {
   /**
    * Monthly development cash flow, optional construction loan, and unlevered / levered IRR of the working model:
    * takes the same pro forma assumptions as `cost.proForma` plus `timing` (land month, soft-cost spread, lease-up
-   * months, hold period or sale month, selling cost share, optional exit cap rate and stage date overrides) and an
+   * months, the share of existing floors' income kept until the build ends, hold period or sale month, selling cost share, optional exit cap rate and stage date overrides) and an
    * optional `loan` (`maxLtc`, `annualInterestRate`, optional `originationFeeShare` or flat `originationFee`).
    * Spreads each construction stage's hard cost evenly in whole cents across its planned calendar months so monthly
    * totals reconcile exactly to the pro forma. When `loan` is supplied, equity funds project costs first up to
@@ -1422,21 +1482,23 @@ export const cost = {
   fromPricedTakeoff: pricedTakeoffToCostReport,
   /**
    * Turn the change order lines `cost.priceDelta` priced into a digest-pinned report for `cost.checkReport` and
-   * `cost.reconcile`, each row with its quantity, unit and unit rate. Credits are marked as deductions. Lines with no
-   * amount are left out of the report and named in `notPriced`, never priced at zero.
+   * `cost.reconcile`, each row with its quantity, unit, unit rate and classification code when present. Credits are
+   * marked as deductions. Lines with no amount are left out of the report and named in `notPriced`, never priced at zero.
    */
   fromPricedDelta: pricedDeltaToCostReport,
   /** Canonical SHA-256 digest for pinning a structured `CostReport`. */
   reportDigest: costReportDigest,
   /**
    * Reconcile an approved budget against a detailed estimate with exact line/category rollups. With `checkReport`,
-   * also check each report's own arithmetic (as `cost.checkReport` does, with the same tolerance) and carry the
-   * findings in `reportChecks` beside the standings. The standings are the same either way.
+   * also check each report's own arithmetic and classification codes (as `cost.checkReport` does, with the same
+   * tolerance) and surface matched-line `classificationMismatches` in `reportChecks` beside the standings. The
+   * standings are the same either way.
    */
   reconcile: reconcileCheckedCostReports,
   /**
-   * Check a supplied report's own arithmetic before it is pinned: quantity × unit rate against the amount,
-   * units, unmarked negative rows, rows that look like subtotals, and the sheet's printed subtotals. Reports only.
+   * Check a supplied report's own arithmetic and classification codes before it is pinned: quantity × unit rate
+   * against the amount, units, unmarked negative rows, rows that look like subtotals, the sheet's printed subtotals,
+   * and line classification well-formedness, presence, single-system consistency and table membership. Reports only.
    */
   checkReport(report: CostReport, options: CostReportCheckOptions): CostReportCheck {
     try {
