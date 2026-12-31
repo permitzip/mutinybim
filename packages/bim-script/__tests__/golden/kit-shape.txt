@@ -1063,6 +1063,8 @@ markups.sheetsWithMarkups :: sheetsWithMarkups(ctx: ScriptContext, opts?: { stat
 markups.updatePdf :: updatePdf(ctx: ScriptContext, id: string, changes: Partial<PdfMarkupSpec>, expectedVersion?: number): void
 markups.viewsWithMarkups :: viewsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }): readonly MarkedViewSummary[]
 mechanical.airBalance :: airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): AirBalanceResult
+mechanical.chillerPlantBlock :: chillerPlantBlock(spec: ChillerPlantBlockSpec): ChillerPlantBlockOptions
+mechanical.chillerPlantSizing :: chillerPlantSizing(ctx: ScriptContext, spec: ChillerPlantSizingSpec): ChillerPlantSizingResult
 mechanical.compareDuctRoutes :: compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison
 mechanical.compareDuctSize :: compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison
 mechanical.compareNativeDesignDayRuns :: compareNativeDesignDayRuns(baseline: SavedNativeDesignDayRun, candidate: SavedNativeDesignDayRun): DesignDayComparison

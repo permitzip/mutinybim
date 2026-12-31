@@ -18332,6 +18332,133 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type ChillerType = "air_cooled_with_condenser" | "water_cooled_positive_displacement" | "water_cooled_centrifugal";
+export type ChillerRedundancy = "N" | "N+1" | "2x67%" | "3x50%";
+export type ChillerCompliancePath = "path_a" | "path_b";
+export type ChillerRatingBasis = "IPLV" | "NPLV";
+export type ChillerEfficiencyInputMode = "direct_kw_per_ton" | "direct_eer" | "four_point_kw_per_ton" | "four_point_eer";
+export interface ChillerPlantSizingSpec {
+  readonly design_cooling_tons?: number;
+  readonly design_cooling_mbh?: number;
+  readonly diversity_factor?: number;
+  readonly redundancy?: ChillerRedundancy;
+  readonly chiller_count?: number;
+  readonly per_chiller_tons?: number;
+  readonly chiller_type: ChillerType;
+  readonly compliance_path?: ChillerCompliancePath;
+  readonly full_load_kw_per_ton?: number;
+  readonly iplv_kw_per_ton?: number;
+  readonly full_load_eer?: number;
+  readonly iplv_eer?: number;
+  readonly kw_per_ton_100?: number;
+  readonly kw_per_ton_75?: number;
+  readonly kw_per_ton_50?: number;
+  readonly kw_per_ton_25?: number;
+  readonly eer_100?: number;
+  readonly eer_75?: number;
+  readonly eer_50?: number;
+  readonly eer_25?: number;
+  readonly chw_supply_f?: number;
+  readonly chw_return_f?: number;
+  readonly glycol_pct?: number;
+  readonly cw_entering_f?: number;
+  readonly cw_leaving_f?: number;
+  readonly ambient_db_f?: number;
+  readonly power_factor?: number;
+  readonly voltage_v?: number;
+}
+export interface ChillerPlantAshrae901Limit {
+  readonly chillerType: ChillerType;
+  readonly capacityBracket: string;
+  readonly compliancePath: ChillerCompliancePath;
+  readonly metric: "eer" | "kw_per_ton";
+  readonly flLimit: number;
+  readonly iplvLimit: number;
+}
+export interface ChillerPlantGlycolProperties {
+  readonly glycolPct: number;
+  readonly specificGravity: number;
+  readonly specificHeatBtuLbF: number;
+  readonly fluidFactor: number;
+}
+export interface ChillerPlantDetail {
+  readonly grossDesignTons: number;
+  readonly grossDesignMbh: number;
+  readonly diversityFactor: number;
+  readonly netDesignTons: number;
+  readonly netDesignMbh: number;
+  readonly redundancy: ChillerRedundancy;
+  readonly activeChillers: number;
+  readonly standbyChillers: number;
+  readonly totalChillers: number;
+  readonly perChillerTons: number;
+  readonly installedCapacityTons: number;
+  readonly firmCapacityTons: number;
+  readonly firmCapacityRatio: number;
+  readonly installedCapacityRatio: number;
+  readonly capacityAdequate: boolean;
+  readonly chillerType: ChillerType;
+  readonly compliancePath: ChillerCompliancePath;
+  readonly efficiencyInputMode: ChillerEfficiencyInputMode;
+  readonly ratingBasis: ChillerRatingBasis;
+  readonly fullLoadKwPerTon: number;
+  readonly iplvKwPerTon: number;
+  readonly fullLoadEer: number;
+  readonly iplvEer: number;
+  readonly fullLoadCop: number;
+  readonly iplvCop: number;
+  readonly partLoadPointsKwPerTon: { readonly load100: number; readonly load75: number; readonly load50: number; readonly load25: number } | null;
+  readonly limit: ChillerPlantAshrae901Limit;
+  readonly flPasses: boolean;
+  readonly iplvPasses: boolean;
+  readonly passes: boolean;
+  readonly perChillerKw: number;
+  readonly peakKw: number;
+  readonly installedKw: number;
+  readonly powerFactor: number | null;
+  readonly voltageV: number | null;
+  readonly perChillerKva: number | null;
+  readonly peakKva: number | null;
+  readonly perChillerAmps3Ph: number | null;
+  readonly peakAmps3Ph: number | null;
+  readonly chwSupplyF: number;
+  readonly chwReturnF: number;
+  readonly chwDeltaTF: number;
+  readonly glycol: ChillerPlantGlycolProperties;
+  readonly chwGpmPerTon: number;
+  readonly perChillerChwGpm: number;
+  readonly plantChwGpm: number;
+  readonly heatRejBtuhPerTon: number;
+  readonly perChillerHeatRejMbh: number;
+  readonly plantHeatRejMbh: number;
+  readonly cwEnteringF: number | null;
+  readonly cwLeavingF: number | null;
+  readonly cwDeltaTF: number | null;
+  readonly cwGpmPerTon: number | null;
+  readonly perChillerCwGpm: number | null;
+  readonly plantCwGpm: number | null;
+  readonly ambientDbF: number | null;
+  readonly highAmbientDerateApplies: boolean;
+}
+export interface ChillerPlantSizingResult {
+  readonly calc: "mech.chiller_plant";
+  readonly passes: boolean;
+  readonly flPasses: boolean;
+  readonly iplvPasses: boolean;
+  readonly ratingBasis: ChillerRatingBasis;
+  readonly detail: ChillerPlantDetail;
+  readonly calculation: RunResult;
+}
+export interface ChillerPlantBlockSpec extends ChillerPlantSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ChillerPlantBlockOptions {
+  readonly template: "mech.chiller_plant";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
 
 /** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */

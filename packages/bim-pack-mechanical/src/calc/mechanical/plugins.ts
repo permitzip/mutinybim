@@ -1,3 +1,4 @@
+import { chillerPlantCalc } from "../chiller-plant";
 import { dwellingVentilationCalc } from "../dwelling-ventilation";
 import { dryerExhaustCalc } from "../dryer-exhaust";
 import { heatPumpElectrical, spaceHeating } from "./heating-duty";
@@ -140,4 +141,4 @@ export const ductSystemPressureCalc = defineCalc({
   },
 });
 
-export const MECHANICAL_CALCS = [ductFrictionCalc, ductSystemPressureCalc, heatPumpElectrical, spaceHeating, dwellingVentilationCalc, dryerExhaustCalc] as const;
+export const MECHANICAL_CALCS = [ductFrictionCalc, ductSystemPressureCalc, heatPumpElectrical, spaceHeating, dwellingVentilationCalc, dryerExhaustCalc, chillerPlantCalc] as const;

@@ -621,6 +621,18 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Commercial chiller plant sizing & ASHRAE 90.1-2022 compliance
+
+Task: commercial chiller plant sizing, IPLV/NPLV & 90.1-2022 compliance
+
+Size a commercial chiller plant per ASHRAE Handbook Ch. 43, compute AHRI 550/590 IPLV/NPLV (0.01/0.42/0.45/0.12 weighting), verify full-load and IPLV/NPLV against ASHRAE 90.1-2022 Table 6.8.1-3 Path A/B limits, and compute CHW flow (with optional propylene glycol cp/sg correction), condenser heat rejection, CW flow, and peak electrical demand via `mechanical.chillerPlantSizing` (`mech.chiller_plant`).
+
+1. mechanical.chillerPlantSizing(ctx, spec) with design_cooling_tons (or design_cooling_mbh), redundancy ('N' | 'N+1' | '2x67%' | '3x50%'), chiller_type, compliance_path ('path_a' | 'path_b'), and either direct FL/IPLV (kW/ton or EER) or 4-point AHRI 550/590 ratings.
+2. Inspect detail.passes, detail.flPasses, detail.iplvPasses, detail.firmCapacityTons, detail.peakKw, detail.plantChwGpm, detail.plantCwGpm, and detail.plantHeatRejMbh.
+3. On a sheet: const block = mechanical.chillerPlantBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `mechanical.chillerPlantSizing`, `mechanical.chillerPlantBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design
