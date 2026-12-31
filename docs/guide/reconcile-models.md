@@ -39,3 +39,19 @@ Connect the hosted assistant as an account that can edit both models. Look up `b
 5. For an owned source, show the selection to the reviewer. Send the exact returned `apply_with.args` to `bim_apply_output` for approval. A changed destination or expired preview requires a fresh comparison. The result names a new review branch. Propose and merge it through the normal review workflow.
 
 A single-model CLI login cannot authorize both hosted models. For two local snapshots, see [Local CLI](../LOCAL-CLI.md).
+
+### Review a large comparison
+
+Use the same scalar filters in hosted `values`, the `branches.reconcileModel` request or offline CLI `--values`. For example, review only conflicting walls with `{"source":"survey-example","revision":7,"destination":12,"kind":"wall","focus":"conflicts","limit":10}`.
+
+- `kind` and `state` match exactly. States are `new`, `ambiguous`, `match`, `accepted`, `updated`, `local edits` and `conflict`. A case-insensitive `query` searches the label, source and destination IDs, kind, state, decision, dependency IDs and affected IDs. Supplied filters must all match.
+- `focus` selects one of the hints in each row. Use `conflicts` for edits on both sides since acceptance. Use `edits` for a one-sided edit or a proposed match with field differences. `reference-only` flags owner concepts and superseded drawings for manual review. A drawing can also have a conflict. Use `dependencies`, `impacts` or `blocked` to inspect required source objects, affected destination objects or blocked choices.
+- `total` and `counts` describe the entire comparison. `filteredTotal` and `filteredCounts` cover every matching row before paging. Counts group by state, kind, action and focus. Focus counts overlap. `distinctDependencies` and `distinctImpacts` count unique IDs across those rows. Missing dependencies, problems and removals remain separate.
+- Follow `next_offset` until absent, preserving both revision pins, filters and choices. Pages sort by source ID. **Filters only change the report.** Decisions outside the page still apply. Check the full selection before approval.
+- For hosted adoptions, check `branchCheck` and `branchImpacts`. Each checked branch reports its revision, distinct affected object total, counts by kind, nearby count and up to 20 sample IDs with a truncation flag. Nearby means within 600 mm in plan. Other hits follow references to changed or nearby objects. A partial or unavailable check leaves branches for manual review. Branch heads can move independently of the Main pins.
+
+### Review a later authorized snapshot
+
+Select revision 0 of a personal fork to compare the exact shared snapshot. While the original grant and owners are still current, the host identifies the upstream model and revision. An accepted match on Main then follows that object across new authorized snapshots, even if it moves. Comparing the shared original directly uses the same matches in preview. Incoming edits to objects you also changed are conflicts. Older snapshots cannot replace newer decisions.
+
+Subsequent edits made inside a fork belong to that fork. A fork with a withdrawn share remains independent and does not provide access to newer revisions. Check the origin shown before selecting objects. The review branch always starts from destination Main.

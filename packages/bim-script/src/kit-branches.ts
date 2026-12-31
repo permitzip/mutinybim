@@ -554,7 +554,7 @@ function validateMergeIntoResolutions(raw: BranchMergeIntoSpec["resolutions"]) {
 }
 
 export const branches = {
-  /** Prepare an authorized hosted comparison or branch preview. The script sandbox never opens another model. */
+  /** Prepare a hosted comparison or branch preview. Filters affect report rows only. The sandbox never opens another model. */
   reconcileModel(_ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall {
     return reconciliationCall(modelId, request);
   },
@@ -571,7 +571,8 @@ export const branches = {
     } as BimElement)));
   },
 
-  /** Prepare the arguments for a separate hosted bim_run_script call. No account data enters the sandbox. */
+  /** Prepare the arguments for a separate hosted bim_run_script call. No account data enters the sandbox.
+   * Use forkStatus on your copy to read upstream revisions through the host. */
   modelAccess(_ctx: ScriptContext, request: ModelAccessRequest, modelId = "new"): ModelAccessCall {
     const result = modelAccessRequestSchema.safeParse(request);
     if (!result.success) {

@@ -14,7 +14,7 @@ const row = z.looseObject({
   candidates: z.array(words), impacts: z.array(words), dependencies: z.array(words), blocked: z.boolean(), caution: words.optional(),
 })
 const record = z.custom<BimElement>(v => z.looseObject({ id: words, kind: words, version: z.number() }).safeParse(v).success)
-const preview = z.looseObject({ canStage: z.boolean(), revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
+const preview = z.looseObject({ upstream: z.object({ modelId: words, revision: z.number() }).nullish(), canStage: z.boolean(), revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
   problems: z.array(words), removed: z.array(words), branches: z.array(words), records: z.array(record) })
 type Preview = z.infer<typeof preview>
 type Props = { destination: string; onComparison: (session: ReviewComparisonSession | null) => void; close: () => void }
@@ -54,7 +54,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
     setError('')
     try {
       const response = fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ source, revision: revision === '' ? null : Number(revision), destination: data?.destination,
+        body: JSON.stringify({ source, revision: revision === '' ? null : Number(revision), destination: data?.destination, expectedOrigin: data?.upstream,
           choices: [...choices.values()], name: stage ? name : undefined }) })
       if (stage) {
         const result = await readAnswer(response, z.looseObject({ branch: words }), 'create the branch')
@@ -116,6 +116,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
         {error && <p role="alert">{error}</p>}
         {busy && <p role="status">Checking model revisions…</p>}
         {data && <>
+          {data.upstream && <p role="status">Fork snapshot r0 tracks upstream r{data.upstream.revision}. Later snapshots of the same source reuse reviewed matches.</p>}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge>Main r{data.destination}</Badge><span>{rows.length} objects</span>
             <Input className="w-60" aria-label="Filter objects" placeholder="Find a kind, ID or conflict" value={filter} onChange={e => { setFilter(e.target.value); setPage(0) }} />
