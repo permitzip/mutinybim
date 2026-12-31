@@ -219,7 +219,7 @@ export function arcFlashIeee1584SheetSpec(
         ["Enclosure (H x W x D)", enclosureSummary, d.enclosure.type === "open_air" ? "CF = 1.0000" : `H1 = ${fmt(d.enclosure.height1In ?? 0, 2)} in, W1 = ${fmt(d.enclosure.width1In ?? 0, 2)} in, EES = ${fmt(d.enclosure.eesIn ?? 0, 2)} in, CF = ${fmt(d.enclosure.cf, 4)}`],
         ["Minimum arc rating", d.minimumArcRatingCalCm2 === null ? "Review required" : `>= ${d.minimumArcRatingCalCm2} cal/cm2`,
           d.ratingDecision === "verify_reduced_duration" ? "Verify reduced clearing time" :
-            d.ratingDecision === "assess_task" ? "Below 1.2 cal/cm2. Assess task hazards." : `At ${d.workingDistanceMm} mm working distance`],
+            d.ratingDecision === "assess_task" ? "Below 1.2 cal/cm2. Assess task hazards." : `At ${lengthText(d.workingDistanceMm, unitSystem)} working distance`],
         ["Project limit", d.limitCalCm2 === null ? "Not specified" : `${d.limitCalCm2} cal/cm2`,
           d.projectLimitStatus === "not_set" ? "No comparison" : d.projectLimitStatus === "verify_reduced_duration" ? "Verify clearing time" :
             d.projectLimitStatus === "within" ? "Within limit" : "Exceeds limit"],

@@ -953,7 +953,7 @@ export function runArcFlashIeee1584(input: ArcFlashIeee1584Input): CalcOutput<Ar
     : `Use an arc rating of at least ${minimumArcRatingCalCm2} cal/cm² for this exposure.`;
   steps.push({
     label: "Incident energy method at the working distance",
-    detail: `${governingCase} energy at ${wdMm} mm. Largest boundary from the ${boundaryCase} case: ${Math.ceil(boundary.afbMm)} mm. ${ratingText} Assess task and shock hazards separately.`,
+    detail: `${governingCase} energy at ${lengthText(wdMm, "metric")}. Largest boundary from the ${boundaryCase} case: ${lengthText(Math.ceil(boundary.afbMm), "metric")}. ${ratingText} Assess task and shock hazards separately.`,
     cite: [CITE_ENERGY, CITE_AFB, CITE_NFPA70E],
   });
 
