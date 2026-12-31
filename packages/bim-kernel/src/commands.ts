@@ -11,7 +11,8 @@ import { translatedFlatLine } from "./placement/line-face";
 import { isKernelElementKind } from "./registry/element-kinds";
 import { connectorEndsTable } from "./kinds/ends";
 import { hostedAt } from "./kinds/hosted";
-import { asElementId, branchApprovalsOf, type BranchApprovals, type ModelState } from "./types";
+import { asElementId, branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, coordinationPolicyWords, type BranchApprovals, type ModelState } from "./types";
+import { COORDINATION_POLICY_ON_MAIN_ONLY, coordinationPolicySchema } from "./branches/coordination";
 import { parseBranchModelId } from "./branches/types";
 import {
   BRANCH_REVIEW_RULES_ON_MAIN_ONLY,
@@ -132,6 +133,11 @@ const editStepOptions = strictCommands([
       .array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH))
       .max(MAX_BRANCH_REVIEW_PATTERNS)
       .describe("The autoSubmitBranches list in force now ([] on an unconfigured model)"),
+  }),
+  z.object({
+    type: z.literal("set_coordination_policy"),
+    policy: coordinationPolicySchema.describe("Project-level permissions for cross-branch agent coordination"),
+    expected: coordinationPolicySchema.describe("The coordination policy in force now"),
   }),
   z.object({
     type: z.literal("move_wall"),
@@ -701,6 +707,7 @@ function executeCommandInternal(
     command.type === "set_model_unit_system" ||
     command.type === "set_branch_approvals" ||
     command.type === "set_branch_review_rules" ||
+    command.type === "set_coordination_policy" ||
     command.type === "set_strict_provenance"
   ) {
     return res;
@@ -798,6 +805,25 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
       changedIds: [], removedIds: [], addedConnections: [], removedConnections: [],
       readSet: {}, authored: [], intents: [], [directEdits]: [],
       summary: [`Branch reviews now ${branchReviewRulesWords(nextRules)}`],
+    }));
+  }
+  if (command.type === "set_coordination_policy") {
+    if (parseBranchModelId(model.modelId)) {
+      return { ok: false, error: { code: "forbidden", message: COORDINATION_POLICY_ON_MAIN_ONLY, elementIds: [] } };
+    }
+    const current = coordinationPolicyOf(model.settings);
+    if (!coordinationPolicyEquals(current, command.expected)) {
+      return { ok: false, error: { code: "conflict", message: "Coordination permissions changed meanwhile. Read them again and choose again.", elementIds: [] } };
+    }
+    if (coordinationPolicyEquals(current, command.policy)) {
+      return { ok: false, error: { code: "invalid_value", message: `Coordination permissions already match (${coordinationPolicyWords(current)}).`, elementIds: [] } };
+    }
+    return guard(() => ({
+      ok: true as const,
+      model: { ...model, settings: { ...model.settings, coordinationPolicy: command.policy } },
+      changedIds: [], removedIds: [], addedConnections: [], removedConnections: [],
+      readSet: {}, authored: [], intents: [], [directEdits]: [],
+      summary: [`Coordination permissions updated (${coordinationPolicyWords(command.policy)})`],
     }));
   }
   if (command.type === "merge_branch_part") {

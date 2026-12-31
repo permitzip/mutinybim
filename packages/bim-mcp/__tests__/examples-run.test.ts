@@ -2727,7 +2727,11 @@ describe("examples: every showcase script runs through the core tools", () => {
       { kind: "opening", globalId: "3hOlEsDuCt0dQX3x8vUa1L", from: 3000, to: 3400, bottom: 1800, top: 2100 },
       { kind: "opening", globalId: "3hOlEsArCh0dQX3x8vUa1L", from: 4900, to: 6000, bottom: 0, top: 2100 },
     ]);
-    expect(report["Wall recesses"]).toEqual([{ id: "3hOlEsNiCh0dQX3x8vUa1L", face: "right", from: 3700, to: 4500, bottom: 700, top: 2000, depth: 80 }]);
+    expect(report["Wall recesses"]).toHaveLength(2);
+    expect(report["Wall recesses"]).toEqual(expect.arrayContaining([
+      { id: "3hOlEsNiCh0dQX3x8vUa1L", face: "right", from: 3700, to: 4500, bottom: 700, top: 2000, depth: 80 },
+      { id: "3hOlEsWaLl0dQX3x8vUa1L.R2300.0", face: "right", from: 2300, to: 4700, bottom: 0, top: 400, depth: 50 },
+    ]));
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
   }, 120_000);
 
@@ -6097,5 +6101,31 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(optReport.rows).toHaveLength(3);
     expect(optReport.rows[2]?.firstCost).toBe("not compared");
     expect(optReport.areaBrief.program[0]?.status).toBe("met");
+  }, 120_000);
+
+  it("roof-interface reads Showcase east flat roof and RTU-1 without editing the model (#2348)", async () => {
+    const start = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["roof-interface"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(result.model.revision).toBe(start.revision);
+    const report = result.report?.find((r) => r.label === "Full roof interface report")?.value as Record<string, unknown>;
+    expect(report).toMatchObject({
+      schema: "roof-interface-handoff/1",
+      purpose: "interface_handoff_only",
+      state: "unverified",
+      roof: { id: "roof-east-flat", state: "read", openingCount: 1, slopeZonesCount: 5 },
+    });
+  }, 120_000);
+
+  it("foundation-anchor-handoff reads Showcase pads, S521-BP1 anchor assembly, site coordinates and signed reactions without editing the model (#2348)", async () => {
+    const start = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["foundation-anchor-handoff"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(result.model.revision).toBe(start.revision);
+    const report = result.report?.find((r) => r.label === "Full foundation handoff report")?.value as Record<string, unknown>;
+    expect(report).toMatchObject({
+      schema: "foundation-handoff/1",
+      purpose: "foundation_handoff_only",
+      state: "unverified",
+      site: { state: "defined", crsCode: "EPSG:2283", verticalDatum: "NAVD88", coordinatesIncluded: true },
+    });
   }, 120_000);
 });
