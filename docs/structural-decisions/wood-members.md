@@ -9,10 +9,13 @@ The choices behind the NDS member calculations that go past reading a clause as 
 | WM-3, 2026-12-31 | Heat lowers Ft as it lowers E | Table 2.3.3 puts Ft and E in one row. Before, Ft took the larger reduction of Fb, Fv and Fc | Hot members in tension show less in use | Proposed | - |
 | WM-4, 2026-12-31 | Wet service with a stated Ft needs a stated CM on Ft | Ft is typed beside the value set, so nothing else says whether it is already reduced. Rejected: assuming 1.0 | A wet tension member that ran before now asks for `cm_ft` | Proposed | Ft moves into the value set |
 | WM-5, 2026-12-31 | A stated net area adds a compression check at Fc* | 3.6.3 asks for the net section where the cut is in the part that buckles, and CP already answers for buckling on the whole section. It is applied wherever the cut is, since the place isn't stated | One more check, never one fewer | Proposed | The place of the hole along the member is an input |
+| WM-6, 2026-12-31 | The shear at an end notch is read beside the support, on its span side | A support drawn at its bearing's center left only the stub past it, so the check read zero and passed. Rejected: refusing a support set in from the end, which is how a bearing is drawn | A notched member with its supports set in can now fail | Proposed | - |
+| WM-7, 2026-12-31 | A stated share of the live load creeps with the dead load, in every combination | 3.5.2 puts the creep factor on long-term load, and storage is long-term. Rejected: assuming a share. A storage load asks for one, and any other live load is taken as short-term and says so | A storage design without `sustained_live_fraction` is incomplete | Proposed | - |
+| WM-8, 2026-12-31 | A top notch over a support beside an overhang takes the tension-face equation | The top is in tension there. A bottom notch at an end stays on the tension-face equation too, the lower of the two | A notched cantilever seat shows more in use | Proposed | - |
 
 ## Sources
 
-NDS 2018 and 2024 clause numbers 2.3.3, 3.6.3, 3.9.1 and 5.3.6. **They were written from the coding agent's knowledge of the standard, not read from a licensed copy here.** Compare 3.9.1 and Table 2.3.3 with the licensed text of the project's edition. No design value table is included.
+NDS 2018 and 2024 clause numbers 2.3.3, 3.4.3.2, 3.5.2, 3.6.3, 3.9.1 and 5.3.6. **They were written from the coding agent's knowledge of the standard, not read from a licensed copy here.** Compare 3.9.1 and Table 2.3.3 with the licensed text of the project's edition. No design value table is included.
 
 ## What was compared
 
@@ -22,6 +25,9 @@ NDS 2018 and 2024 clause numbers 2.3.3, 3.6.3, 3.9.1 and 5.3.6. **They were writ
 | Weak-axis eccentricity under a pull | Same | Hand arithmetic | 1e-9 | Magnification with both axes loaded |
 | Wet and hot Ft | Same | Hand arithmetic | 1e-9 | - |
 | Compression on the net section | `wood-beam-column`, "a section cut by holes" | P / Anet / (Fc x CF x CD) | 1e-9 | - |
+| Notch shear with the support set in | `wood-member`, "an end notch" | w x half the length between supports | 1e-3 | Supports that sink |
+| Sustained live load | `wood-member`, "creep from live load that stays" | Ratio of factored loads | 1e-9 | - |
+| Top notch beside an overhang | `wood-cut-section` | Statics by hand | 1e-3 | Several spans |
 
 The expected numbers are a second calculation by the same agent. That is an arithmetic cross-check, not an independent one. No published worked example was used.
 

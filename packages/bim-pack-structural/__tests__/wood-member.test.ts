@@ -112,6 +112,24 @@ describe("against struct.wood_beam on a simple span", () => {
   });
 });
 
+describe("creep from live load that stays", () => {
+  const total = (o: Partial<WoodMemberInput>) => design({ ...simple, ...o }).d.spans[0]?.totalDeflection;
+  test("the sustained share creeps with the dead load: 1.5D + 1.25L with half of L sustained", () => {
+    // Kcr 1.5. D 100 and L 200: 150 + 200 = 350 with none sustained, 150 + 200 + 0.5 x 0.5 x 200 = 400 with half.
+    const [none, half, all] = [total({}), total({ sustained_live_fraction: 0.5 }), total({ sustained_live_fraction: 1 })];
+    expect((half?.value ?? 0) / (none?.value ?? 1)).toBeCloseTo(400 / 350, 9);
+    expect((all?.value ?? 0) / (none?.value ?? 1)).toBeCloseTo(450 / 350, 9);
+    expect(half?.combination).toBe("1.5D + 1.25L");
+  });
+
+  test("a storage load asks for its share, and a share of no live load is refused", () => {
+    const storage = runWoodMember({ ...simple, storage_live_load: true });
+    expect([status(storage), messages(storage)]).toEqual(["incomplete", expect.stringMatching(/sustained_live_fraction/)]);
+    expect(messages(runWoodMember({ ...simple, storage_live_load: true, sustained_live_fraction: 0 }))).not.toMatch(/sustained_live_fraction/);
+    expect(messages(runWoodMember({ ...simple, loads: [{ kind: "line", case: "D", plf: 100 }], sustained_live_fraction: 0.5 }))).toMatch(/no live load/);
+  });
+});
+
 describe("overhangs, uplift and signed loads", () => {
   test("live load on an overhang alone lifts the far support, and nothing holding it leaves the design open", () => {
     // 10 ft back span, 5 ft overhang, D 20, L 200 on the overhang: M = 200·25/2 = 2500 over the support.
@@ -165,6 +183,10 @@ describe("shear near a support and notches", () => {
     expect(check("notch_depth_start").utilisation).toBeCloseTo(2.25 / (11.25 / 4), 9);
     const vr = ((2 * 150 * 4.5 * 9) / 3) * (9 / 11.25) ** 2;
     expect(check("notch_shear_start").utilisation).toBeCloseTo(1500 / vr, 3);
+    // The support drawn at its true bearing centre, 1.75 in. in: the shear on the span's side, 300 plf x half the 9.708 ft between supports.
+    const seat = 1.75 / 12;
+    const setIn: WoodMemberInput = { ...simple, supports: [{ at_ft: seat, bearing_length_in: 3.5 }, { at_ft: 10 - seat, bearing_length_in: 3.5 }], bottom_edge: "continuously_braced", overhang_length_counts: "once" };
+    for (const at of ["start", "end"] as const) expect(design({ ...setIn, [`notch_at_${at}_in`]: 2.25 }).check(`notch_shear_${at}`).utilisation).toBeCloseTo((300 * (5 - seat)) / vr, 3);
     const deep = runWoodMember({ ...simple, notch_at_start_in: 3 });
     expect(status(deep)).toBe("fails");
   });

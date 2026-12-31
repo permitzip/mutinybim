@@ -30,7 +30,7 @@ import { adjustedValues, memberSourceLine, memberValueSetSchema, sectionOf, serv
  */
 
 export const WOOD_MEMBER_CALC_ID = "struct.wood_member";
-export const WOOD_MEMBER_VERSION = "1.1.0";
+export const WOOD_MEMBER_VERSION = "1.2.0";
 
 type Citation = CalcOutput<unknown>["values"][number]["cite"][number];
 
@@ -109,6 +109,8 @@ export const woodMemberInputSchema = z.strictObject({
   /** For an overhang, the length the limit divides: its own, or twice it. */
   overhang_length_counts: z.enum(["once", "twice"]).optional(),
   creep_factor: z.number().finite().min(1).max(4).optional(),
+  /** Share of the live load that stays on for years (storage, books, a tub), 0 to 1. It creeps with the dead load. Absent: none, except that a storage load asks. */
+  sustained_live_fraction: z.number().finite().min(0).max(1).optional(),
 }).superRefine((v, ctx) => {
   const bad = (path: readonly (string | number)[], message: string) => ctx.addIssue({ code: "custom", path: [...path], message });
   const at = v.supports.map((s) => s.at_ft);
@@ -124,6 +126,7 @@ export const woodMemberInputSchema = z.strictObject({
   const overhangs = (at[0] ?? 0) > 1e-9 || (at[at.length - 1] ?? 0) < v.length_ft - 1e-9;
   if (overhangs && v.overhang_length_counts === undefined) bad(["overhang_length_counts"], "State whether an overhang's deflection limit divides its length once or twice (the building code's table says)");
   for (const p of serviceProblems(v, v.values.family, ["cm_fb", "cm_fv", "cm_fc_perp", "cm_e"])) bad([p.path], p.message);
+  if (v.sustained_live_fraction && !v.loads.some((l) => l.case === "L")) bad(["sustained_live_fraction"], "There is no live load L for a share of it to be sustained");
   if (v.plies === 1 && v.plies_buckle_as_one) bad(["plies_buckle_as_one"], "This applies only to two or more plies");
   if (v.plies > 1 && v.values.family === "glulam") bad(["plies"], "Glulam is one piece: state one ply");
   if (v.values.family === "i_joist") {
@@ -383,7 +386,13 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     const { D: _d, ...rest } = c.factors;
     return Object.keys(rest).length === 1 ? [{ ...c, name: c.name.replace("D + ", ""), factors: rest }] : [];
   });
-  const totalCombos = gravity.map((c) => ({ ...c, name: c.name.replace(/^D/, `${creep}D`), factors: { ...c.factors, D: creep } }));
+  // Long-term load is the dead load and the live load that stays (3.5.2). That share is on in every combination, times the creep factor.
+  const sustained = present.includes("L") ? i.sustained_live_fraction ?? 0 : 0;
+  const totalCombos = gravity.map((c) => {
+    if (sustained === 0) return { ...c, name: c.name.replace(/^D/, `${creep}D`), factors: { ...c.factors, D: creep } };
+    const factors: LoadCombination["factors"] = { ...c.factors, D: creep, L: Math.max(c.factors.L ?? 0, sustained) + (creep - 1) * sustained };
+    return { ...c, factors, name: Object.entries(factors).map(([k, f]) => `${f === 1 ? "" : Math.round(f * 1000) / 1000}${k}`).join(" + ") };
+  });
 
   spans.forEach((s, k) => {
     const length = s.to - s.from;
@@ -461,13 +470,13 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     checks.push({ key: `notch_depth_${word}`, label: `Notch depth at the ${word}`, utilisation: notch / most, cite: [cite(clause, "how deep an end notch on the tension face may be")], ...say((t) => t`${inch(notch)} in. vs ${inch(most)} in.`) });
     const dn = depth - notch;
     if (dn <= 0) continue;
-    const span = end === 0 ? spans[0] : spans[spans.length - 1];
-    if (!span) continue;
     const a = adj;
     const area = section.breadthIn * dn;
     // Glulam loses shear strength at a notch: Cvr, 5.3.10.
     const cvr = i.values.family === "glulam" ? 0.72 : 1;
-    const e = search(end === 0 ? { from: 0, to: 1e-3 } : { from: L - 1e-3, to: L }, combinations, (u, x, side) => u.response.at(x, side).v, [1, -1], (c) => (a.fv(c) * cvr * area * (dn / depth) ** 2) / 1.5);
+    // The shear beside the support, on its span side: past a support set in from the end there is only the stub's own load.
+    const seat = supports[k]?.x ?? end;
+    const e = search(end === 0 ? { from: seat, to: seat + 1e-3 } : { from: seat - 1e-3, to: seat }, combinations, (u, x, side) => u.response.at(x, side).v, [1, -1], (c) => (a.fv(c) * cvr * area * (dn / depth) ** 2) / 1.5);
     checks.push({ key: `notch_shear_${word}`, label: `Shear at the notch, ${word}`, utilisation: e.utilisation, cite: [cite("3.4.3.2", "shear strength at an end notch on the tension face"), ...(cvr < 1 ? [cite("5.3.10", "shear reduction factor for glulam at a notch")] : [])], ...say((t) => t`V ${lb(e.value)} lb vs ${lb(e.limit)} lb on ${inch(dn)} in. left of ${inch(depth)} in. (${under(e)})`) });
   }
 
@@ -517,7 +526,8 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     checks.push({ key, label: name, utilisation: w.e.utilisation, cite: [cite(clause, detail)], ...say((t) => t`${inch(w.e.value)} in. vs stated L/${limit} = ${inch(w.e.limit)} in. in ${p.where} at ${p.x} ft (${under(w.e)})`) });
   };
   deflection("live_deflection", "Deflection under one live, roof live or snow load", (s) => s.liveDeflection, i.live_deflection_limit, joist ? "7.4.5" : "3.5.1", joist ? "bending and shear deflection of an I-joist" : "deflection by engineering mechanics");
-  deflection("total_deflection", "Total deflection with creep", (s) => s.totalDeflection, i.total_deflection_limit, "3.5.2", "long-term deflection times the creep factor, plus short-term deflection");
+  deflection("total_deflection", "Total deflection with creep", (s) => s.totalDeflection, i.total_deflection_limit, "3.5.2", `long-term deflection times the creep factor, plus short-term deflection${present.includes("L") ? `; ${sustained ? `${Math.round(sustained * 1000) / 10}% of` : "none of"} the live load is taken as long-term` : ""}`);
+  if (i.storage_live_load && present.includes("L") && i.sustained_live_fraction === undefined) open.push("The live load is storage, and how much of it stays on for years isn't stated. State sustained_live_fraction (0 to 1): that share creeps with the dead load. The total deflection here counts none of it.");
 
   const totalOf = (l: BeamLoad) => (l.kind === "point" ? l.lb : l.kind === "line" ? ((l.startPli + l.endPli) / 2) * (l.toIn - l.fromIn) : 0);
   const residualLb = units.reduce((m, u) => Math.max(m, Math.abs(u.loads.reduce((s, l) => s + totalOf(l), 0) - u.response.reactions.reduce((s, r) => s + r, 0))), 0);
