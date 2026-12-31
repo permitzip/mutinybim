@@ -159,6 +159,7 @@ routingConnectInto = routing:connect_into
 routingConnectIntoPoints = routing:connect_into_points
 routingDragGrade = routing:drag_grade
 routingFittingFinish = routing:fitting_finish
+routingImportSlope = routing:import_slope
 routingInsertPart = routing:insert_part
 routingPipePlanHeadings = routing:pipe_plan_headings
 routingPlusEveryRun = routing:plus_every_run
@@ -170,6 +171,7 @@ routingTeeRunOn = routing:tee_run_on
 saveReceipts = model:save_receipts
 savedSnapshotReceipts = model:saved_snapshot_receipts
 scheduleAutoCount = schedules:auto_count
+scheduleSections = documents:schedule_sections
 schedulesColumnAlign = schedules:column_align
 schedulesColumnWidths = schedules:column_widths
 schedulesEditSteps = schedules:edit_steps
@@ -302,6 +304,7 @@ documents:print_black_only
 documents:print_capitals
 documents:print_capitals_opt_out
 documents:review_assignments
+documents:schedule_sections
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_numbering_scope
@@ -416,6 +419,7 @@ routing:connect_into
 routing:connect_into_points
 routing:drag_grade
 routing:fitting_finish
+routing:import_slope
 routing:insert_part
 routing:pipe_plan_headings
 routing:plus_every_run
@@ -542,6 +546,7 @@ documents:print_black_only
 documents:print_capitals
 documents:print_capitals_opt_out
 documents:review_assignments
+documents:schedule_sections
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_numbering_scope
@@ -660,6 +665,7 @@ routing:connect_into
 routing:connect_into_points
 routing:drag_grade
 routing:fitting_finish
+routing:import_slope
 routing:insert_part
 routing:pipe_plan_headings
 routing:plus_every_run
