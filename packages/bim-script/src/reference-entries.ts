@@ -10132,6 +10132,22 @@ export default defineScript({
     topics: ["civil", "narrative", "esc", "erosion control", "seeding", "seeding table", "stabilization", "general notes", "utility notes", "certification", "approval block", "model quantities", "disturbed area", "pipe length"],
   },
   {
+    name: "civil.soilConsolidation",
+    summary: "Runs Terzaghi 1D primary consolidation settlement (3-case NC / OC elastic / OC yielding), optional 2:1 or Boussinesq center footing stress distribution, Skempton-Bjerrum 3D pore-pressure mu correction, exact Terzaghi Fourier series time-rate (Tv, U, t50, t90, time to target), secondary compression creep (C_alpha), and post-construction residual / surcharge preload evaluation per USACE EM 1110-1-1904 and FHWA-NHI-06-088 (GEC-5). Read-only.",
+    signature: "soilConsolidation(ctx: ScriptContext, spec: CivilSoilConsolidationSpec): CivilSoilConsolidationResult",
+    example: layout(`    const res = civil.soilConsolidation(ctx, {\n      mark: "B-1",\n      layer_thickness_ft: 20,\n      initial_void_ratio: 1.1,\n      compression_index_cc: 0.35,\n      initial_effective_stress_psf: 1200,\n      delta_stress_psf: 800,\n      drainage: "double",\n      cv_ft2_per_day: 0.08,\n      elapsed_time_years: 1.0,\n      allowable_total_settlement_in: 12.0,\n    });\n    ctx.report("Soil consolidation", { regime: res.consolidationRegime, primaryIn: res.primarySettlementIn, t90Yr: res.timeTo90PctYears, status: res.status });`, "{}"),
+    searchPhrases: ["Terzaghi 1D soil consolidation settlement", "clay consolidation settlement and time rate t90", "overconsolidation ratio OCR preconsolidation settlement", "secondary compression creep settlement clay", "preload surcharge residual clay settlement"],
+    topics: ["civil", "geotechnical", "soil consolidation", "terzaghi", "consolidation settlement", "primary consolidation", "secondary compression", "creep", "ocr", "overconsolidation ratio", "preconsolidation", "time rate", "t50", "t90", "cv", "clay settlement", "surcharge", "preload", "skempton bjerrum", "boussinesq", "EM 1110-1-1904", "FHWA GEC-5", "civil.soil_consolidation"],
+  },
+  {
+    name: "civil.soilConsolidationBlock",
+    summary: "Runs `civil.soil_consolidation` and places a live Terzaghi 1D soil consolidation calculation block onto `spec.sheet` at `spec.at` (`CALC_SHEET_POINT`), returning `{ itemId, template, title, options, result }`.",
+    signature: "soilConsolidationBlock(ctx: ScriptContext, spec: CivilSoilConsolidationBlockSpec): CivilSoilConsolidationBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "C-520", name: "SOIL CONSOLIDATION SETTLEMENT", discipline: "civil" });\n    const block = civil.soilConsolidationBlock(ctx, {\n      sheet,\n      at: { x: units.mm(20), y: units.mm(20) },\n      textSize: units.mm(2.0),\n      inputs: {\n        mark: "B-1",\n        layer_thickness_ft: 20,\n        initial_void_ratio: 1.1,\n        compression_index_cc: 0.35,\n        initial_effective_stress_psf: 1200,\n        delta_stress_psf: 800,\n        drainage: "double",\n        cv_ft2_per_day: 0.08,\n        allowable_total_settlement_in: 12.0,\n      },\n    });\n    ctx.report("Placed consolidation block", { itemId: block.itemId, totalIn: block.result.totalSettlementIn, status: block.result.status });`, "{}"),
+    searchPhrases: ["place soil consolidation calc block on sheet", "Terzaghi consolidation sheet block", "clay settlement calculation sheet"],
+    topics: ["civil", "geotechnical", "soil consolidation", "terzaghi", "calc block", "calculation sheet", "clay settlement", "civil.soil_consolidation", "EM 1110-1-1904", "FHWA GEC-5"],
+  },
+  {
     name: "branches.current",
     summary: "Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.",
     signature: "current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null",

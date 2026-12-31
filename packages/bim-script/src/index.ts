@@ -113,6 +113,16 @@ export type {
   CivilStandardNarrativeSummary,
   CivilStandardNarrativesFilter,
 } from "./kit-civil-library";
+export type {
+  CivilConsolidationRegime,
+  CivilDrainageBoundary,
+  CivilSoilConsolidationBlockResult,
+  CivilSoilConsolidationBlockSpec,
+  CivilSoilConsolidationResult,
+  CivilSoilConsolidationSpec,
+  CivilSoilConsolidationStatus,
+  CivilStressDistributionMethod,
+} from "./kit-soil-consolidation";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
   CompareScanProgressElement,

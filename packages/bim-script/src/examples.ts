@@ -3236,6 +3236,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "timber column", "wood column", "glulam column", "sawn lumber", "column buckling", "column stability", "CP", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "ASD", "LRFD", "structural.ndsTimberColumnCheck", "structural.ndsTimberColumnBlock", "struct.nds_timber_column", "calc block"],
   },
   {
+    name: "soil-consolidation-settlement",
+    title: "Terzaghi 1D soil consolidation settlement, time-rate (t50/t90), OCR & creep (EM 1110-1-1904)",
+    builds: "Runs civil.soil_consolidation via civil.soilConsolidation and civil.soilConsolidationBlock across normally consolidated soft marine clay (B-1), overconsolidated stiff clay (B-2, OCR 3.0), yielding clay requiring surcharge (B-3), and 50-year organic clay secondary compression creep (B-4), placing side-by-side live B-1 and B-2 calculation blocks on civil sheet C-520 with a Provenance Storybook note.",
+    topics: ["civil calc", "geotechnical", "soil consolidation", "terzaghi", "consolidation settlement", "primary consolidation", "secondary compression", "creep", "ocr", "overconsolidation ratio", "time rate", "t50", "t90", "clay settlement", "surcharge", "preload", "EM 1110-1-1904", "FHWA GEC-5", "civil.soilConsolidation", "civil.soilConsolidationBlock", "civil.soil_consolidation", "calc block", "C-520"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",

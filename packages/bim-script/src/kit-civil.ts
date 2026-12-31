@@ -55,6 +55,29 @@ import {
   type CivilStandardNarrativeSummary,
   type CivilStandardNarrativesFilter,
 } from "./kit-civil-library";
+import {
+  soilConsolidation,
+  soilConsolidationBlock,
+  type CivilConsolidationRegime,
+  type CivilDrainageBoundary,
+  type CivilSoilConsolidationBlockResult,
+  type CivilSoilConsolidationBlockSpec,
+  type CivilSoilConsolidationResult,
+  type CivilSoilConsolidationSpec,
+  type CivilSoilConsolidationStatus,
+  type CivilStressDistributionMethod,
+} from "./kit-soil-consolidation";
+
+export type {
+  CivilConsolidationRegime,
+  CivilDrainageBoundary,
+  CivilSoilConsolidationBlockResult,
+  CivilSoilConsolidationBlockSpec,
+  CivilSoilConsolidationResult,
+  CivilSoilConsolidationSpec,
+  CivilSoilConsolidationStatus,
+  CivilStressDistributionMethod,
+};
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -3733,5 +3756,15 @@ export const civil = {
     options?: CivilPlaceNarrativeBlockOptions,
   ): CivilPlacedNarrativeBlock {
     return placeNarrativeBlock(ctx, sheet, at, narrativeId, options);
+  },
+
+  /** Evaluates Terzaghi 1D primary consolidation settlement (NC / OC elastic / OC yielding), Boussinesq or 2:1 stress distribution, Skempton-Bjerrum mu correction, exact time-rate (Tv, U, t50, t90), secondary compression creep, and preload/surcharge status per USACE EM 1110-1-1904 & FHWA GEC-5 via `civil.soil_consolidation`. Read-only. */
+  soilConsolidation(ctx: ScriptContext, spec: CivilSoilConsolidationSpec): CivilSoilConsolidationResult {
+    return soilConsolidation(ctx, spec);
+  },
+
+  /** Evaluates `civil.soil_consolidation` and places a live calculation sheet block on `spec.sheet` at `spec.at`, returning the block id, encoded options, and computed consolidation result. */
+  soilConsolidationBlock(ctx: ScriptContext, spec: CivilSoilConsolidationBlockSpec): CivilSoilConsolidationBlockResult {
+    return soilConsolidationBlock(ctx, spec);
   },
 };

@@ -21245,6 +21245,58 @@ export type CivilPlacedNarrativeBlock =
       readonly atMm: { readonly x: number; readonly y: number };
       readonly paperWidthMm: number; readonly paperHeightMm: number; readonly boundQuantities: readonly CivilBoundQuantityRow[];
     };
+export type CivilConsolidationRegime = "normally_consolidated" | "overconsolidated_elastic" | "overconsolidated_yielding";
+export type CivilDrainageBoundary = "double" | "single";
+export type CivilStressDistributionMethod = "two_to_one" | "boussinesq_center";
+export type CivilSoilConsolidationStatus = "PASS" | "FAIL";
+export interface CivilSoilConsolidationSpec {
+  readonly mark?: string; readonly layer_thickness_ft: number; readonly initial_void_ratio: number;
+  readonly compression_index_cc: number; readonly recompression_index_cr?: number;
+  readonly initial_effective_stress_psf: number; readonly preconsolidation_pressure_psf?: number;
+  readonly delta_stress_psf?: number; readonly footing_pressure_psf?: number;
+  readonly footing_width_ft?: number; readonly footing_length_ft?: number;
+  readonly depth_below_footing_ft?: number; readonly stress_distribution_method?: CivilStressDistributionMethod;
+  readonly skempton_bjerrum_mu?: number; readonly cv_ft2_per_day: number;
+  readonly drainage?: CivilDrainageBoundary; readonly elapsed_time_years?: number;
+  readonly target_consolidation_pct?: number; readonly secondary_compression_index_ca?: number;
+  readonly design_life_years?: number; readonly end_of_primary_years?: number;
+  readonly allowable_total_settlement_in?: number; readonly allowable_residual_settlement_in?: number;
+}
+export interface CivilSoilConsolidationResult {
+  readonly runKey: string; readonly mark: string | null; readonly status: CivilSoilConsolidationStatus;
+  readonly consolidationRegime: CivilConsolidationRegime; readonly layerThicknessFt: number;
+  readonly initialVoidRatio: number; readonly endOfPrimaryVoidRatio: number;
+  readonly compressionIndexCc: number; readonly recompressionIndexCr: number | null;
+  readonly initialEffectiveStressPsf: number; readonly preconsolidationPressurePsf: number;
+  readonly ocr: number; readonly stressDistributionMethod: "direct" | CivilStressDistributionMethod;
+  readonly stressInfluenceFactor: number | null; readonly deltaStressPsf: number;
+  readonly finalEffectiveStressPsf: number; readonly skemptonBjerrumMu: number;
+  readonly primarySettlementIn: number; readonly skemptonCorrectedSettlementIn: number;
+  readonly drainage: CivilDrainageBoundary; readonly drainagePathFt: number;
+  readonly cvFt2PerDay: number; readonly elapsedTimeYears: number;
+  readonly targetConsolidationPct: number; readonly timeFactorAtElapsed: number;
+  readonly degreeAtElapsedPct: number; readonly settlementAtElapsedIn: number;
+  readonly residualPrimarySettlementIn: number; readonly timeTo50PctYears: number;
+  readonly timeTo90PctYears: number; readonly timeToTargetYears: number;
+  readonly secondaryCompressionIndexCa: number; readonly designLifeYears: number;
+  readonly endOfPrimaryYears: number; readonly secondarySettlementIn: number;
+  readonly totalSettlementIn: number; readonly residualTotalSettlementIn: number;
+  readonly allowableTotalSettlementIn: number; readonly allowableResidualSettlementIn: number | null;
+  readonly effectiveResidualLimitIn: number; readonly totalSettlementUtilization: number;
+  readonly residualSettlementUtilization: number; readonly totalSettlementOk: boolean;
+  readonly residualSettlementOk: boolean; readonly surchargeRecommended: boolean;
+  readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+}
+export interface CivilSoilConsolidationBlockSpec {
+  readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CivilSoilConsolidationSpec; readonly title?: string;
+  readonly mark?: string; readonly id?: string; readonly textSize?: Measure;
+}
+export interface CivilSoilConsolidationBlockResult {
+  readonly itemId: string; readonly template: "civil.soil_consolidation";
+  readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>>;
+  readonly result: CivilSoilConsolidationResult;
+}
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
 export interface StageSegment { readonly start: string; readonly finish: string; readonly label?: string; }

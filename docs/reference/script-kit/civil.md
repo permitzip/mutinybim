@@ -97,6 +97,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.placeStandardDetail`](#civilplacestandarddetail): Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`.
 - [`civil.standardNarratives`](#civilstandardnarratives): Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings.
 - [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
+- [`civil.soilConsolidation`](#civilsoilconsolidation): Runs Terzaghi 1D primary consolidation settlement (3-case NC / OC elastic / OC yielding), optional 2:1 or Boussinesq center footing stress distribution, Skempton-Bjerrum 3D pore-pressure mu correction, exact Terzaghi Fourier series time-rate (Tv, U, t50, t90, time to target), secondary compression creep (C_alpha), and post-construction residual / surcharge preload evaluation per USACE EM 1110-1-1904 and FHWA-NHI-06-088 (GEC-5).
+- [`civil.soilConsolidationBlock`](#civilsoilconsolidationblock): Runs `civil.soil_consolidation` and places a live Terzaghi 1D soil consolidation calculation block onto `spec.sheet` at `spec.at` (`CALC_SHEET_POINT`), returning `{ itemId, template, title, options, result }`.
 
 ## civil.importLandXml
 
@@ -4346,6 +4348,91 @@ export default defineScript({
     const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });
     const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");
     ctx.report("Placed civil narratives", { seq, seed });
+  },
+});
+```
+
+</details>
+
+## civil.soilConsolidation
+
+Runs Terzaghi 1D primary consolidation settlement (3-case NC / OC elastic / OC yielding), optional 2:1 or Boussinesq center footing stress distribution, Skempton-Bjerrum 3D pore-pressure mu correction, exact Terzaghi Fourier series time-rate (Tv, U, t50, t90, time to target), secondary compression creep (C_alpha), and post-construction residual / surcharge preload evaluation per USACE EM 1110-1-1904 and FHWA-NHI-06-088 (GEC-5). Read-only.
+
+```ts
+soilConsolidation(ctx: ScriptContext, spec: CivilSoilConsolidationSpec): CivilSoilConsolidationResult
+```
+
+Topics: civil, geotechnical, soil consolidation, terzaghi, consolidation settlement, primary consolidation, secondary compression, creep, ocr, overconsolidation ratio, preconsolidation, time rate, t50, t90, cv, clay settlement, surcharge, preload, skempton bjerrum, boussinesq, EM 1110-1-1904, FHWA GEC-5, civil.soil_consolidation
+
+Search phrases: Terzaghi 1D soil consolidation settlement, clay consolidation settlement and time rate t90, overconsolidation ratio OCR preconsolidation settlement, secondary compression creep settlement clay, preload surcharge residual clay settlement
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = civil.soilConsolidation(ctx, {
+      mark: "B-1",
+      layer_thickness_ft: 20,
+      initial_void_ratio: 1.1,
+      compression_index_cc: 0.35,
+      initial_effective_stress_psf: 1200,
+      delta_stress_psf: 800,
+      drainage: "double",
+      cv_ft2_per_day: 0.08,
+      elapsed_time_years: 1.0,
+      allowable_total_settlement_in: 12.0,
+    });
+    ctx.report("Soil consolidation", { regime: res.consolidationRegime, primaryIn: res.primarySettlementIn, t90Yr: res.timeTo90PctYears, status: res.status });
+  },
+});
+```
+
+</details>
+
+## civil.soilConsolidationBlock
+
+Runs `civil.soil_consolidation` and places a live Terzaghi 1D soil consolidation calculation block onto `spec.sheet` at `spec.at` (`CALC_SHEET_POINT`), returning `{ itemId, template, title, options, result }`.
+
+```ts
+soilConsolidationBlock(ctx: ScriptContext, spec: CivilSoilConsolidationBlockSpec): CivilSoilConsolidationBlockResult
+```
+
+Topics: civil, geotechnical, soil consolidation, terzaghi, calc block, calculation sheet, clay settlement, civil.soil_consolidation, EM 1110-1-1904, FHWA GEC-5
+
+Search phrases: place soil consolidation calc block on sheet, Terzaghi consolidation sheet block, clay settlement calculation sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-520", name: "SOIL CONSOLIDATION SETTLEMENT", discipline: "civil" });
+    const block = civil.soilConsolidationBlock(ctx, {
+      sheet,
+      at: { x: units.mm(20), y: units.mm(20) },
+      textSize: units.mm(2.0),
+      inputs: {
+        mark: "B-1",
+        layer_thickness_ft: 20,
+        initial_void_ratio: 1.1,
+        compression_index_cc: 0.35,
+        initial_effective_stress_psf: 1200,
+        delta_stress_psf: 800,
+        drainage: "double",
+        cv_ft2_per_day: 0.08,
+        allowable_total_settlement_in: 12.0,
+      },
+    });
+    ctx.report("Placed consolidation block", { itemId: block.itemId, totalIn: block.result.totalSettlementIn, status: block.result.status });
   },
 });
 ```
