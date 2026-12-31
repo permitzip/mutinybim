@@ -14,7 +14,7 @@ import { applyKeyedTextPatch, applyTextReplaces, textReplaceOpsSchema } from "..
 import { gridArcOf } from "../datums/grid-curve";
 import { deriveForCommand, guard, recordDirectTouched, refuseMissing, type ExecuteOkBody } from "../command-core";
 import { decidingUndo, peerReads } from "../elements/feature";
-import { peersReadStoredFeature } from "../schema-version/registry";
+import { commandWriterReads, peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
@@ -1839,20 +1839,30 @@ function checkFlythroughPatch(viewType: ViewElement["viewType"] | "template", fl
 function titleBlockSettingsRefusal(next: SheetProps, current?: SheetProps): string | null {
   const def = next.titleBlockRow?.definition;
   const prior = current?.titleBlockRow?.definition;
+  // A queued copy can arrive after the old app disconnects. Check the writer
+  // for dropped settings even when every live peer can read them.
+  if (def && prior) {
+    if (prior.borderStyles && !def.borderStyles && !commandWriterReads(TITLE_BLOCK_BORDERS_FEATURE)) {
+      return "This title block copy would remove saved border styles. Update the app and reopen the sheet before saving.";
+    }
+    if (prior.alignmentGuides && !def.alignmentGuides && !commandWriterReads(ALIGNMENT_GUIDES_FEATURE)) {
+      return "This title block copy would remove saved alignment guides. Update the app and reopen the sheet before saving.";
+    }
+  }
   // An older writer can strip every binding when it sends its copy back.
   // Compare both directions here so edits and undo protect the saved row alike.
   if (def !== prior && [def, prior].some(row => row?.projectFields || row?.slots.some(s => s.kind === "graphic" && s.variants)) &&
-      !peersReadStoredFeature(TITLE_BLOCK_BINDINGS_FEATURE)) {
+      (!peersReadStoredFeature(TITLE_BLOCK_BINDINGS_FEATURE) || (prior && def && !commandWriterReads(TITLE_BLOCK_BINDINGS_FEATURE)))) {
     if (!prior || !def || canonicalJson(prior) !== canonicalJson(def)) return "Update the model server and open pages before saving title block bindings.";
   }
-  const styles = next.titleBlockRow?.definition.borderStyles;
-  const saved = current?.titleBlockRow?.definition.borderStyles;
+  const styles = def?.borderStyles;
+  const saved = prior?.borderStyles;
   if (styles && !peersReadStoredFeature(TITLE_BLOCK_BORDERS_FEATURE) && (!saved || canonicalJson(styles) !== canonicalJson(saved))) {
     return "Update the model server and open pages before saving title block border styles.";
   }
   if (peersReadStoredFeature(ALIGNMENT_GUIDES_FEATURE)) return null;
-  const grid = next.titleBlockRow?.definition.alignmentGuides;
-  const previous = current?.titleBlockRow?.definition.alignmentGuides;
+  const grid = def?.alignmentGuides;
+  const previous = prior?.alignmentGuides;
   if ((next.showAlignmentGuides !== undefined && next.showAlignmentGuides !== current?.showAlignmentGuides) ||
       (grid && (!previous || canonicalJson(grid) !== canonicalJson(previous)))) {
     return "Update the model server before saving alignment guides.";

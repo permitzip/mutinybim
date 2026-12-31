@@ -9,6 +9,9 @@
  * `titleBlockRow` and there was no key plan.
  */
 import {
+  ALIGNMENT_GUIDES_FEATURE,
+  TITLE_BLOCK_BINDINGS_FEATURE,
+  TITLE_BLOCK_BORDERS_FEATURE,
   buildSheetSceneFor,
   commandSchema,
   executeCommand,
@@ -16,6 +19,7 @@ import {
   sheetDrawingArea,
   sheetPaperSize,
   titleBlockDefinitionSchema,
+  withUpgradePolicy,
   type BimElement,
   type ModelState,
   type Primitive,
@@ -83,6 +87,33 @@ const sheetOf = (m: ModelState): Sheet => {
 };
 
 describe("sh15-title-block-rows", () => {
+  it.each([
+    { feature: ALIGNMENT_GUIDES_FEATURE, message: /alignment guides/,
+      settings: { alignmentGuides: { columns: 3, rows: 5, centerlines: false, headerOffsetMm: 8 } } },
+    { feature: TITLE_BLOCK_BORDERS_FEATURE, message: /border styles/,
+      settings: { borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" } } },
+    { feature: TITLE_BLOCK_BINDINGS_FEATURE, message: /title block bindings/,
+      settings: { projectFields: [{ key: "access_type", label: "Access", choices: ["Private", "Public"] }] } },
+  ])("protects $feature from an older title block writer", ({ feature, message, settings }) => {
+    const saved = { ...row, definition: titleBlockDefinitionSchema.parse({ ...acme, ...settings }) };
+    const current = () => true;
+    const legacy = (id: string) => id !== feature;
+    const model = withUpgradePolicy(current, () => run(createDemoModel(), {
+      type: "create_sheet", sheetId: "s1", number: "M-101", name: "Plan", titleBlockRow: saved,
+    }));
+    const edit = (props: Record<string, unknown>) => run(model, { type: "set_sheet_properties", sheetId: "s1", ...props });
+    // A queued copy can arrive after the old page has disconnected.
+    for (const peers of [legacy, current]) {
+      withUpgradePolicy(peers, () => {
+        expect(sheetOf(edit({ name: "Updated" })).props?.titleBlockRow).toEqual(saved);
+        expect(sheetOf(edit({ titleBlockRow: saved })).props?.titleBlockRow).toEqual(saved);
+        expect(() => edit({ titleBlockRow: row })).toThrow(message);
+      }, legacy);
+    }
+    const reset = withUpgradePolicy(current, () => edit({ titleBlockRow: row }));
+    expect(sheetOf(reset).props?.titleBlockRow).toEqual(row);
+  });
+
   it("a sheet keeps the row it took: the row sets the paper, the binding-margin border and the drawing area", () => {
     const m = sheetWith(withWalls(createDemoModel()));
     const sheet = sheetOf(m);
