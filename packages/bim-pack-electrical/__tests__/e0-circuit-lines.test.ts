@@ -554,6 +554,30 @@ describe("power and switched lighting on the same plan", () => {
     expect(together[0]?.loads.map(load => load.id).sort()).toEqual(["f1", "f2"]);
   });
 
+  it.each([["dali", "0-10v", "DALI"], ["0-10v", "dali", "0-10V Dimming"]])(
+    "keeps a generic sensor from bridging %s and %s across two circuits", (first, second, label) => {
+      const model = keypadPlan("Scene keypad", "", "low_voltage", true);
+      for (const id of ["sw", "f1", "f2"]) {
+        const part = model.elements[id];
+        if (part?.kind !== "part") throw Error(id);
+        model.elements[id] = { ...part, values: { ...part.values,
+          "electrical.control_type": id === "sw" ? "low_voltage" : id === "f1" ? first : second,
+          "electrical.control_signal": "Studio occupancy" } };
+      }
+      const split = lightingZones(model.elements).filter(z => z.leg === "21a");
+      expect(split).toHaveLength(2);
+      expect(split.find(z => z.controllers.length)?.loads.map(p => p.id)).toEqual(["f1"]);
+      const other = model.elements.f2;
+      if (other?.kind !== "part") throw Error("missing f2");
+      const elements = { ...model.elements, f2: { ...other, values: { ...other.values, "electrical.control_type": first } } };
+      expect(lightingZones(elements).filter(z => z.leg === "21a")).toHaveLength(1);
+      const form = evaluateFormSchedule({ ...model, elements }, { kind: "lighting_controls", template: builtinFormTemplate("lighting_controls") });
+      expect(form.grid.rows.find(r => r[0] === "21A")?.[4]).toBe(label);
+      const diagram = lightingControlsDiagramGraph(elements, diagramHintsSchema.parse({}));
+      const zone = diagram.roots.flatMap(r => r.children).find(z => z.id === "zone:21a");
+      expect(zone?.lines[1]?.text).toBe(first === "dali" ? "DALI" : "0-10V DIM");
+    });
+
   it("keeps the printed zone header above the divider when a label wraps", () => {
     const model = keypadPlan();
     const elements = { ...model.elements };

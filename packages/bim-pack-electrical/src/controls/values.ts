@@ -91,6 +91,8 @@ export function readControlProtocol(part: PartInstance, type?: PartTypeElement |
 export function preferZoneProtocol(current: string, candidate: string): string {
   if (!candidate || candidate === "line_voltage") return current;
   if (!current) return candidate;
+  // A generic occupancy sensor must not obscure the modeled dimming bus.
+  if (current === "low_voltage" && (candidate === "dali" || candidate === "0-10v")) return candidate;
   if (CONTROL_ZONE_PROTOCOLS.some(p => p === current)) return current;
   return CONTROL_ZONE_PROTOCOLS.some(p => p === candidate) ? candidate : current;
 }

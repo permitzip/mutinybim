@@ -26,10 +26,14 @@ export function isLightingController(part: PartInstance, type: PartTypeElement |
   return CONTROL_ZONE_PROTOCOLS.some(p => p === protocol);
 }
 
-export function isLowVoltageControl(elements: Elements, part: PartInstance): boolean {
+function lowVoltageProtocol(elements: Elements, part: PartInstance) {
   const type = elements[part.typeId];
   const proto = readControlProtocol(part, type?.kind === "part_type" ? type : null);
-  return proto === "0-10v" || proto === "dali" || proto === "low_voltage";
+  return proto === "0-10v" || proto === "dali" || proto === "low_voltage" ? proto : undefined;
+}
+
+export function isLowVoltageControl(elements: Elements, part: PartInstance): boolean {
+  return lowVoltageProtocol(elements, part) !== undefined;
 }
 
 /** The branch that a switch can turn off on a part: never the one that keeps an emergency light on. */
@@ -68,7 +72,19 @@ export function switchGroups(elements: Elements, controllers: PartInstance[], lo
   };
   if (groups.size > 1) {
     const signal = controllers[0] && signalOf(controllers[0]);
-    if (signal && [...controllers, ...loads].every(part => signalOf(part) === signal && isLowVoltageControl(elements, part))) {
+    // A generic sensor can share either bus, but it can't translate between
+    // DALI and 0–10 V. Remember the first specific protocol across the group.
+    let bus: "dali" | "0-10v" | undefined;
+    const sharesSignal = (part: PartInstance) => {
+      if (signalOf(part) !== signal) return false;
+      const protocol = lowVoltageProtocol(elements, part);
+      if (!protocol) return false;
+      if (protocol === "low_voltage") return true;
+      if (bus && bus !== protocol) return false;
+      bus = protocol;
+      return true;
+    };
+    if (signal && controllers.every(sharesSignal) && loads.every(sharesSignal)) {
       return [{ ctrls: controllers, loads, split: false }];
     }
   }
