@@ -708,6 +708,9 @@ describe("examples: every showcase script runs through the core tools", () => {
       values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_rise": 0.35, "architecture.slope_direction_deg": 90 }) });
     expect(run.model.elements[`${depotRoof}-plane-north`]).toMatchObject({ kind: "architecture.roof",
       values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_rise": 0.3, "architecture.slope_direction_deg": 270 }) });
+    // Perimeter envelope walls follow the growing hall's shed slope and the depot's gable peak.
+    expect(run.model.elements["sample-growing-hall-wall-hall-shell-edge-0"]).toMatchObject({ kind: "wall", thickness: 200 });
+    expect(run.model.elements["sample-transfer-depot-wall-depot-shell-edge-1"]).toMatchObject({ kind: "wall" });
   }, 120_000);
 
   it("standby-sources declares a generic inverter without inventing any connected load", async () => {
@@ -1133,6 +1136,36 @@ describe("examples: every showcase script runs through the core tools", () => {
           detailScale: "1:57 X / 1:60 Y",
           detailBraceM: 1.032,
           review: "pending",
+        },
+      },
+    ]);
+  }, 120_000);
+
+  it("reference-revision-matchline aligns shifted/stretched revisions and verifies clean vs gapped adjacent match lines", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-revision-matchline"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([
+      {
+        label: "Revision alignment",
+        value: {
+          status: "warn",
+          scaleX: 1,
+          scaleY: 1.02,
+          stretchPct: 2,
+          anisotropicStretch: true,
+          maxResidualMm: 0,
+          mappedMeasurementCount: 1,
+        },
+      },
+      {
+        label: "Match-line checks",
+        value: {
+          cleanStatus: "pass",
+          cleanSeamKind: "flush",
+          cleanBandMm: 0,
+          shiftedStatus: "fail",
+          shiftedSeamKind: "gap",
+          shiftedGapMm: 60,
+          shiftedLongitudinalMm: 15,
         },
       },
     ]);
@@ -4185,21 +4218,42 @@ export default defineScript({
     ]);
   }, 120_000);
 
-  it("design-options-side-by-side compares energy, quantities and first cost from one revision and says why a column isn't compared (#2262)", async () => {
+  it("design-options-side-by-side compares energy, quantities, first cost, embodied carbon and annual maintenance from one revision and says why a column isn't compared (#2262)", async () => {
     const { report, model, label } = await run("design-options-side-by-side");
-    const table = report?.find((r) => r.label === "Design options side by side")?.value as { basis: { revision: number; overlayDigests: Record<string, string> }; rows: { option: string; euiKbtuFt2: number | string; firstCost: string; costDelta: string; changed: number; notCompared: string[] }[]; rankedBy: { energy: string[]; cost: string[] } };
-    expect(table.rows.map((r) => [r.option, r.firstCost, r.costDelta, r.changed])).toEqual([
-      ["Baseline", "$2,550", "$0", 0],
-      ["Triple glazing", "$3,750", "$1,200", 3],
-      ["Special window", "not compared", "not compared", 3],
+    const table = report?.find((r) => r.label === "Design options side by side")?.value as {
+      basis: { revision: number; overlayDigests: Record<string, string> };
+      rows: {
+        option: string;
+        euiKbtuFt2: number | string;
+        firstCost: string;
+        costDelta: string;
+        embodiedCarbonKg: number | string;
+        carbonDeltaKg: number | string;
+        annualMaintenance: string;
+        maintenanceDelta: string;
+        changed: number;
+        notCompared: string[];
+      }[];
+      rankedBy: { energy: string[]; cost: string[]; carbon: string[]; maintenance: string[] };
+    };
+    expect(table.rows.map((r) => [r.option, r.firstCost, r.costDelta, r.embodiedCarbonKg, r.carbonDeltaKg, r.annualMaintenance, r.maintenanceDelta, r.changed])).toEqual([
+      ["Baseline", "$2,550", "$0", 420, 0, "$195/yr", "$0/yr", 0],
+      ["Triple glazing", "$3,750", "$1,200", 630, 210, "$135/yr", "$-60/yr", 3],
+      ["Special window", "not compared", "not compared", "not compared", "not compared", "not compared", "not compared", 3],
     ]);
     expect(table.rows.every((r) => typeof r.euiKbtuFt2 === "number")).toBe(true);
-    // Triple glazing uses less energy than double; the special window is ranked on energy but not on cost.
+    // Triple glazing uses less energy and less annual maintenance than double, at higher first cost and embodied carbon; special window is ranked on energy only.
     expect(table.rankedBy.energy[table.rankedBy.energy.length - 1]).toBe("baseline");
     expect(table.rankedBy.cost).toEqual(["baseline", "triple"]);
-    expect(table.rows[2]?.notCompared).toEqual(["cost: The option changes lines the price book can't price: Special glazed window (3, no rate)."]);
+    expect(table.rankedBy.carbon).toEqual(["baseline", "triple"]);
+    expect(table.rankedBy.maintenance).toEqual(["triple", "baseline"]);
+    expect(table.rows[2]?.notCompared).toEqual([
+      "cost: The option changes lines the price book can't price: Special glazed window (3, no rate).",
+      "carbon: The option changes lines the carbon source can't factor: Special glazed window (3, no carbon factor).",
+      expect.stringMatching(/^maintenance: The option moves elements in or out of what the maintenance rates cover/),
+    ]);
     expect(Object.keys(table.basis.overlayDigests)).toEqual(["triple", "special"]);
-    expect(label).toMatch(/Triple glazing: \$1,200 first cost; special window: cost not compared/);
+    expect(label).toMatch(/Triple glazing: \$1,200 first cost, \+210 kgCO2e, \$-60\/yr; special window: cost not compared/);
     // The sheet's block holds the options, so it is drawn from the model each time.
     const block = Object.values(model.elements).find((e) => e.kind === "drawing_item" && Reflect.get(e, "block")?.calc?.template === "mech.design_option_comparison");
     expect(Object.keys(Reflect.get(block ?? {}, "block")?.calc?.options ?? {})).toEqual(["option1", "option2"]);
@@ -6185,6 +6239,19 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
       { id: "rm-edit-101", number: "102", name: "Meeting room" },
       { id: "rm-edit-102", number: "101", name: "Storage" },
     ]);
+  }, 120_000);
+
+  it("ifc-interchange-mep-equipment builds return/exhaust ducts, mounted grilles, pump, water heater, and hydronic AHU and writes level-scoped IFC4 (#2333)", async () => {
+    const { model, exported } = await run("ifc-interchange-mep-equipment");
+    expect(ofKind(model, "part")).toHaveLength(6);
+    expect(ofKind(model, "mep_system")).toHaveLength(6);
+    expect(exported).toHaveLength(1);
+    expect(exported?.[0]).toMatchObject({ target: "ifc", fileName: "mep-equipment-ifc4.ifc", metadata: { schema: "IFC4" } });
+    const text = readFileSync(exported![0]!.filePath!, "utf8");
+    const step = readStep(text);
+    expect(step.schemas).toEqual(["IFC4"]);
+    expect(danglingReferences(step)).toEqual([]);
+    expect(entityCounts(step)).toMatchObject({ IFCPUMP: 1, IFCBOILER: 1, IFCUNITARYEQUIPMENT: 2, IFCAIRTERMINAL: 2, IFCDISTRIBUTIONSYSTEM: 6 });
   }, 120_000);
 
   it("roof-interface reads Showcase east flat roof and RTU-1 without editing the model (#2348)", async () => {
