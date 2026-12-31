@@ -18571,6 +18571,12 @@ export interface AnalyticalSurface {
   readonly subSurfaces: readonly AnalyticalSubSurface[];
   /** Openings in the roof over the room that are counted as roof. Empty: nothing is in it, and the element is the roof. Unstated: what is in it states no SHGC or U-value. Partly: this much is beside the part that does. Ceiling: a ceiling closes the room off from this much of it. Unresolved: what other parts leave of a part that states one can't be worked out. */
   readonly roofedOpenings?: readonly { readonly hostElementId: string; readonly elementId: string; readonly reason: "empty" | "unstated" | "partly" | "ceiling" | "unresolved"; readonly areaM2: number }[];
+  /** Roof openings behind clouds and soffits. Use these areas for room air boundaries. The main fields retain the thermal view. */
+  readonly behindPartialCeilings?: {
+    readonly netAreaM2: number;
+    readonly subSurfaces: readonly AnalyticalSubSurface[];
+    readonly roofedOpenings: NonNullable<AnalyticalSurface["roofedOpenings"]>;
+  };
 }
 export interface SpaceAnalyticalBoundaries {
   readonly spaceId: string;
@@ -20414,7 +20420,10 @@ export interface CivilTimeOfConcentrationSpec {
   readonly returnPeriodYr?: number; readonly subareas?: readonly Record<string, unknown>[];
 }
 export interface CivilStormHydraulicsSpec {
+  /** Default 10. Required with \`depths\`. */
   readonly returnPeriodYr?: number; readonly useIdf?: boolean;
+  /** The site's own rainfall depths for \`returnPeriodYr\`, in place of the built-in made-up table. A plain number is inches. */
+  readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
   readonly tailwaterElev?: Measure | number; readonly minFreeboard?: Measure | number;
 }
 export interface CivilHec22SegmentSpec {
@@ -29293,7 +29302,8 @@ export interface HostReviewItem {
   readonly host: string;
   readonly status: HostReviewStatus;
   readonly reason:
-    | "host_gone" | "host_cannot_support" | "over_opening" | "off_slab"
+    /** \`host_demolished\`: the host is demolished while the part stays. */
+    | "host_gone" | "host_demolished" | "host_cannot_support" | "over_opening" | "off_slab"
     | "past_wall_end" | "above_wall_top" | "below_wall_base" | "in_wall_opening"
     | "off_host" | "sunk_into_host" | "partly_over_opening" | "linked_host" | null;
   /** How far off, mm, where the reason is a distance. */
