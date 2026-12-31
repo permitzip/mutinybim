@@ -185,6 +185,7 @@ spacesNested = spaces:nested
 spacesOccupantsBasis = spaces:occupants_basis
 spacesParameterRates = spaces:parameter_rates
 spacesReferenceAreaDeductions = spaces:reference-area-deductions
+spacesReferenceDuplicates = spaces:reference-duplicates
 spacesReferenceMeasurements = spaces:reference-measurements
 spacesReferenceRegions = spaces:reference-regions
 spacesReferenceStretchedScale = spaces:reference-stretched-scale
@@ -233,6 +234,7 @@ viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
+viewsReferenceLabels = views:reference_labels
 viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -434,6 +436,7 @@ spaces:nested
 spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
+spaces:reference-duplicates
 spaces:reference-measurements
 spaces:reference-regions
 spaces:reference-stretched-scale
@@ -469,6 +472,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:reference_labels
 views:run_label_moves
 views:site_imagery
 views:surface_colors
@@ -669,6 +673,7 @@ spaces:nested
 spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
+spaces:reference-duplicates
 spaces:reference-measurements
 spaces:reference-regions
 spaces:reference-stretched-scale
@@ -704,6 +709,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:reference_labels
 views:run_label_moves
 views:site_imagery
 views:surface_colors
