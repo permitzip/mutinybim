@@ -896,7 +896,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Use withAirLoops with model HVAC to review live air handlers, outdoor air and VAV reheat. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. Ask the operator to publish the reviewed field. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Use playbackFrames with this option to review the modeled motion and animate approved travel in the temperature cloud. Set withOutdoorAir with terminals for a live outdoor-air system.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Combine withOpenings and withAirLoops under model HVAC for simultaneous doors, windows and native VAV operation. The operator reviews travel, pressure and free area on the shared clock. For angled or obstructed rooms, check both jambs, the clear width along each wall and the connected air volume. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Use withAirLoops with model HVAC to review live air handlers, outdoor air and VAV reheat. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. Ask the operator to publish the reviewed field. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Use playbackFrames with this option to review the modeled motion and animate approved travel in the temperature cloud. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -913,7 +913,7 @@ export default defineScript({
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
     withOutdoorAir: { type: "boolean", label: "Review outdoor air mixed into the live supply", default: false },
-    withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
+    withOpenings: { type: "boolean", label: "Review doors and windows together, including angled walls with modeled air loops", default: false },
     playbackFrames: { type: "number", label: "CFD playback frames per interval (0 disables)", default: 0 },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
     withAirLoops: { type: "boolean", label: "Request modeled air loops including outdoor air and VAV reheat", default: false },
@@ -936,7 +936,7 @@ export default defineScript({
   },
   run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, timeControl, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withAirLoops, withModelHVAC, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
-      ctx.report("Input", "Select a rectangular space in the active model to review its thermal case.");
+      ctx.report("Input", "Select a space with vertical walls in the active model to review its thermal case.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {

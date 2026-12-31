@@ -21,13 +21,26 @@ const supply = p => p.kind === "supply";
 const sign = p => supply(p) ? -1 : 1;
 
 // Refuse to move a terminal to fit the mesh. Resolve its actual face area on each grid.
-export function compilePorts(terminals,dimensionsM,widths) {
-  if (terminals === undefined) return [];
-  const list = terminalSpec.parse(terminals);
-  if (new Set(list.map(t => t.id)).size !== list.length ||
-      Math.abs(list.reduce((s,p) => s+sign(p)*p.flowM3s,0)) > 1e-10 ||
-      !list.some(supply) || list.every(supply)) throw Error("Check terminal identities and balance supply against return and exhaust.");
-  return portGeometry(list,dimensionsM,widths);
+export function compilePorts(terminals,dimensionsM,widths,bands=[]) {
+  const list = terminals===undefined ? [] : terminalSpec.parse(terminals);
+  if (list.length && (Math.abs(list.reduce((s,p) => s+sign(p)*p.flowM3s,0)) > 1e-10 ||
+      !list.some(supply) || list.every(supply))) throw Error("Check terminal identities and balance supply against return and exhaust.");
+  const mechanical = portGeometry(list,dimensionsM,widths);
+  if (!bands.length) return mechanical;
+  const all = [...mechanical,...bands];
+  if (all.length>24 || new Set(all.map(p=>p.id)).size!==all.length) throw Error("Use at most 24 distinct ports including opening bands.");
+  return [...mechanical,...bands.map((t,i)=>{
+    if (!t.wallM) throw Error("Rebuild the fitted opening from the room geometry.");
+    const [[x,y],[u,v]] = t.wallM;
+    const length = Math.hypot(u-x,v-y);
+    const height = t.toM[1]-t.fromM[1];
+    const normal = [(v-y)/length,(x-u)/length,0];
+    const axis = Math.abs(normal[0])+1e-9>=Math.abs(normal[1]) ? 0 : 1;
+    if (!(length>0 && height>0 && t.fromM[0]===0 && Math.abs(t.toM[0]-length)<1e-7 &&
+          t.patch===patches[2*axis+Number(normal[axis]>0)])) throw Error("Check the opening orientation, width and height.");
+    return {...t,name:"port"+(mechanical.length+i),areaM2:length*height,
+      normal,flowM3s:0,kind:"exhaust",velocityMps:[0,0,0]};
+  })];
 }
 
 export function portGeometry(list,dimensionsM,widths) {

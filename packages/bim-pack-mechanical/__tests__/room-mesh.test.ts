@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { activeCellIds, angledFootprint, axisBreaks, domainColumns, roomFieldBinding, roomMesh, type RoomMeshSpec } from "../src/airflow/room-mesh";
+import { activeCellIds, angledFootprint, axisBreaks, domainColumns, roomFieldBinding, roomMesh, roomOpeningGeometry, type RoomMeshSpec } from "../src/airflow/room-mesh";
+import { extractRoomShell } from "../src/airflow/room-shell";
 import { boxMesh } from "../src/airflow/room-mesh";
 import { DEFAULT_SETTINGS, asElementId, asRevision, type BimElement, type Column, type Component, type ModelState, type Wall } from "@permitzip/bim-kernel";
 const spec: RoomMeshSpec = { spaceId: "s", maxCellM: 0.5, maxCells: 1000 };
@@ -134,4 +135,38 @@ it("clips rotated sides and a reentrant plan without filling gaps between adjace
     expect(cells.reduce((sum,c) => sum+(c?.areaM2 ?? 0),0)).toBeCloseTo(area,10);
     expect(activeCellIds(mesh.domain,field.widths,cells)).toHaveLength(3*cells.filter(Boolean).length);
   }
+});
+
+it("fits both jambs of a diagonal window and binds its actual wall segment even when stationary", () => {
+  const start = {x:14000,y:-1500}, end = {x:12000,y:500};
+  const wall: Wall = {
+    ...base,kind:"wall",id:asElementId("bevel"),partition,start,end,height:2500,thickness:200,wallType:"Exterior",
+    placement:{kind:"line",levelId,start,end,startOffsetMm:0,endOffsetMm:0,lateral:"center",vertical:"bottom"},
+  };
+  const model = study([[0,0],[4,0],[4,1.5],[2,3.5],[0,3.5]],desk,wall,{
+    ...base,kind:"opening",id:asElementId("window"),openingType:"window",hostId:wall.id,mark:"W",
+    offset:1000*Math.SQRT2,width:1000*Math.SQRT2,height:2000,position:{x:13000,y:-500},values:{"opening.sill_mm":500},
+  });
+  const {mesh,refused,openingCutsM} = roomMesh(model,spec);
+  const {shell} = extractRoomShell(model,spec.spaceId);
+  if (!mesh?.domain || !shell || !openingCutsM) throw Error(refused ?? "Expected fitted opening.");
+  const geometry = roomOpeningGeometry(shell,mesh,"window");
+  expect(geometry.patch).toBe("xMax");
+  expect(geometry.toM[0]).toBeCloseTo(Math.SQRT2,9);
+  expect(geometry.fromM).toEqual([0,0.5]);
+  expect(geometry.toM[1]).toBe(2.5);
+  expect(openingCutsM[0]?.[0]).toBeCloseTo(3.5,9);
+  expect(openingCutsM[0]?.[1]).toBeCloseTo(2.5,9);
+  expect(openingCutsM[1]?.[0]).toBeCloseTo(2,9);
+  expect(openingCutsM[1]?.[1]).toBeCloseTo(3,9);
+  expect(openingCutsM[2]).toEqual([0.5,2.5,1.5]);
+  const widths = [8,7,5].map(n => Array<number>(n).fill(0.5));
+  const low = {...geometry,openingId:"window",band:"low",toM:[Math.SQRT2,1.5]};
+  const high = {...geometry,openingId:"window",band:"high",fromM:[0,1.5]};
+  const playback = {...field,widths,activeCells:activeCellIds(mesh.domain,widths),footprintM:mesh.domain.footprintM};
+  expect(roomFieldBinding(model,{...playback,frames:[{terminals:[low,high]}]})).toBeTruthy();
+  expect(() => roomFieldBinding(model,playback)).toThrow(/every fitted opening/);
+  const shifted = {...low,wallM:[[3.25,2.25],[2.25,3.25]]};
+  expect(() => roomFieldBinding(model,{...playback,frames:[{terminals:[shifted,high]}]})).toThrow(/jambs/);
+  expect(() => roomOpeningGeometry(shell,mesh,"other")).toThrow(/one room wall/);
 });

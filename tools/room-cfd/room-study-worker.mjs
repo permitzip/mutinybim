@@ -19,7 +19,12 @@ async function work({model,intent,approval,openings}) {
   const job = reviewedExchange(plan,{current,review:()=>approval});
   const record = await job.done;
   if (record.status==="declined" || record.status==="stale") return {stale:true};
-  if (record.status!=="complete" || record.result?.qualified!==true) return {failed:true};
+  if (record.status!=="complete") return {failed:true};
+  if (record.result?.qualified!==true) {
+    // Send only the bounded diagnostic. Solver logs can contain private case data.
+    const limit = record.result?.timeStep?.stepLimit;
+    return {failed:true,...(limit && {stepLimit:limit})};
+  }
   if (record.fingerprint!==approval || roomSnapshot(plan,current).fingerprint!==approval) return {stale:true};
   return {field:viewerFile(record,model)};
 }

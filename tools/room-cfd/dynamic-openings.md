@@ -24,8 +24,9 @@ and travel limits. The script cannot supply geometry or authorize motion.
   interval in its existing operator schedule. Zero is closed and one is full
   travel. A 45° position on a 90° casement has travel 0.5. For example,
   `{"fraction":0.025,"travel":0.5,"temperatureK":293,"pressurePa":0.1}`.
-  A closed leaf requires zero free area. Without position data, omit travel
-  for the entire opening. The study still computes its approved airflow.
+  A closed leaf requires zero free area. Detailed air-loop playback requires
+  travel for each active opening. In other modes, omit travel for the entire
+  opening if position data is unavailable.
 
 Use `--publish` or `--viewer` after review. Play the temperature cloud in
 **Thermal and Loads → Room CFD in 3D**. The viewer checks the room, model
@@ -157,3 +158,75 @@ the combined CFD measurement. An intake fraction of zero is valid with
 an open door, and an airtight interval can still have outdoor air at the
 air handler. Review the schedules independently. This approximation
 excludes unbalanced mechanical pressurization and duct pressure feedback.
+
+## Detailed air loops and opening schedules
+
+Use the read-only `room-study` example on a complete model. It detects
+the opening IDs, modeled travel and connected equipment. For a custom
+period use `thermal.planRoomExchange` with `withModelHVAC`, `withAirLoops`,
+`withOpenings` and `playbackFrames`. The plan includes outdoor air. A
+trusted host assembles the [air loops](live-hvac.md) from the current BIM
+copy and binds each opening to the operator schedules. No agent-supplied
+solver files or approval tokens are used. The person reviews the complete
+case before execution and decides separately whether to release results.
+Changing hardware, HVAC conditions or schedules requires a new review.
+
+Check all opening and terminal edges together. This path supports one
+room with up to 24 combined boundary ports, including fitted rooms. Each door and window
+requires two ports. Use positive free area only on modeled operable leaves.
+For playback, provide a travel value for every interval of each active
+opening. Keep fixed windows closed. The effective area and position remain
+separate measurements.
+
+The host matches thermal inserts to scheduled element IDs before projecting
+them to gross opaque wall faces. Any paired insert on the far side receives
+the same treatment. Unrelated glazing in other zones is retained. Air
+crossing an opening sees a prescribed reservoir. This approximation excludes
+solar gain through the selected glazing, heat transfer through the closed
+leaf, moving panel aerodynamics and airflow feedback to adjacent zones.
+
+At each iteration the air loops meter their own supply, return, intake and
+relief. OpenFOAM balances the pressure bands independently. During each
+interval sum the two band heat integrals per opening and compare their total
+with `envelope.openingW` times elapsed seconds. The remaining ventilation
+heat must agree with the native delivery overall and per handler. For
+example, 60 J from openings in a 60 s interval gives 1 W of added heat.
+The mechanical intake remains part of native supply. Any failed check
+withholds the field.
+
+With the EnergyPlus 26.1 Python API available and OpenFOAM Foundation 14
+sourced, run `RUN_ENERGYPLUS=1 node --import tsx --test mixed-hvac.test.mjs`
+in this directory to exercise both solvers on a synthetic room.
+
+## Fitted openings
+
+Use the installed `room-study` example on a saved space with modeled
+supply, return and air-handler paths. For a custom clock request
+`withModelHVAC`, `withAirLoops` and `withOpenings` together. The host
+derives each jamb from the BIM and binds the protected schedules. Before
+approving, compare the displayed room-local XY jambs with the footprint.
+Check sill and head heights above the floor, connected air volume and
+solid IDs. A change to the model or schedules requires a new review.
+
+The [fitted mesh](thermal-foam.md#fitted-room-grid) cuts both horizontal
+axes at the jambs and the vertical axis at sill, mid-height and head.
+For oriented jamb displacement (dx, dy), the width is
+L = √(dx² + dy²) and the outward unit normal is (dy, −dx, 0)/L.
+A band of height h covers Lh. Positive inward volume flow Q gives velocity
+−Q/(Lh) along that outward normal. Free area enters the pressure law once.
+Both grids must recover the full surface area of each band. An obstructed
+or overlapping port fails preparation.
+
+For example, the synthetic window from (3.5, 2) to (2.5, 3) m has
+width √2 m. A 1 m high band occupies √2 m². The room has 12 m² of
+floor area and 2.5 m clear height. A 1 m³ cabinet leaves 29 m³ of air.
+Exercise the example with both engines configured from the repository root.
+
+```sh
+RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/fitted-openings.test.mjs
+```
+
+This path supports one vertical-walled zone with a level floor and top,
+rectangular inserts and fixed axis-aligned obstructions. Grilles retain
+the existing terminal constraints. A diagnostic run alone cannot authorize
+publication. Check wall and time refinement before using the results.

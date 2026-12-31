@@ -88,6 +88,12 @@ Open **Thermal & Loads → Room CFD in 3D**. The editor checks for the release w
 
 The live camera shows transparent building surfaces, linked geometry and a continuous temperature volume. The scale spans all recorded temperatures across the run. Air near the initial volume-weighted mean is faint. For a clearer view adjust cloud opacity, rotate or use the section box. Blue outlines show the recorded patch extents of grilles and openings carrying flow. The cloud moves actual leaves and sashes with [reviewed mechanical travel](dynamic-openings.md#mechanical-travel-in-the-3d-cloud). Their positions blend between recorded frames. The percentages beside the timeline give separate free area and travel at the last solved time. An opening without recorded travel stays still.
 
+For fitted openings, `wallM` holds the two jambs in room-local XY metres.
+The boundary outline and section use these endpoints. The patch label
+only gives the dominant direction. Selecting a band in the offline report
+opens a horizontal section at its mid-height. A point on a wall has no
+solved air value. Select an adjacent fluid cell to inspect velocity.
+
 The display linearly interpolates between adjacent solver cell centres in physical metres on each axis, clamping at the outermost centres. Two 48 × 48 × 48 normalized display grids blend in solver time. Thin boundary layers can be smaller than a display cell. For values use the occupied probes. Probes, opening states, mixed outdoor air and flows read the last reached solver frame at full precision before rounding. Velocity arrows use at most ten sampled locations per axis and have fixed length. The display never writes the model or alters a drawing. Hide the field or close the panel to restore the normal view.
 
 ### Offline review

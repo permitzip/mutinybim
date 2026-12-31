@@ -2,6 +2,7 @@
 // Operator boundary inputs only. Effective opening is a fraction of gross
 // clear area. Outside/adjacent pressure at room-floor datum may include wind.
 import { z } from "zod";
+import { roomOpeningGeometry } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { patches,faceAxis } from "./room-faces.mjs";
 
 const tick = z.strictObject({
@@ -35,6 +36,11 @@ export function bindOpenings(input,shell,mesh,intervals) {
       throw Error("Review mechanical travel at every interval. A closed leaf cannot have positive free area.");
     }
     const {s,sub} = pair;
+    if (mesh.domain) {
+      if (s.adjacency.kind!=="outside" && row.schedule.some(t=>t.wind)) throw Error("Supply wind only on outside openings.");
+      const geometry = roomOpeningGeometry(shell,mesh,row.elementId);
+      return {...row,openingType:sub.openingType,adjacency:s.adjacency,...geometry};
+    }
     const axis = s.normal.findIndex(n=>Math.abs(n)>1-1e-10);
     if (axis<0 || axis>1 || sub.role!=="fill" || !["window","door"].includes(sub.openingType) ||
         !sub.withinHostBounds || sub.overlapsSiblingIds.length || sub.verticesM.length!==4 || sub.glazedWall ||
@@ -60,7 +66,7 @@ export function apertureBands(openings) {
     const mid = (z+top)/2;
     return ["low","high"].map((band,j)=>({
       id:"opening-"+i+"-"+band,elementId:r.elementId,band,patch:r.patch,
-      fromM:[x,j ? mid : z],toM:[right,j ? top : mid],
+      ...(r.wallM && {wallM:r.wallM}),fromM:[x,j ? mid : z],toM:[right,j ? top : mid],
     }));
   });
 }
@@ -132,12 +138,18 @@ export function runApertures(ports,report) {
   return ports.map(p=>{
     if (!p.band) return p;
     const row = report.ports[i++];
-    if (row.id!==p.id || row.elementId!==p.elementId) throw Error("Opening identity changed.");
+    if (!row || row.id!==p.id || row.elementId!==p.elementId || row.band!==p.band ||
+        row.patch!==p.patch || JSON.stringify(row.wallM)!==JSON.stringify(p.wallM) ||
+        row.fromM.some((x,j)=>x!==p.fromM[j]) || row.toM.some((x,j)=>x!==p.toM[j])) {
+      throw Error("Opening identity changed.");
+    }
     const axis = faceAxis(patches.indexOf(p.patch));
     const flowM3s = Math.abs(row.intoRoomM3s);
-    const velocityMps = [0,0,0];
-    velocityMps[axis] = (patches.indexOf(p.patch)%2 ? -1 : 1)*row.intoRoomM3s/p.areaM2;
-    if (!(flowM3s<=10 && Math.abs(velocityMps[axis])<=20)) throw Error("Review opening flow and velocity.");
+    // Positive orifice flow enters, opposite the actual outward normal.
+    // The dominant patch name only identifies a view on a diagonal wall.
+    const velocityMps = p.normal ? p.normal.map(n=>-n*row.intoRoomM3s/p.areaM2) : [0,0,0];
+    if (!p.normal) velocityMps[axis] = (patches.indexOf(p.patch)%2 ? -1 : 1)*row.intoRoomM3s/p.areaM2;
+    if (!(flowM3s<=10 && Math.hypot(...velocityMps)<=20)) throw Error("Review opening flow and velocity.");
     return {...p,flowM3s,velocityMps,kind:row.intoRoomM3s>0?"supply":"exhaust",temperatureK:row.temperatureK};
   });
 }

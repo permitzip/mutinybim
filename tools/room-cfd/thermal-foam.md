@@ -30,7 +30,9 @@ For a prism of area A and height h the volume is Ah. A wall edge of
 length L contributes Lh, measured along the edge. Only opposite, matching
 edges join columns. Refuse split cells or disconnected rooms. A partially
 covered terminal fails the free-area check. Keep terminals on supported
-axis-aligned faces and verify furniture boxes.
+axis-aligned faces and verify furniture boxes. Scheduled door and window
+bands can follow a diagonal wall. See [fitted openings](dynamic-openings.md#fitted-openings)
+for the surface area and orientation checks.
 
 For these clipped prisms use corrected surface-normal gradients, corrected
 Laplacians and two PIMPLE non-orthogonal correctors. See the Foundation 14

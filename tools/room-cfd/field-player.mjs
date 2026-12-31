@@ -188,14 +188,21 @@ function playFields(makeMesh) {
         const {id,kind,patch,openingId,band,fraction,flowM3s,temperatureK} = port;
         const sense = flowM3s===0 ? "idle" : kind==="supply" ? "in" : "out";
         const caption = openingId ? [openingId,band,sense].filter(Boolean).join(" · ") : id+" · "+kind;
-        button.textContent = caption+" · "+patch+" · "+format(flowM3s*1000)+" L/s"+
+        const location = port.wallM ? "wall opening" : patch;
+        button.textContent = caption+" · "+location+" · "+format(flowM3s*1000)+" L/s"+
           (temperatureK===undefined || !flowM3s ? "" : " · "+format(temperatureK-273.15)+" °C")+
           (fraction===undefined ? "" : " · "+format(fraction*100)+"% open");
         button.onclick = () => {
           const d = "xyz".indexOf(patch[0]);
-          position = port.fromM.map((m,j) => (m+port.toM[j])/2);
-          position.splice(d,0,patch.endsWith("Max") ? centres[d].at(-1) : centres[d][0]);
-          plane.value = d===1 ? 0 : 1;
+          if (port.wallM) {
+            const [a,b] = port.wallM;
+            position = [(a[0]+b[0])/2,(a[1]+b[1])/2,(port.fromM[1]+port.toM[1])/2];
+            plane.value = 2;
+          } else {
+            position = port.fromM.map((m,j) => (m+port.toM[j])/2);
+            position.splice(d,0,patch.endsWith("Max") ? centres[d].at(-1) : centres[d][0]);
+            plane.value = d===1 ? 0 : 1;
+          }
           probe.value = "";
           cut();
         };

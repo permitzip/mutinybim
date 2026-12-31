@@ -114,3 +114,17 @@ it("clips the diagonal fragments and weights the reference by true air volume", 
   expect(cells.image.data?.[7]).toBe(255);
   view.dispose();
 });
+
+it("outlines a flowing band at the actual diagonal jambs in room coordinates", () => {
+  const opening = {patch:"xMax" as const,openingId:"sash",flowM3s:.01,
+    wallM:[[3,1],[2,2]] as const,fromM:[0,0.25] as const,toM:[Math.SQRT2,0.75] as const};
+  const view = new TemperatureCloud({...series,frames:series.frames.map(f=>({...f,terminals:[opening]}))});
+  view.seek(8);
+  const lines = view.scene.children[1] as THREE.LineSegments;
+  const pos = lines.geometry.getAttribute("position");
+  expect(lines.geometry.drawRange.count).toBe(8);
+  expect([0,1,3,5].map(i=>[pos.getX(i),pos.getY(i),pos.getZ(i)])).toEqual([
+    [3,1,.25],[2,2,.25],[2,2,.75],[3,1,.75],
+  ]);
+  view.dispose();
+});

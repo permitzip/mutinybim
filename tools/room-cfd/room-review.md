@@ -44,7 +44,8 @@ For a polygonal footprint or internal solids, inspect the local vertices
 and solid element IDs with `room-mesh`. Compare the volume and active cells
 in both grids. Only the connected air participates. Supported solids are
 fixed, insulated and axis-aligned. The envelope retains gross thermal areas.
-Openings, radiation, jets and interzone studies require the box workflow.
+For doors and windows use the [detailed air loop workflow](dynamic-openings.md#fitted-openings).
+Radiation, jets and interzone studies still require the box workflow.
 
 ## Use an existing thermal export
 

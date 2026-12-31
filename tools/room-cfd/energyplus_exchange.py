@@ -121,8 +121,19 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
         if detailed or "outdoorNode" in live_hvac:
             allowed.update(OUTDOOR_CLASSES)
     if opening_loads is not None:
-        require(live_hvac is not None and "outdoorNode" in live_hvac and terminal_loads is None,
+        require(live_hvac is not None and (detailed or "outdoorNode" in live_hvac) and terminal_loads is None,
                 "Only add separate opening heat to a mixed-air system.")
+        if detailed:
+            # The reviewed BIM projection owns all CFD apertures. Only
+            # unrelated zones can retain native windows or doors.
+            if faces is not None:
+                require(set(source["Zone"]) == {live_hvac["zone"]},
+                        "Match the fitted opening loads to the serving air loop zone.")
+            allowed.add("FenestrationSurface:Detailed")
+            for row in source.get("FenestrationSurface:Detailed", {}).values():
+                host = source["BuildingSurface:Detailed"][row["building_surface_name"]]
+                require(host["zone_name"].upper() != live_hvac["zone"].upper(),
+                        "Do not couple both native and scheduled openings.")
         terminal_loads = opening_loads
     require(not set(source)-allowed, "Supply an isolated zone without other controls or openings.")
     require(all(not name.lower().startswith("mbx_") for group in source.values() for name in group),
