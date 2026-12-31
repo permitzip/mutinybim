@@ -542,6 +542,7 @@ export interface EditorGuestLink {
 }
 
 export interface EditorGuestLinkPort {
+  readonly bookingUrl?: (branch: string | null) => string
   /** Null: no link is on. */
   status(branch: string | null): Promise<EditorGuestLink | null>
   /** The link that is on, or a new one. Guests start in this view. */
