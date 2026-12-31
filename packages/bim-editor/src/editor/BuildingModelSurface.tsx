@@ -5,7 +5,7 @@ import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
 import { confirmedExportSource } from './export-3d/saved-export-source'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement } from 'react'
-import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
+import { clientOnly as dynamic, ClientOnlyScope, usePendingClientOnly } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
 import type { SampledCameraPose } from '@permitzip/bim-kernel'
@@ -69,6 +69,7 @@ import { SIDE_RAIL_STRIP_PX } from './layout/ResizableSideRail'
 import { revealControl } from './layout/reveal-control'
 import { ModelStore, selectElement, selectUnitSystem, shallowArrayEqual, type ModelSelector } from './model-store'
 import { RunEndMeasurement, type RunEndPins } from './RunEndMeasurement'
+import type { HiddenServicesCallbacks, HiddenServicesIsolationRequest } from './inspector/HiddenServicesCard'
 import { createModelForIdsSelector, createSurfaceChromeSelector } from './surface-selectors-chrome'
 import { createCatalogSelector, createSystemsSelector, sameCounts, selectAddons, selectModelLevelNames, selectPlannedCounts, selectSite } from './state/surface-selectors'
 import { useModelSelector } from './use-model-selector'
@@ -101,7 +102,7 @@ const ModelSchedulePane = dynamic(() => import('./schedules/ModelSchedulePane').
 const ChecklistPane = dynamic(() => import('./checklist/ChecklistPane').then((m) => m.ChecklistPane), { ssr: false })
 const DivergenceBadge = dynamic(() => import('./submittals/DivergenceBadge').then((m) => m.DivergenceBadge), { ssr: false })
 // Sheets and detail views only: the model view never needs the drawing canvas on first load.
-const DrawingCanvas = dynamic(() => import('./views-sheets/DrawingCanvas').then((m) => m.DrawingCanvas), { ssr: false })
+const DrawingCanvas = dynamic(() => import('./views-sheets/DrawingCanvas').then((m) => m.DrawingCanvas), { ssr: false, idleKind: 'sheet' })
 const PublishedModelReviewPanel = dynamic(() => import('./proposals/PublishedModelReview').then((m) => m.PublishedModelReviewPanel), { ssr: false })
 const RedlineReview3D = dynamic(() => import('./views-sheets/RedlineReview3D').then((m) => m.RedlineReview3D), { ssr: false })
 import type { PinnedBranchComparison } from './branches/VisualBranchDiff'
@@ -115,7 +116,7 @@ const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDia
 const ProposeMergeDialog = dynamic(() => import('./merge/ProposeMergeDialog').then((m) => m.ProposeMergeDialog), { ssr: false })
 const CopiesDialog = dynamic(() => import('./copies/CopiesDialog').then((m) => m.CopiesDialog), { ssr: false })
 import { ConstructionPlaybackBar, firstPlannedDate } from './construction/ConstructionPlaybackBar'
-import { InstallStatusFilterBar } from './construction/InstallStatusFilterBar'
+import { InstallStatusFilterBar, installFilterTints } from './construction/InstallStatusFilterBar'
 const ConstructionStagesDialog = dynamic(() => import('./construction/ConstructionStagesDialog').then((m) => m.ConstructionStagesDialog), { ssr: false })
 // Round 10 S10 (`ui.first_chunk.kb`): opened on demand, so off the page's first download.
 const EquipmentListDialog = dynamic(() => import('./equipment-list/EquipmentListDialog').then((m) => m.EquipmentListDialog), { ssr: false })
@@ -245,7 +246,7 @@ import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
 import { captureAssistantSelection, sameAssistantTarget } from './connect-agent/selection-context'
-import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
+import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, installStatusFilter, isPlannedDate, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
@@ -325,6 +326,8 @@ import { useEditorHost } from '@permitzip/bim-editor/host'
 import { paintedPictures } from '@permitzip/bim-editor/host/project-picture'
 import { ScrollStrip, useStudioAppearance, MutinyMark, MutinySplash, WindowControls, useFullscreen, useMutinyPortalContainer, useMutinyPresentation, useMutinyTheme } from '@permitzip/bim-ui'
 import { SessionChromeStore, useSessionChrome } from './state/session-chrome-store'
+import { editorIdle, editorIdleAttributes } from './idle'
+import { useFontsReady } from './use-fonts-ready'
 import { partTypeEditBlockedReason } from './parts-list/part-edit'
 import { catalogSketchCopy, type CatalogSketchAction } from './parts-list/catalog-sketch'
 
@@ -444,7 +447,11 @@ function ModelToolDock({ store, ...props }: Omit<ComponentProps<typeof ToolDock>
   return <ToolDock {...props} focus={focus} />
 }
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface(props: Props) {
+  return <ClientOnlyScope><EditorSurfaceContent {...props} /></ClientOnlyScope>
+}
+
+function EditorSurfaceContent({ projectId, projectName, projectNumber, userName, userId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -668,9 +675,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** Active 3D Focus / X-Ray isolation state (dimming non-focused model geometry while framing target elements). */
   const [focusIsolation, setFocusIsolation] = useState<{
     readonly ids: readonly string[]
+    readonly frameIds?: readonly string[]
+    readonly ownerKey?: string
     readonly label: string
     readonly returnTo?: { readonly kind: 'hub'; readonly section: ProjectHubSection; readonly recordId?: string } | { readonly kind: 'sheet'; readonly sheetId: string }
   } | null>(null)
+  const focusIsolationRef = useRef(focusIsolation)
+  useEffect(() => {
+    focusIsolationRef.current = focusIsolation
+  }, [focusIsolation])
+  const hadFocusIsolationRef = useRef(false)
   /** Highlighted record id inside Project Hub when navigated from a drawing sheet's coordination strip. */
   const [hubFocusRecordId, setHubFocusRecordId] = useState<string | null>(null)
   /** The plan or section opened for editing in place on the open sheet (double-click), null when none. */
@@ -1195,7 +1209,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // Where the Top-down plan was left, for this tab: it reopens there after other views.
   const topDownPlan = useRef(new TopDownPlanMemory())
   // A settle while a placement is still running says where the camera was, not where this person is.
-  const cameraPlacing = useRef(new CameraPlacement())
+  const [cameraPlacement] = useState(() => new CameraPlacement())
+  const cameraPlacing = useRef(cameraPlacement)
+  const cameraPlacingBusy = useSyncExternalStore(cameraPlacement.subscribe, () => cameraPlacement.inFlight, () => false)
   const [witness, setWitness] = useState<string | null>(null)
   useEffect(() => {
     if (!viewer || !live3dOpen || !witness) return
@@ -1239,6 +1255,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           const pose = pendingInspection.current
           pendingInspection.current = null
           await viewer.previewCameraPose(pose)
+          if (!placement.cancelled) cameraPlacing.current.didFitFree3d(viewer)
+          return
+        }
+        // An active X-ray isolation (e.g. "Behind this wall") owns the 3D framing on switch.
+        if (focusIsolationRef.current) {
+          const targets = focusIsolationRef.current.frameIds ?? focusIsolationRef.current.ids
+          await viewer.frameElements(targets, true)
           if (!placement.cancelled) cameraPlacing.current.didFitFree3d(viewer)
           return
         }
@@ -1363,6 +1386,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (installFilter && !installFrame) setInstallFilter(null)
   }, [installFilter, installFrame])
   const setViewerTints = useCallback((tints: Parameters<ModelViewer3D['setElementTints']>[0]) => viewer?.setElementTints(tints), [viewer])
+  // When a saved view carries an installed-status filter and no ad-hoc overlay bar is active, colour the live 3D model from the theme.
+  const savedInstallStatusFilter = !showDrawing && !installFrame ? openView?.props?.installStatusFilter ?? null : null
+  const savedInstallStatusTints = useMemo(() => {
+    if (!savedInstallStatusFilter || !model || !isPlannedDate(savedInstallStatusFilter.on)) return null
+    const groups = installStatusFilter(model.elements, savedInstallStatusFilter.on).groups.filter(
+      (g) => savedInstallStatusFilter.display?.[g.status] !== 'hide',
+    )
+    return installFilterTints(groups, mutinyTheme.viewer)
+  }, [savedInstallStatusFilter, model, mutinyTheme.viewer])
+  useEffect(() => {
+    if (installFrame) return
+    setViewerTints(savedInstallStatusTints)
+  }, [installFrame, savedInstallStatusTints, setViewerTints])
   const displayContext = useMemo<DisplayContext>(() => {
     const base = openView ? displayContextOf(openView) : freeDisplay
     return frame ? { ...base, plannedDate: frame.date, followPlannedPhase: frame.followPhase } : base
@@ -1534,7 +1570,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [])
 
   const openItem = useCallback(
-    (item: OpenItem, display?: ViewDisplay, remember = true) => {
+    (item: OpenItem, display?: ViewDisplay, remember = true, keepSelection = false) => {
       setLibraryOpen(false)
       const from = requested.kind === 'view' ? index?.views.find((v) => v.id === requested.id) : undefined
       if (item.kind === 'hub' && item.section === 'pull-requests') {
@@ -1562,7 +1598,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       // Keep the selected part and its travel overlay when switching between live model cameras.
       const travelView = item.kind === 'model' || (nextDisplay === 'model' && (view?.viewType === 'floor_plan' || view?.viewType === 'ceiling_plan' || view?.viewType === 'three_d'))
       const keepTravel = travelView && sessionRef.current?.viewer?.hasTravelGhost()
-      if (!keepTravel && !view?.props?.diagram && !from?.props?.diagram) setSelection(null)
+      if (!keepSelection && !keepTravel && !view?.props?.diagram && !from?.props?.diagram) setSelection(null)
       setPlaceLevel(null)
       setReturnSheet(null)
     },
@@ -1819,16 +1855,25 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (!v) return
     if (!focusIsolation || !live3dOpen) {
       v.setFocusIsolation(null)
+      if (hadFocusIsolationRef.current) {
+        hadFocusIsolationRef.current = false
+        if (selection?.kind !== 'group') v.setGroupSelection(null)
+      }
       return
     }
+    hadFocusIsolationRef.current = true
     const idSet = new Set(focusIsolation.ids)
+    const frameIds = focusIsolation.frameIds ?? focusIsolation.ids
     v.setFocusIsolation(idSet)
     const timer = window.setTimeout(() => {
       v.setFocusIsolation(idSet)
-      void v.frameElements(focusIsolation.ids, true).catch(() => {})
+      void v.frameElements(frameIds, true).catch(() => {})
     }, 60)
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) setFocusIsolation(null)
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        setFocusIsolation(null)
+        setWitness(null)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
@@ -1836,7 +1881,55 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       window.removeEventListener('keydown', onKeyDown)
       v.setFocusIsolation(null)
     }
-  }, [focusIsolation, live3dOpen, viewer])
+  }, [focusIsolation, live3dOpen, viewer, selection?.kind])
+
+  const isolateHiddenServices = useCallback(
+    (request: HiddenServicesIsolationRequest) => {
+      const next = {
+        ids: [...request.ids],
+        frameIds: [...request.frameIds],
+        ownerKey: request.ownerKey,
+        label: request.label,
+      }
+      focusIsolationRef.current = next
+      setFocusIsolation(next)
+      if (!live3dOpen) openItem({ kind: 'model', mode: '3d' }, undefined, true, true)
+    },
+    [live3dOpen, openItem],
+  )
+
+  const exitHiddenServicesIsolation = useCallback(() => {
+    focusIsolationRef.current = null
+    setFocusIsolation(null)
+    setWitness(null)
+  }, [])
+
+  const focusSingleServiceIn3d = useCallback(
+    (id: string) => {
+      if (!live3dOpen) openItem({ kind: 'model', mode: '3d' }, undefined, true, true)
+      setWitness(id)
+      const v = viewer ?? sessionRef.current?.viewer ?? null
+      if (v) void v.frameElements([id], true).catch(() => {})
+    },
+    [live3dOpen, openItem, viewer],
+  )
+
+  const hiddenServicesCallbacks = useMemo<HiddenServicesCallbacks>(
+    () => ({
+      isolatedOwnerKey: focusIsolation?.ownerKey ?? null,
+      onIsolate: isolateHiddenServices,
+      onExitIsolation: exitHiddenServicesIsolation,
+      onXrayService: setWitness,
+      onFocusService: focusSingleServiceIn3d,
+      onSelectService: (id) => {
+        setWitness(null)
+        void sessionRef.current?.selectElement(id).catch((err: unknown) =>
+          console.error('[BuildingModelSurface] selecting hidden service failed', { id, err }),
+        )
+      },
+    }),
+    [focusIsolation?.ownerKey, isolateHiddenServices, exitHiddenServicesIsolation, focusSingleServiceIn3d],
+  )
 
   const focusElementsIn3d = useCallback(
     (
@@ -2849,14 +2942,27 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // Whether the camera is still easing (a wheel zoom, an orbit), on the canvas as data-camera for people's tools and tests.
   const [cameraStill, setCameraStill] = useState(true)
   useEffect(() => {
+    setCameraStill(true)
     if (!viewer) return undefined
     const offMove = viewer.onCameraChange(() => setCameraStill(false))
     const offStill = viewer.onCameraSettled(() => setCameraStill(true))
     return () => {
       offMove()
       offStill()
+      setCameraStill(true)
     }
   }, [viewer])
+
+  const pendingChunks = usePendingClientOnly()
+  const fontsReady = useFontsReady()
+  const [sheetPreviewBusy, setSheetPreviewBusy] = useState(false)
+  const [sheetNoteFontsLoading, setSheetNoteFontsLoading] = useState(false)
+  useEffect(() => {
+    if (!showDrawing) {
+      setSheetPreviewBusy(false)
+      setSheetNoteFontsLoading(false)
+    }
+  }, [showDrawing])
 
   // The live plan's "+" grip goes on the one selected element, else the hovered one, as on plan drawings.
   const [hoverIds, setHoverIds] = useState<readonly string[] | null>(null)
@@ -4141,7 +4247,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openInstallStatusFilter: () => {
         const live3d = !showDrawing && ((open.kind === 'model' && open.mode === '3d') || openView?.viewType === 'three_d')
         if (!live3d) openItem({ kind: 'model', mode: '3d' })
-        const on = frame?.date ?? new Date().toISOString().slice(0, 10)
+        const on = openView?.props?.installStatusFilter?.on ?? frame?.date ?? new Date().toISOString().slice(0, 10)
         setInstallFilter(installFrame ?? { scope: live3d ? scope : playbackScope('model:3d'), on })
       },
       openPricing: () => openItem({ kind: 'hub', section: 'pricing' }),
@@ -4675,6 +4781,37 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const Workspace = hosted ? 'div' : 'main'
   const OpenTitle = open.kind === 'hub' ? 'span' : 'h1'
 
+  const awaitingInitialSheet = awaitingInitialViewRestore && (initialView === 'sheet' || savedInitialItem?.kind === 'sheet')
+  const canvasVisible = !showDrawing && !scheduleGridOpen && open.kind !== 'hub'
+  const idleState = editorIdle({
+    connecting:
+      loadError !== null ||
+      !addOnsReady ||
+      config === null ||
+      phase !== '' ||
+      status === 'connecting' ||
+      status === 'catching_up' ||
+      status === 'offline' ||
+      status === 'denied' ||
+      problem?.kind === 'loading' ||
+      problem?.kind === 'waiting' ||
+      problem?.kind === 'quiet' ||
+      model === null ||
+      (awaitingInitialViewRestore && !awaitingInitialSheet),
+    saving: save.pending > 0 || save.retrying > 0 || Boolean(save.unconfirmed) || status === 'degraded',
+    loadingSheet:
+      pendingChunks.sheet > 0 ||
+      activeBackgroundsLoading ||
+      awaitingInitialSheet ||
+      (showDrawing && Boolean(sheetImages.loading)) ||
+      (showDrawing && open.kind === 'sheet' && sheetPreviewBusy),
+    loadingPanel: pendingChunks.panel > 0,
+    drawing:
+      (showDrawing && open.kind !== 'sheet' && sheetPreviewBusy) ||
+      (canvasVisible && (!cameraStill || cameraPlacingBusy || loadingReferenceIds.size > 0)),
+    fontsLoading: !fontsReady || (showDrawing && sheetNoteFontsLoading),
+  })
+
   return (
     <WorkspaceProvider enabled={!!studio}>
     <LayoutPrefsProviderFrom port={host.data.layoutPrefs}>
@@ -4685,6 +4822,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       data-testid="building-model-root"
       data-phase={loadError ? 'error' : phase ? 'loading' : 'ready'}
       data-open={open.kind === 'model' ? open.mode : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}`}
+      {...editorIdleAttributes(idleState)}
     >
       <div className={partEditor || shapeEditor ? 'hidden' : 'contents'} inert={!!partEditor || !!shapeEditor}>
       {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
@@ -5121,8 +5259,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {installFrame && !showDrawing && (
             <ModelFromStore store={modelStore}>
-              {(shown) => shown && <InstallStatusFilterBar model={shown} on={installFrame.on} rightInset={besidePropertiesRight(propertiesOpen, propertiesWidth)}
-                onDate={(on) => setInstallFilter({ ...installFrame, on })} onTints={setViewerTints} onClose={() => setInstallFilter(null)} />}
+              {(shown) => shown && <InstallStatusFilterBar
+                model={shown}
+                on={installFrame.on}
+                rightInset={besidePropertiesRight(propertiesOpen, propertiesWidth)}
+                onDate={(on) => setInstallFilter({ ...installFrame, on })}
+                onTints={setViewerTints}
+                onClose={() => setInstallFilter(null)}
+                savedView={openView && (openView.viewType === 'floor_plan' || openView.viewType === 'ceiling_plan' || openView.viewType === 'section' || openView.viewType === 'elevation' || openView.viewType === 'three_d') ? { id: openView.id, name: openView.name, filter: openView.props?.installStatusFilter ?? null } : null}
+                canSaveToView={canEdit}
+                onSaveToView={openView ? (next) => { submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { installStatusFilter: next } }, next ? `save installed-status filter on ${openView.name}` : `clear installed-status filter on ${openView.name}`) } : undefined}
+              />}
             </ModelFromStore>
           )}
           {pickingNorth && !showDrawing && (
@@ -5190,22 +5337,23 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {focusIsolation && live3dOpen && (
             <div
-              className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center"
+              className="pointer-events-none absolute top-3 z-20 flex justify-start"
+              style={{ left: 12, right: (propertiesOpen ? propertiesWidth : 0) + 210 }}
               data-testid="focus-isolation-hud"
             >
-              <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border bg-background/95 px-3 py-1.5 text-xs shadow-md backdrop-blur">
-                <Focus className="size-3.5 text-primary" aria-hidden />
-                <span className="font-medium">
+              <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-full border bg-background/95 px-3 py-1.5 text-xs shadow-md backdrop-blur">
+                <Focus className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span className="font-medium whitespace-nowrap">
                   X-Ray Focus: {focusIsolation.ids.length} element{focusIsolation.ids.length === 1 ? '' : 's'}
                 </span>
-                <span className="max-w-xs truncate text-muted-foreground">({focusIsolation.label})</span>
+                <span className="max-w-36 truncate text-muted-foreground">({focusIsolation.label})</span>
                 <Button
                   size="sm"
                   variant="ghost"
                   className="h-6 px-2 text-xs"
                   onClick={() => {
                     const v = viewer ?? sessionRef.current?.viewer
-                    if (v) void v.frameElements(focusIsolation.ids, true)
+                    if (v) void v.frameElements(focusIsolation.frameIds ?? focusIsolation.ids, true)
                   }}
                 >
                   Reframe
@@ -5352,6 +5500,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 onPlanPointer={setSheetPlanPointer}
                 suppressHint={Boolean(toolHint || dragHint || blocker)}
                 scalarHeatmap={activeScalarHeatmap}
+                onPreviewBusyChange={setSheetPreviewBusy}
+                onFontsLoadingChange={setSheetNoteFontsLoading}
                 onOpenTagStyles={(styleId, sampleElementId) => setTagStylesOpen({ styleId, sampleElementId })}
                 viewportProperties={(viewId) => {
                   const liveEl = shownModel.elements[viewId]
@@ -6004,6 +6154,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     onDrawOn={setPaintOn}
                     onRouteLike={routeLike}
                     onOpenView={(id) => openItem({ kind: 'view', id })}
+                    hiddenServices={hiddenServicesCallbacks}
                   />
                   )}
                   {workflows.properties}
@@ -6073,7 +6224,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {showStats && !showDrawing && <ViewerStatsReadout feed={statsFeed} />}
           {!showDrawing && (
-            <ModelFromStore store={modelStore}>{(shown) => <DesignMetricsStrip projectId={projectId} model={shown} />}</ModelFromStore>
+            <ModelFromStore store={modelStore}>
+              {(shown) => (
+                <DesignMetricsStrip
+                  projectId={projectId}
+                  model={shown}
+                  versions={versionEntries}
+                  channel={syncChannel}
+                  historySupported={syncChannel?.revisionReadsAvailable() ?? false}
+                />
+              )}
+            </ModelFromStore>
           )}
           {coordinationOpen && (
             <ModelFromStore store={modelStore}>
