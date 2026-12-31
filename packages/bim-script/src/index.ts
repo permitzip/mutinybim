@@ -49,6 +49,7 @@ export {
   type ScriptVersionKindCounts,
   type ScriptStageAt,
   type ScriptStageAtRow,
+  type ScriptMetricsSeries,
   type ScriptRiskTrend,
   type ScriptSavedVersion,
 } from "./slice";
@@ -87,8 +88,32 @@ export type {
   RouteBasisStatus,
 } from "@permitzip/bim-kernel";
 export * from "./kit-building";
+export type {
+  CivilBoundQuantityRow,
+  CivilDetailCategory,
+  CivilDetailParamUnit,
+  CivilDetailParameterSpec,
+  CivilNarrativeCategory,
+  CivilNarrativeId,
+  CivilNarrativeKind,
+  CivilNarrativeQuantities,
+  CivilPlaceNarrativeBlockOptions,
+  CivilPlaceStandardDetailOptions,
+  CivilPlacedNarrativeBlock,
+  CivilPlacedStandardDetail,
+  CivilQuantityKey,
+  CivilSheetPoint,
+  CivilStandardDetailId,
+  CivilStandardDetailSummary,
+  CivilStandardDetailsFilter,
+  CivilStandardNarrativeSummary,
+  CivilStandardNarrativesFilter,
+} from "./kit-civil-library";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
+  CompareScanProgressElement,
+  CompareScanProgressReport,
+  CompareScanProgressSpec,
   CompareScanToModelCounts,
   CompareScanToModelElement,
   CompareScanToModelReport,
@@ -106,6 +131,13 @@ export type {
   ScanDeviationReport,
   ScanDeviationSpec,
   ScanLinkRead,
+  ScanProgressClassification,
+  ScanProgressCounts,
+  ScanProgressProposedStatus,
+  ScanProgressProposedUpdate,
+  ScanProgressSkippedUpdate,
+  ScanProgressStageRollup,
+  ScanProgressUpdateEvidence,
   ScanSlice,
   WallCandidate,
   WallOpeningCandidate,
@@ -173,6 +205,23 @@ export type { FloorAreaBudget, FloorAreaBudgetInput, FloorAreaBudgetRoom, FloorR
 export type { ZoneAssemblyComparison, ZoneAssemblyFact, ZoneAssemblySource, ZoneCeilingAssemblyReport, ZoneCeilingAssemblyRoom, ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 export type { SpaceRejoinEffect, SpaceRejoinList, SpaceRejoinReference, SpaceRejoinReview, SpaceRejoinSnapshot, SpaceRejoinSpec } from "./space-rejoin-review";
 export * from "./kit-documents";
+export type {
+  CitedPdfHeadingsProposal,
+  CitedPdfHeadingsProposed,
+  CitedPdfHeadingsUnavailable,
+  CitedPdfItemCitation,
+  CitedPdfProposalWarning,
+  CitedPdfRegion,
+  CitedPdfSource,
+  CitedPdfUnavailableCode,
+  CitedProposalConfidence,
+  CitedProposalWarningCode,
+  CitedScheduleProposalSpec,
+  ProposedLegendEntry,
+  ProposedLegendSection,
+  ProposedScheduleHeading,
+  ProposedScheduleSection,
+} from "@permitzip/bim-kernel";
 export type {
   AsBuiltChangeCategory,
   AsBuiltDifferencesCounts,
@@ -299,12 +348,34 @@ export type { RecordSetCheck, RecordSetCheckInput, RecordSetManifest, RecordSetP
 export type { AssetBasis, AssetCareInput, AssetHandoverCell, AssetHandoverSheet, AssetHandoverWorkbook, AssetProcurementUrgency, AssetRegister, AssetRegisterField, AssetRegisterProblem, AssetRegisterProcurementOptions, AssetRegisterProcurementSummary, AssetRegisterReadOptions, AssetRegisterRow, AssetRegisterRowProcurement, AssetFeedStep, AssetSpace, AssetSystem, AssetValue, MaintenanceTask } from "./kit-asset-register";
 export type { Checklist, ChecklistElement, ChecklistFilter, ChecklistLevelRollup, ChecklistLevelStageRollup, ChecklistProblem, ChecklistRollup, ChecklistRollupBlock, ChecklistRollupBlockSpec, ChecklistRollupCounts, ChecklistRollupOptions, ChecklistRow, ChecklistScheduleInput, ChecklistStageRollup, ChecklistTemplate, ShownOnSheet } from "./kit-checklists";
 export type { CommissioningApplies, CommissioningChecklist, CommissioningChecklistBlock, CommissioningChecklistBlockSpec, CommissioningChecklistProblem, CommissioningChecklistReadOptions, CommissioningChecklistRow, CommissioningCondition, CommissioningSkippedStep, CommissioningStep, CommissioningTarget, CommissioningTargetStatus, CommissioningTargetValue, CommissioningTemplate } from "./kit-commissioning";
-export type { CreateSafetyZoneSpec, CreatedSafetyZone, MarkSafetyZoneSpec, SafetyZone, SafetyZoneCircleSpec, SafetyZonePeriod, SafetyZoneSeries, SafetyZoneSeriesSpec, SafetyZoneSet, SafetyZonesSpec } from "./kit-site-zones";
+export type { CreateSafetyZoneSpec, CreatedSafetyZone, MarkSafetyZoneSpec, SafetyZone, SafetyZoneCircleSpec, SafetyZoneFallHazardsSpec, SafetyZonePeriod, SafetyZoneSeries, SafetyZoneSeriesSpec, SafetyZoneSet, SafetyZonesSpec } from "./kit-site-zones";
 export { INSTALL_STATUS_HATCHES } from "./kit-install-status";
 export type { InstallFilterClass, InstallFilterGroup, InstallProgress, InstallProgressProblem, InstallStatusFilter, InstallStatusHatchSpec, InstallStatusViewMode, InstallQuantity, InstallStatus, InstallStatusRead, InstallStatusRow, ProgressBlock, ScheduleProgressOptions, SetInstallStatusSpec, StageInstallProgress, ViewInstallStatusFilter } from "./kit-install-status";
 export type { EarnedValueOptions, EarnedValueReport, EarnedValueTotals, StageEarnedValue } from "./kit-cost";
+export type {
+  DesignValueMetricsExportSpec,
+  MetricDefinition,
+  MetricMilestoneDelta,
+  MetricReadId,
+  MetricSet,
+  MetricValue,
+  MetricsPackage,
+  MetricsPackageSection,
+  MetricsPackageSeries,
+  MetricsPackageSpec,
+  MetricsReportManifest,
+  MetricsReportPayload,
+  MetricsSectionRequest,
+  MetricsSeriesMilestone,
+  MetricsSeriesMilestoneRef,
+  MetricsSeriesPackageEntry,
+  MetricsSeriesSnapshot,
+  MetricsSeriesSpec,
+  MetricsSeriesStep,
+  SignedMetricsReportCheck,
+  SignedMetricsVerifyInput,
+} from "./kit-metrics-package";
 export type { InstallCheckpointProblem, InstallCheckpointStatus, InstallOrderEdge, InstallOrderEdgeReason, InstallPartLine, InstallSequence, InstallSequenceAmbiguity, InstallSequenceInput, InstallSequenceProposal, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStep, InstallStepCheckpoint, InstallStepCheckpointInput, InstallStepInput, InstallUnreadable, ProposeInstallSequenceInput, ProposeInstallSequenceSpec, ProposedInstallStep, ProposedInstallStepRole } from "./kit-install-sheet";
-export type { DesignValueMetricsExportSpec, MetricDefinition, MetricReadId, MetricSet, MetricValue, MetricsPackage, MetricsPackageSection, MetricsPackageSpec, MetricsSectionRequest } from "./kit-metrics-package";
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";
@@ -447,6 +518,21 @@ export type {
   ParseOntologyExportResult,
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
+export type {
+  RcBeamAsMinStatus,
+  RcBeamBarSize,
+  RcBeamBlockResult,
+  RcBeamCheckResult,
+  RcBeamCheckSpec,
+  RcBeamDuctilityClass,
+  RcBeamOutputItem,
+  RcBeamResult,
+  RcBeamSectionBehavior,
+  RcBeamSourcedValue,
+  RcBeamStatus,
+  RcBeamStirrupsSpec,
+  RcBeamTensionBarsSpec,
+} from "./kit-rc-beam";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();
