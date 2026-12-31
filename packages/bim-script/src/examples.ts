@@ -24,6 +24,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "wall-end-and-corner", title: "Mount a device on a wall's end and on a joined outer corner",
+    builds: "Builds an L-corner of two 150 mm walls, places a switch on the free end face (side: \"end\") and a sensor on the outer corner stretch past the wall's centreline end (along: -40 mm), lengthens the wall to show the wall-end switch follows automatically, and confirms building.hostReview treats both as sound.",
+    topics: ["wall end", "end of wall", "narrow end", "wall start", "joined corner", "outer corner", "past_wall_end", "onWall", "wall_face", "hostReview", "equipment.place", "equipment.hostOnWall", "switch on wall end"] },
+  { name: "ontology-change-impact", title: "Engineering ontology graph query and wall change impact",
+    builds: "Runs a bounded read-only engineering ontology change-impact query (`checks.changeImpact`, `checks.ontologyGraph`, `checks.ontologySchema`) returning portable `mutinybim.ontology-graph/1` JSON with traversal paths, model/branch/revision, recorded vs derived provenance rules, evidence references, affected openings, runs, systems, zones, spaces, candidate requirements, questions, decisions, sheets, coverage, and truncation. Runs offline on a synthetic fixture when started on an empty model, or read-only against an existing model such as Showcase (`--showcase`).",
+    topics: ["ontology", "engineering ontology", "change impact", "move wall", "BIM graph", "portable JSON", "mutinybim.ontology-graph/1", "provenance", "Brick", "Digital Buildings", "PROV-O", "checks.changeImpact", "checks.ontologyGraph", "checks.ontologySchema", "affected sheets", "affected decisions", "missing links"] },
   { name: "open-web-steel-joists", title: "Open-web steel joists and joist girders",
     builds: "Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.",
     topics: ["structural.steelJoist", "open web steel joist", "joist girder", "SJI", "bar joist", "joist loads", "OWSJ"] },
@@ -95,6 +101,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-member-settings", title: "Structural member design settings",
     builds: "Creates one synthetic W16×26 beam, sets explicit type defaults and a member-level Cb override through set_element_values, and reports both. Values are illustrative; the script runs no design calculation.",
     topics: ["structural", "member settings", "struct.section_behavior", "struct.boundary_condition", "unbraced length", "Lb", "Cb", "serviceability", "type defaults", "member override", "set_element_values"] },
+  { name: "structural-serviceability-policy", title: "Policy-driven structural beam serviceability check", fixture: "showcase",
+    builds: "Evaluates structural beam deflections against the host's shared firm/project policy context (struct.deflection_limits lookup table, design limits, code_of_record.structural, and explicit member criteria) via structural.serviceability(ctx), reporting explicit missing-data states (unavailable_library, missing_table, invalid_table) without silently passing.",
+    topics: ["structural", "serviceability", "deflection", "deflection limits", "policy context", "lookup_table", "struct.deflection_limits", "design_limit", "code_of_record.structural", "structural.serviceability", "L/360", "L/240", "beam deflection"] },
   { name: "foundation-types", title: "Foundation types, type-based schedules and concrete quantity summary",
     builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
     topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "pile cap schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
@@ -457,6 +466,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "upward-outlets", title: "Take an outlet that faces up to its riser or header",
     builds: "Three alike synthetic pumps with outlets on top: one straight up on its own riser, one joined to the open foot of the riser beside it with routes.connectInto and into: nearest, and one drawn up to a height and over. Reports the elbows.",
     topics: ["upward outlet", "pump discharge", "outlet faces up", "straight up then elbow", "separate riser", "header", "nearest", "riser foot", "vertical connector", "routes.connectInto", "routes.along"] },
+  { name: "equipment-below-slab", title: "Show a sump under the slab on its level's plan",
+    builds: "A synthetic sump with its top 1 ft under Level 1, on a plan that stops at the floor. documents.planVisibility says why it is missing and what to set, and equipmentBelowBottom puts it on the plan without lowering the bottom.",
+    topics: ["equipmentBelowBottom", "equipment below slab", "sump missing on plan", "sump pit", "view range", "viewBottom", "viewDepth", "below the floor", "documents.planVisibility", "documents.setView"] },
   { name: "cast-in-sleeve", title: "Cast a sleeve into a wall and run a pipe through it",
     builds: "A concrete wall with a pipe through it in a sleeve. Until the sleeve says which wall it is cast into (equipment.castIn) both it and the pipe are clashes with the wall. After, the pipe is a penetration to seal and a second pipe beside the sleeve is still a clash. A second sleeve stops 1 in. short of the far face: a cast-in-host error that says so, and its pipe still clashes.",
     topics: ["sleeve", "cast in", "equipment.castIn", "wall sleeve", "pipe through a wall", "penetration", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
@@ -535,6 +547,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "condensate-pump-lift", title: "Lift condensate with a generic pump",
     builds: "Drains a low fan coil unit by gravity into the generic condensate pump and lifts the pump's discharge to an overhead condensate drain with routes.connectInto. The pump is not a product: its size is a placeholder and it states no rating. The script types the flow it needs and where that came from.",
     topics: ["condensate pump", "condensate lift", "lift", "pump", "condensate", "fan coil", "pumped discharge", "routes.connectInto", "equipment.place", "builtin:plumbing-condensate-pump@1"] },
+  { name: "pumped-condensate-outfall", title: "Pumped condensate to a storm outfall across levels",
+    builds: "Drains an upper-level AHU's 3/4 in. primary condensate by gravity into a 1/4 in. condensate pump inlet, lifts the discharge across levels via routes.connectInto into a Level 1 stack, reads resolved startHeight/endHeight off a sloped branch's RouteHandle, and terminates the main on a drain outfall terminal (builtin:plumbing-drain-outfall@1, to_storm) with zero open ends.",
+    topics: ["drain outfall", "point of connection", "outfall terminal", "to storm", "to sewer", "to approved receptor", "to existing", "NO OUTFALL CONNECTED", "builtin:plumbing-drain-outfall@1", "condensate pump", "pump inlet", "cross level", "routes.connectInto", "routes.atConnector", "fitting port", "startHeight", "endHeight", "against_points", "sloped branch height"] },
   { name: "condensate-stack", title: "Condensate stack", builds: "Read the Stacks list on Showcase P-001 or name a synthetic condensate stack CD-1 on a new model.",
     topics: ["condensate stack", "plumbing", "CD", "riser"] },
   { name: "door-type-tag", title: "Assigned door type", builds: "Places a door type tag on a plan and reads the same type from the door schedule.",
@@ -586,6 +601,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "vent-dead-leg-trim", title: "Vent dead leg trim",
     builds: "Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.",
     topics: ["vent", "VTR", "vent through roof", "riser", "dead leg", "trim", "extend", "vertical run", "trim back to tee", "tee to elbow", "IPC 905.2", "axis", "routes.trimExtend"] },
+  { name: "cross-level-branch", title: "Drain joined to a trunk on another level",
+    builds: "A 4 in. trunk on level B2 and two drains on B1 joined to it: one drawn from the trunk with routes.branch and no height given, one already there and joined with routes.connectInto by naming the trunk. Neither moves or changes level, and the report shows the trunk's height from B1.",
+    topics: ["cross level", "another level", "different level", "level below", "B1", "B2", "basement", "trunk on another floor", "connect across levels", "branch", "drain", "routes.branch", "routes.connectInto"] },
   { name: "vent-header-slope", title: "Vent header slope",
     builds: "Draws a 3 in. PVC vent stack with two 2 in. dry-vent headers. One is routed graded at 1/8 in. per ft with routes.branch and slope; the other is drawn level, as found, then re-graded in place with routes.slope so it falls back to the stack while the lavatory vent riser at its far end stretches (IPC 905.2).",
     topics: ["vent", "vent header", "dry vent", "horizontal vent", "slope", "grade", "regrade", "set_slope", "drain back", "IPC 905.2", "routes.slope", "level vent", "drag_run", "grip"] },
@@ -599,11 +617,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Sets the zone note on a grouped (itemize: false) schedule row of three markers, one of them locked. documents.editScheduleCells changes the two unlocked markers, leaves the locked one as it is, and returns the confirm text \"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\" On Showcase it edits sheet G-466's schedule; on a new model it builds the markers first.",
     topics: ["grouped schedule", "itemize false", "schedule edit", "editScheduleCells", "locked", "lock", "locked item", "skip locked", "set_element_locks", "partial edit", "confirm"] },
   { name: "schedule-csv-handoff", title: "Schedule cells from a pasted CSV",
-    builds: "Fills run lengths and notes on a schedule from a supplier's CSV pasted as text, matched by mark. Two chosen lines write (one in inches, stored in metres); the third is reported as not chosen. Every line gets a status, a length needs a unit, a blank cell is left alone and the text is never run as a formula. On Showcase it fills sheet G-467's schedule; on a new model it places four markers first.",
-    topics: ["csv", "paste csv", "import values", "spreadsheet", "supplier list", "schedule edit", "editScheduleCells", "match by mark", "unitFrom", "line status", "fill schedule"] },
+    builds: "Fills run lengths and notes on a schedule from a supplier's CSV pasted as text, matched by mark and pinned to the reviewed copy's `csvHash` via `expectedCsvHash`. Two chosen lines write (one in inches, stored in metres); the third is reported as not chosen. Every line gets a status, a length needs a unit, a blank cell is left alone and the text is never run as a formula. On Showcase it fills sheet G-467's schedule; on a new model it places four markers first.",
+    topics: ["csv", "paste csv", "import values", "spreadsheet", "supplier list", "schedule edit", "editScheduleCells", "match by mark", "unitFrom", "line status", "fill schedule", "expectedCsvHash", "csvHash", "csv hash", "csv digest", "pin csv", "reviewed copy"] },
   { name: "schedule-csv-dry-run", title: "Check a pasted CSV before choosing lines",
-    builds: "Checks a supplier's CSV against a schedule with documents.previewScheduleCsv, which writes nothing: each line gets a status (ready, invalid, no_row and so on) and `ready` lists the lines that would write. It then fills only those lines with documents.editScheduleCells. A length with no unit and a mark with no row are reported and never chosen. On Showcase it uses sheet G-467's schedule; on a new model it places four markers first.",
-    topics: ["csv", "paste csv", "dry run", "preview csv", "check csv", "line status", "ready lines", "choose lines", "previewScheduleCsv", "editScheduleCells", "supplier list", "fill schedule"] },
+    builds: "Checks a supplier's CSV against a schedule with documents.previewScheduleCsv, which writes nothing: each line gets a status (ready, invalid, no_row and so on), `csvHash` pins the reviewed copy, and `ready` lists the lines that would write. It then fills only those lines with documents.editScheduleCells passing `expectedCsvHash: check.csvHash`. A length with no unit and a mark with no row are reported and never chosen. On Showcase it uses sheet G-467's schedule; on a new model it places four markers first.",
+    topics: ["csv", "paste csv", "dry run", "preview csv", "check csv", "line status", "ready lines", "choose lines", "previewScheduleCsv", "editScheduleCells", "supplier list", "fill schedule", "expectedCsvHash", "csvHash", "csv hash", "csv digest", "pin csv", "reviewed copy"] },
   { name: "schedule-csv-export", title: "A schedule written as a CSV file",
     builds: "Writes an equipment schedule as CSV with documents.scheduleCsv: a heading line with the unit in brackets for a quantity, one line per row in the schedule's order, RFC 4180 quoting, UTF-8 with no byte-order mark, and formula text made inert. It reads the file straight back through documents.previewScheduleCsv by mark, checks that no value changes, then asks the host for the file with documents.exportModel(ctx, { format: \"csv\", scope: { view } }). On Showcase it writes sheet G-467's schedule (G-475 prints the file); on a new model it places four markers first.",
     topics: ["csv", "export csv", "csv export", "schedule export", "export schedule", "download schedule", "spreadsheet", "excel", "dealer", "ff&e", "round trip", "scheduleCsv", "exportModel", "previewScheduleCsv", "formula injection", "units in headings"] },
@@ -683,6 +701,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "painted-trampoline", title: "A detailed part with everything on it painted", builds: "A gym trampoline as closely modelled as its shop drawing: a bent tube frame, sleeves, bolts and feet, 72 coil springs, a stitched mat with a drawn badge, a vinyl pad with welded seams and a rating plate. Its finishes are its own, drawn as data in the script. A second one gets a red pad with parts.paint. Step onto the mat in a walk to bounce.", topics: ["texture", "paint", "painting", "material", "finish", "logo", "label", "detailed part", "high detail", "photorealistic", "game", "trampoline", "spring", "walk", "interaction", "parts.paint", "PartBuilder.material"] },
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
+  { name: "construction-cost", title: "Review construction cost assumptions before a meeting", fixture: "showcase",
+    builds: "Read gross floor area and extend private labor and material allowances in cents per square metre. With no rates the report asks for inputs. Nothing is published.",
+    topics: ["cost.constructionAllowances", "cost.constructionSummary", "cost of construction", "trade costs", "labor", "MEP", "RFP"] },
+  { name: "meeting-link", title: "Preview a booking page and request a Mutiny Meet link", fixture: "showcase",
+    builds: "Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.",
+    topics: ["rendering.meetingLink", "booking", "schedule project meeting", "Google Calendar", "meeting link", "RFP"] },
   { name: "showcase-release", title: "Publish or withdraw a showcase release",
     builds: "Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
     topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
@@ -852,6 +876,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["risk report", "where changes landed", "changes since last issue", "version delta by room", "saved version", "what changed", "design risk", "hot spots", "cost.versionDelta"],
   },
   {
+    name: "design-risk-trend",
+    title: "How clashes and open questions trend across saved versions",
+    builds: "Reads the risk report trend across the saved versions named Issue 1 and Issue 2 with checks.riskTrend: per room, per level, and for unlocated findings, with counts by source, density per 1,000 sf, signed deltas and direction (down, up, unchanged, new, resolved). When the host has no saved versions, explains why and runs a self-contained two-milestone comparison on an isolated sample level with explicit snapshots. Counts side by side, no score.",
+    topics: ["risk trend", "design risk trend", "risk report trend", "risk over versions", "saved versions", "clashes over time", "finding density", "resolved findings", "checks.riskTrend"],
+  },
+  {
     name: "finding-trace",
     title: "Trace a clash to its RFI and the determination answering it",
     builds: "A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.",
@@ -927,8 +957,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "site-summary-sheet",
     title: "One-page site summary for Parcel B-1 (G-011)",
     fixture: "showcase",
-    builds: "Prints zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state. The unverified FAR limit marks the zoning block, the pro forma amounts are withheld, carbon reads not estimated, and Print Proof checks the page.",
-    topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "print proof", "G-011"],
+    builds: "Prints zoning fit, yield, cost, embodied carbon (A1–A3) and optional side-by-side design options for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.",
+    topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "A1-A3", "side by side options", "metric", "refresh sheet", "issued for decision", "print proof", "G-011"],
   },
   {
     name: "view-default-crops",
@@ -1161,6 +1191,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["IFC4", "interchange", "equipment", "air terminal", "air handler", "ports", "supply air", "IFC handoff", "save an air handler to IFC", "export a diffuser to IFC", "ifc-interchange-equipment"],
   },
   {
+    name: "ifc-interchange-mep-equipment",
+    title: "Return/exhaust ducts, mounted terminals, and pipe-connected equipment in IFC4",
+    builds: "Return and exhaust air ducts with elbows, mounted grilles (on_side and turned_over), a hydronic circulator pump, a domestic water heater, and a hydronic air handler exported on one level with schema: \"IFC4\".",
+    topics: ["IFC4", "interchange", "return air", "exhaust air", "pipe equipment", "pump", "water heater", "boiler", "mounted equipment", "on_side", "turned_over", "heating water", "domestic water", "IFC4 level scope", "ifc-interchange-mep-equipment"],
+  },
+  {
     name: "ifc-interchange-tray-busway",
     title: "Cable tray and busway with their bends in an IFC4 file",
     builds: "A synthetic open data cable tray and an enclosed busway coordination envelope, each turning one registered 90° bend on its own system. Queues the bounded IFC4 export after approval.",
@@ -1217,7 +1253,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "install-sheet",
     title: "Install sheet for one assembly",
-    builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
+    builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, proposes a connection-based starter order with documents.proposeInstallSequence (surfacing disconnected items without guessing), creates a #2286 inspection checklist schedule linked to step checkpoints, reads the reviewed steps with documents.installSequence (parts lists, live checkpoint status, unassigned trap) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
     topics: ["install sheet", "install sequence", "installation steps", "assembly", "parts list", "staged view", "rooftop unit", "crew", "unassigned", "live block"],
   },
   {
@@ -1316,6 +1352,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Busway routes past a wall, compared before one is drawn",
     builds: "Draws a wall across the straight line between a 200 x 120 mm busway's two ends and asks routes.comparePreview about four routes: straight through (blocked), a tight detour (too close to the wall's end), a wider detour (clear, ranked first) and a diagonal (refused: the busway bend is 90 degrees only). Reports each one's length, straight length and fitting count. The wall is staged in either mode. Set draw_best to also stage the first-ranked busway route.",
     topics: ["busway", "cable tray", "data hall", "profile route", "route options", "compare routes", "detour", "wall", "clearance", "blocked", "too close", "refused", "routes.comparePreview", "M-155"],
+  },
+  {
+    name: "route-basis-and-compare",
+    title: "Compare wrapped pipe and round duct routes, then review catalogue basis",
+    builds: "Draws a wall across a straight line and compares routes for a wrapped 2 in. copper water pipe and a 12 in. round supply duct with routes.comparePreview (accounting for real pipe OD plus insulation wrap and 12-sided round clearance). Draws the winning runs alongside an open data tray and an enclosed busway, then runs routes.reviewBasis to report the resolved catalogue row (material, schedule, OD, ID, wall thickness, standard, end types) for the pipe and explicit no_stock_product statements for the duct, tray and busway.",
+    topics: ["compare pipe routes", "round duct route options", "rect duct", "pipe insulation", "pipe OD", "outside diameter", "inside diameter", "schedule", "end types", "catalogue row", "no stock product", "cable tray", "busway", "routes.comparePreview", "routes.reviewBasis"],
   },
   {
     name: "route-proposals",
@@ -1501,6 +1543,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "stretched scan", "anisotropic scale", "X Y scale", "diagonal check", "mixed scale", "region scale", "calibrateUnderlay"],
   },
   {
+    name: "reference-revision-matchline",
+    title: "Align PDF sheet revisions and check adjacent sheet match lines",
+    builds: "Aligns two revisions of a linked PDF sheet from landmark pairs via documents.alignReferenceRevision (detecting shift and 2% vertical stretch while projecting an existing Rev A measurement outline onto Rev B without mutating it), then verifies both a flush and a shifted match line between adjacent calibrated plan sheets via documents.checkReferenceMatchLine.",
+    topics: ["reference measurement", "PDF revision", "align two revisions", "landmark alignment", "anisotropic stretch", "match line", "adjacent sheets", "gap overlap", "tie points"],
+  },
+  {
     name: "fire-evidence",
     title: "Fire evidence for a handoff",
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
@@ -1520,6 +1568,20 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the Showcase main service for an electrical engineer: the service point at switchboard MDP's feeder connector (480 V, 3 poles, read from the model), what the utility side and the customer side each provide as stated, the receiving equipment, a project estimate pinned to a page that is not linked (so it isn't evidenced), no charge from the utility, and three listed inputs, two with no page yet. The estimate and the utility's charge are never converted or added. Nothing is edited.",
     fixture: "showcase",
     topics: ["utility service boundary handoff", "service point", "point of demarcation", "utility side", "customer side", "receiving equipment", "utility charge", "estimate", "outstanding inputs", "source pin"],
+  },
+  {
+    name: "roof-interface",
+    title: "Rooftop equipment & roof interface handoff",
+    builds: "Reads the Showcase east flat roof (net plan area minus its 3 ft opening, 5 slope zones), access and service clearance reservations, and RTU-1's footprint from part geometry. Keeps what the model says apart from what a pinned source says and what nobody has supplied yet; unlinked submittal pins keep mass and curb unverified. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["roof interface handoff", "rooftop equipment handoff", "roof curb", "roof opening", "equipment footprint", "equipment mass", "equipment weight", "access reservation", "service clearance", "source pin"],
+  },
+  {
+    name: "foundation-anchor-handoff",
+    title: "Pad, anchor & foundation interface handoff",
+    builds: "Reads Showcase pads FTG-1A, FTG-2A and S521-F1 (with its modeled base plate & anchor rod assembly S521-BP1), includes site coordinates because the Showcase site record names EPSG:2283 and NAVD88, preserves reaction signs including negative uplift, and lists missing geotechnical and reaction source pins. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["foundation handoff", "pad anchor handoff", "pad footing", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "source pin"],
   },
   {
     name: "power-scenario",
@@ -1552,6 +1614,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Monthly development cash flow and unlevered IRR",
     builds: "Draws a 24,000 SF residential building in a dated construction stage and compares a 12-month build against a 24-month build with cost.cashFlow: identical $7.0M total development cost ($1.0M land in month 0, $6.0M build spread evenly), $600k/yr stabilized NOI, 6-month linear lease-up and sale 18 months after build ends at a 6% cap rate ($10.0M value), showing ~24.1% vs ~18.1% annual unlevered IRR, peak cash needed, equity multiple and exact cent reconciliation. Placeholder assumptions stay in the script; nothing financial is stored in the model.",
     topics: ["cash flow", "monthly cash flow", "irr", "unlevered irr", "equity multiple", "peak cash needed", "lease up", "pro forma", "development", "construction stage", "planned dates", "feasibility"],
+  },
+  {
+    name: "development-cash-flow-loan",
+    title: "Development cash flow with a construction loan and levered equity IRR",
+    builds: "Draws a 24,000 SF residential building in a dated construction stage and compares unlevered cash flow against a 65% LTC construction loan (8% annual interest capitalized monthly, 1% origination fee) across 12-month and 24-month build schedules using cost.cashFlow: equity funds project costs first, then the loan draws up to commitment, interest accrues on the beginning balance each month, and lease-up NOI plus sale proceeds repay the loan before equity distributions. Reports monthly loan balances, total interest, peak equity needed, levered profit, equity multiple and levered equity IRR. Placeholder assumptions stay in the script; nothing financial is stored in the model.",
+    topics: ["construction loan", "levered irr", "levered equity irr", "loan to cost", "ltc", "capitalized interest", "loan balance", "origination fee", "cash flow", "monthly cash flow", "irr", "equity multiple", "development", "pro forma", "feasibility"],
   },
   {
     name: "utility-demand-letter",
@@ -1610,8 +1678,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "stage-at",
     title: "Construction stage of elements at saved versions",
-    builds: "Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt: per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.",
-    topics: ["construction stage", "4D", "saved version", "versions", "revision", "stage history", "stage changed", "playback", "live block", "schedule.stageAt", "schedule.stageNow", "schedule.stageBlock"],
+    builds: "Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt and compares them with schedule.stageChanges (including onlyChanged: true): per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.",
+    topics: ["construction stage", "4D", "saved version", "versions", "revision", "stage history", "stage changed", "stage changes", "playback", "live block", "schedule.stageAt", "schedule.stageChanges", "schedule.stageNow", "schedule.stageBlock"],
   },
   {
     name: "source-intake-review",
@@ -1798,6 +1866,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Messages between branches",
     builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",
     topics: ["branch", "message", "question", "rfi", "reply", "handoff", "other agent", "agent communication", "coordination", "askOf"],
+  },
+  {
+    name: "branch-coordination",
+    title: "Coordinate work, dependencies, and decisions across branches",
+    builds: "Reads active assignments, dependencies, unread change notices, and pending question resolution proposals across readable branches; claims scoped work (showing overlaps and who holds lead), records element/field dependencies, acknowledges unread notices, or proposes a source-cited question resolution.",
+    topics: ["branch", "branches", "coordination", "claim work", "assignments", "dependencies", "change notices", "assumptions", "question resolution", "multi-agent"],
   },
   {
     name: "branch-merge-into",
@@ -2108,9 +2182,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "electrical-plan-symbols",
     title: "Review electrical symbols against the drawing legend",
-    builds: "Checks for wall receptacles that have no host or look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.",
+    builds: "Checks for wall switches, dimmers and receptacles without hosts, wall outlets that look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.",
     fixture: "showcase",
-    topics: ["wall-receptacle-host", "floating outlet", "unhosted receptacle", "electrical-plan-symbol-review", "wall receptacle", "boxed duplex", "floor box symbol", "GFCI symbol", "GFI dot", "square around outlet", "wall outlet symbol", "disconnect symbol", "boxed DS", "fixture symbols", "overlapping downlights", "reference legend", "checks.clashReport"],
+    topics: ["wall-control-host", "floating switch", "unhosted dimmer", "wall-receptacle-host", "floating outlet", "unhosted receptacle", "electrical-plan-symbol-review", "wall receptacle", "boxed duplex", "floor box symbol", "GFCI symbol", "GFI dot", "square around outlet", "wall outlet symbol", "disconnect symbol", "boxed DS", "fixture symbols", "overlapping downlights", "reference legend", "checks.clashReport"],
   },
   {
     name: "lighting-control-symbols",
@@ -2539,6 +2613,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building.reviewSurveyControl", "building.addSurveyBenchmark", "survey control", "control points", "benchmark", "crs", "datum", "us survey feet", "tolerance", "survey", "C-134"],
   },
   {
+    name: "survey-control-owner",
+    title: "Owner-received survey control with purpose, recipient, CSV digest pin, and placed part insertion points",
+    builds: "Verifies the raw SHA-256 digest of an owner-received survey control CSV before parsing, records explicit purpose and recipient, checks placed monument part insertion points against the received control coordinates, and stages a new benchmark carrying the owner metadata.",
+    topics: ["building.reviewSurveyControl", "building.addSurveyBenchmark", "owner survey", "purpose", "recipient", "digest pin", "sha256", "placed part", "insertion point", "survey control", "monument"],
+  },
+  {
     name: "cadastral-parcel",
     title: "Bring a parcel boundary from a survey file",
     builds: "Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.",
@@ -2567,10 +2647,10 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",
-    title: "Buildable footprint of Parcel B-1 from its setbacks (C-117)",
+    title: "3D zoning envelope and live massing check on Parcel B-1 (C-117)",
     fixture: "showcase",
-    builds: "Derives Parcel B-1's buildable footprint from a setback per edge (front, side, rear) with their sources, one taken unverified from the parcel, checks the drawn setback zone against it, then shows a deeper front setback making that drawn zone stale. Reads only.",
-    topics: ["civil.zoningEnvelope", "zoning envelope", "buildable footprint", "setbacks", "edge roles", "stale setback line", "C-117"],
+    builds: "Derives Parcel B-1's buildable footprint and 3D envelope prism from per-edge setbacks and a 35 ft height cap (above grade), checks the drawn setback zone, and runs civil.checkZoning on the real modeled buildings against the derived envelope, height cap, lot coverage, and FAR. Reads only.",
+    topics: ["civil.zoningEnvelope", "civil.checkZoning", "zoning envelope", "3d envelope", "height cap", "buildable footprint", "massing check", "lot coverage", "far", "setbacks", "edge roles", "stale setback line", "C-117"],
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
   { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
@@ -3075,6 +3155,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
   },
   {
+    name: "seismic-vertical-distribution",
+    title: "Seismic vertical force distribution, story shear, overturning and diaphragm Fpx (ASCE 7-22 §12.8.3)",
+    builds: "Runs struct.asce7_seismic_vertical_distribution with ctx.calc on a synthetic 3-story frame: exponent k (interpolated between 1.0 and 2.0), C_vx (Eq. 12.8-12), lateral forces F_x (Eq. 12.8-11), cumulative story shears V_x (§12.8.4), story and base overturning moments M_x and M_base (§12.8.5), and bounded diaphragm design forces F_px (§12.10.1.1). Shows null + 'Not checked' when sds_g and ie are omitted, then places the live calculation block on a new sheet.",
+    topics: ["structural calc", "seismic", "vertical distribution", "story force", "story shear", "overturning moment", "diaphragm force", "Fpx", "Cvx", "Fx", "Vx", "Mx", "exponent k", "asce 7", "12.8.3", "12.8.4", "12.8.5", "12.10.1.1", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",
@@ -3277,7 +3363,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Layout points for a total station",
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
-    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
+    name: "layout-points-sheet",
+    title: "Field layout sheet with plan markers, coordinate table, DXF and LandXML",
+    fixture: "showcase",
+    builds: "Builds a live Level 1 field layout sheet pairing a floor plan with crosshair point markers and point names beside a live coordinate table with survey basis and revision footer (grid intersections, column centres, wall sleeves and floor sleeves), and exports the exact same points as ASCII DXF (POINT + TEXT) and LandXML 1.2 (<CgPoints>).",
+    topics: ["layout points sheet", "field layout sheet", "stakeout sheet", "plan markers", "coordinate table", "documents.layoutPointsSheet", "documents.setLayoutPointName", "column_center", "column centres", "floor_sleeve", "floor sleeves", "layout-points-dxf", "layout-points-landxml", "dxf", "landxml", "cgpoints", "total station", "survey basis", "G-946"],
   },
   {
     name: "anchor-layout-points",
@@ -3338,8 +3431,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "similar-spaces",
     title: "Rooms like this one",
     fixture: "showcase",
-    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under and the slab or roof over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
-    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965", "same wall assemblies", "layer sets", "compare assemblies"],
+    builds: "Ranks the model's other rooms (and optionally linked IFC rooms with includeLinked: true) by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under, the slab or roof over, and any drawn ceiling over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965", "same wall assemblies", "layer sets", "compare assemblies", "ceiling assembly", "linked rooms", "linked ifc spaces"],
+  },
+  {
+    name: "similar-details",
+    title: "Details like this one",
+    fixture: "showcase",
+    builds: "Ranks the model's other drafting detail views (or drafting detail groups) by how like one detail they are on components, categories, shapes, keynotes, tags, linked element/part types, discipline and scale, with weights the script chooses. Every match explains each weighted property's closeness or why it stayed not_compared, and lists components, linked types, keynotes and open questions it has that the query hasn't.",
+    topics: ["similar details", "details like this one", "find similar details", "compare details", "detail comparison", "drafting detail", "detail group", "detail components", "linked element types", "keynotes", "tags", "precedent detail", "reuse detail", "building.similarDetails"],
   },
   {
     name: "export-ifc",
@@ -3356,8 +3456,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-work-schedule",
     title: "Construction stages in an IFC file as a work schedule",
-    builds: "Export the saved model as IFC 4.3 with include4d: one IfcWorkSchedule, an IfcTask per construction stage with its planned dates, the stage links as IfcRelSequence with their lag, and the elements built in each stage. The counts come back in metadata.counts.",
-    topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "construction stages", "gantt", "contractor", "sequence"],
+    builds: "Export the saved model as IFC 4.3 with include4d: planned and baseline IfcWorkSchedules, an IfcTask per construction stage with planned dates and Completion, split segments as nested IfcTasks via IfcRelNests, links as IfcRelSequence with lag, and assigned elements. The counts come back in metadata.counts.",
+    topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "IfcRelNests", "baseline schedule", "Completion", "construction stages", "gantt", "contractor", "sequence"],
   },
   {
     name: "ifc-check-ids",
@@ -3382,8 +3482,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "count-vector-mark-copies",
     title: "Find every copy of a PDF symbol on the page or in a room",
     fixture: "showcase",
-    builds: "Searches Showcase G-959's linked E-602 PDF page, or room 102 of it, for every copy of exemplar mark A. Lists each copy's segments, transform and centre in page points and model millimetres, and counts what it compared and left out; tick a box to count turned, scaled or mirrored copies. Counts and places nothing.",
-    topics: ["pdf", "vector", "symbol", "mark", "copy", "find", "search", "count", "count symbols", "region", "room", "underlay", "G-959"],
+    builds: "Searches Showcase G-959's linked E-602 PDF page, or room 102 of it, for every copy of exemplar mark A. Lists each copy's segments, transform and centre in page points and model millimetres, and counts what it compared and left out; tick boxes to include copies touching a leader or other linework, or to count turned, scaled or mirrored copies. Counts and places nothing.",
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "find", "search", "count", "count symbols", "region", "room", "underlay", "attached", "leader", "subchain", "G-959"],
   },
   {
     name: "fixture-symbols",
@@ -3596,6 +3696,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Opening effective sill",
     builds: "In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and a third given its own 1500 mm sill with building.setOpeningSill (stored as opening.sill_mm), reads each with building.openingSill, and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.",
     topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit", "rough opening", "door hole", "opening.sill_mm", "building.openingSill", "building.setOpeningSill"],
+  },
+  {
+    name: "opening-sill-from-level",
+    title: "Window sill above the level",
+    builds: "In the Showcase, reads the existing A-1162 windows without edits. In an empty model, places two windows on a wall whose base is 600 mm below its level: one with its 900 mm sill above the level (`sillFrom: \"level\"`, kept as 1500 mm above the wall's base) and one with it above the base, and reads both heights back.",
+    topics: ["window", "sill height", "sill from the level", "wall below its level", "wall base offset", "sillFrom", "building.openingSill", "building.setOpeningSill"],
   },
   {
     name: "piles-and-pile-caps",
@@ -3876,9 +3982,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-holes",
     title: "List the holes an imported wall and slab came in with",
-    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche as a recess, and the slab's holes as corners and area. Makes no edits.",
+    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche and the rebate in its own shape as recesses, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
-    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through", "niche", "recess"],
+    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through", "niche", "recess", "rebate"],
   },
   {
     name: "ifc-profiles",
@@ -3959,6 +4065,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Compares the five imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct keeps its system. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcWall", "round trip"],
+  },
+  {
+    name: "ifc-import-placement-repair",
+    title: "Preview and apply a reviewed wall-base or slab-top placement repair after IFC import",
+    builds: "Previews restoring the sunken imported slab F-CHK-2 on Showcase G-934 (-300 mm to 0 mm on Level 1) with ifc.previewPlacementRepair, verifies fail-closed refusals (unknown source units, already at level, native non-imported element), and stages the single native placement edit with ifc.applyPlacementRepair.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "placement repair", "wall base", "slab top", "restore wall base", "restore slab top", "previewPlacementRepair", "applyPlacementRepair", "G-934", "round trip"],
   },
   {
     name: "ifc-member-clash",
@@ -4242,8 +4355,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "constructability-review",
     title: "Constructability review: details that often become RFIs",
-    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and a supply duct open at one end. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
-    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "question", "findings by category"],
+    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and an 18 ft supply duct open at one end with no declared support. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
+    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "unsupported run", "question", "findings by category"],
+  },
+  {
+    name: "constructability-tuning",
+    title: "Constructability support rules and project tuning with checks.configureRules",
+    builds: "A high-bay sample with an 18 ft horizontal supply duct (no declared support) and a suspended luminaire 15 ft below the roof slab. Inspects unsupported-run and ceiling-no-structure-above via checks.rules and checks.constructability, tunes severity and max_reach_mm via checks.configureRules, and clears the run finding with routes.setSupport.",
+    topics: ["constructability", "configureRules", "unsupported-run", "ceiling-no-structure-above", "max_unsupported_span_mm", "max_reach_mm", "hanger", "setSupport", "supportedRunId", "tune ruleset", "project standard", "firm standard"],
   },
   {
     name: "lighting-sheet-check",

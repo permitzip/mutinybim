@@ -1,5 +1,6 @@
 import { recordsOfKinds, sha384Digest, type BimElement, type Component, type ADDON_HOSTED_ELEMENT_KINDS, type ElementKind, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
+import type { PolicyContext, PolicyDependency } from "@permitzip/bim-kernel/policy";
 import type { Aabb, PairMeasure } from "../geometry/convex";
 import { isKnownRulePack, type ConstructabilityCategory, type Finding, type LintConfig, type LinkedGap, type LinkedModelIndex, type LinkedRef, type RulePack, type Ruleset, type Severity } from "../types";
 import type { BodyRecord, IndexState, Surface } from "../index-state";
@@ -23,6 +24,9 @@ export type RuleScope =
   | "system"
   /** Runs only on the elements this edit changed, comparing them with how they were. */
   | "edit";
+
+/** What `RuleDef.readersOf` may look elements up in: the index of the model being checked. */
+export type ReaderIndex = Pick<IndexState, "wallsAttachedTo" | "elementsMeeting" | "floorBoxes" | "model">;
 
 export interface RuleContext {
   readonly model: ModelState;
@@ -53,6 +57,13 @@ export interface RuleContext {
   readonly editedByAgent: boolean;
   /** Project name the title block should print, when the caller knows it. */
   readonly projectName: string | null;
+  /**
+   * Optional read-only firm/project policy snapshot (lookup tables, design
+   * limits, lifecycle stage). Absent when the host did not attach a library;
+   * policy-dependent rules must treat absence as unavailable rather than
+   * silently passing.
+   */
+  readonly policy?: PolicyContext;
   /**
    * This rule's parameters as they apply now: each declared default
    * (`RuleDef.params`), then the firm's, the project's and the session's
@@ -169,6 +180,11 @@ export interface RuleDef {
    * column. Element-scope rules only.
    */
   readonly reads?: readonly LintElementKind[];
+  /**
+   * Policy topics this rule reads (`RuleContext.policy`), so hosts know which
+   * rules to recheck when firm/project policy changes.
+   */
+  readonly policyDeps?: PolicyDependency;
   /** The records this subject uses, including missing named targets. Used to load scoped previews and match indirect edits without changing a finding's identity. */
   dependencyIds?(model: ModelState, subject: BimElement): readonly string[];
   /** Check the inputs of a named rule before finding its subjects. A missing system may itself be an incomplete read. */
@@ -176,7 +192,7 @@ export interface RuleDef {
   /** Check a partial script slice against a subject's named dependencies, when bringing every record of a kind is unnecessary. */
   partialReadIssue?(model: ModelState, subject: BimElement, scope: PackReadScope): string | null;
   /** Specific owners to recheck. Use the other side of an edit to identify added or deleted targets. */
-  readersOf?(index: Pick<IndexState, "wallsAttachedTo" | "model">, changedIds: readonly string[], otherElements?: ModelState["elements"]): Iterable<BimElement>;
+  readersOf?(index: ReaderIndex, changedIds: readonly string[], otherElements?: ModelState["elements"]): Iterable<BimElement>;
   /**
    * Restrict the rule to pair subjects (see RuleContext.pairsFrom), except
    * for edits whose declared dependencies reach the whole edit scope.
