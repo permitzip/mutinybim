@@ -100,7 +100,6 @@ import {
   findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
   traceUnderlayPolyline, type UnderlayPolylineTrace, type UnderlayPolylineTraceSpec, type UnderlayTraceMode,
   searchUnderlayText, type UnderlayTextBounds, type UnderlayTextMatchMode, type UnderlayTextSearch, type UnderlayTextSearchSpec,
-  readRegisteredPlan, type PlanFrame, type RegisteredPlan,
   readRegisteredPlan, type PlanFrame,
   crossCheckUnderlayPair,
   reviewUnderlayOpeningImpacts,
