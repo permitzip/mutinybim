@@ -4,7 +4,7 @@ import { KernelError } from "../model";
 import { asElementId, type ModelState, type Vec2 } from "../types";
 import { branchStation, straightVerticalJoin } from "./route-alignment";
 import { hostHalfHeight, hostedPoints, isVertical, segmentAxis, type PortInfo } from "./geometry";
-import { portInfoIn } from "./levels-across";
+import { portInfoIn, runOnLevel } from "./levels-across";
 import type { PortRef } from "./types";
 import type { RouteEndpoint } from "./commands";
 import { runLabel } from "./validate";
@@ -15,7 +15,7 @@ export interface RouteHeightInput {
   readonly turnAtStart?: boolean | undefined;
   readonly from?: RouteEndpoint | undefined;
   readonly to?: RouteEndpoint | undefined;
-  readonly points: readonly Vec2[];
+  readonly points: ReadonlyArray<Vec2 & { readonly elevationMm?: number | undefined }>;
   /** The route's level; heights are from its floor. */
   readonly levelId?: string | undefined;
 }
@@ -39,8 +39,10 @@ export function inheritedRouteHeight(model: ModelState, cmd: RouteHeightInput): 
   if (!end) refuse("invalid_value", "Give the run a height above the level: it doesn't start or finish on a duct, pipe or connector to take one from");
   const { ep, point } = end;
   if (ep.kind === "run_branch") {
-    const host = model.elements[asElementId(ep.segmentId)];
-    if (host?.kind !== "run_segment") refuse("element_not_found", `There is no straight run ${ep.segmentId} to branch off`, [asElementId(ep.segmentId)]);
+    const trunk = model.elements[asElementId(ep.segmentId)];
+    if (trunk?.kind !== "run_segment") refuse("element_not_found", `There is no straight run ${ep.segmentId} to branch off`, [asElementId(ep.segmentId)]);
+    // A trunk on another floor: its height from the route's floor.
+    const host = runOnLevel(model.elements, trunk, cmd.levelId ?? null);
     const ax = host.end.x - host.start.x;
     const ay = host.end.y - host.start.y;
     const plan2 = ax * ax + ay * ay;
@@ -76,6 +78,25 @@ function portRefOf(ep: Exclude<RouteEndpoint, { kind: "run_branch" }>): PortRef 
   return { elementId: asElementId(ep.elementId), port: ep.port };
 }
 
+/**
+ * A route drawn straight out of an end that faces up or down: its first point is right over (or under) that end, with a
+ * height of its own. That height is the run's. Only when the run's height was left out, or given as the end's own.
+ * With the other end in line too, no leg runs level at that height, so a height left out is still asked for.
+ */
+function plumbFirstHeight(model: ModelState, cmd: RouteHeightInput): number | undefined {
+  const first = cmd.points[0];
+  if (!cmd.from || cmd.from.kind === "run_branch" || first?.elevationMm === undefined) return undefined;
+  const info = portInfoIn(model.elements, portRefOf(cmd.from), cmd.levelId ?? null);
+  const tol = model.settings.connectorToleranceMm;
+  if (!info || !isVertical(info.direction) || Math.hypot(first.x - info.position.x, first.y - info.position.y) > tol) return undefined;
+  if (cmd.elevationMm !== undefined && Math.abs(cmd.elevationMm - info.position.z) > tol) return undefined;
+  if (cmd.elevationMm === undefined && cmd.points.length === 1 && cmd.to && cmd.to.kind !== "run_branch") {
+    const far = portInfoIn(model.elements, portRefOf(cmd.to), cmd.levelId ?? null);
+    if (far && Math.hypot(first.x - far.position.x, first.y - far.position.y) <= tol) return undefined;
+  }
+  return (first.elevationMm - info.position.z) * info.direction.z > tol ? first.elevationMm : undefined;
+}
+
 /** A new takeoff has no port yet. Project it onto the actual host face just as the route builder does. */
 function facesStraightAcross(model: ModelState, cmd: RouteHeightInput, from: PortInfo): boolean {
   if (!cmd.from || !cmd.to) return false;
@@ -83,8 +104,9 @@ function facesStraightAcross(model: ModelState, cmd: RouteHeightInput, from: Por
   const tol = model.settings.connectorToleranceMm;
   if (cmd.to.kind === "run_branch") {
     const { face, segmentId, t } = cmd.to;
-    const host = model.elements[asElementId(segmentId)];
-    if (!face || host?.kind !== "run_segment") return false;
+    const trunk = model.elements[asElementId(segmentId)];
+    if (!face || trunk?.kind !== "run_segment") return false;
+    const host = runOnLevel(model.elements, trunk, cmd.levelId ?? null);
     const axis = segmentAxis(host);
     if (Math.hypot(axis.x, axis.y) < 1e-6) return false;
     const s = branchStation(host.start, axis, cmd.points.at(-1) ?? from.position);
@@ -107,6 +129,8 @@ export function heightIfLeftOut(model: ModelState, cmd: RouteHeightInput): numbe
 
 /** The route with its height filled in: as given, or inherited (see `inheritedRouteHeight`). */
 export function withRouteHeight<C extends RouteHeightInput>(model: ModelState, cmd: C): C & { readonly elevationMm: number } {
+  const plumb = plumbFirstHeight(model, cmd);
+  if (plumb !== undefined) return { ...cmd, elevationMm: plumb };
   if (cmd.elevationMm !== undefined) return { ...cmd, elevationMm: cmd.elevationMm };
   return { ...cmd, elevationMm: inheritedRouteHeight(model, cmd) };
 }
