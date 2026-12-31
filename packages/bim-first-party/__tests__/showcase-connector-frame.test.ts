@@ -82,6 +82,12 @@ describe("Showcase M-210: pipe square to a turned unit", () => {
     expect(words.filter((w) => w.startsWith("CONDENSATE (M-"))).toEqual(["CONDENSATE (M-210 DEMO)", "CONDENSATE (M-210 DEMO)"]);
     expect(riser && riser.extent.max.x - riser.extent.min.x).toBeLessThanOrEqual(240.5);
     const { center, size } = frameForViewport(m, viewport, view);
+    const plan = m.elements[CONNECTOR_FRAME_PLAN];
+    const planViewport = m.elements["vp-m210-connector-frame"];
+    if (plan?.kind !== "view" || planViewport?.kind !== "viewport") throw new Error("M-210 has no plan");
+    const lower = frameForViewport(m, planViewport, plan);
+    expect(center.y + size.y / 2).toBeLessThan(lower.center.y - lower.size.y / 2);
+    expect(words.some((word) => /^AHU-/.test(word))).toBe(false);
     const area = sheetDrawingArea(sheet);
     expect(center.x + size.x / 2).toBeLessThan(area.max.x);
     expect(center.y + size.y / 2).toBeLessThan(area.max.y);
