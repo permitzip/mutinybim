@@ -150,6 +150,7 @@ questionsDocumentRefs = questions:document_refs
 questionsForwardPerson = questions:forward_person
 questionsThreads = questions:threads
 recordSchemaVersion = schema:record_version
+routingAnySlope = routing:any_slope
 routingConnectInto = routing:connect_into
 routingConnectIntoPoints = routing:connect_into_points
 routingDragGrade = routing:drag_grade
@@ -197,6 +198,7 @@ tagsSlopeArrow = annotation:tag_slope_arrow
 tagsStructuralStyles = annotation:tag_structural_styles
 typicalsMirror = typicals:mirror
 underlaysCad3d = underlays:cad_3d_placement
+underlaysRevisionMetadata = underlays:revision_metadata
 underlaysVectorRecords = underlays:vector_records
 unknownMessageAck = ack:unknown_message
 validityReliance = validity:reliance
@@ -232,6 +234,7 @@ viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
+viewsReferenceLabels = views:reference_labels
 viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -398,6 +401,7 @@ questions:custody
 questions:document_refs
 questions:forward_person
 questions:threads
+routing:any_slope
 routing:connect_into
 routing:connect_into_points
 routing:drag_grade
@@ -440,6 +444,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:revision_metadata
 underlays:vector_records
 validity:reliance
 values:basis
@@ -467,6 +472,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:reference_labels
 views:run_label_moves
 views:site_imagery
 views:surface_colors
@@ -633,6 +639,7 @@ questions:custody
 questions:document_refs
 questions:forward_person
 questions:threads
+routing:any_slope
 routing:connect_into
 routing:connect_into_points
 routing:drag_grade
@@ -674,6 +681,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:revision_metadata
 underlays:vector_records
 validity:reliance
 values:basis
@@ -701,6 +709,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:reference_labels
 views:run_label_moves
 views:site_imagery
 views:surface_colors
