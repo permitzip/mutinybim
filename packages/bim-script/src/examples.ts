@@ -3958,6 +3958,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcWall", "round trip"],
   },
   {
+    name: "ifc-import-placement-repair",
+    title: "Preview and apply a reviewed wall-base or slab-top placement repair after IFC import",
+    builds: "Previews restoring the sunken imported slab F-CHK-2 on Showcase G-934 (-300 mm to 0 mm on Level 1) with ifc.previewPlacementRepair, verifies fail-closed refusals (unknown source units, already at level, native non-imported element), and stages the single native placement edit with ifc.applyPlacementRepair.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "placement repair", "wall base", "slab top", "restore wall base", "restore slab top", "previewPlacementRepair", "applyPlacementRepair", "G-934", "round trip"],
+  },
+  {
     name: "ifc-member-clash",
     title: "Read the clashes on a rafter brought in from an IFC file",
     builds: "Lists what the clash check reports on rafter RA-1 on Showcase S-604, a generic part that keeps its IFC class (IfcMember): clear of the two walls it is let into, and a hard clash with supply duct SA-HIGH run through it, without anyone classing it. Makes no edits.",

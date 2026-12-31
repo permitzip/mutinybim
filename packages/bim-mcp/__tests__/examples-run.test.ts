@@ -2853,6 +2853,34 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Not kept as the file says"]).toContainEqual({ element: id("0cHeCkWaLlTwIcE0dQX3x2"), field: "class", status: "changed", file: "IfcWallStandardCase", landed: "IfcWall" });
   }, 120_000);
 
+  it("ifc-import-placement-repair previews and applies restoring sunken slab F-CHK-2 on Showcase G-934 as one edit, with fail-closed refusals", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-import-placement-repair"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    // 1 native set_element_placement edit + 1 strict-provenance Storybook note
+    expect(result.steps).toBe(2);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Preview: sunken slab top"]).toMatchObject({
+      status: "proposed",
+      field: "slab_top",
+      currentOffsetMm: -300,
+      targetOffsetMm: 0,
+      deltaMm: 300,
+    });
+    expect(report["Refusals (not_offered)"]).toMatchObject({
+      unknownUnits: { status: "not_offered" },
+      alreadyAtLevel: { status: "not_offered" },
+      notImported: { status: "not_offered" },
+    });
+    expect(report["Applied repair"]).toMatchObject({
+      field: "slab_top",
+      fromOffsetMm: -300,
+      toOffsetMm: 0,
+      deltaMm: 300,
+    });
+    const postChecks = (report["Post-repair check"] as { checks: { field: string; status: string; landed: number | string | null }[] }).checks;
+    expect(postChecks.find((c) => c.field === "slab_bottom")).toMatchObject({ status: "preserved", landed: -200 });
+    expect(postChecks.find((c) => c.field === "slab_thickness")).toMatchObject({ status: "preserved", landed: 200 });
+  }, 120_000);
+
   it("ifc-member-clash finds the imported rafter on Showcase S-604 clear of its walls and hit by the duct, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-member-clash"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
