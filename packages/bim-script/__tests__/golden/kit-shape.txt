@@ -155,6 +155,8 @@ building.envelopeAudit :: envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport
 building.ffeFinishLegend :: ffeFinishLegend(ctx: ScriptContext, spec?: FfeFinishLegendSpec): FfeFinishLegendResult
 building.ffeSchedule :: ffeSchedule(ctx: ScriptContext, spec?: FfeScheduleSpec): FfeScheduleResult
 building.ffeValues :: ffeValues(spec: FfeValuesSpec): Readonly<Record<string, number | string | boolean>>
+building.fitHorizontalPlanes :: fitHorizontalPlanes(ctx: ScriptContext, spec: FitHorizontalPlanesSpec): readonly HorizontalPlaneCandidate[]
+building.fitWallOpenings :: fitWallOpenings(ctx: ScriptContext, spec: FitWallOpeningsSpec): WallOpeningsReport
 building.fitWalls :: fitWalls(ctx: ScriptContext, slice: ScanSlice, spec?: FitWallsSpec): readonly WallCandidate[]
 building.flipDoor :: flipDoor(ctx: ScriptContext, doorId: string, which?: "hinge" | "swing" | "both"): void
 building.floor :: floor(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg?: number; readonly baseOffset?: Measure; readonly slope?: { readonly directionDeg: number; readonly pitch: number }; readonly classId?: string; readonly occupancy?: string; readonly mark?: string }): string
@@ -207,7 +209,7 @@ building.moveWallEnd :: moveWallEnd(ctx: ScriptContext, wallId: string, end: "st
 building.occupancy :: occupancy(ctx: ScriptContext, spaces?: readonly string[]): readonly SpaceOccupancy[]
 building.opening :: opening(ctx: ScriptContext, spec: CasedOpeningSpec): string
 building.openingHole :: openingHole(ctx: ScriptContext, openingId: string): OpeningHole
-building.openingSill :: openingSill(ctx: ScriptContext, openingId: string): number
+building.openingSill :: openingSill(ctx: ScriptContext, openingId: string, from?: "wall_base" | "level"): number
 building.overheadDoor :: overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string
 building.passageBottleneckEvidence :: passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence
 building.pathOfTravel :: pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult
@@ -270,7 +272,7 @@ building.setGlazingDividers :: setGlazingDividers(ctx: ScriptContext, doorId: st
 building.setMaterial :: setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void
 building.setMullions :: setMullions(ctx: ScriptContext, ids: string | readonly string[], spec: MullionSpec): void
 building.setOpeningHole :: setOpeningHole(ctx: ScriptContext, openingId: string, reach: OpeningHoleReach | null): void
-building.setOpeningSill :: setOpeningSill(ctx: ScriptContext, openingId: string, sill: Measure | null): void
+building.setOpeningSill :: setOpeningSill(ctx: ScriptContext, openingId: string, sill: Measure | null, from?: "wall_base" | "level"): void
 building.setPhases :: setPhases(ctx: ScriptContext, ids: readonly string[], spec: { created?: string; demolished?: string | null }): void
 building.setRafterInsulationThickness :: setRafterInsulationThickness(ctx: ScriptContext, elementId: string, thickness: Measure): void
 building.setSection :: setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string | WideFlangeSpec, opts?: { readonly width?: Measure }): void
@@ -394,6 +396,7 @@ checks.rebaseCommands :: rebaseCommands(ctx: ScriptContext, spec: { base: Record
 checks.removeFloorFinishCoverage :: removeFloorFinishCoverage(ctx: ScriptContext, targetId: string): { readonly targetId: string }
 checks.removeOperation :: removeOperation(ctx: ScriptContext, partId: string, operationId: string): void
 checks.riskReport :: riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport
+checks.riskTrend :: riskTrend(ctx: ScriptContext, spec?: RiskTrendSpec): RiskTrendReport
 checks.routedTension :: routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>
 checks.routingZones :: routingZones(ctx: ScriptContext, options?: RoutingZonesSpec): RoutingZoneReport
 checks.rules :: rules(ctx: ScriptContext, spec?: CheckRulesSpec): readonly CheckRuleInfo[]
@@ -419,6 +422,7 @@ civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
 civil.amenity :: amenity(ctx: ScriptContext, spec: CivilAmenitySpec): PlacedPart
 civil.bucketCut :: bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
 civil.buildGradingSurface :: buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string
+civil.checkZoning :: checkZoning(ctx: ScriptContext, parcelId: string, spec: CivilZoningCheckSpec): CivilZoningCheck
 civil.clearVision :: clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview
 civil.compareMassing :: compareMassing(ctx: ScriptContext, parcelId: string, spec: CompareMassingSpec): MassingComparison
 civil.createSafetyZone :: createSafetyZone(ctx: ScriptContext, spec: CreateSafetyZoneSpec): CreatedSafetyZone
