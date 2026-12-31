@@ -19467,6 +19467,83 @@ export interface CivilSanitaryHydraulicsSpec {
   readonly peakFlowCfs?: number; readonly material?: string; readonly manningN?: number;
   readonly pipeRole?: "main" | "lateral";
 }
+export type CivilLiftStationPumpConfig = "duplex_100_100" | "triplex_50_50_50" | "simplex";
+export type CivilLiftStationWastewaterType = "raw_sewage" | "grinder_effluent";
+export type CivilForceMainPipeMaterial = "pvc_c900" | "pvc_sdr21" | "dip_class52" | "hdpe_dr11";
+export type CivilLiftStationStatus = "PASS" | "FAIL";
+export interface CivilSanitaryLiftStationSpec {
+  readonly mark?: string; readonly peak_flow_gpm?: number; readonly average_flow_gpm?: number;
+  readonly average_daily_flow_gpd?: number; readonly population?: number; readonly peaking_factor?: number;
+  readonly ii_allowance_gpm?: number; readonly pump_configuration?: CivilLiftStationPumpConfig;
+  readonly pump_capacity_gpm?: number; readonly wastewater_type?: CivilLiftStationWastewaterType;
+  readonly force_main_length_ft: number; readonly force_main_diameter_in: number;
+  readonly pipe_material?: CivilForceMainPipeMaterial; readonly pipe_id_in?: number;
+  readonly c_factor?: number; readonly c_factor_new?: number; readonly minor_loss_k?: number;
+  readonly pump_efficiency?: number; readonly motor_efficiency?: number;
+  readonly wet_well_diameter_ft?: number; readonly wet_well_area_ft2?: number;
+  readonly active_depth_ft?: number; readonly min_cycle_minutes?: number;
+  readonly bottom_elev_ft: number; readonly pump_off_elev_ft?: number;
+  readonly min_submergence_ft?: number; readonly lag_offset_ft?: number; readonly alarm_offset_ft?: number;
+  readonly influent_invert_elev_ft: number; readonly discharge_invert_ft: number;
+  readonly high_point_elev_ft?: number; readonly rim_elev_ft?: number;
+  readonly groundwater_elev_ft?: number; readonly structure_weight_kips?: number;
+  readonly wall_thickness_in?: number; readonly base_thickness_in?: number;
+  readonly top_thickness_in?: number; readonly base_projection_in?: number;
+}
+export interface CivilSanitaryLiftStationDetail {
+  readonly mark: string | null; readonly status: CivilLiftStationStatus;
+  readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+  readonly flowInputMode: "explicit_gpm" | "adf_gpd"; readonly averageDailyFlowGpd: number;
+  readonly averageFlowGpm: number; readonly peakingFactor: number; readonly peakingBasis: string;
+  readonly peakSanitaryGpm: number; readonly iiAllowanceGpm: number; readonly designPeakGpm: number;
+  readonly pumpConfiguration: CivilLiftStationPumpConfig; readonly totalPumpCount: number;
+  readonly dutyPumpCount: number; readonly standbyPumpCount: number;
+  readonly singlePumpCapacityGpm: number; readonly dutyTotalFlowGpm: number;
+  readonly firmCapacityGpm: number; readonly redundancyOk: boolean;
+  readonly wastewaterType: CivilLiftStationWastewaterType; readonly minNominalDiameterIn: number;
+  readonly minDiameterOk: boolean; readonly forceMainLengthFt: number;
+  readonly forceMainNominalIn: number; readonly pipeMaterial: CivilForceMainPipeMaterial;
+  readonly pipeIdIn: number; readonly pipeIdBasis: string;
+  readonly cFactorAged: number; readonly cFactorNew: number; readonly minorLossK: number;
+  readonly velocitySingleFps: number; readonly velocityPeakFps: number;
+  readonly scouringVelocityOk: boolean; readonly maxVelocityOk: boolean;
+  readonly forceMainVolumeGal: number; readonly forceMainDetentionHr: number;
+  readonly forceMainSepticityRisk: boolean; readonly dischargeStaticLiftFt: number;
+  readonly governingStaticElevFt: number; readonly staticLiftFt: number;
+  readonly airReleaseValveRequired: boolean; readonly frictionLossAgedFt: number;
+  readonly frictionLossNewFt: number; readonly minorLossFt: number;
+  readonly tdhAgedFt: number; readonly tdhNewFt: number;
+  readonly pumpEfficiency: number; readonly motorEfficiency: number;
+  readonly hydraulicWhp: number; readonly shaftBhp: number;
+  readonly requiredMotorHp: number; readonly selectedMotorHp: number;
+  readonly electricalPowerKw: number; readonly totalDutyPowerKw: number;
+  readonly wetWellShape: "circular" | "rectangular"; readonly wetWellDiameterFt: number | null;
+  readonly wetWellAreaFt2: number; readonly governingMinCycleMin: number; readonly minCycleBasis: string;
+  readonly requiredActiveVolGal: number; readonly requiredActiveVolFt3: number;
+  readonly requiredActiveDepthFt: number; readonly activeDepthAutoSized: boolean;
+  readonly actualActiveDepthFt: number; readonly actualActiveVolFt3: number;
+  readonly actualActiveVolGal: number; readonly actualMinCycleMin: number;
+  readonly maxStartsPerHr: number; readonly cycleTimeOk: boolean;
+  readonly retentionTimeMin: number; readonly retentionOk: boolean;
+  readonly bottomElevFt: number; readonly pumpOffElevFt: number;
+  readonly submergenceFt: number; readonly minSubmergenceFt: number; readonly submergenceOk: boolean;
+  readonly leadOnElevFt: number; readonly lagOnElevFt: number; readonly highWaterAlarmElevFt: number;
+  readonly influentInvertElevFt: number; readonly influentFreeboardFt: number;
+  readonly noSurchargeOk: boolean; readonly dischargeInvertFt: number;
+  readonly highPointElevFt: number | null; readonly rimElevFt: number | null;
+  readonly buoyancyEvaluated: boolean; readonly groundwaterElevFt: number | null;
+  readonly structureWeightKips: number | null; readonly structureWeightBasis: string | null;
+  readonly submergedVolumeFt3: number | null; readonly buoyantForceKips: number | null;
+  readonly flotationFs: number | null; readonly flotationOk: boolean | null;
+  readonly requiredBallastKips: number | null; readonly requiredSubmergedConcreteCy: number | null;
+}
+export interface CivilSanitaryLiftStationResult {
+  readonly calc: "civil.sanitary_lift_station"; readonly status: CivilLiftStationStatus;
+  readonly detail: CivilSanitaryLiftStationDetail; readonly calculation: RunResult;
+}
+export interface CivilSanitaryLiftStationBlockResult {
+  readonly template: "civil.sanitary_lift_station"; readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilSiteDiagnosticsSpec {
   /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
   readonly surfaceId?: string;

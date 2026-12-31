@@ -99,6 +99,7 @@ describe("civil pack contract", () => {
       "civil.utility_demand",
       "civil.pressure_hydraulics",
       "civil.sanitary_hydraulics",
+      "civil.sanitary_lift_station",
       "civil.site_statistics",
       "civil.esc_quantities",
       "civil.landscape_compliance",

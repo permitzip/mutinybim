@@ -39,6 +39,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.utilityDemand`](#civilutilitydemand): Potable water & Harmon sanitary GPD/GPM demand (`civil.utility_demand`).
 - [`civil.pressureHydraulics`](#civilpressurehydraulics): Hazen-Williams head loss, residual PSI & AWWA M41 thrust (`civil.pressure_hydraulics`).
 - [`civil.sanitaryHydraulics`](#civilsanitaryhydraulics): Ten States sanitary slope, Manning partial flow & velocity (`civil.sanitary_hydraulics`).
+- [`civil.sanitaryLiftStation`](#civilsanitaryliftstation): Sizes a sanitary sewer lift station wet well, duplex/triplex pump duty & NEMA motor HP, elevation schedule, anti-flotation safety factor, and force main Hazen-Williams TDH & scouring velocity per Ten States Standards Ch. 40 and WEF MOP FD-4 (`civil.sanitary_lift_station`).
+- [`civil.sanitaryLiftStationBlock`](#civilsanitaryliftstationblock): Builds a live `civil.sanitary_lift_station` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock` showing Ten States Ch. 40 / WEF MOP FD-4 force main hydraulics, wet well cycle/retention checks, elevation schedule, and anti-flotation safety factor.
 - [`civil.siteUtilities`](#civilsiteutilities): Reads site utility pipes, appurtenances, cover, separation & handoffs (`civil.site_utilities`).
 - [`civil.layoutStorm`](#civillayoutstorm): Design a pitched storm network at any bearing with per-connector inverts, a catch basin sump and orifice plate, manhole, tee, storage chamber and outfall.
 - [`civil.importLandXmlPipeNetworks`](#civilimportlandxmlpipenetworks): Imports LandXML 1.2 `<PipeNetworks>` & `<Alignments>` (`civil.import_landxml_pipe_networks`).
@@ -1101,6 +1103,61 @@ export default defineScript({
   run(ctx) {
     const sh = civil.sanitaryHydraulics(ctx, { diameter: units.in(8), slopePct: 0.5, peakFlowGpm: 110, material: "civil.pvc_sdr26", pipeRole: "main" });
     ctx.report("Sanitary hydraulics", sh);
+  },
+});
+```
+
+</details>
+
+## civil.sanitaryLiftStation
+
+Sizes a sanitary sewer lift station wet well, duplex/triplex pump duty & NEMA motor HP, elevation schedule, anti-flotation safety factor, and force main Hazen-Williams TDH & scouring velocity per Ten States Standards Ch. 40 and WEF MOP FD-4 (`civil.sanitary_lift_station`). Read-only.
+
+```ts
+sanitaryLiftStation(ctx: ScriptContext, spec: CivilSanitaryLiftStationSpec): CivilSanitaryLiftStationResult
+```
+
+Topics: civil, lift station, pump station, wet well, force main, sanitary sewer, ten states, wef mop fd-4, scouring velocity, total dynamic head, tdh, cycle time, buoyancy, flotation, submersible pump, civil.sanitary_lift_station
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.sanitary_lift_station"] },
+  parameters: {},
+  run(ctx) {
+    const ls = civil.sanitaryLiftStation(ctx, { mark: "LS-1", peak_flow_gpm: 300, average_flow_gpm: 100, pump_configuration: "duplex_100_100", force_main_length_ft: 1200, force_main_diameter_in: 6, pipe_material: "pvc_c900", wet_well_diameter_ft: 8, active_depth_ft: 2.5, bottom_elev_ft: 80, pump_off_elev_ft: 82, influent_invert_elev_ft: 87.5, discharge_invert_ft: 112, rim_elev_ft: 98, groundwater_elev_ft: 90, base_projection_in: 12 });
+    ctx.report("Lift station", { status: ls.status, tdhAgedFt: ls.detail.tdhAgedFt, motorHp: ls.detail.selectedMotorHp });
+  },
+});
+```
+
+</details>
+
+## civil.sanitaryLiftStationBlock
+
+Builds a live `civil.sanitary_lift_station` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock` showing Ten States Ch. 40 / WEF MOP FD-4 force main hydraulics, wet well cycle/retention checks, elevation schedule, and anti-flotation safety factor.
+
+```ts
+sanitaryLiftStationBlock(spec: CivilSanitaryLiftStationSpec): CivilSanitaryLiftStationBlockResult
+```
+
+Topics: civil, lift station, wet well, force main, calc block, calculation sheet, ten states, wef mop fd-4, civil.sanitary_lift_station
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const block = civil.sanitaryLiftStationBlock({ mark: "LS-1", peak_flow_gpm: 300, average_flow_gpm: 100, pump_configuration: "duplex_100_100", force_main_length_ft: 1200, force_main_diameter_in: 6, pipe_material: "pvc_c900", wet_well_diameter_ft: 8, active_depth_ft: 2.5, bottom_elev_ft: 80, pump_off_elev_ft: 82, influent_invert_elev_ft: 87.5, discharge_invert_ft: 112, rim_elev_ft: 98, groundwater_elev_ft: 90, base_projection_in: 12 });
+    const sh = documents.sheet(ctx, { number: "C-503", name: "SANITARY LIFT STATION SIZING", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sh, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "LIFT STATION LS-1", options: block.options });
   },
 });
 ```

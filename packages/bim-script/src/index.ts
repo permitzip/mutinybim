@@ -534,6 +534,16 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  CivilForceMainPipeMaterial,
+  CivilLiftStationPumpConfig,
+  CivilLiftStationStatus,
+  CivilLiftStationWastewaterType,
+  CivilSanitaryLiftStationBlockResult,
+  CivilSanitaryLiftStationDetail,
+  CivilSanitaryLiftStationResult,
+  CivilSanitaryLiftStationSpec,
+} from "./kit-lift-station";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

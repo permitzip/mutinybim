@@ -9523,6 +9523,20 @@ export default defineScript({
     topics: ["civil", "sanitary", "sewer", "ten states", "manning", "slope", "self cleansing", "pvc"],
   },
   {
+    name: "civil.sanitaryLiftStation",
+    summary: "Sizes a sanitary sewer lift station wet well, duplex/triplex pump duty & NEMA motor HP, elevation schedule, anti-flotation safety factor, and force main Hazen-Williams TDH & scouring velocity per Ten States Standards Ch. 40 and WEF MOP FD-4 (`civil.sanitary_lift_station`). Read-only.",
+    signature: "sanitaryLiftStation(ctx: ScriptContext, spec: CivilSanitaryLiftStationSpec): CivilSanitaryLiftStationResult",
+    example: layout(`    const ls = civil.sanitaryLiftStation(ctx, { mark: "LS-1", peak_flow_gpm: 300, average_flow_gpm: 100, pump_configuration: "duplex_100_100", force_main_length_ft: 1200, force_main_diameter_in: 6, pipe_material: "pvc_c900", wet_well_diameter_ft: 8, active_depth_ft: 2.5, bottom_elev_ft: 80, pump_off_elev_ft: 82, influent_invert_elev_ft: 87.5, discharge_invert_ft: 112, rim_elev_ft: 98, groundwater_elev_ft: 90, base_projection_in: 12 });\n    ctx.report("Lift station", { status: ls.status, tdhAgedFt: ls.detail.tdhAgedFt, motorHp: ls.detail.selectedMotorHp });`, '{ calc: ["civil.sanitary_lift_station"] }'),
+    topics: ["civil", "lift station", "pump station", "wet well", "force main", "sanitary sewer", "ten states", "wef mop fd-4", "scouring velocity", "total dynamic head", "tdh", "cycle time", "buoyancy", "flotation", "submersible pump", "civil.sanitary_lift_station"],
+  },
+  {
+    name: "civil.sanitaryLiftStationBlock",
+    summary: "Builds a live `civil.sanitary_lift_station` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock` showing Ten States Ch. 40 / WEF MOP FD-4 force main hydraulics, wet well cycle/retention checks, elevation schedule, and anti-flotation safety factor.",
+    signature: "sanitaryLiftStationBlock(spec: CivilSanitaryLiftStationSpec): CivilSanitaryLiftStationBlockResult",
+    example: layout(`    const block = civil.sanitaryLiftStationBlock({ mark: "LS-1", peak_flow_gpm: 300, average_flow_gpm: 100, pump_configuration: "duplex_100_100", force_main_length_ft: 1200, force_main_diameter_in: 6, pipe_material: "pvc_c900", wet_well_diameter_ft: 8, active_depth_ft: 2.5, bottom_elev_ft: 80, pump_off_elev_ft: 82, influent_invert_elev_ft: 87.5, discharge_invert_ft: 112, rim_elev_ft: 98, groundwater_elev_ft: 90, base_projection_in: 12 });\n    const sh = documents.sheet(ctx, { number: "C-503", name: "SANITARY LIFT STATION SIZING", discipline: "civil" });\n    documents.placeCalcBlock(ctx, sh, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "LIFT STATION LS-1", options: block.options });`, '{ kinds: ["sheet", "drawing_item"] }'),
+    topics: ["civil", "lift station", "wet well", "force main", "calc block", "calculation sheet", "ten states", "wef mop fd-4", "civil.sanitary_lift_station"],
+  },
+  {
     name: "civil.siteUtilities",
     summary: "Reads site utility pipes, appurtenances, cover, separation & handoffs (`civil.site_utilities`).",
     signature: "siteUtilities(ctx: ScriptContext, options?: CivilSiteUtilitiesSpec): unknown",
