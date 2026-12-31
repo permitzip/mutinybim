@@ -1034,7 +1034,7 @@ games.trips :: trips(ctx: ScriptContext, spec: GameTripsSpec): GameTripsAnswer
 ifc.applyPlacementRepair :: applyPlacementRepair(ctx: ScriptContext, preview: IfcPlacementRepairPreview): IfcPlacementRepairApplied
 ifc.checkIds :: checkIds(ctx: ScriptContext, ids: string, options?: IfcCheckIdsOptions): IfcIdsCheckRead
 ifc.convertLinkedParts :: convertLinkedParts(ctx: ScriptContext, spec: ConvertLinkedPartsSpec): ConvertLinkedPartsResult
-ifc.exportReport :: exportReport(ctx: ScriptContext): IfcExportReportRead
+ifc.exportReport :: exportReport(ctx: ScriptContext, options?: IfcExportReportOptions): IfcExportReportRead
 ifc.fittingInsulation :: fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]
 ifc.fittings :: fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead
 ifc.flex :: flex(ctx: ScriptContext, runId: string): IfcFlexRead | null
@@ -1158,6 +1158,8 @@ plumbing.configureCodeRules :: configureCodeRules(ctx: ScriptContext, spec: Plum
 plumbing.connectCombustionVent :: connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult
 plumbing.drainEave :: drainEave(ctx: ScriptContext, spec: EaveDrainSpec): EaveDrainResult
 plumbing.drainFall :: drainFall(ctx: ScriptContext, spec: DrainFallSpec): DrainFallReport
+plumbing.fireHydraulics :: fireHydraulics(ctx: ScriptContext, spec: FireHydraulicsSpec): FireHydraulicsResult
+plumbing.fireHydraulicsBlock :: fireHydraulicsBlock(ctx: ScriptContext, spec: FireHydraulicsBlockSpec): FireHydraulicsBlockResult
 plumbing.fixtureUnitSources :: fixtureUnitSources(ctx: ScriptContext, fixtures?: ReadonlyArray<string | PlacedPart>): FixtureUnitSourcesReport
 plumbing.gasPressurePair :: gasPressurePair(inlet: GasPressureInput, drop: GasPressureInput): GasPressurePair
 plumbing.gasReport :: gasReport(ctx: ScriptContext, systemRef: string, opts?: GasReportOptions): GasSystemReport
@@ -1319,6 +1321,7 @@ schedule.playback :: playback(ctx: ScriptContext, on: string): SchedulePlayback
 schedule.previewCascadeShift :: previewCascadeShift(ctx: ScriptContext, stageId: string, deltaDays: number): CascadeShiftPreview
 schedule.progress :: progress(ctx: ScriptContext, options: ScheduleProgressOptions): InstallProgress
 schedule.progressBlock :: progressBlock(options: ScheduleProgressOptions): ProgressBlock
+schedule.progressVsBaseline :: progressVsBaseline(ctx: ScriptContext, spec: ProgressVsBaselineSpec): ProgressVsBaselineResult
 schedule.reorderStages :: reorderStages(ctx: ScriptContext, stageIds: readonly string[]): void
 schedule.setInstallStatus :: setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void
 schedule.shiftStage :: shiftStage(ctx: ScriptContext, stageId: string, deltaDays: number, options?: { readonly cascade?: boolean }): CascadeShiftPreview

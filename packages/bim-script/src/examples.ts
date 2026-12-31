@@ -3405,6 +3405,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["presentation template", "architectural presentation", "storytelling", "arrival", "plan to room", "plan_to_room", "presentationTheme", "editorial_light", "editorial_dark", "blueprint_minimal", "storyboard", "flythrough", "safe margin", "reduced motion", "rendering.presentationTemplate"],
   },
   {
+    name: "presentation-reveal-alternatives",
+    title: "Drawing-to-building reveal and design-alternatives storyboards",
+    fixture: "showcase",
+    builds: "Generates two editable presentation storyboards without modifying any native building elements: a Drawing-to-Building plan-cut reveal (hidden_line plan cut -> shaded_edges 3D expansion -> realistic finishes) and a Design-Alternatives before/after comparison on matched viewpoints with explicit revision/branch state badges.",
+    topics: ["drawing to building", "drawing_to_building", "design alternatives", "design_alternatives", "before after", "before and after", "section cut reveal", "material reveal", "finish reveal", "matched viewpoints", "compare revisions", "stateBadge", "presentation template", "storyboard", "rendering.presentationTemplate"],
+  },
+  {
     name: "presentation-render",
     title: "Rendered still and flythrough files",
     builds: "A synthetic pavilion on a site pad with dusk lights at its entry (uplights, string lights, a fire pit) and a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view at dusk, lit by the lights' glowing emissive materials, and a 2-second approach in late-afternoon sun as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.",
@@ -3553,6 +3560,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Read what an IFC export would write",
     builds: "Runs the IFC writer without writing a file and reports its schema, counts, what it leaves out, and coverage by IFC class: which classes carry property and quantity sets of their own. Showcase G-932 shows it. Makes no edits.",
     topics: ["ifc", "export ifc", "export report", "ifc coverage", "quantity set", "property set", "base quantities", "before exporting", "G-932"],
+  },
+  {
+    name: "ifc-qto-coverage-check",
+    title: "Fail when walls, slabs, beams or columns lack IFC quantity sets",
+    builds: "Runs ifc.exportReport without writing a file and checks that every modeled IfcWall, IfcSlab, IfcBeam and IfcColumn carries a base quantity set of its own, reporting missing classes and counts in plain words (or throwing when strict is true). Showcase G-932 shows this check beside the coverage table. Makes no edits.",
+    topics: ["ifc", "export ifc", "export report", "quantity set", "base quantities", "qto", "ifc coverage", "IfcWall", "IfcSlab", "IfcBeam", "IfcColumn", "qto check", "missing quantity set", "before exporting", "G-932"],
   },
   {
     name: "review-vector-mark-transforms",

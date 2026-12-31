@@ -14,6 +14,7 @@ import {
   KINDS_ADDON_OWNED_FEATURE,
   lowerForOlderPeer,
   lowerPipeJointForOlderPeer,
+  lowerFlythroughRevealForOlderPeer,
   lowerFlythroughThemeForOlderPeer,
   lowerWalkBehindForOlderPeer,
   lowerWalkWearForOlderPeer,
@@ -1797,14 +1798,16 @@ export class SyncHub {
     const behind = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkBehind);
     const wear = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkWear);
     const flyTheme = !peerHas(peer, PROTOCOL_FEATURES.viewsFlythroughTheme);
+    const flyReveal = !peerHas(peer, PROTOCOL_FEATURES.viewsFlythroughReveal);
     const status = !peerHas(peer, PROTOCOL_FEATURES.constructionInstallStatus);
     const cxResults = !peerHas(peer, PROTOCOL_FEATURES.commissioningResults);
-    if (!behind && !wear && !flyTheme && !status && !cxResults) return null;
+    if (!behind && !wear && !flyTheme && !flyReveal && !status && !cxResults) return null;
     return (el) => {
       const own = behind ? lowerWalkBehindForOlderPeer(el) : el;
       const view = wear ? lowerWalkWearForOlderPeer(own) : own;
       const themed = flyTheme ? lowerFlythroughThemeForOlderPeer(view) : view;
-      const inst = status ? withInstallRecord(themed, null) : themed;
+      const revealed = flyReveal ? lowerFlythroughRevealForOlderPeer(themed) : themed;
+      const inst = status ? withInstallRecord(revealed, null) : revealed;
       return cxResults ? withCommissioningResults(inst, null) : inst;
     };
   }
