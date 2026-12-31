@@ -216,6 +216,31 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
     }
   });
 
+  test("below-grade anchors do not move the light source to the base of a bollard", () => {
+    const original = exteriorLightingModel(80, 30);
+    const pole = original.elements["t-ext-pole"];
+    if (pole?.kind !== "part_type") throw new Error("Missing test pole");
+    const bare = runCmds(original, [
+      { type: "delete_elements", ids: ["lp-1"], policy: "disconnect" },
+      { type: "save_part_types", types: [{
+        typeId: "bollard", definition: {
+          ...pole.definition, familyName: "Lighted bollard", typeName: "42 inch",
+          geometry: [
+            { kind: "cylinder", axis: "z", center: [0, 0, 15], radius: 95, height: 30 },
+            { kind: "cylinder", axis: "z", center: [0, 0, 548.4], radius: 100, height: 1036.8 },
+            { kind: "cylinder", axis: "z", center: [45, 0, -88], radius: 6, height: 280 },
+          ],
+        },
+      }] },
+    ]);
+    const model = runCmds(bare, [{ type: "place_part", partId: "light", typeId: "bollard",
+      levelId: "L1", position: pt(80, 30), offsetMm: -25, mark: "BL-1",
+      values: { "electrical.exterior_luminaire": true, "electrical.photometric_profile": "exterior_wall_pack_led" } }]);
+    const result = evaluateExteriorSitePhotometrics(model);
+    expect(result.luminaires).toMatchObject([{ mountingKind: "bollard", mountingHeightFt: 3.4 }]);
+    expect(result.overallMaxFc).toBeGreaterThan(0);
+  });
+
   test.each(["Sample product", "Wall sconce", "Wall pack"])("high wall fixtures on opposite faces and slab edges use their mounting side, never height alone (%s)", (familyName) => {
     const lamp = (partId: string, elementId: string, side: 1 | -1, faceOffsetMm: number): Command => ({
       type: "place_part", partId, typeId: "wall-product", mark: partId, levelId: "L1", offsetMm: 6000,

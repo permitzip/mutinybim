@@ -316,8 +316,15 @@ function exteriorEntry(model: ModelState, lum: PlacedLuminaire, buildingOutlines
   // every elevation. A marker centered on the light or a pole modeled
   // down from its head already places the source at the insertion.
   if (mountingKind !== "wall_pack" && partHosting(part.typeId, type.definition, part.mount)?.mode === "floor") {
-    const { min, max } = localBounds(placedGeometry(type, part));
-    if (min[2] === 0 && max[2] > 0) lum = { ...lum, zMm: lum.zMm + max[2] };
+    const solids = placedGeometry(type, part);
+    const { min, max } = localBounds(solids);
+    // Anchor rods can extend below the mounting plane. Look for a
+    // base resting on that plane even when the whole assembly spans it.
+    const hasBase = min[2] === 0 || (min[2] < 0 && solids.some(solid => {
+      const bounds = localBounds([solid]);
+      return bounds.min[2] === 0 && bounds.max[2] > 0;
+    }));
+    if (hasBase && max[2] > 0) lum = { ...lum, zMm: lum.zMm + max[2] };
   }
   return { lum, mountingKind, familyName, typeName };
 }
