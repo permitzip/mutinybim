@@ -34,12 +34,12 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
   documents: `
     addCodeReference addQuestion addSubmittal applyDecisionTemplate applyNativeStageDateRebase applyViewTemplate attachEvidence autoDimension autoTag
     captureDetailAssembly checkUnderlayAlignment codeReferences compareUnderlayLinework componentFootprints detachViewTemplate
-    detailAssemblies diagram dimension drawDesignOptionPair editStaticTable editUnderlay
+    detailAssemblies dimension drawDesignOptionPair editStaticTable editUnderlay
     formSchedule gridHeads hideLinkedElements keynoteList keynoteTag linkCad linkRecords mapConstructionActivities moveTag oneLine packSheet
     placeCalcBlock placeChart placeDetailAssembly placeImage placeLegend placePdf placeSpecSheet placeStandardNotes planPicks
     previewPublicationMetadata profileView proofSheet readDrawingSchedule readDrawingTags recordDivergence recordIssuedArtifact recordOpeningReview
     reloadCad renderSheet renderView replyQuestion reviewClarificationEvidence reviewNativeStageDateRebase
-    reviewReferenceMeasurement reviewUnderlayOpeningImpacts schedule setCircuitGraphics
+    reviewReferenceMeasurement reviewUnderlayControls reviewUnderlayOpeningImpacts schedule setCircuitGraphics
     setDiagram setDiagramLabel setHomeRun setTagStyle setTextStyle sheetContentLibrary sheets
     showLinkedElements stagePublicationMetadata staticTable structuralAnnotation tagStyle takeoffSchedule technicalRoomFit textStyle
     unifiedStorybook updateCalcBlock updateKeynoteList updateLegend updatePlacedDetail updateTag`,

@@ -998,8 +998,10 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
     for (const element of subjects) {
       collect(element);
       const stair = String(element.kind) === "architecture.stair";
-      const slabId = stair ? (element as { values?: Readonly<Record<string, unknown>> }).values?.["architecture.arrival_slab"] : undefined;
-      const bound = typeof slabId === "string" && slabId.length > 0;
+      const stairValues = stair ? (element as { values?: Readonly<Record<string, unknown>> }).values : undefined;
+      const arrivalId = stairValues?.["architecture.arrival_slab"];
+      const entryId = stairValues?.["architecture.entry_slab"];
+      const bound = (typeof arrivalId === "string" && arrivalId.length > 0) || (typeof entryId === "string" && entryId.length > 0);
       if (bound || otherJunctionKinds.has(element.kind)) needed.add(element.id);
       if (bound || (reverse && (
         element.kind === "slab" || element.kind === "element_type" || cutKinds.includes(element.kind) || (element.kind === "level" && levelIds.has(element.id))
@@ -1442,9 +1444,13 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       ? await waitingProposals(helpers, extra, args.project_id, session, liveBranches)
       : undefined;
     const readSurfaces = scopedSurfaceReader(helpers, extra, modelArgs, head);
+    const policyContext = helpers.policyContext
+      ? await helpers.policyContext(extra, { projectId: args.project_id ?? head.modelId, modelId: head.modelId })
+      : undefined;
     const slice = await scriptReadSlice(head, (model, arrivalLevelReaders) =>
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
         includePrivateNotes, arrivalLevelReaders, areaOnly: args.level !== undefined || args.zone !== undefined,
+        ...(policyContext ? { policy: policyContext } : {}),
         ...(issuedAgain ? { issuedAgain } : {}),
         ...(undo ? { undo } : {}),
         ...(versionDelta ? { versionDelta } : {}),
