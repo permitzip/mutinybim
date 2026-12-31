@@ -360,9 +360,11 @@ try {
   assert(!JSON.stringify(await priya.view()).includes(hidden), "A private option must not be named");
   await sql`insert into bim.lineage_members (base_model_id, lineage_id, user_id, capability, granted_by) values (${MODEL}, ${hidden}, ${priyaId}, 'read', ${await personId("Avery")})`;
   await until("Priya can see it", async () => drifts(await priya.dep("dep-rtu"), hidden)?.at(0)?.at(1) === 7777);
+  assert.match(JSON.stringify(await priya.view()), /(?<![\w-])7,?777(?![\w-])/);
   await sql`update bim.lineage_members set revoked_at = now(), revoked_by = ${await personId("Avery")} where lineage_id = ${hidden}`;
   await until("Priya can't see it any more", async () => !JSON.stringify(await priya.view()).includes(hidden));
-  assert(!JSON.stringify(await priya.view()).includes("7777"));
+  // The weight as a number or in words ("7,777 lb"), not the same digits inside a random id.
+  assert.doesNotMatch(JSON.stringify(await priya.view()), /(?<![\w-])7,?777(?![\w-])/);
   averyPrivate.close();
   pass("a private option appears when its owner shares it and disappears when access ends");
 
