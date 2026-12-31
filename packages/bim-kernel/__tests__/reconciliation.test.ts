@@ -129,3 +129,16 @@ test("an identifier-shaped parameter is still text when a related wall has the s
   const free = design("source", [wall("survey", 50), item("part", "fan", { values })]);
   expect(planReconciliation(local, free, [adopt("fan")]).missing).toEqual([]);
 });
+
+test("automatic classification and recalculation do not turn the next update into a conflict", () => {
+  const post = item("column", "post", { classId: "sample.post", classSource: "recognised", height: 3500 });
+  const incoming = design("survey", [post]);
+  const placed = planReconciliation(local, incoming, [adopt("post")]).writes[0]!.record!;
+  const refreshed = item("column", placed.id, { ...placed, classId: "sample.new", schemaVersion: 2 });
+  const landed = design("destination", [refreshed], 2);
+  expect(planReconciliation(landed, incoming, []).rows[0]?.state).toBe("accepted");
+  const update = design("survey", [item("column", "post", { ...post, height: 3600 })], 2);
+  expect(planReconciliation(landed, update, []).rows[0]?.state).toBe("updated");
+  const explicit = item("column", placed.id, { ...refreshed, classSource: undefined });
+  expect(planReconciliation(design("destination", [explicit]), update, []).rows[0]?.state).toBe("conflict");
+});

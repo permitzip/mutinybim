@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { sha384Digest } from "@permitzip/bim-authorship";
+import { designFields } from "../elements/design-fields";
 import { canonicalJson } from "../canonical";
 import { withModelStatePacks } from "../packs/scope";
 import { surfaceFaceRow } from "../surfaces/faces";
@@ -24,8 +25,7 @@ export interface ReconcileChoice {
 
 const hash = (v: unknown) => sha384Digest(new TextEncoder().encode(canonicalJson(v)));
 type Tracked = BimElement & Pick<ModelElementBase, "reconciliation">;
-const design = ({ version, authoredRev, reconciliation, ...fields }: Tracked) => fields;
-const stamp = (el: BimElement) => hash(design(el));
+const stamp = (el: BimElement) => hash(designFields(el));
 const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const field = (o: unknown, k: string): unknown => o && typeof o === "object" ? Reflect.get(o, k) : undefined;
 function point(o: unknown) {
