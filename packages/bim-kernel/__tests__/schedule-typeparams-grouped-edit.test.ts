@@ -6,16 +6,21 @@
  * and grouped (`itemize: false`) schedule rows — including `<varies>` tracking,
  * paper rendering, incremental `RowPatch` parity, and single-step undo.
  */
+import { billOfMaterials } from "../src/qto/bill-of-materials";
 import { toSI } from "@permitzip/bim-units";
 import {
+  asElementId,
   asRevision,
   builtinRegistryBuilder,
   DEFAULT_SETTINGS,
+  evaluateSchedule,
   evaluateScheduleV2,
+  fieldProviderRegistry,
   freezeElements,
   livePartType,
   planCommit,
   resolveField,
+  scheduleFields,
   withUpgradePolicy,
   type Changeset,
   type Command,
@@ -31,6 +36,7 @@ import {
   buildRowSet,
   openSchedule,
   scheduleChangeFromChangeset,
+  scheduleV1ToV2,
   type RowSet,
 } from "../src/schedules/engine";
 
@@ -224,6 +230,126 @@ it("resolves a lighting fixture's watts only from a live part type", () => {
     expect(livePartType(changed, lamp)).toBeUndefined();
     expect(resolveField(changed, lamp.id, "param.watts").value).toBeNull();
   }
+});
+
+describe("schedules with unavailable part types", () => {
+  const lighting = { category: "lighting_fixture" as const, columns: [{ field: "mark" }] };
+  const def = scheduleV1ToV2(lighting);
+  const ctx = { viewId: "lights", revision: 0 };
+
+  it("omits a deleted type from the printed rows, field list and class index", () => {
+    const model = seedHarness().head;
+    const type = model.elements["pt-troffer"];
+    if (type?.kind !== "part_type") throw new Error("Expected a lighting type");
+    const deleted = { ...type, deleted: true };
+    const next = { elements: freezeElements({ ...model.elements, [type.id]: deleted }) };
+    expect(evaluateSchedule(model, lighting).rows).toHaveLength(2);
+    expect(scheduleFields(model, lighting.category).some((f) => f.key === "watts")).toBe(true);
+    expect(evaluateSchedule(next, lighting).rows).toHaveLength(0);
+    expect(scheduleFields(next, lighting.category).some((f) => f.key === "watts")).toBe(false);
+    expect(buildRowSet(next, def, ctx).rowCount).toBe(0);
+  });
+
+  it("keeps the product fields, timeline and bill in agreement for shared fixtures", () => {
+    const { "pt-troffer": type, ...rest } = seedHarness().head.elements;
+    const lamp = rest["lt-1"];
+    if (type?.kind !== "part_type" || lamp?.kind !== "part") throw new Error("Expected a lighting fixture");
+    const registry = fieldProviderRegistry();
+    const fields = ["product_selection_state", "timeline_item_key", "timeline_family", "timeline_lead_weeks"];
+    const read = (elements: ModelState["elements"]) => fields.map((path) =>
+      registry.field("mep.lighting_fixture", path)?.read?.(lamp, { elements }));
+    const definition = { ...type.definition, typeValues: { ...type.definition.typeValues, lead_time_weeks: 4, lead_time_source: "Quote" } };
+    const live = { ...rest, [type.id]: { ...type, definition } };
+    const deleted = { ...rest, [type.id]: { ...type, definition, deleted: true } };
+    const bill = (elements: ModelState["elements"]) => billOfMaterials(elements, { families: ["Troffer"] }).rows;
+    expect(read(live)).toEqual(["generic", "part:pt-troffer", "Troffer", 4]);
+    expect(bill(live)).toMatchObject([{ typeId: type.id, quantity: 2 }]);
+    expect(read(deleted)).toEqual([null, null, null, null]);
+    expect(read(deleted)).toEqual(read(rest));
+    expect(bill(deleted)).toEqual([]);
+  });
+
+  it.each(["soft", "hard"])("restores shared rows on a type-only edit after %s deletion, even when opened without the type", (mode) => {
+    const model = seedHarness().head;
+    const { "pt-troffer": type, ...rest } = model.elements;
+    if (type?.kind !== "part_type") throw new Error("Expected a lighting type");
+    const deleted = { ...type, deleted: true };
+    const next = { ...model, elements: freezeElements(mode === "soft" ? { ...rest, [type.id]: deleted } : rest) };
+    const session = openSchedule(model, def, ctx);
+    const initial = session.rows();
+    const patch = session.apply({ model: next, revision: 1, changedIds: mode === "soft" ? [type.id] : [], removedIds: mode === "hard" ? [type.id] : [] });
+    expect(patch.removes).toEqual(initial.rowKeys);
+    sameRowSetSummary(applyRowPatch(initial, patch), buildRowSet(next, def, ctx));
+    for (const current of [session, openSchedule(next, def, { ...ctx, revision: 1 })]) {
+      const before = current.rows();
+      const restored = current.apply({ model, revision: 2, changedIds: [type.id] });
+      sameRowSetSummary(applyRowPatch(before, restored), initial);
+      sameRowSetSummary(current.rows(), initial);
+    }
+  });
+
+  it("follows a retyped part while its type is missing and forgets removed instances", () => {
+    const model = seedHarness().head;
+    const { "pt-troffer": type, "lt-1": lamp, "lt-2": other, ...rest } = model.elements;
+    if (type?.kind !== "part_type" || lamp?.kind !== "part" || !other) throw new Error("Expected two lights");
+    const session = openSchedule({ elements: { ...rest, [lamp.id]: lamp, [other.id]: other } }, def, ctx);
+    const replacement = { ...type, id: asElementId("replacement") };
+    const changed = { ...rest, [lamp.id]: { ...lamp, typeId: replacement.id } };
+    session.apply({ model: { ...model, elements: changed }, revision: 1, changedIds: [lamp.id], removedIds: [other.id] });
+    const first = { ...changed, [type.id]: type };
+    expect(session.apply({ model: { ...model, elements: first }, revision: 2, changedIds: [type.id] }).upserts).toEqual([]);
+    session.apply({ model: { ...model, elements: { ...first, [replacement.id]: replacement } }, revision: 3, changedIds: [replacement.id] });
+    expect(session.rows().rowKeys).toEqual([lamp.id]);
+  });
+
+  it("keeps a part type catalog restricted to live types during edits", () => {
+    const model = seedHarness().head;
+    const catalog: ScheduleDefinitionV2 = { ...def, source: { kind: "catalog", catalog: "part_types" }, sort: [],
+      columns: [{ kind: "parameter", id: "finish", path: "finish" }] };
+    const session = openSchedule(model, catalog, ctx);
+    const initial = session.rows();
+    const type = model.elements["pt-sd-24"];
+    if (type?.kind !== "part_type") throw new Error("Expected a terminal type");
+    const deleted = { ...type, deleted: true };
+    const next = { ...model, elements: { ...model.elements, [type.id]: deleted } };
+    session.apply({ model: next, revision: 1, changedIds: [type.id, "lvl-1"] });
+    expect(session.rows().rowKeys).toEqual(initial.rowKeys.filter((id) => id !== type.id));
+    sameRowSetSummary(session.rows(), buildRowSet(next, catalog, ctx));
+    session.apply({ model, revision: 2, changedIds: [type.id] });
+    sameRowSetSummary(session.rows(), initial);
+  });
+
+  it("keeps instance values on independently recognized parts and refuses edits through their deleted type", () => {
+    const model = seedHarness().head;
+    const type = model.elements["pt-sd-24"];
+    if (type?.kind !== "part_type") throw new Error("Expected a terminal type");
+    const registry = builtinRegistryBuilder().addClass({
+      id: "gen.parts", label: "Parts", source: "builtin", discipline: "general", recognize: { elementKinds: ["part"] },
+    }).build();
+    const parts: ScheduleDefinitionV2 = {
+      ...def, source: { kind: "classes", classes: ["gen.parts"], includeSubclasses: false },
+      display: { textSizeMm: 2.5, emptyText: "" }, sort: [],
+      columns: ["finish", "zone_note"].map((path) => ({ id: path, path, kind: "parameter" })),
+    };
+    const deleted = { ...type, deleted: true };
+    const next = { ...model, elements: { ...model.elements, [type.id]: deleted } };
+    const session = openSchedule(model, parts, { ...ctx, registry });
+    session.apply({ model: next, revision: 1, changedIds: [type.id] });
+    const rows = session.rows();
+    const index = rows.rowKeys.indexOf("sd-1");
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(rows.values.get("zone_note")?.values[index]).toBe("North");
+    expect(rows.values.get("finish")?.values[index]).toBeFalsy();
+    for (const columnId of ["finish", "zone_note"]) {
+      for (const value of ["New", null]) {
+        expect(session.planEdit({ rowKey: "sd-1", columnId, value })).toMatchObject({ ok: false, writeRefusal: true });
+      }
+    }
+    const filtered = openSchedule(next, { ...parts, filters: [{ path: "finish", op: "present" }] }, { ...ctx, registry });
+    expect(filtered.rows().rowKeys).toEqual([]);
+    filtered.apply({ model, revision: 1, changedIds: [type.id] });
+    expect(filtered.rows().rowKeys).toEqual(["sd-1", "sd-2"]);
+  });
 });
 
 describe("part_type typeParams inline editing and set_parameters(scope: 'type')", () => {

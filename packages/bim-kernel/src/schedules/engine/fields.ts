@@ -2,11 +2,11 @@ import { drawingCaps } from "../../annotation/drawing-caps";
 import { editDistance } from "../../edit-distance";
 import { parameterUnit, PARAM_UNIT_BINDINGS, toSI, type Kind, type UnitCode } from "@permitzip/bim-units";
 import { PARAM_NAME } from "../../part-dim";
-import { paramUnitBinding, paramValue, type ParamDef } from "../../parts";
+import { livePartType, paramUnitBinding, paramValue, type ParamDef } from "../../parts";
 import type { FieldDef, FieldReadContext, FieldValue, Registry, RelationshipDef } from "../../registry/types";
 import type { PolicyContext } from "../../policy/context";
 import { elementKindTable } from "../../registry/element-kind-point";
-import { elementsOfKind, elementValues } from "../../store";
+import { elementsOfKind, elementValues, isLiveElement } from "../../store";
 import type { BimElement, ModelState, ParamValue } from "../../types";
 import { storedOrTypeValue, valuesTypeOf } from "../../fields/pack-parameters";
 import { isRelationshipField, isResolvableFieldPath } from "../../fields/resolver";
@@ -61,6 +61,8 @@ export interface PathReader {
   readonly many: boolean;
   /** Reads a value elements store that no field declares: the kind of value they held when it was typed (`FieldReaders.stored`). */
   readonly stored?: StoredShape;
+  /** A text column opened before any live part type declared this parameter. */
+  readonly undeclaredParam?: string;
   /** Depends on model state no read set captures (v1 live electrical fields): every change re-reads it. */
   readonly coarse: boolean;
   /** The registry field's own rule for adding values across rows (`FieldDef.aggregation`); absent: the kind's. */
@@ -128,7 +130,7 @@ export function resolveStep(step: RelationshipDef, from: readonly BimElement[], 
       // Recorded even when it doesn't exist yet: the row must re-read when it appears.
       reads.push(id);
       const target = elements[id];
-      if (!target) continue;
+      if (!target || (target.kind === "part_type" && !isLiveElement(target))) continue;
       const t = typeIdOf(target);
       if (t) reads.push(t);
       out.push(target);
@@ -227,6 +229,7 @@ function paramUnitSignature(def: ParamDef): string | null {
 function paramDefs(elements: Elements, categories?: ReadonlySet<string>): ReadonlyMap<string, { def: ParamDef; scope: "instance" | "type"; conflicting: boolean }> {
   const out = new Map<string, { def: ParamDef; scope: "instance" | "type"; conflicting: boolean }>();
   for (const t of elementsOfKind(elements, "part_type")) {
+    if (!isLiveElement(t)) continue;
     if (categories && categories.size > 0 && !categories.has(t.definition.category)) continue;
     const note = (def: ParamDef, scope: "instance" | "type") => {
       const seen = out.get(def.name);
@@ -271,6 +274,7 @@ function paramTypeOf(def: ParamDef, scope: "instance" | "type"): FieldType {
 
 function rawParam(el: BimElement, elements: Elements, name: string): ParamValue | undefined {
   if (el.kind === "part_type") {
+    if (!isLiveElement(el)) return undefined;
     const def = el.definition;
     const typed = def.typeParams.find((p) => p.name === name);
     if (typed?.formula) {
@@ -284,8 +288,8 @@ function rawParam(el: BimElement, elements: Elements, name: string): ParamValue 
     return def.typeValues[name];
   }
   if (el.kind !== "part") return undefined;
-  const type = elements[el.typeId];
-  if (type?.kind !== "part_type") return undefined;
+  const type = livePartType(elements, el);
+  if (!type) return el.values[name];
   const def = type.definition;
   const inst = def.instanceParams.find((p) => p.name === name);
   if (inst?.formula) {
@@ -342,7 +346,7 @@ function customTypeParamReader(name: string): PathReader {
     writer: { scope: "type" },
     target: { kind: "parameter", scope: "type", name },
   };
-  return paramReaderFor(name, type);
+  return { ...paramReaderFor(name, type), undeclaredParam: name };
 }
 
 /**
@@ -365,6 +369,7 @@ function legacyRecordCell(el: BimElement, elements: Elements, path: string, live
   const rec = recordOf(el, elements, live);
   if (!rec) {
     reads.push(el.id);
+    if (el.kind === "part") reads.push(el.typeId);
     return null;
   }
   for (const id of rec.reads) reads.push(id);

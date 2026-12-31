@@ -1,4 +1,5 @@
 import { canonicalJson } from "../canonical";
+import { livePartType } from "../parts";
 import { readonlyElementValues, elementsOfKind, isLiveElement, recordSlots } from "../store";
 import type { BimElement, ElementTypeElement, ParamValue, PartInstance } from "../types";
 import { hasElementTypeFields, isValuedElement } from "./feature";
@@ -23,8 +24,7 @@ export function elementTypeValue(elements: Elements, el: BimElement, key: string
   if (el.kind === "part") {
     const own = el.values[key];
     if (own !== undefined) return own;
-    const type = elements[el.typeId];
-    return type?.kind === "part_type" ? type.definition.typeValues[key] : undefined;
+    return livePartType(elements, el)?.definition.typeValues[key];
   }
   if (isValuedElement(el)) return el.values?.[key];
   if (!hasElementTypeFields(el)) return undefined;
@@ -33,7 +33,7 @@ export function elementTypeValue(elements: Elements, el: BimElement, key: string
   if (el.typeId === undefined) return undefined;
   const type = elements[el.typeId];
   if (type?.kind === "element_type") return type.values?.[key];
-  return type?.kind === "part_type" ? type.definition.typeValues[key] : undefined;
+  return type?.kind === "part_type" && isLiveElement(type) ? type.definition.typeValues[key] : undefined;
 }
 
 /** Where one parameter's value comes from: the element's own (an override of its type), its type, or nowhere. */
@@ -52,7 +52,7 @@ function typeValueOf(elements: Elements, el: BimElement): (key: string) => Param
   const typeId = el.kind === "part" ? el.typeId : hasElementTypeFields(el) ? el.typeId : undefined;
   const type = typeId === undefined ? undefined : elements[typeId];
   if (type?.kind === "element_type") return (key) => type.values?.[key];
-  if (type?.kind === "part_type") return (key) => type.definition.typeValues[key];
+  if (type?.kind === "part_type" && isLiveElement(type)) return (key) => type.definition.typeValues[key];
   return () => undefined;
 }
 

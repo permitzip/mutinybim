@@ -37,7 +37,8 @@ import { builtinRegistry } from "../../registry/builtin";
 import { buildClassIndex, recognizes } from "../../registry/recognition";
 import type { ObjectClass, Registry, RelationshipDef } from "../../registry/types";
 import { mergePolicyDependencies, modelPolicyFor, policyDependencyChanged, policyForModel, type PolicyContext, type PolicyDependency } from "../../policy/context";
-import { elementOrder, elementsOfKind } from "../../store";
+import { livePartType } from "../../parts";
+import { elementOrder, elementsOfKind, isLiveElement } from "../../store";
 import { connectorEndsTable } from "../../kinds/ends";
 import type { BimElement, ElementKind, ModelState } from "../../types";
 import { scheduleColumnPin, type ScheduleColumnDef, type ScheduleDefinitionV2, type SchedulePin } from "../definition";
@@ -292,6 +293,7 @@ class Planner {
   readonly fieldDeps: Array<NonNullable<PathReader["deps"]>> = [];
   /** Paths that read values no field declares, typed from the values when the schedule opened. */
   readonly stored = new Map<string, PathReader>();
+  readonly undeclaredParams = new Set<string>();
   coarse = false;
 
   constructor(
@@ -382,6 +384,7 @@ class Planner {
     if (r.coarse) this.coarse = true;
     if (r.deps) this.fieldDeps.push(r.deps);
     if (r.stored) this.stored.set(path, r);
+    if (r.undeclaredParam) this.undeclaredParams.add(r.undeclaredParam);
     for (const s of r.steps) this.relationships.add(s.id);
     return r;
   }
@@ -402,6 +405,7 @@ class Planner {
       if (r?.coarse) this.coarse = true;
       if (r?.deps) this.fieldDeps.push(r.deps);
       if (r?.stored) this.stored.set(f, r);
+      if (r?.undeclaredParam) this.undeclaredParams.add(r.undeclaredParam);
       for (const s of r?.steps ?? []) this.relationships.add(s.id);
     }
     return res.formula;
@@ -721,6 +725,8 @@ class Session implements ScheduleSession {
   private readonly wide: { readonly kinds: ReadonlySet<string>; readonly connections: boolean; readonly any: boolean };
   private readonly sourceKinds: { readonly kinds: ReadonlySet<string>; readonly any: boolean };
   private readonly stored: ReadonlyMap<string, PathReader>;
+  private readonly undeclaredParams: ReadonlySet<string>;
+  private readonly listsParts: boolean;
   private readonly profile: DisplayProfile;
   private readonly countColumn: number;
 
@@ -849,6 +855,7 @@ class Session implements ScheduleSession {
     this.plans = plans;
     this.classes = classes;
     this.stored = planner.stored;
+    this.undeclaredParams = planner.undeclaredParams;
 
     const kinds = new Set<string>();
     const policyDeps: Array<PolicyDependency | undefined> = [];
@@ -886,7 +893,7 @@ class Session implements ScheduleSession {
     // The kinds rows come from: each candidate class's recognised kinds (a part category reads parts); a class
     // recognised by no kind, a relationship or a catalog source can reach any record.
     // Individually tracked records must also be present in the caller's read slice.
-    const rowKinds = new Set<string>(this.trackedKinds);
+    const rowKinds = new Set<string>();
     let anyRow = src.kind !== "classes";
     if (src.kind === "catalog") {
       anyRow = false;
@@ -905,6 +912,9 @@ class Session implements ScheduleSession {
       // Only conditions, no kind or category: any element can match (recognition.ts `anyKind`).
       if (kinds.length === 0 && !rule.partCategories?.length && (rule.where?.length ?? 0) > 0) anyRow = true;
     }
+    this.listsParts = src.kind === "classes" && (anyRow || rowKinds.has("part"));
+    if (this.listsParts) rowKinds.add("part_type");
+    for (const kind of this.trackedKinds) rowKinds.add(kind);
     this.sourceKinds = { kinds: rowKinds, any: anyRow };
     this.buildAll();
   }
@@ -928,6 +938,8 @@ class Session implements ScheduleSession {
   }
 
   private classFor(el: BimElement, elements: Elements = this.elements): string | null | undefined {
+    if ((el.kind === "part" || el.kind === "part_type") && !isLiveElement(el)) return undefined;
+    if (this.definition.source.kind === "catalog") return el.kind === "part_type" ? null : undefined;
     if (this.definition.source.kind !== "classes") return null;
     for (const cls of this.candidateClasses) if (recognizes(cls, el, elements)) return cls.id;
     // A class with no recognition rule (a pack's struct.beam_precast) is reached only by naming it; the source list already found it that way.
@@ -1044,10 +1056,11 @@ class Session implements ScheduleSession {
 
   /** Read one row (without formula columns, which are evaluated per batch). Null: it doesn't belong. */
   private readRow(el: BimElement, classId: string | null): Row | null {
-    const reads: string[] = [];
+    // Class membership itself reads the type, even for a constant column or a rejected filter.
+    const reads: string[] = el.kind === "part" ? [el.typeId] : [];
     const at = { el, classId };
     if (!this.passes(at, reads)) {
-      if (this.trackedKinds.size && reads.some((id) => id !== el.id)) {
+      if ((el.kind === "part" || this.trackedKinds.size) && reads.some((id) => id !== el.id)) {
         const deps = [...new Set(reads)];
         this.excludedReads.set(el.id, deps);
         this.indexReads(el.id, deps);
@@ -1189,6 +1202,16 @@ class Session implements ScheduleSession {
   private compare = (a: Row, b: Row): number =>
     compareScheduleRows(a, b, this.desc) || a.slot - b.slot || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
+  // A part without a type can be absent from the class index entirely. Keep
+  // its membership read in the same index as filtered rows, so retyping or
+  // removing the part also clears the dependency through unindexReads.
+  private watchMissingType(el: BimElement): void {
+    if (el.kind !== "part" || !isLiveElement(el) || livePartType(this.elements, el)) return;
+    const reads = [el.typeId];
+    this.excludedReads.set(el.id, reads);
+    this.indexReads(el.id, reads);
+  }
+
   private buildAll(): void {
     this.desc = this.sortSpecs.map((s) => s.desc);
     const rows: Row[] = [];
@@ -1200,6 +1223,11 @@ class Session implements ScheduleSession {
     }
     this.evaluate(rows, true);
     for (const r of rows) this.index(r);
+    if (this.listsParts) {
+      for (const part of elementsOfKind(this.elements, "part")) {
+        if (!this.rowsByKey.has(part.id) && !this.excludedReads.has(part.id)) this.watchMissingType(part);
+      }
+    }
     this.order = rows.sort(this.compare);
     this.recombine();
   }
@@ -1433,11 +1461,17 @@ class Session implements ScheduleSession {
   }
 
   needsReopen(change: ScheduleChange): boolean {
-    if (this.stored.size === 0) return false;
+    if (!this.stored.size && !this.undeclaredParams.size) return false;
     const { elements } = change.model;
     return change.changedIds.some((id) => {
       const el = elements[id];
-      if (!el || (el.kind !== "element_type" && this.classFor(el, elements) === undefined)) return false;
+      // A row patch cannot turn the placeholder text column into a quantity
+      // or change its writer when a missing declaration becomes available.
+      if (this.undeclaredParams.size && el?.kind === "part_type" && isLiveElement(el)) {
+        const declared = (p: { name: string }) => this.undeclaredParams.has(p.name);
+        if (el.definition.typeParams.some(declared) || el.definition.instanceParams.some(declared)) return true;
+      }
+      if (!this.stored.size || !el || (el.kind !== "element_type" && this.classFor(el, elements) === undefined)) return false;
       for (const [path, reader] of this.stored) if (!storedValueFits(reader, path, el, elements)) return true;
       return false;
     });
@@ -1538,6 +1572,7 @@ class Session implements ScheduleSession {
       if (el && (!relatedMembers || relatedMembers.has(el.id))) {
         const classId = this.classFor(el);
         if (classId !== undefined) row = this.readRow(el, classId);
+        else if (this.listsParts) this.watchMissingType(el);
       }
       if (old) {
         leaving.push(old);
