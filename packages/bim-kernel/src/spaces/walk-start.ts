@@ -2,6 +2,7 @@ import { elementsOfKind } from "../store";
 import type { BimElement, ElementId, Vec2 } from "../types";
 import { DEFAULT_WALKER_BODY } from "../walk/body";
 import { boxOf, containsPoint, outlineAreaMm2, spaceOutlines } from "./space-geometry";
+import { walkLevelRef } from "./walk-level";
 
 /** Where someone entering the model on foot stands, and the way they face. Plan mm; `floorMm` is the floor's elevation. */
 export interface WalkStart {
@@ -168,7 +169,7 @@ function startOn(ground: Level | undefined, levels: readonly Level[], elements: 
       return outlines.filter((outline) => outline.length >= 3).map((outline) => ({ elementId: id, outline, floorMm: ground?.elevationMm ?? 0 }));
     });
 
-  const slabs = floorsOf(elementsOfKind(elements, "slab").filter((slab) => !shown || shown(slab.id)).map((slab) => ({ id: slab.id, level: slab.partition?.level, outlines: [slab.outline] })));
+  const slabs = floorsOf(elementsOfKind(elements, "slab").filter((slab) => !shown || shown(slab.id)).map((slab) => ({ id: slab.id, level: walkLevelRef(elements, levelOf, slab), outlines: [slab.outline] })));
 
   const isUnder = (floor: Floor) => near !== undefined && containsPoint(floor.outline, near);
   const pick = (floors: readonly Floor[]): WalkStart | null => {
@@ -191,8 +192,8 @@ function startOn(ground: Level | undefined, levels: readonly Level[], elements: 
   };
 
   const rooms = floorsOf([
-    ...elementsOfKind(elements, "space").map((space) => ({ id: space.id, level: space.levelId ?? space.partition?.level, outlines: spaceOutlines(elements, space) })),
-    ...elementsOfKind(elements, "room").map((room) => ({ id: room.id, level: room.partition?.level, outlines: [room.outline] })),
+    ...elementsOfKind(elements, "space").map((space) => ({ id: space.id, level: walkLevelRef(elements, levelOf, space), outlines: spaceOutlines(elements, space) })),
+    ...elementsOfKind(elements, "room").map((room) => ({ id: room.id, level: walkLevelRef(elements, levelOf, room), outlines: [room.outline] })),
   ]);
   // A yard, a warehouse or a study that stands apart from the rooms.
   const open = rooms.some(isUnder) ? [] : slabs.filter((slab) => isUnder(slab) && !rooms.some((room) => room.outline.some((p) => containsPoint(slab.outline, p))));

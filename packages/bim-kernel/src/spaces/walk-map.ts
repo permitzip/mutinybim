@@ -4,6 +4,7 @@ import { SAME_FLOOR_MM, siteLevelOf, withoutOldCopies } from "../levels";
 import { elementsOfKind } from "../store";
 import type { BimElement, Vec2, Wall } from "../types";
 import { boxOf, spaceOutlines, type Box } from "./space-geometry";
+import { walkLevelRef } from "./walk-level";
 
 /** One storey in project coordinates (mm). Presence is never part of the model. */
 export interface WalkMapFloor {
@@ -62,7 +63,7 @@ function plans(elements: Elements): Storey[] {
     doors.set(opening.hostId, cuts);
   }
   for (const el of elementsOfKind(elements, "slab", "room", "space", "wall")) {
-    const ref = (el.kind === "space" && el.levelId) || el.partition?.level;
+    const ref = walkLevelRef(elements, byName, el);
     const floor = (ref && byName.get(ref)) || byName.get(ground.name);
     if (!floor) continue;
     if (el.kind === "wall") wallRuns(el, doors.get(el.id) ?? [], floor.walls);

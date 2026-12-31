@@ -160,6 +160,48 @@ describe("the map under a walker", () => {
     expect(walkMapAt(elements, -8000)).toBeNull();
   });
 
+  it("uses the placed level of slabs and walls before their partition", () => {
+    const outline = rect(60000, 20000, 12000, 9000);
+    const start = { x: 60000, y: 20000 }, end = { x: 72000, y: 20000 };
+    const elements = model(...levels,
+      { ...slab("deck", outline), placement: { kind: "area", levelId: "l2", outline, offsetMm: 0, vertical: "top" } },
+      { id: "wall", kind: "wall", start, end,
+        placement: { kind: "line", levelId: "l2", start, end, startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom" } });
+    expect(walkMapAt(elements, 0)).toBeNull();
+    expect(walkMapAt(elements, 4000)).toMatchObject({ floors: [outline], walls: [[start, end]] });
+    expect(walkStart(elements)).toBeNull();
+    expect(walkStart(elements, { drawnAt: (_, z) => z === 4000 })).toMatchObject({ elementId: "deck", floorMm: 4000 });
+  });
+
+  it("matches a linked level spelling on both the map and the visible starting floor", () => {
+    const upper = { ...level("upper", 4000), name: "Level 2" };
+    const partition = { level: "LEVEL-02" };
+    const elements = model(level("ground", 0), upper,
+      { ...slab("deck", thinL), partition }, { id: "hall", kind: "room", outline: thinL, partition });
+    expect(walkMapAt(elements, 0)).toBeNull();
+    expect(walkMapAt(elements, 4000)).toMatchObject({ name: "Level 2", rooms: [thinL], floors: [thinL] });
+    expect(walkStart(elements, { drawnAt: (_, z) => z === 4000 })).toMatchObject({ elementId: "hall", floorMm: 4000 });
+  });
+
+  it("retains the unassigned slab fallback when a placement no longer resolves", () => {
+    const elements = model(...levels, {
+      id: "legacy", kind: "slab", thickness: 100, outline: thinL,
+      placement: { kind: "area", levelId: "removed", outline: thinL, offsetMm: 0, vertical: "top" },
+    });
+    expect(walkMapAt(elements, 0)?.floors).toEqual([thinL]);
+    expect(walkStart(elements)).toMatchObject({ elementId: "legacy", floorMm: 0 });
+  });
+
+  it("keeps exact signed levels distinct and never guesses between ambiguous aliases", () => {
+    const elements = model(level("ground", 0),
+      { ...level("lower", -4000), name: "Level -1" }, { ...level("upper", 4000), name: "Level 1" },
+      { ...slab("basement", thinL), partition: { level: "Level -1" } },
+      { ...slab("uncertain", rect(3000, 0, 2000, 3000)), partition: { level: "LEVEL 01" } });
+    expect(walkMapAt(elements, -4000)?.floors).toEqual([thinL]);
+    expect(walkMapAt(elements, 4000)).toBeNull();
+    expect(walkStart(elements, { drawnAt: (_, z) => z === 4000 })).toBeNull();
+  });
+
   it("leaves doorways open even on a diagonal wall and keeps windows solid", () => {
     const wall = { kind: "wall", id: "w", start: { x: 0, y: 0 }, end: { x: 3000, y: 4000 } };
     const door = { kind: "opening", id: "d", openingType: "door", hostId: "w", offset: 2500, width: 1000 };
