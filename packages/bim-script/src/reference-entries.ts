@@ -243,10 +243,18 @@ export default defineScript({
   },
   {
     name: "schedule.setInstallStatus",
-    summary: "Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it), through the normal edit spine: synced, merged, in history, one undo step per 500 elements. Each step keeps its own day, so recording the inspection keeps the install. A step already recorded with another day or name is refused unless replace: true; an inspection needs the install and can't predate it; status not_started (no on, no by) is a correction and needs replace: true. Refused while a peer doesn't read installed status. Not a design value: no geometry or quantity changes.",
+    summary: "Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it, optional note), through the normal edit spine: synced, merged, in history, one undo step per 500 elements. Each step keeps its own day, so recording the inspection keeps the install. A step already recorded with another day or name is refused unless replace: true; an inspection needs the install and can't predate it; status not_started (no on, no by, no note) is a correction and needs replace: true. Refused while a peer doesn't read installed status. Not a design value: no geometry or quantity changes.",
     signature: "setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void",
     topics: ["installed", "install status", "progress", "4d", "site", "inspected", "construction", "percent complete", "schedule"],
     example: kitExampleSource("install-progress"),
+  },
+  {
+    name: "schedule.setInstallStatusFromChecklist",
+    summary: "Set installed or inspected status from an inspection checklist and per-check outcomes (#2291 / #2286). Pass checklist (an expanded Checklist from documents.checklist or a ChecklistTemplate), results ({ elementId, checkId, outcome: \"pass\" | \"fail\" | \"not_inspected\", on?, by?, note? } where checkId is \"check_1\", \"1\", or the check text), on (YYYY-MM-DD), and optional by, note, dryRun, targetStatus (\"inspected\" default, or \"installed\"), and replace. Fail-closed: only elements whose required checklist items ALL pass with no conflicts, invalid dates, or status transition refusals advance via batched set_install_status edits (previewed before apply, never bypassing approval) with a concise provenance note; elements already at targetStatus on or before on go to alreadyAtStatus with zero redundant edits; failed, missing, uninspected, conflicting, or not-yet-installed elements stay blocked with exact failedChecks and pendingChecks ids; unknown element/check ids and conflicts are reported in problems. Pass dryRun: true for a read-only audit with zero emitted commands.",
+    signature: "setInstallStatusFromChecklist(ctx: ScriptContext, spec: SetInstallStatusFromChecklistSpec): SetInstallStatusFromChecklistResult",
+    searchPhrases: ["set install status from checklist", "mark inspected from inspection checklist", "checklist pass fail status"],
+    topics: ["checklist", "inspection", "install status", "inspected", "installed", "pass", "fail", "not_inspected", "blocked", "dryRun", "qa/qc", "field verification", "provenance", "4d", "progress"],
+    example: kitExampleSource("inspection-checklist"),
   },
   {
     name: "schedule.installStatus",
@@ -3061,6 +3069,20 @@ export default defineScript({
     signature: "rcBeamTorsionBlock(spec: RcBeamTorsionBlockSpec): RcBeamTorsionBlockResult",
     example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const block = structural.rcBeamTorsionBlock({\n      mark: "SP-1",\n      web_width_in: 18,\n      total_depth_in: 30,\n      effective_depth_in: 27.5,\n      fc_psi: 5000,\n      vu_kips: 45,\n      tu_kip_ft: 35,\n      torsion_type: "equilibrium",\n      provided_stirrup_spacing_in: 6,\n      provided_stirrup_leg_area_in2: 0.2,\n      provided_al_in2: 2.2, provided_al_bar_dia_in: 0.5, provided_al_spacing_in: 9,\n    });\n    const sheet = documents.sheet(ctx, { number: "S-797", name: "RC BEAM TORSION & SHEAR" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(32), y: units.mm(30) }, { title: block.title, options: block.options });\n    ctx.report("RC beam torsion block", { template: block.template, title: block.title });\n  },\n});\n`,
     topics: ["structural", "concrete", "concrete beam torsion", "rc beam torsion", "spandrel beam", "torsion", "ACI 318-19", "calc block", "live block", "sheet", "placeCalcBlock", "struct.rc_beam_torsion"],
+  },
+  {
+    name: "structural.ndsTimberColumnCheck",
+    summary: "Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda). For direct forces and moments. Use structural.checkWoodColumn for load combinations. For timber sizes, supply Table 4D values. Smaller sawn sections and engineered members support presets (`df_larch_no1`, `sp_no2`, `glulam_24f_v4_df`, `psl_2_0e`, etc.) and explicit custom reference values (`Fc_psi`, `Fb_psi`, `E_min_psi`, `Fv_psi`). Read-only.",
+    signature: "ndsTimberColumnCheck(ctx: ScriptContext, spec: NdsTimberColumnCheckSpec): NdsTimberColumnCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.ndsTimberColumnCheck(ctx, {\n      mark: "GLC-2",\n      design_basis: "ASD",\n      preset: "glulam_24f_v4_df",\n      b_in: 6.75,\n      d_in: 12,\n      lx_ft: 16,\n      ly_ft: 8,\n      P_kips: 45,\n      Mx_kip_ft: 12,\n      CD: 1.6,\n    });\n    ctx.report("Timber column", { status: res.status, cp: res.detail.factors.CP, combinedDcr: res.detail.combinedDcr });\n  },\n});\n`,
+    topics: ["structural", "timber column", "wood column", "glulam column", "sawn lumber column", "column buckling", "column stability", "CP", "NDS", "NDS 2024", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "beam-column", "struct.nds_timber_column"],
+  },
+  {
+    name: "structural.ndsTimberColumnBlock",
+    summary: "Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates section dimensions, unbraced lengths, preset or custom reference values, ASD/LRFD adjustment factors, and axial/bending demands upfront.",
+    signature: "ndsTimberColumnBlock(spec: NdsTimberColumnBlockSpec): NdsTimberColumnBlockResult",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const block = structural.ndsTimberColumnBlock({\n      mark: "GLC-2",\n      design_basis: "ASD",\n      preset: "glulam_24f_v4_df",\n      b_in: 6.75,\n      d_in: 12,\n      lx_ft: 16,\n      ly_ft: 8,\n      P_kips: 45,\n      Mx_kip_ft: 12,\n      CD: 1.6,\n    });\n    const sheet = documents.sheet(ctx, { number: "S-795", name: "NDS-2024 TIMBER COLUMN CHECK" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });\n  },\n});\n`,
+    topics: ["structural", "timber column", "wood column", "glulam column", "NDS-2024", "column buckling", "calc block", "live block", "sheet", "placeCalcBlock", "struct.nds_timber_column"],
   },
   {
     name: "building.annotateDeck",
@@ -7296,7 +7318,7 @@ export default defineScript({
     summary: "Lists the exact registered `systemKind` IDs accepted by connectors, routes, and part validation (`\"supply_air\"`, `\"domestic_cold_water\"`, `\"compressed_air\"`, `\"vacuum\"`, `\"process_water\"`, `\"other\"`, …), optionally filtered by connector domain (`\"duct\"`, `\"pipe\"`, `\"electrical\"`). Works in both part scripts and edit scripts.",
     signature: "systemKinds(domain?: string): readonly RegisteredSystemKind[]",
     example: part(`    const pipeKinds = parts.systemKinds("pipe");\n    const b = parts.part("Air Receiver", { type: "80 gal", category: "mechanical_equipment" });\n    b.cylinder({ diameter: units.in(24), length: units.in(60), axis: "z" });\n    b.connector("right", { id: "ca", label: "Compressed air", domain: "pipe", systemKind: pipeKinds.some((k) => k.id === "compressed_air") ? "compressed_air" : "other", shape: "round", diameter: units.in(1), endType: "plumbing_gas.threaded" });\n    ctx.parts.define("acme.receiver.80", b.build());`),
-    topics: ["steam", "steam supply", "steam condensate return", "mechanical.steam_supply", "mechanical.steam_condensate_return", "transfer air", "mechanical.transfer_air", "systemKind", "system kind", "system kinds", "services", "compressed_air", "vacuum", "process_water", "connector", "parts.systemKinds"],
+    topics: ["refrigerant", "suction", "liquid", "discharge", "steam", "steam supply", "steam condensate return", "mechanical.steam_supply", "mechanical.steam_condensate_return", "transfer air", "mechanical.transfer_air", "systemKind", "system kind", "system kinds", "services", "compressed_air", "vacuum", "process_water", "connector", "parts.systemKinds"],
   },
   {
     name: "parts.starterTypes",
@@ -9113,10 +9135,10 @@ export default defineScript({
   },
   {
     name: "plumbing.drainFall",
-    summary: "Read signed downstream pipe fall using explicit upstream and downstream ends. Compare geometry to a sourced design and the design separately to a supplied minimum. Vertical runs have no horizontal ratio.",
+    summary: "Read signed downstream pipe fall using explicit upstream and downstream ends. Compare geometry to a sourced design and the design separately to a supplied minimum. Vertical runs have no horizontal ratio. `importedRatio` is the slope an IFC file drew a drain at when that is under what its system asks for (example `ifc-flat-drain`): the drain comes in as drawn, and an edit can change its slope, but never to flatter than that.",
     signature: "drainFall(ctx: ScriptContext, spec: DrainFallSpec): DrainFallReport",
     example: kitExampleSource("signed-drain-fall"),
-    topics: ["signed fall", "downstream", "upstream", "drain slope", "pipe fall", "design fall", "reverse slope", "check pipe slope against minimum", "minimum drain slope"],
+    topics: ["signed fall", "downstream", "upstream", "drain slope", "pipe fall", "design fall", "reverse slope", "check pipe slope against minimum", "minimum drain slope", "imported drain slope", "flat drain from IFC", "level drain"],
   },
   {
     name: "plumbing.outfallReport",
@@ -10400,6 +10422,22 @@ export default defineScript({
     example: layout(`    const all = branches.list(ctx);\n    const normalize = (name: string) => name.trim().toLowerCase().replace(/\\s+/g, " ");\n    const wanted = normalize("North wing");\n    ctx.report("Hosted branches", {\n      mine: all.filter(b => b.mine).map(b => b.name),\n      candidates: all.filter((b) => b.state === "open" && normalize(b.name) === wanted).map((b) => ({ id: b.id, name: b.name })),\n      pendingMerge: all.filter((b) => b.proposal).map((b) => ({ name: b.name, id: b.proposal?.id, state: b.proposal?.state, checks: b.proposal?.checks?.words ?? "Not available" })),\n      open: all.filter((b) => b.state === "open" && !b.proposal).map((b) => b.name),\n      ended: all.filter((b) => b.state === "merged" || b.state === "closed").map((b) => ({ name: b.name, state: b.state })),\n    });`, "{}"),
     searchPhrases: ["my branches", "show my open branches", "branches I created", "find branch by name", "branch name spacing", "branch not found", "merge proposed awaiting approval", "pending merge proposal", "did my branch merge", "branch disappeared", "lost branch", "which branches wait for approval", "branch proposal status", "merge proposal checks", "proof all changed sheets", "review changed sheets", "checks on changed sheets", "print proof on a pull request", "checks on a merge proposal", "ci on a pull request", "automated checks before review", "what did the merge checks find", "pull request checks"],
     topics: ["branch", "branches", "list branches", "hosted branch", "merge proposal", "awaiting approval", "merged", "closed", "proposal checks", "pull request", "ci"],
+  },
+  {
+    name: "branches.reconcile",
+    summary: "Compare independent native model objects with this slice before staging a reconciliation branch. Supply authorized source records with positions in mm. Returns candidate ids and a suggested target only for clear matches. Use host.reconciliation for hosted preview and approval, or Model menu → Reconcile another model. This matching helper makes no edits and grants no source access.",
+    signature: "reconcile(ctx: ScriptContext, incoming: readonly BimElement[]): readonly ReconciliationCandidate[]",
+    example: layout(`    const source = [{ kind: "column", id: "post", position: { x: 12000, y: 3000 } }];\n    ctx.report("Candidate matches", branches.reconcile(ctx, source));`, "{ kinds: [\"column\"] }"),
+    searchPhrases: ["reconcile models", "compare independent models", "match objects", "cross model reconciliation", "match source geometry", "find ambiguous matches", "native reconciliation branch", "import another model"],
+    topics: ["branches", "reconciliation", "cross-model", "matching"],
+  },
+  {
+    name: "branches.reconcileModel",
+    summary: 'Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "owned-model-id" } to compare. Review rows, dependencies, conflicts, branch impacts and missing references. Page with offset and limit (1–50). For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. This creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.',
+    signature: "reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall",
+    example: kitExampleSource("reconcile-branch"),
+    searchPhrases: ["host.reconciliation", "reconcile model revisions", "reconcile into a branch", "stage reconciliation branch", "import changes into existing model", "adopt source changes", "headless reconciliation", "keep adopt defer", "reconcile another model", "preview reconciliation branch"],
+    topics: ["reconciliation", "independent models", "host.reconciliation", "adoption", "review branch"],
   },
   {
     name: "branches.compareToBase",

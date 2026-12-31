@@ -1211,7 +1211,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -1226,6 +1226,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
     maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
@@ -1233,13 +1234,13 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withRadiation, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withRadiation, withTerminals,
     }));
   },
 });
@@ -15476,6 +15477,142 @@ export default defineScript({
 });
 ```
 
+## Refrigerant line schedule for a refrigeration rack and two display cases
+
+Connects suction and liquid ports. Run again to read the case elevation minus rack elevation at each pair of ports. Pipe envelopes illustrate geometry only.
+
+Run it: `npm run example -- refrigerant-rack`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/refrigerant-rack.ts`](../../packages/bim-script/examples/refrigerant-rack.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run again after placement to refresh the report. Pipe envelopes are illustrative only. */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part_type", "part", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const cases = ["A", "B"] as const;
+    const roles = ["liquid", "suction"] as const;
+    const offset = (letter: string) => letter === "A" ? -600 : 600;
+    const lane = (role: string) => role === "liquid" ? -140 : 140;
+    // A round envelope is required to model a connection. It is not a selected line size.
+    const envelope = units.in(1);
+    if (!ctx.model.find("rack-1")) {
+      ctx.note({ publicNote: "Connect two display cases to the rack so each liquid and suction line can be traced and scheduled." });
+      const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+      const rack = parts.part("Refrigeration rack", { type: "Two circuits", category: "mechanical_equipment" });
+      rack.box({ length: mm(800), width: mm(2000), height: mm(1200) });
+      for (const letter of cases) {
+        const display = parts.part("Display case", { type: "Case " + letter, category: "mechanical_equipment" });
+        display.box({ length: mm(1200), width: mm(900), height: mm(1000) });
+        for (const role of roles) {
+          const id = letter + "-" + role;
+          const common = { domain: "pipe", systemKind: "mechanical.refrigerant_" + role, shape: "round", diameter: envelope } as const;
+          rack.connectorAt({ ...common, id, label: id, facing: [1, 0, 0], at: [mm(400), mm(offset(letter) + lane(role)), mm(250)],
+            flowDirection: role === "liquid" ? "out" : "in" });
+          display.connectorAt({ ...common, id: role, label: role, facing: [-1, 0, 0], at: [mm(-600), mm(lane(role)), mm(750)],
+            flowDirection: role === "liquid" ? "in" : "out" });
+        }
+        ctx.edit({ type: "save_part_types", types: [{ typeId: "display-" + letter, definition: display.build() }] });
+        equipment.place(ctx, { level, id: "case-" + letter, type: "display-" + letter, mark: "CASE-" + letter,
+          at: { x: mm(6500), y: mm(-5000 + offset(letter)) } });
+      }
+      ctx.edit({ type: "save_part_types", types: [{ typeId: "rack-type", definition: rack.build() }] });
+      equipment.place(ctx, { level, id: "rack-1", type: "rack-type", mark: "RACK-1", at: { x: mm(1500), y: mm(-5000) } });
+      for (const letter of cases) for (const role of roles) {
+        const id = letter + "-" + role;
+        const a = parts.connectorAt(ctx, "rack-1", id);
+        const b = parts.connectorAt(ctx, "case-" + letter, role);
+        const [from, to] = role === "liquid" ? [a, b] : [b, a];
+        routes.along(ctx, {
+          level, domain: "pipe", id, size: routes.pipe(envelope, "copper"),
+          system: { id: "circuit-" + id, kind: a.systemKind, name: "Case " + letter + " " + role },
+          from: routes.atConnector(from.partId, from.connectorId), to: routes.atConnector(to.partId, to.connectorId),
+          points: [
+            { x: from.x, y: from.y, height: from.z }, { x: mm(3900), y: from.y, height: from.z },
+            { x: mm(3900), y: to.y, height: to.z }, { x: to.x, y: to.y, height: to.z },
+          ],
+        });
+      }
+    }
+    const rows = cases.flatMap(letter => roles.map(role => {
+      const a = parts.connectorAt(ctx, "rack-1", letter + "-" + role);
+      const b = parts.connectorAt(ctx, "case-" + letter, role);
+      // Both ends can remain attached after a middle segment is removed.
+      const system = "circuit-" + letter + "-" + role;
+      const path = routes.reachableFrom(ctx, { seeds: ["rack-1"], system }).reachable;
+      if (!a.joinedTo || !b.joinedTo || a.systemKind !== "mechanical.refrigerant_" + role || a.systemKind !== b.systemKind ||
+          !path.includes(a.joinedTo.elementId) || !path.includes(b.joinedTo.elementId) || !path.includes("case-" + letter)) {
+        throw new Error("Check connections at " + b.part.mark + " " + role);
+      }
+      return {
+        role: a.systemKind.replace("mechanical.refrigerant_", ""),
+        rack: a.part.mark + " / " + a.label, display: b.part.mark + " / " + b.label,
+        caseMinusRackMm: units.in_(b.elevation, "mm") - units.in_(a.elevation, "mm"),
+        charge: "not set", size: "not set", capacity: "not set",
+      };
+    }));
+    ctx.report("Line schedule", rows);
+    ctx.label("Refrigeration rack and two display cases");
+  },
+});
+```
+
+## Refrigerant suction, liquid and discharge
+
+Connects three sample pipes to named ports. Dimensions illustrate geometry only.
+
+Run it: `npm run example -- refrigerant-service-kinds`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/refrigerant-service-kinds.ts`](../../packages/bim-script/examples/refrigerant-service-kinds.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Example geometry only. The three service names do not size pipe or rate its material. */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part_type", "part", "mep_system", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const services = [
+      { id: "mechanical.refrigerant_suction", port: "suction", y: -180, flowDirection: "in" },
+      { id: "mechanical.refrigerant_liquid", port: "liquid", y: 0, flowDirection: "out" },
+      { id: "mechanical.refrigerant_discharge", port: "discharge", y: 180, flowDirection: "out" },
+    ] as const;
+    const kinds = parts.systemKinds("pipe");
+    const typeId = "example.refrigerant-unit";
+    const body = parts.part("Refrigeration unit", { type: "Three connections", category: "mechanical_equipment" });
+    body.box({ length: mm(500), width: mm(600), height: mm(500) });
+    for (const { id, port, y, flowDirection } of services) {
+      const row = kinds.find(k => k.id === id);
+      if (!row) throw new Error("Load a version of the Mechanical add-on that provides " + id);
+      body.connectorAt({ id: port, label: row.label, domain: "pipe", systemKind: id,
+        shape: "round", diameter: units.in(2), facing: [1, 0, 0], at: [mm(250), mm(y), mm(250)], flowDirection });
+    }
+    ctx.note({ publicNote: "Show separate suction, liquid and discharge ports and runs." });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: body.build() }] });
+    const x0 = 1500, y0 = -1800; // Place the sample outside the Showcase walls and equipment clearances.
+    const unit = equipment.place(ctx, { level, type: typeId, mark: "CU-1", at: { x: mm(x0), y: mm(y0) } });
+    for (const { id, port, y, flowDirection } of services) {
+      const face = { x: mm(x0 + 250), y: mm(y0 + y) }, end = { x: mm(x0 + 2000), y: mm(y0 + y) };
+      const connected = unit.connector(port);
+      routes.along(ctx, {
+        level, domain: "pipe", id: "sample-" + port, size: routes.pipe(units.in(2), "copper"),
+        system: { id: "system-" + port, kind: id, name: "Refrigerant " + port },
+        ...(flowDirection === "in" ? { to: connected, points: [end, face] } : { from: connected, points: [face, end] }),
+      });
+    }
+    ctx.report("Pipe services", kinds.filter(k => services.some(s => s.id === k.id)));
+    ctx.label("Refrigerant lines");
+  },
+});
+```
+
 ## Steam supply and steam condensate return
 
 Connects two sample steel pipes to equipment with separate steam and condensate return ports. The service names identify the pipes only. Check sizes, materials and operating conditions separately.
@@ -15806,6 +15943,64 @@ export default defineScript({
     drafting.fitCrop(ctx, detail);
     const sheet = documents.sheet(ctx, { number: "P-904", name: "Pipe plan offset", discipline: "plumbing" });
     documents.place(ctx, sheet, detail, point(240, 150));
+  },
+});
+```
+
+## Preview a reconciliation branch
+
+Prepare a hosted model comparison and a pinned keep, adopt or defer selection for approval. The example itself opens no second model.
+
+Run it: `npm run example -- reconcile-branch`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reconcile-branch.ts`](../../packages/bim-script/examples/reconcile-branch.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run these arguments separately on the connected account. Compare the actual
+// source first, then use its returned revisions and IDs for a branch preview.
+// Apply only the approved preview's apply_with.args with bim_apply_output.
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const source = "survey-example";
+    const destination = "design-example";
+    ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, name: "Survey review",
+      choices: [
+        { id: "datum", action: "keep", target: "level-1" },
+        { id: "screen", action: "adopt" },
+        { id: "post", action: "adopt", target: null },
+        { id: "routing", action: "defer" },
+      ],
+    }));
+  },
+});
+```
+
+## Match independent model objects
+
+Compare an independent screen and post against the native wall on G-058. Inspect candidates without editing.
+
+Run it: `npm run example -- reconcile-models --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/reconcile-models.ts`](../../packages/bim-script/examples/reconcile-models.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["wall", "column", "space"] },
+  parameters: {},
+  run(ctx) {
+    const source = [
+      { kind: "wall", id: "incoming-screen", start: { x: 528000, y: -520000 }, end: { x: 530000, y: -520000 } },
+      { kind: "column", id: "incoming-post", position: { x: 531000, y: -520000 } },
+    ];
+    ctx.report("Candidate matches", branches.reconcile(ctx, source));
   },
 });
 ```
@@ -28821,9 +29016,27 @@ export default defineScript({
     ctx.report("Rough-in at 1/A, left out", narrowed.problems);
     ctx.report("Rough-in schedule", documents.checklistSchedule(ctx, walk));
 
-    // Record illustrative installed/inspected status and roll up progress per level and construction stage.
+    // Record illustrative installed status, then advance only the passing damper to inspected from checklist results.
     schedule.setInstallStatus(ctx, [fd1.id, fd2.id], { status: "installed", on: "2027-02-05", by: "Duct crew" });
-    schedule.setInstallStatus(ctx, [fd1.id], { status: "inspected", on: "2027-02-08", by: "QC walk" });
+    const inspectedFromChecklist = schedule.setInstallStatusFromChecklist(ctx, {
+      checklist: list,
+      on: "2027-02-08",
+      by: "QC walk",
+      note: "Corridor ceiling walk",
+      results: [
+        { elementId: fd1.id, checkId: "check_1", outcome: "pass" },
+        { elementId: fd1.id, checkId: "check_2", outcome: "pass" },
+        { elementId: fd1.id, checkId: "check_3", outcome: "pass" },
+        { elementId: fd2.id, checkId: "check_1", outcome: "pass" },
+        { elementId: fd2.id, checkId: "check_2", outcome: "pass" },
+        { elementId: fd2.id, checkId: "check_3", outcome: "fail", note: "Blade rubs frame" },
+      ],
+    });
+    ctx.report("Status from checklist", {
+      updated: inspectedFromChecklist.updated.map((u) => ({ id: u.elementId, tag: u.tag, note: u.note })),
+      blocked: inspectedFromChecklist.blocked.map((b) => ({ id: b.elementId, tag: b.tag, failed: b.failedChecks, pending: b.pendingChecks })),
+      emittedCommands: inspectedFromChecklist.emittedCommands,
+    });
     schedule.setInstallStatus(ctx, [fd3.id], { status: "installed", on: "2027-02-12", by: "Duct crew" });
 
     const allLevels = {
@@ -54554,74 +54767,6 @@ export default defineScript({
 });
 ```
 
-## Solid timber post with wind on both axes (NDS)
-
-Checks a solid sawn timber post with struct.wood_beam_column: column stability on both axes and bending from wind on the strong and weak axes. The loads and design values are sample numbers: replace them with your Table 4D values.
-
-Run it: `npm run example -- wood-timber-post`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-timber-post.ts`](../../packages/bim-script/examples/wood-timber-post.ts).
-
-```ts
-// SPDX-License-Identifier: Apache-2.0
-/**
- * Checks a solid timber post with struct.wood_beam_column under gravity load
- * and wind on both axes, by allowable stress design.
- *
- * The loads and design values are round SAMPLE numbers. A timber's values come
- * from Table 4D of the NDS Supplement, by species, grade and classification:
- * state yours. Check any result before it is used.
- *
- * Run it: `npm run example -- wood-timber-post`.
- */
-import { defineScript, structural, type ScriptContext } from "@permitzip/bim-script";
-
-const POST = {
-  mark: "P-1",
-  method: "ASD",
-  values: {
-    id: "sample-post", family: "timber", species: "SAMPLE", grade: "No. 1, posts and timbers",
-    fb_psi: 1200, fv_psi: 170, fc_psi: 1000, fc_perp_psi: 600, e_psi: 1_600_000, emin_psi: 580_000,
-    source: { document: "SAMPLE values", edition: "2018", table: "SAMPLE" },
-  },
-  thickness_in: 5.5,
-  depth_in: 5.5,
-  length_in: 120,
-  ke: 1,
-  weak_axis: { unbraced_length_in: 120, ke: 1 },
-  axial: [{ case: "D", lb: 5000 }, { case: "S", lb: 8000 }],
-  side_load: [{ case: "W", plf: 40 }],
-  weak_side_load: [{ case: "W", plf: 20 }],
-  weak_axis_fb_psi: 1200,
-  load_source: "SAMPLE loads",
-  eccentricity_in: { strong: 0, weak: 0 },
-  compression_edge: "continuously_braced",
-  side_deflection: { limit: 180, wind_share: 0.42, source: "SAMPLE limit" },
-  bears_on: { top: "designed_elsewhere", bottom: "designed_elsewhere" },
-};
-
-/** A model with no Codes of Record gets SAMPLE ones, so the example runs. */
-function record(ctx: ScriptContext, family: "nds" | "asce7", instrument: string, edition: string): void {
-  const key = `code_of_record.structural.${family}`;
-  if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === key)) return;
-  ctx.edit({
-    type: "record_determination", determinationId: `det-code-structural-${family}-sample`, subject: { kind: "model" }, key, title: `Structural Code of Record: ${instrument} ${edition} (SAMPLE)`, value: `${instrument} ${edition}`,
-    inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
-    reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
-  });
-}
-
-export default defineScript({
-  kind: "layout",
-  reads: { kinds: ["determination"] },
-  parameters: {},
-  run(ctx) {
-    record(ctx, "nds", "NDS", "2018");
-    record(ctx, "asce7", "ASCE 7", "2016");
-    const post = structural.checkWoodColumn(ctx, POST);
-    ctx.report("Timber post", { status: post.status, governing: post.governing, maxUtilisation: post.maxUtilisation, problems: post.problems });
-  },
-});
-```
-
 ## Storm network
 
 Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.
@@ -58744,6 +58889,137 @@ export default defineScript({
     // Place the live calculation sheet block via structural.seismicDriftBlock + documents.placeCalcBlock.
     const block = structural.seismicDriftBlock({ ...passingInputs, mark: "Synthetic 3-story frame" });
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC DRIFT & P-DELTA (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+## NDS-2024 timber column buckling (CP) and combined bending (Eq. 3.9-3)
+
+Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 DF-Larch No. 1 ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- nds-timber-column`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/nds-timber-column.ts`](../../packages/bim-script/examples/nds-timber-column.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * AWC NDS-2024 timber column buckling (CP, §3.7) and combined axial compression
+ * + biaxial bending interaction (§3.9.2, Eq. 3.9-3) via
+ * `structural.ndsTimberColumnCheck` and `structural.ndsTimberColumnBlock`, plus
+ * a live calculation block placed on a new structural sheet.
+ *
+ * Demonstrates:
+ * 1. Sawn 6x6 (5.5 x 5.5 in) DF-Larch No. 1 interior post under ASD snow load -> PASS
+ * 2. Glulam 6.75 x 12 in 24F-V4 DF beam-column with strong-axis wind moment -> PASS
+ * 3. LRFD 5.5 x 5.5 in SP No. 2 exterior wet-service column under combined load -> FAIL
+ * 4. Excessive slenderness 4x4 (3.5 x 3.5 in) post at 16 ft (le/d = 54.86 > 50) -> FAIL
+ *
+ * Run it: `npm run example -- nds-timber-column`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-795", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("NDS-2024 timber column buckling and combined bending on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run AWC NDS-2024 §3.7 column buckling (CP) and §3.9.2 combined axial + bending checks via structural.ndsTimberColumnCheck for sawn lumber and glulam columns, report ASD/LRFD pass and fail benchmarks, and place the live glulam beam-column calculation block on a new sheet.",
+    });
+
+    const sawnPost = structural.ndsTimberColumnCheck(ctx, {
+      mark: "TC-1",
+      design_basis: "ASD",
+      preset: "df_larch_no1",
+      b_in: 5.5,
+      d_in: 5.5,
+      lx_ft: 10,
+      ly_ft: 10,
+      P_kips: 25,
+      CD: 1.15,
+    });
+
+    const glulamInputs = {
+      mark: "GLC-2",
+      design_basis: "ASD" as const,
+      preset: "glulam_24f_v4_df" as const,
+      b_in: 6.75,
+      d_in: 12,
+      lx_ft: 16,
+      ly_ft: 8,
+      kx: 1.0,
+      ky: 1.0,
+      P_kips: 45,
+      Mx_kip_ft: 12,
+      CD: 1.6,
+    };
+    const glulamColumn = structural.ndsTimberColumnCheck(ctx, glulamInputs);
+
+    const lrfdWetFail = structural.ndsTimberColumnCheck(ctx, {
+      mark: "TC-3-EXT",
+      design_basis: "LRFD",
+      preset: "sp_no2",
+      b_in: 5.5,
+      d_in: 5.5,
+      lx_ft: 14,
+      ly_ft: 14,
+      P_kips: 14,
+      Mx_kip_ft: 2.5,
+      My_kip_ft: 1.0,
+      lambda: 0.8,
+      wet_service: true,
+    });
+
+    const slenderFail = structural.ndsTimberColumnCheck(ctx, {
+      mark: "TC-4-SLENDER",
+      design_basis: "ASD",
+      preset: "df_larch_no1",
+      b_in: 3.5,
+      d_in: 3.5,
+      lx_ft: 16,
+      ly_ft: 16,
+      P_kips: 2,
+      CD: 1.0,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.nds_timber_column")?.references.count ?? 0;
+
+    ctx.report("NDS-2024 timber column summary", {
+      reference_cases: refCount,
+      sawn_post_6x6: {
+        status: sawnPost.status,
+        cp: sawnPost.detail.factors.CP,
+        p_cap_kips: sawnPost.detail.axialCapacityKips,
+        axial_utilization: sawnPost.detail.axialUtilization,
+      },
+      glulam_beam_column: {
+        status: glulamColumn.status,
+        cp: glulamColumn.detail.factors.CP,
+        cl: glulamColumn.detail.factors.CL,
+        cv: glulamColumn.detail.factors.CV,
+        p_cap_kips: glulamColumn.detail.axialCapacityKips,
+        combined_dcr: glulamColumn.detail.combinedDcr,
+      },
+      lrfd_wet_biaxial: {
+        status: lrfdWetFail.status,
+        axial_utilization: lrfdWetFail.detail.axialUtilization,
+        combined_dcr: lrfdWetFail.detail.combinedDcr,
+        failed_checks: lrfdWetFail.detail.failedChecks,
+      },
+      slenderness_edge: {
+        status: slenderFail.status,
+        max_slenderness: slenderFail.detail.maxSlenderness,
+        failed_checks: slenderFail.detail.failedChecks,
+      },
+    });
+
+    const block = structural.ndsTimberColumnBlock(glulamInputs);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "NDS-2024 TIMBER COLUMN CHECK" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
       title: block.title,
       options: block.options,
@@ -68660,6 +68936,46 @@ export default defineScript({
     if (ctx.model.find(RISER)) {
       const { size, plumb, widthAxis } = routes.section(ctx, RISER);
       ctx.report("Upright duct", { size, plumb, widthAxis });
+    }
+  },
+});
+```
+
+## Read a drain an IFC file draws too flat on sheet G-937
+
+Reads the two imported drains on Showcase G-937 with their fall and the slope the file drew: one at the least slope its size takes, one at a quarter of it that came in as drawn. Makes no edits.
+
+Run it: `npm run example -- ifc-flat-drain --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-flat-drain.ts`](../../packages/bim-script/examples/ifc-flat-drain.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-flat-drain --showcase
+ *
+ * Reads the two drains Showcase G-937 brings in from an IFC file. One falls 1/4 in. per ft, the least its size takes.
+ * The other is drawn at 1/16: it comes in as drawn, and `importedRatio` keeps the slope the file gave it. An edit can
+ * change that slope, but never to flatter than it came in. On an empty model the drains aren't there, so the script reports that and
+ * stops. Makes no edits.
+ */
+import { defineScript, plumbing } from "@permitzip/bim-script";
+
+const DRAINS = {
+  "At the least slope": "imp.showcase-ifc-fittings.3fItTiNgDrAiN0dQX3x8vU",
+  "Flatter, as the file draws it": "imp.showcase-ifc-fittings.3fItTiNgFlAtDrAiN0dQX3",
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment"] },
+  parameters: {},
+  run(ctx) {
+    for (const [name, segment] of Object.entries(DRAINS)) {
+      if (!ctx.model.find(segment)) {
+        ctx.report("No imported drain", "This model has no imported drains from G-937. Run with --showcase.");
+        return;
+      }
+      const { modelledDropMm, modelledRatio, importedRatio } = plumbing.drainFall(ctx, { segment, upstream: "start", downstream: "end" });
+      ctx.report(name, { modelledDropMm, modelledRatio, importedRatio });
     }
   },
 });

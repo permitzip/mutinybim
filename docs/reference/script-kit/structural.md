@@ -12,6 +12,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.rcBeamTorsion`](#structuralrcbeamtorsion): Check a reinforced concrete rectangular or flanged L/T-spandrel beam for combined torsion and shear per ACI 318-19 §22.7, §9.5.4, §9.6.4, §9.7.5, and §9.7.6.3 (`struct.rc_beam_torsion`): threshold torsion Tth, cracking torsion Tcr, equilibrium vs compatibility torsion redistribution to phi*Tcr (§22.7.3.2), §9.2.4.4 flange overhang cap, solid-section crushing interaction (§22.7.7.1(a)), thin-walled tube closed transverse stirrups At/s + Av/(2s), smax = min(ph/8, 12 in), and longitudinal torsional steel Al with Al,min (§9.6.4.3).
 - [`structural.rcBeamTorsionBlock`](#structuralrcbeamtorsionblock): Build a live `struct.rc_beam_torsion` ACI 318-19 §22.7 RC beam combined torsion and shear calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.ndsTimberColumnCheck`](#structuralndstimbercolumncheck): Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda).
+- [`structural.ndsTimberColumnBlock`](#structuralndstimbercolumnblock): Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
@@ -165,7 +167,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.connectionMember`](#structuralconnectionmember): State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does.
 - [`structural.checkWoodBearing`](#structuralcheckwoodbearing): Check one wood bearing surface with struct.wood_bearing (NDS 3.10, ASD): load_lb, net_area_in2, length_along_grain_in, load_to_grain_deg (90 across the grain, 0 on a member's end), end_distance_in, and fc_perp_psi or fc_psi with load_duration_factor and size_factor, with design_value_source.
 - [`structural.checkWoodMember`](#structuralcheckwoodmember): Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in.
-- [`structural.checkWoodColumn`](#structuralcheckwoodcolumn): Design one stud, post, solid timber or stud pack with struct.wood_beam_column (NDS 2018 or 2024, ASD or LRFD): axial load by case with bending from side_load, weak_side_load (the weak axis, one ply, needs weak_axis_fb_psi) and eccentricity, combined by NDS 3.9 under every ASCE 7 combination; column stability on both axes, a built-up pack's Kf from its nailing or bolting (15.3), net tension with bending, shear, bearing at each end with Cb, and bow under the side load.
+- [`structural.checkWoodColumn`](#structuralcheckwoodcolumn): Design one stud, post or stud pack with struct.wood_beam_column (NDS 2018 or 2024, ASD or LRFD): axial load by case with bending from side_load and eccentricity, combined by NDS 3.9 under every ASCE 7 combination; column stability on both axes, a built-up pack's Kf from its nailing or bolting (15.3), net tension with bending, shear, bearing at each end with Cb, and bow under the side load.
 - [`structural.pathMembers`](#structuralpathmembers): The members of a gravity transfer set that structural.designPathMember can design, by key: pack:<wall>/<pack>, jack: and king:<wall>/<opening>/start or end, stud:<wall> (its most loaded common stud), post:<id> and beam:<id>.
 - [`structural.designPathMember`](#structuraldesignpathmember): Design one member of a gravity path under the load that really reaches it.
 - [`structural.woodProductRecords`](#structuralwoodproductrecords): Read wood member records from a CSV table's text, one row for each grade or product. record, family (sawn_lumber, lvl, psl, lsl, glulam, i_joist) and table are needed; the rest are the family's own design values in psi, or an I-joist's resistances, with lists written as size_factors 2x10 fb 1.1 fc 1; 2x8 fb 1.2, volume_factors 9.5: 1.03; 11.875: 1 and end_reactions 1.75: 1000; 3.5 with stiffeners: 1300. compared_on is the day the values were compared with the document.
@@ -411,6 +413,83 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "S-797", name: "RC BEAM TORSION & SHEAR" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(32), y: units.mm(30) }, { title: block.title, options: block.options });
     ctx.report("RC beam torsion block", { template: block.template, title: block.title });
+  },
+});
+```
+
+</details>
+
+## structural.ndsTimberColumnCheck
+
+Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda). Supports built-in NDS species/grade presets (`df_larch_no1`, `sp_no2`, `glulam_24f_v4_df`, `psl_2_0e`, etc.) and explicit custom reference values (`Fc_psi`, `Fb_psi`, `E_min_psi`, `Fv_psi`). Read-only.
+
+```ts
+ndsTimberColumnCheck(ctx: ScriptContext, spec: NdsTimberColumnCheckSpec): NdsTimberColumnCheckResult
+```
+
+Topics: structural, timber column, wood column, glulam column, sawn lumber column, column buckling, column stability, CP, NDS, NDS 2024, NDS-2024, Eq. 3.7-1, Eq. 3.9-3, combined axial and bending, biaxial bending, slenderness, beam-column, struct.nds_timber_column
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.ndsTimberColumnCheck(ctx, {
+      mark: "GLC-2",
+      design_basis: "ASD",
+      preset: "glulam_24f_v4_df",
+      b_in: 6.75,
+      d_in: 12,
+      lx_ft: 16,
+      ly_ft: 8,
+      P_kips: 45,
+      Mx_kip_ft: 12,
+      CD: 1.6,
+    });
+    ctx.report("Timber column", { status: res.status, cp: res.detail.factors.CP, combinedDcr: res.detail.combinedDcr });
+  },
+});
+```
+
+</details>
+
+## structural.ndsTimberColumnBlock
+
+Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates section dimensions, unbraced lengths, preset or custom reference values, ASD/LRFD adjustment factors, and axial/bending demands upfront.
+
+```ts
+ndsTimberColumnBlock(spec: NdsTimberColumnBlockSpec): NdsTimberColumnBlockResult
+```
+
+Topics: structural, timber column, wood column, glulam column, NDS-2024, column buckling, calc block, live block, sheet, placeCalcBlock, struct.nds_timber_column
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.ndsTimberColumnBlock({
+      mark: "GLC-2",
+      design_basis: "ASD",
+      preset: "glulam_24f_v4_df",
+      b_in: 6.75,
+      d_in: 12,
+      lx_ft: 16,
+      ly_ft: 8,
+      P_kips: 45,
+      Mx_kip_ft: 12,
+      CD: 1.6,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-795", name: "NDS-2024 TIMBER COLUMN CHECK" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });
   },
 });
 ```
@@ -24003,7 +24082,7 @@ export default defineScript({
 
 ## structural.checkWoodMember
 
-Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in. Moment both ways with beam stability, shear, bearing at each support, deflection of spans and overhangs, notches, and net uplift that nothing holds. Give length_ft, supports with at_ft and bearing_length_in, values (sawn_lumber, lvl, psl, lsl, glulam or i_joist, each with its source), size, plies, loads with load_source, self_weight, top_edge, bottom_edge (glulam held only at intervals also needs weak_axis_emin_psi) and the deflection limits. The editions are the project's confirmed Codes of Record. Something missing leaves it incomplete with no utilisation. Changes nothing.
+Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in. Moment both ways with beam stability, shear, bearing at each support, deflection of spans and overhangs, notches, and net uplift that nothing holds. Give length_ft, supports with at_ft and bearing_length_in, values (sawn_lumber, lvl, psl, lsl, glulam or i_joist, each with its source), size, plies, loads with load_source, self_weight, top_edge, bottom_edge and the deflection limits. The editions are the project's confirmed Codes of Record. Something missing leaves it incomplete with no utilisation. Changes nothing.
 
 ```ts
 checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo
@@ -24199,13 +24278,13 @@ function reviseTruss(ctx: ScriptContext, type: string): void {
 
 ## structural.checkWoodColumn
 
-Design one stud, post, solid timber or stud pack with struct.wood_beam_column (NDS 2018 or 2024, ASD or LRFD): axial load by case with bending from side_load, weak_side_load (the weak axis, one ply, needs weak_axis_fb_psi) and eccentricity, combined by NDS 3.9 under every ASCE 7 combination; column stability on both axes, a built-up pack's Kf from its nailing or bolting (15.3), net tension with bending, shear, bearing at each end with Cb, and bow under the side load. Give values, size, plies, length_in, ke, weak_axis, axial, load_source, eccentricity_in, bears_on and, where it bends, compression_edge. A timber, 5 in. nominal and thicker, is values.family "timber" with its Table 4D values and its dressed thickness_in and depth_in. Something missing leaves it incomplete with no utilisation. Changes nothing.
+Design one stud, post or stud pack with struct.wood_beam_column (NDS 2018 or 2024, ASD or LRFD): axial load by case with bending from side_load and eccentricity, combined by NDS 3.9 under every ASCE 7 combination; column stability on both axes, a built-up pack's Kf from its nailing or bolting (15.3), net tension with bending, shear, bearing at each end with Cb, and bow under the side load. Give values, size, plies, length_in, ke, weak_axis, axial, load_source, eccentricity_in, bears_on and, where it bends, compression_edge. Something missing leaves it incomplete with no utilisation. Changes nothing.
 
 ```ts
 checkWoodColumn(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo
 ```
 
-Topics: structural, wood, stud, post, stud pack, timber, timber column, 6x6, glulam, beam-column, combined axial and bending, wind, built-up column, eccentricity, tension, uplift, bearing, NDS 2024, NDS 3.9, struct.wood_beam_column
+Topics: structural, wood, stud, post, stud pack, beam-column, combined axial and bending, wind, built-up column, eccentricity, tension, uplift, bearing, NDS 2024, NDS 3.9, struct.wood_beam_column
 
 <details><summary>Example script</summary>
 

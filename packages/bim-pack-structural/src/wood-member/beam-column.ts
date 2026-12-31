@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { columnEulerPsi, compressionInteraction, timberBendingFactor } from "./column-interaction";
 import { z } from "zod";
 import type { Check } from "../aci-concrete";
 import { measure, say } from "../calc-words";
@@ -123,7 +124,7 @@ export const woodBeamColumnInputSchema = z.strictObject({
 }).superRefine((v, ctx) => {
   const bad = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
   const weakPush = v.weak_side_load.some((l) => l.plf !== 0);
-  const bends = v.side_load.some((l) => l.plf !== 0) || v.eccentricity_in.strong > 0 || weakPush;
+  const bends = v.side_load.some((l) => l.plf !== 0) || v.eccentricity_in.strong > 0 || v.eccentricity_in.weak > 0 || weakPush;
   for (const p of serviceProblems(v, v.values.family === "timber" ? "sawn_lumber" : v.values.family, ["cm_fc", "cm_e", ...(bends ? ["cm_fb", "cm_fv"] as const : [])])) bad(p.path, p.message);
   if (bends && v.compression_edge === undefined) bad("compression_edge", "The member bends: state how its compression edge is held, \"continuously_braced\" or { unbraced_length_in }");
   if (v.plies > 1 && v.weak_axis !== "braced_by_sheathing") {
@@ -135,6 +136,7 @@ export const woodBeamColumnInputSchema = z.strictObject({
     if (v.plies > 1) bad(weakPush ? "weak_side_load" : "eccentricity_in", "A pack bent on its weak axis is not one section: this calc does not design it");
   }
   if (v.values.family === "timber") {
+    if ((v.thickness_in ?? 0) > (v.depth_in ?? 0)) bad("depth_in", "Orient the greater dimension along the strong-axis depth. Exchange the loads and bracing with the axes.");
     if (v.plies > 1) bad("plies", "A solid timber is one piece: state one ply");
     if (v.incised) bad("incised", "The incising factors this calc carries are for dimension lumber (Table 4.3.8)");
     if (v.repetitive_member) bad("repetitive_member", "The repetitive member factor is for dimension lumber, not timbers");
@@ -164,7 +166,7 @@ export interface BeamColumnCase {
   readonly cp: number;
   readonly fb1: number;
   readonly fb1Allow: number;
-  /** Weak-axis stress from its side load, without the eccentricity term. */
+  /** Weak-axis bending stress including eccentricity, before magnification. */
   readonly fb2: number;
   /** The interaction, compression or tension. */
   readonly interaction: number;
@@ -217,10 +219,9 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
   const cite = ndsCiter(edition);
   // A timber takes CF = (12/d)^(1/9) on Fb past 12 in. deep (4.3.6.2) and none on Fc,
   // so it is carried as one sawn size with those factors.
-  const cfTimber = (depthIn: number) => (depthIn > 12 ? (12 / depthIn) ** (1 / 9) : 1);
   const timber = i.values.family === "timber" ? { ...i.values, t: i.thickness_in ?? 0, d: i.depth_in ?? 0 } : null;
   const values = i.values.family === "timber"
-    ? { ...i.values, family: "sawn_lumber" as const, size_factors: { timber: { fb: cfTimber(i.depth_in ?? 0), fc: 1 } } }
+    ? { ...i.values, family: "sawn_lumber" as const, size_factors: { timber: { fb: timberBendingFactor(i.depth_in ?? 0), fc: 1 } } }
     : i.values;
   const section: MemberSection | string = timber
     ? { nominal: "timber", label: `${timber.t}x${timber.d} timber`, plies: 1, thicknessIn: timber.t, breadthIn: timber.t, depthIn: timber.d, areaIn2: timber.t * timber.d, sxIn3: (timber.t * timber.d ** 2) / 6, ixIn4: (timber.t * timber.d ** 3) / 12, syIn3: (timber.d * timber.t ** 2) / 6 }
@@ -247,10 +248,9 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
   const weakLe = i.weak_axis === "braced_by_sheathing" ? null : i.weak_axis.ke * i.weak_axis.unbraced_length_in;
   const weak = weakLe === null ? null : weakLe / b;
   const eminWeak = i.weak_axis_emin_psi !== undefined && i.values.family === "glulam" ? (adj.emin / i.values.ex_min_psi) * i.weak_axis_emin_psi : adj.emin;
-  const euler = (emin: number, ratio: number) => (0.822 * emin) / ratio ** 2;
-  const fcE1 = euler(adj.emin, strong);
-  const fcE2 = weak === null ? Number.POSITIVE_INFINITY : euler(eminWeak, weak);
-  const single = weakLe === null ? Number.POSITIVE_INFINITY : euler(eminWeak, weakLe / t);
+  const fcE1 = columnEulerPsi(adj.emin, strong);
+  const fcE2 = weak === null ? Number.POSITIVE_INFINITY : columnEulerPsi(eminWeak, weak);
+  const single = weakLe === null ? Number.POSITIVE_INFINITY : columnEulerPsi(eminWeak, weakLe / t);
   const cpOf = (star: number) => {
     const both = Math.min(columnStabilityFactor(fcE1, star, c), weak === null ? 1 : kf * columnStabilityFactor(fcE2, star, c));
     // 15.3.2.2: never less than the plies acting alone.
@@ -287,7 +287,7 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
     const wWeak = combine(k.factors, weakByCase) / 12;
     // Both shears peak at the middle of the section, so they add as vectors.
     const shearLb = Math.abs((Math.hypot(w, wWeak) * L) / 2);
-    const fb2 = Math.abs((wWeak * L ** 2) / 8) / section.syIn3;
+    const weakSide = Math.abs((wWeak * L ** 2) / 8) / section.syIn3;
     // The stated weak-axis Fb already carries its size and flat use factors.
     const reference = i.values.family === "glulam" ? i.values.fbx_pos_psi : i.values.fb_psi;
     const fb2Allow = i.weak_axis_fb_psi === undefined ? Number.NaN : (i.weak_axis_fb_psi * adj.fbPos(k)) / (reference * (adj.factors.cfFb ?? 1) * Math.max(adj.factors.cv ?? 1, 1));
@@ -300,6 +300,7 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
     const side = momentLbIn / section.sxIn3;
     if (axialLb < 0) {
       const ft = -axialLb / netArea;
+      const fb2 = weakSide + (-axialLb * i.eccentricity_in.weak) / section.syIn3;
       const fb1 = side + (-axialLb * i.eccentricity_in.strong) / section.sxIn3;
       const time = i.method === "LRFD" ? k.lambda * KF_TENSION : k.cd;
       const ftAllow = i.ft_psi === undefined ? Number.NaN : i.ft_psi * time * (adj.factors.ctStrength ?? 1) * (adj.factors.ci ?? 1);
@@ -309,19 +310,13 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
     const ecc1 = (fc * 6 * i.eccentricity_in.strong) / d;
     const ecc2 = (fc * 6 * i.eccentricity_in.weak) / t;
     const fb1 = side + ecc1;
-    const r1 = fc / fcE1;
-    const kfE2 = fcE2 * kf;
-    const r2 = fc / kfE2;
-    const twist = (fb1 / fbE) ** 2;
-    const left1 = 1 - r1;
-    const left2 = 1 - r2 - twist;
-    let interaction: number;
-    if (left1 <= 0 || left2 <= 0) interaction = 1 + Math.max(r1, r2 + twist);
-    else {
-      interaction = (fc / fcAllow) ** 2 + (side + ecc1 * (1 + 0.234 * r1)) / (fb1Allow * left1);
-      if (fb2 > 0 || ecc2 > 0) interaction += (fb2 + ecc2 * (1 + 0.234 * r2 + 0.234 * twist)) / (fb2Allow * left2);
-    }
-    return { name: k.name, clause: k.clause, axialLb, momentLbIn, fc, fcAllow, cp, fb1, fb1Allow, fb2, interaction, stability: r2 + twist, shearLb };
+    const { interaction, stability } = compressionInteraction({
+      axialRatio: fc / fcAllow, eulerX: fc / fcE1, eulerY: fc / (fcE2 * kf), fbE,
+      bendingX: side, bendingY: weakSide, eccentricX: ecc1, eccentricY: ecc2,
+      allowableX: fb1Allow, allowableY: fb2Allow,
+    });
+    return { name: k.name, clause: k.clause, axialLb, momentLbIn, fc, fcAllow, cp, fb1, fb1Allow, fb2: weakSide + ecc2,
+      interaction: interaction ?? 1 + Math.max(fc / fcE1, stability), stability, shearLb };
   };
   // Combine the loads in each physical stud-width window first. Highest
   // compression governs buckling, highest tension governs net stress, and

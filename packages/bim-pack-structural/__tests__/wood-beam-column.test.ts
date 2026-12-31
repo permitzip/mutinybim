@@ -217,3 +217,11 @@ describe("glulam held sideways only at intervals", () => {
     expect(c.stability).toBeCloseTo(c.fc / ((0.822 * emin) / (120 / 3.125) ** 2) + (c.fb1 / fbE) ** 2, 9);
   });
 });
+
+test("a tension force off the weak axis creates bending as well as tension", () => {
+  const input = { ...base, side_load: [], side_deflection: undefined, axial: [{ case: "D" as const, lb: -1200 }], weak_axis_fb_psi: 1000, ft_psi: 1500, compression_edge: "continuously_braced" as const };
+  const centered = run({ ...input, eccentricity_in: { strong: 0, weak: 0 } }).of("D");
+  const offset = run({ ...input, eccentricity_in: { strong: 0, weak: 0.5 } }).of("D");
+  expect(offset.fb2).toBeCloseTo(1200 * 0.5 / (5.5 * 1.5 ** 2 / 6), 6);
+  expect(offset.interaction).toBeGreaterThan(centered.interaction);
+});
