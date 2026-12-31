@@ -5,7 +5,7 @@ import type { Command, ModelState, ScheduleDefinitionV2 } from "@permitzip/bim-k
  * S-546: the steel an experimental frame fabrication job starts from.
  *
  * Two bays of columns, girders, beams and fillers, live from the model, with the section, grade and length a job reads
- * from them. The plates, bolts, welds and provisional marks are not in the model, so none is drawn: a script states the
+ * from them, on its own grid lines. The plates, bolts, rods, welds and marks are not in the model, so none is drawn: a script states the
  * designs, and the export writes files marked NOT FOR FABRICATION (`structural.exportSteelFrameFabrication`).
  *
  * Synthetic, far outside the campus, in its own group shown only on S-546.
@@ -22,6 +22,12 @@ const BEAMS = [0, 1].flatMap((x) => [0, 1].map((y) => ({ id: `s546-b${x}${y}`, s
 const FILLERS = [0, 1].map((x) => ({ id: `s546-f${x}`, section: "W12X26", from: [16 * x, 10], to: [16 * x + 16, 10], mark: `SF-F${x}`, supports: { "struct.start_support": `s546-g${x}`, "struct.end_support": `s546-g${x + 1}` } }));
 const LINES = [...GIRDERS, ...BEAMS, ...FILLERS];
 export const STEEL_FRAME_BEAM_IDS: readonly string[] = LINES.map((b) => b.id);
+/** The lines the erection drawings and the anchor rod plan are set out from. */
+const GRIDS = [
+  ...[0, 1, 2].map((i) => ({ id: `s546-grid-${i + 1}`, label: `F${i + 1}`, from: [16 * i, -5], to: [16 * i, 25] })),
+  ...["FA", "FB"].map((label, i) => ({ id: `s546-grid-${label.toLowerCase()}`, label, from: [-5, 20 * i], to: [37, 20 * i] })),
+];
+export const STEEL_FRAME_GRID_IDS: readonly string[] = GRIDS.map((g) => g.id);
 export const STEEL_FRAME_IDS: readonly string[] = [...COLUMNS.map((c) => c.id), ...STEEL_FRAME_BEAM_IDS];
 
 export const STEEL_FRAME_SCHEDULE: ScheduleDefinitionV2 = {
@@ -38,9 +44,10 @@ export const STEEL_FRAME_SCHEDULE: ScheduleDefinitionV2 = {
   groups: [], grandTotals: false, itemize: true, presentation: { kind: "list" }, display: { textSizeMm: 3, emptyText: "NONE" },
 };
 
-/** Six columns at 16 ft by 20 ft, girders to their flanges, beams to their webs and fillers to the girders. */
+/** Five grid lines, six columns at 16 ft by 20 ft, girders to their flanges, beams to their webs and fillers to the girders. */
 export function showcaseSteelFrameMembers(): readonly Command[] {
   return [
+    ...GRIDS.map((g): Command => ({ type: "create_element", elementId: g.id, levelId: "L1", kind: "grid", label: g.label, placement: { kind: "line", start: at(g.from[0] ?? 0, g.from[1] ?? 0), end: at(g.to[0] ?? 0, g.to[1] ?? 0) } })),
     ...COLUMNS.map((c): Command => ({
       type: "create_element", elementId: c.id, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: at(c.x, c.y), rotationDeg: 0 },
       size: { heightMm: 13 * FT }, values: { "struct.section": "W10X33", "struct.grade": "A992", mark: c.mark },
@@ -54,12 +61,12 @@ export function showcaseSteelFrameMembers(): readonly Command[] {
 
 /** The live plan, elevation, schedule and note. Run after `showcaseSteelFrameMembers`. */
 export function showcaseSteelFrameSheet(model: ModelState): readonly Command[] {
-  const ids = STEEL_FRAME_IDS.filter((id) => model.elements[id] !== undefined), show = { [STEEL_FRAME_GROUP]: "show" as const }, plan = "view-s546-plan";
+  const ids = [...STEEL_FRAME_IDS, ...STEEL_FRAME_GRID_IDS].filter((id) => model.elements[id] !== undefined), show = { [STEEL_FRAME_GROUP]: "show" as const }, plan = "view-s546-plan";
   const tag = (elementId: string, x: number, y: number, turned = false): Command => ({ type: "add_drawing_item", itemId: `tag-${elementId}`, ownerId: plan, shape: "tag", points: [at(x, y)], ...(turned ? { rotationDeg: 90 } : {}), tag: { elementId, template: "mark", leader: false, mask: true } });
   return [
     { type: "create_group", groupId: STEEL_FRAME_GROUP, name: "S-546 Steel frame", description: "A two-bay frame for the steel frame fabrication export, shown only on S-546.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: STEEL_FRAME_GROUP },
-    { type: "create_view", viewId: plan, name: "Steel frame plan", viewType: "floor_plan", crop: { min: at(-4, -4), max: at(36, 24) }, props: { level: "Level 1", scale: 32, discipline: "structure", detailLevel: "fine", groupDisplay: show } },
+    { type: "create_view", viewId: plan, name: "Steel frame plan", viewType: "floor_plan", crop: { min: at(-7, -7), max: at(39, 27) }, props: { level: "Level 1", scale: 32, discipline: "structure", detailLevel: "fine", groupDisplay: show } },
     ...COLUMNS.map((c) => tag(c.id, c.x + (c.x > 16 ? 2 : -2), c.y + (c.y ? 1.8 : -1.8))),
     ...GIRDERS.map((g, x) => tag(g.id, 16 * x + 2, 5)),
     ...[...BEAMS, ...FILLERS].map((b) => tag(b.id, (b.from[0] ?? 0) + 8, (b.from[1] ?? 0) + 1.3)),
@@ -76,9 +83,9 @@ export function showcaseSteelFrameSheet(model: ModelState): readonly Command[] {
       type: "create_text_note", itemId: "note-s546-basis", ownerId: STEEL_FRAME_SHEET, at: { x: 495, y: 520 }, width: 250, textSize: 3,
       paragraphs: [
         { runs: [{ text: "STEEL FRAME FABRICATION EXPORT (EXPERIMENTAL)", bold: true }] },
-        { runs: [{ text: "1. STRUCTURAL.CHECKSTEELFRAMEFABRICATION FINDS THE 18 BEAM ENDS OF THIS FRAME AND SAYS WHAT EACH STILL NEEDS. THE FILLERS NAME THE GIRDERS THAT CARRY THEM." }] },
-        { runs: [{ text: "2. A SCRIPT STATES THE CONNECTION DESIGNS AND WHERE EACH GOES. PLATES, BOLTS AND WELDS ARE NOT IN THE MODEL, SO THIS SHEET DRAWS NONE." }] },
-        { runs: [{ text: "3. STRUCTURAL.EXPORTSTEELFRAMEFABRICATION WRITES A SEPARATE ZIP: PIECE AND ASSEMBLY DRAWINGS, A MARKED PLAN, NC1 FILES, LISTS AND A JOB MANIFEST, EACH MARKED NOT FOR FABRICATION WITH PROVISIONAL TEMP MARKS. NO CONNECTION STRENGTH IS CHECKED, AND COLUMN BASES ARE NOT IN IT." }] },
+        { runs: [{ text: "1. STRUCTURAL.CHECKSTEELFRAMEFABRICATION FINDS THE 18 BEAM ENDS AND 6 COLUMN FEET OF THIS FRAME AND SAYS WHAT EACH STILL NEEDS. THE FILLERS NAME THE GIRDERS THAT CARRY THEM." }] },
+        { runs: [{ text: "2. A SCRIPT STATES THE CONNECTION AND BASE PLATE DESIGNS AND WHERE EACH GOES. PLATES, BOLTS, RODS AND WELDS ARE NOT IN THE MODEL, SO THIS SHEET DRAWS NONE." }] },
+        { runs: [{ text: "3. STRUCTURAL.EXPORTSTEELFRAMEFABRICATION WRITES A SEPARATE ZIP: PIECE, ASSEMBLY, ERECTION, FIELD CONNECTION AND ANCHOR ROD DRAWINGS, NC1 AND DXF FILES, A 3D MODEL, LISTS AND REGISTERS, EACH MARKED NOT FOR FABRICATION. A LATER ISSUE KEEPS THE MARKS AND SAYS WHAT CHANGED. NO CONNECTION STRENGTH IS CHECKED." }] },
         { runs: [{ text: "4. SYNTHETIC DEMONSTRATION MEMBERS, NOT FOR CONSTRUCTION." }] },
       ],
     },

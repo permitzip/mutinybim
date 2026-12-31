@@ -38,7 +38,7 @@ export interface ShearPlateFabricationSpec {
 export interface ShearPlateFabricationReport {
   readonly status: "NOT FOR FABRICATION";
   readonly note: string;
-  /** `TEMP-` marks are provisional. Never use one as a piece mark. */
+  /** Marks are provisional: they can change the next time the files are made. */
   readonly pieces: readonly { readonly provisionalMark: string; readonly piece: "beam" | "plate"; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
   readonly bolts: { readonly count: number; readonly diameterMm: number; readonly lengthMm: number; readonly grade: string };
   readonly checks: readonly { readonly check: string; readonly passed: true }[];
@@ -99,11 +99,17 @@ export function exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlate
 
 /** One single-plate design. Every size is needed before a joint is ready. What is left out is listed, never assumed. */
 export interface SinglePlateSpecification {
-  /** Only `single_plate` is covered. Any other kind makes its joints `unsupported`. */
+  /** Only `single_plate` is covered at a beam's end. Any other kind makes its joints `unsupported`. */
   readonly kind: "single_plate" | (string & {});
   readonly support?: "column_flange" | "column_web" | "girder_web";
-  /** Copes are not covered: `coped` makes its joints `unsupported`. */
-  readonly cope?: "none" | "coped";
+  /** `top` cuts the beam's top corner away at a girder's web and needs the three sizes below. No other cope is covered. */
+  readonly cope?: "none" | "top";
+  /** In from the beam's own end. */
+  readonly copeLength?: Measure;
+  /** Down from the beam's top. */
+  readonly copeDepth?: Measure;
+  /** Of the cope's inside corner. */
+  readonly copeRadius?: Measure;
   /** The document the sizes come from and its revision, never a person. */
   readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
   readonly plateThickness?: Measure;
@@ -129,11 +135,44 @@ export interface SinglePlateSpecification {
   readonly beamEndGap?: Measure;
 }
 
+/** A base plate under a column, with four rods set in concrete by others. */
+export interface BasePlateSpecification {
+  readonly kind: "base_plate";
+  readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
+  /** What the foot of the column in the model is. With `plate_underside` the shaft is cut back by the plate's thickness. */
+  readonly modelFoot?: "plate_underside" | "plate_top";
+  readonly plateThickness?: Measure;
+  /** Along the column's depth. */
+  readonly plateLength?: Measure;
+  /** Across the column's flanges. */
+  readonly plateWidth?: Measure;
+  readonly plateGrade?: string;
+  readonly holeDiameter?: Measure;
+  readonly rodDiameter?: Measure;
+  readonly rodGrade?: string;
+  readonly rodSpacingAlongDepth?: Measure;
+  readonly rodSpacingAcross?: Measure;
+  /** Above the top of the plate. */
+  readonly rodProjection?: Measure;
+  /** Below the underside of the grout. */
+  readonly rodEmbedment?: Measure;
+  readonly groutThickness?: Measure;
+  /** A square plate washer on each rod, shipped loose. */
+  readonly washerSize?: Measure;
+  readonly washerThickness?: Measure;
+  readonly washerHole?: Measure;
+  readonly weldType?: "fillet_all_around";
+  readonly weldSize?: Measure;
+}
+
+/** The `job-record.json` of the last ZIP, whole and unchanged. */
+export type SteelFrameJobRecord = Readonly<Record<string, unknown>>;
+
 export interface SteelFrameJob {
-  /** Beams and columns, 60 at most. Their place, section and grade come from the model. */
+  /** Beams and columns, 250 at most. Their place, section and grade come from the model. */
   readonly members: readonly string[];
   /** The designs somebody supplied, by name. */
-  readonly specifications?: Readonly<Record<string, SinglePlateSpecification>>;
+  readonly specifications?: Readonly<Record<string, SinglePlateSpecification | BasePlateSpecification>>;
   /** Which design goes at which beam end. Leave it out and the report lists every joint and what it needs. */
   readonly joints?: readonly { readonly beam: string; readonly end: "start" | "end"; readonly specification: string }[];
   /** The shop's own preferences and where they come from. They never override a design's size. */
@@ -144,8 +183,14 @@ export interface SteelFrameJob {
     readonly drawingUnits?: "feet_inches" | "millimeters";
     readonly paper?: "A3" | "A2" | "ANSI-B" | "ANSI-C" | "ANSI-D";
   };
-  /** Base plates are not covered, so say so: every column's base detail is missing. */
-  readonly columnBases?: "not_in_this_job";
+  /** `in_this_job` needs a base plate in `bases` for every column. `not_in_this_job` leaves every column's base detail out and says so. */
+  readonly columnBases?: "in_this_job" | "not_in_this_job";
+  /** Which base plate goes under which column. */
+  readonly bases?: readonly { readonly column: string; readonly specification: string }[];
+  /** The revision these files are given out as. Marks are then kept, and the ZIP carries `job-record.json` for the next issue. */
+  readonly issue?: { readonly revision: string; readonly date: string; readonly note: string };
+  /** The record from the last ZIP. Marks stay with their steel, an unchanged sheet keeps its revision, and the report says what changed. */
+  readonly previous?: SteelFrameJobRecord;
   /** Needed only where the model states no grade. One that disagrees with the model is refused. */
   readonly beamGrade?: string;
   readonly columnGrade?: string;
@@ -171,10 +216,22 @@ export interface SteelFrameFabricationReport {
     readonly geometry: "ready" | "missing_input" | "unsupported"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[];
   }[];
   readonly members: readonly { readonly id: string; readonly name: string; readonly state: "included" | "withheld"; readonly reasons: readonly string[] }[];
-  /** `TEMP-` marks are provisional. Never use one as a piece mark. */
+  /** Without an issue, marks are provisional: they can change the next time the files are made. */
   readonly pieces: readonly { readonly provisionalMark: string; readonly piece: string; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
   readonly assemblies: readonly { readonly provisionalMark: string; readonly pieces: readonly string[]; readonly quantity: number; readonly weightKg: number }[];
-  readonly totals: { readonly pieces: number; readonly weightKg: number; readonly bolts: number; readonly holes: number; readonly weldLengthMm: number };
+  readonly bases: readonly { readonly id: string; readonly column: string; readonly specification: string | null; readonly geometry: "ready" | "missing_input" | "unsupported"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[] }[];
+  readonly totals: { readonly pieces: number; readonly weightKg: number; readonly bolts: number; readonly anchorRods: number; readonly holes: number; readonly weldLengthMm: number };
+  /** Every drawing with its number, revision and file. */
+  readonly drawings: readonly { readonly number: string; readonly title: string; readonly kind: string; readonly revision: string; readonly date: string; readonly state: string; readonly file: string }[];
+  /** What a person has to know before using the files, each named by what it is about. */
+  readonly exceptions: readonly { readonly kind: string; readonly about: string; readonly says: string }[];
+  /** With `previous`: what is different from the files given out before. Otherwise null. */
+  readonly changes: {
+    readonly from: string; readonly to: string;
+    readonly members: readonly { readonly id: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly what: readonly string[] }[];
+    readonly marks: readonly { readonly mark: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly what: readonly string[] }[];
+    readonly files: readonly { readonly name: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly revision: string | null; readonly previous: string | null }[];
+  } | null;
   readonly checks: readonly { readonly check: string; readonly passed: true }[];
   readonly warnings: readonly string[];
   /** What nobody has checked. Read it to the person before they use the files. */
@@ -182,9 +239,10 @@ export interface SteelFrameFabricationReport {
   readonly files: readonly string[];
 }
 
-const JOB_KEYS = { members: true, specifications: true, joints: true, fabricator: true, columnBases: true, beamGrade: true, columnGrade: true } as const;
+const JOB_KEYS = { members: true, specifications: true, joints: true, fabricator: true, columnBases: true, bases: true, issue: true, previous: true, beamGrade: true, columnGrade: true } as const;
 const FRAME_KEYS = knownOptionKeys<SteelFrameJob>(JOB_KEYS), FRAME_EXPORT_KEYS = knownOptionKeys<SteelFrameExport>({ ...JOB_KEYS, output: true, label: true, fileName: true });
-const FRAME_LENGTHS = new Set(["plateThickness", "plateWidth", "plateHeight", "plateTopBelowBeamTop", "boltDiameter", "holeDiameter", "boltLength", "boltPitch", "boltVerticalEdge", "boltLineFromSupport", "firstBoltBelowBeamTop", "weldSize", "beamEndGap"]);
+const FRAME_LENGTHS = new Set(["plateThickness", "plateWidth", "plateHeight", "plateTopBelowBeamTop", "boltDiameter", "holeDiameter", "boltLength", "boltPitch", "boltVerticalEdge", "boltLineFromSupport", "firstBoltBelowBeamTop", "weldSize", "beamEndGap", "copeLength", "copeDepth", "copeRadius",
+  "plateLength", "rodDiameter", "rodSpacingAlongDepth", "rodSpacingAcross", "rodProjection", "rodEmbedment", "groutThickness", "washerSize", "washerThickness", "washerHole"]);
 const FRAME_CHECK = "structural.checkSteelFrameFabrication", FRAME_EXPORT = "structural.exportSteelFrameFabrication", FRAME_TARGET = "struct.steel_frame_fabrication";
 
 const isLength = (v: unknown): v is Measure => typeof v === "object" && v !== null && "kind" in v && v.kind === "length";
@@ -197,13 +255,16 @@ function frameInput(job: SteelFrameJob, call: string) {
   }))]));
   return {
     members: job.members, specifications, joints: job.joints ?? [], fabricator: job.fabricator ?? {},
-    ...(job.columnBases === undefined ? {} : { columnBases: job.columnBases }), ...(job.beamGrade === undefined ? {} : { beamGrade: job.beamGrade }), ...(job.columnGrade === undefined ? {} : { columnGrade: job.columnGrade }),
+    ...(job.columnBases === undefined ? {} : { columnBases: job.columnBases }), ...(job.bases === undefined ? {} : { bases: job.bases }),
+    ...(job.issue === undefined ? {} : { issue: job.issue }), ...(job.previous === undefined ? {} : { previous: job.previous }),
+    ...(job.beamGrade === undefined ? {} : { beamGrade: job.beamGrade }), ...(job.columnGrade === undefined ? {} : { columnGrade: job.columnGrade }),
   };
 }
 
 /** An export's options hold short text only, so the request goes as JSON in plain letters, cut into pieces. */
 function inPieces(input: unknown): Record<string, string[]> {
   const text = JSON.stringify(input).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`), pieces = text.match(/.{1,200}/g) ?? [];
+  if (pieces.length > 3200) throw new ScriptRunError(`${FRAME_EXPORT}: this job and its record are too long for one export. Split the frame into more jobs.`);
   return Object.fromEntries(Array.from({ length: Math.ceil(pieces.length / 100) }, (_, i) => [`request${i + 1}`, pieces.slice(i * 100, (i + 1) * 100)]));
 }
 

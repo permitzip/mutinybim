@@ -31,34 +31,34 @@ describe("a small steel frame", () => {
   it("cuts, counts and weighs every piece as the arithmetic says", () => {
     expect(whole.report.complete).toBe(true);
     expect(whole.report.pieces.map((p) => [p.provisionalMark, p.quantity, Number((p.lengthMm / IN).toFixed(2))])).toEqual([
-      ["TEMP-c1", 6, 156], ["TEMP-b1", 2, 185], ["TEMP-b2", 4, 183.04], ["TEMP-b3", 3, 229.27], ["TEMP-p1", 6, 12], ["TEMP-p2", 4, 9], ["TEMP-p3", 8, 9],
+      ["c1", 6, 156], ["b1", 2, 185], ["b2", 4, 183.04], ["b3", 3, 229.27], ["p1", 6, 12], ["p2", 4, 9], ["p3", 8, 9],
     ]);
     expect(whole.report.totals).toMatchObject({ pieces: 33, bolts: 60, holes: 120, weldLengthMm: 360 * IN });
     expect(whole.report.totals.weightKg * 2.2046226).toBeCloseTo(7129, -1);
     expect(whole.report.assemblies.map((a) => [a.provisionalMark, a.pieces.length, a.quantity])).toEqual([
-      ["TEMP-ASM-C1", 4, 2], ["TEMP-ASM-C2", 3, 2], ["TEMP-ASM-C3", 3, 2], ["TEMP-ASM-B1", 1, 2], ["TEMP-ASM-B2", 1, 4], ["TEMP-ASM-B3", 3, 1], ["TEMP-ASM-B4", 2, 2],
+      ["C1", 4, 2], ["C2", 3, 2], ["C3", 3, 2], ["B1", 1, 2], ["B2", 1, 4], ["B3", 3, 1], ["B4", 2, 2],
     ]);
   });
 
   it("drills each beam where its design says", () => {
     const nc1 = (mark: string) => readNc1(String(whole.files.find((f) => f.name.endsWith(`_${mark}.nc1`))?.data));
     // Bolt line less the cut back: girder 3 - 0.5; column web 0.145 + 7 - 3.98 - 0.5; girder web 0.15 + 6 - 3 - 0.5.
-    for (const [mark, first, rows, length] of [["TEMP-b3", 2.5, 4, 229.27], ["TEMP-b2", 2.665, 3, 183.04], ["TEMP-b1", 2.65, 3, 185]] as const) {
+    for (const [mark, first, rows, length] of [["b3", 2.5, 4, 229.27], ["b2", 2.665, 3, 183.04], ["b1", 2.65, 3, 185]] as const) {
       const at = [...new Set(nc1(mark).holes.map((h) => h.x))].sort((a, b) => a - b);
       expect(at).toHaveLength(2);
       expect(Math.abs((at[0] ?? 0) - first * IN)).toBeLessThan(0.01);
       expect(Math.abs((at[1] ?? 0) - (length - first) * IN)).toBeLessThan(0.01);
       expect(nc1(mark).holes).toHaveLength(2 * rows);
     }
-    expect(nc1("TEMP-c1")).toMatchObject({ quantity: 6, holes: [], order: "NOT FOR FABRICATION" });
+    expect(nc1("c1")).toMatchObject({ quantity: 6, holes: [], order: "NOT FOR FABRICATION" });
   });
 
-  it("writes 13 drawings, 7 NC1 files, the lists and the manifest, all labeled", () => {
+  it("writes 16 drawings, 7 NC1 files, 3 cutting files, the 3D model, the lists, 5 registers and the manifest, all labeled", () => {
     const names = whole.files.map((f) => f.name);
-    expect([".pdf", ".nc1", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([13, 7, 1, 1]);
+    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([16, 7, 3, 1, 6, 1]);
     for (const f of whole.files) {
       expect(f.name).toMatch(/^NOT-FOR-FABRICATION_/);
-      expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(/NOT FOR FABRICATION[^]*(TEMP-|provisional)/);
+      expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(f.name.endsWith(".nc1") || f.name.endsWith(".ifc") ? /NOT FOR FABRICATION/ : /NOT FOR FABRICATION[^]*provisional/);
       if (typeof f.data !== "string") expect(readSheet(f.data).map((t) => t.text)).toContain("COLUMN BASE DETAILS ARE MISSING");
     }
   });
@@ -78,7 +78,7 @@ describe("a small steel frame", () => {
 
   it("keeps two jobs in different units apart", () => {
     const metric = made(METRIC_JOB), again = made();
-    expect(readSheet(metric.files.find((f) => f.name.includes("beam_TEMP-b3.pdf"))?.data as Uint8Array).some((t) => t.text.includes("\""))).toBe(false);
+    expect(readSheet(metric.files.find((f) => f.name.includes("beam_b3.pdf"))?.data as Uint8Array).some((t) => t.text.includes("\""))).toBe(false);
     expect(again.files).toEqual(whole.files);
   });
 });
@@ -89,17 +89,18 @@ describe("other frames", () => {
     ["four fillers in a 32 ft bay", { across: 4, up: 1, bayFt: [20, 32], fillers: [0.2, 0.4, 0.6, 0.8] }, 39, 1],
     ["six bays with two fillers each", { across: 3, up: 2, bayFt: [25, 30], fillers: [1 / 3, 2 / 3] }, 41, 1],
     ["fillers near a column and in the middle", { across: 2, up: 1, bayFt: [16, 20], fillers: [0.12, 0.5] }, 17, 1],
-    ["four bays turned 30 degrees", { across: 2, up: 2, bayFt: [20, 24], fillers: [1 / 3, 2 / 3], turnDeg: 30 }, 29, 2],
-    ["eight bays, on two plans", { across: 8, up: 1, bayFt: [16, 20], fillers: [0.35, 0.65] }, 59, 2],
+    ["four bays turned 30 degrees", { across: 2, up: 2, bayFt: [20, 24], fillers: [1 / 3, 2 / 3], turnDeg: 30 }, 29, 1],
+    ["eight bays", { across: 8, up: 1, bayFt: [16, 20], fillers: [0.35, 0.65] }, 59, 1],
+    ["twelve bays, on two plans", { across: 12, up: 1, bayFt: [16, 20], fillers: [0.35, 0.65] }, 87, 2],
   ])("draws %s with nothing printed over", (_name, grid, members, plans) => {
     const { model: m, members: ids, joints } = gridFrame(grid), p = made({ ...JOB, members: ids, joints }, m), drawn = p.files.filter((f) => f.name.includes("plan-"));
     expect(ids).toHaveLength(members);
     expect(p.report.complete).toBe(true);
     expect(drawn).toHaveLength(plans);
     const words = drawn.flatMap((f) => (typeof f.data === "string" ? [] : readSheet(f.data).map((t) => t.text)));
-    if (plans > 1) expect(words).toEqual(expect.arrayContaining(["GA-01", "GA-02", "Plan at beam tops, 2 of 2"]));
+    if (plans > 1) expect(words).toEqual(expect.arrayContaining(["E-1", "E-2", "Plan at beam tops, 2 of 2"]));
     // Each member once, whichever plan it is on.
-    expect(words.filter((w) => / TEMP-ASM-\w+ W/.test(w))).toHaveLength(members);
+    expect(words.filter((w) => / \w+ W/.test(w))).toHaveLength(members);
   });
 });
 
@@ -120,8 +121,8 @@ describe("what a frame still needs", () => {
     expect(p.report.complete).toBe(false);
     expect(p.report.totals.pieces).toBe(33 - 2 - 1);
     for (const f of p.files.filter((q) => q.name !== MANIFEST_NAME)) expect(f.name).toContain("_PARTIAL_");
-    expect(String(p.files.find((f) => f.name.endsWith(".csv"))?.data)).toMatch(/PARTIAL: 2 of 15 members withheld, 1 of 18 joints not ready[^]*Withheld: c00[^]*Not ready: b00:start/);
-    const plan = readSheet(p.files.find((f) => f.name.includes("plan-1"))?.data as Uint8Array).map((t) => t.text);
+    expect(String(p.files.find((f) => f.name.includes("_lists_"))?.data)).toMatch(/PARTIAL: 2 of 15 members withheld, 1 of 18 joints not ready[^]*Withheld: c00[^]*Not ready: b00:start/);
+    const plan = readSheet(p.files.find((f) => f.name.includes("plan-"))?.data as Uint8Array).map((t) => t.text);
     expect(plan).toEqual(expect.arrayContaining(["C00 WITHHELD W10x33", "B00 WITHHELD W12x26"]));
     expect(manifest(p).pieces.filter((q: { state: string }) => q.state === "withheld").map((q: { id: string }) => q.id)).toEqual(["c00", "b00"]);
   });
@@ -140,7 +141,7 @@ describe("what a frame still needs", () => {
   });
 
   it.each<[string, object, string, RegExp]>([
-    ["a cope", { ...SPECIFICATIONS.girder, cope: "coped" }, "unsupported", /Copes are not covered/],
+    ["a cope", { ...SPECIFICATIONS.girder, cope: "coped" }, "unsupported", /without saying where/],
     ["another kind of connection", { kind: "double_angle" }, "unsupported", /double_angle/],
     ["a size left out", { ...SPECIFICATIONS.girder, weldSize: undefined }, "missing_input", /does not state weldSize/],
     ["holes that would run off the beam", { ...SPECIFICATIONS.girder, boltLineFromSupport: 3.5 * IN, plateWidth: 5.5 * IN }, "unsupported", /beam's end/],
@@ -175,7 +176,7 @@ describe("what a frame refuses", () => {
     ["a plate and bolts that disagree", { specifications: { ...SPECIFICATIONS, web: { ...SPECIFICATIONS.web, plateHeight: 10 * IN } } }, /specifications.web: .*plateHeight/],
     ["a size the sheet cannot print", { specifications: { ...SPECIFICATIONS, web: { ...SPECIFICATIONS.web, boltLineFromSupport: 7 * IN + 0.6 } } }, /cannot print it exactly/],
     ["another grade than the model's", { beamGrade: "A36" }, /A992 in the model and A36/],
-    ["more than 60 members", { members: Array.from({ length: 61 }, (_, i) => `m${i}`) }, /60 members at most/],
+    ["more than 250 members", { members: Array.from({ length: 251 }, (_, i) => `m${i}`) }, /250 members at most/],
   ])("refuses %s", (_name, change, why) => {
     const r = framePackage(model, { ...JOB, ...change });
     expect("problems" in r ? r.problems.join("\n") : r.report.members.flatMap((m) => m.reasons).join("\n")).toMatch(why);
@@ -211,11 +212,11 @@ describe("planted errors", () => {
     ["two joints sharing a hole", (c) => ({ ...c, bolts: c.bolts.map((b, i) => (i === 1 ? { ...b, head: c.bolts[0]?.head ?? b.head } : b)) }), /share a hole/],
     ["a bolt left out", (c) => ({ ...c, bolts: c.bolts.slice(1) }), /bolts at .* are not the number/],
     ["a weld on one side", (c) => ({ ...c, welds: c.welds.map((w, i) => (i ? w : { ...w, both: false })) }), /not one fillet on both sides/],
-    ["two different beams under one mark", (c) => ({ ...c, marks: c.marks.map((m) => (m.mark === "TEMP-b1" ? { ...m, count: 3, ids: [...m.ids, "b00"] } : m.mark === "TEMP-b2" ? { ...m, count: 3, ids: m.ids.filter((id) => id !== "b00") } : m)) }), /share TEMP-b1 and are not the same piece/],
-    ["one beam under two marks", (c) => ({ ...c, marks: c.marks.flatMap((m) => (m.mark === "TEMP-b2" ? m.ids.map((id, i) => ({ ...m, mark: `TEMP-b2${i}`, count: 1, ids: [id] })) : [m])) }), /are the same piece/],
+    ["two different beams under one mark", (c) => ({ ...c, marks: c.marks.map((m) => (m.mark === "b1" ? { ...m, count: 3, ids: [...m.ids, "b00"] } : m.mark === "b2" ? { ...m, count: 3, ids: m.ids.filter((id) => id !== "b00") } : m)) }), /share b1 and are not the same piece/],
+    ["one beam under two marks", (c) => ({ ...c, marks: c.marks.flatMap((m) => (m.mark === "b2" ? m.ids.map((id, i) => ({ ...m, mark: `b2${i}`, count: 1, ids: [id] })) : [m])) }), /are the same piece/],
     ["pieces that run into each other", (c) => ({ ...c, clashes: [{ a: "b00", b: "g0", depthMm: 4 }] }), /b00 runs .* into g0/],
-    ["a wrong quantity in the lists", (c) => ({ ...c, lists: c.lists.replace(/(TEMP-p1,.*?),6,/, "$1,7,") }), /do not list each piece mark once with its quantity/],
-    ["two drawings swapped", (c) => ({ ...c, assemblySheets: c.assemblySheets.map((s, i) => ({ ...s, pdf: c.assemblySheets[i ? i - 1 : c.assemblySheets.length - 1]?.pdf ?? s.pdf })) }), /Assembly sheet .* does not print/],
+    ["a wrong quantity in the lists", (c) => ({ ...c, lists: c.lists.replace(/(p1,.*?),6,/, "$1,7,") }), /do not list each piece mark once with its quantity/],
+    ["two drawings swapped", (c) => { const own = c.sheets.filter((s) => s.kind === "assembly"); return { ...c, sheets: c.sheets.map((s) => (s.kind === "assembly" ? { ...s, pdf: own[(own.indexOf(s) + 1) % own.length]?.pdf ?? s.pdf } : s)) }; }, /Assembly sheet .* does not print/],
   ])("stops the whole job for %s", (_name, tamper, why) => {
     expect(refused(JOB, model, tamper)).toMatch(why);
     expect(refused({ ...JOB, joints: without("f1", "end") }, model, tamper)).toMatch(why);
@@ -252,7 +253,7 @@ describe("the export", () => {
   const partial = { ...JOB, joints: without("b00", "start") };
 
   it("writes one ZIP for a complete job", () => {
-    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION: 33 pieces, 60 bolts, 13 drawings and 7 NC1 files", counts: { drawings: 13, nc1: 7, withheld: 0 } });
+    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION: 33 pieces, 60 bolts, 16 drawings and 7 NC1 files", counts: { drawings: 16, nc1: 7, withheld: 0 } });
   });
   it("writes a partial job only when asked to, and says so", () => {
     expect(() => write(pieces({ ...partial, output: "complete_job" }))).toThrow(/not complete\. b00:start \(missing_input\).*Nothing was written/);

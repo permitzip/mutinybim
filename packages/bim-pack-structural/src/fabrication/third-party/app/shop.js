@@ -38,17 +38,17 @@ import { unroll } from './saddle.js';   // a round tube cut to sit on another
 import { filletLoop, pushNotch, copeIn, copeSloped } from './cope.js';
 import { dimRec } from './dwgout.js';
 import { contentHash, sheetLog } from './issues.js';
-import { lenText, sizeText, tenthText, plateText, unitText, weightText, weightUnit, ftin } from './sheet-units.js';   // detailcraft#46
+import { lenText, sizeText, tenthText, plateText, unitText, weightText, weightUnit, ftin, scaleSteps, scaleText } from './sheet-units.js';   // detailcraft#46
 import { tessellate, radiusOf, outlineArea, outlinePerimeter } from './plate.js';
 import { sideLoop } from './bend.js';   // a bent plate is drawn flat, with its bend lines and its side
 import { edgeMarks, coneMarks, coneLines, prepBlock, prepBlockHeight, endBevelRows } from './prep-draw.js';   // FX.1153/FX.1154
 
-const SCALES = [1, 2, 2.5, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200];
-const pickScale = (size, room) => SCALES.find((n) => size / n <= room) || SCALES[SCALES.length - 1];
+const METRIC_SCALES = [1, 2, 2.5, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200];
+const pickScale = (size, room) => { const steps = scaleSteps(METRIC_SCALES); return steps.find((n) => size / n <= room) || steps[steps.length - 1]; };
 const fmtLen = lenText;
 const sadSize = (v) => (ftin() ? lenText(v) : String(Math.round(v * 10) / 10));
 const tenth = (v) => String(Math.round(v * 10) / 10);
-const ratio = (n) => '1:' + String(n);
+const ratio = scaleText;
 const HOLES_IN = { plate: 'shopdwg.holes.plate', web: 'shopdwg.holes.web', top: 'shopdwg.holes.top', bottom: 'shopdwg.holes.bottom' };
 const HOLES_IN_TUBE = { 'web-1': 'shopdwg.holes.wall-near', web1: 'shopdwg.holes.wall-far' };   // a tube drilled through one wall only
 const HOLES_IN_LEG = { web: 'shopdwg.holes.leg-up', bottom: 'shopdwg.holes.leg-flat' };   // an angle: the leg the elevation shows, and the other one
@@ -193,7 +193,7 @@ function drawPart(part, info) {
   track.using(holeConns(seenHoles, 'x'));
   const low = stations.length > 2 ? rowH(draw('h'), { vals: stations, at: ex, line: ey(-h2) - far(8), from: ey(-h2) - 1, ord: 'always', ...endsX }) : ey(-h2) - far(5);
   track.using(own);
-  if (DS.overall) dimH(ex(0), ex(L), Math.min(low - far(3.5), ey(-h2) - far(9)), stations.length > 2 ? low - 0.5 : ey(-h2) - 1, L);   // its extension lines start under the row, not through it
+  if (DS.overall) dimH(ex(0), ex(L), Math.min(low - far(DS.clear ? 5 : 3.5), ey(-h2) - far(9)), stations.length > 2 ? low - 0.5 : ey(-h2) - 1, L);   // its extension lines start under the row, not through it
   // face hole heights on the right, from the underside
   const ys = DS.heights ? uniq(seenHoles.map((h) => h.y)) : [];
   let right = ex(L) + far(18), after = ex(L) + 1;
@@ -583,7 +583,7 @@ export function shopSet(built, marks, info = {}) {
   const rows = marks.parts.filter((r) => byId.has(r.ids[0]));
   const refused = rows.filter((r) => shopRefusal(byId.get(r.ids[0]))).map((r) => r.mark);
   const good = rows.filter((r) => !refused.includes(r.mark));
-  const sheets = good.map((r, i) => {
+  const sheets = good.filter((r) => !info.only || info.only(r.mark)).map((r, i) => {   // MutinyBIM change: `only`, the marks to draw
     const part = byId.get(r.ids[0]);
     const id = 'shop:' + r.mark, log = sheetLog(info.issues, id), rev = log.length ? log[log.length - 1].rev : '';
     const sheet = shopDrawing(part, { dims: info.dims || null, edits: (info.edits || []).filter((e) => e.sheet === id), rev, mark: r.mark, asmMark: asmsOf(marks, r), count: r.count, model: info.model, date: info.date, paper: info.paper, block: info.block, office: info.office, weld: info.weld ? info.weld(part) : '', sheet: i + 1, sheets: good.length });

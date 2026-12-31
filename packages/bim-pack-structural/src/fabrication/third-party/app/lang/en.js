@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* The English text the files beside this folder use, taken unchanged from upstream's app/lang/en.json. The rest is left out. */
+/* The English text the files beside this folder use, taken from upstream's app/lang/en.json with two strings added (dwg.anchor.col.grout and dwg.anchor.note2.free). The rest is left out. */
 export default {
   "conn.role.sp-filler": "Filler",
   "conn.warn.sp-filler": "A filler {t} mm thick: over 6 mm (1/4 in.), AISC 360 J5.2 lowers the bolts' shear strength unless the filler is developed. The engineer decides.",
@@ -87,6 +87,7 @@ export default {
   "dwg.anchor.col.proj": "Projection",
   "dwg.anchor.col.embed": "Embedment",
   "dwg.anchor.col.grade": "Grade",
+  "dwg.anchor.col.grout": "Grout",
   "dwg.anchor.col.grid": "Grid",
   "dwg.anchor.col.column": "Column",
   "dwg.anchor.col.pattern": "Pattern",
@@ -96,6 +97,7 @@ export default {
   "dwg.anchor.typical": "{n} rods {mark} in holes Ø{hole}, typical",
   "dwg.anchor.note1": "Rod length = embedment + plate + projection.",
   "dwg.anchor.note2": "Rods are set out from the grid intersection of their column.",
+  "dwg.anchor.note2.free": "Places in brackets are from the origin of the model.",
   "dwg.anchor.note3": "Equal diagonals in a bay mean its grids are square to each other.",
   "dwg.anchor.note4": "Corner to corner, {from} to {to}: {d}. The other way measures the same.",
   "dwg.anchor.off": "(rods off center {x}, {y})",

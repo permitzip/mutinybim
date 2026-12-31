@@ -4,8 +4,8 @@ import { z } from "zod";
 import { csvRows, readNc1, type Check } from "./checks";
 import type { FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
-import { plateWeight } from "./frame-expected";
-import type { JointState, MemberState, Vec3 } from "./frame-joints";
+import { baseWeight, plateWeight, washerWeight } from "./frame-expected";
+import type { FootState, JointState, MemberState, Vec3 } from "./frame-joints";
 import type { FrameJob } from "./frame-request";
 
 /**
@@ -15,16 +15,18 @@ import type { FrameJob } from "./frame-request";
  */
 export const MANIFEST_VERSION = 0;
 export const MANIFEST_NAME = "NOT-FOR-FABRICATION_job-manifest.json";
-export interface JobFile { readonly name: string; readonly shows: "piece" | "assembly" | "plan" | "machine_file" | "lists"; readonly of: readonly string[]; readonly data: Uint8Array | string }
+export interface JobFile { readonly name: string; readonly shows: "piece" | "assembly" | "plan" | "elevation" | "field" | "anchor" | "machine_file" | "cutting_file" | "lists" | "register" | "model" | "record"; readonly of: readonly string[]; readonly data: Uint8Array | string; readonly sheet?: string }
 
 const text = z.string(), place = z.tuple([z.number(), z.number(), z.number()]), readiness = z.enum(["ready", "missing_input", "unsupported"]);
 const MANIFEST = z.looseObject({
   status: z.literal("NOT FOR FABRICATION"), manifestVersion: z.literal(MANIFEST_VERSION),
   job: z.looseObject({ complete: z.boolean(), output: text }),
   joints: z.array(z.looseObject({ id: text, beam: text, support: text.nullable(), geometry: readiness, reasons: z.array(text) })),
+  bases: z.array(z.looseObject({ id: text, column: text, geometry: readiness, reasons: z.array(text) })),
   pieces: z.array(z.looseObject({ id: text, state: z.enum(["included", "withheld"]), provisionalMark: text.nullable(), assembly: text.nullable() })),
   holes: z.array(z.looseObject({ id: text, joint: text, piece: text, at: place })),
   bolts: z.array(z.looseObject({ id: text, joint: text, pieces: z.array(text), holes: z.array(text) })),
+  anchorRods: z.array(z.looseObject({ id: text, joint: text, pieces: z.array(text), holes: z.array(text) })),
   welds: z.array(z.looseObject({ id: text, joint: text, pieces: z.array(text) })),
   assemblies: z.array(z.looseObject({ provisionalMark: text, quantity: z.number(), each: z.array(z.looseObject({ main: text, attached: z.array(text) })) })),
   files: z.array(z.looseObject({ name: text, shows: text, of: z.array(text), sha384: text })),
@@ -35,7 +37,7 @@ const bytesOf = (data: Uint8Array | string): Uint8Array => (typeof data === "str
 
 export interface ManifestInput {
   readonly job: FrameJob; readonly request: unknown; readonly revision: number; readonly complete: boolean; readonly timeStamp: string | null;
-  readonly members: readonly MemberState[]; readonly joints: readonly JointState[]; readonly expected: ExpectedJob; readonly core: FrameCoreResult;
+  readonly members: readonly MemberState[]; readonly joints: readonly JointState[]; readonly feet: readonly FootState[]; readonly expected: ExpectedJob; readonly core: FrameCoreResult;
   readonly files: readonly JobFile[]; readonly checks: readonly string[]; readonly gaps: readonly string[]; readonly notCovered: readonly string[]; readonly note: string;
 }
 
@@ -44,24 +46,34 @@ export function jobManifest(m: ManifestInput): string {
   const assembly = new Map(m.core.assemblies.flatMap((q) => q.ids.map((id) => [id, q.mark] as const)));
   const axes = (a: { readonly along: Vec3; readonly across: Vec3; readonly through: Vec3 }) => ({ along: way(a.along), across: way(a.across), through: way(a.through) });
   const holes = m.expected.joints.flatMap((j) => ([["beam", j.beam, j.beamHoles], ["plate", j.plateId, j.plateHoles]] as const).flatMap(([role, piece, at]) => at.map((p, i) => ({ id: `${j.key}/${role}/hole-${i + 1}`, joint: j.key, piece, diameterMm: j.spec.holeDiameter, at: spot(p), axis: way(j.axes.through) }))));
+  const baseHoles = m.expected.bases.flatMap((b) => [
+    ...b.holes.map((p, i) => ({ id: `${b.key}/plate/hole-${i + 1}`, joint: b.key, piece: b.plateId, diameterMm: b.spec.holeDiameter, at: spot(p), axis: way(b.axes.up) })),
+    ...b.washersAt.map((p, i) => ({ id: `${b.key}/washer-${i + 1}/hole-1`, joint: b.key, piece: b.washerIds[i] ?? "", diameterMm: b.spec.washerHole, at: spot(p), axis: way(b.axes.up) })),
+  ]);
   const record = {
     status: "NOT FOR FABRICATION", note: m.note, manifestVersion: MANIFEST_VERSION, units: { length: "mm", weight: "kg", places: "model coordinates, x east, y north, z up" },
-    job: { complete: m.complete, output: m.job.output ?? "ready_pieces", modelRevision: m.revision, madeAt: m.timeStamp, columnBases: "not in this job: every column's base detail is missing", request: m.request },
+    job: { complete: m.complete, output: m.job.output ?? "ready_pieces", modelRevision: m.revision, madeAt: m.timeStamp, columnBases: m.job.bases ? "in this job" : "not in this job: every column's base detail is missing", issue: m.job.issue,  request: m.request },
     statements: { geometry: "ready, missing_input or unsupported at each joint, decided here", engineering: "each design as stated by its document and revision, not checked here", release: "not_released" },
     joints: m.joints.map((j) => { const spec = j.specification === null ? undefined : m.job.specifications.get(j.specification); return {
       id: j.key, beam: j.beam, end: j.end, support: j.support, position: j.position, specification: j.specification, geometry: j.status, reasons: j.reasons,
       engineering: spec?.status === "ready" ? { ...spec.value.design, state: "as stated, not checked here" } : null, release: "not_released", at: spot(j.at), awayFromSupport: way(j.away),
     }; }),
+    bases: m.feet.map((f) => { const spec = f.specification === null ? undefined : m.job.baseSpecifications.get(f.specification); return { id: f.key, column: f.column, specification: f.specification, geometry: f.status, reasons: f.reasons, engineering: spec?.status === "ready" ? { ...spec.value.design, state: "as stated, not checked here" } : null, release: "not_released" }; }),
     pieces: [
       ...m.members.map((s) => { const e = included.get(s.id); return { id: s.id, from: { member: s.id }, name: s.name, kind: s.member?.kind ?? "member", state: e ? "included" : "withheld", reasons: s.reasons, provisionalMark: mark.get(s.id) ?? null, assembly: assembly.get(s.id) ?? null,
         ...(e ? { section: e.member.section.name, grade: e.piece.grade, lengthMm: round(e.piece.lengthMm), weightKg: round(e.weightKg), start: spot([0, 1, 2].map((i) => (e.member.origin[i] ?? 0) + (e.member.axes.x[i] ?? 0) * e.startCut) as [number, number, number]), axes: axes({ along: e.member.axes.x, across: e.member.axes.u, through: e.member.axes.v }) } : {}) }; }),
       ...m.expected.joints.map((j) => ({ id: j.plateId, from: { joint: j.key }, name: `plate at ${j.key}`, kind: "plate", state: "included", reasons: [], provisionalMark: mark.get(j.plateId) ?? null, assembly: assembly.get(j.support) ?? null,
         thicknessMm: j.spec.plateThickness, widthMm: j.spec.plateWidth, lengthMm: j.spec.plateHeight, grade: j.spec.plateGrade, weightKg: round(plateWeight(j.spec)), middle: spot(j.plateAt), axes: axes({ along: j.axes.up, across: j.axes.out, through: j.axes.through }) })),
+      ...m.expected.bases.flatMap((b) => { const along = axes({ along: b.axes.along, across: b.axes.across, through: b.axes.up }), s = b.spec; return [
+        { id: b.plateId, from: { joint: b.key }, name: `base plate of ${b.column}`, kind: "base plate", state: "included", reasons: [], provisionalMark: mark.get(b.plateId) ?? null, assembly: assembly.get(b.column) ?? null, thicknessMm: s.plateThickness, widthMm: s.plateWidth, lengthMm: s.plateLength, grade: s.plateGrade, weightKg: round(baseWeight(s)), middle: spot(b.plateAt), axes: along },
+        ...b.washerIds.map((id, i) => ({ id, from: { joint: b.key }, name: `washer ${i + 1} of ${b.column}, ships loose`, kind: "plate washer", state: "included", reasons: [], provisionalMark: mark.get(id) ?? null, assembly: assembly.get(id) ?? null, thicknessMm: s.washerThickness, widthMm: s.washerSize, lengthMm: s.washerSize, grade: s.plateGrade, weightKg: round(washerWeight(s)), middle: spot(b.washersAt[i] ?? b.plateAt), axes: along })),
+      ]; }),
     ],
-    holes,
+    holes: [...holes, ...baseHoles],
     bolts: m.expected.joints.flatMap((j) => j.beamHoles.map((_, i) => ({ id: `${j.key}/bolt-${i + 1}`, joint: j.key, placed: "field", pieces: [j.beam, j.plateId], holes: [`${j.key}/beam/hole-${i + 1}`, `${j.key}/plate/hole-${i + 1}`], diameterMm: j.spec.boltDiameter, lengthMm: j.spec.boltLength, gripMm: round(j.gripMm), grade: j.spec.boltGrade }))),
-    welds: m.expected.joints.map((j) => ({ id: `${j.key}/weld`, joint: j.key, placed: "shop", pieces: [j.support, j.plateId], type: j.spec.weldType, sizeMm: j.spec.weldSize, lengthMm: round(j.weldLengthMm) })),
-    assemblies: m.core.assemblies.map((a) => ({ provisionalMark: a.mark, quantity: a.count, weightKg: round(a.weightKg), each: a.ids.map((id) => ({ main: id, attached: m.expected.joints.filter((j) => j.support === id).map((j) => j.plateId) })) })),
+    anchorRods: m.expected.bases.flatMap((b) => b.rodTops.map((p, i) => ({ id: `${b.key}/rod-${i + 1}`, joint: b.key, placed: "in concrete, by others", pieces: [b.plateId, b.washerIds[i] ?? ""], holes: [`${b.key}/plate/hole-${i + 1}`, `${b.key}/washer-${i + 1}/hole-1`], diameterMm: b.spec.rodDiameter, lengthMm: round(b.rodLengthMm), top: spot(p), projectionMm: b.spec.rodProjection, embedmentMm: b.spec.rodEmbedment, groutMm: b.spec.groutThickness, grade: b.spec.rodGrade }))),
+    welds: [...m.expected.bases.map((b) => ({ id: `${b.key}/weld`, joint: b.key, placed: "shop", pieces: [b.column, b.plateId], type: b.spec.weldType, sizeMm: b.spec.weldSize, lengthMm: round(b.weldLengthMm) })), ...m.expected.joints.map((j) => ({ id: `${j.key}/weld`, joint: j.key, placed: "shop", pieces: [j.support, j.plateId], type: j.spec.weldType, sizeMm: j.spec.weldSize, lengthMm: round(j.weldLengthMm) }))],
+    assemblies: m.core.assemblies.map((a) => ({ provisionalMark: a.mark, quantity: a.count, weightKg: round(a.weightKg), each: a.ids.map((id) => ({ main: id, attached: [...m.expected.joints.filter((j) => j.support === id).map((j) => j.plateId), ...m.expected.bases.filter((b) => b.column === id).map((b) => b.plateId)] })) })),
     files: m.files.map((f) => ({ name: f.name, shows: f.shows, of: f.of, sha384: sha384Digest(bytesOf(f.data)) })),
     checks: m.checks.map((check) => ({ check, passed: true })), gaps: m.gaps, notCovered: m.notCovered,
   };
@@ -80,17 +92,17 @@ export function checkJobFiles(files: readonly { readonly name: string; readonly 
   const others = files.filter((f) => f.name !== MANIFEST_NAME), named = new Map(m.files.map((f) => [f.name, f]));
   no(named.size !== m.files.length || others.length !== named.size || others.some((f) => !named.has(f.name)), "the manifest does not name every file once");
   for (const f of others) no(named.get(f.name)?.sha384 !== sha384Digest(bytesOf(f.data)), `${f.name} is not the file the manifest was made with`);
-  const joints = new Set(m.joints.map((j) => j.id)), pieces = new Map(m.pieces.map((p) => [p.id, p])), holes = new Map(m.holes.map((h) => [h.id, h]));
-  for (const [what, list] of [["joint", m.joints], ["piece", m.pieces], ["hole", m.holes], ["bolt", m.bolts], ["weld", m.welds]] as const) no(new Set(list.map((x) => x.id)).size !== list.length, `two ${what}s have one ID`);
-  for (const x of [...m.holes, ...m.bolts, ...m.welds]) no(!joints.has(x.joint), `${x.id} is at ${x.joint}, which is not a joint`);
+  const joints = new Set([...m.joints, ...m.bases].map((j) => j.id)), pieces = new Map(m.pieces.map((p) => [p.id, p])), holes = new Map(m.holes.map((h) => [h.id, h]));
+  for (const [what, list] of [["joint", m.joints], ["piece", m.pieces], ["hole", m.holes], ["bolt", m.bolts], ["anchor rod", m.anchorRods], ["weld", m.welds]] as const) no(new Set(list.map((x) => x.id)).size !== list.length, `two ${what}s have one ID`);
+  for (const x of [...m.holes, ...m.bolts, ...m.anchorRods, ...m.welds]) no(!joints.has(x.joint), `${x.id} is at ${x.joint}, which is not a joint`);
   for (const h of m.holes) no(!pieces.has(h.piece), `${h.id} is in ${h.piece}, which is not a piece`);
-  for (const x of [...m.bolts, ...m.welds]) no(x.pieces.length !== 2 || x.pieces.some((p) => !pieces.has(p)), `${x.id} does not join two pieces`);
-  const used = m.bolts.flatMap((b) => b.holes);
-  no(used.length !== holes.size || new Set(used).size !== used.length || m.bolts.some((b) => b.holes.some((h) => !b.pieces.includes(holes.get(h)?.piece ?? "") || holes.get(h)?.joint !== b.joint)), "the bolts and holes do not pair up");
+  for (const x of [...m.bolts, ...m.anchorRods, ...m.welds]) no(x.pieces.length !== 2 || x.pieces.some((p) => !pieces.has(p)), `${x.id} does not join two pieces`);
+  const fasteners = [...m.bolts, ...m.anchorRods], used = fasteners.flatMap((b) => b.holes);
+  no(used.length !== holes.size || new Set(used).size !== used.length || fasteners.some((b) => b.holes.some((h) => !b.pieces.includes(holes.get(h)?.piece ?? "") || holes.get(h)?.joint !== b.joint)), "the bolts and holes do not pair up");
   const included = m.pieces.filter((p) => p.state === "included"), marks = new Map<string, number>();
   for (const p of included) marks.set(p.provisionalMark ?? "", (marks.get(p.provisionalMark ?? "") ?? 0) + 1);
   no(m.pieces.some((p) => (p.state === "included") !== (p.provisionalMark !== null)), "a piece is included without a mark, or withheld with one");
-  no(m.job.complete !== (included.length === m.pieces.length && m.joints.every((j) => j.geometry === "ready")), "the manifest calls the job complete when it is not, or the other way round");
+  no(m.job.complete !== (included.length === m.pieces.length && [...m.joints, ...m.bases].every((j) => j.geometry === "ready")), "the manifest calls the job complete when it is not, or the other way round");
   const nc1 = new Map(others.filter((f) => f.name.endsWith(".nc1")).map((f) => { const r = readNc1(typeof f.data === "string" ? f.data : ""); return [r.mark, r.quantity] as const; }));
   no(nc1.size !== marks.size || [...marks].some(([k, n]) => nc1.get(k) !== n), "the machine files do not make each included piece once");
   for (const a of m.assemblies) {
@@ -100,7 +112,11 @@ export function checkJobFiles(files: readonly { readonly name: string; readonly 
   const mains = m.assemblies.flatMap((a) => a.each.map((x) => x.main)), attached = m.assemblies.flatMap((a) => a.each.flatMap((x) => x.attached));
   no([...mains, ...attached].some((id) => pieces.get(id)?.state !== "included") || new Set([...mains, ...attached]).size !== mains.length + attached.length, "an assembly holds a piece that is withheld, unknown or in two places");
   no(included.some((p) => !mains.includes(p.id) && !attached.includes(p.id) && p.assembly !== null), "a piece names an assembly that does not hold it");
-  const lists = others.filter((f) => f.name.endsWith(".csv")).flatMap((f) => csvRows(typeof f.data === "string" ? f.data : "")), bolts = lists.filter((r) => r[0] === "Bolt").reduce((n, r) => n + Number(r[4]), 0);
+  const lists = others.filter((f) => f.name.endsWith(".csv") && f.name.includes("_lists_")).flatMap((f) => csvRows(typeof f.data === "string" ? f.data : "")), bolts = lists.filter((r) => r[0] === "Bolt").reduce((n, r) => n + Number(r[4]), 0);
+  const rods = lists.filter((r) => r[0] === "Anchor rod").reduce((n, r) => n + Number(r[4]), 0);
+  no(rods !== m.anchorRods.length, `the lists have ${rods} anchor rods and the manifest ${m.anchorRods.length}`);
   no(bolts !== m.bolts.length, `the lists have ${bolts} bolts and the manifest ${m.bolts.length}`);
+  const plates = included.filter((p) => ["plate", "base plate", "plate washer"].includes(String(p["kind"]))), cut = others.filter((f) => f.name.endsWith(".dxf")).length;
+  no(cut !== new Set(plates.map((p) => p.provisionalMark)).size, "there is not one cutting file for each kind of plate");
   return { check, problems };
 }

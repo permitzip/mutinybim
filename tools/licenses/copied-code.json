@@ -482,8 +482,8 @@
         "app/build.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "7706acd0ee9ea011e96a1b006aedd51ddf2f6ce6f4293e35745b74e24aa0c46799e8c70048b01674dff9534c648094a1",
-      "changed": ""
+      "sha384": "926fe5fd1f075aad19bf5a3a45a3fb1719f37548b1ee99d58372c7da5d39c6b67eba9f50f7e9507123b3673b2114cd84",
+      "changed": "A cope's stated corner radius goes with it onto the beam."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/clash.js",
@@ -504,8 +504,8 @@
         "app/connections.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "ea258824028980f6136f9cd1ceb073af62989d9ceba099511394b037a86416fc9fb0f507ffe578814dd46823e7ca9810",
-      "changed": "A tab plate at a web keeps the width it was given instead of a rounded one, and its weld says when it is on both sides."
+      "sha384": "84a47e84cb3f0683428962e599278d3cdbb39e8506d3f01eaada219ad051b022765115574489f84059c800c5ae607c17",
+      "changed": "A tab plate at a web keeps the width it was given instead of a rounded one, and its weld says when it is on both sides. A beam's top cope takes a stated length, depth and corner radius. Plate sizes are named to 0.01 mm, and a base's plate washers are loose pieces of their own."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/cope.js",
@@ -552,6 +552,17 @@
       "changed": ""
     },
     {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/cutfile.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/cutfile.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "5ccd8af432950c49c5dd8eec242996cfd7ee3161c884e0116c0971fde207ebf21251ab7d675e9eda6f6d0066938f6899",
+      "changed": ""
+    },
+    {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/dim-adjust.js",
       "source": "detailcraft",
       "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
@@ -581,8 +592,8 @@
         "app/dimrows.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "6d8107fe1b6e76eb21b6c3ae8ae61a7a9b4c62f62bd2c4cf345c662385f394633683bd2aff66463378621b6434c064bc",
-      "changed": "Dimension positions are rounded in the printed unit instead of to whole millimeters first. With the clear setting, extension lines break around figures."
+      "sha384": "1a36ee9c28aa3234dd1de92281c2d3962769cd12990e5e465c7d64e73b4a174b547e6c52b1894de812a18d4619bab556",
+      "changed": "Dimension positions are rounded in the printed unit instead of to whole millimeters first. With the clear setting, extension lines break around figures, and one figure for many spaces stands clear of their marks."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/drawings.js",
@@ -592,8 +603,8 @@
         "app/drawings.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "17e8e2fe4e54c2639a9d7a271fcde329798a39c22b09c94c863f6b9cd78545fb0866ed6c91cb1c71bcad54eff43ea6c8",
-      "changed": "Can draw one named assembly alone. Marks, leaders and weld symbols keep off lines already drawn, and a plan label takes a longer leader before a line runs through it. Like plates on both sides of a web share one label and weld symbol. The paint area column is left out, and the top view and its title moved."
+      "sha384": "03266a2bb174e158c808dc06d24a84c61ecc466bb01218ac524f5b55520b297d21e83cd0a231932f3861cd0605fd9179",
+      "changed": "Can draw one named assembly, or chosen kinds of sheet, alone, with the caller's drawing numbers. Marks, leaders and weld symbols keep off lines, plates and each other, and holes are drawn first. Like plates on both sides of a web share one label and weld symbol. The anchor rod plan runs to more sheets when its table is full, gives the grout, and says when places are from the model's origin. Revision clouds go around words. US scales on sheets in feet and inches. The paint area column is left out, and the top view and its title moved."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/dwgout.js",
@@ -647,8 +658,8 @@
         "app/field-details.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "7de97e177dbffb2f9fb41944e10bf51c26b0b618b37cec895dba49d1bd6d5867e5b394c04e5cc496e8a5098f62053561",
-      "changed": ""
+      "sha384": "1c6ad4a6747e8af7cda867229ea78e93edd1216aa3f599717b490e3b9b2427b1031d26c44b8ac067350ed5efccbbdbc9",
+      "changed": "Each kind of joint also lists the beams it is at."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/font.js",
@@ -717,6 +728,18 @@
       "changed": "Reads no page, cookie or network, and sets no global."
     },
     {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/ifc.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/ifc.js",
+        "app/ifc/step.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "64c088906b4a14ec2a5d7f01ed8204747c08a466208beb204eb358d9ece84fda4182d4d7e890eb6c4db937da6091584d",
+      "changed": "Two upstream files in one, for steel only: footings, reinforcement, hand welds and stairs are left out. Welds are laid out by the caller and written as solids, a cope's inside corner keeps its radius, and IDs come from each element's own ID."
+    },
+    {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/issuelog/history.js",
       "source": "detailcraft",
       "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
@@ -754,11 +777,11 @@
       "source": "detailcraft",
       "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
       "upstream": [
-        "app/lang/en.json"
+        "app/lang/en.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "f368c3e749bac5fb5141bfad8eb7ffa1ad5f21b2a6441d45aa5c3761cea6fcb19a1b2fe30dc9b4066f5356cb9e1c1839",
-      "changed": "The 972 English strings these files can ask for, values unchanged, as a module. The rest of the catalog is left out."
+      "sha384": "a5ef5b4bf5fa9251f68aee4b13ba5c08055b805b1690fb3a4669467e970b08a2b806428074966f845c9eb2d004431a26",
+      "changed": "The 974 English strings these files can ask for, as a module, values unchanged. Two are added for the anchor rod plan. The rest of the catalog is left out."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/loose-joints.js",
@@ -1054,8 +1077,8 @@
         "app/sheet-units.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "277e088bfa56d063be25be0087d6e3be76392833f2d140dbbf5f3884ce66453b2f713ea5258ccc9e8c60d9a05fb9d44f",
-      "changed": ""
+      "sha384": "be3cc0128aadf37ca2fb6f593be1a1676e90565658f5fc58c54459fc676c838e0f9119cd422135149b4fa1a98485bc01",
+      "changed": "Heights above the datum are always signed and give their feet. Sheets in feet and inches use US scales and their wording."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/shop.js",
@@ -1065,8 +1088,8 @@
         "app/shop.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "2215922c2b11f1ac9bfb2274e152ef59b22f1fe8e3cc00cb6bbaf1faddc3e1f3692de19d4bd738c7698d9fea7e8ad964",
-      "changed": "With the clear setting, a column of vertical dimensions stands further from the piece."
+      "sha384": "360870f98cde1331ea2e872988beee4c5c047b44fc4cb775fb9a9cc9a7ef3d6a2d5d4c5f025cd2abc5594cb0c8c08dbf",
+      "changed": "Can draw chosen marks alone. With the clear setting, a column of vertical dimensions stands further from the piece. US scales on sheets in feet and inches."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/sideblock.js",

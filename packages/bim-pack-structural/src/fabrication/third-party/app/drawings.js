@@ -62,17 +62,17 @@ import { formed, sideLoop } from './bend.js';   // a plate bent on a press brake
 import { endCutNotes } from './end-cut.js';
 import { edgeWeldPath } from './edge-weld.js';   // FX.1358
 import { assemblyNotes } from './prep-draw.js';   // FX.1153 / FX.1154
-import { lenText, sizeText, tenthText, plateText, unitText, weightText, headText, ftin } from './sheet-units.js';
+import { levelText, lenText, sizeText, tenthText, plateText, unitText, weightText, headText, ftin, scaleSteps, scaleText } from './sheet-units.js';
 import { elevDepthOf } from './elevdepth.js';   // DC.132: the depth of an elevation, each side of its grid line
 import { holeSize, slotDir, slotForm, slotRing, wallOf } from './slot.js';
 import { officeWords, officeBox, OFFICE_BOX } from './office.js';   // the office's name, address lines and drawn by
 
 /** The sheet being drawn on (drawingSet sets it for one set, then puts A3 back). */
 export const SHEET = { w: 420, h: 297, key: 'A3', k: 1, strip: 0 };   // strip: the width a title block down the side takes, outside w
-export const SCALES = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000];
+const METRIC_SCALES = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000];
 /** The largest standard scale (smallest denominator) at which `size` model mm fits in `room` paper mm. */
-export const pickScale = (size, room) => SCALES.find((n) => size / n <= room) || SCALES[SCALES.length - 1];
-const ratio = (n) => '1:' + n;
+export const pickScale = (size, room) => { const steps = scaleSteps(METRIC_SCALES); return steps.find((n) => size / n <= room) || steps[steps.length - 1]; };
+const ratio = scaleText;
 const fmt = (v) => String(Math.round(v));
 const fmt1 = (v) => String(Math.round(v * 10) / 10);   // angles
 const wsz = (v) => (ftin() ? sizeText(v) : String(v));   // a weld's size as given in mm, or in inches
@@ -194,7 +194,8 @@ function sheetBuilder() {
       const s = marks.join(', '), opt = { align: 'center', ...o }, w = textWidth(s, h, opt.bold), x0 = x + side * (w / 2 + 1);
       const ats = [0, 1, 2, 3, 4].flatMap((i) => [0, 4, -4, 8, -8, 12, -12].map((dx) => [x0 + dx, y + 2 + i * (h + 1.4)]));
       const open = ats.filter((p) => S.open(textBox(s, p[0], p[1], h, opt)));
-      const [lx, ly] = open.find((p) => !linesAt(S, s, p[0], p[1], h, opt)) || open[0] || ats[0];   // MutinyBIM change: off the lines drawn too, where there is such a place
+      const leads = (p) => p[0] === x0 && p[1] <= top + 2.1 || !S.marks.some((b) => crossesBox([x, top], [Math.min(Math.max(x, p[0] - w / 2), p[0] + w / 2), p[1] - 0.6], b));   // its leader not through another mark
+      const [lx, ly] = open.find((p) => leads(p) && !linesAt(S, s, p[0], p[1], h, opt)) || open.find(leads) || open[0] || ats[0];   // MutinyBIM change: off the lines drawn too, where there is such a place
       if (lx !== x0 || ly > top + 2.1) {
         const u = ly - 0.6, at = Math.min(Math.max(x, lx - w / 2), lx + w / 2);
         S.P([[x, top], [at, u]], { w: 0.18 });
@@ -203,11 +204,13 @@ function sheetBuilder() {
       }
       S.T(s, lx, ly, h, opt);
       labels.push(...marks);
+      S.marks.push(textBox(s, lx, ly, h, opt));
       S.taken.push(textBox(s, lx, ly, h, opt));
     },
     /** Is this box on the sheet, under its heading, and off everything placed before? */
     open: (b) => onSheet(b) && !S.taken.some((t) => overlap(t, b)),
     taken: [],
+    marks: [],
     welds: [],
     /**
      * An AWS weld symbol with its arrow at tip (paper mm); dir 1 = the reference line runs right, −1 left, the other way or higher where that spot is taken.
@@ -220,15 +223,21 @@ function sheetBuilder() {
       const se = pjp?.depth ? tenthText(pjp.depth) + '(' + (pjp.throat ? tenthText(pjp.throat) : '?') + ')' : '', sw = se ? textWidth(se, 2) + 1 : 0;
       const fillet = !cjp && !pjp && !(pending && !size), note = [cjp ? 'CJP' : '', pending ? t('sheet.weld.tbd') : '', tail].filter(Boolean).join(' ');
       const run = g ? 10 + gw + sw : fillet ? 14 : 6, far = reach + run + (note ? 3.2 + textWidth(note, 2) : 0), over = g?.double ? 7 : g || (both && fillet) ? 3.2 : note ? 2 : 0.5;
-      const box = (d, up) => ({ x0: tip[0] + Math.min(d * reach, d * far) - 0.5, x1: tip[0] + Math.max(d * reach, d * far) + 0.5, y0: tip[1] + up - (g ? 7 : 3.2), y1: tip[1] + up + over });
-      const ups = [...(g ? [] : [6]), 9.5, 13, 16.5, 20].map((up) => up + lift), ways = ups.flatMap((up) => [[want, up], [-want, up]]);
-      const spot = (f, d, u) => ({ x0: tip[0] + d * reach * f, x1: tip[0] + d * reach * f, y0: tip[1] + u * f, y1: tip[1] + u * f });   // a point of the leader
-      const through = (d, u) => [0.2, 0.4, 0.6, 0.8].some((f) => S.taken.some((t) => overlap(t, spot(f, d, u))));
-      let open = ways.filter(([d, u]) => S.open(box(d, u)));
-      if (!open.length) open = [23.5, 27, 30.5, 34].flatMap((up) => [[want, up + lift], [-want, up + lift]]).filter(([d, u]) => S.open(box(d, u)));   // a crowded joint: higher still, not over another symbol
-      // MutinyBIM change: its figures keep off the lines drawn too, where there is such a place
-      const struck = (d, u) => { const b = box(d, u); return [...itemsNear(S, tip[0] + d * (reach + run / 2), tip[1] + u, run)].some((q) => q.k === 'line' && crossesBox(q.p, q.q, { ...b, x0: Math.max(b.x0, Math.min(tip[0] + d * reach, tip[0] + d * far)), x1: Math.min(b.x1, Math.max(tip[0] + d * reach, tip[0] + d * far)) })); };
-      const [dir, up] = open.find(([d, u]) => !through(d, u) && !struck(d, u)) || open.find(([d, u]) => !through(d, u)) || open.find(([d, u]) => !struck(d, u)) || open[0] || ways[0];
+      // MutinyBIM change: every place around the arrow is weighed, near and far: on the sheet and off what is there first, then its figures off the
+      // lines drawn, its leader off the marks and off the rest, then the usual side and the shortest leader. It was the first free place.
+      const box = (d, up, r = 0) => ({ x0: tip[0] + Math.min(d * (reach + r), d * (far + r)) - 0.5, x1: tip[0] + Math.max(d * (reach + r), d * (far + r)) + 0.5, y0: tip[1] + up - (g ? 7 : 3.2), y1: tip[1] + up + over });
+      const spot = (f, d, u, r = 0) => ({ x0: tip[0] + d * (reach + r) * f, x1: tip[0] + d * (reach + r) * f, y0: tip[1] + u * f, y1: tip[1] + u * f });   // a point of the leader
+      const near = itemsNear(S, tip[0], tip[1] + 17 + lift, reach + far + 24);
+      const lines = [...near].filter((q) => q.k === 'line');
+      const cost = (d, u, r) => {
+        const b = box(d, u, r), knee = [tip[0] + d * (reach + r), tip[1] + u];
+        return (S.open(b) ? 0 : 1000) + (lines.some((q) => crossesBox(q.p, q.q, b)) ? 300 : 0) + (S.marks.some((m) => crossesBox(tip, knee, m)) ? 300 : 0)
+          + ([0.2, 0.4, 0.6, 0.8].some((f) => S.taken.some((t) => overlap(t, spot(f, d, u, r)))) ? 40 : 0) + (d === want ? 0 : 3) + u - lift + r * 1.5;
+      };
+      let best = null;
+      for (const u of [...(g ? [] : [6]), 9.5, 13, 16.5, 20, 23.5, 27, 30.5, 34].map((v) => v + lift)) for (const r of [0, 4, 8, 12, 16]) for (const d of [want, -want]) { const c = cost(d, u, r); if (!best || c < best.c) best = { c, d, u, r }; }
+      const dir = best.d, up = best.u;
+      reach += best.r;
       const kx = tip[0] + dir * reach, ky = tip[1] + up;                 // the leader's knee = the reference line's start
       const ll = Math.hypot(kx - tip[0], ky - tip[1]), jog = (f, o) => [tip[0] + (kx - tip[0]) * f - (ky - tip[1]) / ll * o, tip[1] + (ky - tip[1]) * f + (kx - tip[0]) / ll * o];
       S.P(g ? [tip, jog(0.84, 0.8), jog(0.7, -0.8), [kx, ky]] : [tip, [kx, ky]], { w: 0.18 });   // a broken leader: only the part the arrow comes from is beveled
@@ -335,10 +344,13 @@ function itemsNear(S, x, y, R) {
  */
 function leaderSpot(S, s, h, ats, clearLines, reach) {
   const far = reach + textWidth(s, h) + 2, taken = S.taken.filter((t) => ats.some((q) => t.x0 < q[0] + far && t.x1 > q[0] - far && t.y0 < q[1] + far && t.y1 > q[1] - far));
+  const plain = [{}, { align: 'right' }].map((o) => textBox(s, 0, 0, h, o)), moved = (b, x, y) => ({ x0: b.x0 + x, x1: b.x1 + x, y0: b.y0 + y, y1: b.y1 + y });   // MutinyBIM change: the same places in a fraction of the time
   for (let r = 5; r <= reach; r += 1.5) for (const at of ats) for (let i = 0; i < 24; i++) {
     const a = (i + 0.5) * Math.PI / 12, end = [at[0] + r * Math.cos(a), at[1] + r * Math.sin(a)], right = end[0] >= at[0];
-    const x = end[0] + (right ? 0.6 : -0.6), y = end[1] - 0.36 * h, o = right ? {} : { align: 'right' }, b = textBox(s, x, y, h, o);
-    if (b.x0 < AREA.x0 || b.x1 > AREA.x1 || b.y0 < AREA.y0 || b.y1 > AREA.y1 || taken.some((t) => overlap(t, b) || (crossesBox(at, end, t) && !overlap(t, { x0: at[0] - 0.01, x1: at[0] + 0.01, y0: at[1] - 0.01, y1: at[1] + 0.01 })))) continue;
+    const x = end[0] + (right ? 0.6 : -0.6), y = end[1] - 0.36 * h, o = right ? {} : { align: 'right' }, b = moved(plain[right ? 0 : 1], x, y);
+    if (b.x0 < AREA.x0 || b.x1 > AREA.x1 || b.y0 < AREA.y0 || b.y1 > AREA.y1 || taken.some((t) => overlap(t, b))) continue;
+    const way = { x0: Math.min(at[0], end[0]), x1: Math.max(at[0], end[0]), y0: Math.min(at[1], end[1]), y1: Math.max(at[1], end[1]) };
+    if (taken.some((t) => (t.x0 <= way.x1 && t.x1 >= way.x0 && t.y0 <= way.y1 && t.y1 >= way.y0 && crossesBox(at, end, t) && !overlap(t, { x0: at[0] - 0.01, x1: at[0] + 0.01, y0: at[1] - 0.01, y1: at[1] + 0.01 })))) continue;
     if (clearLines && linesAt(S, s, x, y, h, o, 0.7)) continue;   // the margin keeps it from fitting inside another part
     return { x, y, o, at, end, r };
   }
@@ -668,7 +680,7 @@ function drawPrims(S, prims, M, s) {
       // half the width the part is drawn with across its axis, then 1.2 mm clear; either side, then along it
       const nx = -Math.sin(ang), ny = Math.cos(ang), tx = Math.cos(ang), ty = Math.sin(ang);
       const half = pr.arc ? pr.across / s / 2 : pr.part ? Math.max(...prims.flatMap((q, i) => (q.part === pr.part ? mapped[i] : [])).map((q) => Math.abs((q[0] - a[0]) * nx + (q[1] - a[1]) * ny))) : 0;
-      const off = Math.min(half, 6) + 1.2;
+      const off = (half < 9.6 ? half : 6) + 1.2;   // MutinyBIM change: a mark that would stand on the part's own edge goes past it
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const at = (k) => (pr.arc ? M(pr.arc[Math.round((k + 0.5) * (pr.arc.length - 1))]) : [(a[0] + b[0]) / 2 + tx * k * len, (a[1] + b[1]) / 2 + ty * k * len]);   // a rolled part's label goes along its arc
       const cands = [];
@@ -698,7 +710,7 @@ function gridBubble(S, c, label) {
 function fit(bbox, m) {
   const W = bbox.x1 - bbox.x0, H = bbox.y1 - bbox.y0;
   const roomW = AREA.x1 - AREA.x0 - m.l - m.r, roomH = AREA.y1 - AREA.y0 - m.b - m.t;
-  const s = SCALES.find((n) => W / n <= roomW && H / n <= roomH) || SCALES[SCALES.length - 1];
+  const s = scaleSteps(METRIC_SCALES).find((n) => W / n <= roomW && H / n <= roomH) || scaleSteps(METRIC_SCALES).at(-1);
   const ox = AREA.x0 + m.l + (roomW - W / s) / 2 - bbox.x0 / s, oy = AREA.y0 + m.b + (roomH - H / s) / 2 - bbox.y0 / s;
   return { s, M: ([x, y]) => [ox + x / s, oy + y / s] };
 }
@@ -734,7 +746,7 @@ export function planSheet(state, built, marks, level, i) {
   if (gx.length > 1) S.chainH(gx.map((g) => g.at), (v) => M([v, 0])[0], py1 + 19, py1 + 15, 7, 'grids');
   if (gy.length > 1) S.chainV(gy.map((g) => g.at), (v) => M([0, v])[1], px0 - 19, px0 - 15, -7, 'grids');
   drawPrims(S, prims, M, s);
-  S.T(t('sheet.plan.title', { level: level.name }) + ' (' + (level.z >= 0 ? '+' : '') + lenText(level.z) + ')  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
+  S.T(t('sheet.plan.title', { level: level.name }) + ' (' + levelText(level.z) + ')  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
   S.T(t('sheet.plan.sub', { below: lenText(below), above: lenText(above) }), AREA.x0 + 2, AREA.y1 + 3.5, 2);
   return { id: 'plan:' + level.name, kind: 'plan', title: t('sheet.plan.title', { level: level.name }), scale: ratio(s), S, sortKey: i, at: { M, lo: view.lo, hi: view.hi } };
 }
@@ -767,7 +779,7 @@ export function elevationSheet(state, built, marks, grid, axis, i) {
     S.P([[px0 - 4, y], [px1 + 8, y]], STYLE.level);
     S.P([[px1 + 8, y], [px1 + 10.5, y + 2.5], [px1 + 5.5, y + 2.5]], { w: 0.25, closed: true });
     S.label(l.name, px1 + 12, y + 0.8, 2.5, { bold: true });
-    S.T((l.z >= 0 ? '+' : '') + fmt(l.z), px1 + 12, y - 2.8, 2.2);
+    S.T(levelText(l.z), px1 + 12, y - 2.8, 2.2); S.taken.push(textBox(levelText(l.z), px1 + 12, y - 3.4, 3.4));   // MutinyBIM change: levelText, and marks keep off it
   }
   if (cross.length > 1) S.chainH(cross.map((g) => g.at), (v) => M([v, 0])[0], py0 - 12, py0 - 4, -7, 'grids');
   if (levels.length > 1) S.chainV(levels.map((l) => l.z), (v) => M([0, v])[1], px0 - 14, px0 - 5, -7, 'levels');
@@ -834,7 +846,7 @@ function view3d(S, G) {
   const N = norm(add(add(mul(x, -0.55), front), mul(up, 0.6))), U = norm(sub(up, mul(N, dot(up, N)))), R = cross(U, N), o = f.o;
   const solids = [main, ...subs].map(partSolid);   // as it leaves the shop: its bolts and rods are put in on site
   const pts = solids.flatMap((s) => s.faces.flatMap((q) => q.loops[0])).map((p) => sub(p, o)), at = (d) => { const v = pts.map((p) => dot(p, d)); return [Math.min(...v), Math.max(...v)]; };
-  const [x0, x1] = at(R), [y0, y1] = at(U), w = x1 - x0, h = y1 - y0, scaleFor = (rw, rh) => SCALES.find((n) => w / n <= rw - 8 && h / n <= rh - 13);
+  const [x0, x1] = at(R), [y0, y1] = at(U), w = x1 - x0, h = y1 - y0, scaleFor = (rw, rh) => scaleSteps(METRIC_SCALES).find((n) => w / n <= rw - 8 && h / n <= rh - 13);
   const boxes = S.items.map((it) => {
     if (it.k === 'text') return textBox(it.s, it.x, it.y, it.h, it);
     if (it.k === 'circle') return { x0: it.c[0] - it.r, x1: it.c[0] + it.r, y0: it.c[1] - it.r, y1: it.c[1] + it.r };
@@ -950,11 +962,13 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
   // a plate inside the member's outline has its mark above the member, not over its lines; a welded one leaves the arrow's side free
   const welded = new Set(G.welds.flatMap((w) => w.between)), xMidPaper = (X(ex[0]) + X(ex[1])) / 2;
   const opens = (ids) => { const w = G.welds.find((x) => x.open && ids.some((id) => x.between.includes(id))), k = w ? dot(w.open, main.frame.x) : 0; return Math.abs(k) > 0.7 ? Math.sign(k) : 0; };   // the way along the member a part's groove weld opens to: its arrow comes from there
+  // MutinyBIM change: the holes come first and marks and weld symbols keep off the other plates, so nothing is written over a plate it does not name
+  drawHoles(S, holes, 0, 2, 1, X, Yf, 1 / nv);
+  for (const b of boxes) { const pts = projBox(b, 0, 2, X, Yf), at = (i) => pts.map((q) => q[i]); if (Math.max(...at(1)) > Yf(h2) + 1) S.taken.push({ x0: Math.min(...at(0)) + 0.3, x1: Math.max(...at(0)) - 0.3, y0: Math.max(Yf(h2), Math.min(...at(1))) + 0.3, y1: Math.max(...at(1)) - 0.3 }); }
   for (const q of places.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.y, y: !face && q.y < Yf(h2) + 0.1 && q.y > Yf(-h2) ? Yf(h2) : q.y, side: !q.ids.some((id) => welded.has(id)) ? 0 : -opens(q.ids) || (q.x <= xMidPaper ? -1 : 1) });
   // a face-on main plate carries its mark inside its face (above it sits the flange's)
   if (face) { const a = main.outline ? corners.filter((q) => q[0] < 0.5).map((q) => q[1]) : [-h2, h2]; S.label(mainMark, X(L * 0.7), Yf((Math.min(...a) + (a.length ? Math.max(...a) : h2)) / 2), 2.6, { align: 'center', bold: true }); }
   else S.marksAt([mainMark], { x: X((ex[0] + ex[1]) / 2), top: Yf(ev[1]) + 0.5 }, 2.6, { bold: true });
-  drawHoles(S, holes, 0, 2, 1, X, Yf, 1 / nv);
   // weld symbols: at each welded part's joint with the main part (the top corner where they meet), one per part
   for (const w of [...G.welds.filter((x) => x.open), ...G.welds.filter((x) => !x.open)]) {   // a groove's symbol is the larger: it finds its place first
     const b = boxes.find((bx) => w.between.includes(bx.part.id));
@@ -1079,7 +1093,7 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
     sideRow(S, uniq([vy0, vy1, ...seen.map((h) => h.c[2])]), V, U(ux0) - 7, U(ux0) - 1, 'end');
     S.track.using(null);
     const name = end === 'section' ? t('sheet.view.section') : end === 'start' ? t('sheet.view.end-start') : t('sheet.view.end-end', { x: lenText(L) });
-    S.T(name + '  ' + ratio(ne), cx, V(vy1) + 4, 2.3, { bold: true, align: 'center' });
+    S.T(name + '  ' + ratio(ne), cx, V(vy1) + (ftin() ? 7 : 4), 2.3, { bold: true, align: 'center' });   // MutinyBIM change: a scale in inches is longer, so the name stands clear of the row beside the view
   });
 
   // ---- part list, loose bolts, welds ----
@@ -1349,7 +1363,7 @@ export function fieldSheets(state, built, marks, types = fieldTypes(state, built
       for (const p of g.plates) { const m = marks.partMark.get(p.id) + '  ' + plateText(p.profileName) + ' x ' + lenText(p.length) + '  ' + p.material; pl.set(m, (pl.get(m) || 0) + 1); }
       for (const [m, n] of pl) notes.push(n + ' × ' + m);
       const wide = views.reduce((w, v) => w + v.win[1] - v.win[0], 0), high = Math.max(...views.map((v) => v.win[3] - v.win[2]));
-      const most = g.shopWelds.length ? 8 : 5, foot = 3.4 * Math.min(most, notes.length) + 5, n = SCALES.find((q) => wide / q <= cw - 10 - 18 * views.length && high / q <= ch - 26 - foot) || SCALES[SCALES.length - 1];
+      const most = g.shopWelds.length ? 8 : 5, foot = 3.4 * Math.min(most, notes.length) + 5, n = scaleSteps(METRIC_SCALES).find((q) => wide / q <= cw - 10 - 18 * views.length && high / q <= ch - 26 - foot) || scaleSteps(METRIC_SCALES).at(-1);
       scales.add(n);
       const name = 'D' + (k * per + i + 1), where = g.places.map((p) => p.a + '–' + p.b + (p.n > 1 ? ' ×' + p.n : ''));
       let list = '', shown = 0;
@@ -1419,7 +1433,7 @@ export function anchorDiagonals(grids) {
  * and figured where there is room, and a note gives the one from corner to corner: equal diagonals mean a square
  * layout. Null when there are no base plates.
  */
-export function anchorSheet(state, built, marks, i) {
+export function anchorSheets(state, built, marks, i) {
   const conns = state.connections.filter((c) => c.type === 'baseplate');
   const groups = [];
   for (const c of conns) {
@@ -1429,23 +1443,32 @@ export function anchorSheet(state, built, marks, i) {
     const p = c.params;
     groups.push({ c, plate, col, rods, p, top: Math.max(...rods.map((r) => r.head[2])) - p.projection });
   }
-  if (!groups.length) return null;
+  if (!groups.length) return [];
   // marks: rods by (diameter, length, projection, embedment, grade); patterns by (sx, sy, plate size, rods)
-  const rodKey = (g) => [g.p.rodD, g.rods[0].length, g.p.projection, g.p.embed, g.p.grade].join('|');
-  const patKey = (g) => [g.p.sx, g.p.sy, g.plate.profileName, g.plate.length, g.rods.length, g.p.hole].join('|');
+  const same = (v) => Number(v.toFixed(3));   // MutinyBIM change: like bases stay one pattern whatever the last digit of a length, and the grout has a column
+  const rodKey = (g) => [g.p.rodD, same(g.rods[0].length), g.p.projection, g.p.embed, g.p.grade, g.p.grout || 0].join('|');
+  const patKey = (g) => [g.p.sx, g.p.sy, g.plate.profileName, same(g.plate.length), g.rods.length, g.p.hole].join('|');
   const rodMark = new Map(), patMark = new Map();
   for (const g of groups) { if (!rodMark.has(rodKey(g))) rodMark.set(rodKey(g), 'R' + (rodMark.size + 1)); if (!patMark.has(patKey(g))) patMark.set(patKey(g), 'BP' + (patMark.size + 1)); }
   const gx = state.grids.x, gy = state.grids.y;
   const near = (list, v) => list.reduce((b, g) => (!b || Math.abs(g.at - v) < Math.abs(b.at - v) ? g : b), null);
   const where = (g) => { const x = near(gx, g.col.start[0]), y = near(gy, g.col.start[1]); return x && y && Math.abs(x.at - g.col.start[0]) < 0.5 && Math.abs(y.at - g.col.start[1]) < 0.5 ? y.label + '/' + x.label : '(' + lenText(g.col.start[0]) + ', ' + lenText(g.col.start[1]) + ')'; };
 
+  // MutinyBIM change: as many sheets as the rows of the table need, with one set of rod and pattern marks
+  const room = (list) => (AREA.y1 - AREA.y0 - 14 - 34.4 - 40 * new Set(list.map(patKey)).size) / 4.4 - 2 - new Set(list.map(rodKey)).size - list.length, pages = [];
+  for (const g of [...groups].sort((a, b) => where(a).localeCompare(where(b), 'en', { numeric: true }))) { const last = pages[pages.length - 1]; if (last && room([...last, g]) >= 0) last.push(g); else pages.push([g]); }
+  return pages.map((page, n) => anchorPage(state, marks, { groups: page, rodKey, patKey, rodMark, patMark, where, gx, gy }, i + n, pages.length > 1 ? ' ' + (n + 1) + ' / ' + pages.length : ''));
+}
+
+function anchorPage(state, marks, { groups, rodKey, patKey, rodMark: rodMarks, patMark: patMarks, where, gx, gy }, i, of) {
+  const rodMark = new Map([...rodMarks].filter(([k]) => groups.some((g) => rodKey(g) === k))), patMark = new Map([...patMarks].filter(([k]) => groups.some((g) => patKey(g) === k)));
   const S = sheetBuilder();
   frameOfSheet(S);
   // tables on the right, the plan in what is left of the drawing area
-  const rodRows = [[t('dwg.anchor.col.mark'), t('dwg.anchor.col.qty'), t('dwg.anchor.col.dia'), t('dwg.anchor.col.length'), t('dwg.anchor.col.proj'), t('dwg.anchor.col.embed'), t('dwg.anchor.col.grade')]];
-  for (const [k, m] of rodMark) { const [d, len, pr, em, gr] = k.split('|'); rodRows.push([m, String(groups.filter((g) => rodKey(g) === k).reduce((t, g) => t + g.rods.length, 0)), sizeText(d), sizeText(len), sizeText(pr), sizeText(em), gr]); }
+  const rodRows = [[t('dwg.anchor.col.mark'), t('dwg.anchor.col.qty'), t('dwg.anchor.col.dia'), t('dwg.anchor.col.length'), t('dwg.anchor.col.proj'), t('dwg.anchor.col.embed'), t('dwg.anchor.col.grout'), t('dwg.anchor.col.grade')]];
+  for (const [k, m] of rodMark) { const [d, len, pr, em, gr, gt] = k.split('|'); rodRows.push([m, String(groups.filter((g) => rodKey(g) === k).reduce((t, g) => t + g.rods.length, 0)), sizeText(d), sizeText(len), sizeText(pr), sizeText(em), sizeText(gt), gr]); }
   const bpRows = [[t('dwg.anchor.col.grid'), t('dwg.anchor.col.column'), t('dwg.anchor.col.pattern'), t('dwg.anchor.col.plate'), t('dwg.anchor.col.rods'), t('dwg.anchor.col.top')]];
-  for (const g of [...groups].sort((a, b) => where(a).localeCompare(where(b), 'en', { numeric: true }))) bpRows.push([where(g), marks.asmMark.get(marks.asmOf.get(g.col.id)) || '', patMark.get(patKey(g)), plateText(g.plate.profileName) + ' x ' + lenText(g.plate.length), g.rods.length + ' ' + rodMark.get(rodKey(g)), (g.top >= 0 ? '+' : '') + lenText(g.top)]);
+  for (const g of [...groups].sort((a, b) => where(a).localeCompare(where(b), 'en', { numeric: true }))) bpRows.push([where(g), marks.asmMark.get(marks.asmOf.get(g.col.id)) || '', patMark.get(patKey(g)), plateText(g.plate.profileName) + ' x ' + lenText(g.plate.length), g.rods.length + ' ' + rodMark.get(rodKey(g)), levelText(g.top)]);
   const colW = (rows) => rows[0].map((_, c) => Math.max(...rows.map((r) => textWidth(r[c], 2.2, true))) + 3);
   const wR = colW(rodRows), wB = colW(bpRows);
   const tableW = Math.max(wR.reduce((a, b) => a + b, 0), wB.reduce((a, b) => a + b, 0));
@@ -1461,16 +1484,16 @@ export function anchorSheet(state, built, marks, i) {
     });
     return y - 4;
   };
-  let ty = AREA.y1 - 2;
+  let ty = AREA.y1 - 10;   // MutinyBIM change: under the label at the top right corner
   // typical pattern details, then the schedules
   // pattern details get what the schedules leave (at most 70 mm tall each, none under 30)
   const diags = anchorDiagonals(state.grids);
   const tablesH = (rodRows.length + bpRows.length) * 4.4 + 2 * 9 + (diags ? 16.4 : 10);   // the notes under them: two lines, four with diagonals
-  const detW = Math.max(tableW, 70), detH = Math.min(70, (AREA.y1 - AREA.y0 - 6 - tablesH) / patMark.size - 10);
+  const detW = Math.max(tableW, 70), detH = Math.min(70, (AREA.y1 - AREA.y0 - 14 - tablesH) / patMark.size - 10);
   for (const [k, pm] of patMark) {
     const g = groups.find((x) => patKey(x) === k);
     if (detH < 30) break;
-    const cx = tx0 + detW / 2, cy = ty - 6 - detH / 2;
+    const cx = tx0 + detW / 2 + 6, cy = ty - 6 - detH / 2;
     const pl = hull(boxCorners(g.plate).map((w) => [w[0], w[1]]));
     const cc = [g.col.start[0], g.col.start[1]];
     const ext = Math.max(...pl.map((q) => Math.max(Math.abs(q[0] - cc[0]), Math.abs(q[1] - cc[1])))) * 2 + 60;
@@ -1484,15 +1507,15 @@ export function anchorSheet(state, built, marks, i) {
     for (const r of g.rods) { const q = D([r.head[0], r.head[1]]); S.C(q, Math.max(0.5, g.p.rodD / 2 / n), { w: 0.3 }); }
     const px = pl.map((q) => q[0]), py = pl.map((q) => q[1]);
     S.chainH(uniq([Math.min(...px), ...xs, Math.max(...px)]), (v) => D([v, 0])[0], cy - half - 3, D([0, Math.min(...py)])[1] - 1, -5, 'anchor');
-    S.chainV(uniq([Math.min(...py), ...ys, Math.max(...py)]), (v) => D([0, v])[1], cx - half - 3, D([Math.min(...px), 0])[0] - 1, -5, 'anchor');
+    S.chainV(uniq([Math.min(...py), ...ys, Math.max(...py)]), (v) => D([0, v])[1], cx - half - 12, D([Math.min(...px), 0])[0] - 1, -5, 'anchor');   // MutinyBIM change: clear of the row below
     S.T(pm + '  ' + ratio(n), tx0, ty, 2.6, { bold: true });
-    S.T(t('dwg.anchor.typical', { n: g.rods.length, mark: rodMark.get(rodKey(g)), hole: lenText(g.p.hole) }), tx0 + 22, ty, 2.1);
+    S.T(t('dwg.anchor.typical', { n: g.rods.length, mark: rodMark.get(rodKey(g)), hole: lenText(g.p.hole) }), ftin() ? tx0 : tx0 + 22, ftin() ? ty - 3.6 : ty, 2.1);   // MutinyBIM change: under a scale in inches
     ty -= detH + 10;
   }
   ty = drawTable(rodRows, wR, t('dwg.anchor.rods'), ty);
   ty = drawTable(bpRows, wB, t('dwg.anchor.plates'), ty);
   S.T(t('dwg.anchor.note1'), tx0, ty, 1.9);
-  S.T(t('dwg.anchor.note2'), tx0, ty - 3.2, 1.9);
+  S.T(t(groups.some((g) => where(g).startsWith('(')) ? 'dwg.anchor.note2.free' : 'dwg.anchor.note2'), tx0, ty - 3.2, 1.9);
   if (diags) {
     const { from, to, d } = diags.overall;
     S.T(t('dwg.anchor.note3'), tx0, ty - 6.4, 1.9);
@@ -1531,12 +1554,12 @@ export function anchorSheet(state, built, marks, i) {
     const at = (p, q, k) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
     for (const [p, q] of [[a, c], [[a[0], c[1]], [c[0], a[1]]]]) S.P([at(p, q, 0.08), at(p, q, 0.92)], STYLE.center);
     const rot = Math.atan2(c[1] - a[1], c[0] - a[0]), off = [-Math.sin(rot) * 0.7, Math.cos(rot) * 0.7];
-    S.labelFree(fmt(b.d), [0.72, 0.28, 0.64, 0.36].map((k) => { const q = at(a, c, k); return [q[0] + off[0], q[1] + off[1], { align: 'center', rot }]; }));
+    S.labelFree(lenText(b.d), [0.72, 0.28, 0.64, 0.36].map((k) => { const q = at(a, c, k); return [q[0] + off[0], q[1] + off[1], { align: 'center', rot }]; }));
   }
   const lowest = Math.min(...groups.map((g) => g.top));
-  S.T(t('dwg.anchor.title') + '  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
-  S.T(t('dwg.anchor.sub', { z: (lowest >= 0 ? '+' : '') + fmt(lowest) }), AREA.x0 + 2, AREA.y1 + 3.5, 2);
-  return { id: 'anchor', kind: 'anchor', title: t('dwg.anchor.title'), scale: ratio(s), S, sortKey: i, rods: { marks: [...rodMark.values()], count: groups.reduce((t, g) => t + g.rods.length, 0), rows: rodRows, plates: bpRows } };
+  S.T(t('dwg.anchor.title') + of + '  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
+  S.T(t('dwg.anchor.sub', { z: levelText(lowest) }), AREA.x0 + 2, AREA.y1 + 3.5, 2);
+  return { id: of ? 'anchor:' + (i + 1) : 'anchor', kind: 'anchor', title: t('dwg.anchor.title') + of, scale: ratio(s), S, sortKey: i, rods: { marks: [...rodMark.values()], count: groups.reduce((t, g) => t + g.rods.length, 0), rows: rodRows, plates: bpRows } };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1547,10 +1570,10 @@ export function modelRef(state) {
 }
 
 /** Every GA plan and elevation, then every assembly drawing, with title blocks. */
-export function drawingSet(state, built, marks, { dims = null, date = '', paper = DEFAULT_PAPER, block = 'corner', hiddenLines = true, asm3d = true, asmDims = 'all', titleBlock: ptb = null, office = [], only = null } = {}) {   // MutinyBIM change: `only`, the kinds of sheet to make ('plan', 'elevation', 'anchor', 'field', 'assembly', 'stair')   // ptb: the project's title block { use, project, client, drawnBy, revision, date, labels } (SC.7); office: the office's fields (office.js)
+export function drawingSet(state, built, marks, { dims = null, date = '', paper = DEFAULT_PAPER, block = 'corner', hiddenLines = true, asm3d = true, asmDims = 'all', titleBlock: ptb = null, office = [], only = null, ref = null, numberOf = null, joints = null } = {}) {   // MutinyBIM change: `only`, the kinds of sheet to make ('plan', 'elevation', 'anchor', 'field', 'assembly', 'stair'), `ref`, the caller's own words for the model, `numberOf`, a sheet's drawing number, and `joints`, the field connections already sorted into kinds   // ptb: the project's title block { use, project, client, drawnBy, revision, date, labels } (SC.7); office: the office's fields (office.js)
   usePaper(paper, block);
   HIDDEN = hiddenLines; ASM_3D = asm3d; ASM_DIMS = asmDims;
-  try { return withDims(dims ?? dimStyle(), () => makeSet(state, built, marks, date, ptb, officeWords(office), only)); } finally { usePaper(DEFAULT_PAPER); HIDDEN = true; ASM_3D = true; ASM_DIMS = 'all'; }
+  try { return withDims(dims ?? dimStyle(), () => makeSet(state, built, marks, date, ptb, officeWords(office), only, ref, numberOf, joints)); } finally { usePaper(DEFAULT_PAPER); HIDDEN = true; ASM_3D = true; ASM_DIMS = 'all'; }
 }
 
 /**
@@ -1590,14 +1613,28 @@ function revisionClouds(S, prints, base) {
     if (base.parts[g.key] !== undefined && base.parts[g.key] === prints.get(g.key)) continue;
     (byKey.get(g.key) || byKey.set(g.key, []).get(g.key)).push(g);
   }
-  const clouds = [];
+  const clouds = [], words = S.items.filter((q) => q.k === 'text').map((q) => textBox(q.s, q.x, q.y, q.h, q));
   for (const [key, list] of byKey) for (const g of list) {
     const pad = 2.5;
     const b = { x0: Math.max(AREA.x0, g.x0 - pad), y0: Math.max(11, g.y0 - pad), x1: Math.min(SHEET.w - 11, g.x1 + pad), y1: Math.min(SHEET.h - 11, g.y1 + pad) };
     if (clouds.some((c) => c.key === key && c.x0 <= b.x0 + 0.1 && c.y0 <= b.y0 + 0.1 && c.x1 >= b.x1 - 0.1 && c.y1 >= b.y1 - 0.1)) continue;
+    // MutinyBIM change: the cloud goes round the words at its edge, and its triangle stands where nothing is drawn
+    for (let n = 0; n < 24; n++) {
+      const r = 1.6, hit = (side) => words.filter((t) => overlap(t, side));
+      const L = hit({ ...b, x0: b.x0 - r, x1: b.x0 + 0.4 }), R = hit({ ...b, x0: b.x1 - 0.4, x1: b.x1 + r }), D = hit({ ...b, y0: b.y0 - r, y1: b.y0 + 0.4 }), U = hit({ ...b, y0: b.y1 - 0.4, y1: b.y1 + r });
+      if (!L.length && !R.length && !D.length && !U.length) break;
+      const was = { ...b };
+      if (D.length) b.y0 = Math.max(11, Math.min(...D.map((t) => t.y0)) - 0.5);
+      if (U.length) b.y1 = Math.min(SHEET.h - 11, Math.max(...U.map((t) => t.y1)) + 0.5);
+      if (L.length && !D.length && !U.length) b.x0 = Math.max(AREA.x0, Math.min(...L.map((t) => t.x0)) - 0.5);
+      if (R.length && !D.length && !U.length) b.x1 = Math.min(SHEET.w - 11, Math.max(...R.map((t) => t.x1)) + 0.5);
+      if (['x0', 'y0', 'x1', 'y1'].every((k) => was[k] === b[k])) break;
+    }
     S.P(cloudPath(b), { w: 0.3, closed: true });
     // the revision triangle at the cloud's top right corner
-    const tx = b.x1, ty = b.y1 + 0.6;
+    const wide = b.x1 - b.x0, spots = [b.y1 + 1.6, b.y0 - 6.8].flatMap((y) => [1, 0.97, 0.94, 0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0].map((q) => [b.x0 + wide * q, y]));
+    const [tx, ty] = spots.find(([x, y]) => { const t = { x0: x - 2.8, x1: x + 2.8, y0: y - 0.2, y1: y + 4.8 }; return onSheet(t) && !words.some((w) => overlap(w, t)) && ![...itemsNear(S, x, y + 2.3, 4)].some((q) => q.k === 'line' && crossesBox(q.p, q.q, t)); }) || spots[0];
+    words.push({ x0: tx - 2.8, x1: tx + 2.8, y0: ty - 0.2, y1: ty + 4.8 });
     S.P([[tx - 2.6, ty], [tx + 2.6, ty], [tx, ty + 4.5]], { w: 0.25, closed: true });
     S.T(base.rev, tx, ty + 0.9, 2, { align: 'center' });
     clouds.push({ key, ...b });
@@ -1658,18 +1695,17 @@ function detailRefs(r, joints) {
   for (let k = n0; k < S.items.length; k++) S.items[k].ref = true;
 }
 
-function makeSet(state, built, marks, date, ptb, office, only) {
+function makeSet(state, built, marks, date, ptb, office, only, given, numberOf, sorted) {
   const wanted = (kind) => !only || only.includes(kind);
-  const ref = modelRef(state);
+  const ref = given || modelRef(state);
   const raw = [];
   if (wanted('plan')) [...state.levels].sort((a, b) => a.z - b.z).forEach((lv, i) => { const s = planSheet(state, built, marks, lv, i); if (s) raw.push(s); });
   if (wanted('elevation')) for (const g of state.grids.y) { const s = elevationSheet(state, built, marks, g, 'y'); if (s) raw.push(s); }
   if (wanted('elevation')) for (const g of state.grids.x) { const s = elevationSheet(state, built, marks, g, 'x'); if (s) raw.push(s); }
-  const anchor = wanted('anchor') ? anchorSheet(state, built, marks, raw.length) : null;
-  if (anchor) raw.push(anchor);
-  const joints = wanted('field') ? fieldTypes(state, built, marks) : [];
+  if (wanted('anchor')) raw.push(...anchorSheets(state, built, marks, raw.length));
+  const joints = sorted || (wanted('field') ? fieldTypes(state, built, marks) : []);
   if (wanted('field')) raw.push(...fieldSheets(state, built, marks, joints));
-  if (wanted('field')) for (const r of raw) if (r.kind === 'plan') detailRefs(r, joints);
+  for (const r of raw) if (r.kind === 'plan') detailRefs(r, joints);
   const nGa = raw.length;
   if (wanted('assembly')) for (const a of marks.assemblies) if (!only || a.members.length > 1) raw.push(assemblySheet(built, marks, a, undefined, state.edgeWelds || []));
   if (wanted('stair')) for (const st of state.stairs || []) if (st.gen && built.byId.has(st.id + '.f1stringerL')) raw.push(stairSheet(state, built, marks, st, raw.length));   // 0.10 SU.1814c
@@ -1679,7 +1715,7 @@ function makeSet(state, built, marks, date, ptb, office, only) {
   const sheets = raw.map((r, k) => {
     const ed = applyEdits(r.S, r.S.track.groups, edits.get(r.id) || [], r.S.track.frames);
     if (ed.items !== r.S.items) { r.S.items.splice(0, r.S.items.length, ...ed.items); r.S.dims.splice(0, r.S.dims.length, ...ed.dims); }
-    const number = r.kind === 'assembly' ? 'A-' + r.id.slice('assembly:'.length) : r.kind === 'stair' ? 'ST-' + (marks.asmMark.get(r.id.slice('stair:'.length) + '.f1stringerL') || r.id.slice('stair:'.length)) : 'GA-' + String(k + 1).padStart(2, '0');
+    const number = numberOf?.(r) || (r.kind === 'assembly' ? 'A-' + r.id.slice('assembly:'.length) : r.kind === 'stair' ? 'ST-' + (marks.asmMark.get(r.id.slice('stair:'.length) + '.f1stringerL') || r.id.slice('stair:'.length)) : 'GA-' + String(k + 1).padStart(2, '0'));
     const hash = contentHash(r.S.items.filter((q) => !q.ref));
     const log = (state.issues || []).filter((x) => x.sheet === r.id);
     const rev = log.length ? log[log.length - 1].rev : '';

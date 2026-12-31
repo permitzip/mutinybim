@@ -32,8 +32,8 @@ export function spacings(vals, group = dimStyle().group) {
     const d = vals[i] - vals[i - 1];
     let j = i;
     while (j + 1 < vals.length && Math.abs(vals[j + 1] - vals[j] - d) <= SAME) j++;
-    const n = j - i + 1, a = vals[i - 1], b = vals[j], each = (b - a) / n, whole = Math.abs(each - Math.round(each)) < 0.05;
-    if (group && (n >= 3 || (n === 2 && !whole))) {
+    const n = j - i + 1, a = vals[i - 1], b = vals[j], each = (b - a) / n, whole = Math.abs(each - Math.round(each)) < 0.05, exact = whole || (dimStyle().clear && Math.abs(each - inStep(each)) < 0.005);   // MutinyBIM change: with `clear` set, two spaces of a whole sixteenth each print as two figures
+    if (group && (n >= 3 || (n === 2 && !exact))) {
       out.push({ a, b, n, each, label: n + ' @ ' + (whole ? lenText(Math.round(each)) : one(each)) + ' = ' + (whole ? lenText(Math.round(each) * n) : one(b - a)) });
       i = j + 1;
     } else {
@@ -91,6 +91,9 @@ const place = (s) => (s.fits ? (s.p + s.q) / 2 : s.out || s.beside ? ((s.out || 
 // MutinyBIM change: with `clear` set, a station's line stops short of a figure it would run through, and goes on past it.
 const struck = (segs, p) => dimStyle().clear && segs.some((s) => { const c = place(s); return c !== null && Math.abs(p - c) < s.tw / 2 + 0.5; });
 
+/** MutinyBIM change: with `clear` set, a row holding one figure for many spaces stands clear of the marks between them. */
+const offOf = (segs) => (dimStyle().clear && segs.some((s) => s.n > 1) ? 1.4 : 0.8);
+
 /** A row under a view: `line` and `from` are paper y, line below from. A draw with begin/end (dim-adjust.js) is told where it starts and ends. */
 export function rowH(draw, o) { return tracked(draw, 'h', o, rowH0); }
 /** A row beside a view: `line` and `from` are paper x; it grows away from the view, to either side. */
@@ -104,10 +107,11 @@ function rowH0(draw, o) {
   const { vals, at, line: y, from, lo, hi } = o, { P, T } = draw, { segs, running, H } = plan(o);
   for (const v of vals) { for (const [a, b] of struck(segs, at(v)) ? [[from, y + 1.3 + H], [y + 0.6, y - 1.5]] : [[from, y - 1.5]]) P([[at(v), a], [at(v), b]], THIN); P([[at(v) - 0.9, y - 0.9], [at(v) + 0.9, y + 0.9]], TICK); }
   P([[at(vals[0]), y], [at(vals[vals.length - 1]), y]], THIN);
+  const off = offOf(segs);
   for (const s of segs) {
     record(draw, s);
     const c = place(s);
-    if (c !== null) T(s.label, c, y + 0.8, H, { align: 'center', ...measured(draw, s, 'h', from, y) });
+    if (c !== null) T(s.label, c, y + off, H, { align: 'center', ...measured(draw, s, 'h', from, y) });
   }
   if (!running) return y - 1.5;
   const text = vals.map((v) => lenText(inStep(v - vals[0])));
@@ -124,7 +128,7 @@ function rowV0(draw, o) {
   for (const s of segs) {
     record(draw, s);
     const c = place(s);
-    if (c !== null) T(s.label, x - 0.8, c, H, { align: 'center', rot: Math.PI / 2, ...measured(draw, s, 'v', from, x) });
+    if (c !== null) T(s.label, x - offOf(segs), c, H, { align: 'center', rot: Math.PI / 2, ...measured(draw, s, 'v', from, x) });
   }
   if (!running) return x + sg * 1.5;
   const text = vals.map((v) => lenText(inStep(v - vals[0])));

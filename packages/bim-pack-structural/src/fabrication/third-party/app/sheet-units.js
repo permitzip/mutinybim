@@ -38,6 +38,12 @@ export function lenValue(s) {
 }
 /** A size the sheets and lists write as given in millimeters (a bolt, a weld, a plate's thickness). */
 export const sizeText = (mm) => (units === 'ftin' ? inFeet(Number(mm)) : String(mm));
+/** MutinyBIM change: a height above the datum, always signed and, in feet and inches, always with its feet: +0'-0 3/4". */
+export const levelText = (mm) => {
+  if (units !== 'ftin') return (mm >= 0 ? '+' : '-') + String(Math.abs(Math.round(mm)));
+  const s = inFeet(Math.abs(mm));
+  return (mm < 0 && s !== '0"' ? '-' : '+') + (s.includes("'") ? s : "0'-" + (s.startsWith('0') || !/^\d+\//.test(s) ? '' : '0 ') + s);
+};
 /** A plate's name: PL10x150 → PL3/8"x5 7/8"; any other name, and every name in millimeters, as it is. */
 export function plateText(name) {
   const m = units === 'ftin' && /^PL(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(name));
@@ -53,3 +59,10 @@ export const weightUnit = () => (units === 'ftin' ? 'lb' : 'kg');
 export const metersText = (m, dec = 2) => (units === 'ftin' ? m / 0.3048 : m).toFixed(dec);
 /** A column heading with its unit put in step; some languages write the units in their own letters. */
 export const headText = (s) => (units !== 'ftin' ? s : String(s).replace(/[(（](?:mm|мм|مم|մմ|მმ|ມມ)[)）]/g, '(ft-in)').replace(/\((?:m|м|م)\)/g, '(ft)').replace(/\bk[gq]\b|кг|كجم/g, 'lb'));
+
+// MutinyBIM change: a sheet in feet and inches is drawn to the scales US shops use, and says so in their words.
+const US_SCALES = [[1, 'Full size'], [2, '6"'], [4, '3"'], [8, '1 1/2"'], [12, '1"'], [16, '3/4"'], [24, '1/2"'], [32, '3/8"'], [48, '1/4"'], [64, '3/16"'], [96, '1/8"'], [128, '3/32"'], [192, '1/16"'], [384, '1/32"'], [768, '1/64"']];
+const US_STEPS = US_SCALES.map(([n]) => n), US_WORDS = new Map(US_SCALES.map(([n, w]) => [n, n === 1 ? w : w + " = 1'-0\""]));
+/** The scales a view may take, largest first: `metric` as it stands, or the US ones. */
+export const scaleSteps = (metric) => (ftin() ? US_STEPS : metric);
+export const scaleText = (n) => (ftin() && US_WORDS.get(n)) || '1:' + n;

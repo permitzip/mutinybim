@@ -24,7 +24,7 @@ const refused = (m: Pick<ModelState, "elements" | "settings">, input: unknown): 
 const text = (p: ShearPlatePackage, end: string): string => { const f = p.files.find((q) => q.name.includes(end)); return typeof f?.data === "string" ? f.data : ""; };
 const pdf = (p: ShearPlatePackage, piece: string): Uint8Array => { const f = p.files.find((q) => q.name.includes(piece) && q.name.endsWith(".pdf")); return f && typeof f.data !== "string" ? f.data : new Uint8Array(); };
 const words = (p: ShearPlatePackage, piece: string): readonly string[] => readSheet(pdf(p, piece)).map((t) => t.text);
-const beamNc1 = (p: ShearPlatePackage) => text(p, "beam_TEMP-b1.nc1"), plateNc1 = (p: ShearPlatePackage) => text(p, "plate_TEMP-p1.nc1");
+const beamNc1 = (p: ShearPlatePackage) => text(p, "beam_b1.nc1"), plateNc1 = (p: ShearPlatePackage) => text(p, "plate_p1.nc1");
 
 describe("shear plate fabrication package", () => {
   // By hand from the published sizes: W18X35 is 17.7 x 6 x 0.300 x 0.425, W10X33 is 9.73 deep.
@@ -33,14 +33,14 @@ describe("shear plate fabrication package", () => {
     expect(f.problems).toEqual([]);
     expect(f.header.slice(0, 5)).toEqual([5823.46, 449.58, 152.4, 10.79, 7.62]); // 240 - 9.73 - 2 x 0.5 = 229.27 in
     expect(f.holes.map((h) => [h.x, h.y, h.diameter])).toEqual([63.5, 5759.96].flatMap((x) => [182.88, 259.08, 335.28].map((y) => [x, y, 20.64])));
-    expect(f).toMatchObject({ order: "NOT FOR FABRICATION", mark: "TEMP-b1", grade: "A992", quantity: 1 });
+    expect(f).toMatchObject({ order: "NOT FOR FABRICATION", mark: "b1", grade: "A992", quantity: 1 });
   });
 
   it("makes one plate, twice, with its holes 3 in from the column", () => {
     const f = readNc1(plateNc1(made()));
     expect(f.header.slice(0, 5)).toEqual([228.6, 127, 0, 0, 11.11]);
     expect(f.holes.map((h) => [h.x, h.y, h.diameter])).toEqual([[38.1, 76.2, 20.64], [114.3, 76.2, 20.64], [190.5, 76.2, 20.64]]);
-    expect(f).toMatchObject({ order: "NOT FOR FABRICATION", mark: "TEMP-p1", grade: "A36", quantity: 2 });
+    expect(f).toMatchObject({ order: "NOT FOR FABRICATION", mark: "p1", grade: "A36", quantity: 2 });
   });
 
   it("prints the sizes on the drawings, 1 1/2 in as 1 1/2 in", () => {
@@ -53,11 +53,11 @@ describe("shear plate fabrication package", () => {
   it("lists two plates and six bolts, and marks every file", () => {
     const p = made(), csv = text(p, ".csv");
     expect(csv).toContain('\r\nBolt,"3/4""","2""",A325,6\r\n');
-    expect(csv).toContain('\r\nTEMP-p1,plate,"PL7/16""x5""",A36,"9""",2,5.6,11.2\r\n');
+    expect(csv).toContain('\r\np1,plate,"PL7/16""x5""",A36,"9""",2,5.6,11.2\r\n');
     expect(csv).not.toContain("Assembly");
     expect(p.files.map((f) => f.name).filter((n) => !n.startsWith("NOT-FOR-FABRICATION_"))).toEqual([]);
     for (const f of p.files) expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toContain("NOT FOR FABRICATION");
-    for (const f of p.files) expect(typeof f.data === "string" ? f.data : Buffer.from(f.data).toString("latin1")).toContain("TEMP-");
+    for (const f of p.files.filter((q) => !q.name.endsWith(".nc1"))) expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toContain("Marks are provisional");
     expect(p.report).toMatchObject({ status: "NOT FOR FABRICATION", bolts: { count: 6, grade: "A325" } });
   });
 
@@ -216,7 +216,7 @@ describe("a fault in the drawing code stops the whole package", () => {
     expect(spoil((r) => ({ ...r, bolts: r.bolts.slice(1) }))).toMatch(/bolts are not/);
     expect(spoil((r) => ({ ...r, welds: r.welds.map((w) => ({ ...w, size: 6 })) }))).toMatch(/welds are not/);
     expect(spoil((r) => ({ ...r, faces: r.faces.map((f) => ({ ...f, face: "web" })) }))).toMatch(/not on the column's flange/);
-    expect(spoil((r) => ({ ...r, marks: r.marks.map((q) => ({ ...q, mark: "TEMP-x" })) }))).toMatch(/mark is repeated/);
+    expect(spoil((r) => ({ ...r, marks: r.marks.map((q) => ({ ...q, mark: "x" })) }))).toMatch(/mark is repeated/);
     expect(spoil((r) => ({ ...r, marks: r.marks.map((q) => ({ ...q, mark: q.mark.slice(5) })) }))).toMatch(/provisional/);
     expect(spoil((r) => ({ ...r, missingText: ["shopdwg.title"] }))).toMatch(/lack the text/);
     expect(spoil((r) => ({ ...r, lists: r.lists.replace("A325,6", "A325,5") }))).toMatch(/bolts asked for/);

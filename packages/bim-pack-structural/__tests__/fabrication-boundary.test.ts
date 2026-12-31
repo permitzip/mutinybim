@@ -16,12 +16,12 @@ describe("the copied files", () => {
     const sources = readdirSync(packages).flatMap((p) => { try { return code(path.join(packages, p, "src")); } catch { return []; } }).filter((f) => !f.startsWith(copied + path.sep));
     expect(sources.length).toBeGreaterThan(1000);
     expect(sources.filter((f) => importsOf(f).some((i) => i.includes("third-party/"))).map((f) => path.relative(packages, f))).toEqual([path.join("bim-pack-structural", "src", "fabrication", "core.js")]);
-    expect(sources.filter((f) => f.startsWith(fabrication + path.sep) && importsOf(f).includes("./core.js")).map((f) => path.basename(f)).sort()).toEqual(["checks.ts", "frame-checks.ts", "frame-expected.ts", "frame-manifest.ts", "frame-package.ts", "frame-sheets.ts", "shear-plate.ts"]);
+    expect(sources.filter((f) => f.startsWith(fabrication + path.sep) && importsOf(f).includes("./core.js")).map((f) => path.basename(f)).sort()).toEqual(["checks.ts", "frame-checks.ts", "frame-expected.ts", "frame-ifc.ts", "frame-manifest.ts", "frame-package.ts", "frame-reports.ts", "frame-sheets.ts", "frame-state.ts", "shear-plate.ts"]);
   });
 
   it("import nothing from outside their folder", () => {
     const files = code(copied);
-    expect(files).toHaveLength(62);
+    expect(files).toHaveLength(64);
     for (const f of files) for (const i of importsOf(f)) expect({ f, i, inside: i.startsWith(".") && path.resolve(path.dirname(f), i).startsWith(copied + path.sep) }).toEqual({ f, i, inside: true });
   });
 

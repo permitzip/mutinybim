@@ -90,9 +90,9 @@ export function fieldTypes(state, built, marks) {
       plates.map((p) => [p.profileName, p.material, ...worldCorners(p).map((q) => loc(q).map((v) => round(v, 2)).join()).sort()]),
       bolts.map((b) => [b.d, b.length, b.grade, ...loc(b.head).map((v) => round(v, 2))].join()).sort(), fieldWelds.map((w) => w.size), ...(shopWelds.length ? [shopWelds.map((w) => [w.kind, w.size, w.groove || 0])] : [])]);
     const ab = parts.map((p) => marks.asmMark.get(marks.asmOf.get(p.id)) || marks.partMark.get(p.id) || ''), place = ab.join('|');
-    if (!by.has(key)) by.set(key, { type: connKind(c), conn: c, count: 0, at: new Map(), spots: [], o, main, parts, plates, bolts, fieldWelds, shopWelds, loc });
+    if (!by.has(key)) by.set(key, { type: connKind(c), conn: c, count: 0, at: new Map(), spots: [], beams: [], o, main, parts, plates, bolts, fieldWelds, shopWelds, loc });
     const g = by.get(key);
-    g.count++; g.at.set(place, (g.at.get(place) || 0) + 1); g.spots.push(o);
+    g.count++; g.at.set(place, (g.at.get(place) || 0) + 1); g.spots.push(o); g.beams.push(c.beam);   // MutinyBIM change: whose joint each is, for the plan that shows that beam
   }
   const order = ['moment', 'endplate', 'sheartab', 'clipangle', 'purlin', 'splice', 'mitre', 'gusset', 'bolted'];
   return [...by.values()].sort((p, q) => order.indexOf(p.type) - order.indexOf(q.type) || q.count - p.count).map((g) => finish(g, built));

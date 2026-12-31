@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import { gridArcOf } from "@permitzip/bim-kernel";
 import type { ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import type { PackReadScope } from "@permitzip/bim-pack/runtime";
 import { frameOf, type FrameBeam, type FrameColumn } from "../frame";
 import { beamEndSupports } from "../load-path";
 import { MEMBER_KINDS, offLine, readBeamTop, readColumnTurn, readCommon, type MemberSectionMm } from "./members";
-import { jointKey, type BeamEnd, type FrameJob, type JointPosition } from "./frame-request";
+import { baseKey, jointKey, type BeamEnd, type FrameJob, type JointPosition } from "./frame-request";
 import { SAME_MM } from "./request";
 
 /**
@@ -33,12 +34,17 @@ export interface JointState {
   readonly touches: readonly string[];
 }
 
+/** The foot of one column, with the base plate stated for it. */
+export interface FootState { readonly key: string; readonly column: string; readonly specification: string | null; readonly status: Readiness; readonly reasons: readonly string[]; readonly touches: readonly string[] }
+export interface FrameGrid { readonly label: string; readonly at: number }
+export interface FrameRead { readonly members: readonly MemberState[]; readonly joints: readonly JointState[]; readonly feet: readonly FootState[]; readonly grids: { readonly x: readonly FrameGrid[]; readonly y: readonly FrameGrid[] }; readonly notes: readonly string[] }
+
 /** The worse of two: what cannot be done outranks what is not known yet. */
 export const worse = (a: Readiness, b: Readiness): Readiness => (a === "unsupported" || b === "unsupported" ? "unsupported" : a === "missing_input" || b === "missing_input" ? "missing_input" : "ready");
 const near = (a: Vec2, b: Vec2): boolean => Math.abs(a.x - b.x) <= SAME_MM && Math.abs(a.y - b.y) <= SAME_MM;
 const ENDS = ["start", "end"] as const;
 
-export function readFrame(model: ModelState, job: FrameJob, scope?: PackReadScope): { readonly members: readonly MemberState[]; readonly joints: readonly JointState[]; readonly notes: readonly string[] } | { readonly problems: readonly string[] } {
+export function readFrame(model: ModelState, job: FrameJob, scope?: PackReadScope): FrameRead | { readonly problems: readonly string[] } {
   const missing = scope ? MEMBER_KINDS.filter((k) => !scope.holdsAll(k)) : [];
   if (missing.length) return { problems: [`this looks for every beam that meets the job's members, so it needs every ${missing.join(", ")}. Add ${missing.map((k) => `"${k}"`).join(", ")} to the script's reads.kinds`] };
   const elements = model.elements, frame = frameOf(model), beams = new Map(frame.beams.map((b) => [b.id, b])), columns = new Map(frame.columns.map((c) => [c.id, c]));
@@ -90,7 +96,33 @@ export function readFrame(model: ModelState, job: FrameJob, scope?: PackReadScop
       joints.push(jointAt(beam, end, supports, touching));
     }
   }
-  return { members: [...members.values()], joints, notes };
+  const feet = [...members.values()].flatMap((c): FootState[] => {
+    if (!job.bases || (c.member?.kind ?? elements[c.id]?.kind) !== "column") return [];
+    const name = job.bases.get(c.id), spec = name === undefined ? undefined : job.baseSpecifications.get(name), own = c.status === "ready" ? [] : [`${c.id} is not ready: ${c.reasons.join(". ")}`];
+    const [status, reasons]: readonly [Readiness, readonly string[]] = !spec ? ["missing_input", ["no base plate is given for this column. It needs a base_plate specification in bases"]]
+      : spec.status === "missing_input" ? ["missing_input", [`${spec.name} does not state ${spec.missing.join(", ")}`]] : spec.status === "unsupported" ? ["unsupported", [spec.reason]] : ["ready", []];
+    return [{ key: baseKey(c.id), column: c.id, specification: name ?? null, status: worse(status, c.status), reasons: [...own, ...reasons], touches: [c.id] }];
+  });
+  for (const id of job.bases?.keys() ?? []) if (elements[id]?.kind !== "column") return { problems: [`bases names ${id}, which is not a column`] };
+  return { members: [...members.values()], joints, feet, grids: gridsOf(), notes };
+
+  /** The grid lines the job's columns stand on, where they run along x or y as the sheets need. */
+  function gridsOf(): FrameRead["grids"] {
+    const stands = [...members.values()].flatMap((m) => (m.member?.kind === "column" ? [m.member.origin] : [])), x: FrameGrid[] = [], y: FrameGrid[] = [];
+    if (scope && !scope.holdsAll("grid")) { notes.push("The model's grid lines were not read, so no sheet shows one. Add \"grid\" to the script's reads.kinds"); return { x, y }; }
+    let turned = 0;
+    for (const g of Object.values(elements)) {
+      if (g?.kind !== "grid" || g.phaseDemolished !== undefined) continue;
+      const up = Math.abs(g.start.x - g.end.x) <= SAME_MM, across = Math.abs(g.start.y - g.end.y) <= SAME_MM, length = Math.hypot(g.end.x - g.start.x, g.end.y - g.start.y) || 1;
+      const off = (p: Vec3) => Math.abs((p[0] - g.start.x) * (g.end.y - g.start.y) - (p[1] - g.start.y) * (g.end.x - g.start.x)) / length, along = (p: Vec3) => ((p[0] - g.start.x) * (g.end.x - g.start.x) + (p[1] - g.start.y) * (g.end.y - g.start.y)) / length;
+      if (!stands.some((p) => off(p) <= 1 && along(p) >= -3000 && along(p) <= length + 3000)) continue;
+      const list = up ? x : across ? y : null, at = up ? g.start.x : g.start.y;
+      if (!list || gridArcOf(g)) turned += 1; else if (!list.some((k) => k.label === g.label || Math.abs(k.at - at) <= SAME_MM)) list.push({ label: g.label, at });
+    }
+    if (turned) notes.push(`${turned} grid line${turned > 1 ? "s" : ""} here ${turned > 1 ? "are" : "is"} curved or not along the model's x or y, so no sheet shows ${turned > 1 ? "them" : "it"}`);
+    if (stands.length && !turned && !x.length && !y.length) notes.push("No grid line runs through the job's columns, so no sheet shows one");
+    return { x: x.sort((a, b) => a.at - b.at), y: y.sort((a, b) => a.at - b.at) };
+  }
 
   function jointAt(beam: FrameBeam, end: BeamEnd, supports: readonly string[], touching: readonly string[] | null): JointState {
     const key = jointKey(beam.id, end), reasons: string[] = [], own = members.get(beam.id), tip = beam[end], far = beam[end === "start" ? "end" : "start"], length = Math.hypot(far.x - tip.x, far.y - tip.y) || 1;

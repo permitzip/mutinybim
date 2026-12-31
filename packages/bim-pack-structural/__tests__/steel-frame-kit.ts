@@ -49,6 +49,25 @@ export const JOB = {
   columnBases: "not_in_this_job",
 };
 
+/** Grid lines through the frame's columns: 1 to 3 across, A and B up. */
+export const GRIDS: readonly Command[] = [
+  ...[0, 1, 2].map((i): Command => ({ type: "create_element", elementId: asElementId(`grid-${i + 1}`), levelId: asElementId("L1"), kind: "grid", placement: { kind: "line", start: { x: i * 16 * FT, y: -4 * FT }, end: { x: i * 16 * FT, y: 24 * FT } }, label: String(i + 1) })),
+  ...[0, 1].map((j): Command => ({ type: "create_element", elementId: asElementId(`grid-${"AB"[j]}`), levelId: asElementId("L1"), kind: "grid", placement: { kind: "line", start: { x: -4 * FT, y: j * 20 * FT }, end: { x: 36 * FT, y: j * 20 * FT } }, label: "AB"[j] ?? "" })),
+];
+/** A synthetic base for a W10X33, 9.73 x 7.96 in: a 15 x 15 plate on four 3/4 in rods at 11 in, washers beyond the flanges. */
+export const BASE = {
+  kind: "base_plate", design: { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" }, modelFoot: "plate_underside", plateThickness: 0.75 * IN, plateLength: 15 * IN, plateWidth: 15 * IN, plateGrade: "A36",
+  holeDiameter: 1.3125 * IN, rodDiameter: 0.75 * IN, rodGrade: "F1554 Gr 36", rodSpacingAlongDepth: 11 * IN, rodSpacingAcross: 11 * IN, rodProjection: 3 * IN, rodEmbedment: 12 * IN, groutThickness: 1.5 * IN,
+  washerSize: 2 * IN, washerThickness: 0.25 * IN, washerHole: 0.8125 * IN, weldType: "fillet_all_around", weldSize: 0.25 * IN,
+} as const;
+/** A filler flush with its girder, its top flange cut away past the girder's. */
+export const COPED = { ...common, support: "girder_web", cope: "top", copeLength: 3 * IN, copeDepth: 1.5 * IN, copeRadius: 0.5 * IN, plateWidth: 4.5 * IN, plateHeight: 8.5 * IN, boltRows: 3, boltPitch: 3 * IN, boltVerticalEdge: 1.25 * IN, boltLineFromSupport: 3 * IN, plateTopBelowBeamTop: 1.875 * IN, firstBoltBelowBeamTop: 3.125 * IN } as const;
+/** The whole small building: bases under every column, and one of its two fillers coped. */
+export const BUILDING_JOB = {
+  ...JOB, columnBases: "in_this_job", specifications: { ...SPECIFICATIONS, coped: COPED, base: BASE },
+  joints: JOB.joints.map((j) => (j.beam === "f1" ? { ...j, specification: "coped" } : j)), bases: ["c00", "c01", "c10", "c11", "c20", "c21"].map((column) => ({ column, specification: "base" })),
+};
+
 /** The same frame's designs in whole millimeters. */
 const METRIC = { plateThickness: 11, boltDiameter: 20, holeDiameter: 22, boltLength: 50, boltPitch: 75, boltVerticalEdge: 40, weldSize: 8, beamEndGap: 12 };
 export const METRIC_JOB = {

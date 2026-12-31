@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // What `core.js` takes and gives. Millimeters and kilograms.
+import type { KeptMark, SheetIssue } from "./frame-record";
 export interface CoreSection {
   readonly depth: number; readonly flangeWidth: number; readonly webThickness: number; readonly flangeThickness: number; readonly rootRadius: number; readonly massKgPerM: number;
 }
@@ -9,14 +10,18 @@ export interface CoreMember {
   readonly start: CorePoint; readonly end: CorePoint; readonly rotation: number; readonly position: "top" | "middle"; readonly phase: 1;
   readonly holes: readonly never[]; readonly cuts: readonly never[];
 }
-export interface CoreConnection {
-  readonly id: string; readonly type: "sheartab"; readonly beam: string; readonly end: "start" | "end"; readonly column: string;
-  readonly params: Readonly<Record<string, number | string>>;
-}
+type CoreSettings = Readonly<Record<string, number | string>>;
+export type CoreConnection =
+  | { readonly id: string; readonly type: "sheartab"; readonly beam: string; readonly end: "start" | "end"; readonly column: string; readonly params: CoreSettings }
+  | { readonly id: string; readonly type: "baseplate"; readonly column: string; readonly params: CoreSettings };
+export interface CoreLevel { readonly name: string; readonly z: number }
+export interface CoreGrid { readonly label: string; readonly at: number }
 export interface CoreState {
+  /** The model's own name. IDs in the IFC file come from it, so they are the same from one export to the next. */
+  readonly name?: string;
   readonly members: readonly CoreMember[]; readonly connections: readonly CoreConnection[];
-  readonly footings: readonly never[]; readonly stairs: readonly never[]; readonly bolts: readonly never[]; readonly profiles: readonly never[]; readonly plant: readonly never[]; readonly levels: readonly { readonly name: string; readonly z: number }[];
-  readonly grids: { readonly x: readonly never[]; readonly y: readonly never[] }; readonly phases: readonly { readonly n: 1; readonly name: string }[]; readonly numbering: { readonly perPhase: false }; readonly issues: readonly never[]; readonly seq: 1;
+  readonly footings: readonly never[]; readonly stairs: readonly never[]; readonly bolts: readonly never[]; readonly profiles: readonly never[]; readonly plant: readonly never[]; readonly levels: readonly CoreLevel[];
+  readonly grids: { readonly x: readonly CoreGrid[]; readonly y: readonly CoreGrid[] }; readonly phases: readonly { readonly n: 1; readonly name: string }[]; readonly numbering: { readonly perPhase: false }; readonly issues: readonly never[]; readonly seq: 1;
 }
 export interface CoreHole { readonly x: number; readonly y: number; readonly diameter: number; readonly face: string; readonly round: boolean; readonly world: CorePoint }
 export interface CorePart {
@@ -38,6 +43,7 @@ export interface CoreResult {
   readonly missingText: readonly string[];
 }
 export const SHEAR_PLATE_SETTINGS: readonly string[];
+export const BASE_PLATE_SETTINGS: readonly string[];
 export function coreSection(name: string): CoreSection | null;
 export function runCore(request: { readonly state: CoreState; readonly beamId: string; readonly units: "mm" | "ftin"; readonly paper: string; readonly label: string; readonly note: string; readonly origin: string; readonly date: string | null }): CoreResult;
 
@@ -45,17 +51,22 @@ export interface FrameCoreRequest {
   readonly state: CoreState;
   /** Members that are built and then left out of every mark, sheet, machine file and list. */
   readonly withheld: readonly string[];
-  /** Each member's name in the model. */
   /** Whether a plan can be read. Where it cannot, its members are drawn on two. */
   readonly legible: (pdf: Uint8Array) => boolean;
+  /** Each member's name in the model. */
   readonly names: readonly (readonly [id: string, name: string])[];
-  readonly units: "mm" | "ftin"; readonly paper: string; readonly label: string; readonly note: string; readonly origin: string;
+  readonly units: "mm" | "ftin"; readonly paper: string; readonly label: string; readonly note: string; readonly modelRevision: number;
   /** Lines saying what is left out, for every sheet and for the lists. */
   readonly gaps: readonly string[]; readonly listGaps: readonly string[];
   readonly date: string | null;
+  /** The levels the elevations show. None makes no elevation. */
+  readonly erection: readonly CoreLevel[];
+  readonly issue: { readonly revision: string; readonly date: string; readonly note: string } | null;
+  readonly previous: { readonly sheets: readonly SheetIssue[]; readonly marks: readonly KeptMark[] } | null;
 }
-export interface FrameCoreBolt { readonly connection: string; readonly diameter: number; readonly length: number; readonly grip: number; readonly grade: string; readonly head: CorePoint; readonly axis: CorePoint }
-export interface FrameCoreWeld { readonly connection: string; readonly kind: string; readonly size: number; readonly length: number; readonly between: readonly string[]; readonly both: boolean }
+export interface FrameCoreBolt { readonly connection: string; readonly kind: string; readonly diameter: number; readonly length: number; readonly grip: number; readonly grade: string; readonly head: CorePoint; readonly axis: CorePoint }
+export interface FrameCoreWeld { readonly connection: string; readonly kind: string; readonly size: number; readonly length: number; readonly between: readonly string[]; readonly both: boolean; readonly around: boolean }
+export interface FrameCoreSheet { readonly id: string; readonly kind: "assembly" | "plan" | "elevation" | "field" | "anchor"; readonly name: string; readonly number: string; readonly title: string; readonly scale: string; readonly rev: string; readonly changed: boolean; readonly date: string; readonly rods: readonly (readonly string[])[] | null; readonly pdf: Uint8Array }
 export interface FrameCoreAssembly { readonly mark: string; readonly main: string; readonly members: readonly string[]; readonly count: number; readonly weightKg: number; readonly ids: readonly string[] }
 export interface FrameCoreResult extends Pick<CoreResult, "errors" | "warnings" | "faces" | "parts" | "marks" | "lists" | "missingText"> {
   /** Where each piece starts and its middle is, and its own axes: along it, across it and up through its depth. */
@@ -65,9 +76,18 @@ export interface FrameCoreResult extends Pick<CoreResult, "errors" | "warnings" 
   /** Pieces that run into each other. */
   readonly clashes: readonly { readonly a: string; readonly b: string; readonly depthMm: number }[];
   readonly assemblies: readonly FrameCoreAssembly[];
-  readonly pieces: readonly CoreSheet[];
-  readonly assemblySheets: readonly { readonly mark: string; readonly pdf: Uint8Array }[];
-  readonly plans: readonly { readonly name: string; readonly pdf: Uint8Array }[];
+  readonly copes: readonly { readonly id: string; readonly end: string; readonly side: string; readonly length: number; readonly depth: number; readonly radius: number }[];
+  readonly pieces: readonly ({ readonly mark: string; readonly pdf: Uint8Array; readonly rev: string; readonly nc1: string; readonly dxf?: string; readonly refused?: undefined } | { readonly mark: string; readonly refused: string })[];
+  /** Every sheet, the pieces' own too, without its drawing. */
+  readonly drawings: readonly { readonly id: string; readonly kind: "piece" | FrameCoreSheet["kind"]; readonly name: string; readonly number: string; readonly title: string; readonly rev: string; readonly date: string; readonly changed: boolean }[];
+  /** Every sheet but the pieces' own. */
+  readonly sheets: readonly FrameCoreSheet[];
+  /** Sheets that were given out before and are not made any more. */
+  readonly removed: readonly string[];
+  /** The 3D model as IFC text. */
+  readonly ifc: string;
+  /** For the next issue: each sheet every time it was given out, and each mark with the steel it stands for. */
+  readonly log?: readonly SheetIssue[]; readonly kept: readonly KeptMark[];
 }
 export function runFrameCore(request: FrameCoreRequest): FrameCoreResult;
 /** How wide a sheet prints some words, in millimeters. */

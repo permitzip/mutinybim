@@ -13,11 +13,11 @@ import { requestProblems, schemaProblems, SHEAR_PLATE_REQUEST, type ShearPlateRe
  * stored in the model. An experiment, so every output says NOT FOR FABRICATION.
  */
 export const FABRICATION_LABEL = "NOT FOR FABRICATION" as const;
-export const FABRICATION_NOTE = "Experimental output. TEMP marks are provisional and are not piece marks";
+export const FABRICATION_NOTE = "Experimental output. Marks are provisional and can change next time";
 export const NOT_COVERED = [
   "No connection strength, bolt, weld or erection check was made, by AISC 360 or any other standard.",
   "The columns get no drawing or machine file. Their holes, welds and copes from other connections are not looked at.",
-  "TEMP marks come from this one beam alone. They are not compared with any other piece in the model.",
+  "Marks come from this one beam alone. They are not compared with any other piece in the model.",
   "Camber, shop tolerances, finish, bolt holes for erection and weld symbols are not on the drawings.",
   "The NC1 files were read back by a checker made for this package. No machine has read them.",
 ] as const;
@@ -60,7 +60,7 @@ function coreState(m: FabricationMembers, r: ShearPlateRequest): CoreState {
     tp: r.plateThickness, width: r.plateWidth, plateGrade: r.plateGrade, edge: r.boltVerticalEdge, eh: r.boltLineFromColumn, ev: beam.section.depth / 2 - middle,
     boltD: r.boltDiameter, hole: r.holeDiameter, grade: r.boltGrade, boltL: r.boltLength, rows: r.boltRows, pitch: r.boltPitch, weld: r.weldSize, gap: r.beamEndGap, flip: onLeft ? 0 : 1,
     // Shapes this package does not cover, switched off by name.
-    allowance: 0, girder: 0, full: 0, lift: 0, slot: 0, slotUp: 0, out: 0, plumb: 0, baseH: 0, baseW: 0, neckR: 0,
+    allowance: 0, girder: 0, copeL: 0, copeD: 0, copeR: 0, full: 0, lift: 0, slot: 0, slotUp: 0, out: 0, plumb: 0, baseH: 0, baseW: 0, neckR: 0,
   };
   return {
     members, connections: (["start", "end"] as const).map((end, i) => ({ id: `plate-${end}`, type: "sheartab", beam: beam.id, end, column: columns[i === 0 ? 0 : 1].id, params })),
@@ -131,7 +131,7 @@ function checkLists(csv: string, marks: readonly [string, string], r: ShearPlate
   const rows = csvRows(csv), problems: string[] = [];
   const [beam, plate] = marks.map((k) => rows.filter((q) => q[0] === k)), bolts = rows.filter((q) => q[0] === "Bolt");
   if (!csv.startsWith(FABRICATION_LABEL)) problems.push("is not labeled");
-  if (beam?.length !== 1 || beam[0]?.[5] !== "1" || plate?.length !== 1 || plate[0]?.[5] !== "2" || rows.filter((q) => q[0]?.startsWith("TEMP-")).length !== 2) problems.push("does not list one beam and two plates");
+  if (beam?.length !== 1 || beam[0]?.[5] !== "1" || plate?.length !== 1 || plate[0]?.[5] !== "2" || rows.filter((q) => /^[a-z]+\d+$/.test(q[0] ?? "")).length !== 2) problems.push("does not list one beam and two plates");
   if (bolts.length !== 1 || bolts[0]?.slice(1).join("|") !== [size(r.boltDiameter), size(r.boltLength), r.boltGrade, String(2 * r.boltRows)].join("|")) problems.push("does not list the bolts asked for");
   return { check: "Material and bolt lists, read back from the file", problems };
 }

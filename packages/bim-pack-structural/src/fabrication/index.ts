@@ -53,7 +53,7 @@ export const FRAME_FABRICATION_ID = "struct.steel_frame_fabrication";
 function withheldBecause({ report, files }: FramePackage, output: unknown): string | null {
   if (output !== "complete_job" && output !== "ready_pieces") return "Say output: \"complete_job\", or \"ready_pieces\" to leave out what is not ready.";
   if (report.complete || (output === "ready_pieces" && files.length)) return null;
-  const open = report.joints.filter((j) => j.geometry !== "ready"), blocked = report.members.filter((m) => m.reasons.length && !open.some((j) => j.reasons.some((r) => r.includes(`${m.id} is not ready`))) && !open.some((j) => m.reasons.includes(`${j.id} is not ready`)));
+  const open = [...report.joints, ...report.bases].filter((j) => j.geometry !== "ready"), blocked = report.members.filter((m) => m.reasons.length && !open.some((j) => j.reasons.some((r) => r.includes(`${m.id} is not ready`))) && !open.some((j) => m.reasons.includes(`${j.id} is not ready`)));
   const why = [...report.missing.map((m) => `The job does not state ${m}`), ...open.map((j) => `${j.id} (${j.geometry}): ${j.reasons.join(". ")}`), ...blocked.map((m) => `${m.id}: ${m.reasons.join(". ")}`)];
   return `${output === "complete_job" ? "The job is not complete" : "No piece is ready"}. ${said(why.slice(0, 12))}${why.length > 12 ? ` And ${why.length - 12} more.` : ""}`;
 }
@@ -61,7 +61,7 @@ function withheldBecause({ report, files }: FramePackage, output: unknown): stri
 /** Every joint of a frame with what it still needs and, once there are pieces to make, the checked package without its files. */
 export const FRAME_FABRICATION_READ: PackReadDef = {
   id: FRAME_FABRICATION_ID,
-  label: "Structural: lists the joints of a small steel frame with what each still needs for fabrication files, and checks an experimental package, not for fabrication",
+  label: "Structural: lists the joints and column bases of a steel frame with what each still needs for fabrication files, and checks an experimental package, not for fabrication",
   run(model, input, scope) {
     if (!scope) return { refused: "The host must confirm which kinds of element the script holds before this can look for other members that meet the job's." };
     const made = framePackage(model, input, { scope });
@@ -97,9 +97,9 @@ export const FRAME_FABRICATION_EXPORT_TARGET: ExportTargetDef = {
     return {
       bytes: zipped(files),
       fileName: `NOT-FOR-FABRICATION_${partial}${stemOf(fileName ?? "steel-frame", "steel-frame").replace(/^PARTIAL[._-]*/i, "")}.zip`,
-      summary: `${FABRICATION_LABEL}${partial ? ", PARTIAL" : ""}: ${report.totals.pieces} pieces, ${report.totals.bolts} bolts, ${drawings} drawings and ${nc1} NC1 files`,
+      summary: `${FABRICATION_LABEL}${partial ? ", PARTIAL" : ""}: ${report.totals.pieces} pieces, ${report.totals.bolts} bolts, ${report.totals.anchorRods ? `${report.totals.anchorRods} anchor rods, ` : ""}${drawings} drawings and ${nc1} NC1 files`,
       warnings: [`${FABRICATION_LABEL}. ${report.note}`, ...(out.length ? [`PARTIAL. Withheld: ${out.map((m) => m.id).join(", ")}`] : []), ...report.warnings],
-      counts: { drawings, nc1, bolts: report.totals.bolts, withheld: out.length },
+      counts: { drawings, nc1, bolts: report.totals.bolts, anchor_rods: report.totals.anchorRods, withheld: out.length },
     };
   },
 };
