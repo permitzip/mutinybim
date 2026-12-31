@@ -498,6 +498,7 @@ describe("site summary blocks", () => {
     });
     expect(rb.notes.join(" ")).toContain("Counts and density per 1,000 sf shown side by side; no composite score");
     expect(rb.notes.join(" ")).toContain("2 more in checks.riskReport");
+    expect(rb.notes.join(" ")).toContain("only within supplied locations");
     expect(rb.notes.join(" ")).toContain("3 not-checked rules excluded");
     expect(rb.notes.join(" ")).toContain("1 finding outside filter");
     expect(rb.notes.join(" ")).toContain("2 shared findings counted once");

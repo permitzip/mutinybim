@@ -3817,6 +3817,7 @@ const SITE_SUMMARY_RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({
   levels: true,
   rooms: true,
   units: true,
+  orderBy: true,
   maxBuckets: true,
   changes: true,
 });
@@ -5492,7 +5493,7 @@ export const documents = {
       }
     }
 
-    const riskRead: SiteSummaryRiskRead | null = riskEvalSpec ? checks.riskReport(ctx, riskEvalSpec) : precomputedRisk;
+    const riskRead: SiteSummaryRiskRead | null = riskEvalSpec ? checks.riskReport(ctx, { ...riskEvalSpec, orderBy: riskEvalSpec.orderBy ?? "density" }) : precomputedRisk;
 
     let summary: SiteSummary;
     try {

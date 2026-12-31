@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   canonicalJson,
+  compareLocationDensity,
   drawingCaps,
   layerTakeoff,
   layoutNote,
@@ -181,6 +182,7 @@ export interface SiteSummaryRiskBucket {
 
 /** Design risk read shaped like `checks.riskReport`'s `RiskReport`. Counts and densities side by side; no composite score. */
 export interface SiteSummaryRiskRead {
+  readonly orderBy?: "count" | "density";
   readonly bucket: "room" | "level";
   readonly units: SiteSummaryUnits;
   readonly areaUnit: "sf" | "m²";
@@ -904,29 +906,16 @@ function riskBlock(risk: SiteSummaryRiskRead): SiteSummaryBlock {
 
   // Pick highest-density non-empty buckets (counts and density side by side; no blended score).
   const nonEmpty = risk.buckets.filter((b) => b.total > 0);
-  const ranked = [...nonEmpty].sort((a, b) => {
-    const aVal = a.density?.total;
-    const bVal = b.density?.total;
-    const aDens = typeof aVal === "number" && Number.isFinite(aVal) ? aVal : null;
-    const bDens = typeof bVal === "number" && Number.isFinite(bVal) ? bVal : null;
-    if (aDens !== null && bDens !== null && bDens !== aDens) return bDens - aDens;
-    if (aDens !== null && bDens === null) return -1;
-    if (aDens === null && bDens !== null) return 1;
-    return (
-      b.total - a.total ||
-      a.levelName.localeCompare(b.levelName) ||
-      (a.roomName ?? "").localeCompare(b.roomName ?? "") ||
-      a.key.localeCompare(b.key)
-    );
-  });
+  const ranked = nonEmpty.sort(compareLocationDensity);
+  const limited = risk.omittedBuckets > 0 && risk.orderBy !== "density";
 
   const shown = ranked.slice(0, MAX_RISK_SUMMARY_BUCKETS);
   if (shown.length === 0) {
     rows.push({
       key: "top_locations",
-      label: "Highest-density locations",
+      label: limited ? "Supplied locations" : "Highest-density locations",
       limit: null,
-      value: "None (0 located findings)",
+      value: limited ? "None in supplied rows" : "None (0 located findings)",
       result: null,
       source: `checks.riskReport (${risk.bucket} buckets; ${sourceList})`,
       state: "computed",
@@ -958,7 +947,8 @@ function riskBlock(risk: SiteSummaryRiskRead): SiteSummaryBlock {
   ];
   const remaining = Math.max(0, nonEmpty.length - shown.length) + Math.max(0, risk.omittedBuckets);
   if (remaining > 0) {
-    notes.push(`Showing ${num(shown.length)} highest-density ${shown.length === 1 ? "location" : "locations"} (${num(remaining)} more in checks.riskReport).`);
+    if (limited) notes.push(`Density compared only within supplied locations (${num(remaining)} more in checks.riskReport).`);
+    else notes.push(`Showing ${num(shown.length)} highest-density ${shown.length === 1 ? "location" : "locations"} (${num(remaining)} more in checks.riskReport).`);
   }
   const qualifiers: string[] = [];
   if (risk.notChecked > 0) qualifiers.push(`${num(risk.notChecked)} not-checked rule${risk.notChecked === 1 ? "" : "s"} excluded`);

@@ -3367,6 +3367,7 @@ export interface SiteSummaryRiskBucket {
   readonly changed?: number;
 }
 export interface SiteSummaryRiskRead {
+  readonly orderBy?: "count" | "density";
   readonly bucket: "room" | "level"; readonly units: SiteSummaryUnits;
   readonly areaUnit: "sf" | "m²"; readonly densityPer: "1,000 sf" | "100 m²";
   readonly sources: readonly string[]; readonly totals: Readonly<Record<string, number>>;
@@ -13719,6 +13720,8 @@ export interface GroupedLintReport {
 }
 export type RiskSource = "clashes" | "questions:open" | "ruleset:default" | "ruleset:coordination" | "ruleset:documents" | "ruleset:issue" | "ruleset:constructability";
 export interface RiskReportSpec {
+  /** Rank all locations before applying maxBuckets. Defaults to count. */
+  readonly orderBy?: "count" | "density";
   /** Default ["clashes", "questions:open"]. "clashes" is the coordination check; "ruleset:<name>" one lint rule set. */
   readonly sources?: readonly RiskSource[];
   /** "room" (default: the room or space a finding is in, else its level) or "level". */
@@ -13769,13 +13772,14 @@ export interface RiskBucket {
   readonly changedIds?: readonly string[];
 }
 export interface RiskReport {
+  readonly orderBy?: "count" | "density";
   readonly bucket: "room" | "level";
   readonly units: "imperial" | "metric";
   readonly areaUnit: "sf" | "m²";
   readonly densityPer: "1,000 sf" | "100 m²";
   readonly sources: readonly RiskSource[];
   readonly totals: Readonly<Record<string, number>>;
-  /** Most findings first: a sort, not a score. */
+  /** Most findings first by default. Density ranks measurable locations first. */
   readonly buckets: readonly RiskBucket[];
   /** All locations with changes, including those below the ranked summary cutoff. Level-only changes have no room box. */
   readonly changeLocations?: readonly Pick<RiskBucket, "key" | "levelId" | "levelName" | "roomId" | "roomNumber" | "changedBoundsMm">[];
