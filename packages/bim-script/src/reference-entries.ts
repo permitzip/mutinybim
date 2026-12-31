@@ -199,15 +199,24 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     signature: "compareAssetRegisters(ctx: ScriptContext, spec: CompareAssetRegistersSpec): AssetRegisterComparison",
     searchPhrases: ["compare asset registers", "operations copy vs as-built", "as-built vs operations asset register", "asset register diff", "compare operations and as-built asset register"],
     topics: ["asset register", "compare asset register", "operations copy", "operations", "as built", "as-built", "handover", "facilities", "diff", "asset changes", "rekeyed", "gaps", "o&m", "closeout"],
-    example: `const current = schedule.assetRegister(ctx);
-const diff = schedule.compareAssetRegisters(ctx, {
-  baseline: asBuiltRegister,
-  current,
-  baselineRole: "as_built",
-  currentRole: "operations",
-  expectRoles: { baseline: "as_built", current: "operations" },
-});
-ctx.report("Operations vs As-Built", { counts: diff.counts, gaps: diff.gaps.totalDelta, warnings: diff.warnings });`,
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const baseline = schedule.assetRegister(ctx);
+    const current = schedule.assetRegister(ctx);
+    const diff = schedule.compareAssetRegisters(ctx, {
+      baseline,
+      current,
+      baselineRole: "as_built",
+      currentRole: "operations",
+      expectRoles: { baseline: "as_built", current: "operations" },
+    });
+    ctx.report("Operations vs As-Built", { counts: diff.counts, gaps: diff.gaps.totalDelta, warnings: diff.warnings });
+  },
+});`,
   },
   {
     name: "documents.designMetrics",

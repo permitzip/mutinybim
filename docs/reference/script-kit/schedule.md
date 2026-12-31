@@ -290,15 +290,24 @@ Search phrases: compare asset registers, operations copy vs as-built, as-built v
 <details><summary>Example script</summary>
 
 ```ts
-const current = schedule.assetRegister(ctx);
-const diff = schedule.compareAssetRegisters(ctx, {
-  baseline: asBuiltRegister,
-  current,
-  baselineRole: "as_built",
-  currentRole: "operations",
-  expectRoles: { baseline: "as_built", current: "operations" },
+import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const baseline = schedule.assetRegister(ctx);
+    const current = schedule.assetRegister(ctx);
+    const diff = schedule.compareAssetRegisters(ctx, {
+      baseline,
+      current,
+      baselineRole: "as_built",
+      currentRole: "operations",
+      expectRoles: { baseline: "as_built", current: "operations" },
+    });
+    ctx.report("Operations vs As-Built", { counts: diff.counts, gaps: diff.gaps.totalDelta, warnings: diff.warnings });
+  },
 });
-ctx.report("Operations vs As-Built", { counts: diff.counts, gaps: diff.gaps.totalDelta, warnings: diff.warnings });
 ```
 
 </details>
