@@ -3,6 +3,7 @@ import { openEndsOf } from "../connections/open-ends";
 import { lengthText, unitSystemOf } from "../display-units";
 import { asElementId, type ElementId, type ModelState } from "../types";
 import { isPlumbRiserSegment } from "./geometry";
+import { isDoubleBranch } from "./hosted-double";
 import { collectHeightChange } from "./height-change";
 import { frameShiftMm } from "./levels-across";
 import { runLabel } from "./run-label";
@@ -62,7 +63,8 @@ function joiningEnd(model: ModelState, seg: RunSegment, asked: Port | undefined)
 /**
  * Join a branch to a stack or collector, at a new height on a stack: the same
  * one it is on, or another. The branch keeps its pieces; only its takeoff
- * changes, and on the same stack not even that. It moves up or down as one, so
+ * changes. A shared takeoff stays with the opposite arm and the freed port is reported.
+ * The branch moves up or down as one, so
  * its fall is kept, and nothing off it moves: a part or a run it is joined
  * to refuses the move. Each step is an existing command run on a copy, so what
  * can't be done is refused in words before anything changes.
@@ -95,12 +97,16 @@ export function planBranchReconnect(model: ModelState, spec: BranchReconnect): {
   };
 
   const fitting = takeoff ? model.elements[takeoff] : undefined;
-  const stays = fitting?.kind === "run_fitting" && fitting.host?.segmentId === host.id;
-  if (stays && !upright) return { refusal: `The ${name} is already on the ${stack}, which sets its height. Move the ${stack}, or name a stack.` };
+  // Moving or deleting a shared takeoff would also move or disconnect its
+  // opposite arm. Leave it on the original stack and report the freed port.
+  const shared = fitting?.kind === "run_fitting" && isDoubleBranch(fitting);
+  const sameHost = fitting?.kind === "run_fitting" && fitting.host?.segmentId === host.id;
+  const stays = sameHost && !shared;
+  if (sameHost && !upright) return { refusal: `The ${name} is already on the ${stack}, which sets its height. Move the ${stack}, or name a stack.` };
   const branch = collectBranchElements(model.elements, seg.id, { keepTakeoffs: true });
   if (branch.segmentIds.includes(host.id)) return { refusal: `The ${stack} is part of the branch being moved.` };
   if (takeoff && !stays) {
-    const refused = run({ type: "delete_elements", ids: [takeoff], policy: "disconnect", openEnds: "leave" }, `Taking the ${name} off its old takeoff`);
+    const refused = run(shared ? { type: "disconnect_run", elementId: seg.id, port } : { type: "delete_elements", ids: [takeoff], policy: "disconnect", openEnds: "leave" }, `Taking the ${name} off its old takeoff`);
     if (refused) return { refusal: refused };
   }
 
@@ -122,7 +128,7 @@ export function planBranchReconnect(model: ModelState, spec: BranchReconnect): {
     return { refusal: `The ${stack} is at ${length(hostZ)} where the ${name} meets it, not ${length(spec.heightMm)}. Leave the height out: only a stack takes a branch at any height.` };
   }
   const byMm = Math.round(((hostZ ?? spec.heightMm ?? meets) - meets) * 1000) / 1000;
-  if (stays && Math.abs(byMm) < 0.001) return { refusal: `The ${name} already joins the ${stack} at ${length(meets)}.` };
+  if (sameHost && Math.abs(byMm) < 0.001) return { refusal: `The ${name} already joins the ${stack} at ${length(meets)}.` };
 
   let movedIds: readonly ElementId[] = [], stretchedIds: readonly ElementId[] = [];
   if (Math.abs(byMm) >= 0.001) {

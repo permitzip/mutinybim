@@ -1,4 +1,4 @@
-/** Move a branch to a new height on its stack, or over to another stack, without redrawing it. See Showcase P-156. */
+/** Move a branch to a new height on its stack, or over to another stack, without redrawing it. See Showcase P-171. */
 import { building, defineScript, routes, units } from "@permitzip/bim-script";
 
 export default defineScript({

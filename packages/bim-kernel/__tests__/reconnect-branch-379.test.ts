@@ -168,3 +168,15 @@ describe("reconnecting a branch to a stack at a new height (#379)", () => {
     expect(refusal(m, { branch: "away-s1", into: "c-s1", heightMm: 12 * FT, end: "start" })).toContain("falls away from");
   });
 });
+
+it.each(["a-s1", "b-s1"])("keeps the opposite arm on its original double fitting when joining %s", (into) => {
+  const m = site();
+  m.ok({ ...pipe, idPrefix: "opposite", size: PVC(2), elevationMm: 10 * FT, points: [p(0, 0), p(0, -8)], from: { kind: "run_branch", segmentId: "a-s1" } });
+  const other = seg(m, "opposite-s1");
+  expect(other.links.start?.elementId).toBe("br-f1");
+  const r = apply(m, { branch: "br-s1", into, heightMm: 14 * FT });
+  expect(seg(m, "opposite-s1")).toEqual(other);
+  expect(r.opens).toEqual([expect.objectContaining({ elementId: "br-f1", port: "branch" })]);
+  expect(seg(m, into).branches).toContain(r.takeoffId);
+  expect(r.takeoffId).not.toBe("br-f1");
+});
