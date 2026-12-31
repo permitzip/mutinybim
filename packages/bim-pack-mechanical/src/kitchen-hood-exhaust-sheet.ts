@@ -163,7 +163,7 @@ export function kitchenHoodExhaustSheetSpec(
 
   const inputs: CalcSheetInput[] = [
     typed("hood_len", "Hood length L", "ft", r.hood.lengthFt, `${r.hood.hoodTypeLabel}; depth ${fmt(r.hood.depthFt, 2)} ft (area ${fmt(r.hood.areaFt2, 2)} ft2)`, 2),
-    typed("design_cfm", "Governing design exhaust Q_exh", "cfm", designCfm, r.hood.permitted ? `Basis: ${r.exhaust.governingBasis}; required ${r.exhaust.requiredExhaustCfm !== null ? `${fmt(r.exhaust.requiredExhaustCfm, 0)} cfm` : "n/a"}` : "NOT PERMITTED per IMC Table 507.12.1", 0),
+    typed("design_cfm", "Governing design exhaust Q_exh", "cfm", designCfm, r.hood.permitted ? `Basis: ${r.exhaust.governingBasis}; required ${r.exhaust.requiredExhaustCfm !== null ? `${fmt(r.exhaust.requiredExhaustCfm, 0)} cfm` : "n/a"}` : "NOT PERMITTED per IMC §507", 0),
     typed("direct_mua", "Direct outdoor makeup air Q_mua", "cfm", directMuaCfm, `Transfer air: ${fmt(r.makeupAir.transferAirCfm, 0)} cfm; target MUA: ${fmt(r.makeupAir.targetMakeupAirPct, 1)}%`, 0),
     typed("total_mua", "Total replacement air (Direct + Transfer)", "cfm", totalMuaCfm, r.makeupAir.totalMuaPct !== null ? `${fmt(r.makeupAir.totalMuaPct, 1)}% of design exhaust (${r.makeupAir.pressureState})` : "Not evaluated", 0),
     ...(r.greaseDuct.providedVelocityFpm !== null
@@ -180,11 +180,11 @@ export function kitchenHoodExhaustSheetSpec(
 
   const sections: NonNullable<CalcSheetSpec["sections"]>[number][] = [
     {
-      title: "Hood & Exhaust Sizing Summary (IMC 2021 Table 507.12.1)",
+      title: "Hood & Exhaust Sizing Summary (IMC 2021 §507)",
       headers: ["Parameter", "Value", "Basis / Code"],
       rows: [
         ["Hood type", cleanText(r.hood.hoodTypeLabel), r.hood.isTypeI ? "Type I grease hood (IMC 507.2)" : "Type II condensate/heat hood"],
-        ["Cooking duty", cleanText(r.hood.dutyCategoryLabel), r.hood.permitted ? "PERMITTED (IMC Table 507.12.1)" : "NOT PERMITTED (IMC Table 507.12.1)"],
+        ["Cooking duty", cleanText(r.hood.dutyCategoryLabel), r.hood.permitted ? "PERMITTED (IMC §507)" : "NOT PERMITTED (IMC §507)"],
         ["Geometry", `${fmt(r.hood.lengthFt, 2)} ft x ${fmt(r.hood.depthFt, 2)} ft (${fmt(r.hood.areaFt2, 2)} ft2)`, `${r.hood.effectiveSides} side(s); side panels: ${r.hood.sidePanels ? "Yes" : "No"}`],
         ["Prescriptive rate", r.exhaust.prescriptiveRateCfmPerFt !== null ? `${fmt(r.exhaust.prescriptiveRateCfmPerFt, 0)} cfm/ft` : "NOT PERMITTED", r.exhaust.prescriptiveExhaustCfm !== null ? `${fmt(r.exhaust.prescriptiveExhaustCfm, 0)} cfm prescriptive` : "Select permitted hood"],
         ["Required exhaust", r.exhaust.requiredExhaustCfm !== null ? `${fmt(r.exhaust.requiredExhaustCfm, 0)} cfm` : "NOT PERMITTED", cleanText(r.exhaust.governingBasis)],
@@ -212,7 +212,7 @@ export function kitchenHoodExhaustSheetSpec(
       rows: [
         ["Overall status", r.status.toUpperCase(), r.basis ? cleanText(r.basis) : "IMC 2021 Ch. 5 / NFPA 96 / ASHRAE Ch. 34"],
         ["Air balance", r.makeupAir.netNegativeCfm !== null ? `${fmt(r.makeupAir.netNegativeCfm, 0)} cfm neg (${fmt(r.makeupAir.netNegativePct ?? 0, 1)}%)` : "n/a", `${r.makeupAir.pressureState}; target 10-20% negative (80-90% MUA)`],
-        ["IMC 508.1.1 tempering", r.makeupAir.temperingCompliant ? "PASS (<= 10 degF diff)" : "WARNING (> 10 degF diff)", `Supply ${fmt(r.makeupAir.muaSupplyTempF, 1)} degF vs Kitchen ${fmt(r.makeupAir.kitchenSpaceTempF, 1)} degF (diff ${fmt(r.makeupAir.muaTempDiffF, 1)} degF)`],
+        ["IMC 508.1.1 tempering", !r.makeupAir.directMuaCfm ? "N/A (no direct MUA)" : r.makeupAir.temperingCompliant ? "PASS (<= 10 degF diff)" : "WARNING (> 10 degF diff)", `Supply ${fmt(r.makeupAir.muaSupplyTempF, 1)} degF vs Kitchen ${fmt(r.makeupAir.kitchenSpaceTempF, 1)} degF (diff ${fmt(r.makeupAir.muaTempDiffF, 1)} degF)`],
         ...(r.makeupAir.heatingLoadMbh !== null
           ? [["Winter MUA heating", `${fmt(r.makeupAir.heatingLoadMbh, 2)} MBH`, `Outdoor winter ${fmt(r.makeupAir.outdoorWinterDbF ?? 0, 1)} degF -> ${fmt(r.makeupAir.muaSupplyTempF, 1)} degF`]]
           : []),
@@ -233,7 +233,7 @@ export function kitchenHoodExhaustSheetSpec(
     checks: [],
     sections,
     citations: [
-      { section: "IMC 2021", edition: "§506.3.4, §507, Table 507.12.1, §508.1", note: "Prescriptive hood exhaust rates, >= 500 fpm grease duct floor, makeup air balance, and <= 10 degF tempering limit (> 400 cfm)" },
+      { section: "IMC 2021", edition: "§506.3.4, §507, §508.1", note: "Prescriptive hood exhaust rates, >= 500 fpm grease duct floor, makeup air balance, and <= 10 degF differential or check HVAC capacity" },
       { section: "NFPA 96", edition: "Standard for Ventilation Control and Fire Protection of Commercial Cooking Operations", note: cleanText(r.greaseDuct.constructionNote) },
       { section: "ASHRAE Applications", edition: "Ch. 34 & ASHRAE 90.1-2022 §6.5.7.1", note: "1,500-2,000 fpm preferred grease duct velocity (<= 2,200 fpm bound), 80-90% MUA balance, and > 5,000 cfm DCKV energy trigger" },
     ],

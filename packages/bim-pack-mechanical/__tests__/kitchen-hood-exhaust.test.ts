@@ -47,7 +47,7 @@ describe("mech.kitchen_hood_exhaust: IMC 2021 / NFPA 96 / ASHRAE Ch. 34 solver",
     }
   });
 
-  it("matches every IMC 2021 Table 507.12.1 prescriptive rate and prohibits eyebrow heavy/extra-heavy and backshelf extra-heavy", () => {
+  it("matches every IMC 2021 §507 prescriptive rate and prohibits eyebrow heavy/extra-heavy and backshelf extra-heavy", () => {
     for (const [hoodType, duties] of Object.entries(IMC_TABLE_507_12_1_CFM_PER_FT)) {
       for (const [duty, expectedRate] of Object.entries(duties)) {
         const run = runCalc({
@@ -102,7 +102,7 @@ describe("mech.kitchen_hood_exhaust: IMC 2021 / NFPA 96 / ASHRAE Ch. 34 solver",
     expect(linearGoverns.issues.some((i) => i.severity === "warning" && /Type I/i.test(i.message))).toBe(true);
   });
 
-  it("supports side_panels 20% reduction, UL 710 listed override, and provided_exhaust_cfm pass/fail check", () => {
+  it("requires a listed rate for a reduced side-panel airflow and checks the actual scheduled fan", () => {
     const withSidePanels = runCalc({
       hood_type: "type_i_wall_canopy",
       duty_category: "medium_duty",
@@ -112,9 +112,18 @@ describe("mech.kitchen_hood_exhaust: IMC 2021 / NFPA 96 / ASHRAE Ch. 34 solver",
     });
     const dSide = withSidePanels.detail as KitchenHoodExhaustResult;
     expect(dSide.exhaust.prescriptiveExhaustCfm).toBe(3000);
-    expect(dSide.exhaust.requiredExhaustCfm).toBe(2400);
-    expect(dSide.exhaust.governingBasis).toBe("prescriptive_with_side_panels");
-    expect(dSide.hood.sidePanelReductionApplied).toBe(true);
+    expect(dSide.exhaust.requiredExhaustCfm).toBe(3000);
+    expect(dSide.exhaust.governingBasis).toBe("imc_table_507_12_1");
+    expect(dSide.hood.sidePanelReductionApplied).toBe(false);
+
+    const tested = runCalc({
+      hood_type: "type_i_wall_canopy", duty_category: "medium_duty",
+      hood_length_ft: 10, hood_depth_ft: 4, side_panels: true,
+      listed_exhaust_cfm_per_ft: 240, provided_exhaust_cfm: 2350,
+    }).detail as KitchenHoodExhaustResult;
+    expect(tested.exhaust.requiredExhaustCfm).toBe(2400);
+    expect(tested.exhaust.exhaustMarginCfm).toBe(-50);
+    expect(tested.exhaust.exhaustCheckStatus).toBe("fail");
 
     const listed = runCalc({
       hood_type: "type_i_wall_canopy",
@@ -163,7 +172,18 @@ describe("mech.kitchen_hood_exhaust: IMC 2021 / NFPA 96 / ASHRAE Ch. 34 solver",
     expect(dHigh.greaseDuct.recommendedRound?.velocityFpm).toBeLessThanOrEqual(2000);
   });
 
-  it("flags excessive negative pressure (> 20%), untempered MUA (> 10 degF diff when > 400 cfm), and explicit direct_mua_cfm", () => {
+  it("checks commercial makeup at 400 cfm and compares temperature before rounding", () => {
+    const at = (temp: number) => (runCalc({
+      hood_type: "type_i_wall_canopy", duty_category: "light_duty",
+      hood_length_ft: 2, hood_depth_ft: 3,
+      kitchen_space_temp_f: 75, mua_supply_temp_f: temp,
+    }).detail as KitchenHoodExhaustResult).makeupAir;
+    expect(at(65).requiredByCode).toBe(true);
+    expect(at(65).temperingCompliant).toBe(true);
+    expect(at(64.999).temperingCompliant).toBe(false);
+  });
+
+  it("flags excessive negative pressure (> 20%), untempered MUA (> 10 degF diff), and explicit direct_mua_cfm", () => {
     const untemperedExcessNeg = runCalc({
       hood_type: "type_i_wall_canopy",
       duty_category: "medium_duty",

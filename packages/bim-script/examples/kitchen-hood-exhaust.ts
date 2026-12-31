@@ -2,7 +2,7 @@
 /**
  * Run with npm run example -- kitchen-hood-exhaust
  * Sizes a 12-ft Type I wall-mounted canopy medium-duty cookline hood (IMC 2021
- * Table 507.12.1 / NFPA 96 / ASHRAE Applications Ch. 34), checks grease duct
+ * §507 / NFPA 96 / ASHRAE Applications Ch. 34), checks grease duct
  * transport velocity (18x16 in. at 1,800 fpm >= 500 fpm IMC §506.3.4 floor),
  * balances 85% tempered makeup air, and places the live calculation block on
  * sheet M-510. Also checks a 14-ft single-island heavy-duty charbroiler hood

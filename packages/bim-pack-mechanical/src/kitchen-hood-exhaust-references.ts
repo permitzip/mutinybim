@@ -14,7 +14,7 @@ import { KITCHEN_HOOD_EXHAUST_CALC_ID, KITCHEN_HOOD_EXHAUST_VERSION } from "./ki
  * 3. Oversized Grease Duct Velocity Failure (2,400 cfm in 30"×24" duct =
  *    480 fpm < 500 fpm IMC §506.3.4 minimum -> FAIL, edge case).
  * 4. Extra-Heavy Solid Fuel Under Backshelf Hood (NOT PERMITTED per IMC
- *    Table 507.12.1 -> FAIL) with positive kitchen pressurization check (edge case).
+ *    §507 -> FAIL) with positive kitchen pressurization check (edge case).
  */
 
 export const KITCHEN_HOOD_EXHAUST_REFERENCES: readonly CalcReferenceCase[] = [
@@ -24,7 +24,7 @@ export const KITCHEN_HOOD_EXHAUST_REFERENCES: readonly CalcReferenceCase[] = [
     label: "12-ft wall canopy medium-duty restaurant line (3,600 cfm, 18x16 duct @ 1,800 fpm, 85% tempered MUA)",
     inputs: {
       hood_name: "KH-1 Main Cookline",
-      basis: "IMC 2021 Table 507.12.1 wall canopy medium-duty line (griddles, fryers, ranges), 18x16 welded black steel grease duct, 85% tempered MUA",
+      basis: "IMC 2021 §507 wall canopy medium-duty line (griddles, fryers, ranges), 18x16 welded black steel grease duct, 85% tempered MUA",
       hood_type: "type_i_wall_canopy",
       duty_category: "medium_duty",
       hood_length_ft: 12,
@@ -60,7 +60,7 @@ export const KITCHEN_HOOD_EXHAUST_REFERENCES: readonly CalcReferenceCase[] = [
     source: {
       kind: "hand",
       steps: [
-        "IMC 2021 Table 507.12.1 wall-mounted canopy, medium-duty: 300 cfm/ft × 12 ft = 3,600 cfm required and design exhaust",
+        "IMC 2021 §507 wall-mounted canopy, medium-duty: 300 cfm/ft × 12 ft = 3,600 cfm required and design exhaust",
         "Provided 18 in. × 16 in. grease duct cross-sectional area: A = (18 × 16) / 144 = 2.000 ft²; velocity V = 3,600 / 2.000 = 1,800 fpm (within 500 fpm IMC §506.3.4 floor and 1,500–2,000 fpm ASHRAE Ch. 34 band)",
         "Makeup air balance at 85%: Q_mua = 0.85 × 3,600 = 3,060 cfm direct MUA (0 cfm transfer); net negative offset = 3,600 − 3,060 = 540 cfm (15.0%, negative_balanced)",
         "IMC §508.1.1 tempering check: |65 − 75| = 10 °F <= 10 °F limit (compliant); winter heating Q_h = 1.08 × 3,060 × (65 − 15) = 165,240 Btu/h = 165.24 MBH",
@@ -74,7 +74,7 @@ export const KITCHEN_HOOD_EXHAUST_REFERENCES: readonly CalcReferenceCase[] = [
     label: "14-ft heavy-duty single-island charbroiler hood (8,400 cfm, triggers ASHRAE 90.1 DCKV advisory)",
     inputs: {
       hood_name: "KH-2 Island Charbroiler",
-      basis: "IMC 2021 Table 507.12.1 single-island heavy-duty charbroiler hood with 1,000 cfm dining transfer air and ASHRAE 90.1 §6.5.7.1 > 5,000 cfm trigger",
+      basis: "IMC 2021 §507 single-island heavy-duty charbroiler hood with 1,000 cfm dining transfer air and ASHRAE 90.1 §6.5.7.1 > 5,000 cfm trigger",
       hood_type: "type_i_single_island",
       duty_category: "heavy_duty",
       hood_length_ft: 14,
@@ -109,7 +109,7 @@ export const KITCHEN_HOOD_EXHAUST_REFERENCES: readonly CalcReferenceCase[] = [
     source: {
       kind: "hand",
       steps: [
-        "IMC 2021 Table 507.12.1 single-island canopy, heavy-duty: 600 cfm/ft × 14 ft = 8,400 cfm required and design exhaust",
+        "IMC 2021 §507 single-island canopy, heavy-duty: 600 cfm/ft × 14 ft = 8,400 cfm required and design exhaust",
         "Provided 28 in. × 24 in. grease duct area: A = (28 × 24) / 144 = 4.6667 ft²; velocity V = 8,400 / 4.6667 = 1,800 fpm (PASS)",
         "Target 85% total replacement air = 0.85 × 8,400 = 7,140 cfm; with 1,000 cfm conditioned dining transfer air, direct MUA = 7,140 − 1,000 = 6,140 cfm; net negative = 1,260 cfm (15.0%)",
         "Direct MUA winter heating load: Q_h = 1.08 × 6,140 × (65 − 10) = 364,716 Btu/h = 364.716 MBH",
@@ -149,7 +149,7 @@ export const KITCHEN_HOOD_EXHAUST_REFERENCES: readonly CalcReferenceCase[] = [
     source: {
       kind: "hand",
       steps: [
-        "IMC 2021 Table 507.12.1 wall-mounted canopy, medium-duty: 300 cfm/ft × 8 ft = 2,400 cfm",
+        "IMC 2021 §507 wall-mounted canopy, medium-duty: 300 cfm/ft × 8 ft = 2,400 cfm",
         "Provided 30 in. × 24 in. grease duct area: A = (30 × 24) / 144 = 5.000 ft²",
         "Grease duct velocity: V = 2,400 / 5.000 = 480.0 fpm < 500 fpm mandatory minimum per IMC §506.3.4 / NFPA 96 -> duct_velocity_status = fail, overall status = fail",
       ],
@@ -158,11 +158,11 @@ export const KITCHEN_HOOD_EXHAUST_REFERENCES: readonly CalcReferenceCase[] = [
   {
     calc: KITCHEN_HOOD_EXHAUST_CALC_ID,
     version: KITCHEN_HOOD_EXHAUST_VERSION,
-    label: "Extra-heavy solid fuel under backshelf hood (NOT PERMITTED per IMC Table 507.12.1) and positive pressurization",
+    label: "Extra-heavy solid fuel under backshelf hood (NOT PERMITTED per IMC §507) and positive pressurization",
     edge: true,
     inputs: {
       hood_name: "KH-4 Solid Fuel Backshelf",
-      basis: "IMC 2021 Table 507.12.1 prohibited hood/duty pairing plus positive kitchen pressurization check",
+      basis: "IMC 2021 §507 prohibited hood/duty pairing plus positive kitchen pressurization check",
       hood_type: "type_i_backshelf",
       duty_category: "extra_heavy_duty",
       hood_length_ft: 10,
@@ -184,7 +184,7 @@ export const KITCHEN_HOOD_EXHAUST_REFERENCES: readonly CalcReferenceCase[] = [
     source: {
       kind: "hand",
       steps: [
-        "IMC 2021 Table 507.12.1: Extra-heavy-duty (solid-fuel) appliances are NOT PERMITTED under backshelf/pass-over hoods -> hood_duty_permitted = false, overall status = fail",
+        "IMC 2021 §507: Extra-heavy-duty (solid-fuel) appliances are NOT PERMITTED under backshelf/pass-over hoods -> hood_duty_permitted = false, overall status = fail",
         "Using provided exhaust 4,000 cfm at 105% makeup air: direct_mua_cfm = 1.05 × 4,000 = 4,200 cfm",
         "Net kitchen offset = 4,000 − 4,200 = −200 cfm (−5.0%) -> kitchen_pressure_state = positive_or_neutral (warning: odors and grease vapor migrate into adjacent dining space)",
       ],

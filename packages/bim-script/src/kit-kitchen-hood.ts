@@ -38,15 +38,15 @@ export interface KitchenHoodExhaustSpec {
   readonly hoodName?: string;
   /** Optional design basis or cooking appliance lineup note. */
   readonly basis?: string;
-  /** Commercial kitchen hood type per IMC 2021 Table 507.12.1. */
+  /** Commercial kitchen hood type per IMC 2021 §507. */
   readonly hoodType: KitchenHoodType;
-  /** Cooking duty category per IMC 2021 §507.1.2 / Table 507.12.1. */
+  /** Cooking duty category per IMC 2021 §507. */
   readonly dutyCategory: KitchenCookingDuty;
   /** Hood capture length L: a length `Measure` (e.g. `units.ft(12)`) or finite number in ft. */
   readonly hoodLength: Measure | number;
   /** Hood capture depth D: a length `Measure` (e.g. `units.ft(4.5)`) or finite number in ft. */
   readonly hoodDepth: Measure | number;
-  /** Whether full side panels / end skirts are installed (20% reduction exception on canopy/backshelf hoods). */
+  /** Side panels alone do not change exhaust. Supply a listed rate for that configuration. */
   readonly sidePanels?: boolean;
   /** Optional UL 710 listed hood exhaust rate override in cfm/ft (per side for double-island hoods). */
   readonly listedExhaustCfmPerFt?: number;

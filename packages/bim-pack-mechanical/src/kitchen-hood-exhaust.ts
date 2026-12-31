@@ -9,7 +9,7 @@ import { KITCHEN_HOOD_EXHAUST_REFERENCES } from "./kitchen-hood-exhaust-referenc
  * Commercial kitchen exhaust hood, grease duct velocity, and makeup air balance
  * calculator (`mech.kitchen_hood_exhaust`, v1.0.0) per:
  * - IMC 2021 §506.3.4 (grease duct minimum velocity >= 500 fpm)
- * - IMC 2021 §507 & Table 507.12.1 (prescriptive exhaust airflow by hood type & duty)
+ * - IMC 2021 §507 (prescriptive exhaust airflow by hood type & duty)
  * - IMC 2021 §508.1 & §508.1.1 (makeup air balance and <= 10 °F tempering delta)
  * - NFPA 96 (welded black/stainless steel grease duct construction & transport velocity)
  * - ASHRAE Handbook—HVAC Applications Ch. 34 (1,500–2,000 fpm design duct velocity, 80–90% MUA)
@@ -54,9 +54,9 @@ export const DUTY_CATEGORY_LABELS: Readonly<Record<CookingDutyCategory, string>>
 };
 
 /**
- * IMC 2021 Table 507.12.1 prescriptive minimum exhaust rates in cfm per linear
+ * IMC 2021 §507 prescriptive minimum exhaust rates in cfm per linear
  * foot of hood length. `null` denotes a hood/duty pairing that is NOT PERMITTED
- * under IMC Table 507.12.1. Double-island canopy rates are per side (2 sides).
+ * under IMC §507. Double-island canopy rates are per side (2 sides).
  */
 export const IMC_TABLE_507_12_1_CFM_PER_FT: Readonly<
   Record<Exclude<KitchenHoodType, "type_ii_condensate_heat">, Readonly<Record<CookingDutyCategory, number | null>>>
@@ -72,8 +72,8 @@ export const IMC_TABLE_507_12_1_CFM_PER_FT: Readonly<
 export const TYPE_II_AREA_RATE_CFM_PER_SF = 100;
 export const TYPE_II_MIN_RATE_CFM_PER_FT = 200;
 
-/** Side panel exhaust reduction factor (20% reduction = 0.80) per IMC §507.12.1 exception / ASHRAE Ch. 34. */
-export const SIDE_PANEL_REDUCTION_FACTOR = 0.8;
+/** @deprecated A panel alone provides no prescriptive credit. Use a tested listed rate. */
+export const SIDE_PANEL_REDUCTION_FACTOR = 1;
 
 /** IMC 2021 §506.3.4 / NFPA 96 mandatory minimum grease duct transport velocity (fpm). */
 export const MIN_GREASE_DUCT_VELOCITY_FPM = 500;
@@ -87,7 +87,8 @@ export const MAX_DUCT_VELOCITY_FPM = 2200;
 /** IMC 2021 §508.1 / §508.1.1 makeup air balance and tempering limits. */
 export const DEFAULT_MAKEUP_AIR_PCT = 85;
 export const DEFAULT_KITCHEN_SPACE_TEMP_F = 75;
-export const IMC_508_1_EXHAUST_THRESHOLD_CFM = 400;
+// Commercial exhaust requires replacement air. The domestic 400 cfm exception does not apply.
+export const IMC_508_1_EXHAUST_THRESHOLD_CFM = 0;
 export const IMC_508_1_1_MAX_TEMP_DIFF_F = 10;
 export const RECOMMENDED_MIN_NEGATIVE_PCT = 10;
 export const RECOMMENDED_MAX_NEGATIVE_PCT = 20;
@@ -112,10 +113,10 @@ export const kitchenHoodExhaustInputSchema = z
     basis: trimmedText(500).optional().describe("Optional design basis or equipment lineup note."),
     hood_type: z
       .enum(KITCHEN_HOOD_TYPES)
-      .describe("Commercial kitchen hood type per IMC 2021 §507 and Table 507.12.1."),
+      .describe("Commercial kitchen hood type per IMC 2021 §507."),
     duty_category: z
       .enum(COOKING_DUTY_CATEGORIES)
-      .describe("Cooking appliance duty category per IMC 2021 §507.1.2 / Table 507.12.1."),
+      .describe("Cooking appliance duty category per IMC 2021 §507."),
     hood_length_ft: z
       .number()
       .finite()
@@ -131,14 +132,14 @@ export const kitchenHoodExhaustInputSchema = z
     side_panels: z
       .boolean()
       .optional()
-      .describe("Whether full side panels / end skirts are installed (IMC §507.12.1 exception permitting up to 20% prescriptive exhaust reduction on canopy/backshelf hoods)."),
+      .describe("Whether full side panels / end skirts are installed. For reduced airflow provide a listed rate for this configuration."),
     listed_exhaust_cfm_per_ft: z
       .number()
       .finite()
       .positive("UL 710 listed exhaust rate must be positive (cfm/ft).")
       .max(2000, "UL 710 listed exhaust rate must be <= 2,000 cfm/ft.")
       .optional()
-      .describe("Optional UL 710 listed hood exhaust rate override in cfm/ft (per side for double-island hoods) per IMC §507.12.1 exception."),
+      .describe("Optional UL 710 listed hood exhaust rate override in cfm/ft (per side for double-island hoods) per IMC §507 exception."),
     provided_exhaust_cfm: z
       .number()
       .finite()
@@ -340,7 +341,7 @@ export interface KitchenHoodExhaustResult {
 }
 
 const CITE_IMC_507 = [
-  methodCite("IMC 2021 §507 & Table 507.12.1", "Commercial kitchen hood classification, duty categories, prescriptive minimum exhaust airflow (cfm/linear ft), side-panel and UL 710 listed hood exceptions"),
+  methodCite("IMC 2021 §507", "Commercial kitchen hood classification, duty categories, prescriptive minimum exhaust airflow (cfm/linear ft), side-panel and UL 710 listed hood exceptions"),
 ];
 const CITE_IMC_506 = [
   methodCite("IMC 2021 §506.3.4 / NFPA 96", "Type I grease duct minimum air velocity (>= 500 fpm) and liquid-tight welded 16-ga carbon steel / 18-ga stainless steel construction"),
@@ -349,7 +350,7 @@ const CITE_ASHRAE_34 = [
   methodCite("ASHRAE Handbook—HVAC Applications Ch. 34", "Kitchen ventilation duct sizing (1,500–2,000 fpm preferred, <= 2,200 fpm upper bound) and makeup air balance (80–90% of exhaust)"),
 ];
 const CITE_IMC_508 = [
-  methodCite("IMC 2021 §508.1 & §508.1.1", "Makeup air requirement for exhaust > 400 cfm and <= 10 °F maximum temperature differential from conditioned space"),
+  methodCite("IMC 2021 §508.1 & §508.1.1", "Commercial exhaust requires replacement air. Check the 10 °F differential or verify available HVAC capacity."),
 ];
 const CITE_SENSIBLE = [
   methodCite("ASHRAE Handbook—Fundamentals, Psychrometrics", `Standard-air sensible load Q = ${SENSIBLE_HEAT_FACTOR} × cfm × ΔT (Btu/h), 12,000 Btu/h per ton`),
@@ -444,12 +445,12 @@ export function solveKitchenHoodExhaust(
   const issues: CalcIssue[] = [];
   const steps: CalcStep[] = [];
 
-  // 1. Hood type & duty prescriptive exhaust lookup (IMC 2021 Table 507.12.1)
+  // 1. Hood type & duty prescriptive exhaust lookup (IMC 2021 §507)
   let permitted = true;
   let prescriptiveRateCfmPerFt: number | null = null;
   let prescriptiveExhaustCfm: number | null = null;
   let requiredExhaustCfm: number | null = null;
-  let sidePanelReductionApplied = false;
+  const sidePanelReductionApplied = false;
   let governingBasis: KitchenHoodExhaustResult["exhaust"]["governingBasis"] = "imc_table_507_12_1";
 
   if (input.hood_type === "type_ii_condensate_heat") {
@@ -483,12 +484,12 @@ export function solveKitchenHoodExhaust(
       governingBasis = "not_permitted";
       issues.push({
         severity: "error",
-        message: `${DUTY_CATEGORY_LABELS[input.duty_category]} appliances are NOT PERMITTED under a ${HOOD_TYPE_LABELS[input.hood_type]} hood per IMC 2021 Table 507.12.1. Select a permitted canopy hood type.`,
+        message: `${DUTY_CATEGORY_LABELS[input.duty_category]} appliances are NOT PERMITTED under a ${HOOD_TYPE_LABELS[input.hood_type]} hood per IMC 2021 §507. Select a permitted canopy hood type.`,
         cite: CITE_IMC_507,
       });
       steps.push({
-        label: "IMC Table 507.12.1 hood/duty permissibility check",
-        detail: `${HOOD_TYPE_LABELS[input.hood_type]} + ${DUTY_CATEGORY_LABELS[input.duty_category]} = NOT PERMITTED per IMC 2021 Table 507.12.1.`,
+        label: "IMC §507 hood/duty permissibility check",
+        detail: `${HOOD_TYPE_LABELS[input.hood_type]} + ${DUTY_CATEGORY_LABELS[input.duty_category]} = NOT PERMITTED per IMC 2021 §507.`,
         cite: CITE_IMC_507,
       });
     } else {
@@ -501,26 +502,24 @@ export function solveKitchenHoodExhaust(
         if (input.listed_exhaust_cfm_per_ft < rate) {
           issues.push({
             severity: "info",
-            message: `UL 710 listed hood exhaust rate (${input.listed_exhaust_cfm_per_ft} cfm/ft -> ${requiredExhaustCfm} cfm) is below IMC Table 507.12.1 prescriptive rate (${rate} cfm/ft -> ${prescriptiveExhaustCfm} cfm); verify UL 710 listing certificate and appliance overhang clearances per IMC §507.12.1.`,
+            message: `UL 710 listed hood exhaust rate (${input.listed_exhaust_cfm_per_ft} cfm/ft -> ${requiredExhaustCfm} cfm) is below IMC §507 prescriptive rate (${rate} cfm/ft -> ${prescriptiveExhaustCfm} cfm); verify UL 710 listing certificate and appliance overhang clearances per IMC §507.`,
             cite: CITE_IMC_507,
           });
         }
-      } else if (sidePanels && input.hood_type !== "type_i_eyebrow") {
-        sidePanelReductionApplied = true;
-        requiredExhaustCfm = round(prescriptiveExhaustCfm * SIDE_PANEL_REDUCTION_FACTOR, 1);
-        governingBasis = "prescriptive_with_side_panels";
-        issues.push({
-          severity: "info",
-          message: `Full side panels enabled: 20% prescriptive reduction applied (${prescriptiveExhaustCfm} cfm × 0.80 = ${requiredExhaustCfm} cfm). Verify full-height side curtains/panels and UL 710 listing or AHJ approval per IMC §507.12.1 / ASHRAE Ch. 34.`,
-          cite: [...CITE_IMC_507, ...CITE_ASHRAE_34],
-        });
       } else {
         requiredExhaustCfm = prescriptiveExhaustCfm;
         governingBasis = "imc_table_507_12_1";
+        if (sidePanels) {
+          issues.push({
+            severity: "info",
+            message: "Side panels recorded. To claim a lower flow, provide the listed exhaust rate for this exact hood and panel configuration.",
+            cite: CITE_IMC_507,
+          });
+        }
       }
 
       steps.push({
-        label: "IMC Table 507.12.1 exhaust airflow",
+        label: "IMC §507 exhaust airflow",
         detail: `${HOOD_TYPE_LABELS[input.hood_type]}, ${input.duty_category}: ${rate} cfm/ft × ${input.hood_length_ft} ft${effectiveSides === 2 ? " × 2 sides" : ""} = ${prescriptiveExhaustCfm} cfm prescriptive; governing required exhaust = ${requiredExhaustCfm} cfm (${governingBasis}).`,
         cite: CITE_IMC_507,
       });
@@ -619,7 +618,7 @@ export function solveKitchenHoodExhaust(
   const transferAirCfm = round(input.transfer_air_cfm ?? 0, 1);
   const kitchenSpaceTempF = input.kitchen_space_temp_f ?? DEFAULT_KITCHEN_SPACE_TEMP_F;
   const muaSupplyTempF = input.mua_supply_temp_f ?? kitchenSpaceTempF - IMC_508_1_1_MAX_TEMP_DIFF_F;
-  const muaTempDiffF = round(Math.abs(muaSupplyTempF - kitchenSpaceTempF), 2);
+  const muaTempDiffF = Math.abs(muaSupplyTempF - kitchenSpaceTempF);
   const outdoorWinterDbF = input.outdoor_winter_db_f ?? null;
   const outdoorSummerDbF = input.outdoor_summer_db_f ?? null;
 
@@ -652,14 +651,14 @@ export function solveKitchenHoodExhaust(
       pressureState = "positive_or_neutral";
       issues.push({
         severity: "warning",
-        message: `Kitchen is neutrally or positively pressurized (net offset ${netNegativeCfm} cfm, ${totalMuaPct}% total MUA >= 100% of exhaust). Cooking odors and grease vapor will migrate into adjacent dining spaces; reduce total MUA to 80%–90% of exhaust per ASHRAE Ch. 34.`,
+        message: `Kitchen is neutrally or positively pressurized (net offset ${netNegativeCfm} cfm, ${totalMuaPct}% total MUA >= 100% of exhaust). Check odor migration and kitchen pressure while maintaining the building air balance.`,
         cite: [...CITE_IMC_508, ...CITE_ASHRAE_34],
       });
     } else if (netNegativePct > RECOMMENDED_MAX_NEGATIVE_PCT) {
       pressureState = "excessive_negative";
       issues.push({
         severity: "warning",
-        message: `Excessive kitchen negative pressure (${netNegativePct}% exhaust deficit = ${netNegativeCfm} cfm, > ${RECOMMENDED_MAX_NEGATIVE_PCT}% threshold). High door-opening forces and backdrafting of natural-draft appliances may occur; increase makeup or transfer air to 80%–90% of exhaust per IMC §508.1 / ASHRAE Ch. 34.`,
+        message: `Excessive kitchen negative pressure (${netNegativePct}% exhaust deficit = ${netNegativeCfm} cfm, > ${RECOMMENDED_MAX_NEGATIVE_PCT}% threshold). High door-opening forces and backdrafting of natural-draft appliances may occur; check replacement air for the building and verify the kitchen pressure offset.`,
         cite: [...CITE_IMC_508, ...CITE_ASHRAE_34],
       });
     } else if (netNegativePct < RECOMMENDED_MIN_NEGATIVE_PCT) {
@@ -677,7 +676,7 @@ export function solveKitchenHoodExhaust(
       temperingCompliant = false;
       issues.push({
         severity: "warning",
-        message: `IMC §508.1.1 tempering check: direct MUA supply temperature (${muaSupplyTempF} °F) differs from kitchen space temperature (${kitchenSpaceTempF} °F) by ${muaTempDiffF} °F (> ${IMC_508_1_1_MAX_TEMP_DIFF_F} °F limit for exhaust > ${IMC_508_1_EXHAUST_THRESHOLD_CFM} cfm). Temper makeup air within 10 °F of space temperature or verify the space HVAC system carries the added load.`,
+        message: `IMC §508.1.1 tempering check: direct MUA supply temperature (${muaSupplyTempF} °F) differs from kitchen space temperature (${kitchenSpaceTempF} °F) by ${muaTempDiffF} °F (> ${IMC_508_1_1_MAX_TEMP_DIFF_F} °F commercial makeup air limit). Temper makeup air within 10 °F of space temperature or verify the space HVAC system carries the added load.`,
         cite: CITE_IMC_508,
       });
     }
@@ -720,7 +719,7 @@ export function solveKitchenHoodExhaust(
   const status: KitchenHoodStatus = hasError ? "fail" : "pass";
 
   const assumptions: string[] = [
-    "Prescriptive exhaust rates follow IMC 2021 Table 507.12.1 (cfm/linear ft); UL 710 listed hoods may operate at lower tested airflow when installed per listing overhang and side-panel terms.",
+    "Prescriptive exhaust rates follow IMC 2021 §507 (cfm/linear ft); UL 710 listed hoods may operate at lower tested airflow when installed per listing overhang and side-panel terms.",
     "Grease duct air velocity uses standard-air continuity V = Q / A; Type I grease ducts must meet IMC §506.3.4 (>= 500 fpm) and NFPA 96 welded liquid-tight construction.",
     `Makeup air heating and summer sensible cooling loads use standard air (Q = ${SENSIBLE_HEAT_FACTOR} × cfm × ΔT); summer latent/dehumidification load depends on outdoor wet-bulb and requires psychrometric coil analysis (mech.psychrometric_coil).`,
     "ASHRAE 90.1-2022 §6.5.7.1 DCKV trigger is evaluated for this hood's design exhaust; verify cumulative kitchen exhaust across all hoods in the same building.",
@@ -728,8 +727,8 @@ export function solveKitchenHoodExhaust(
 
   const values: CalcValue[] = [
     { key: "status", label: "Overall kitchen hood compliance status", value: status, unit: null, cite: [...CITE_IMC_507, ...CITE_IMC_506] },
-    { key: "hood_duty_permitted", label: "Hood type permitted for cooking duty (IMC Table 507.12.1)", value: permitted, unit: null, cite: CITE_IMC_507 },
-    { key: "prescriptive_rate_cfm_per_ft", label: "IMC Table 507.12.1 prescriptive rate (cfm/ft)", value: prescriptiveRateCfmPerFt, unit: null, cite: CITE_IMC_507 },
+    { key: "hood_duty_permitted", label: "Hood type permitted for cooking duty (IMC §507)", value: permitted, unit: null, cite: CITE_IMC_507 },
+    { key: "prescriptive_rate_cfm_per_ft", label: "IMC §507 prescriptive rate (cfm/ft)", value: prescriptiveRateCfmPerFt, unit: null, cite: CITE_IMC_507 },
     { key: "required_exhaust_cfm", label: "Required hood exhaust airflow", value: requiredExhaustCfm, unit: "cfm", cite: CITE_IMC_507 },
     { key: "design_exhaust_cfm", label: "Governing design exhaust airflow", value: designExhaustCfm, unit: "cfm", cite: CITE_IMC_507 },
     { key: "exhaust_check_status", label: "Exhaust airflow adequacy check", value: exhaustCheckStatus, unit: null, cite: CITE_IMC_507 },
