@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fineLengthText } from "@permitzip/bim-kernel";
+import { readDurationText } from "@permitzip/bim-units";
 import { z } from "zod";
 import { inputDigest } from "../json-parts";
 
@@ -28,7 +29,7 @@ export const listedAssembly = z.strictObject({
   id: z.string().regex(/^[\w-]{1,40}$/, "is letters, digits, - and _, 40 at most"),
   /** shaft: the rated enclosure itself. penetration: a firestop system round something passing through a rated wall or floor. */
   kind: z.enum(["shaft", "penetration"]),
-  /** What it is for: a rated chase's place key, or the ids of the pipes, ducts or conduits. */
+  /** What it is for: a rated chase's place key, or the ids of the pipes, ducts or conduits, each alone or as `<id>@<wall or floor id>` where it meets more than one. */
   covers: z.array(z.string().trim().min(1).max(300)).min(1).max(40),
   /** The listing's own identifier, and the document it was read in. */
   design: z.string().trim().min(2).max(80), document: z.string().trim().min(3).max(200),
@@ -88,11 +89,20 @@ export function stampComparisons(next: readonly ListedAssembly[], had: readonly 
   });
 }
 
-/** Hours from a rating as people write it ("1 HR", "2-hour", "0.5 h"), or null. */
+/** The first time written in longer text ("1 hour shaft"). */
+const TIME_IN_TEXT = /(?<![\d./])(?:\d+(?:\.\d+)?(?:[\s-]+\d+\/\d+)?|\d+\/\d+)\s*-?\s*(?:min|mins|minutes?|h|hr|hrs|hours?)\b/i;
+/** Hours from a rating as people write it ("1 HR", "1-1/2 hour", "45 min"), or null. A number with no unit is hours up to 4, as architecture reads it. */
 export function ratingHours(text: string): number | null {
-  const m = /(\d+(?:\.\d+)?)\s*-?\s*h/i.exec(text);
-  return m ? Number(m[1]) : null;
+  const whole = readDurationText(text);
+  const read = whole.s === "unreadable" ? readDurationText(TIME_IN_TEXT.exec(text)?.[0]) : whole;
+  if (read.s === "no_unit") return read.number <= 4 ? read.number : null;
+  return read.s === "minutes" ? read.minutes / 60 : null;
 }
+/** What a listing covers: a place or an element, or an element where it goes through one host, as `<element>@<host>`. */
+export const coveredId = (cover: string): string => cover.split("@")[0] ?? cover;
+/** The listing for this element through this host: one stated for that host first, then one stated for the element anywhere. */
+export const assemblyFor = (assemblies: readonly ListedAssembly[], id: string, hostId: string): ListedAssembly | undefined =>
+  assemblies.find((a) => a.covers.includes(`${id}@${hostId}`)) ?? assemblies.find((a) => a.covers.includes(id));
 
 export interface AssemblyNeed {
   readonly kind: ListedAssembly["kind"]; readonly host: "wall" | "floor"; readonly rating: string;
