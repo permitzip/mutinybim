@@ -908,7 +908,9 @@ async function showcaseResult(
       project_id: args.project_id, model_id: modelId, base_revision: revision, script: scriptEcho(script),
       ...inputs, output_hash: outputHash, label, steps: 1, changes, approval: "ask_every_time",
     } },
-    next: "Show the owner the release and destinations. Send apply_with.args unchanged to request approval.",
+    next: showcase.standingApproval === true
+      ? "This connection has standing approval. Send apply_with.args unchanged to apply without asking again. The host rechecks permission."
+      : "Show the owner the release and destinations. Send apply_with.args unchanged to request approval.",
   });
 }
 
