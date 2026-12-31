@@ -1,6 +1,6 @@
 'use client'
 // SPDX-License-Identifier: Apache-2.0
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ModelState } from '@permitzip/bim-kernel'
 import { roomFieldBinding } from '@permitzip/bim-pack-mechanical'
 import { ROOM_FIELD_FILE_LIMIT, readRoomField, roomFieldGrid, type RoomField } from '@permitzip/bim-pack-thermal'
@@ -61,19 +61,40 @@ function LocalFile({ children, ...props }: Props & { children: ReactNode }) {
 function Review({ model, field, vectorViewer, onOpenModel3d }: Props & { field: RoomField }) {
   const room = model.elements[field.spaceId]
   const [show, setShow] = useState(false)
+  const [particles, setParticles] = useState(false)
+  const [unsupported, setUnsupported] = useState(false)
   const [temperature, setTemperature] = useState(false)
   const [point, setPoint] = useState(0)
   const grid = useMemo(() => roomFieldGrid(field), [field])
   const times = useMemo(() => field.frames.map(f => ({ seconds: f.endS })), [field])
-  const { index, seek, playing, setPlaying, rate, setRate, last } = useSampleClock(times, 1)
+  const { index, seconds, seek, playing, setPlaying, rate, setRate, last } = useSampleClock(times, 1)
   const frame = field.frames[index]
   const viewer = show ? vectorViewer : undefined
+  const animated = particles && viewer?.setFlowParticles ? viewer : undefined
+  const glyphs = animated ? undefined : viewer
   useLayoutEffect(() => {
-    return viewer ? () => viewer.setVectorField(null) : undefined
-  }, [viewer])
+    return glyphs ? () => glyphs.setVectorField(null) : undefined
+  }, [glyphs])
   useLayoutEffect(() => {
-    if (viewer && frame) viewer.setVectorField(grid.arrows(frame, temperature))
-  }, [viewer, frame, grid, temperature])
+    if (glyphs && frame) glyphs.setVectorField(grid.arrows(frame, temperature))
+  }, [glyphs, frame, grid, temperature])
+  useLayoutEffect(() => {
+    return animated ? () => { animated.setFlowParticles?.(null) } : undefined
+  }, [animated])
+  useEffect(() => {
+    if (!animated) return undefined
+    let request = 0
+    const draw = () => {
+      if (!animated.setFlowParticles?.(field, seconds())) {
+        setParticles(false)
+        setUnsupported(true)
+        return
+      }
+      if (playing) request = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => cancelAnimationFrame(request)
+  }, [animated, field, seconds, playing])
   if (!frame) return null
   const probe = grid.probes[point]
   const velocity = probe && frame.velocitiesMps[probe.cell]
@@ -86,8 +107,13 @@ function Review({ model, field, vectorViewer, onOpenModel3d }: Props & { field: 
         if (!vectorViewer) onOpenModel3d?.()
         setShow(!viewer)
       }}>{viewer ? 'Hide in 3D' : 'Show in 3D'}</Button>
-      {viewer && <Button type="button" variant="outline" size="sm" onClick={() => { void viewer.frameVectorField() }}>Frame room</Button>}
+      {viewer && <Button type="button" variant="outline" size="sm" onClick={() => { void (animated ? animated.frameFlowParticles?.() : viewer.frameVectorField()) }}>Frame room</Button>}
+      {viewer?.setFlowParticles && <Button type="button" variant="outline" size="sm" aria-pressed={particles}
+        onClick={() => { setParticles(!particles); setUnsupported(false) }}>
+        {particles ? 'Show arrows' : 'Show particles'}
+      </Button>}
     </div>
+    {unsupported && <p role="status">Particle rendering is unavailable. Use the direction arrows on this device.</p>}
     <p className="tabular-nums">Solved · {frame.endS} s · {index+1} of {last+1}</p>
     <input type="range" min={0} max={last} value={index} aria-label="Solved frame" onChange={e => {
       setPlaying(false)
@@ -102,14 +128,16 @@ function Review({ model, field, vectorViewer, onOpenModel3d }: Props & { field: 
         <SelectTrigger aria-label="Playback speed" size="sm"><SelectValue /></SelectTrigger>
         <SelectContent>{[1,4,10,30].map(r => <SelectItem value={String(r)} key={r}>{r}×</SelectItem>)}</SelectContent>
       </Select>
-      <Button type="button" variant="outline" size="sm" aria-pressed={temperature}
-        onClick={() => setTemperature(!temperature)}>{temperature ? 'Color by speed' : 'Color by temperature'}</Button>
+      {!animated && <Button type="button" variant="outline" size="sm" aria-pressed={temperature}
+        onClick={() => setTemperature(!temperature)}>{temperature ? 'Color by speed' : 'Color by temperature'}</Button>}
     </div>
+    {animated ? <p className="text-muted-foreground">Markers interpolate between solved frames and restart. Blue is slower and red is faster within this run. Probes show the selected solved frame. Marker paths cannot identify outdoor air.</p> : <>
     <p>{temperature ? 'Air temperature' : 'Air speed'} · blue to red</p>
     <div className="h-1.5 rounded bg-[linear-gradient(to_right,#1260df,#12dacf,#2bd91b,#dfdd12,#df2112)]" />
     <div className="flex justify-between tabular-nums"><span>{temperature ? (grid.low-273.15).toFixed(2)+' °C' : '0 m/s'}</span>
       <span>{temperature ? (grid.high-273.15).toFixed(2)+' °C' : grid.peak.toFixed(3)+' m/s'}</span></div>
     <p className="text-muted-foreground">Sampled arrows show direction through walls. Dots show still air. Probes use the full grid.</p>
+    </>}
     {probe && velocity && t !== undefined && <>
       <Select value={String(point)} onValueChange={v => setPoint(Number(v))}>
         <SelectTrigger aria-label="Occupied probe" size="sm"><SelectValue /></SelectTrigger>

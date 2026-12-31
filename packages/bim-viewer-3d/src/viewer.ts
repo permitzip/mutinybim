@@ -5,6 +5,7 @@
  * discipline visibility and picking.
  */
 import * as THREE from "three";
+import { FlowParticles, type FlowParticleSeries } from "./flow-particles";
 import { ScalarField, type ScalarFieldFrame } from "./scalar-field";
 import { VectorField, type VectorSymbol } from "./vector-field";
 import { holdStill, isLineSegments, isMesh } from "./scene-objects";
@@ -996,6 +997,7 @@ export class ModelViewer3D {
   private cropOn = true;
   private cropCaps: CropCaps | null = null;
   private assetCapsDirty = false;
+  private particles: FlowParticles | null = null;
   private field: VectorField | null = null;
   private scalarField: ScalarField | null = null;
   private readonly overlayScene = new THREE.Scene();
@@ -1591,11 +1593,12 @@ export class ModelViewer3D {
     this.origin.visible = originShown;
     this.walkLightInFrame(false, cam);
     // Draw the analysis through the building, with its own depth for overlapping samples.
-    if ((this.field || this.scalarField) && this.mode !== "plan" && !this.gameWalkOn) {
+    if ((this.particles || this.field || this.scalarField) && this.mode !== "plan" && !this.gameWalkOn) {
       this.renderer.autoClear = false;
       this.renderer.clearDepth();
       if (this.field) this.renderer.render(this.field.scene, cam);
       if (this.scalarField) this.renderer.render(this.scalarField.scene, cam);
+      if (this.particles) this.renderer.render(this.particles.scene, cam);
       this.renderer.autoClear = true;
     }
     if (this.cropToolShown) {
@@ -7563,6 +7566,26 @@ export class ModelViewer3D {
     if (box && !box.isEmpty() && this.mode !== "plan" && !this.gameWalkOn) await this.frame(box);
   }
 
+  /** Use the host's playhead, including fractional seconds. Clear on
+   * revocation or close. Reuse the immutable series object between ticks. */
+  setFlowParticles(series: FlowParticleSeries | null, seconds = series?.frames[0]?.endS): boolean {
+    if (this.disposed) return false;
+    if (this.particles?.series !== series) {
+      this.particles?.dispose();
+      this.particles = null;
+      if (series && this.renderer.capabilities.maxVertexTextures > 0) {
+        this.particles = FlowParticles.create(series, this.palette, this.softwareGpu);
+      }
+    }
+    this.requestRedraw();
+    return this.particles?.seek(seconds ?? NaN) ?? false;
+  }
+
+  async frameFlowParticles(): Promise<void> {
+    const box = this.particles?.bounds;
+    if (box && !box.isEmpty() && this.mode !== "plan" && !this.gameWalkOn) await this.frame(box, false);
+  }
+
   /** Display one volume sample in model coordinates, or clear it. */
   setScalarField(frame: ScalarFieldFrame | null): void {
     if (this.disposed) return;
@@ -7629,6 +7652,8 @@ export class ModelViewer3D {
     disposeObject(this.scalarHeatmapRoot);
     this.field?.dispose();
     this.field = null;
+    this.particles?.dispose();
+    this.particles = null;
     this.scalarField?.dispose();
     this.scalarField = null;
     this.lightingController?.dispose();
