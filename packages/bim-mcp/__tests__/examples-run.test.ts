@@ -6472,4 +6472,18 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
       site: { state: "defined", crsCode: "EPSG:2283", verticalDatum: "NAVD88", coordinatesIncluded: true },
     });
   }, 120_000);
+
+  it("civil-site builds the 11-sheet Sample Commerce Park Arch D permit set through core tools (#319)", async () => {
+    const { model, report } = await run("civil-site");
+    const sheets = ofKind(model, "sheet")
+      .filter((s) => !field<boolean>(s, "deleted"))
+      .map((s) => field<string>(s, "number"))
+      .sort();
+    expect(sheets).toEqual(["C-001", "C-002", "C-101", "C-102", "C-103", "C-104", "C-201", "C-202", "C-301", "C-302", "C-401"]);
+    const summary = report?.find((r) => r.label === "Commercial Site Plan Showcase Summary")?.value as Record<string, unknown>;
+    expect(summary).toMatchObject({
+      proposedSurfaceId: "gs-proposed-grade",
+      sheets: ["C-001", "C-002", "C-101", "C-102", "C-103", "C-104", "C-201", "C-202", "C-301", "C-302", "C-401"],
+    });
+  }, 120_000);
 });
