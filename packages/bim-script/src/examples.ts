@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
+    builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
+    topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },
   { name: "stage-rule-settings", title: "Firm and project rule settings per stage (author, review, issue)",
     builds: "Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable: true on no-host, shows project attempts to lower a firm floor or clear requireAvailable refused in plain words, raises a project stage floor cleanly, and runs checks at review vs issue stage.",
     topics: ["stage", "stage floors", "stage rule settings", "author", "review", "issue", "firm floor", "project floor", "requireAvailable", "require available", "checks.configureRules", "checks.rules", "checks.clashes", "checks.clashReport", "lint_settings", "rule settings", "severity floor"] },
@@ -404,8 +407,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Finds an open hot or cold water branch with one elbow below its own main. Read-only check on the middle main on P-116.",
     topics: ["straight drop", "water drop offset", "drop elbow", "unnecessary elbow", "tee offset", "domestic water", "plumbing", "checks.clashes", "onlyRules", "P-116"] },
   { name: "plumbing-venting-check", title: "Plumbing venting check",
-    builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.",
-    topics: ["plumbing", "venting", "vent", "trap arm", "trap arm length", "trap arm length vent check", "vent distance from trap", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
+    builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses. Set capVent to see a capped vent reported: no air reaches the three traps that rely on it.",
+    topics: ["plumbing", "venting", "vent", "capped vent", "vent capped", "open vent", "trap arm", "trap arm length", "trap arm length vent check", "vent distance from trap", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
   { name: "cleanout-equivalents", title: "Cleanout equivalents",
     builds: "Lays out a water closet, a hand sink and a floor drain on a 4 in. PVC building drain to a sewer manhole, then proposes and places the cleanouts the code asks for (plumbing.proposeCleanouts): the closet and sink have confirmed removable access to the first turn (VPC/IPC 708.1.6, 708.1.5 Exception 1). The 40 ft interval starts at that turn (708.1.4). The floor drain and sewer junction require separate access (708.1.3). The check (cleanout-required-missing) flags exactly the proposed spots and none once they are in. Each cleanout is PVC like its drain and keeps 18 in. clear in front of its plug (708.1.10).",
     topics: ["cleanout", "cleanouts", "cleanout equivalent", "propose cleanouts", "proposeCleanouts", "cleanout-required-missing", "IPC 708", "708.1.4", "708.1.6", "708.1.5", "708.1.3", "708.1.10", "VPC", "Virginia", "removable trap", "p-trap", "slip joint", "integral trap", "water closet", "change of direction", "40 ft", "sewer junction", "building drain", "manhole", "clearance", "PVC cleanout", "base of stack", "upper end", "code edition"] },
@@ -534,6 +537,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "opening-from-cad", title: "A wall opening from one line of a linked DXF",
     builds: "Links a synthetic architect's plan in millimetres on its own level, models the wall, and places one unfilled opening from the single line on layer A-OPENING with documents.openingFromCad: the line gives the width and centre, the script gives the height and sill. A wall face line on A-WALL and one chord of an arc on A-OPENING are refused with their reasons, and nothing is placed for them. Showcase A-1263 shows the same opening.",
     topics: ["DXF", "DWG", "linked drawing", "underlay", "opening from drawing", "wall opening", "opening layer", "A-OPENING", "openingFromCad", "unfilled opening", "line ends", "arc", "polyline", "A-1263"] },
+  { name: "opening-review-sleeve-firestop", title: "Opening review with interface request, sleeve owner and firestop owner",
+    builds: "Models a wall, unfilled opening, supply unit and passing duct, then stages an accepted Storybook opening review via documents.recordOpeningReview with interfaceRequest (passing equipmentId and runId, requested centre, width, height and explicit tolerance), sleeveOwner and firestopOwner. After apply, documents.reviewedOpenings surfaces the owners and interface request and flags the review stale if the passing equipment or run moves. Showcase A-1263 shows the same workflow.",
+    topics: ["opening review", "sleeve owner", "firestop owner", "sleeveOwner", "firestopOwner", "interface request", "interfaceRequest", "penetration", "passing duct", "passing equipment", "recordOpeningReview", "reviewedOpenings", "coordination", "tolerance", "A-1263"] },
   { name: "pcf-linework", title: "Straight pipes read from a PCF piping file, nothing placed",
     builds: "Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.",
     topics: ["PCF", "piping component file", "Isogen", "pcfLinework", "pipe", "piping", "reference linework", "centreline", "nominal bore", "units", "elbow skipped", "not read", "linked drawing", "underlay frame", "coordination"] },
@@ -3459,6 +3465,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["metrics package", "metrics", "kpi", "performance-based contract", "integrated project delivery", "ipd", "shared savings", "agreed metrics", "digest", "sha512", "metrics-json", "documents.metricsPackage", "G-997"],
   },
   {
+    name: "metrics-series",
+    title: "Metrics milestone series across saved versions",
+    fixture: "showcase",
+    builds: "Evaluates an agreed metric set across ordered saved versions named Issue 1 and Issue 2 with documents.metricsSeries, computing consecutive deltas and percentChange without filling gaps for unavailable values, and exports the verified series as metrics-series-json. Reports why when the model server keeps no saved versions.",
+    topics: ["metrics series", "milestone series", "saved versions", "milestone comparison", "milestone delta", "metrics package", "performance-based contract", "ipd", "sha512", "metrics-series-json", "documents.metricsSeries"],
+  },
+  {
     name: "bcf-import",
     title: "A BCF file back into questions",
     fixture: "showcase",
@@ -3500,8 +3513,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-check-ids",
     title: "Check the IFC export against IDS files",
-    builds: "Checks the exported doors against buildingSMART IDS 1.0 documents (property, partOf, material, classification, and an unsupported pattern restriction) without writing a file. On a model with walls or openings it reports the checks shown on G-944 without editing. With neither present it creates a sample level, wall and two doors for the checks.",
-    topics: ["ifc", "ids", "IDS 1.0", "information delivery specification", "buildingSMART", "check ifc", "validate ifc", "door", "property set", "classification", "material", "partOf", "G-944"],
+    builds: "Checks the exported doors against buildingSMART IDS 1.0 documents (property, partOf, material, classification, XSD pattern restriction, and an unsupported fractionDigits facet) without writing a file. On a model with walls or openings it reports the checks shown on G-944 without editing. With neither present it creates a sample level, wall and two doors for the checks.",
+    topics: ["ifc", "ids", "IDS 1.0", "information delivery specification", "buildingSMART", "check ifc", "validate ifc", "door", "property set", "classification", "material", "partOf", "xs:restriction", "pattern", "G-944"],
   },
   {
     name: "ifc-export-report",
