@@ -46,7 +46,8 @@ An agent can run the `room-terminals` example or call
 `thermal.roomTerminals(ctx, {spaceId})` with a complete read. The result
 lists model and connector IDs, surface IDs, roles, nominal plate bounds,
 neck flow in m³/s and any outstanding issues. The coordinates are measured
-from the room minimum in model X and Y order. The mapping looks up the
+from the room minimum along the face. Read X then Y for floor or ceiling,
+Y then Z on X walls and X then Z on Y walls. The mapping looks up the
 selected space on its own level. An exhaust-only room can show an accurate
 mapping even though the balanced solver must refuse it.
 
@@ -69,22 +70,29 @@ terminal. For example, a synthetic room uses
 ```
 
 The operator confirms a centered effective rectangle in metres along
-model X then Y for each device, and inlet temperature in kelvin for supply
+the two ordered face axes, and inlet temperature in kelvin for supply
 only. Verify the free area against independent product data. The drawn
 plate establishes location and an upper bound on the rectangle. Its
 gross area and duct neck diameter do not establish discharge area.
 The live system, when enabled, replaces the nominal operating point
 as described in [live HVAC](live-hvac.md).
 
-Only the generic 24-inch square supply diffuser, 24-inch return grille
-and 12-inch exhaust grille with a single duct neck are mapped. Check all
+The generic 24-inch supply diffuser, 24-inch return grille and 12-inch
+exhaust grille support default ceiling, `on_side` wall and `turned_over`
+floor mounting. Cut-sheet, scripted and imported Revit terminals need a
+verified rectangular plate centered at the local origin, one duct neck
+facing local +Z behind the plate and an identifiable supply, return or
+exhaust service. A bounding box or external mesh alone is insufficient.
+The plate must face into the room and fit wholly on a solid surface with
+axis-aligned edges after mounting and rotation. Check all
 terminals on the active level against the model before approval. Verify
 there are no missing devices on links or other levels. Point terminals
-lack a plate. Rotated edges, overlapping faces, competing room ownership,
+lack a plate. Oblique edges, overlapping faces, competing room ownership,
 nonpositive or unbalanced flows and incompatible clear areas prevent
 review. Use the manual case for other geometries only after checking the
-actual terminal details. The coupled worker still needs a rectangular
-room. Its two graded meshes redistribute existing core cells to fit every
+actual terminal details. For an orthogonal room or internal obstructions,
+review the [fitted grid](thermal-foam.md) and use terminals on the outer
+planes. Both graded meshes fit every
 edge exactly. If the cuts do not fit, adjust the cell size within the
 budget and review the new request. A changed mapping or case withdraws
 approval.
@@ -113,7 +121,11 @@ terminal takes precedence over upstream equipment, allowing for reheat.
 A 14 °C discharge gives 287.15 K. Use the documented equipment values
 through the normal parameter review when model data is incomplete.
 
-Check the ventilation source. A project room rate takes precedence over
+For [detailed air loops](live-hvac.md#detailed-air-loops-from-the-bim-model),
+review each handler intake, VAV limits and branch design shares. Operating
+flows and temperatures come from native nodes at each interval.
+
+For ideal loads, a project room rate takes precedence over
 an equipment outdoor fraction. For a handler supplying 20% outside air
 and a 20 cfm branch, the outdoor share is 4 cfm. Applying the whole
 handler intake to each terminal would overcount it. The host checks the

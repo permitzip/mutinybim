@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   spaceMeasure, spacesOnLevel, clipPolygonToConvex, elementsOfKind, isLiveElement, isPlaced, pointInPolygon,
-  signedPolygonArea, spaceOutlines, type ModelState,
+  pointOutlineDistance, signedPolygonArea, spaceOutlines, type ModelState,
 } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import type { MechanicalPackRead } from "../agent-tools";
@@ -9,7 +9,7 @@ import { resolveAirTerminalFlow } from "../air-terminal-flow";
 import { carriesAir } from "../kinds";
 import { deriveRoomHVAC, type RoomHVACResult } from "./room-hvac";
 import { extractRoomShell, roomLocalMToModelMm } from "./room-shell";
-import { matchCeilingTerminalFace } from "./terminal-face";
+import { matchRoomTerminalFace, tangentAxes } from "./terminal-face";
 
 export type { RoomHVACResult } from "./room-hvac";
 
@@ -19,10 +19,10 @@ export interface RoomTerminalFace {
   readonly typeId: string;
   readonly surfaceId: string;
   readonly kind: "supply" | "return" | "exhaust";
-  readonly patch: "zMax";
+  readonly patch: "xMin" | "xMax" | "yMin" | "yMax" | "zMin" | "zMax";
   readonly flowM3s: number;
   readonly flowSource: string;
-  /** Nominal contact in metres from the minimum corner of the room, in model X,Y order. */
+  /** Nominal contact in metres from the minimum corner of the room, in ascending model axes excluding the patch normal. */
   readonly fromM: readonly [number, number];
   readonly toM: readonly [number, number];
 }
@@ -38,7 +38,7 @@ export interface RoomTerminalsResult {
   };
 }
 
-/** Ceiling contact establishes location and ownership. Resolve effective openings and supply temperature separately. */
+/** Surface contact establishes location and ownership. Resolve effective openings and supply temperature separately. */
 export function roomTerminals(model: ModelState, spaceId: string): RoomTerminalsResult {
   const target = extractRoomShell(model, spaceId);
   const { shell } = target;
@@ -59,8 +59,7 @@ export function roomTerminals(model: ModelState, spaceId: string): RoomTerminals
       box.minY <= targetBox.maxY && box.maxY >= targetBox.minY;
   }).flatMap(other => spaceOutlines(elements, other));
   const points = shell.surfaces.flatMap(s => s.verticesM);
-  const x0 = Math.min(...points.map(p => p[0]));
-  const y0 = Math.min(...points.map(p => p[1]));
+  const min = (axis: 0 | 1 | 2) => Math.min(...points.map(p => p[axis]));
   const faces: RoomTerminalFace[] = [];
   const issues: string[] = [];
   let supplyM3s = 0, outletM3s = 0;
@@ -69,42 +68,61 @@ export function roomTerminals(model: ModelState, spaceId: string): RoomTerminals
     if (faces.length + issues.length > 24) return { refused: "Review at most 24 air terminals in one room." };
     if (part.kind === "terminal") {
       if (carriesAir(part) && (!part.partition?.level || [level.name, level.id].includes(part.partition.level)) &&
-          outlines.some(r => pointInPolygon(part.position, r))) {
-        issues.push(part.id + " has no physical face. Verify its level and use a placed ceiling terminal.");
+          outlines.some(r => pointInPolygon(part.position, r) || pointOutlineDistance(part.position,r) <= 1)) {
+        issues.push(part.id + " has no physical face. Verify its level and use a placed terminal.");
       }
       continue;
     }
     if (part.levelId !== shell.levelId || !isPlaced(part)) continue;
     const type = elements[part.typeId];
     if (type?.kind === "part_type" && isLiveElement(type) && type.definition.category !== "air_terminal") continue;
-    const match = matchCeilingTerminalFace(elements, part.id, [target]);
+    const match = matchRoomTerminalFace(elements, part.id, [target]);
     if (match.status !== "matched") {
-      if ((match.status === "blocked" && match.issue.surfaceIds.length) || outlines.some(r => pointInPolygon(part.position, r))) {
-        issues.push(part.id + " " + (match.status === "blocked" ? match.issue.message : "Check the terminal height against the room ceiling."));
+      if ((match.status === "blocked" && match.issue.surfaceIds.length) || outlines.some(r => pointInPolygon(part.position, r) || pointOutlineDistance(part.position,r) <= 1)) {
+        issues.push(part.id + " " + (match.status === "blocked" ? match.issue.message : "Check the terminal position against the mounting surface."));
       }
       continue;
     }
-    const { verticesM, surfaceId, connectorId } = match.face;
-    const corners = verticesM.map(p => {
-      const [x, y] = roomLocalMToModelMm(shell.originM, p);
-      return { x, y };
-    }).reverse();
-    const overlaps = nearby.some(r => Math.abs(signedPolygonArea(clipPolygonToConvex(r, corners))) > 1);
-    if (overlaps) {
-      issues.push(part.id + " touches more than one room. Check the ceiling and space boundaries.");
-      continue;
-    }
-    const x = verticesM.map(p => p[0] - x0), y = verticesM.map(p => p[1] - y0);
+    const { verticesM, surfaceId, connectorId, normal } = match.face;
+    const [u,v] = tangentAxes(normal);
+    const patch: RoomTerminalFace["patch"] = u === 1 ? normal[0] > 0 ? "xMin" : "xMax" :
+      v === 2 ? normal[1] > 0 ? "yMin" : "yMax" : normal[2] > 0 ? "zMin" : "zMax";
+    const x0 = min(u), y0 = min(v);
+    const x = verticesM.map(p => p[u] - x0), y = verticesM.map(p => p[v] - y0);
     const fromM: [number, number] = [Math.min(...x), Math.min(...y)];
     const toM: [number, number] = [Math.max(...x), Math.max(...y)];
-    if (verticesM.some(([px,py]) => Math.min(Math.abs(px - x0 - fromM[0]), Math.abs(px - x0 - toM[0])) > 1e-8 ||
-        Math.min(Math.abs(py - y0 - fromM[1]), Math.abs(py - y0 - toM[1])) > 1e-8)) {
+    if (verticesM.some(p => Math.min(Math.abs(p[u] - x0 - fromM[0]), Math.abs(p[u] - x0 - toM[0])) > 1e-8 ||
+        Math.min(Math.abs(p[v] - y0 - fromM[1]), Math.abs(p[v] - y0 - toM[1])) > 1e-8)) {
       issues.push(part.id + " is rotated. Align the plate edges to the model axes.");
       continue;
     }
-    const other = faces.find(f => f.fromM[0] < toM[0]-1e-8 && f.toM[0] > fromM[0]+1e-8 &&
+    const corners = verticesM.map(p => {
+      const [a,b] = roomLocalMToModelMm(shell.originM, p);
+      return { x:a, y:b };
+    });
+    // An upright plate has zero plan area. Test its whole span just inside
+    // the served room. A room behind a shared wall cannot own that face.
+    if (v === 2) {
+      const axis = u === 1 ? 0 : 1;
+      const outer = patch.endsWith("Min") ? min(axis) : Math.max(...points.map(p => p[axis]));
+      if (verticesM.some(p => Math.abs(p[axis] - outer) > 0.001000001)) {
+        issues.push(part.id + " is on an inset wall. Review the room patch before running.");
+        continue;
+      }
+      const lo = Math.min(...corners.map(c => u === 1 ? c.y : c.x));
+      const hi = Math.max(...corners.map(c => u === 1 ? c.y : c.x));
+      const site = (t: number, step: number) => u === 1 ?
+        {x:part.position.x+step*normal[0],y:t} : {x:t,y:part.position.y+step*normal[1]};
+      corners.splice(0,4,site(lo,1.01),site(hi,1.01),site(hi,2),site(lo,2));
+    }
+    if (signedPolygonArea(corners) < 0) corners.reverse();
+    if (nearby.some(r => Math.abs(signedPolygonArea(clipPolygonToConvex(r,corners))) > 1)) {
+      issues.push(part.id + " touches more than one room. Check the plate and space boundaries.");
+      continue;
+    }
+    const other = faces.find(f => f.patch === patch && f.fromM[0] < toM[0]-1e-8 && f.toM[0] > fromM[0]+1e-8 &&
       f.fromM[1] < toM[1]-1e-8 && f.toM[1] > fromM[1]+1e-8);
-    if (other) issues.push(part.id + " overlaps " + other.id + ". Separate the ceiling plates.");
+    if (other) issues.push(part.id + " overlaps " + other.id + ". Separate the plates.");
     const resolved = resolveAirTerminalFlow(elements, part.id);
     const neck = resolved.connectors[0];
     const role = neck?.role;
@@ -116,7 +134,7 @@ export function roomTerminals(model: ModelState, spaceId: string): RoomTerminals
     const flowM3s = to(neck.flowM3s, "m3/s");
     if (kind === "supply") supplyM3s += flowM3s;
     else outletM3s += flowM3s;
-    faces.push({ id: part.id, typeId: part.typeId, connectorId, surfaceId, kind, patch: "zMax", fromM, toM,
+    faces.push({ id: part.id, typeId: part.typeId, connectorId, surfaceId, kind, patch, fromM, toM,
       flowM3s, flowSource: neck.flowSource });
   }
   if (faces.length + issues.length > 24) return { refused: "Review at most 24 air terminals in one room." };

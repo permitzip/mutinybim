@@ -1,5 +1,55 @@
 # Live EnergyPlus supply and return
 
+## Detailed air loops from the BIM model
+
+Start with the [room review](room-review.md) read and plan. Set
+`withModelHVAC` and `withAirLoops` in `thermal.planRoomExchange`. A modeled
+VAV box or more than two terminals with equipment links selects the detailed
+path automatically under model HVAC. The plan includes outdoor air. The host
+derives the EnergyPlus case, binds each supply and return to its physical
+terminal and rebuilds the fingerprint before approval. Inspect
+`hvacReview.airLoops`, the source schedule values, controls, design day or
+weather and compiler warnings. Resolve conflicts in the model and replan.
+
+Review up to four independent serving handlers and 24 total ports. Each
+handler serves the selected zone through one constant-volume branch or
+one VAV box with electric reheat. Supply design flows must sum to the
+modeled VAV maximum. Check minimum flow in cfm and heater capacity in kW.
+Each handler needs matching total return flow. Within a branch the measured
+mass follows separate design proportions on each side. For two supplies
+designed for 40 and 80 cfm, a measured 0.036 kg/s divides into 0.012 and
+0.024 kg/s. Two equal returns remove 0.018 kg/s each. This assumes fixed
+balancing and a common discharge temperature within each branch.
+
+EnergyPlus sizes central equipment using the thermal compiler's assumptions.
+Other zones remain in the native model. Only the selected room exchanges
+wall heat. Use a sealed room with balanced ducts. Independent exhaust,
+infiltration in the selected room, water plants, heat recovery, cascades,
+opening motion, jet profiles and radiant studies require separate review
+and are outside this mode. The worker restricts the entire export to
+supported native objects. Unsupported systems or missing readings stop
+the run. The worker cannot certify ventilation, duct sizing or performance.
+
+See the EnergyPlus 26.1 Input Output Reference for `AirLoopHVAC`,
+`ZoneHVAC:AirDistributionUnit`, `AirTerminal:SingleDuct:VAV:Reheat` and
+`Controller:OutdoorAir`. At every system step the worker checks the splitter
+total against the return mixer within 1e-8 kg/s and against the handler
+outlet within 0.1% or 1e-5 kg/s, whichever is larger. It checks intake
+against relief and the native outdoor air meter within 1e-8 kg/s. Summed
+signed terminal rates must agree with `Zone Air Heat Balance System Air Transfer Rate`
+within 0.1 W. The convergence and sensible energy checks below apply to
+each serving branch and to the room total.
+
+Inspect `steps[i].envelope.hvac.airLoops` for intake, relief, discharge
+and return temperatures, economizer activity, damper position and reheat.
+The handler minimum intake can vary proportionally at part load.
+`roomOutdoorKgS` applies the current mixed-air fraction to the room branch
+before interval averaging. Outdoor air and reheat are already included
+in the delivered supply. Never add either to room gains. Test hot and mild
+design days and review free cooling with actual reheat and sensible delivery.
+
+## One ideal-loads pair
+
 Use this research mode to see how a zone thermostat responds to heat transferred through the room walls. The [reviewed host](room-review.md) takes the same agent-generated room plan with `spec.withTerminals` set to true. Only the trusted case file can name live nodes. Include these fields alongside the authorized model, source and epJSON. The coordinates below fit a 3 × 3 × 2.5 m box with a 1 m core cell limit and the standard wall refinements.
 
 ```json
@@ -85,7 +135,7 @@ Source OpenFOAM Foundation 14 and put the EnergyPlus 26.1 installation on PYTHON
 
 ```sh
 RUN_ENERGYPLUS=1 python3 -B -m unittest test_energyplus_exchange.py test_outdoor_air.py
-RUN_ENERGYPLUS=1 node --import tsx --test live-hvac.test.mjs outdoor-air.test.mjs
+RUN_ENERGYPLUS=1 node --import tsx --test live-hvac.test.mjs outdoor-air.test.mjs air-loop.test.mjs
 ```
 
 The synthetic `conditioned_room()` has 60 W of internal sensible gains. At the same accepted checkpoint, ±30 W of candidate wall heat requires 90 or 30 W of sensible cooling. An adaptive 15-minute zone interval exercises two system steps. The linked test runs two one-minute intervals on a uniform grid to check feedback and restart. Only the reviewed host runs the cavity and three refinement cases needed for a qualified numerical result.

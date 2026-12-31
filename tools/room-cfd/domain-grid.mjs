@@ -10,8 +10,8 @@ import { compilePorts } from "./terminal-ports.mjs";
 function plateEdges(terminals,fit) {
   const edges = [[],[],[]];
   if (fit) for (const t of terminals ?? []) {
-    if (t.patch !== "zMax") throw Error("Fit only model ceiling plates.");
-    for (const d of [0,1]) edges[d].push(t.fromM[d],t.toM[d]);
+    const axes = [0,1,2].filter(d => "xyz"[d]!==t.patch[0]);
+    for (const d of [0,1]) edges[axes[d]].push(t.fromM[d],t.toM[d]);
   }
   return edges;
 }

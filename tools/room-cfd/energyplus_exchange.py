@@ -8,6 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from air_loops import LOOP_CLASSES, LoopMeter, loop_variables
 from live_hvac import HVAC_CLASSES, OUTDOOR_CLASSES, OperatingPoint, OutdoorAir, hvac_variables, validate_hvac
 
 COEFFICIENT = "Interior Surface Convection Heat Transfer Coefficient"
@@ -20,16 +21,16 @@ def require(test, message):
         raise ValueError(message)
 
 
-def box(model):
+def box(model, target=None):
     """Identify complete, opaque, world-coordinate rectangular faces without guessing from names."""
     zones = model["Zone"]
     rules, = model["GlobalGeometryRules"].values()
-    require(len(zones) == 1 and rules["coordinate_system"].lower() == "world"
+    require((target in zones if target else len(zones) == 1) and rules["coordinate_system"].lower() == "world"
             and rules["vertex_entry_direction"].lower() == "counterclockwise",
             "Select one zone with world coordinates and outward winding.")
-    zone, = zones
+    zone = target or next(iter(zones))
     require(zones[zone].get("multiplier", 1) == 1, "Resolve zone multipliers first.")
-    surfaces = model["BuildingSurface:Detailed"]
+    surfaces = {k: v for k, v in model["BuildingSurface:Detailed"].items() if not target or v["zone_name"] == target}
     require(len(surfaces) == 6, "Supply all six box faces.")
     points = {name: [tuple(v[f"vertex_{a}_coordinate"] for a in "xyz") for v in face["vertices"]]
               for name, face in surfaces.items()}
@@ -102,11 +103,16 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
                "HeatBalanceAlgorithm", "SurfaceConvectionAlgorithm:Inside",
                "SurfaceConvectionAlgorithm:Outside", "ScheduleTypeLimits", "Schedule:Constant",
                "Schedule:Compact", "People", "Lights", "ElectricEquipment", "OtherEquipment"}
+    detailed = isinstance(live_hvac, dict) and "airLoops" in live_hvac
     if live_hvac is not None:
         require(terminal_loads is None, "Do not add imposed terminal heat to live HVAC.")
-        validate_hvac(source, live_hvac)
+        if detailed:
+            loop_variables(source, live_hvac)
+            allowed.update(LOOP_CLASSES)
+        else:
+            validate_hvac(source, live_hvac)
         allowed.update(HVAC_CLASSES)
-        if "outdoorNode" in live_hvac:
+        if detailed or "outdoorNode" in live_hvac:
             allowed.update(OUTDOOR_CLASSES)
     if opening_loads is not None:
         require(live_hvac is not None and "outdoorNode" in live_hvac and terminal_loads is None,
@@ -117,7 +123,7 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_l
             "Reserved exchange name.")
     require(type(start) is int and 0 <= start < 1440 and 1 <= len(loads) <= 48, "Check interval limits.")
     model = copy.deepcopy(source)
-    zone, sizes, mapped = box(model) if faces is None else domain_surfaces(model, faces)
+    zone, sizes, mapped = box(model, live_hvac["zone"] if detailed else None) if faces is None else domain_surfaces(model, faces)
     for row in loads:
         if row is not None:
             require(set(row) == set(mapped) and all(type(q) in (float, int) and math.isfinite(q)
@@ -161,8 +167,9 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
                  "internal": ("Zone Total Internal Convective Heating Rate", zone)}
     actuators = {}
     operating = None
+    detailed = live_hvac is not None and "airLoops" in live_hvac
     if live_hvac is not None:
-        variables.update(hvac_variables(model, live_hvac))
+        variables.update(loop_variables(model, live_hvac) if detailed else hvac_variables(model, live_hvac))
     if terminal_loads is not None:
         variables["terminal"] = ("Other Equipment Convective Heating Rate", "mbx_vent")
         actuators["mbx_vent"] = ("Schedule:Constant", "Schedule Value", "mbx_vent")
@@ -196,13 +203,13 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
                                   (actuators, exchange.get_actuator_handle)]:
                 for key, args in group.items():
                     handles[key] = lookup(state, *args)
-                    require(handles[key] >= 0, "Missing exchange handle for "+key)
+                    require(handles[key] >= 0, "Missing exchange handle for "+str(key))
         if index < start:
             return
         if live_hvac is not None:
             start_h = exchange.hour(state)+(exchange.zone_time_step_number(state)-1)*exchange.zone_time_step(state)
             meter = OutdoorAir("outsideSchedule" in variables) if "outdoorNode" in live_hvac else None
-            operating = OperatingPoint(start_h*3600, meter)
+            operating = LoopMeter(start_h*3600, variables) if detailed else OperatingPoint(start_h*3600, meter)
         initial = read("air")+273.15
         row = loads[index-start]
         if terminal_loads is not None:
@@ -270,6 +277,9 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
             try:
                 if errors or exchange.warmup_flag(state):
                     return
+                if detailed and (not exchange.api_data_fully_ready(state) or
+                                 exchange.kind_of_sim(state) != (3 if weather else 1)):
+                    return  # Never actuate the sizing pass.
                 require(exchange.api_data_fully_ready(state), "API unavailable.")
                 fn()
                 require(not exchange.api_error_flag(state), "EnergyPlus data exchange error.")

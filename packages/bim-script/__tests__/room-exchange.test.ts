@@ -149,7 +149,7 @@ it("reviews ceiling contacts and keeps model terminal inputs on the operator sid
 
 it("requests model inputs without accepting script values or dropping the outdoor intake", () => {
   const input = { ...spec, withModelHVAC: true };
-  const mapping = { spaceId: spec.spaceId, revision: 4, issues: [], faces: [{ id: "terminal", fromM: [1,1], toM: [1.6,1.6] }] };
+  const mapping = { spaceId: spec.spaceId, revision: 4, issues: [], faces: [{ id: "terminal", patch: "zMax", fromM: [1,1], toM: [1.6,1.6] }] };
   const hvac = { modelId: "branch", issues: [] as string[], modelTerminals: [{ id: "terminal", clearSizeM: [0.25,0.25], temperatureK: 290 }], sources: [{ id: "terminal", outdoorM3s: .005 }] };
   const local = { ...ctx, read: (id: string) => id === "mechanical.room-mesh" ? { mesh } : { mapping, hvac } } as unknown as ScriptContext;
   const plan = thermal.planRoomExchange(local, input);

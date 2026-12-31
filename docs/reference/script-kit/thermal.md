@@ -25,7 +25,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
 - [`thermal.motorHeatBalance`](#thermalmotorheatbalance): Route shaft work and casing losses to named destinations at a stated operating point.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
-- [`thermal.roomTerminals`](#thermalroomterminals): Map placed ceiling supply diffusers, return and exhaust grilles to room CFD boundaries.
+- [`thermal.roomTerminals`](#thermalroomterminals): Map placed diffusers, grilles and supported imported terminals to ceiling, wall and floor CFD boundaries.
 - [`thermal.diffuserJets`](#thermaldiffuserjets): Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
 - [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit.
@@ -1268,7 +1268,7 @@ export default defineScript({
 
 ## thermal.planRoomExchange
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. After operator release, open Room CFD in 3D for the temperature cloud on transparent geometry. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withAirLoops with model HVAC for live air handlers and VAV reheat. Multi-terminal systems with equipment links and VAV paths select this automatically. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. After operator release, open Room CFD in 3D for the temperature cloud on transparent geometry. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 ```ts
 planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan
@@ -1296,6 +1296,7 @@ export default defineScript({
     withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
     playbackFrames: { type: "number", label: "CFD playback frames per interval (0 disables)", default: 0 },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
+    withAirLoops: { type: "boolean", label: "Request modeled air loops including outdoor air and VAV reheat", default: false },
     withModelHVAC: { type: "boolean", label: "Derive HVAC and the energy case from the saved model", default: false },
     withModelTerminals: { type: "boolean", label: "Map terminals from the model", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
@@ -1313,16 +1314,16 @@ export default defineScript({
     },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, timeControl, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withModelHVAC, withModelTerminals, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, timeControl, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withAirLoops, withModelHVAC, withModelTerminals, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a rectangular space in the active model to review its thermal case.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId: withModelHVAC && caseId === "example-only" ? spaceId : caseId, maxCellM, start, intervals, substeps, withOpenings,
+      spaceId, caseId: (withModelHVAC || withAirLoops) && caseId === "example-only" ? spaceId : caseId, maxCellM, start, intervals, substeps, withOpenings,
       ...(timeControl !== "default" && { adaptiveTimeStep: timeControl === "adaptive" }),
       ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation,
-      ...(withModelHVAC ? { withModelHVAC, ...(withOutdoorAir && { withOutdoorAir }) } : { withOutdoorAir, withModelTerminals, withTerminals }),
+      ...(withModelHVAC || withAirLoops ? { withModelHVAC: true, ...(withAirLoops && { withAirLoops }), ...(withOutdoorAir && { withOutdoorAir }) } : { withOutdoorAir, withModelTerminals, withTerminals }),
     }));
   },
 });
@@ -1640,15 +1641,15 @@ export default defineScript({
 
 ## thermal.roomTerminals
 
-Map placed ceiling supply diffusers, return and exhaust grilles to room CFD boundaries. Check nominal plate bounds in local metres and neck airflow in m³/s. Resolve all issues before requesting withTerminals and withModelTerminals in planRoomExchange. Read hvac for the equipment, flow and temperature sources. Resolve missing inputs before requesting withModelHVAC. A person reviews the derived case before dispatch.
+Map placed diffusers, grilles and supported imported terminals to ceiling, wall and floor CFD boundaries. Trace AHU and VAV links to each outlet and return. Check nominal plate bounds in local metres and neck airflow in m³/s. Resolve all issues before requesting withTerminals and withModelTerminals in planRoomExchange. Read hvac for the equipment, flow and temperature sources. Resolve missing inputs before requesting withModelHVAC. A person reviews the derived case before dispatch.
 
 ```ts
 roomTerminals(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomTerminalsResult
 ```
 
-Topics: BIM terminal mapping, automatic HVAC inputs, air handler data, HVAC input sources, terminal free area, room terminals, map air terminals, terminal boundary conditions, diffuser location, CFD terminal mapping, return grille airflow, exhaust grille location, supply diffuser CFD, terminal faces, ceiling terminal mapping, automatic terminal mapping
+Topics: multi-terminal CFD, live air loops, VAV box CFD, air handler connections, return paths, multiple diffusers, sidewall diffuser, floor register CFD, imported terminal, AHU mapping, BIM terminal mapping, automatic HVAC inputs, air handler data, HVAC input sources, terminal free area, room terminals, map air terminals, terminal boundary conditions, diffuser location, CFD terminal mapping, return grille airflow, exhaust grille location, supply diffuser CFD, terminal faces, ceiling terminal mapping, automatic terminal mapping
 
-Search phrases: BIM terminal mapping, automatic HVAC inputs, air handler data, HVAC input sources, terminal free area, room terminals, map air terminals, terminal boundary conditions, diffuser location, CFD terminal mapping, return grille airflow, exhaust grille location, supply diffuser CFD, terminal faces, ceiling terminal mapping, automatic terminal mapping
+Search phrases: multi-terminal CFD, live air loops, VAV box CFD, air handler connections, return paths, multiple diffusers, sidewall diffuser, floor register CFD, imported terminal, AHU mapping, BIM terminal mapping, automatic HVAC inputs, air handler data, HVAC input sources, terminal free area, room terminals, map air terminals, terminal boundary conditions, diffuser location, CFD terminal mapping, return grille airflow, exhaust grille location, supply diffuser CFD, terminal faces, ceiling terminal mapping, automatic terminal mapping
 
 <details><summary>Example script</summary>
 
@@ -1666,7 +1667,7 @@ export default defineScript({
       ctx.report("Input", "Select the room containing the ceiling terminals.");
       return;
     }
-    ctx.report("Check ceiling contacts, flow balance and effective openings", thermal.roomTerminals(ctx, { spaceId }));
+    ctx.report("Check AHUs, VAVs, terminal faces, flow balance and effective openings", thermal.roomTerminals(ctx, { spaceId }));
   },
 });
 ```

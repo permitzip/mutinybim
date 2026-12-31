@@ -131,3 +131,16 @@ it('shows the air volume and excluded solids before approval', async () => {
   expect(screen.getByText('counter')).toBeInTheDocument()
   expect(http).toHaveBeenCalledTimes(1)
 })
+
+it('shows the equipment and design shares before running the actual air loop', async () => {
+  const airLoops = [{ handlerId: 'H1', name: 'Primary', vavId: 'Box1', ports: [
+    { id: 'D1', kind: 'supply', share: 0.25 }, { id: 'D2', kind: 'supply', share: 0.75 },
+    { id: 'R', kind: 'return', share: 1 },
+  ] }]
+  http.mockResolvedValueOnce(answer({ ...review, summary: { ...summary, hvacReview: { ...summary.hvacReview, airLoops } } }))
+  render(panel())
+  click('Prepare study')
+  expect(await screen.findByText('Air handler H1 · VAV Box1')).toBeInTheDocument()
+  expect(screen.getByText('D2 · supply · 75.0%')).toBeInTheDocument()
+  expect(http).toHaveBeenCalledTimes(1)
+})

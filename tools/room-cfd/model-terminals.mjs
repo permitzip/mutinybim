@@ -3,7 +3,7 @@ import { z } from "zod";
 import { roomTerminals } from "../../packages/bim-pack-mechanical/src/airflow/room-terminals.ts";
 import { terminalSpec } from "./terminal-ports.mjs";
 
-// The protected case supplies the effective rectangle in model X/Y order.
+// The protected case supplies the effective rectangle in increasing tangential axis order.
 // A connector or the gross area of a drawn plate cannot establish free area.
 const width = z.number().positive();
 export const modelTerminalSpec = z.array(z.strictObject({
@@ -25,7 +25,7 @@ export function modelPorts(model,spaceId,input) {
       throw Error("Match every model terminal ID and supply temperatures only for inlets.");
     }
     if (row.clearSizeM.some((size,i)=>size>toM[i]-fromM[i]+1e-9)) {
-      throw Error("Keep the effective opening within the ceiling plate.");
+      throw Error("Keep the effective opening within the terminal plate.");
     }
     const corner = sign => fromM.map((a,i)=>(a+toM[i]+sign*row.clearSizeM[i])/2);
     return {id,kind,patch,fromM:corner(-1),toM:corner(1),flowM3s,

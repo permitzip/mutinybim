@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+import { z } from "zod";
+
+const id = z.string().min(1).max(128).refine(s=>s===s.trim() && !/\p{C}/u.test(s));
+const node = id.refine(s=>s.length<=100);
+const fraction = z.number().min(0).max(1);
+const flow = z.number().nonnegative().max(1e4);
+const heat = z.number().min(-1e6).max(1e6);
+const K = z.number().min(260).max(340);
+const port = z.strictObject({id,kind:z.enum(["supply","return"]),share:fraction.positive()});
+const branch = z.strictObject({
+  name:node,handlerId:id,adu:node,terminal:node,supplyNode:node,returnNode:node,
+  outdoorNode:node,reliefNode:node,economizer:node,vavId:id.optional(),reheat:node.optional(),
+  ports:z.array(port).min(2).max(24),
+});
+const sum = (rows,value) => rows.reduce((total,row)=>total+value(row),0);
+const distinct = names => new Set(names).size===names.length;
+function valid({airLoops:loops}) {
+  const ports = loops.flatMap(b=>b.ports);
+  return ports.length<=24 && distinct(ports.map(p=>p.id)) &&
+    distinct(loops.map(b=>b.handlerId)) && distinct(loops.map(b=>b.name.toUpperCase())) &&
+    distinct(loops.flatMap(b=>[b.supplyNode,b.returnNode,b.outdoorNode,b.reliefNode]).map(s=>s.toUpperCase())) &&
+    loops.every(b=>Boolean(b.reheat)===Boolean(b.vavId) && ["supply","return"].every(kind=>
+      Math.abs(sum(b.ports,p=>p.kind===kind ? p.share : 0)-1)<1e-10));
+}
+const totals = {massFlowKgS:flow,temperatureK:K,returnK:K,sensibleW:heat};
+const reading = branch.extend({
+  ...totals,loopKgS:flow,outdoorKgS:flow,reliefKgS:flow,roomOutdoorKgS:flow,
+  outdoorK:z.number().min(180).max(350),economizerFraction:fraction,
+  damper:fraction.optional(),reheatW:heat.nonnegative().optional(),
+}).refine(r=>Boolean(r.vavId)===(r.damper!==undefined) && Boolean(r.vavId)===(r.reheatW!==undefined)
+  && r.outdoorKgS<=r.loopKgS+1e-8 && Math.abs(r.reliefKgS-r.outdoorKgS)<=1e-8
+  && r.roomOutdoorKgS<=r.massFlowKgS+1e-8 && r.roomOutdoorKgS<=r.outdoorKgS+1e-8
+  && (r.massFlowKgS>0 || (r.sensibleW===0 && !r.reheatW)));
+export const airSelection = z.strictObject({zone:node,airLoops:z.array(branch).min(1).max(4)}).refine(valid);
+export const airReport = z.strictObject({zone:node,airLoops:z.array(reading).min(1).max(4),...totals,
+  systemSteps:z.int().min(1).max(60)}).refine(valid).refine(r=>
+    Math.abs(sum(r.airLoops,b=>b.massFlowKgS)-r.massFlowKgS)<=1e-8 &&
+    Math.abs(sum(r.airLoops,b=>b.sensibleW)-r.sensibleW)<=1e-6 &&
+    ["temperatureK","returnK"].every(k=>{
+      const total = sum(r.airLoops,b=>b[k]*(r.massFlowKgS ? b.massFlowKgS : 1));
+      return Math.abs(total/(r.massFlowKgS || r.airLoops.length)-r[k])<=1e-8;
+    }));
+
+export function checkAirPaths(selected,terminals) {
+  const ports = selected.airLoops.flatMap(b=>b.ports);
+  if (ports.length!==terminals?.length || !ports.every(p=>terminals.some(t=>t.id===p.id && t.kind===p.kind))) {
+    throw Error("Match every air loop outlet and return to a unique terminal.");
+  }
+}
+
+function pathsOf(report) {
+  const paths = report.airLoops.map(r=>branch.parse(Object.fromEntries(
+    Object.keys(branch.shape).filter(k=>k in r).map(k=>[k,r[k]]))));
+  return {zone:report.zone,airLoops:paths};
+}
+
+export function checkReading(selected,report) {
+  if (JSON.stringify(pathsOf(selected))!==JSON.stringify(pathsOf(report))) {
+    throw Error("Air paths differ from the reviewed case.");
+  }
+}
+
+// Relative differences for mesh comparisons. Absolute tolerances for a
+// repeated trial. Opposite changes in two handlers must never cancel.
+export function loopDifferences(a,b,trial=false) {
+  const x = a?.airLoops ?? [], y = b?.airLoops ?? [];
+  if (x.length!==y.length) throw Error("Air loops changed.");
+  if (x.length) checkReading(a,b);
+  let fraction = 0, temperatureK = 0;
+  for (const [i,r] of x.entries()) {
+    const s = y[i];
+    for (const key of ["temperatureK","returnK","outdoorK"]) temperatureK = Math.max(temperatureK,Math.abs(r[key]-s[key]));
+    for (const key of ["massFlowKgS","loopKgS","outdoorKgS","roomOutdoorKgS","sensibleW","reheatW","damper","economizerFraction"]) {
+      const tolerance = key.endsWith("W") ? 0.05 : 1e-5;
+      const left = r[key] ?? 0, right = s[key] ?? 0;
+      if (trial && key.endsWith("KgS") && (left===0)!==(right===0)) return {fraction:2,temperatureK};
+      fraction = Math.max(fraction,Math.abs(left-right)/(trial ? tolerance : Math.max(tolerance,Math.abs(right))));
+    }
+  }
+  return {fraction,temperatureK};
+}
+
+export function branchConditions(reading,p) {
+  if (!reading) return {flowM3s:p.flowM3s,temperatureK:p.temperatureK};
+  if (!reading.airLoops) return {flowM3s:reading.massFlowKgS/1.2,temperatureK:reading.temperatureK};
+  for (const b of reading.airLoops) {
+    const port = b.ports.find(t=>t.id===p.id && t.kind===p.kind);
+    if (port) return {flowM3s:b.massFlowKgS*port.share/1.2,temperatureK:b.temperatureK};
+  }
+  throw Error("Terminal is outside the reviewed air loop.");
+}
+
+export function branchBalances(measured,applied,ventilation,durationS) {
+  return measured.airLoops.map((b,i)=>{
+    const heatJ = sum(b.ports,p=>{
+      const record = ventilation.records.find(r=>r.id===p.id && r.kind===p.kind);
+      const expected = applied.airLoops[i].massFlowKgS*p.share*(p.kind==="supply" ? -1 : 1);
+      if (!record || !(Math.abs(record.massKg/durationS-expected)<=Math.max(1e-9,Math.abs(expected)*1e-4))) {
+        throw Error("Check each measured terminal mass against its air loop.");
+      }
+      return record.heatJ;
+    });
+    const nativeJ = b.sensibleW*durationS;
+    if (!(Math.abs(heatJ-nativeJ)<=Math.max(0.1*durationS,0.05*Math.abs(nativeJ)))) {
+      throw Error("Check each air loop's sensible heat separately.");
+    }
+    return {handlerId:b.handlerId,heatJ,nativeJ};
+  });
+}

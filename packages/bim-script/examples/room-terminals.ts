@@ -11,6 +11,6 @@ export default defineScript({
       ctx.report("Input", "Select the room containing the ceiling terminals.");
       return;
     }
-    ctx.report("Check ceiling contacts, flow balance and effective openings", thermal.roomTerminals(ctx, { spaceId }));
+    ctx.report("Check AHUs, VAVs, terminal faces, flow balance and effective openings", thermal.roomTerminals(ctx, { spaceId }));
   },
 });

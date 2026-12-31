@@ -26,8 +26,12 @@ const summary = z.looseObject({
   }).optional(),
   hvacReview: z.looseObject({
     warnings: z.array(z.string()), outdoorSource: id, scope: id,
+    airLoops: z.array(z.looseObject({
+      handlerId: id, name: id, vavId: id.optional(),
+      ports: z.array(z.looseObject({ id, kind: z.enum(['supply','return']), share: z.number().positive().max(1) })).min(2).max(24),
+    })).min(1).max(4).optional(),
     sources: z.array(z.looseObject({
-      id, handlerId: id.optional(), temperatureSource: id.optional(), openingSource: id.optional(),
+      id, handlerId: id.optional(), vavId: id.optional(), temperatureSource: id.optional(), openingSource: id.optional(),
     })).min(2).max(24),
   }),
   terminals: z.array(z.looseObject({

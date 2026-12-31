@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { branchConditions, checkAirPaths } from "./air-loop-report.mjs";
 import { hvacReport } from "./live-hvac.mjs";
 import { faceAxis, patches } from "./room-faces.mjs";
 
@@ -83,12 +84,13 @@ export function portMonitors(ports) {
 
 export function operatingPorts(ports, hvac) {
   if (hvac === undefined) return ports;
-  const {massFlowKgS,temperatureK} = hvacReport.parse(hvac);
-  const flowM3s = massFlowKgS/1.2;
-  if (ports.length !== 2 || !ports.some(supply) || !ports.some(p => p.kind === "return")) {
+  const report = hvacReport.parse(hvac);
+  if (report.airLoops) checkAirPaths(report,ports);
+  else if (ports.length !== 2 || !ports.some(supply) || !ports.some(p => p.kind === "return")) {
     throw Error("Live HVAC needs one supply and one return.");
   }
   return ports.map(p => {
+    const {flowM3s,temperatureK} = branchConditions(report,p);
     const velocityMps = p.velocityMps.map(v => v*flowM3s/p.flowM3s);
     if (flowM3s > 10 || !(Math.hypot(...velocityMps) <= 20)) throw Error("Check live air speed and flow.");
     return {...p,flowM3s,velocityMps,...(supply(p) && {temperatureK})};

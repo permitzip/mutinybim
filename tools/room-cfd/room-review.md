@@ -31,17 +31,20 @@ This is a trusted operator adapter for [reviewed exchange](reviewed-exchange.md)
 
 Use one axis-aligned room with matching surface IDs, site location and a design
 day or protected weather. The [terminal mapping](terminal-ports.md) uses
-supported ceiling terminals. Balanced prescribed conditions can use multiple
-terminals. An authored outdoor intake or live jet request requires one supply
-and one return with a sensible ideal-loads system. Confirm any compiler
-defaults and the selected thermostat limits. Adjacent faces are adiabatic.
+supported ceiling, wall and floor terminals. Balanced prescribed conditions
+can use multiple terminals. For live air handlers or VAV boxes use
+[detailed air loops](live-hvac.md#detailed-air-loops-from-the-bim-model).
+For ideal loads with outdoor air or a live jet, select a single supply and
+return pair. The ideal projection treats adjacent faces as adiabatic and
+excludes detailed plant control and solar gains through glazing. Confirm
+compiler defaults and thermostat limits. Unknown supply temperatures and
+clear areas block the study.
+
 For an orthogonal footprint or internal solids, inspect the local vertices
 and solid element IDs with `room-mesh`. Compare the volume and active cells
 in both grids. Only the connected air participates. Supported solids are
 fixed, insulated and axis-aligned. The envelope retains gross thermal areas.
 Openings, radiation, jets and interzone studies require the box workflow.
-This research projection excludes detailed plant control and solar gains
-through glazing. Unknown supply temperatures and clear areas block the study.
 
 ## Use an existing thermal export
 
@@ -82,7 +85,7 @@ For a [temperature and velocity playback](field-report.md), match
 `playbackFrames` in the plan and the protected case. Review the
 export scope before signing and use `--html` for an offline section.
 
-For automatic [ceiling terminal mapping](terminal-ports.md#map-placed-terminals-from-the-model),
+For automatic [terminal mapping](terminal-ports.md#map-placed-terminals-from-the-model),
 request both `withTerminals` and `withModelTerminals`. Check the independently
 derived model faces, effective opening dimensions and balanced flow on the
 operator terminal before approving the study.

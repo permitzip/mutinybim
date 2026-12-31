@@ -12,6 +12,7 @@ import { modelPorts } from "./model-terminals.mjs";
 import { extractRoomShell } from "../../packages/bim-pack-mechanical/src/airflow/room-shell.ts";
 import { outdoorSensitivity, reviewOutdoorAir } from "./outdoor-air.mjs";
 import { bindOpenings, apertureDifference } from "./dynamic-openings.mjs";
+import { loopDifferences } from "./air-loop-report.mjs";
 import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
 import { domainFaces } from "./domain-faces.mjs";
@@ -42,7 +43,7 @@ export {protocol as roomProtocol};
 // The plan may identify the room, never supply solver inputs or a model.
 function resolveCase(plan,data) {
   if (!plan.spec.withModelHVAC) {
-    if (plan.modelId!==undefined || data.hvacReview!==undefined) throw Error("Check the room request mode.");
+    if (plan.spec.withAirLoops || data.liveHVAC?.airLoops || plan.modelId!==undefined || data.hvacReview!==undefined) throw Error("Check the room request mode.");
     return data;
   }
   const {model:raw,...inputs} = data;
@@ -53,7 +54,7 @@ function resolveCase(plan,data) {
   const result = buildBimCase(model,plan.spec,inputs);
   const {spaceId,caseId,zone} = result.source;
   const zones = Object.keys(result.epJSON.Zone);
-  if (zones.length!==1 || zones[0]!==zone) throw Error("Check the thermal zone for this room.");
+  if (plan.spec.withAirLoops ? !zones.includes(zone) : zones.length!==1 || zones[0]!==zone) throw Error("Check the thermal zone for this room.");
   return {...result,spaceId,caseId};
 }
 
@@ -129,8 +130,8 @@ export function roomSnapshot(plan,current) {
   } else {
     rate = checkTerminals(terminals,mesh,jets,model,openings,spec.maxCellM,spec.withModelTerminals);
   }
-  const active = liveHVAC ? {terminals,liveHVAC,protocol:{...protocol,version:3,
-    scope:"One sensible ideal loads system. Live nodes replace both nominal flows and supply temperature. Research only.",
+  const active = liveHVAC ? {terminals,liveHVAC,protocol:{...protocol,version:liveHVAC.airLoops ? 8 : 3,
+    scope:liveHVAC.airLoops ? hvacReview.scope : "One sensible ideal loads system. Live nodes replace both nominal flows and supply temperature. Research only.",
     ...(outdoorAir && {outdoorAir}),
     hvac:"Check 0.005 K, 0.00001 kg/s and 0.05 W convergence. Compare CFD and native heat within 5% or 0.1 W."
   }} : terminals === undefined ? {} : {terminals,protocol:{...protocol,version:2,
@@ -140,7 +141,7 @@ export function roomSnapshot(plan,current) {
     ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep)}),
     ...(hvacReview && {hvacReview}),
     ...(derived && {modelTerminalFaces:derived.faces,
-      terminalReview:"Compare the mapped ceiling plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
+      terminalReview:"Compare the mapped terminal plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
     ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:6,
       scope:"Dry pressure-driven openings in an equivalent opaque room. Zero heat through closed inserts. Prescribed reservoirs. With live HVAC, only opening heat is added separately. Research only.",
       pressure:"Review operability, effective free-area fractions and discharge coefficients. Check reservoir pressures at room floor. Add wind speed and coefficients only if wind is excluded from those pressures. Two equal-area strips per aperture. Travel animates the released viewer only. No solar gain, moving mesh, humidity or adjacent-zone feedback."}}),
@@ -165,6 +166,7 @@ export function roomSnapshot(plan,current) {
     for (const id of new Set(domain.obstructions.map(b=>b.elementId))) watched.push(asElementId(id));
   }
   for (const source of hvacReview?.sources ?? []) {
+    if (source.vavId) watched.push(asElementId(source.vavId));
     if (source.handlerId) watched.push(asElementId(source.handlerId));
   }
   for (const face of derived?.faces ?? []) watched.push(asElementId(face.id),asElementId(face.typeId));
@@ -198,12 +200,13 @@ export function sensitivity(first,second) {
       relative(a.air.ventilation.openingJ ?? 0,ventilation.openingJ ?? 0)) : 0;
     if (!!a.envelope.hvac !== !!b.envelope.hvac) throw Error("HVAC configuration changed.");
     const outdoor = outdoorSensitivity(a.envelope.hvac?.outdoorAir,b.envelope.hvac?.outdoorAir);
-    const hvacFraction = b.envelope.hvac ? Math.max(outdoor.fraction,
+    const loops = loopDifferences(a.envelope.hvac,b.envelope.hvac);
+    const hvacFraction = b.envelope.hvac ? Math.max(outdoor.fraction,loops.fraction,
       Math.abs(a.envelope.hvac.massFlowKgS-b.envelope.hvac.massFlowKgS)/Math.max(1e-5,b.envelope.hvac.massFlowKgS),
       Math.abs(a.envelope.hvac.sensibleW-b.envelope.hvac.sensibleW)/Math.max(0.05,Math.abs(b.envelope.hvac.sensibleW))) : 0;
     if (!Number.isFinite(hvacFraction+terminalFraction)) throw Error("Incomplete terminal comparison.");
     return {stepId:b.stepId,...(b.air.openings && {openingFraction}),...(ventilation && {terminalFraction}),...(b.envelope.hvac && {hvacFraction}), faceDeltaJ, heatFraction:delta/Math.max(0.05*b.durationS,total),
-      temperatureK:Math.max(outdoor.temperatureK,...(b.envelope.hvac ? [Math.abs(a.envelope.hvac.temperatureK-b.envelope.hvac.temperatureK),
+      temperatureK:Math.max(outdoor.temperatureK,loops.temperatureK,...(b.envelope.hvac ? [Math.abs(a.envelope.hvac.temperatureK-b.envelope.hvac.temperatureK),
         Math.abs(a.envelope.hvac.returnK-b.envelope.hvac.returnK)] : []),Math.abs(b.air.meanK-a.air.meanK),Math.abs(b.envelope.airK-a.envelope.airK),
         ...names.map(p => Math.abs(b.envelope.faces[p].temperatureK-a.envelope.faces[p].temperatureK)))};
   });

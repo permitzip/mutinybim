@@ -33,7 +33,7 @@ Review the adaptive limits before approval. Both wall grids can use up to
 withholds results if it cannot meet the Courant and convergence checks
 within the approved limits. Review the net air volume, excluded probe count and obstruction IDs
 when the room has an orthogonal outline or solid furniture. The
-terminal and ideal-loads restrictions in [room review](room-review.md)
+terminal and equipment restrictions in [room review](room-review.md)
 still apply. A configured workstation needs no user-prepared solver file
 for a complete supported model. A room with doors or windows also needs
 reviewed pressure, reservoir and opening schedules.

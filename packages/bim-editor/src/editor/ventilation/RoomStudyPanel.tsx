@@ -35,8 +35,13 @@ function ReviewInputs({ data }: { data: RoomStudySummary }) {
     </div>}
     <p>Start at interval {spec.start} · {spec.intervals} intervals · {spec.substeps} air steps each</p>
     <p>{hvacReview.scope}</p>
-    <p>{protocol.scope}</p>
+    {protocol.scope !== hvacReview.scope && <p>{protocol.scope}</p>}
     <p>Outdoor air · {hvacReview.outdoorSource}</p>
+    {hvacReview.airLoops?.map(loop => <details key={loop.handlerId} open>
+      <summary>Air handler {loop.handlerId}{loop.vavId && ' · VAV ' + loop.vavId}</summary>
+      <p>{loop.name} · Design flow shares</p>
+      {loop.ports.map(p => <p key={p.id}>{p.id} · {p.kind} · {(100*p.share).toFixed(1)}%</p>)}
+    </details>)}
     <details>
       <summary>Terminal inputs ({data.terminals.length})</summary>
       {data.terminals.map(t => {
@@ -44,7 +49,7 @@ function ReviewInputs({ data }: { data: RoomStudySummary }) {
         return <div key={t.id} className="mt-2">
           <p className="font-medium">{t.id} · {t.kind} · {(t.flowM3s * 1000).toFixed(2)} L/s
             {t.temperatureK !== undefined && ' · ' + (t.temperatureK - 273.15).toFixed(2) + ' °C'}</p>
-          <p>{[source?.handlerId, source?.openingSource, source?.temperatureSource].filter(Boolean).join(' · ')}</p>
+          <p>{[source?.handlerId, source?.vavId, source?.openingSource, source?.temperatureSource].filter(Boolean).join(' · ')}</p>
         </div>
       })}
     </details>

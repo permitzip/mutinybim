@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  asElementId, elementsOfKind, isLiveElement, linkAdapterId, livePartType, paramNamed, paramValue, zonesOfSpace,
+  asElementId, elementsOfKind, isLiveElement, linkAdapterId, livePartType, paramNamed, paramValue, partNode, zonesOfSpace,
   type ModelState, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
@@ -21,6 +21,7 @@ interface TerminalEvidence {
   readonly openingSource?: string;
   readonly temperatureSource?: string;
   readonly handlerId?: string;
+  readonly vavId?: string;
   /** Whole-unit flows. Several terminals can refer to the same equipment. */
   readonly supplyM3s?: number;
   readonly outdoorM3s?: number;
@@ -63,17 +64,18 @@ function opening(device: Device, face: RoomTerminalFace) {
     source = width.source + " × " + depth.source;
     if (area && (area.value <= 0 || Math.abs(x * y - area.value) > 1e-9)) throw Error(face.id + " has conflicting clear dimensions and effective area.");
   } else if (!width && !depth && area) {
-    // The face matcher establishes a square ceiling plate. Flag the approximation for review.
+    // An effective area alone gives no aspect ratio. Flag the approximation for review.
     x = y = Math.sqrt(area.value);
     source = area.source + " (equivalent square)";
   } else {
     throw Error(face.id + " needs both " + CLEAR_WIDTH + " and " + CLEAR_DEPTH + ", or " + EFFECTIVE_AREA + ".");
   }
-  const swapped = Math.round(device.part.rotationDeg / 90) % 2 !== 0;
+  const swapped = device.part.mount === "on_side" || Math.round(device.part.rotationDeg / 90) % 2 !== 0;
   const size: [number, number] = swapped ? [y, x] : [x, y];
   if (!(size[0] > 0 && size[1] > 0 && size[0] <= face.toM[0] - face.fromM[0] + 1e-9 &&
         size[1] <= face.toM[1] - face.fromM[1] + 1e-9)) {
-    throw Error(face.id + " needs a positive opening within the ceiling plate.");
+    const mount = face.patch === "zMax" ? "ceiling" : face.patch === "zMin" ? "floor" : "wall";
+    throw Error(face.id + " needs a positive opening within the " + mount + " plate.");
   }
   return { size, source };
 }
@@ -86,16 +88,30 @@ function roomHandlers(elements: Elements, spaceId: string, faces: readonly RoomT
     const ids = direct.get(id) ?? new Set<string>();
     direct.set(id, ids.add(unitId));
   };
+  const inlets = new Map<string,string>();
   for (const part of elementsOfKind(elements, "part")) {
     if (!isLiveElement(part) || part.phaseDemolished) continue;
     const def = livePartType(elements, part)?.definition;
     if (def?.category !== "mechanical_equipment" ||
         !def.connectors.some(c => c.domain === "duct" && c.systemKind === "supply_air" && c.flowDirection === "out")) continue;
     devices.set(part.id, { part, def });
+    for (const c of def.connectors) {
+      if (c.domain === "duct" && c.systemKind === "supply_air" && c.flowDirection === "in") {
+        inlets.set(partNode(part.id, c.id), part.id);
+      }
+    }
+  }
+  const boxes = new Set(inlets.values());
+  for (const {part,def} of devices.values()) {
     const paths = traceAirflow(elements, part, def);
+    for (const node of paths.supply.visited) {
+      const box = inlets.get(node);
+      if (box && box !== part.id) add(box, part.id);
+    }
     for (const id of paths.supply.terminals.keys()) add(id, part.id);
     for (const id of paths.returnAir.terminals.keys()) add(id, part.id);
   }
+  const crossed = new Set<string>();
   const byId = new Map(faces.map(f => [f.id, f]));
   for (const link of elementsOfKind(elements, "service_link")) {
     if (!isLiveElement(link) || link.phaseDemolished || linkAdapterId(link) !== "mechanical") continue;
@@ -103,18 +119,36 @@ function roomHandlers(elements: Elements, spaceId: string, faces: readonly RoomT
     const port = unit?.def.connectors.find(c => c.id === link.source.port);
     if (port?.domain !== "duct" || (port.systemKind !== "supply_air" && port.systemKind !== "return_air")) continue;
     for (const member of link.members) {
+      if (port.systemKind === "supply_air" && port.flowDirection === "out" && member.connector &&
+          inlets.has(partNode(member.elementId, member.connector))) add(member.elementId, link.source.elementId);
       const face = byId.get(member.elementId);
-      if (face && face.connectorId === member.connector && face.kind !== "exhaust") add(face.id, link.source.elementId);
+      if (!face || face.connectorId !== member.connector || face.kind === "exhaust") continue;
+      const supply = face.kind === "supply";
+      if (port.systemKind !== (supply ? "supply_air" : "return_air") || port.flowDirection !== (supply ? "out" : "in")) {
+        crossed.add(face.id);
+      } else add(face.id, link.source.elementId);
     }
   }
   const zoneIds = new Set(zonesOfSpace(elements, asElementId(spaceId)).filter(z => isLiveElement(z) && !z.phaseDemolished)
     .flatMap(z => z.servedBy ?? []).filter(id => devices.has(id)));
-  return (face: RoomTerminalFace): Device | undefined => {
+  return (face: RoomTerminalFace): { handler: Device; box?: Device } | undefined => {
     if (face.kind === "exhaust") return undefined;
+    if (crossed.has(face.id)) throw Error(face.id + " has a mismatched service port. Check the supply and return connections.");
     const ids = direct.get(face.id) ?? zoneIds;
     if (ids.size > 1) throw Error(face.id + " has several possible handlers. Check its duct and service links.");
     const [id] = ids;
-    return id ? devices.get(id) : undefined;
+    if (!id) return;
+    const device = devices.get(id);
+    if (!device) return;
+    if (!boxes.has(id)) return { handler: device };
+    const upstream = direct.get(id);
+    if (face.kind !== "supply" || upstream?.size !== 1) {
+      throw Error(face.id + " needs a unique air handler connected upstream of " + id + ".");
+    }
+    const [source] = upstream;
+    const handler = source && !boxes.has(source) && devices.get(source);
+    if (!handler) throw Error(id + " needs one direct air handler. Check for a cycle or cascaded boxes.");
+    return { handler, box: device };
   };
 }
 
@@ -156,7 +190,7 @@ export function deriveRoomHVAC(model: ModelState, { mapping, refused }: RoomTerm
       continue;
     }
     // These ceiling necks read the airflow parameter. A generic library fallback is not a project flow.
-    if (part.values.airflow === undefined && def.typeValues.airflow === undefined && !paramNamed(def, "airflow")?.formula) {
+    if (part.values[AIRFLOW_KEY] === undefined && part.values.airflow === undefined && def.typeValues.airflow === undefined && !paramNamed(def, "airflow")?.formula) {
       issues.add(id + " needs an authored airflow on the terminal.");
     }
     const packFlow = part.values[AIRFLOW_KEY];
@@ -166,17 +200,19 @@ export function deriveRoomHVAC(model: ModelState, { mapping, refused }: RoomTerm
     }
     const terminal = { part, def };
     const clear = attempt(id, () => opening(terminal, face));
-    const handler = attempt(id, () => handlerOf(face));
+    const path = attempt(id, () => handlerOf(face));
+    const handler = path?.handler;
+    const box = path?.box;
     const flow = handler && attempt(handler.part.id, () => equipmentFlows(elements, handler));
     const temperature = face.kind === "supply" ? attempt(id, () => {
       const keys = [SUPPLY_TEMPERATURE, "supply_temp_c", "supply_temp_f"];
-      const stated = reading(terminal, keys) ?? (handler && reading(handler, keys));
+      const stated = reading(terminal, keys) ?? (box && reading(box, keys)) ?? (handler && reading(handler, keys));
       if (!stated) throw Error(id + " needs " + SUPPLY_TEMPERATURE + " on the terminal or its serving equipment.");
       const kelvin = convert(stated.value, "degC", "K");
       if (kelvin < 260 || kelvin > 340) throw Error("Check " + stated.source + " against the supported 260–340 K range.");
       return { kelvin, source: stated.source };
     }) : undefined;
-    sources.push({ id, ...flow, ...(clear && { openingSource: clear.source }), ...(temperature && { temperatureSource: temperature.source }) });
+    sources.push({ id, ...flow, ...(box && { vavId: box.part.id }), ...(clear && { openingSource: clear.source }), ...(temperature && { temperatureSource: temperature.source }) });
     if (clear) modelTerminals.push({ id, clearSizeM: clear.size, ...(temperature && { temperatureK: temperature.kelvin }) });
   }
   return { modelId, sources, issues: [...issues].sort(), ...(issues.size === 0 && { modelTerminals }) };

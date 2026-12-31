@@ -14,6 +14,7 @@ import { checkLiveCase } from "./live-hvac.mjs";
 import { modelPorts } from "./model-terminals.mjs";
 import { radiationSpec } from "./occupied-radiation.mjs";
 import { occupiedSelection } from "./occupied-sampling.mjs";
+import { airLoopCase } from "./air-loop-case.mjs";
 import { roomRequest } from "./room-request.mjs";
 
 const supplemental = z.strictObject({
@@ -159,20 +160,33 @@ function deriveCase(model,spec,extra) {
   const {issues,modelTerminals,sources} = roomHVAC(model,spaceId);
   if (issues.length || !modelTerminals) throw Error(issues.join(" ") || "Resolve the model terminals.");
   const {terminals} = modelPorts(model,spaceId,modelTerminals);
+  if (!spec.withAirLoops && (sources.some(p=>p.vavId) || (terminals.length>2 && sources.some(p=>p.handlerId)))) {
+    throw Error("Keep the modeled VAV and multi-terminal paths in the live study.");
+  }
   const supply = terminals.find(t=>t.kind==="supply");
   if (!supply) throw Error("Select a room with a supply.");
   const live = spec.withOutdoorAir || spec.withLiveJets;
-  if (live && (terminals.length!==2 || !terminals.some(t=>t.kind==="return"))) {
+  if (!spec.withAirLoops && live && (terminals.length!==2 || !terminals.some(t=>t.kind==="return"))) {
     throw Error("Live HVAC requires one supply and one return.");
   }
   const site = siteOf(model);
   if (!extra.epw && (!site.location || !site.designConditions?.length)) {
     throw Error("Author site location and design conditions or attach trusted weather.");
   }
-  const compiled = compileModelToEpJson(model,{timestepsPerHour:60,hvacMode:"ideal_loads",
+  const compiled = compileModelToEpJson(model,{timestepsPerHour:60,hvacMode:spec.withAirLoops ? "detailed" : "ideal_loads",
     ...(extra.epw && {annual:{epwText:extra.epw}})});
   const zone = compiled.spaceToZoneName.get(spaceId);
   if (!zone) throw Error("The space did not compile to a single thermal zone.");
+  const loads = resolveSpaceInternalLoads(model,space,compiled.epJson.Zone[zone].floor_area);
+  if (loads.sources.infiltration==="authored" && loads.infiltrationAch>0) {
+    throw Error("The sealed exchange cannot represent authored infiltration.");
+  }
+  if (spec.withAirLoops) {
+    const detailed = airLoopCase(model,compiled,zone,terminals,sources,spec,extra);
+    checkLiveCase(detailed.liveHVAC,terminals);
+    return {model,source:{modelId:model.modelId,revision:model.revision,spaceId,caseId,zone},
+      ...detailed,modelTerminals,...extra,playbackFrames:spec.playbackFrames};
+  }
   const project = projection(compiled.epJson,zone);
   const {result:epJSON} = project;
   const warnings = [...compiled.warnings];
@@ -182,10 +196,6 @@ function deriveCase(model,spec,extra) {
     const name = [...compiled.designDayNameToConditionId].find(([,id])=>id===day.id)?.[0];
     project.reference(["SizingPeriod:DesignDay"],name);
     warnings.push("Selected project design day "+name+".");
-  }
-  const loads = resolveSpaceInternalLoads(model,space,epJSON.Zone[zone].floor_area);
-  if (loads.sources.infiltration==="authored" && loads.infiltrationAch>0) {
-    throw Error("The sealed exchange cannot represent authored infiltration.");
   }
   const air = outdoorAir(spec,roomIntake(model,spaceId,epJSON.Zone[zone].floor_area),supply,sources);
   if (live && (loads.heatingSetpointC===undefined || loads.coolingSetpointC===undefined)) {
