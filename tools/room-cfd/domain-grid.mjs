@@ -87,6 +87,23 @@ function columnSides(columns) {
   });
 }
 
+// Split only exterior faces. Use the same points on each horizontal
+// face to keep the prism watertight. The Courant estimate still sees
+// the depth of the whole cell, even when a port crosses a seam.
+function partitionWalls(sides,splitEdge) {
+  return sides.map(row=>row.flatMap(face=>{
+    if (face.adjacent!==undefined) return [face];
+    const cuts = splitEdge(face.edge);
+    if (!cuts.length) return [face];
+    const points = [face.edge[0],...cuts,face.edge[1]];
+    return points.slice(1).map((b,i)=>{
+      const a = points[i];
+      return {side:face.side,edge:[a,b],fullLength:face.length,
+        length:Math.hypot(b[0]-a[0],b[1]-a[1]),mid:[(a[0]+b[0])/2,(a[1]+b[1])/2]};
+    });
+  }));
+}
+
 function meshWriter(names) {
   const points = [], lookup = new Map(), internal = [];
   const boundary = new Map(names.map(name=>[name,[]]));
@@ -145,7 +162,8 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
   });
   const ports = compilePorts(terminals,dimensionsM,widths,apertureBands(openings ?? []));
   const columns = domainColumns(domain,widths);
-  const sides = columnSides(columns);
+  const baseSides = columnSides(columns);
+  const sides = mapping.splitEdge ? partitionWalls(baseSides,mapping.splitEdge) : baseSides;
   const activeCells = activeCellIds(domain,widths,columns);
   const full = domain.obstructions.length ? activeCellIds({...domain,obstructions:[]},widths,columns) : activeCells;
   if (activeCells.length<2) throw Error("No connected air volume.");
@@ -163,13 +181,13 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
   for (const id of full) {
     const owner = labels[id];
     const index = id%layer, k = Math.floor(id/layer);
-    const {centreM,areaM2,polygonM} = columns[index];
+    const {centreM,areaM2} = columns[index];
     const z0 = edges[2][k], z1 = edges[2][k+1], z = (z0+z1)/2;
     if (owner>=0) {
       volumes.push(areaM2*widths[2][k]);
       centres.push(z);
     }
-    function face(side,neighbour,area,centre,edge) {
+    function face(side,neighbour,area,centre,edge,fullArea=area) {
       let target = neighbour;
       if (neighbour>=0) {
         if (owner<0 || owner>=neighbour) return;
@@ -189,7 +207,7 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
           if (!matches) continue;
           if (port>=0) throw Error("Overlapping opening or terminal faces.");
           port = i;
-          p.normalDepthM = Math.min(p.normalDepthM ?? Infinity,volumes[owner]/area);
+          p.normalDepthM = Math.min(p.normalDepthM ?? Infinity,volumes[owner]/fullArea);
         }
         if (port<0) {
           solidAreas[wall] += area;
@@ -203,11 +221,11 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
       // CCW base points face up. Wind bottom and vertical faces outwards.
       const corners = edge
         ? [[...edge[0],z0],[...edge[1],z0],[...edge[1],z1],[...edge[0],z1]]
-        : polygonM.map(p=>[...p,centre[2]]);
+        : sides[index].map(s=>[...s.edge[0],centre[2]]);
       writer.add(side===4 ? corners.reverse() : corners,owner,target);
     }
-    for (const {side,length,mid,edge,adjacent} of sides[index]) {
-      face(side,adjacent===undefined ? -2 : labels[k*layer+adjacent],length*widths[2][k],[...mid,z],edge);
+    for (const {side,length,mid,edge,adjacent,fullLength=length} of sides[index]) {
+      face(side,adjacent===undefined ? -2 : labels[k*layer+adjacent],length*widths[2][k],[...mid,z],edge,fullLength*widths[2][k]);
     }
     face(4,labels[id-layer] ?? -2,areaM2,[...centreM,z0]);
     face(5,labels[id+layer] ?? -2,areaM2,[...centreM,z1]);

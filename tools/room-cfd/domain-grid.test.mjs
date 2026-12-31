@@ -40,6 +40,31 @@ function shell(ring = footprintM) {
 const mapping = domainFaces({"BuildingSurface:Detailed":shell()},domain,dimensionsM);
 const grid = (ports=terminals)=>domainGrid(domain,dimensionsM,0.5,0,ports,true,mapping);
 
+function splitSouth(left=1.17,right=left) {
+  const surfaces = shell();
+  const wall = surfaces["Wall 0"];
+  const sub = (from,to)=>({...wall,vertices:wall.vertices.map(v=>({
+    ...v,vertex_x_coordinate:v.vertex_x_coordinate===0 ? from : to,
+  }))});
+  surfaces["Wall 0"] = sub(0,left);
+  surfaces["Wall 0 remainder"] = sub(right,3);
+  return domainFaces({"BuildingSurface:Detailed":surfaces},domain,dimensionsM);
+}
+
+test("a compiler wall partition preserves both flux areas, cell identity and inlet depth",()=>{
+  const side = [{...supply,patch:"yMin",fromM:[1,1],toM:[1.5,1.5]},terminals[1]];
+  for (const layers of [0,4,6]) {
+    const fitted = map=>domainGrid(domain,dimensionsM,0.5,layers,side,true,map);
+    const plain = fitted(mapping), split = fitted(splitSouth());
+    assert.deepEqual(split.activeCells,plain.activeCells);
+    assert.deepEqual(split.volumes,plain.volumes);
+    assert.deepEqual(split.ports,plain.ports);
+    assert.ok(Math.abs(split.solidAreas.face2-(1.17*2.5-0.17*0.5))<1e-8);
+    assert.ok(Math.abs(split.solidAreas.face8-(1.83*2.5-0.33*0.5))<1e-8);
+  }
+  for (const right of [1.16,1.18]) assert.throws(()=>splitSouth(1.17,right),/winding/);
+});
+
 test("six exterior walls and a floor cabinet leave 17.25 m³ and two fitted plates",()=>{
   // 7 m² x 2.5 m minus 0.5 m x 0.5 m x 1 m. Cells have 0.125 m³ each.
   const a = grid();
@@ -61,6 +86,20 @@ test("six exterior walls and a floor cabinet leave 17.25 m³ and two fitted plat
 });
 
 const native = process.env.WM_PROJECT_VERSION==="14";
+test("OpenFOAM retains two wall temperatures within one grid edge",{skip:!native},async ()=>{
+  const map = splitSouth();
+  const room = await thermalRoom({domain,mapping:map,dimensionsM,originM,initialK:293,maxCellM:0.5,
+    occupied:[{id:"seat",localM:[1.25,1.25,0.75]}]});
+  try {
+    const temperatureK = Object.fromEntries(Object.keys(map.faces).map(k=>[k,k==="face2"?294:k==="face8"?292:293]));
+    const trial = await room.trial({temperatureK,internalW:0,durationS:2,steps:4});
+    assert.ok(trial.energyJ.face2>0 && trial.energyJ.face8<0);
+    assert.ok(Math.abs(trial.residualJ)<0.1);
+  } finally {
+    await room.dispose();
+  }
+});
+
 test("OpenFOAM runs on the fluid subsequence with no cabinet heat or ghost samples",{skip:!native},async ()=>{
   const room = await thermalRoom({domain,mapping,dimensionsM,originM,initialK:293,maxCellM:0.5,
     captureFrames:2,terminals,fitTerminals:true,occupied:[{id:"seat",localM:[1.25,1.25,0.75]}]});
