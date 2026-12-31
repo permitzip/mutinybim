@@ -151,6 +151,7 @@ describe("the catalogue", () => {
       "mech.indoor_air_quality",
       "mech.load_calculation_report",
       "mech.makeup_air_heat",
+      "mech.plate_heat_exchanger",
       "mech.pressurization",
       "mech.psychrometric_coil",
       "mech.psychrometric_erv",

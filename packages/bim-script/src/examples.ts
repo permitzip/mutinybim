@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "plate-heat-exchanger-sizing", title: "Plate-and-frame liquid-to-liquid heat exchanger sizing (AHRI 400 / ASHRAE Ch. 44)",
+    builds: "Sizes a 500-ton waterside economizer (HX-1, 2.0 degF close approach) and a 1,200 MBH 30% propylene glycol snowmelt isolation heat exchanger (HX-2) using `mechanical.plateHeatExchanger`, records the thermal sizing basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet M-505 via `mechanical.plateHeatExchangerBlock` and `documents.placeCalcBlock`.",
+    topics: ["plate heat exchanger", "heat exchanger", "waterside economizer", "AHRI 400", "ASHRAE 44", "LMTD", "NTU", "glycol isolation", "propylene glycol", "fouling factor", "approach temperature", "plate count", "head loss", "mechanical.plateHeatExchanger", "mechanical.plateHeatExchangerBlock", "mech.plate_heat_exchanger"] },
   { name: "sheet-pile-wall-design", title: "Cantilever and anchored sheet pile wall design (USACE EM 1110-2-2504)",
     builds: "Designs a 12 ft cantilever retaining wall (SPW-1) in dry sand and an 18 ft anchored free-earth waterfront bulkhead (SPW-2) with 6 ft unbalanced water head using `civil.sheetPileWall`, records the geotechnical design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-509 via `civil.sheetPileWallBlock` and `documents.placeCalcBlock`.",
     topics: ["sheet pile wall", "sheet piling", "USACE EM 1110-2-2504", "cantilever sheet pile", "anchored bulkhead", "free earth support", "embedment depth", "tieback anchor force", "PZ22", "PZ27", "PZC13", "PZC26", "PZ35", "civil.sheetPileWall", "civil.sheetPileWallBlock", "civil.sheet_pile_wall", "hydraulic piping", "earth retention"] },
@@ -658,6 +661,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "unit-drop-to-fitting", title: "Rectangular drop straight out of a unit",
     builds: "Places two synthetic rooftop units, each with a 24\" x 12\" supply opening on its underside, over a plenum box with the same opening on top (the second pair turned 30°), and joins each pair connector to connector with routes.along and points: []. The plumb piece takes its width from the openings it joins, so its section covers both. routes.section reads which way the piece lies as drawn and parts.connectorAt reads the opening's width direction as placed; the script stops if they differ.",
     topics: ["rooftop unit", "rtu", "drop", "riser", "vertical duct", "plumb duct", "rectangular duct", "connector to connector", "unit to fitting", "plenum box", "duct orientation", "section orientation", "width axis", "widthAxis", "quarter turn", "rotated 90 degrees", "turned unit", "routes.section", "parts.connectorAt", "points: []"] },
+  { name: "free-leader-end", title: "Set a free leader end on a live tag",
+    builds: "Moves the tip of a pipe tag independently, restores its attached position, then sets a free end with a square bend. The tag reads the same pipe throughout.",
+    topics: ["free end leader", "free end leaders", "free leader end", "freeEnd", "leader endpoint", "leader tip", "move leader dot", "reattach leader", "documents.updateTag"] },
   { name: "stacked-run-tags", title: "Tag pipes that share a plan axis",
     builds: "Separates two stacked pipes by 3 mm on paper and attaches each size leader to its own displayed line. Both pipes keep their original coordinates.",
     topics: ["stacked pipes", "pipe size tag", "tag leader", "anchorT", "offsetStackedRuns", "stackedRunSpacingMm"] },
@@ -4173,7 +4179,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-import-checks",
     title: "Check that objects brought in from an IFC file kept their class, storey and system",
-    builds: "Compares the five imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct keeps its system. Makes no edits.",
+    builds: "Compares the six imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct and the pipe keep their systems. It also says what kind the pipe's system came in as. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcWall", "round trip"],
   },
@@ -4514,6 +4520,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "tracer-slice", title: "Compare local tracer concentrations on a floor plan",
     builds: "Play synthetic masked tracer snapshots as percentages of one reference concentration. Identify the source and time after release. Refresh the plan on M-793.",
     topics: ["tracer", "concentration map", "CFD", "thermal.setTracerSlice", "passive tracer", "purge"] },
+  { name: "joint-placement", title: "Optimize diffuser and thermostat placement together", fixture: "showcase",
+    builds: "Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits.",
+    topics: ["joint placement", "optimize diffuser placement", "diffuser thermostat optimization", "supply and sensor locations", "thermostat and diffuser layout", "diffuser spacing", "optimize thermostat placement", "joint HVAC layout"] },
   { name: "thermostat-sites", title: "Rank thermostat locations over operating cases", fixture: "showcase",
     builds: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.",
     topics: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"] },

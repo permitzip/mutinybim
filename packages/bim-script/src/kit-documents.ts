@@ -1297,6 +1297,8 @@ export interface TagSpec {
   readonly anchorT?: number;
   /** Explicit plan attachment point on the host element or rim for the leader dot. */
   readonly anchorPoint?: { readonly x: Measure; readonly y: Measure };
+  /** A fixed leader end in the same view coordinates as at. Stays put when the host moves. */
+  readonly freeEnd?: { readonly x: Measure; readonly y: Measure };
   /** Append a `"SEE DETAIL X/P-501"` line referencing the element's linked detail view. */
   readonly showDetailRef?: boolean;
   /** Explicit detail view id when `showDetailRef` is enabled and multiple details link to the element. */
@@ -3270,7 +3272,7 @@ const VIEWPORT_TITLE_OPTIONS = knownOptionKeys<Parameters<typeof documents.setVi
 const NORTH_ARROW_OPTIONS = knownOptionKeys<Parameters<typeof documents.setViewportNorthArrow>[2]>({ show: true, offset: true });
 const TAG_OPTIONS = knownOptionKeys<TagSpec>({
   view: true, element: true, at: true, anchor3d: true, template: true, fields: true, leader: true, leaderOverride: true, mask: true,
-  textSizeMm: true, styleId: true, elbow: true, anchorT: true, anchorPoint: true, showDetailRef: true, detailViewId: true, id: true,
+  textSizeMm: true, styleId: true, elbow: true, anchorT: true, anchorPoint: true, freeEnd: true, showDetailRef: true, detailViewId: true, id: true,
 });
 const DIMENSION_KEYS = { view: true, from: true, to: true, offset: true, textMove: true, mask: true, id: true } as const;
 const DIMENSION_IN_VIEW_OPTIONS = knownOptionKeys<DimensionInViewSpec>({ ...DIMENSION_KEYS, refs: true, kind: true, direction: true });
@@ -4104,6 +4106,7 @@ export interface KeynoteTagSpec {
   readonly at: { readonly x: Measure; readonly y: Measure };
   readonly leader?: boolean;
   readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
+  readonly freeEnd?: { readonly x: Measure; readonly y: Measure };
   readonly mask?: boolean;
   readonly textSizeMm?: number;
 }
@@ -8374,7 +8377,7 @@ export const documents = {
     return viewId;
   },
   /**
-   * Repositions a live diagram callout label (`textKey`) and/or sets its leader `elbow` and host-constrained `anchor` point (drawing mm).
+   * Reposition a live label or adjust its bend and tip in drawing mm. A freeEnd overrides the snapped anchor until freeEnd: null.
    * Pass `null` to reset that label and its leader back to automatic layout.
    */
   setDiagramLabel(
@@ -8389,6 +8392,7 @@ export const documents = {
           readonly leader?: boolean;
           readonly elbow?: { readonly x: number | Measure; readonly y: number | Measure } | null;
           readonly anchor?: { readonly x: number | Measure; readonly y: number | Measure } | null;
+          readonly freeEnd?: { readonly x: number | Measure; readonly y: number | Measure } | null;
         },
   ): void {
     const toMm = (v: number | Measure): number => {
@@ -8410,6 +8414,7 @@ export const documents = {
         const dy = spec.dy !== undefined ? Math.round(toMm(spec.dy) * 10) / 10 : cur.dy;
         const deltaX = dx - cur.dx;
         const deltaY = dy - cur.dy;
+        const freeEnd = spec.freeEnd === undefined ? cur.freeEnd : spec.freeEnd === null ? undefined : { x: Math.round(toMm(spec.freeEnd.x) * 10) / 10, y: Math.round(toMm(spec.freeEnd.y) * 10) / 10 };
         const anchor = spec.anchor === undefined ? cur.anchor : spec.anchor === null ? undefined : { x: Math.round(toMm(spec.anchor.x) * 10) / 10, y: Math.round(toMm(spec.anchor.y) * 10) / 10 };
         let elbow: { x: number; y: number } | undefined;
         if (spec.elbow === null) {
@@ -8421,14 +8426,14 @@ export const documents = {
           // and slide 90°-aligned elbows when moving the anchor point without an explicit elbow override.
           let ex = cur.elbow.x + deltaX;
           let ey = cur.elbow.y + deltaY;
-          if (anchor && cur.anchor && deltaX === 0 && deltaY === 0) {
+          if (!freeEnd && anchor && cur.anchor && deltaX === 0 && deltaY === 0) {
             if (Math.abs(cur.elbow.x - cur.anchor.x) <= 1.5) ex = anchor.x;
             if (Math.abs(cur.elbow.y - cur.anchor.y) <= 1.5) ey = anchor.y;
           }
           elbow = { x: Math.round(ex * 10) / 10, y: Math.round(ey * 10) / 10 };
         }
         const leader = spec.leader !== undefined ? spec.leader : cur.leader;
-        if (Math.hypot(dx, dy) < 0.2 && elbow === undefined && anchor === undefined && leader === undefined) {
+        if (Math.hypot(dx, dy) < 0.2 && elbow === undefined && anchor === undefined && freeEnd === undefined && leader === undefined) {
           delete offsets[textKey];
         } else {
           offsets[textKey] = {
@@ -8437,6 +8442,7 @@ export const documents = {
             ...(leader !== undefined ? { leader } : {}),
             ...(elbow ? { elbow } : {}),
             ...(anchor ? { anchor } : {}),
+            ...(freeEnd ? { freeEnd } : {}),
           };
         }
       }
@@ -8747,6 +8753,7 @@ export const documents = {
         ...(spec.textSizeMm !== undefined ? { textSizeMm: spec.textSizeMm } : {}),
         ...(spec.styleId !== undefined ? { styleId: spec.styleId } : {}),
         ...(elbow !== undefined ? { elbow } : {}),
+        ...(spec.freeEnd !== undefined ? { freeEnd: { x: mm(spec.freeEnd.x, "Leader end x"), y: mm(spec.freeEnd.y, "Leader end y") } } : {}),
         ...(spec.anchorT !== undefined ? { anchorT: spec.anchorT } : {}),
         ...(spec.anchorPoint !== undefined
           ? { anchorPoint: { x: mm(spec.anchorPoint.x, "Tag anchor x"), y: mm(spec.anchorPoint.y, "Tag anchor y") } }
@@ -9124,6 +9131,8 @@ export const documents = {
       readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure } | null;
       readonly anchorT?: number | null;
       readonly anchorPoint?: { readonly x: Measure; readonly y: Measure } | null;
+      /** Set a free end in view coordinates, or null to restore the host attachment. */
+      readonly freeEnd?: { readonly x: Measure; readonly y: Measure } | null;
       readonly showDetailRef?: boolean;
       readonly detailViewId?: string | null;
     },
@@ -9155,6 +9164,8 @@ export const documents = {
     if (changes.elbow === null) delete nextTag.elbow;
     else if (changes.elbow === "auto") nextTag.elbow = "auto";
     else if (changes.elbow !== undefined) nextTag.elbow = { x: mm(changes.elbow.x, "Tag elbow x"), y: mm(changes.elbow.y, "Tag elbow y") };
+    if (changes.freeEnd === null) delete nextTag.freeEnd;
+    else if (changes.freeEnd !== undefined) nextTag.freeEnd = { x: mm(changes.freeEnd.x, "Leader end x"), y: mm(changes.freeEnd.y, "Leader end y") };
     if (changes.anchorT === null) delete nextTag.anchorT;
     else if (changes.anchorT !== undefined) nextTag.anchorT = changes.anchorT;
     if (changes.anchorPoint === null) delete nextTag.anchorPoint;
@@ -9362,6 +9373,7 @@ export const documents = {
       at: spec.at,
       template: "fields",
       fields: [KEYNOTE_FIELD],
+      ...(spec.freeEnd !== undefined ? { freeEnd: spec.freeEnd } : {}),
       leader: spec.leader ?? true,
       ...(spec.elbow !== undefined ? { elbow: spec.elbow } : {}),
       ...(spec.mask !== undefined ? { mask: spec.mask } : {}),
