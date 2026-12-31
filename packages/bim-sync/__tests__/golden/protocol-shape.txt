@@ -218,6 +218,7 @@ viewsAnnotated3d = views:annotated_3d
 viewsComponentFootprints = views:component_footprints
 viewsCutFill = views:cut_fill
 viewsEmbeddedBeyond = views:embedded_beyond
+viewsEquipmentBelowBottom = views:equipment_below_bottom
 viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
 viewsGridHeads = views:grid_heads
@@ -240,6 +241,7 @@ viewsTypeMarkFallback = views:type_mark_fallback
 viewsWalkBehind = views:walk-behind
 viewsWalkCourse = views:walk-course
 viewsWalkGame = views:walk-game_2
+viewsWalkPhoto = views:walk-photo
 viewsWalkWear = views:walk-wear
 viewsWalker = views:walker
 walkDrive = presence:walk_drive
@@ -448,6 +450,7 @@ views:chart
 views:component_footprints
 views:cut_fill
 views:embedded_beyond
+views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
 views:grid_heads
@@ -473,6 +476,7 @@ views:type_mark_fallback
 views:walk-behind
 views:walk-course
 views:walk-game_2
+views:walk-photo
 views:walk-wear
 views:walker
 walls:cuts
@@ -680,6 +684,7 @@ views:chart
 views:component_footprints
 views:cut_fill
 views:embedded_beyond
+views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
 views:grid_heads
@@ -705,6 +710,7 @@ views:type_mark_fallback
 views:walk-behind
 views:walk-course
 views:walk-game_2
+views:walk-photo
 views:walk-wear
 views:walker
 walls:cuts
