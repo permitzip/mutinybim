@@ -35,6 +35,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.fabricDuct`](#mechanicalfabricduct): Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow.
 - [`mechanical.fabricDuctOutlets`](#mechanicalfabricductoutlets): The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down).
 - [`mechanical.dwellingVentilation`](#mechanicaldwellingventilation): The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s.
+- [`mechanical.boilerSizing`](#mechanicalboilersizing): Sizes a commercial heating boiler plant per ASHRAE Handbook—HVAC Systems and Equipment Ch. 32 and checks ASHRAE 90.1-2022 Table 6.8.1-6 minimum efficiency (`mech.boiler_sizing`).
+- [`mechanical.boilerSizingBlock`](#mechanicalboilersizingblock): Builds live calculation sheet block options (`template: "mech.boiler_sizing"`) for `documents.placeCalcBlock`, sharing the exact Zod schema and solver as `mechanical.boilerSizing` so script runs and sheet blocks stay identical.
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
@@ -2343,6 +2345,290 @@ export default defineScript({
     check("Bedrooms not given", { edition: "2022", unitSystem: "ip", spaces: [home] });
     check("Infiltration credit asked for", { ...twoBedroom, spaces: [home], adjustments: ["infiltration_credit"] });
     ctx.label("Apartment ventilation airflow");
+  },
+});
+```
+
+</details>
+
+## mechanical.boilerSizing
+
+Sizes a commercial heating boiler plant per ASHRAE Handbook—HVAC Systems and Equipment Ch. 32 and checks ASHRAE 90.1-2022 Table 6.8.1-6 minimum efficiency (`mech.boiler_sizing`). Computes net and gross output (piping/pickup, indirect DHW, snowmelt), N / N+1 / 2x67% / 3x50% / custom firm capacity, NFPA 54 / IFGC high-altitude derating (4%/1,000 ft above 2,000 ft, or 0 for altitude-compensated premix condensing boilers), condensing return-water dew-point risk (~130 °F), glycol-corrected hydronic flow (gpm) or steam rate (lb/h), fuel/electrical demand (gas CFH, No. 2 oil GPH, electric kW & 3-phase amps), boiler horsepower (BHP), condensate neutralizer rate, and part-load turndown / short-cycling risk. Edits nothing.
+
+```ts
+boilerSizing(ctx: ScriptContext, spec: BoilerSizingSpec): BoilerSizingCheckResult
+```
+
+Topics: mechanical, hvac, boiler, boiler sizing, boiler plant, heating boiler, condensing boiler, ASHRAE Ch. 32, ASHRAE 90.1, Table 6.8.1-6, altitude derating, NFPA 54, turndown, short cycling, firm capacity, hydronic, glycol, steam boiler, BHP, condensate neutralizer, mech.boiler_sizing
+
+Search phrases: size a heating boiler plant, boiler altitude derating and turndown, ASHRAE 90.1 boiler efficiency check
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook—HVAC Systems and Equipment Ch. 32 & ASHRAE 90.1-2022
+ * Table 6.8.1-6 commercial heating boiler plant sizing (`mech.boiler_sizing`)
+ * via `mechanical.boilerSizing` and `mechanical.boilerSizingBlock`, plus live
+ * calculation blocks placed on a new mechanical calculation sheet.
+ *
+ * Demonstrates:
+ * 1. 1,200 MBH office 2x67% gas condensing HW plant at 160/120 °F (PASS).
+ * 2. 2,400 MBH hospital N+1 (3 boilers) at 5,280 ft Denver altitude with
+ *    4%/1,000 ft NFPA 54 / IFGC derating, 1.10 pickup, and 300 MBH DHW (PASS).
+ * 3. 800 MBH high-return-temp (150 °F > 130 °F dew point) condensing plant
+ *    with 30% glycol and part-load short-cycling warning.
+ *
+ * Run it: `npm run example -- boiler-plant-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-505", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Commercial heating boiler plant sizing on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 32 & 90.1-2022 Table 6.8.1-6 boiler plant sizing (2x67% condensing office plant, 5,280 ft Denver N+1 hospital plant, and high-return-temp condensing/short-cycling warning case) and place live calculation blocks on a new sheet.",
+    });
+
+    const officeInputs = {
+      design_load_mbh: 1200,
+      piping_pickup_factor: 1.0,
+      redundancy: "2x67%" as const,
+      boiler_type: "gas_condensing_hw" as const,
+      thermal_efficiency: 0.94,
+      supply_water_temp_f: 160,
+      return_water_temp_f: 120,
+      elevation_ft: 0,
+      turndown_ratio: 10,
+      min_building_load_mbh: 120,
+    };
+
+    const denverHospitalInputs = {
+      design_load_mbh: 2400,
+      piping_pickup_factor: 1.1,
+      dhw_indirect_load_mbh: 300,
+      redundancy: "N+1" as const,
+      boiler_count: 3,
+      boiler_type: "gas_non_condensing_hw" as const,
+      thermal_efficiency: 0.85,
+      supply_water_temp_f: 180,
+      return_water_temp_f: 150,
+      elevation_ft: 5280,
+      altitude_derate_pct_per_1000ft: 4,
+      turndown_ratio: 5,
+      min_building_load_mbh: 350,
+    };
+
+    const warningInputs = {
+      design_load_mbh: 800,
+      redundancy: "N+1" as const,
+      boiler_count: 2,
+      boiler_type: "gas_condensing_hw" as const,
+      thermal_efficiency: 0.92,
+      supply_water_temp_f: 170,
+      return_water_temp_f: 150,
+      glycol_pct: 30,
+      turndown_ratio: 5,
+      min_building_load_mbh: 100,
+    };
+
+    const office = mechanical.boilerSizing(ctx, officeInputs);
+    const denver = mechanical.boilerSizing(ctx, denverHospitalInputs);
+    const warning = mechanical.boilerSizing(ctx, warningInputs);
+    const refCount = ctx.calcs().find((c) => c.id === "mech.boiler_sizing")?.references.count ?? 0;
+
+    ctx.report("Office 2x67% gas condensing HW plant (1,200 MBH)", {
+      passes: office.passes,
+      efficiency_check: office.efficiencyCheck,
+      per_boiler_output_mbh: office.detail.perBoilerOutputMbh,
+      installed_capacity_mbh: office.detail.installedCapacityMbh,
+      firm_capacity_mbh: office.detail.firmCapacityMbh,
+      plant_gas_cfh: office.detail.plantGasCfh,
+      per_boiler_gpm: office.detail.perBoilerFlowGpm,
+      plant_condensate_gph: office.detail.plantCondensateGph,
+      plant_turndown: office.detail.plantEffectiveTurndown,
+      reference_cases: refCount,
+    });
+
+    ctx.report("Denver 5,280 ft hospital N+1 plant (2,400 MBH + 300 DHW)", {
+      passes: denver.passes,
+      gross_output_mbh: denver.detail.grossOutputMbh,
+      altitude_derate_factor: denver.detail.altitudeDerateFactor,
+      per_boiler_site_input_mbh: denver.detail.perBoilerSiteInputMbh,
+      per_boiler_sea_level_input_mbh: denver.detail.perBoilerSeaLevelInputMbh,
+      plant_sea_level_input_mbh: denver.detail.plantSeaLevelInputMbh,
+      per_boiler_gpm: denver.detail.perBoilerFlowGpm,
+    });
+
+    ctx.report("High return-temp condensing & short-cycling warning case", {
+      condensing_risk: warning.detail.condensingRisk,
+      short_cycling_risk: warning.detail.shortCyclingRisk,
+      per_boiler_gpm_30pct_glycol: warning.detail.perBoilerFlowGpm,
+      warnings: warning.calculation.ok
+        ? warning.calculation.run.issues.filter((i) => i.severity === "warning").map((i) => i.message)
+        : [],
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HEATING BOILER PLANT SIZING (ASHRAE CH. 32)" });
+    const officeBlock = mechanical.boilerSizingBlock({ ...officeInputs, mark: "Office 2x67% Condensing HW" });
+    const denverBlock = mechanical.boilerSizingBlock({ ...denverHospitalInputs, mark: "Denver Hospital N+1 (5,280 ft)" });
+
+    documents.placeCalcBlock(ctx, sheet, officeBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: officeBlock.title,
+      options: officeBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, denverBlock.template, { x: units.mm(240), y: units.mm(20) }, {
+      title: denverBlock.title,
+      options: denverBlock.options,
+    });
+  },
+});
+```
+
+</details>
+
+## mechanical.boilerSizingBlock
+
+Builds live calculation sheet block options (`template: "mech.boiler_sizing"`) for `documents.placeCalcBlock`, sharing the exact Zod schema and solver as `mechanical.boilerSizing` so script runs and sheet blocks stay identical.
+
+```ts
+boilerSizingBlock(spec: BoilerSizingBlockSpec): BoilerSizingBlockOptions
+```
+
+Topics: mechanical, hvac, boiler, boiler sizing, boiler plant, calc block, sheet block, ASHRAE Ch. 32, ASHRAE 90.1, mech.boiler_sizing, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook—HVAC Systems and Equipment Ch. 32 & ASHRAE 90.1-2022
+ * Table 6.8.1-6 commercial heating boiler plant sizing (`mech.boiler_sizing`)
+ * via `mechanical.boilerSizing` and `mechanical.boilerSizingBlock`, plus live
+ * calculation blocks placed on a new mechanical calculation sheet.
+ *
+ * Demonstrates:
+ * 1. 1,200 MBH office 2x67% gas condensing HW plant at 160/120 °F (PASS).
+ * 2. 2,400 MBH hospital N+1 (3 boilers) at 5,280 ft Denver altitude with
+ *    4%/1,000 ft NFPA 54 / IFGC derating, 1.10 pickup, and 300 MBH DHW (PASS).
+ * 3. 800 MBH high-return-temp (150 °F > 130 °F dew point) condensing plant
+ *    with 30% glycol and part-load short-cycling warning.
+ *
+ * Run it: `npm run example -- boiler-plant-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-505", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Commercial heating boiler plant sizing on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 32 & 90.1-2022 Table 6.8.1-6 boiler plant sizing (2x67% condensing office plant, 5,280 ft Denver N+1 hospital plant, and high-return-temp condensing/short-cycling warning case) and place live calculation blocks on a new sheet.",
+    });
+
+    const officeInputs = {
+      design_load_mbh: 1200,
+      piping_pickup_factor: 1.0,
+      redundancy: "2x67%" as const,
+      boiler_type: "gas_condensing_hw" as const,
+      thermal_efficiency: 0.94,
+      supply_water_temp_f: 160,
+      return_water_temp_f: 120,
+      elevation_ft: 0,
+      turndown_ratio: 10,
+      min_building_load_mbh: 120,
+    };
+
+    const denverHospitalInputs = {
+      design_load_mbh: 2400,
+      piping_pickup_factor: 1.1,
+      dhw_indirect_load_mbh: 300,
+      redundancy: "N+1" as const,
+      boiler_count: 3,
+      boiler_type: "gas_non_condensing_hw" as const,
+      thermal_efficiency: 0.85,
+      supply_water_temp_f: 180,
+      return_water_temp_f: 150,
+      elevation_ft: 5280,
+      altitude_derate_pct_per_1000ft: 4,
+      turndown_ratio: 5,
+      min_building_load_mbh: 350,
+    };
+
+    const warningInputs = {
+      design_load_mbh: 800,
+      redundancy: "N+1" as const,
+      boiler_count: 2,
+      boiler_type: "gas_condensing_hw" as const,
+      thermal_efficiency: 0.92,
+      supply_water_temp_f: 170,
+      return_water_temp_f: 150,
+      glycol_pct: 30,
+      turndown_ratio: 5,
+      min_building_load_mbh: 100,
+    };
+
+    const office = mechanical.boilerSizing(ctx, officeInputs);
+    const denver = mechanical.boilerSizing(ctx, denverHospitalInputs);
+    const warning = mechanical.boilerSizing(ctx, warningInputs);
+    const refCount = ctx.calcs().find((c) => c.id === "mech.boiler_sizing")?.references.count ?? 0;
+
+    ctx.report("Office 2x67% gas condensing HW plant (1,200 MBH)", {
+      passes: office.passes,
+      efficiency_check: office.efficiencyCheck,
+      per_boiler_output_mbh: office.detail.perBoilerOutputMbh,
+      installed_capacity_mbh: office.detail.installedCapacityMbh,
+      firm_capacity_mbh: office.detail.firmCapacityMbh,
+      plant_gas_cfh: office.detail.plantGasCfh,
+      per_boiler_gpm: office.detail.perBoilerFlowGpm,
+      plant_condensate_gph: office.detail.plantCondensateGph,
+      plant_turndown: office.detail.plantEffectiveTurndown,
+      reference_cases: refCount,
+    });
+
+    ctx.report("Denver 5,280 ft hospital N+1 plant (2,400 MBH + 300 DHW)", {
+      passes: denver.passes,
+      gross_output_mbh: denver.detail.grossOutputMbh,
+      altitude_derate_factor: denver.detail.altitudeDerateFactor,
+      per_boiler_site_input_mbh: denver.detail.perBoilerSiteInputMbh,
+      per_boiler_sea_level_input_mbh: denver.detail.perBoilerSeaLevelInputMbh,
+      plant_sea_level_input_mbh: denver.detail.plantSeaLevelInputMbh,
+      per_boiler_gpm: denver.detail.perBoilerFlowGpm,
+    });
+
+    ctx.report("High return-temp condensing & short-cycling warning case", {
+      condensing_risk: warning.detail.condensingRisk,
+      short_cycling_risk: warning.detail.shortCyclingRisk,
+      per_boiler_gpm_30pct_glycol: warning.detail.perBoilerFlowGpm,
+      warnings: warning.calculation.ok
+        ? warning.calculation.run.issues.filter((i) => i.severity === "warning").map((i) => i.message)
+        : [],
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HEATING BOILER PLANT SIZING (ASHRAE CH. 32)" });
+    const officeBlock = mechanical.boilerSizingBlock({ ...officeInputs, mark: "Office 2x67% Condensing HW" });
+    const denverBlock = mechanical.boilerSizingBlock({ ...denverHospitalInputs, mark: "Denver Hospital N+1 (5,280 ft)" });
+
+    documents.placeCalcBlock(ctx, sheet, officeBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: officeBlock.title,
+      options: officeBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, denverBlock.template, { x: units.mm(240), y: units.mm(20) }, {
+      title: denverBlock.title,
+      options: denverBlock.options,
+    });
   },
 });
 ```

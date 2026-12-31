@@ -9170,6 +9170,21 @@ export default defineScript({
     searchPhrases: ["how much fresh air does an apartment need", "whole-house ventilation rate"],
   },
   {
+    name: "mechanical.boilerSizing",
+    summary: "Sizes a commercial heating boiler plant per ASHRAE Handbook—HVAC Systems and Equipment Ch. 32 and checks ASHRAE 90.1-2022 Table 6.8.1-6 minimum efficiency (`mech.boiler_sizing`). Computes net and gross output (piping/pickup, indirect DHW, snowmelt), N / N+1 / 2x67% / 3x50% / custom firm capacity, NFPA 54 / IFGC high-altitude derating (4%/1,000 ft above 2,000 ft, or 0 for altitude-compensated premix condensing boilers), condensing return-water dew-point risk (~130 °F), glycol-corrected hydronic flow (gpm) or steam rate (lb/h), fuel/electrical demand (gas CFH, No. 2 oil GPH, electric kW & 3-phase amps), boiler horsepower (BHP), condensate neutralizer rate, and part-load turndown / short-cycling risk. Edits nothing.",
+    signature: "boilerSizing(ctx: ScriptContext, spec: BoilerSizingSpec): BoilerSizingCheckResult",
+    example: kitExampleSource("boiler-plant-sizing"),
+    topics: ["mechanical", "hvac", "boiler", "boiler sizing", "boiler plant", "heating boiler", "condensing boiler", "ASHRAE Ch. 32", "ASHRAE 90.1", "Table 6.8.1-6", "altitude derating", "NFPA 54", "turndown", "short cycling", "firm capacity", "hydronic", "glycol", "steam boiler", "BHP", "condensate neutralizer", "mech.boiler_sizing"],
+    searchPhrases: ["size a heating boiler plant", "boiler altitude derating and turndown", "ASHRAE 90.1 boiler efficiency check"],
+  },
+  {
+    name: "mechanical.boilerSizingBlock",
+    summary: "Builds live calculation sheet block options (`template: \"mech.boiler_sizing\"`) for `documents.placeCalcBlock`, sharing the exact Zod schema and solver as `mechanical.boilerSizing` so script runs and sheet blocks stay identical.",
+    signature: "boilerSizingBlock(spec: BoilerSizingBlockSpec): BoilerSizingBlockOptions",
+    example: kitExampleSource("boiler-plant-sizing"),
+    topics: ["mechanical", "hvac", "boiler", "boiler sizing", "boiler plant", "calc block", "sheet block", "ASHRAE Ch. 32", "ASHRAE 90.1", "mech.boiler_sizing", "documents.placeCalcBlock"],
+  },
+  {
     name: "mechanical.dryerExhaustLength",
     summary: "Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions. Name the route's two ends, the dryer (or the first duct after its transition duct) and the outlet terminal, or give the duct as `pieces`. You give the allowed length, the diameter it is for and each elbow's allowance with their source: none is built in, because they differ. Straight duct is measured between fitting faces, and an elbow's allowance stands for the whole elbow. On ok, run.values has straight_ft, elbows, fitting_allowance_ft, transition_duct_ft, developed_ft, allowable_ft, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. An open joint, a branch, a size change, a fan the basis isn't for, an elbow with no allowance or anything left unsaid gives `Not verified` with the reason in run.issues. Say 0 for no transition duct and no duct inside the terminal. Compared before rounding. Edits nothing, never looks for dryers, and doesn't check material, joints, where the duct ends, makeup air or airflow. Put `mech.dryer_exhaust_length` in reads.calc.",
     signature: "dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult",
@@ -11240,6 +11255,15 @@ const authoredRecipes = defineRecipes([
     uses: ["building.walls", "building.room", "ctx.calc", "ctx.report"],
     topics: ["space heating", "heating load", "heat pump", "COP", "ERV", "defrost", "heat_pump_electrical", "space_heating_load"],
     example: kitExampleSource("winter-heating-duty"),
+  },
+  {
+    name: "Commercial heating boiler plant sizing (ASHRAE Ch. 32 & 90.1-2022)",
+    task: "size a commercial heating boiler plant",
+    summary: "Size a heating boiler plant with redundancy (N+1, 2x67%, 3x50%), ASHRAE 90.1-2022 Table 6.8.1-6 efficiency check, NFPA 54 high-altitude derating, condensing dew-point & turndown checks, and place a live calculation sheet block.",
+    steps: ["Call mechanical.boilerSizing with design load, redundancy mode, boiler type, water temps, elevation, and turndown.", "Review firm capacity, ASHRAE 90.1-2022 efficiency check, sea-level input, gas/oil/electric demand, hydronic GPM, and condensing/short-cycling warnings.", "Build block options with mechanical.boilerSizingBlock and place on a sheet via documents.placeCalcBlock."],
+    uses: ["mechanical.boilerSizing", "mechanical.boilerSizingBlock", "documents.sheet", "documents.placeCalcBlock"],
+    topics: ["boiler", "boiler sizing", "boiler plant", "heating boiler", "ASHRAE Ch. 32", "ASHRAE 90.1", "Table 6.8.1-6", "condensing boiler", "altitude derating", "turndown", "firm capacity", "mech.boiler_sizing"],
+    example: kitExampleSource("boiler-plant-sizing"),
   },
   {
     name: "Duct routing",

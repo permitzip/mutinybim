@@ -2447,6 +2447,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["heat pump", "heating load", "COP", "defrost", "air leakage", "envelope", "ERV", "fan watts"],
   },
   {
+    name: "boiler-plant-sizing",
+    title: "Commercial heating boiler plant sizing (ASHRAE Ch. 32 & 90.1-2022)",
+    builds: "Runs mech.boiler_sizing via mechanical.boilerSizing on three plants (1,200 MBH office 2x67% gas condensing HW, 2,400 MBH Denver 5,280 ft hospital N+1 with 4%/1,000 ft NFPA 54 derating, and an 800 MBH high-return-temp condensing & short-cycling warning case with 30% glycol), then places live calculation blocks on a new sheet M-505 via mechanical.boilerSizingBlock + documents.placeCalcBlock.",
+    topics: ["boiler", "boiler sizing", "boiler plant", "heating boiler", "ASHRAE Ch. 32", "ASHRAE 90.1", "Table 6.8.1-6", "condensing boiler", "dew point", "altitude derating", "NFPA 54", "turndown", "short cycling", "firm capacity", "N+1", "2x67%", "3x50%", "hydronic", "glycol", "steam boiler", "BHP", "condensate neutralizer", "mechanical.boilerSizing", "mechanical.boilerSizingBlock", "mech.boiler_sizing", "calc block"],
+  },
+  {
     name: "discard-branch-changes",
     title: "Discard a branch's changes to some elements",
     builds: "On a branch of Showcase, delete the E-001 review wall, rename its view and add a level, then discard those changes: the wall comes back with its original id, the view takes Main's name and the new level is removed, in one step. Refused on Main and for ids on neither side.",

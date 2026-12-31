@@ -310,6 +310,18 @@ Check sensible heat loss and heat pump electrical demand at the same operating p
 
 Uses: `building.walls`, `building.room`, `ctx.calc`, `ctx.report`
 
+## Commercial heating boiler plant sizing (ASHRAE Ch. 32 & 90.1-2022)
+
+Task: size a commercial heating boiler plant
+
+Size a heating boiler plant with redundancy (N+1, 2x67%, 3x50%), ASHRAE 90.1-2022 Table 6.8.1-6 efficiency check, NFPA 54 high-altitude derating, condensing dew-point & turndown checks, and place a live calculation sheet block.
+
+1. Call mechanical.boilerSizing with design load, redundancy mode, boiler type, water temps, elevation, and turndown.
+2. Review firm capacity, ASHRAE 90.1-2022 efficiency check, sea-level input, gas/oil/electric demand, hydronic GPM, and condensing/short-cycling warnings.
+3. Build block options with mechanical.boilerSizingBlock and place on a sheet via documents.placeCalcBlock.
+
+Uses: `mechanical.boilerSizing`, `mechanical.boilerSizingBlock`, `documents.sheet`, `documents.placeCalcBlock`
+
 ## Duct routing
 
 Task: duct routing

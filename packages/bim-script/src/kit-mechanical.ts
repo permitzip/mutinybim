@@ -80,6 +80,18 @@ import { levelOf } from "./levels";
 import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits, withWorkingPreview } from "./working";
+import {
+  boilerSizingKit,
+  type BoilerEfficiencyCheckStatus,
+  type BoilerEfficiencyMetric,
+  type BoilerSizingBlockOptions,
+  type BoilerSizingBlockSpec,
+  type BoilerSizingCheckResult,
+  type BoilerSizingDetail,
+  type BoilerSizingSpec,
+  type BoilerType,
+  type PlantRedundancyMode,
+} from "./kit-boiler-sizing";
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
@@ -422,6 +434,17 @@ export interface SetPressureDropResult {
   readonly updated: Readonly<Record<string, number | null>>;
 }
 
+export type {
+  BoilerEfficiencyCheckStatus,
+  BoilerEfficiencyMetric,
+  BoilerSizingBlockOptions,
+  BoilerSizingBlockSpec,
+  BoilerSizingCheckResult,
+  BoilerSizingDetail,
+  BoilerSizingSpec,
+  BoilerType,
+  PlantRedundancyMode,
+};
 export type { DamperKind } from "@permitzip/bim-library";
 
 /** The Mechanical add-on's air pressure drop parameters (bim-pack-mechanical fields/air-pressure-drop.ts). */
@@ -1579,6 +1602,7 @@ function terminalAirflowEdit(m: ModelState, id: string, portId: string, cfm: num
 const TERMINAL_RUN_READS = ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"];
 
 export const mechanical = {
+  ...boilerSizingKit,
   /**
    * Configures design parameters on a duct system via `set_system_design`:
    * altitude, air temperature, duct material, friction method, wrap/liner
