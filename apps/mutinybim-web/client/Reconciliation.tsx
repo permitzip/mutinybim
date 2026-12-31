@@ -7,18 +7,36 @@ import { Button, Dialog, DialogHeader, DialogTitle, DialogDescription, DialogCon
 import type { ReviewComparisonSession } from './Reviews'
 
 const words = z.string()
-const sources = z.looseObject({ sources: z.array(z.looseObject({ id: words, name: words, canStage: z.boolean() })) })
+const sync = z.object({
+  head: z.number().nullable(), reviewed: z.object({ revision: z.number(), destinationRevision: z.number() }).nullable(),
+  accepted: z.object({ earliest: z.number(), latest: z.number(), objects: z.number() }).nullable(),
+  upstreamRevisions: z.number().nullable(), localRevisions: z.number().nullable(),
+})
+const sources = z.looseObject({ sources: z.array(z.looseObject({ id: words, name: words, canStage: z.boolean(), sync: sync.optional() })) })
 const row = z.looseObject({
   id: words, label: words, kind: words, state: words, target: words.optional(), baseline: z.number().optional(),
   differences: z.array(z.looseObject({ path: words, before: words, after: words })),
   candidates: z.array(words), impacts: z.array(words), dependencies: z.array(words), blocked: z.boolean(), caution: words.optional(),
 })
 const record = z.custom<BimElement>(v => z.looseObject({ id: words, kind: words, version: z.number() }).safeParse(v).success)
-const preview = z.looseObject({ canStage: z.boolean(), revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
+const preview = z.looseObject({ sync, upstream: z.object({ modelId: words, revision: z.number() }).nullish(), canStage: z.boolean(), revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
   problems: z.array(words), removed: z.array(words), branches: z.array(words), records: z.array(record) })
 type Preview = z.infer<typeof preview>
 type Props = { destination: string; onComparison: (session: ReviewComparisonSession | null) => void; close: () => void }
 const message = (e: unknown) => e instanceof Error ? e.message : 'Check your access and compare again.'
+
+export function UpdateCount({ destination }: { destination: string }) {
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    const url = '/api/models/' + encodeURIComponent(destination) + '/reconcile?updates=1'
+    void readAnswer(fetch(url, { signal: controller.signal }), sources, 'check updates')
+      .then(result => setCount(result.sources.filter(m => m.sync?.upstreamRevisions).length))
+      .catch(() => { /* Source picker can retry without blocking the menu. */ })
+    return () => controller.abort()
+  }, [destination])
+  return count ? <Badge className="ml-auto" aria-label={count + " updated sources"}>{count}</Badge> : null
+}
 
 export function Reconciliation({ destination, onComparison, close }: Props) {
   const endpoint = '/api/models/' + encodeURIComponent(destination) + '/reconcile'
@@ -38,7 +56,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
     const controller = new AbortController()
     void readAnswer(fetch(endpoint, { signal: controller.signal }), sources, 'list sources').then(result => {
       setOptions(result)
-      setSource(result.sources[0]?.id ?? '')
+      setSource(result.sources.find(m => m.sync?.upstreamRevisions)?.id ?? result.sources[0]?.id ?? '')
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)) })
     return () => controller.abort()
   }, [endpoint])
@@ -54,7 +72,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
     setError('')
     try {
       const response = fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ source, revision: revision === '' ? null : Number(revision), destination: data?.destination,
+        body: JSON.stringify({ source, revision: revision === '' ? null : Number(revision), destination: data?.destination, expectedOrigin: data?.upstream,
           choices: [...choices.values()], name: stage ? name : undefined }) })
       if (stage) {
         const result = await readAnswer(response, z.looseObject({ branch: words }), 'create the branch')
@@ -65,6 +83,20 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
       setData(result)
       setRevision(String(result.revision))
       setReady(true)
+    } catch (e) { setError(message(e)); setReady(false) } finally { setBusy(false) }
+  }
+  async function markReviewed(p: Preview) {
+    setBusy(true)
+    setError('')
+    try {
+      await readAnswer(fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source, revision: p.revision, destination: p.destination, expectedOrigin: p.upstream,
+          markReviewed: true, choices: [] }) }), z.object({ reviewed: z.literal(true) }), 'save the review marker')
+      const reviewed = { revision: p.upstream?.revision ?? p.revision, destinationRevision: p.destination }
+      const status = { ...p.sync, reviewed, localRevisions: 0,
+        upstreamRevisions: p.sync.head == null ? null : Math.max(0, p.sync.head - Math.max(reviewed.revision, p.sync.accepted?.latest ?? 0)) }
+      setData({ ...p, sync: status })
+      if (options) setOptions({ sources: options.sources.map(m => m.id === (p.upstream?.modelId ?? source) ? { ...m, sync: status } : m) })
     } catch (e) { setError(message(e)); setReady(false) } finally { setBusy(false) }
   }
   function choose(c: ReconcileChoice) {
@@ -105,7 +137,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
       <fieldset disabled={busy} className="grid min-w-0 gap-3">
         <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-0 flex-1 text-sm">Source model<NativeSelect value={source} onChange={e => { reset(); setSource(e.target.value); setRevision('') }}>
-            {options?.sources.map(m => <option key={m.id} value={m.id}>{m.name}{!m.canStage && ' · Preview only'}</option>)}
+            {options?.sources.map(m => <option key={m.id} value={m.id}>{m.name}{m.sync?.upstreamRevisions ? ' · +' + m.sync.upstreamRevisions + ' upstream' : m.sync ? ' · Tracked' : ''}{!m.canStage && ' · Preview only'}</option>)}
           </NativeSelect></label>
           <label className="w-32 text-sm">Main revision<Input type="number" min="0" value={revision} placeholder="Latest" onChange={e => { reset(); setRevision(e.target.value) }} /></label>
           <Button disabled={!source} onClick={() => { reset(); setRevision('') }} variant="outline">Reset</Button>
@@ -116,6 +148,17 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
         {error && <p role="alert">{error}</p>}
         {busy && <p role="status">Checking model revisions…</p>}
         {data && <>
+          <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+            <b>{data.sync.head == null ? 'Upstream unavailable' : 'Upstream r' + data.sync.head}</b>
+            {data.sync.reviewed && <span>Reviewed r{data.sync.reviewed.revision} against Main r{data.sync.reviewed.destinationRevision} · {data.sync.localRevisions ?? 'Unknown'} local revisions since</span>}
+            {data.sync.accepted && <span>{data.sync.accepted.objects} accepted matches on Main · r{data.sync.accepted.earliest}–{data.sync.accepted.latest}</span>}
+            {!!data.sync.upstreamRevisions && <Badge>{data.sync.upstreamRevisions} newer upstream</Badge>}
+            {(!data.sync.reviewed || (data.upstream?.revision ?? data.revision) >= data.sync.reviewed.revision &&
+              ((data.upstream?.revision ?? data.revision) !== data.sync.reviewed.revision || data.destination !== data.sync.reviewed.destinationRevision)) &&
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void markReviewed(data)}>Mark reviewed for me</Button>}
+            <span>Marking reviewed leaves object decisions open.</span>
+          </div>
+          {data.upstream && <p role="status">Fork snapshot r0 tracks upstream r{data.upstream.revision}. Later snapshots of the same source reuse reviewed matches.</p>}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge>Main r{data.destination}</Badge><span>{rows.length} objects</span>
             <Input className="w-60" aria-label="Filter objects" placeholder="Find a kind, ID or conflict" value={filter} onChange={e => { setFilter(e.target.value); setPage(0) }} />

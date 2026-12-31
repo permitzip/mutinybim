@@ -6105,6 +6105,7 @@ export interface VariantPin { lineageId: string; versionId: string; revision: nu
 export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
 /** Shared editors can compare and inspect impact. Only an owned source can offer a branch with both pins and a name. */
 export interface ReconciliationRequest {
+  readonly markReviewed?: boolean;
   readonly source: string;
   readonly revision?: number;
   readonly destination?: number;
