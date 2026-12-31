@@ -49,7 +49,7 @@ import { distanceToOutline } from "../propose/perimeter";
 import { underlayMatchesPlanView, underlayMatchesSectionView, underlayWorldGeometry } from "../spaces/underlay-plane";
 import { resolveUnderlayVectors, UNDERLAY_VECTORS_KIND } from "../spaces/underlay-vectors";
 import { anchorOf } from "../model";
-import { noteDrawing, noteWordsIn, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
+import { noteAlignColumnFor, noteAlignGroupColumns, noteDrawing, noteWordsIn, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
 import { textMaskReach } from "./printed-text";
 import { registerPlanCenters, type InlineCenters } from "../annotation/inline-codes";
 import { systemLineCode } from "../routing/service-line-code";
@@ -118,7 +118,9 @@ import { sheetAnnotationReferenceProblems } from "./annotation-ref-check";
 import { BREAKABLE_SHAPES, breakCuts, cutPrimitive, cutsOfItem } from "./break-cuts";
 import type { EarthContacts } from "./material-graphics";
 import { graphicsProfileOf, profiledPrimitive, sheetGraphicsProfileProblems, type GraphicsProfile } from "./graphics-profile";
-import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines, itemPath } from "../annotation/detailing";
+import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines, itemPath, type HatchPattern } from "../annotation/detailing";
+import { INSTALL_STATUS_HATCHES, installStatusClassMap } from "../construction/install-status-filter";
+import { isPlannedDate } from "../construction/stage-dates";
 import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
 import type { RoomLabelFormat, SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
@@ -573,18 +575,20 @@ export const PHASE_DASH: readonly number[] = [2.5, 1.5];
  * A plan drawn for one discipline prints another discipline's members (beams,
  * columns, walls, slabs, footings: the members auto-tag tags by mark) as
  * halftone reference, without their automatic labels: another discipline's
- * plan over the framing shows the beams, not their sizes. The view asks for them by
- * listing the member's discipline (or a parent, or `all`) in
- * `showReferenceDisciplines`, or with a category override that sets the
- * member's tone (it then prints as the view's own work). Rooms, openings,
- * equipment and runs keep their labels.
+ * plan over the framing shows the beams, not their sizes. The view asks for them
+ * in `referenceLabels` (the member's discipline, a parent, or `all`). Where that
+ * isn't set, a discipline named in `showReferenceDisciplines` prints its labels
+ * too; its `all` asks for every trade's geometry, not every trade's labels. A
+ * category override that sets the member's tone also prints them (it is then the
+ * view's own work). Rooms, openings, equipment and runs keep their labels.
  */
 export function referenceMemberLabelHidden(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, el: BimElement, look: Pick<CategoryLook, "halftone"> = elementLook(model, view, el)): boolean {
   const discipline = view.props?.discipline;
   if (!discipline || look.halftone !== null || memberCategoryOf(el) === null) return false;
   const own = (el.partition ?? DEFAULT_PARTITION).discipline;
   if (disciplineCovers(discipline, own)) return false;
-  return !disciplineListCovers(view.props?.showReferenceDisciplines ?? [], own);
+  const asked = view.props?.referenceLabels ?? (view.props?.showReferenceDisciplines ?? []).filter((d) => d !== "all");
+  return !disciplineListCovers(asked, own);
 }
 
 /** Whether a plan leaves a member's key off as another discipline's (`referenceMemberLabelHidden`); a key that is the plan's own discipline's to state always prints. */
@@ -717,9 +721,11 @@ export function notesOutsideCrop(model: ModelState, rawView: ViewElement): reado
   if (view.props?.cropView === false || view.props?.annotationCrop === false) return [];
   const p = planProbePainter(model, view);
   const ring = boxCorners({ min: p.noteMin, max: p.noteMax }).map(p.toPaper);
+  const units = unitSystemOf(model);
+  const alignColumns = noteAlignGroupColumns(notes, rawView.id, units);
   return notes.filter((item) => {
     if (!draftingItemShown(view, item)) return false;
-    const block = textBlockFor(noteIn2dView(model, view, item), p.toPaper, unitSystemOf(model));
+    const block = textBlockFor(noteIn2dView(model, view, item), p.toPaper, units, false, noteAlignColumnFor(item, alignColumns));
     return block !== null && block.layout.lines.some((l) => l.pieces.some((piece) => piece.text.trim() !== "")) && !noteWordsIn(block, ring);
   });
 }
@@ -778,6 +784,12 @@ function nearWindow(model: ModelState, p: Pick<Painter, "min" | "max">): (el: Bi
 
 // ── Display settings ─────────────────────────────────────────────────────────
 
+/** Pattern and paper-space spacing for a hatched element face or cut. */
+interface ElementHatchSpec {
+  readonly pattern: HatchPattern;
+  readonly spacingMm: number;
+}
+
 /** What a view's display settings resolve to, with defaults applied. */
 interface Display {
   readonly style: VisualStyle;
@@ -792,11 +804,13 @@ interface Display {
   lookOf(owner: string, category: ViewCategory | null): CategoryLook;
   /** What each face is filled with; null in a style that fills none. */
   readonly inks: SurfaceInks | null;
-  /** Whether the view hatches this element's seen faces (`hatchedElementIds`); null when it hatches none. */
-  readonly hatched: ((owner: string) => boolean) | null;
+  /** Hatch pattern for an element's seen faces or cuts (`installStatusFilter` or `hatchedElementIds`); null when the view hatches none. */
+  readonly hatchOf: ((owner: string) => ElementHatchSpec | null) | null;
   /** Remember an element drawn as a solid, so its own category overrides reach its pens. */
   note(el: BimElement): void;
 }
+
+const DEFAULT_FACE_HATCH: ElementHatchSpec = { pattern: "diagonal", spacingMm: 3 };
 
 function displayOf(model: ModelState, view: ViewElement): Display {
   const props = view.props ?? {};
@@ -811,13 +825,27 @@ function displayOf(model: ModelState, view: ViewElement): Display {
     const chain = elementCategoryChain(model.elements, el);
     return resolveChain(view, category === null || chain.includes(category) ? chain : [...chain, category]);
   };
+  const statusFilter = props.installStatusFilter;
+  const statusClasses =
+    statusFilter && statusFilter.hatch !== false && isPlannedDate(statusFilter.on)
+      ? installStatusClassMap(model.elements, statusFilter.on)
+      : null;
+  const hasExplicitHatch = Boolean(props.hatchedElementIds?.length);
+  const hatchOf: ((owner: string) => ElementHatchSpec | null) | null =
+    statusClasses || hasExplicitHatch
+      ? (owner) => {
+          const cls = statusClasses?.get(owner);
+          if (cls !== undefined) return INSTALL_STATUS_HATCHES[cls];
+          return hasExplicitHatch && hatchedById(props, owner) ? DEFAULT_FACE_HATCH : null;
+        }
+      : null;
   return {
     style: props.visualStyle ?? "hidden_line",
     detail: props.detailLevel ?? "medium",
     cutPattern: props.cutPattern ?? "cross",
     inks: fillsFaces(props.visualStyle ?? "hidden_line") ? new SurfaceInks(model, props.surfaceColors === "gray", props.visualStyle === "realistic") : null,
     cutFill: props.cutFill ?? "solid",
-    hatched: props.hatchedElementIds?.length ? (owner) => hatchedById(props, owner) : null,
+    hatchOf,
     dashed: (c) => all || (c !== null && some.has(c)),
     pen: (c, kind, fallback, owner) => (owner !== undefined ? lookOf(owner, c) : c ? categoryLook(view, c) : DEFAULT_LOOK).lineWeights[kind] ?? fallback,
     lookOf,
@@ -1066,24 +1094,26 @@ function seedPartLabelObstacles(
   const near = nearWindow(model, p);
   const wallPad = 0.6 * frame.scale;
   const partPad = 0.45 * frame.scale;
-  const roomsVisible = categoryLook(view, "rooms").visible;
+  const roomsVisible = automaticSpaceLabelsShown(view);
   const seededSpaces = new Set<string>();
   const ceilingLabels = generatedTagsShown(view);
   const items = documentIndex(model).itemsByOwner.get(view.id) ?? [];
   const viewTags = items.filter((i) => i.tag && !i.deleted && i.points[0]);
   const taggedHere = new Set(viewTags.flatMap((i) => (i.tag ? [i.tag.elementId] : [])));
   const { page } = takenPartBoxes;
-  const seedSpace = (el: Extract<BimElement, { kind: "space" }>) => {
-    seededSpaces.add(el.id);
-    if (taggedHere.has(el.id) || leftOutOfDisciplineView(view, el, model.elements) || hidden(model, view, el) || !shownAs(el).visible) return;
-    const c = spaceLabelAnchorInView(model, view, el);
+  const seedLabel = (el: Extract<BimElement, { kind: "room" | "space" }>, c: Vec2 | null) => {
     if (!c || !inside(p, c)) return;
-    // One box per printed line: the name and the number stack.
+    // Reserve each line where it prints, including on rotated plans.
     for (const { text, at: modelAt, sizeMm } of spaceLabelLines(model, el, c, frame.scale, page.turnDeg, view.props?.roomLabelFormat)) {
       const at = page.to(modelAt);
       const halfW = (paperTextWidth(text, sizeMm) / 2 + 0.5) * frame.scale;
       takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + (sizeMm + 0.5) * frame.scale }, words: true });
     }
+  };
+  const seedSpace = (el: Extract<BimElement, { kind: "space" }>) => {
+    seededSpaces.add(el.id);
+    if (taggedHere.has(el.id) || leftOutOfDisciplineView(view, el, model.elements) || hidden(model, view, el) || !shownAs(el).visible) return;
+    seedLabel(el, spaceLabelAnchorInView(model, view, el));
   };
   for (const el of candidates) {
     if (!near(el) || leftOutOfDisciplineView(view, el, model.elements)) continue;
@@ -1125,12 +1155,7 @@ function seedPartLabelObstacles(
       onPart?.(el, look);
     } else if (el.kind === "room" && roomsVisible) {
       if (!shownAs(el).visible || el.outline.length < 3) continue;
-      const rs = resolveTextStyle(model, "space_label");
-      const label = roomLabelText(model, view, el);
-      const sizeMm = rs?.textSizeMm ?? 2.5;
-      const halfW = (label.length * sizeMm * 0.34 + 1.0) * frame.scale;
-      const halfH = (sizeMm * 0.72 + 0.8) * frame.scale;
-      takenPartBoxes.add({ ...around(page.to(centroidOf(el.outline)), halfW, halfH), words: true });
+      if (!taggedHere.has(el.id)) seedLabel(el, centroidOf(el.outline));
     } else if (el.kind === "space" && roomsVisible) {
       seedSpace(el);
     } else if (el.kind === "ceiling" && view.viewType === "ceiling_plan" && el.outline.length >= 3 && shownAs(el).visible) {
@@ -1140,7 +1165,7 @@ function seedPartLabelObstacles(
   }
   // A space belongs to every level by its partition ("*"), so the level's elements leave it out: take the
   // level's own spaces from the space index, as the plan does when it prints their names and numbers.
-  const level = roomsVisible && automaticSpaceLabelsShown(view) ? viewModelLevel(model, view.props?.level, view.props?.levelElevationMm) : null;
+  const level = roomsVisible ? viewModelLevel(model, view.props?.level, view.props?.levelElevationMm) : null;
   if (level) for (const space of spacesOnLevel(model.elements, level.id)) if (!seededSpaces.has(space.id) && near(space)) seedSpace(space);
   // The view's placed tags print too: an automatic mark keeps off them as it keeps off another mark. A terminal
   // tagged by auto-tag keeps its tag while the in-line part up its run keeps its automatic mark.
@@ -1151,9 +1176,11 @@ function seedPartLabelObstacles(
     if (!box) continue;
     takenPartBoxes.add({ ...paperBoxOnPage(frame, page, box), words: true });
   }
+  const units = unitSystemOf(model);
+  const alignColumns = noteAlignGroupColumns(items, view.id, units);
   for (const item of items) {
     if (item.shape !== "text" || item.deleted || !prints(item)) continue;
-    const block = textBlockFor(item, p.toPaper, unitSystemOf(model));
+    const block = textBlockFor(item, p.toPaper, units, false, noteAlignColumnFor(item, alignColumns));
     if (!block) continue;
     const box = paperBoxOnPage(frame, page, boxAround(textBlockCorners(block)));
     if (view.props?.annotationCrop === false || pageBoxFits(p, box)) takenPartBoxes.add({ ...box, words: true });
@@ -1708,18 +1735,19 @@ function drawPlan(
       if (key && key.length > 0) planKeys.push({ el, key });
     }
     const graphics = planGraphicsOf(el, elGraphicsCtx);
+    const needsBody = body || display.hatchOf?.(el.id) != null;
     if (graphics) {
       // If a pack-contributed kind explicitly returns no plan graphics for this view's discipline
       // (e.g. a site grading TIN on an MEP/arch plan), skip it completely so its 3D solid never
       // acts as an invisible hidden-line occluder erasing under-slab or underground runs!
       if (graphics.length === 0) continue;
-      if (body) bodies.push(el);
+      if (needsBody) bodies.push(el);
       // Looking up, a roof overhead has no linework, but its body still hides what stands on it.
       if (aboveCut?.(el)) continue;
       drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
       continue;
     }
-    if (body) bodies.push(el);
+    if (needsBody) bodies.push(el);
     if (aboveCut?.(el)) continue;
     if (ownerNotLoaded(el)) {
       drawStoredOutline(el, lineToned("halftone"));
@@ -2055,7 +2083,7 @@ function drawPlan(
       }
     }
   }
-  if (!fillsFaces(style) && pending.length === 0 && pendingInline.length === 0 && rises.length === 0 && maskedRunOwners.size === 0) {
+  if (!fillsFaces(style) && pending.length === 0 && pendingInline.length === 0 && rises.length === 0 && maskedRunOwners.size === 0 && !display.hatchOf) {
     const idx = flushParts();
     emitRunLabels();
     drawPlanForegroundUnderlays();
@@ -2089,17 +2117,19 @@ function drawPlan(
       continue;
     }
     let nearest = -Infinity;
+    const isHatched = display.hatchOf?.(el.id) !== null && display.hatchOf !== null;
     for (const f of projectedFaces) {
       if (!inks?.seeThrough(f)) index.add(f);
-      // The index keeps every occluder. Only fills and run masks need a second list.
-      if (inks || maskedRunOwners.has(f.owner)) faces.push(f);
+      // The index keeps every occluder. Only fills, run masks and hatched faces need a second list.
+      if (inks || maskedRunOwners.has(f.owner) || isHatched) faces.push(f);
       for (const q of f.poly) nearest = Math.max(nearest, q.near);
     }
     top.set(el.id, nearest);
-    if (inks) tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
+    if (inks || isHatched) tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
   }
   if (inks) fillFaces(p, facesInSight(faces, inks.seeThrough), inks.ink, (o) => tones.get(o) ?? "ink");
   if (!drawsEdges(style)) {
+    if (display.hatchOf && !p.noHiddenLines) drawFaceHatch(p, faces, display.hatchOf, index, (o) => tones.get(o) ?? "ink", projector);
     const idx = flushParts();
     emitRunLabels();
     drawPlanForegroundUnderlays();
@@ -2138,6 +2168,9 @@ function drawPlan(
       const mark = p.prims[i];
       if (mark?.kind === "text") p.prims[i] = markBesideMasks(mark, masks);
     }
+  }
+  if (display.hatchOf && hidesEdges(style) && !p.noHiddenLines) {
+    drawFaceHatch(p, faces, display.hatchOf, index, (o) => tones.get(o) ?? "ink", projector);
   }
   const beforeRuns = p.prims.length;
   // Run masks must be painted before the rim and interior of a rise.
@@ -2847,11 +2880,14 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
           boxes.push(around(centroidOf(z.corners), half.x, half.y));
         }
       }
-      const size = resolveTextStyle(model, "space_label")?.textSizeMm ?? 2.5;
       for (const el of rooms) {
-        const half = halfInModel(page, (paperTextWidth(view.props?.roomLabelFormat ? roomLabelText(model, view, el) : drawingCaps(el.name), size) / 2 + 0.5) * paperScale, (size + 1.2) * paperScale);
-        const box = around(centroidOf(el.outline), half.x, half.y);
-        if (boxesMeet(box, room) && shows(el)) boxes.push(box);
+        if (tagged.has(el.id) || !shows(el)) continue;
+        for (const line of spaceLabelLines(model, el, centroidOf(el.outline), paperScale, page.turnDeg, view.props?.roomLabelFormat)) {
+          const half = halfInModel(page, (paperTextWidth(line.text, line.sizeMm) / 2 + 0.5) * paperScale, (line.sizeMm / 2 + 0.5) * paperScale);
+          const center = add(line.at, page.from({ x: 0, y: line.sizeMm * paperScale / 2 }));
+          const box = around(center, half.x, half.y);
+          if (boxesMeet(box, room)) boxes.push(box);
+        }
       }
       return boxes;
     },
@@ -2960,15 +2996,6 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
     else if (!least || area < least.area * 0.999) least = { at, area };
   }
   return visible ?? hiding ?? least?.at ?? squeezed.at;
-}
-
-/** A room's label as one string, for the space it takes up and for picking it. */
-function roomLabelText(model: ModelState, view: ViewElement, room: { readonly name: string; readonly number: string }): string {
-  const format = view.props?.roomLabelFormat;
-  if (format) return spaceLabelLines(model, room, { x: 0, y: 0 }, 1, 0, format).map((l) => l.text).join(" ");
-  const rs = resolveTextStyle(model, "space_label");
-  const raw = `${room.name} ${room.number}`;
-  return rs ? (rs.uppercase ? drawingCaps(raw) : raw) : `${drawingCaps(room.name)} ${room.number}`;
 }
 
 /** What a format prints of a name and a number, a blank one left out. A format asking for one of them never prints the other in its place. */
@@ -3384,19 +3411,18 @@ export function sectionStyleGaps(model: ModelState, view: ViewElement): string[]
   return gaps;
 }
 
-/** Paper distance between the hatch lines on a hatched element's faces: wider than a cut's poche, so the part reads as hatched, not filled. */
-const FACE_HATCH_SPACING_PAPER_MM = 3;
-
 /**
- * The faces of the elements a view hatches (`hatchedElementIds`), crossed with the drafting regions' diagonal
- * (`hatchSegments`) at paper size, so a part reads on a black and white print where colour or a grey would not. Each
+ * The faces of the elements a view hatches (`installStatusFilter` or `hatchedElementIds`),
+ * crossed with monochrome drafting hatches (`hatchSegments`) at paper size, so progress or
+ * selected parts read on a black and white print where colour or a grey would not. Each
  * stroke lies on its face and is hidden where a nearer face covers it, as an edge is; only the face itself is ignored.
  */
-function drawFaceHatch(p: Painter, faces: readonly Face[], hatched: (owner: string) => boolean, index: FaceIndex, toneOf: (owner: string) => Tone, projector: Projector): void {
+function drawFaceHatch(p: Painter, faces: readonly Face[], hatchOf: (owner: string) => ElementHatchSpec | null, index: FaceIndex, toneOf: (owner: string) => Tone, projector: Projector): void {
   const saved = p.dash;
   p.dash = undefined;
   for (const face of faces) {
-    if (!hatched(face.owner)) continue;
+    const spec = hatchOf(face.owner);
+    if (!spec) continue;
     drawing(p, { elementId: face.owner });
     const tone = toneOf(face.owner);
     const onFace = (q: Vec2): ProjPoint => {
@@ -3405,9 +3431,9 @@ function drawFaceHatch(p: Painter, faces: readonly Face[], hatched: (owner: stri
       return { u, v, near: face.a * u + face.b * v + face.c };
     };
     const ring = face.poly.map((q) => ({ x: q.u / p.scale, y: q.v / p.scale }));
-    for (const [a, b] of hatchSegments(ring, "diagonal", FACE_HATCH_SPACING_PAPER_MM)) {
+    for (const [a, b, dash] of hatchSegments(ring, spec.pattern, spec.spacingMm)) {
       const split = splitHidden(onFace(a), onFace(b), index, undefined, (f) => f === face, projector.minEdgeMm);
-      for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, "thin", tone);
+      for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, "thin", tone, dash);
     }
   }
   drawing(p);
@@ -3507,7 +3533,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
 
   drawing(p);
   // Every face in sight is hatched, glass too (it hides nothing, but it shows); only the hiding ones cover the strokes.
-  if (display.hatched && hidesEdges(style) && !p.noHiddenLines) drawFaceHatch(p, faces, display.hatched, index, toneOf, projector);
+  if (display.hatchOf && hidesEdges(style) && !p.noHiddenLines) drawFaceHatch(p, faces, display.hatchOf, index, toneOf, projector);
   if (contextIndex && drawsEdges(style) && !p.noHiddenLines) {
     const ci = contextIndex;
     p.dash = undefined;
@@ -3612,8 +3638,17 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
   // Pass 2: unified building cut poché fill over internal seam lines (preserves crisp outer heavy contours).
   for (const f of archCutFills) {
     drawing(p, { elementId: f.owner });
-    pocheIn(p, f.poly, CUT_GREY, f.tone);
-    if (f.materials && f.materials.length > 0) drawCutMaterials(p, f.poly, f.materials, f.tone);
+    const statusHatch = display.hatchOf?.(f.owner) ?? null;
+    if (statusHatch && !p.noHiddenLines) {
+      pocheIn(p, f.poly, 0.94, f.tone);
+      const ring = clipPolyToWindow(hull2(f.poly), p.min, p.max).map((q) => ({ x: q.x / p.scale, y: q.y / p.scale }));
+      for (const [a, b, dash] of hatchSegments(ring, statusHatch.pattern, statusHatch.spacingMm)) {
+        lineIn(p, { x: a.x * p.scale, y: a.y * p.scale }, { x: b.x * p.scale, y: b.y * p.scale }, "thin", f.tone, dash);
+      }
+    } else {
+      pocheIn(p, f.poly, CUT_GREY, f.tone);
+      if (f.materials && f.materials.length > 0) drawCutMaterials(p, f.poly, f.materials, f.tone);
+    }
   }
   drawStyledCuts(p, styledCuts);
   // What is inside the cut bodies, over their fill: outlines past the cut first, then the cut itself.
@@ -4222,6 +4257,8 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
   const solids = (el: BimElement) => drawn.get(el.id) ?? null;
   const cropped = view.props?.cropView !== false;
+  const units = unitSystemOf(model);
+  const alignColumns = noteAlignGroupColumns(items, view.id, units);
   for (const item of draftingOrder(items)) {
     const head = item.points[0];
     if (!head) continue;
@@ -4239,7 +4276,7 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
       drawTag(ctx, item);
     } else if (item.shape === "text") {
       if (cropped && !inside(p, head)) continue;
-      const drawnNote = noteDrawing(noteIn3dView(model, view, item, solids), p.toPaper, undefined, unitSystemOf(model));
+      const drawnNote = noteDrawing(noteIn3dView(model, view, item, solids), p.toPaper, undefined, units, undefined, undefined, false, noteAlignColumnFor(item, alignColumns));
       if (!drawnNote) continue;
       p.blocks.push(drawnNote.block);
       for (const pr of drawnNote.primitives) p.prims.push(pr);
@@ -4310,12 +4347,13 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const outerRoutes = pendingRoutes;
   const routes: PendingRoute[] = [];
   pendingRoutes = routes;
+  const alignColumns = noteAlignGroupColumns(items, view.id, unitSystemOf(model));
   try {
-    drawItemsInModelBody(p, items, model, view, hostsDrawn);
+    drawItemsInModelBody(p, items, model, view, hostsDrawn, alignColumns);
   } finally {
     pendingRoutes = outerRoutes;
   }
-  if (routes.length > 0) routeViewLeaders(p, model, view, routes);
+  if (routes.length > 0) routeViewLeaders(p, model, view, routes, alignColumns);
 }
 
 /**
@@ -4323,7 +4361,7 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
  * dimensions and linework around it. Notes go in id order and each routed leader becomes an obstacle for the next, so the
  * result does not depend on drawing order. Only the leader primitives of those notes are replaced; nothing else moves.
  */
-function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, routes: PendingRoute[]): void {
+function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, routes: PendingRoute[], alignColumns?: ReadonlyMap<string, number>): void {
   const profile = graphicsProfileOf(model, view);
   const skip = new Set<number>();
   for (const r of routes) for (let i = r.start; i < r.start + r.count; i++) skip.add(i);
@@ -4340,7 +4378,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
     const byHand = leadersOf(r.item.note).filter((l) => !routesLeader(l, profile));
     if (!r.item.note || byHand.length === 0) return [];
     const { leader: _leader, ...note } = r.item.note;
-    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model), undefined, profile?.symbols, profile !== null)?.primitives ?? [];
+    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model), undefined, profile?.symbols, profile !== null, noteAlignColumnFor(r.item, alignColumns))?.primitives ?? [];
   });
   const obstacles = obstaclesFromScene([...p.prims, ...placed], p.blocks, ownerShape, (i) => skip.has(i));
   const replaced = new Map<PendingRoute, Primitive[]>();
@@ -4355,7 +4393,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
       for (let k = 1; k < route.path.length; k++) obstacles.addSegment({ seg: { a: route.path[k - 1] as Vec2, b: route.path[k] as Vec2 }, kind: "leader", owner: r.item.id });
       reportLeaderRoute({ ...route, viewId: view.id, itemId: r.item.id, leader: i, tip: { x: Math.round(tip.x * 1000) / 1000, y: Math.round(tip.y * 1000) / 1000 } });
     }
-    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths, profile?.symbols, profile !== null);
+    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths, profile?.symbols, profile !== null, noteAlignColumnFor(r.item, alignColumns));
     if (!drawn) continue;
     replaced.set(r, drawn.primitives.map((prim) => {
       const sized = profile ? profiledPrimitive(model, profile, r.item, prim) : prim;
@@ -4373,7 +4411,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
   }
 }
 
-function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null): void {
+function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null, alignColumns?: ReadonlyMap<string, number>): void {
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims, runLayout: p.runLayout, codeCenters: p.codeCenters };
   // Detailing linework clips to the view's window on paper, like the model's own.
   const window = boxAround(boxCorners(p).map(p.toPaper));
@@ -4413,7 +4451,7 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
     if (item.shape === "tag" && !tagPrints(item)) continue;
     const from = p.prims.length;
     drawing(p, { item: item.shape });
-    drawItemInModel(p, drawn, a, b, ctx, window, model, profile, contacts);
+    drawItemInModel(p, drawn, a, b, ctx, window, model, profile, contacts, noteAlignColumnFor(drawn, alignColumns));
     drawing(p);
     const stopped = cutsOfItem(cuts, item, p.prims.slice(from));
     if (stopped.length > 0) replaceFrom(p, from, stopped.reduce((all, cut) => all.flatMap((prim) => cutPrimitive(cut, prim)), p.prims.slice(from)));
@@ -4508,7 +4546,7 @@ function replaceFrom(p: Painter, from: number, next: readonly Primitive[]): void
   if (exempt) for (const prim of next) p.unclipped?.add(prim);
 }
 
-function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null, contacts?: EarthContacts): void {
+function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null, contacts?: EarthContacts, alignColumnMm?: number): void {
   const drawnDetail: Primitive[] = [];
   if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail, ...(profile ? { patternMm: profile.patternMm, materials: profile.materials, ...(contacts ? { contacts } : {}) } : {}) }, item)) {
     if (item.shape !== "region") inkDrawingLines(drawnDetail, 0, item.lineStyle);
@@ -4577,7 +4615,7 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
               }
             : (_corners: readonly Vec2[], block: TextBlock) => noteWordsIn(block, ring);
       const startIdx = p.prims.length;
-      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model), undefined, profile?.symbols, Boolean(profile));
+      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model), undefined, profile?.symbols, Boolean(profile), alignColumnMm);
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
@@ -5248,8 +5286,12 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
       }
       continue;
     }
+    const resolvedPlacedView = resolveViewElement(model.elements, view);
+    if (resolvedPlacedView.props?.installStatusFilter) {
+      readKinds.add("construction_stage");
+    }
     if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
-      const drawnView = resolveViewElement(model.elements, view);
+      const drawnView = resolvedPlacedView;
       offLevel ??= withDefaultModelStatePacks(model, drawnOffTheirLevel);
       for (const name of otherLevelFloors(model, view).keys()) levels.add(name);
       if (drawnView.props?.discipline) drawnPlanViews.push(drawnView);
@@ -6069,11 +6111,14 @@ function drawSheetItems(
 ): void {
   const titleStripMm = paper.x >= 500 ? 118 : 25;
   const sheetMaxRightX = paper.x - titleStripMm;
+  const units = unitSystemOf(model);
+  const sheetOwnerId = items[0]?.ownerId;
+  const alignColumns = sheetOwnerId ? noteAlignGroupColumns(items, sheetOwnerId, units) : undefined;
   for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
     const from = prims.length;
-    if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: (q) => q, scale: 1, prims }, item)) {
+    if (drawDetailItem({ unitSystem: units, toPaper: (q) => q, scale: 1, prims }, item)) {
       if (item.shape !== "region") inkDrawingLines(prims, from, item.lineStyle);
       continue;
     }
@@ -6081,7 +6126,7 @@ function drawSheetItems(
     const dash = item.lineStyle?.pattern ? PATTERN_DASH[item.lineStyle.pattern] : undefined;
     switch (item.shape) {
       case "text": {
-        const drawn = noteDrawing(item, (q) => q, undefined, unitSystemOf(model));
+        const drawn = noteDrawing(item, (q) => q, undefined, units, undefined, undefined, false, noteAlignColumnFor(item, alignColumns));
         if (!drawn) break;
         blocks.push(drawn.block);
         for (const pr of drawn.primitives) prims.push(pr);
@@ -6353,11 +6398,16 @@ function planLineObstacles(
       else for (const piece of clipSegmentToPolygon(...segment, p.clipPoly)) onPage(...piece);
     };
     // A pinned leader takes precedence over a movable code. Read only its
-    // stored fraction here: automatic leaders depend on the completed layout.
+    // stored tip or fraction here: automatic leaders depend on the completed layout.
     const prints = placedTagFilter(model, view, p);
     for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
       const spec = item.tag;
-      if (spec?.anchorT === undefined || item.deleted || !prints(item) || !tagHasLeader(model, spec)) continue;
+      if (!spec || item.deleted || !prints(item) || !tagHasLeader(model, spec)) continue;
+      if (spec.freeEnd) {
+        lines.add(around(p.page.to(spec.freeEnd), frame.scale, frame.scale));
+        continue;
+      }
+      if (spec.anchorT === undefined) continue;
       const seg = model.elements[spec.elementId];
       if (seg?.kind !== "run_segment" || seg.flex) continue;
       const offset = layout.offsets.get(seg.id);
@@ -6588,7 +6638,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
   const marksShown = !centersOnly && partMarksShown(view);
   const marked = partMarkedIn(model, view);
   const spacesShown = spaceLabelsShown(view) && categoryLook(view, "rooms").visible;
-  const needCandidates = runsLabeled || marksShown || !!centersOnly;
+  const needCandidates = runsLabeled || marksShown || !!centersOnly || (spacesShown && elementsOfKind(model.elements, "room").length > 0);
   if (!needCandidates && !spacesShown) return [];
   const ceilingView = view.viewType === "ceiling_plan";
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
@@ -6723,29 +6773,32 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
     });
   }
   // 3. Rooms, spaces, and ceilings.
+  const hitLabel = (space: Extract<BimElement, { kind: "room" | "space" }>, anchor: Vec2) => {
+    // Project each visible baseline separately, including in a rotated view.
+    const text: string[] = [];
+    let box: ReturnType<typeof baselineBox> | undefined;
+    for (const line of spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg, view.props?.roomLabelFormat)) {
+      if (!textFits(p, line.at, line.text, line.sizeMm, "middle")) continue;
+      text.push(line.text);
+      const bounds = baselineBox(toPaper(line.at), line.text, line.sizeMm, 0.7, 0.45);
+      if (!box) box = bounds;
+      else {
+        box.min.x = Math.min(box.min.x, bounds.min.x);
+        box.min.y = Math.min(box.min.y, bounds.min.y);
+        box.max.x = Math.max(box.max.x, bounds.max.x);
+        box.max.y = Math.max(box.max.y, bounds.max.y);
+      }
+    }
+    if (!box) return;
+    const at = toPaper(anchor);
+    hits.push({ partId: space.id, text: text.join(" "), at, box, partAt: at, template: "auto", allowLeader: false });
+  };
   if (level && spacesShown) {
     for (const space of spacesOnLevel(model.elements, level.id)) {
       if (taggedHere.has(space.id) || leftOutOfDisciplineView(view, space) || hidden(model, view, space) || !shownAs(space).visible) continue;
       const anchor = spaceLabelAnchorInView(model, view, space);
       if (!anchor) continue;
-      // Project each visible baseline separately, including in a rotated view.
-      const text: string[] = [];
-      let box: ReturnType<typeof baselineBox> | undefined;
-      for (const line of spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg, view.props?.roomLabelFormat)) {
-        if (!textFits(p, line.at, line.text, line.sizeMm, "middle")) continue;
-        text.push(line.text);
-        const bounds = baselineBox(toPaper(line.at), line.text, line.sizeMm, 0.7, 0.45);
-        if (!box) box = bounds;
-        else {
-          box.min.x = Math.min(box.min.x, bounds.min.x);
-          box.min.y = Math.min(box.min.y, bounds.min.y);
-          box.max.x = Math.max(box.max.x, bounds.max.x);
-          box.max.y = Math.max(box.max.y, bounds.max.y);
-        }
-      }
-      if (!box) continue;
-      const at = toPaper(anchor);
-      hits.push({ partId: space.id, text: text.join(" "), at, box, partAt: at, template: "auto", allowLeader: false });
+      hitLabel(space, anchor);
     }
   }
   for (const el of candidates) {
@@ -6753,9 +6806,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
     const look = elementLook(model, view, el);
     if (!look.visible || !shownAs(el).visible) continue;
     if (el.kind === "room") {
-      const rs = resolveTextStyle(model, "space_label");
-      const text = roomLabelText(model, view, el);
-      if (text !== "") pushHit(el.id, text, centroidOf(el.outline), rs?.textSizeMm ?? 2.5, "auto", false);
+      if (spacesShown && el.outline.length >= 3) hitLabel(el, centroidOf(el.outline));
     } else if (el.kind === "ceiling" && ceilingView && el.outline.length >= 3) {
       const mid = centroidOf(el.outline);
       pushHit(el.id, ceilingHeightText(el, unitSystemOf(model)), mid, 2.5, "mark", false);

@@ -109,3 +109,25 @@ it("refuses a format it doesn't know, and an older server that can't keep one", 
   expect(commandSchema.safeParse(format("sideways" as RoomLabelFormat)).success).toBe(false);
   expect(m.refused(format("one_line"), (f) => f !== "views:room_label_format")).toMatch(/older version/);
 });
+
+it("matches the printed baselines for an architectural room as well as a space", () => {
+  const m = site();
+  m.ok(commandSchema.parse({ type: "add_architecture", levelId: "lvl-1", rooms: [{ roomId: "r1", name: "Lobby", number: "104", outline: rect(15000) }] }));
+  const hit = () => {
+    const view = m.head.elements.a;
+    if (view?.kind !== "view") throw new Error("no view");
+    const mark = planAutoPartMarks(m.head, view, buildViewScene(m.head, "a", []).frame).find((h) => h.partId === "r1");
+    if (!mark) throw new Error("missing room label");
+    return { text: mark.text, width: mark.box.max.x - mark.box.min.x, height: mark.box.max.y - mark.box.min.y };
+  };
+  const two = hit();
+  m.ok(format("two_lines"));
+  expect(hit()).toEqual(two);
+  m.ok(format("one_line"));
+  const one = hit();
+  expect(one.text).toBe("LOBBY 104");
+  expect(one.width).toBeGreaterThan(two.width);
+  expect(one.height).toBeLessThan(two.height);
+  m.ok(format("number_only"));
+  expect(hit().text).toBe("104");
+});
