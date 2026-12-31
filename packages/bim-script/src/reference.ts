@@ -10845,6 +10845,108 @@ export interface VerificationCoverageSpec {
   readonly onlyRules?: readonly string[];
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
 }
+
+export type WallSlabContactEnd = "base" | "top";
+export type WallSlabContactFace = "top" | "underside";
+export type WallSlabContactIntent = "contact_required" | "elevation_only";
+export type WallSlabContactStatus = "clear" | "gap" | "not_required" | "not_verified";
+export type WallSlabContactGapKind = "beyond_edge" | "over_opening" | "vertical_gap";
+export type WallSlabContactBindingKind =
+  | "named_elevation_binding"
+  | "implicit_elevation_binding"
+  | "other_surface_binding"
+  | "unbound";
+
+export interface WallSlabContactSpanSpec {
+  readonly from: Measure;
+  readonly to: Measure;
+}
+
+export interface WallSlabContactRequirementSpec {
+  readonly wall: string;
+  readonly slab: string;
+  readonly end?: WallSlabContactEnd;
+  readonly face?: WallSlabContactFace;
+  readonly offset?: Measure;
+  readonly span?: "full" | WallSlabContactSpanSpec;
+  readonly intent?: WallSlabContactIntent;
+  readonly tolerance?: Measure;
+}
+
+export interface WallSlabContactSpec {
+  readonly wall?: string;
+  readonly slab?: string;
+  readonly end?: WallSlabContactEnd;
+  readonly face?: WallSlabContactFace;
+  readonly offset?: Measure;
+  readonly span?: "full" | WallSlabContactSpanSpec;
+  readonly intent?: WallSlabContactIntent;
+  readonly tolerance?: Measure;
+  readonly requirements?: readonly WallSlabContactRequirementSpec[];
+}
+
+export interface WallSlabContactUnsupportedSpan {
+  readonly startMm: number;
+  readonly endMm: number;
+  readonly lengthMm: number;
+  readonly kind: WallSlabContactGapKind;
+  readonly maxGapMm: number;
+  readonly signedDeltaMm?: number;
+  readonly summary: string;
+}
+
+export interface WallSlabContactWitness {
+  readonly kind: WallSlabContactGapKind;
+  readonly stationMm: number;
+  readonly point: { readonly x: number; readonly y: number };
+  readonly wallElevationMm: number;
+  readonly offAxis: boolean;
+  readonly spanStartMm: number;
+  readonly spanEndMm: number;
+  readonly spanLengthMm: number;
+  readonly gapMm: number;
+  readonly signedDeltaMm?: number;
+  readonly message: string;
+}
+
+export interface WallSlabContactItem {
+  readonly wallId: string;
+  readonly slabId: string;
+  readonly end: WallSlabContactEnd;
+  readonly face: WallSlabContactFace;
+  readonly offsetMm: number;
+  readonly intent: WallSlabContactIntent;
+  readonly bindingKind: WallSlabContactBindingKind;
+  readonly status: WallSlabContactStatus;
+  readonly toleranceMm: number;
+  readonly spanStartMm: number | null;
+  readonly spanEndMm: number | null;
+  readonly requiredLengthMm: number | null;
+  readonly supportedLengthMm: number | null;
+  readonly unsupportedLengthMm: number | null;
+  readonly coverageRatio: number | null;
+  readonly unsupportedSpans: readonly WallSlabContactUnsupportedSpan[];
+  readonly witnesses: readonly WallSlabContactWitness[];
+  readonly reason?: string;
+  readonly note?: string;
+  readonly message: string;
+}
+
+export interface WallSlabContactSummary {
+  readonly total: number;
+  readonly clear: number;
+  readonly gap: number;
+  readonly not_required: number;
+  readonly not_verified: number;
+  readonly complete: boolean;
+  readonly allClear: boolean;
+}
+
+export interface WallSlabContactReport {
+  readonly unitSystem: "imperial" | "metric";
+  readonly summary: WallSlabContactSummary;
+  readonly items: readonly WallSlabContactItem[];
+}
 export type RegisterCell = string | number | boolean | null | undefined;
 export type RegisterRow = Readonly<Record<string, RegisterCell>>;
 
@@ -14320,6 +14422,21 @@ export interface UnderlayAlignmentItem {
   readonly nearestLayer: string | null;
   readonly hint: string;
 }
+export interface OpeningInterfaceCenterSpec {
+  readonly x: Measure;
+  readonly y: Measure;
+  readonly z?: Measure;
+}
+export interface OpeningInterfaceRequestSpec {
+  readonly equipmentId?: string;
+  readonly runId?: string;
+  readonly passingElementIds?: readonly string[];
+  readonly center?: OpeningInterfaceCenterSpec;
+  readonly width?: Measure;
+  readonly height?: Measure;
+  readonly diameter?: Measure;
+  readonly tolerance: Measure;
+}
 export interface OpeningReviewSpec {
   readonly id?: string;
   readonly openingId: string;
@@ -14329,14 +14446,29 @@ export interface OpeningReviewSpec {
   readonly disposition: "proposed" | "accepted";
   readonly drawingId?: string;
   readonly relatedElementIds?: readonly string[];
+  readonly interfaceRequest?: OpeningInterfaceRequestSpec;
+  readonly sleeveOwner?: string;
+  readonly firestopOwner?: string;
   readonly replaces?: string;
+}
+export interface ReviewedOpeningInterfaceRequest {
+  readonly equipmentId: string | null;
+  readonly runId: string | null;
+  readonly passingElementIds: readonly string[];
+  readonly centerMm: { readonly x: number; readonly y: number; readonly z?: number } | null;
+  readonly widthMm: number | null;
+  readonly heightMm: number | null;
+  readonly diameterMm: number | null;
+  readonly toleranceMm: number;
 }
 export interface OpeningReviewSchedule {
   readonly modelRevision: number;
   readonly accepted: readonly {
     readonly reviewId: string; readonly openingId: string; readonly hostId: string; readonly levelId: string; readonly mark: string;
     readonly widthMm: number; readonly heightMm: number; readonly centerMm: { readonly x: number; readonly y: number };
-    readonly owner: string; readonly decidedBy: string; readonly inputIds: readonly string[]; readonly reviewedRevision: number;
+    readonly owner: string; readonly sleeveOwner: string | null; readonly firestopOwner: string | null;
+    readonly interfaceRequest: ReviewedOpeningInterfaceRequest | null;
+    readonly decidedBy: string; readonly inputIds: readonly string[]; readonly reviewedRevision: number;
   }[];
   readonly withheld: readonly {
     readonly reviewId: string; readonly openingId: string | null;
@@ -14551,6 +14683,166 @@ export interface DrawingScheduleRead {
   /** Rows in descending source y, then cells in increasing x. */
   readonly rows: readonly { readonly y: number; readonly cells: readonly string[] }[];
   readonly notes: readonly string[];
+}
+/** A rectangular box on a PDF page in PDF points (y up). */
+export interface CitedPdfRegion {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+export interface ProposeCitedPdfHeadingsSpec {
+  /** Id or unique source name of a linked vector PDF drawing_underlay. */
+  readonly underlayId: string;
+  readonly scheduleRegion?: CitedPdfRegion;
+  readonly legendRegion?: CitedPdfRegion;
+  readonly layers?: readonly string[];
+  readonly rowTolerancePt?: number;
+  readonly columnGapPt?: number;
+}
+export interface CitedPdfSource {
+  readonly underlayId: string;
+  readonly sourceName: string;
+  readonly sourceRef: string;
+  readonly page: number;
+  readonly sourceDigest?: string;
+  readonly sourceFileDigest?: string;
+  readonly vectorsDigest?: string;
+  readonly sourceUnit: "pdf-point";
+}
+export interface CitedPdfItemCitation {
+  readonly underlayId: string;
+  readonly sourceName: string;
+  readonly sourceRef: string;
+  readonly page: number;
+  readonly sourceDigest?: string;
+  readonly sourceFileDigest?: string;
+  readonly bounds: CitedPdfRegion;
+}
+export type CitedProposalConfidence = "high" | "medium" | "low";
+export type CitedProposalWarningCode =
+  | "truncated_vectors"
+  | "rotated_text_skipped"
+  | "duplicate_heading"
+  | "short_heading"
+  | "merged_heading"
+  | "clamped_heading"
+  | "column_limit_exceeded"
+  | "no_schedule_detected"
+  | "duplicate_legend_code"
+  | "orphan_legend_code"
+  | "unparsed_legend_line"
+  | "no_legend_detected";
+export interface CitedPdfProposalWarning {
+  readonly code: CitedProposalWarningCode;
+  readonly message: string;
+  readonly bounds?: CitedPdfRegion;
+}
+export interface ProposedScheduleHeading {
+  readonly key: string;
+  readonly label: string;
+  readonly index: number;
+  readonly bounds: CitedPdfRegion;
+  readonly textIndices: readonly number[];
+  readonly layer: string;
+  readonly confidence: CitedProposalConfidence;
+  readonly warnings: readonly string[];
+  readonly citation: CitedPdfItemCitation;
+}
+export interface ProposedLegendEntry {
+  readonly code: string;
+  readonly description: string;
+  readonly rowIndex: number;
+  readonly bounds: CitedPdfRegion;
+  readonly textIndices: readonly number[];
+  readonly layer: string;
+  readonly confidence: CitedProposalConfidence;
+  readonly warnings: readonly string[];
+  readonly citation: CitedPdfItemCitation;
+}
+export interface ProposedScheduleSection {
+  readonly detected: boolean;
+  readonly region?: CitedPdfRegion;
+  readonly headings: readonly ProposedScheduleHeading[];
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly citationLine: string;
+}
+export interface ProposedLegendSection {
+  readonly detected: boolean;
+  readonly region?: CitedPdfRegion;
+  readonly entries: readonly ProposedLegendEntry[];
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly citationLine: string;
+}
+export type CitedPdfUnavailableCode =
+  | "missing_underlay"
+  | "not_pdf"
+  | "missing_vectors"
+  | "no_vectors"
+  | "no_text"
+  | "invalid_region"
+  | "invalid_layers"
+  | "invalid_options"
+  | "empty_region"
+  | "nothing_detected";
+export interface CitedPdfHeadingsProposed {
+  readonly status: "proposed";
+  readonly citation: CitedPdfSource;
+  readonly schedule: ProposedScheduleSection;
+  readonly legend: ProposedLegendSection;
+  readonly warnings: readonly CitedPdfProposalWarning[];
+  readonly summary: string;
+}
+export interface CitedPdfHeadingsUnavailable {
+  readonly status: "unavailable";
+  readonly code: CitedPdfUnavailableCode;
+  readonly reason: string;
+}
+export type CitedPdfHeadingsProposal = CitedPdfHeadingsProposed | CitedPdfHeadingsUnavailable;
+export interface CitedScheduleHeadingInput {
+  readonly key?: string;
+  readonly label: string;
+  readonly align?: "left" | "center" | "right";
+  readonly widthMm?: number;
+}
+export interface CitedScheduleApplySpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly headings?: readonly CitedScheduleHeadingInput[];
+  readonly rows?: readonly Readonly<Record<string, string | number | boolean | null | undefined>>[];
+  readonly footerNotes?: readonly string[];
+  readonly graphics?: SheetTableGraphics;
+}
+export interface CitedLegendEntryInput {
+  readonly code: string;
+  readonly description: string;
+  readonly citation?: string | CitedPdfItemCitation;
+}
+export interface CitedLegendApplySpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly entries?: readonly CitedLegendEntryInput[];
+  readonly includeCitationColumn?: boolean;
+  readonly footerNotes?: readonly string[];
+  readonly graphics?: SheetTableGraphics;
+}
+export interface ApplyCitedPdfHeadingsSpec extends ProposeCitedPdfHeadingsSpec {
+  readonly schedule?: CitedScheduleApplySpec | false;
+  readonly legend?: CitedLegendApplySpec | false;
+  readonly sheet?: string;
+  readonly scheduleAt?: { readonly x: Measure; readonly y: Measure };
+  readonly legendAt?: { readonly x: Measure; readonly y: Measure };
+}
+export interface ApplyCitedPdfHeadingsResult {
+  readonly citation: CitedPdfSource;
+  readonly proposal: CitedPdfHeadingsProposed;
+  readonly scheduleViewId?: string;
+  readonly scheduleViewportId?: string;
+  readonly scheduleHeadingCount: number;
+  readonly legendViewId?: string;
+  readonly legendViewportId?: string;
+  readonly legendEntryCount: number;
+  readonly warnings: readonly CitedPdfProposalWarning[];
 }
 /** \`documents.pcfLinework\`: the PCF's text, and optionally a calibrated linked drawing whose frame places the pipes (absent: model mm equal the file's mm). */
 export interface PcfLineworkSpec { readonly text: string; readonly underlay?: string }

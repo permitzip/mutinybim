@@ -4,6 +4,130 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Propose and stage cited schedule headings and legend from a vector PDF
+
+Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.
+
+Run it: `npm run example -- cited-pdf-schedule-legend`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cited-pdf-schedule-legend.ts`](../../packages/bim-script/examples/cited-pdf-schedule-legend.ts).
+
+```ts
+/**
+ * Propose schedule column headings and a symbol legend from a cited linked vector PDF page,
+ * review the proposal and source citations, then stage both the cited schedule table and
+ * cited legend table (and place them on a sheet) as one atomic reviewable edit.
+ */
+import { defineScript, building, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay", "sheet", "view"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Propose and stage cited PDF schedule headings and legend");
+    ctx.note({
+      publicNote:
+        "Linked a synthetic vector PDF schedule and legend page, proposed cited schedule headings and legend entries, and staged both native static tables onto sheet G-234 as one atomic edit.",
+    });
+
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const pdf = documents.linkCad(ctx, {
+      id: "pdf-cited-m601",
+      name: "M-601-Schedules.pdf",
+      format: "pdf",
+      page: 2,
+      paperScale: "1:50",
+      host: { kind: "level", level },
+      vectors: {
+        layers: [{ name: "TEXT" }, { name: "GRID" }],
+        segments: [
+          // Schedule header bottom rule and vertical column dividers
+          { x1: 35, y1: 448, x2: 530, y2: 448, layer: "GRID" },
+          { x1: 110, y1: 448, x2: 110, y2: 486, layer: "GRID" },
+          { x1: 270, y1: 448, x2: 270, y2: 486, layer: "GRID" },
+          { x1: 390, y1: 448, x2: 390, y2: 486, layer: "GRID" },
+        ],
+        texts: [
+          // Schedule title + header band + sample body row
+          { x: 40, y: 500, text: "EQUIPMENT SCHEDULE", height: 12, layer: "TEXT" },
+          { x: 42, y: 468, text: "MARK", height: 9, layer: "TEXT" },
+          { x: 118, y: 468, text: "DESCRIPTION", height: 9, layer: "TEXT" },
+          { x: 278, y: 468, text: "CAPACITY", height: 9, layer: "TEXT" },
+          { x: 398, y: 468, text: "NOTES", height: 9, layer: "TEXT" },
+          { x: 42, y: 432, text: "EQ-1", height: 8, layer: "TEXT" },
+          { x: 118, y: 432, text: "Primary Unit", height: 8, layer: "TEXT" },
+          { x: 278, y: 432, text: "100", height: 8, layer: "TEXT" },
+          { x: 398, y: 432, text: "Roof mounted", height: 8, layer: "TEXT" },
+          // Legend block below the schedule
+          { x: 40, y: 260, text: "SYMBOL LEGEND", height: 11, layer: "TEXT" },
+          { x: 40, y: 238, text: "CODE", height: 8, layer: "TEXT" },
+          { x: 120, y: 238, text: "DESCRIPTION", height: 8, layer: "TEXT" },
+          { x: 40, y: 218, text: "SD", height: 8, layer: "TEXT" },
+          { x: 120, y: 218, text: "Supply Diffuser", height: 8, layer: "TEXT" },
+          { x: 40, y: 198, text: "RG", height: 8, layer: "TEXT" },
+          { x: 120, y: 198, text: "Return Grille", height: 8, layer: "TEXT" },
+          { x: 40, y: 178, text: "EF — Exhaust Fan", height: 8, layer: "TEXT" },
+        ],
+      },
+    });
+
+    const scheduleRegion = { minX: 35, minY: 420, maxX: 530, maxY: 515 };
+    const legendRegion = { minX: 35, minY: 165, maxX: 360, maxY: 275 };
+
+    // 1. Read-only proposal with exact page citations and coordinates.
+    const proposal = documents.proposeCitedPdfHeadings(ctx, {
+      underlayId: pdf,
+      scheduleRegion,
+      legendRegion,
+    });
+    if (proposal.status !== "proposed") {
+      ctx.report("Proposal unavailable", proposal);
+      return;
+    }
+
+    // 2. Stage both the cited schedule table and cited legend onto a sheet as one atomic edit.
+    const sheet = documents.sheet(ctx, {
+      id: "sheet-g234",
+      number: "G-234",
+      name: "CITED PDF SCHEDULE & LEGEND",
+      discipline: "general",
+    });
+
+    const staged = documents.applyCitedPdfHeadings(ctx, {
+      underlayId: pdf,
+      scheduleRegion,
+      legendRegion,
+      schedule: {
+        id: "sched-cited-m601",
+        name: "CITED EQUIPMENT SCHEDULE (P.2)",
+        graphics: { border: "box", headerFill: "light" },
+      },
+      legend: {
+        id: "legend-cited-m601",
+        name: "CITED SYMBOL LEGEND (P.2)",
+        includeCitationColumn: true,
+        graphics: { border: "box", headerFill: "light", zebraStripe: true },
+      },
+      sheet,
+      scheduleAt: { x: units.mm(240), y: units.mm(140) },
+      legendAt: { x: units.mm(240), y: units.mm(300) },
+    });
+
+    ctx.report("Cited PDF proposal", {
+      summary: proposal.summary,
+      citation: proposal.citation,
+      headings: proposal.schedule.headings.map((h) => ({ key: h.key, label: h.label, confidence: h.confidence })),
+      legendEntries: proposal.legend.entries.map((e) => ({ code: e.code, description: e.description })),
+      staged: {
+        scheduleViewId: staged.scheduleViewId,
+        legendViewId: staged.legendViewId,
+        scheduleHeadingCount: staged.scheduleHeadingCount,
+        legendEntryCount: staged.legendEntryCount,
+      },
+    });
+  },
+});
+```
+
 ## Firm and project rule settings per stage (author, review, issue)
 
 Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable: true on no-host, shows project attempts to lower a firm floor or clear requireAvailable refused in plain words, raises a project stage floor cleanly, and runs checks at review vs issue stage.
@@ -11912,6 +12036,108 @@ export default defineScript({
     const curve = documents.openingFromCad(ctx, { ...common, line: { from: arcPoint(1), to: arcPoint(2) } });
     ctx.report("Refused, nothing placed", { wallFace: face, arc: curve });
     ctx.label(placed.status === "staged" ? "Place one wall opening from a linked DXF line" : `Opening not placed: ${placed.reason}`);
+  },
+});
+```
+
+## Opening review with interface request, sleeve owner and firestop owner
+
+Models a wall, unfilled opening, supply unit and passing duct, then stages an accepted Storybook opening review via documents.recordOpeningReview with interfaceRequest (passing equipmentId and runId, requested centre, width, height and explicit tolerance), sleeveOwner and firestopOwner. After apply, documents.reviewedOpenings surfaces the owners and interface request and flags the review stale if the passing equipment or run moves. Showcase A-1263 shows the same workflow.
+
+Run it: `npm run example -- opening-review-sleeve-firestop`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-review-sleeve-firestop.ts`](../../packages/bim-script/examples/opening-review-sleeve-firestop.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Record an opening review with an interface request, sleeve owner and firestop owner.
+ *
+ * Models a wall, an unfilled wall opening, a supply unit and a duct passing through that opening on a synthetic level,
+ * then stages an accepted Storybook opening review via documents.recordOpeningReview naming the passing equipment and
+ * run, requested opening centre, size and explicit tolerance, plus sleeveOwner and firestopOwner. After applying,
+ * documents.reviewedOpenings returns the row with those owners and interface request, and flags the review stale if
+ * the passing equipment or run moves.
+ *
+ * Run it: `npm run example -- opening-review-sleeve-firestop`.
+ */
+import { building, defineScript, documents, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const AT = { x: -320_000, y: 780_000 };
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["wall", "opening", "part", "part_type", "run_segment", "determination", "drawing_underlay"] },
+  notes: { publicNote: "Stage an opening review with interfaceRequest (passing equipment and duct, centre, size, tolerance), sleeveOwner, and firestopOwner." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Opening review example", elevation: units.mm(0) });
+    const wall = building.wall(ctx, {
+      level,
+      from: { x: units.mm(AT.x), y: units.mm(AT.y) },
+      to: { x: units.mm(AT.x + 6000), y: units.mm(AT.y) },
+      height: units.mm(3000),
+      thickness: units.mm(200),
+    });
+    const openingId = building.wallOpening(ctx, {
+      wall,
+      along: units.mm(3000),
+      width: units.mm(1100),
+      height: units.mm(1100),
+      sill: units.mm(300),
+      mark: "OP-101",
+    });
+
+    const unitType = parts.part("Supply unit", { type: "Opening review example", category: "mechanical_equipment" })
+      .box({ length: units.mm(1000), width: units.mm(600), height: units.mm(1200) })
+      .build();
+    const equipmentId = equipment.place(ctx, {
+      level,
+      type: "example.opening-review.supply-unit",
+      definition: unitType,
+      at: { x: units.mm(AT.x + 3000), y: units.mm(AT.y - 900) },
+      mark: "AHU-101",
+    }).id;
+    const duct = routes.along(ctx, {
+      level,
+      domain: "duct",
+      system: { id: "sys-opening-review-supply", kind: "supply_air", name: "Opening review supply" },
+      size: routes.rect(units.mm(900), units.mm(900)),
+      height: units.mm(850),
+      points: [
+        { x: units.mm(AT.x + 3000), y: units.mm(AT.y - 600) },
+        { x: units.mm(AT.x + 3000), y: units.mm(AT.y + 700) },
+      ],
+    });
+    const runId = duct.segment(1);
+
+    const reviewId = documents.recordOpeningReview(ctx, {
+      openingId,
+      owner: "Architecture",
+      decidedBy: "Coordination lead",
+      reason: "Confirmed OP-101 opening size and location for AHU-101 supply duct penetration with sleeve and firestop owners assigned.",
+      disposition: "accepted",
+      interfaceRequest: {
+        equipmentId,
+        runId,
+        center: { x: units.mm(AT.x + 3000), y: units.mm(AT.y), z: units.mm(850) },
+        width: units.mm(1100),
+        height: units.mm(1100),
+        tolerance: units.mm(25),
+      },
+      sleeveOwner: "Mechanical contractor",
+      firestopOwner: "Firestop subcontractor",
+    });
+
+    ctx.report("Staged opening review", {
+      reviewId,
+      openingId,
+      equipmentId,
+      runId,
+      sleeveOwner: "Mechanical contractor",
+      firestopOwner: "Firestop subcontractor",
+      toleranceMm: 25,
+    });
+    ctx.report("Saved reviewed openings before apply", documents.reviewedOpenings(ctx));
+    ctx.label("Record opening review with interface request, sleeve owner and firestop owner");
   },
 });
 ```
