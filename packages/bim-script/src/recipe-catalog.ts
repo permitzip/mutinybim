@@ -52,6 +52,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Calculations": { stage: "check" },
   "Schematic development pro forma from the model": { stage: "check" },
   "Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)": { stage: "check", packs: ["struct"] },
+  "Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)": { stage: "check", packs: ["struct"] },
   "ASCE 7-22 LRFD & ASD load combinations envelope (§2.3.1, §2.3.6, §2.4.1, §2.4.5)": { stage: "check", packs: ["struct"] },
   "Monthly development cash flow and IRR": { stage: "check" },
   "Concrete footings and columns (ACI 318-19)": { stage: "check", packs: ["struct"] },
