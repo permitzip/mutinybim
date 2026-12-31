@@ -1,4 +1,4 @@
-import { declaredConnectionType, drawingCaps, endHasLoadPoint, loadPointLoad, primaryQuantity, runEndOf, heightText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
+import { declaredConnectionType, drawingCaps, endHasLoadPoint, gravityOutfallNode, loadPointLoad, primaryQuantity, runEndOf, heightText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
 import { isDeclaredVentThroughRoof } from "../checks/venting";
 import { gasNetwork, pressureLabel, type GasRegulator, type RegulatorRole } from "../routing/pipe/gas-zones";
 import { GAS_FUEL_LABEL, type GasFuel } from "../routing/pipe/gas-fuel";
@@ -528,6 +528,9 @@ function partName(elements: Elements, partId: string): string {
 
 /** The root the report counted from, as a walk node; for a system the report doesn't calculate (vent), its roof terminal. */
 function rootNode(elements: Elements, system: MepSystem, report: PipeSystemReport, nodes: readonly Node[]): Node | null {
+  // The report counts condensate from the unit that makes it (its connector is a source). The riser runs down to where it drains.
+  const drainsTo = system.systemKind === "condensate" ? gravityOutfallNode(elements, nodes) : undefined;
+  if (drainsTo) return drainsTo;
   const rootId = report.rootId;
   if (rootId) {
     const el = elements[rootId];
