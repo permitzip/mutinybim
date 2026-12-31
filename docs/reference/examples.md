@@ -872,6 +872,28 @@ export default defineScript({
 });
 ```
 
+## Propose a room simulation for operator review in Mutiny
+
+Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator reviews inputs, approves execution and decides whether to publish qualified results.
+
+Run it: `npm run example -- room-study --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-study.ts`](../../packages/bim-script/examples/room-study.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Append the returned fragment to the active copy's editor address.
+// Only a human operator in the editor can approve a run and publish a field.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-217" } },
+  run(ctx, { spaceId }) {
+    ctx.report("Review the room study in Thermal and Loads", thermal.proposeRoomStudy(ctx, { spaceId }));
+  },
+});
+```
+
 ## Review a coupled room study before running the solvers
 
 Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. Ask the operator to publish the reviewed field. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Use playbackFrames with this option to review the modeled motion and animate approved travel in the temperature cloud. Set withOutdoorAir with terminals for a live outdoor-air system.

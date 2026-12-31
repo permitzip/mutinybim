@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+import assert from "node:assert/strict";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setImmediate as tick } from "node:timers/promises";
+import { RoomStudy, roomStudyRequest } from "../../packages/bim-editor/demo/room-study.ts";
+import { releasedRoomField } from "../../packages/bim-editor/demo/room-field-store.ts";
+import { bimFixture } from "./bim-fixture.mjs";
+import { viewerFile } from "./room-review.mjs";
+
+async function fixture(t,solve) {
+  const root = await mkdtemp(join(tmpdir(),"room-host-"));
+  const inputs = await mkdtemp(join(tmpdir(),"room-input-"));
+  const key = randomUUID();
+  const { model,spaceId,plan } = bimFixture();
+  const intent = {modelId:model.modelId,revision:model.revision,spaceId};
+  const access = {owner:"operator-session",copyId:model.modelId,current:async()=>model};
+  const calls = [];
+  const summary = {...intent,spec:plan.spec,fingerprint:randomUUID()};
+  const field = viewerFile({status:"complete",result:{mode:"two-way",qualified:true,
+    playback:{...intent,caseId:plan.spec.caseId,originM:plan.originM,widths:[[3],[3],[2.5]],
+      frames:[1,2].map(endS=>({endS,temperaturesK:[293],velocitiesMps:[[0,0,0]]}))}}},model);
+  const service = new RoomStudy(async(task,signal)=>{
+    calls.push(task);
+    if (!task.approval) return {summary};
+    return solve ? solve(task,signal) : {field};
+  },root,key,inputs);
+  t.after(async()=>{
+    service.close();
+    await rm(root,{recursive:true,force:true});
+    await rm(inputs,{recursive:true,force:true});
+  });
+  const prepare = {action:"prepare",plan:intent};
+  const invoke = (data,token)=>service.dispatch(access,data,token);
+  return {service,model,access,summary,field,calls,inputs,root,key,invoke,prepare};
+}
+
+test("only same-origin local browsers or secure hosted browsers can use the study route",()=>{
+  const local = "http://localhost:3111";
+  const secure = "https://model.example";
+  const req = {method:"POST",headers:{"content-type":"application/json",host:"localhost:3111",origin:local},
+    socket:{remoteAddress:"127.0.0.1"}};
+  assert.ok(roomStudyRequest(req,local,true));
+  assert.ok(!roomStudyRequest(req,local));
+  assert.ok(!roomStudyRequest(req,secure));
+  req.socket.remoteAddress = "192.0.2.1";
+  assert.ok(!roomStudyRequest(req,local,true));
+  req.headers.origin = secure;
+  assert.ok(roomStudyRequest(req,secure));
+  req.headers.authorization = "Bearer agent";
+  assert.ok(!roomStudyRequest(req,secure));
+  delete req.headers.authorization;
+  req.headers["sec-fetch-site"] = "cross-site";
+  assert.ok(!roomStudyRequest(req,secure));
+});
+
+test("prepare, approve and publish are independent and bound to owner, model and fingerprint",async t=>{
+  const {service,summary,calls,key,root,access,invoke,field,prepare,model} = await fixture(t);
+  assert.equal((await invoke({...prepare,approve:true})).code,400);
+  assert.equal((await invoke({...prepare,plan:{...prepare.plan,terminals:[]}})).code,400);
+  assert.equal((await invoke({...prepare,plan:{...prepare.plan,modelId:"another"}})).code,400);
+  assert.equal(calls.length,0);
+  const {jobId,fingerprint,status} = (await invoke(prepare)).body;
+  assert.equal(status,"review");
+  assert.equal(fingerprint,summary.fingerprint);
+  assert.equal((await invoke(prepare)).body.jobId,jobId);
+  assert.equal(calls.length,1);
+  const approval = {action:"approve",jobId,fingerprint};
+  for (const wrong of [{owner:"someone-else"},{copyId:"other"}]) {
+    assert.equal((await service.dispatch({...access,...wrong},approval,key)).code,404);
+  }
+  assert.equal((await invoke(approval)).code,403);
+  assert.equal((await invoke(approval,randomUUID())).code,403);
+  assert.equal((await invoke({...approval,fingerprint:"other"},key)).code,409);
+  assert.equal(calls.length,1);
+  const results = await Promise.all([invoke(approval,key),invoke(approval,key)]);
+  assert.deepEqual(results.map(r=>r.code).sort(),[200,409]);
+  await tick();
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].approval,fingerprint);
+  assert.ok(!JSON.stringify(calls).includes(key));
+  const result = await invoke({action:"status",jobId});
+  assert.equal(result.body.status,"qualified");
+  assert.ok(!JSON.stringify(result.body).includes("velocitiesMps"));
+  assert.equal(await releasedRoomField(model,model.modelId,root),null);
+  const release = {...approval,action:"publish"};
+  assert.equal((await invoke(release)).code,403);
+  assert.equal((await invoke(release,key)).body.status,"published");
+  assert.equal(await releasedRoomField(model,model.modelId,root),field);
+  assert.equal((await invoke(release,key)).code,409);
+});
+
+test("revocation, a same-revision input change or cancellation aborts a pending solve",async t=>{
+  for (const mode of ["revoke","move","cancel"]) {
+    let aborted = false;
+    const data = await fixture(t,(_,signal)=>new Promise(resolve=>signal.addEventListener("abort",()=>{
+      aborted = true;
+      resolve({field:data.field});
+    })));
+    const {invoke,prepare,model,access,key,root} = data;
+    const {jobId,fingerprint} = (await invoke(prepare)).body;
+    await invoke({action:"approve",jobId,fingerprint},key);
+    if (mode==="revoke") access.current = async()=>null;
+    if (mode==="move") model.elements.S.values.airflow++;
+    const status = (await invoke({action:mode==="cancel"?"cancel":"status",jobId})).body.status;
+    assert.equal(status,mode==="cancel"?"cancelled":"stale");
+    await tick();
+    assert.equal(aborted,true);
+    assert.equal(await releasedRoomField(model,model.modelId,root),null);
+  }
+});
+
+test("reviewed schedules cannot change on the way to approval or publication",async t=>{
+  const {inputs,model,invoke,prepare,key,root} = await fixture(t);
+  const file = join(inputs,Buffer.from(model.modelId).toString("base64url")+".json");
+  const save = openings=>writeFile(file,JSON.stringify({...prepare.plan,openings}));
+  await save([]);
+  const first = (await invoke(prepare)).body;
+  await save([{travel:1}]);
+  assert.equal((await invoke({action:"approve",jobId:first.jobId,fingerprint:first.fingerprint},key)).code,409);
+  const {jobId,fingerprint} = (await invoke(prepare)).body;
+  await invoke({action:"approve",jobId,fingerprint},key);
+  await tick();
+  await save([{travel:0}]);
+  assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
+  assert.equal(await releasedRoomField(model,model.modelId,root),null);
+});
+
+test("a failed, one-way or malformed result cannot be published",async t=>{
+  for (const outcome of [{failed:true},{mode:"one-way"},{field:"{}"}]) {
+    const {invoke,prepare,key} = await fixture(t,()=>outcome);
+    const {jobId,fingerprint} = (await invoke(prepare)).body;
+    await invoke({action:"approve",jobId,fingerprint},key);
+    await tick();
+    assert.equal((await invoke({action:"status",jobId})).body.status,"failed");
+    assert.equal((await invoke({action:"publish",jobId,fingerprint},key)).code,409);
+  }
+});

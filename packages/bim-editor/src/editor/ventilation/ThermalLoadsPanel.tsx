@@ -1584,7 +1584,7 @@ export function ThermalLoadsPanel({
         </p>
       ) : null}
 
-      <RoomFieldPanel fieldModelId={fieldModelId} key={viewRequest?.nonce} model={model} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d}>
+      <RoomFieldPanel rooms={snapshot.spaces} fieldModelId={fieldModelId} key={viewRequest?.nonce} model={model} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d}>
         <VelocityPlaybackPanel model={model} initialPlanId={viewRequest?.viewId} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d} />
       </RoomFieldPanel>
       <Tabs defaultValue="loads" className="flex flex-col gap-3">

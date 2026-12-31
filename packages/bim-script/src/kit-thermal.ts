@@ -295,6 +295,14 @@ export interface RoomExchangeSpec {
   readonly intervals: number;
   readonly substeps: number;
 }
+export type RoomStudyProposal = { readonly refused: string } | {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly spaceId: string;
+  readonly editorFragment: string;
+  readonly plan: RoomExchangePlan;
+};
+
 export type RoomExchangePlan = { readonly refused: string } | {
   readonly status: "review";
   readonly spec: RoomExchangeSpec;
@@ -1139,6 +1147,29 @@ export const thermal = {
       plans.push({ ...next, review: [...next.review, "Confirm the directed loop. Each return feeds the next supply and the last feeds the first."] });
     }
     return { status: "review", plans };
+  },
+
+  /** Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator reviews inputs, approves execution and decides whether to publish qualified results. */
+  proposeRoomStudy(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomStudyProposal {
+    const helper = "thermal.proposeRoomStudy";
+    assertKnownOptions(spec, roomTerminalOptions, helper);
+    return onCompleteWorking(ctx, helper, (model, touched) => {
+      const { spaceId } = spec;
+      if (touched.length || model.revision !== ctx.model.revision) return { refused: "Save the current edits before planning a study." };
+      if (typeof spaceId !== "string" || !spaceId.trim() || spaceId !== spaceId.trim() ||
+          spaceId.length > 256 || ctx.model.find(spaceId)?.kind !== "space") {
+        return { refused: "Choose a space in the saved model." };
+      }
+      const { modelId, revision } = model;
+      const intent = { modelId, revision, spaceId };
+      const mesh = thermal.roomMesh(ctx, { spaceId, maxCellM: 0.5, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
+      const plan = thermal.planRoomExchange(ctx, {
+        spaceId, caseId: spaceId, maxCellM: 0.5, start: 0, intervals: 2, substeps: 600,
+        withModelHVAC: true, withOpenings: Boolean(mesh.openingMotion?.length), playbackFrames: 4,
+      });
+      // Navigation carries no script, solver input, credentials or approval.
+      return { ...intent, editorFragment: "#room-study=" + encodeURIComponent(JSON.stringify(intent)), plan };
+    });
   },
 
   /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed ceiling terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system. */

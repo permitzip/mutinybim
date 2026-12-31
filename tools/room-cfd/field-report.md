@@ -64,6 +64,8 @@ it when conditions change. Local copies cannot be revoked.
 
 ## Replay in the Mutiny 3D model
 
+Use [in-app study review](editor-study.md) to prepare a run from the saved model. For the terminal workflow, follow the steps below.
+
 Ask the agent to prepare a `room-exchange` plan with `playbackFrames`. Review the room, branch, case, mesh and output scope. The trusted host still needs the current case, supply and opening data and operator approval. A design-day estimate cannot supply a temperature field.
 
 ### Share an approved study with the current model

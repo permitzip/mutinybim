@@ -1,5 +1,7 @@
 'use client'
 
+import { useRoomStudyIntent } from './ventilation/room-study-plan'
+import { THERMAL_LOADS_RAIL_ID } from './ventilation/thermal-rail'
 import { EnergyReportButton } from './ventilation/EnergyReportButton'
 import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
@@ -649,6 +651,10 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   const [spacesOpen, setSpacesOpen] = useState(false)
   /** The add-on rail section and optional request from a view's Properties. */
   const [openRail, setOpenRail] = useState<{ id: string; viewRequest?: RailSectionProps['viewRequest'] } | null>(null)
+  const roomStudy = useRoomStudyIntent(model)
+  useEffect(() => {
+    if (roomStudy) setOpenRail({ id: THERMAL_LOADS_RAIL_ID })
+  }, [roomStudy])
   const [questionFocus, setQuestionFocus] = useState<{ readonly questionId: ElementId } | null>(null)
   const openQuestion = useCallback((questionId: ElementId) => {
     setQuestionFocus({ questionId })

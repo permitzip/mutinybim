@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Server only. Both editor hosts read the same operator-controlled release
-// directory. The browser and agent have no route for publishing or running.
+// directory. Browser release also needs a fresh, operator-approved job.
 import { constants } from "node:fs";
 import { open, rename, unlink, mkdtemp, rmdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -17,7 +17,7 @@ function target(root: string, id: string) {
 
 /** Publish a completed viewerFile from the trusted terminal by atomic rename.
  * The private directory is provisioned separately from all model uploads. */
-export async function publishRoomField(root: string, text: string) {
+export async function publishRoomField(root: string, text: string, authorize?: () => Promise<boolean>) {
   if (Buffer.byteLength(text) > ROOM_FIELD_FILE_LIMIT) throw Error("Reduce the field size before publishing.");
   const release = roomFieldRelease.parse(JSON.parse(text));
   const file = target(root, projectRoomField(release.playback).modelId);
@@ -26,6 +26,7 @@ export async function publishRoomField(root: string, text: string) {
   try {
     const handle = await open(part,"wx",0o600);
     try { await handle.writeFile(text); } finally { await handle.close(); }
+    if (authorize && !await authorize()) throw Error("Room study revoked.");
     await rename(part,file);
   } finally {
     await unlink(part).catch(() => undefined);

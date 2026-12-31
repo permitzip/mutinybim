@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+/** @jest-environment jsdom */
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { asElementId, asRevision, DEFAULT_SETTINGS, type ModelState, type Space } from '@permitzip/bim-kernel'
+import { RoomFieldPanel } from '../src/editor/ventilation/RoomFieldPanel'
+
+const intent = { modelId: 'office', revision: 4, spaceId: 's1' }
+const room: Space = {
+  id: asElementId('s1'), kind: 'space', number: '1', name: 'Study', version: 1, authoredRev: {},
+  partition: { level: 'Level 1', zone: 'Z', discipline: 'architecture' },
+  levelId: asElementId('level'), ceilingHeightMm: 2500, bounds: { kind: 'none' }, origin: { kind: 'drawn' },
+}
+const model: ModelState = {
+  modelId: intent.modelId, revision: asRevision(4), elements: { s1: room }, connections: [], settings: DEFAULT_SETTINGS,
+}
+const job = { jobId: 'j1', fingerprint: 'input-v1', revision: 4 }
+const summary = {
+  ...job, modelId: 'office', cells: 400, weather: 'Design day',
+  spec: { spaceId: 's1', caseId: 'winter', start: 0, intervals: 2, substeps: 600, withModelHVAC: true },
+  protocol: { engines: ['EnergyPlus','OpenFOAM'], budget: '30 min', scope: 'Research only.' },
+  playback: { frames: 4, release: 'Includes terminal conditions.' },
+  timeControl: {
+    policy: 'Keep playback times.', maxCo: 0.5, nominalBoundaryCo: 3.31, nominalAboveLimit: true,
+    baseLimit: 1000, refinedLimit: 2000,
+  },
+  hvacReview: {
+    sources: [{ id: 'S', handlerId: 'ahu1' }, { id: 'R' }],
+    scope: 'Prescribed terminals', outdoorSource: 'No intake', warnings: ['Verify the design day.'],
+  },
+  terminals: [{ id: 'S', kind: 'supply', temperatureK: 287.15, flowM3s: 0.05 }, { id: 'R', kind: 'return', flowM3s: 0.05 }],
+  derivedInputs: { Zone: { Study: {} } },
+}
+const review = { ...job, status: 'review', summary }
+const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
+const previous = globalThis.fetch
+const http = jest.fn()
+beforeEach(() => {
+  globalThis.fetch = http
+  window.history.replaceState(null, '', '#room-study=' + encodeURIComponent(JSON.stringify(intent)))
+})
+afterEach(() => {
+  globalThis.fetch = previous
+  http.mockReset()
+  window.history.replaceState(null, '', window.location.pathname)
+})
+function panel(m = model) {
+  return <RoomFieldPanel model={m} fieldModelId={m.modelId}>{null}</RoomFieldPanel>
+}
+function click(name: string) { fireEvent.click(screen.getByRole('button', { name })) }
+function enterKey(value: string) {
+  fireEvent.change(screen.getByLabelText('Operator key'), { target: { value } })
+}
+
+it('opens an agent request without preparing, running or publishing until each separate decision', async () => {
+  http.mockResolvedValueOnce(answer(review)).mockResolvedValueOnce(answer({ ...job, status: 'running' }))
+    .mockResolvedValueOnce(answer({ ...job, summary, status: 'qualified' }))
+    .mockResolvedValueOnce(answer({ ...job, status: 'published' })).mockResolvedValueOnce({ status: 204 })
+  render(panel())
+  expect(http).not.toHaveBeenCalled()
+  click('Prepare study')
+  await screen.findByText('Verify the design day.')
+  expect(http).toHaveBeenNthCalledWith(1, '/api/thermal/room-study?model=office',
+    expect.objectContaining({ body: JSON.stringify({ action: 'prepare', plan: intent }) }))
+  expect(screen.getByText(/Design flow exceeds the step budget/)).toBeInTheDocument()
+  expect(screen.getByText(/14.00 °C/)).toBeInTheDocument()
+  click('Approve and run')
+  await screen.findByText('Enter your operator key to continue.')
+  expect(http).toHaveBeenCalledTimes(1)
+  enterKey('review-only')
+  click('Approve and run')
+  await screen.findByText(/Solvers running/)
+  expect(http).toHaveBeenNthCalledWith(2, '/api/thermal/room-study?model=office', expect.objectContaining({
+    body: JSON.stringify({ action: 'approve', jobId: 'j1', fingerprint: job.fingerprint }),
+    headers: expect.objectContaining({ 'X-Mutiny-Room-Operator': 'review-only' }),
+  }))
+  click('Check status')
+  await screen.findByText('Publish to this copy')
+  expect(screen.getByLabelText('Operator key')).toHaveValue('')
+  expect(http).toHaveBeenCalledTimes(3)
+  enterKey('release-only')
+  click('Publish to this copy')
+  await screen.findByText(/Published to this copy/)
+  expect(http).toHaveBeenNthCalledWith(4, '/api/thermal/room-study?model=office', expect.objectContaining({
+    body: JSON.stringify({ action: 'publish', jobId: 'j1', fingerprint: job.fingerprint }),
+    headers: expect.objectContaining({ 'X-Mutiny-Room-Operator': 'release-only' }),
+  }))
+  expect(http).toHaveBeenNthCalledWith(5, '/api/thermal/room-field?model=office', expect.anything())
+})
+
+it('refuses stale links and ignores late answers after switching revisions', async () => {
+  let finish: (response: unknown) => void = () => undefined
+  http.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const { rerender } = render(panel())
+  await act(async () => { click('Prepare study') })
+  expect(http).toHaveBeenCalledTimes(1)
+  rerender(panel({ ...model, revision: asRevision(5) }))
+  await act(async () => { finish(answer(review)) })
+  expect(screen.getByRole('alert')).toHaveTextContent('different room or revision')
+  expect(screen.queryByText('Approve and run')).toBeNull()
+  expect(screen.queryByText('Prepare study')).toBeNull()
+})
+
+it('rejects a review for another room before showing an approval control', async () => {
+  http.mockResolvedValueOnce(answer({ ...review, summary: { ...summary, spec: { ...summary.spec, spaceId: 's2' } } }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/does not match the room/)
+  expect(screen.queryByText('Approve and run')).toBeNull()
+})
+
+it('reopens a running study and permits cancellation without exposing a result', async () => {
+  http.mockResolvedValueOnce(answer({ ...job, status: 'running' })).mockResolvedValueOnce(answer({ ...job, status: 'cancelled' }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText('Cancel run')
+  click('Cancel run')
+  await screen.findByText('Study cancelled.')
+  expect(http).toHaveBeenNthCalledWith(2, '/api/thermal/room-study?model=office',
+    expect.objectContaining({ body: JSON.stringify({ action: 'cancel', jobId: 'j1' }) }))
+  expect(screen.queryByText('Publish to this copy')).toBeNull()
+})

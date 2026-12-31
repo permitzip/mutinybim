@@ -1,0 +1,176 @@
+'use client'
+// SPDX-License-Identifier: Apache-2.0
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { isLiveElement, type ModelState } from '@permitzip/bim-kernel'
+import { Button } from '../../ui/button'
+import { Input } from '../../ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
+import { prepareRoomStudy } from './room-study-plan'
+import { roomStudyRequest, type RoomStudyJob, type RoomStudySummary, type StudyAction } from './room-study-client'
+
+export type StudyRooms = readonly { spaceId: string; label: string }[]
+
+type Props = {
+  model: ModelState
+  copyId: string
+  rooms: StudyRooms
+  intent: { modelId: string; revision: number; spaceId: string } | null
+  onPublished: () => void
+  open: boolean
+}
+
+function ReviewInputs({ data }: { data: RoomStudySummary }) {
+  const [all, setAll] = useState(false)
+  const { spec, hvacReview, protocol } = data
+  return <>
+    <p className="tabular-nums">{spec.caseId} · Revision {data.revision} · {data.weather}</p>
+    <p>{protocol.engines.join(' + ')} · {data.cells.toLocaleString()} cells · {data.playback.frames} frames</p>
+    <p>Start at interval {spec.start} · {spec.intervals} intervals · {spec.substeps} air steps each</p>
+    <p>{hvacReview.scope}</p>
+    <p>{protocol.scope}</p>
+    <p>Outdoor air · {hvacReview.outdoorSource}</p>
+    <details>
+      <summary>Terminal inputs ({data.terminals.length})</summary>
+      {data.terminals.map(t => {
+        const source = hvacReview.sources.find(s => s.id === t.id)
+        return <div key={t.id} className="mt-2">
+          <p className="font-medium">{t.id} · {t.kind} · {(t.flowM3s * 1000).toFixed(2)} L/s
+            {t.temperatureK !== undefined && ' · ' + (t.temperatureK - 273.15).toFixed(2) + ' °C'}</p>
+          <p>{[source?.handlerId, source?.openingSource, source?.temperatureSource].filter(Boolean).join(' · ')}</p>
+        </div>
+      })}
+    </details>
+    {hvacReview.warnings.length > 0 && <details open>
+      <summary>Check assumptions ({hvacReview.warnings.length})</summary>
+      <ul className="mt-1 grid max-h-36 gap-2 overflow-auto text-muted-foreground">
+        {hvacReview.warnings.map((warning, i) => <li key={i}>{warning}</li>)}
+      </ul>
+    </details>}
+    <p>{protocol.budget}</p>
+    {data.timeControl && <div className="grid gap-1">
+      <p>Adaptive steps · {data.timeControl.baseLimit} base · {data.timeControl.refinedLimit} refined</p>
+      <p>{data.timeControl.policy}</p>
+      {data.timeControl.nominalBoundaryCo !== undefined &&
+        <p>Estimated boundary Courant number {data.timeControl.nominalBoundaryCo.toPrecision(3)} · Limit {data.timeControl.maxCo}</p>}
+      {data.timeControl.nominalAboveLimit &&
+        <p className="font-medium">Design flow exceeds the step budget. Check terminal flows and clear areas before approval. The run will stop if operating flows exceed the limit.</p>}
+    </div>}
+    <details onToggle={e => setAll(e.currentTarget.open)}>
+      <summary>Full case and fingerprint</summary>
+      {all && <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(data, null, 2)}</pre>}
+    </details>
+  </>
+}
+
+function PickRoom({ rooms, value, change }: { rooms: StudyRooms; value: string; change: (id: string) => void }) {
+  const [filter, setFilter] = useState('')
+  const matches = filter ? rooms.filter(r => (r.label + ' ' + r.spaceId).toLowerCase().includes(filter.toLowerCase())) : rooms
+  if (!rooms.length) return <p>Select a level with enclosed rooms to prepare a study.</p>
+  return <>
+    {rooms.length > 100 && <Input aria-label="Filter rooms" placeholder="Find a room by name or ID" value={filter}
+      onChange={e => { setFilter(e.currentTarget.value); change('') }} />}
+    <Select value={value} onValueChange={change}>
+      <SelectTrigger aria-label="Room to study" size="sm" className="w-full"><SelectValue placeholder="Choose a room" /></SelectTrigger>
+      <SelectContent>{matches.slice(0, 100).map(r => <SelectItem key={r.spaceId} value={r.spaceId}>{r.label}</SelectItem>)}</SelectContent>
+    </Select>
+    {matches.length > 100 && <p>Showing the first 100 rooms. Narrow the search to find others.</p>}
+  </>
+}
+
+// The enclosing panel remounts this state for every model, copy, revision and agent request.
+export function RoomStudyPanel({ model, copyId, rooms, intent, onPublished, open }: Props) {
+  const [spaceId, setSpaceId] = useState(intent?.spaceId ?? '')
+  const [job, setJob] = useState<RoomStudyJob>()
+  const [busy, setBusy] = useState<StudyAction>()
+  const [error, setError] = useState('')
+  const operator = useRef<HTMLInputElement>(null)
+  const active = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => active.current?.abort(), [])
+  const room = model.elements[spaceId]
+  const valid = room?.kind === 'space' && isLiveElement(room) && !room.phaseDemolished
+  const stale = intent && (intent.modelId !== model.modelId || intent.revision !== model.revision || !valid)
+  const target = { modelId: model.modelId, revision: model.revision, spaceId }
+  async function send(action: StudyAction) {
+    if (!valid || stale || (active.current && action !== 'cancel')) return
+    active.current?.abort()
+    const request = active.current = new AbortController()
+    setBusy(action)
+    setError('')
+    try {
+      let answer: RoomStudyJob
+      if (action === 'prepare') {
+        const proposal = prepareRoomStudy(model, spaceId)
+        if (request.signal.aborted) return
+        if ('refused' in proposal) throw Error(proposal.refused)
+        answer = await roomStudyRequest(copyId, target, { action, plan: proposal.plan }, request.signal)
+      } else {
+        if (!job) return
+        const key = action === 'approve' || action === 'publish' ? operator.current?.value.trim() : undefined
+        if (operator.current) operator.current.value = ''
+        answer = await roomStudyRequest(copyId, target, { action, job, operator: key }, request.signal)
+      }
+      if (request.signal.aborted) return
+      setJob(answer)
+      if (answer.status === 'published') onPublished()
+    } catch (err) {
+      if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'Check the connection to the room solver.')
+    } finally {
+      if (!request.signal.aborted) {
+        active.current = null
+        setBusy(undefined)
+      }
+    }
+  }
+
+  const poll = useEffectEvent(() => { void send('status') })
+  useEffect(() => {
+    if (!open || job?.status !== 'running' || busy || error) return
+    const timer = setTimeout(() => poll(), 4000)
+    return () => clearTimeout(timer)
+  }, [open, job, busy, error])
+
+  if (!open) return null
+  if (stale) return <p role="alert">This request is for a different room or revision. Ask the agent for a new link on this saved copy.</p>
+  const decision = job?.status === 'review' || job?.status === 'qualified'
+  const publish = job?.status === 'qualified'
+  const running = job?.status === 'running'
+  const label = valid ? [room.number, room.name, room.id].filter(Boolean).join(' · ') : ''
+  return <section className="grid min-w-0 grid-cols-1 gap-2 rounded-lg text-xs [overflow-wrap:anywhere] border p-3 [&>*]:min-w-0" aria-label="Run a room study">
+    <p className="font-medium">{intent ? 'Agent request' : 'New study'}{label && ' · ' + label}</p>
+    {!job && !busy && !intent && <PickRoom rooms={rooms} value={spaceId} change={id => { setSpaceId(id); setError('') }} />}
+    {!job && <>
+      <p className="text-muted-foreground">Check HVAC inputs from the saved model before running either solver.</p>
+      <Button type="button" size="sm" disabled={!valid || !!busy} onClick={() => { void send('prepare') }}>
+        {busy ? 'Checking model…' : 'Prepare study'}
+      </Button>
+    </>}
+    {job && decision && job.summary && <>
+      <p role="status" className="font-medium">{publish ? 'Passed solver checks · Private' : 'Review before running'}</p>
+      <ReviewInputs data={job.summary} />
+      {publish && <>
+        <p>This will replace the current release for readers of this saved model copy.</p>
+        <p>{job.summary.playback.release}</p>
+      </>}
+      <label className="grid gap-1">Operator key
+        <Input ref={operator} type="password" maxLength={256} autoComplete="off" disabled={!!busy} onKeyDown={e => e.stopPropagation()} />
+      </label>
+      <Button type="button" size="sm" disabled={!!busy} onClick={() => { void send(publish ? 'publish' : 'approve') }}>
+        {publish ? 'Publish to this copy' : 'Approve and run'}
+      </Button>
+    </>}
+    {running && <p role="status">Solvers running. Keep this panel available to review the result before publication.</p>}
+    {error && <p role="alert">{error}</p>}
+    {job && (decision || running) && <div className="flex flex-wrap gap-1">
+      <Button type="button" size="sm" variant="outline" disabled={!!busy && busy !== 'status'} onClick={() => { void send('cancel') }}>
+        {running ? 'Cancel run' : publish ? 'Discard result' : 'Decline'}
+      </Button>
+      {(error || running) && <Button type="button" size="sm" variant="outline" disabled={!!busy}
+        onClick={() => { void send('status') }}>Check status</Button>}
+    </div>}
+    {job && !decision && !running && <>
+      <p role="status">{job.status === 'published' ? 'Published to this copy.' : job.status === 'cancelled' ? 'Study cancelled.'
+        : job.status === 'stale' ? 'The saved model changed. Prepare a fresh study.' : job.message ?? 'The study failed. Check the model and solver limits.'}</p>
+      <Button type="button" size="sm" variant="outline" onClick={() => { setJob(undefined); setError('') }}>New study</Button>
+    </>}
+  </section>
+}

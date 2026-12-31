@@ -7,20 +7,23 @@ import { readAnswer } from '../../contracts/read-answer'
 import { ROOM_FIELD_FILE_LIMIT, roomFieldRelease, readRoomField, roomFieldGrid, type RoomField } from '@permitzip/bim-pack-thermal'
 import { useSampleClock } from '../use-sample-clock'
 import type { RailSectionProps } from '../contributions/types'
+import { RoomStudyPanel, type StudyRooms } from './RoomStudyPanel'
+import { useRoomStudyIntent } from './room-study-plan'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 
-type Props = Pick<RailSectionProps, 'vectorViewer' | 'onOpenModel3d' | 'fieldModelId'> & { model: ModelState }
+type Props = Pick<RailSectionProps, 'vectorViewer' | 'onOpenModel3d' | 'fieldModelId'> & { model: ModelState; rooms?: StudyRooms }
 
 // Only one owner of the viewer's temporary vector field. A different model or
 // revision unmounts both the player and any pending local file read.
 export function RoomFieldPanel(props: Props & { children: ReactNode }) {
-  return <LocalFile key={JSON.stringify([props.fieldModelId, props.model.modelId, props.model.revision])} {...props} />
+  const intent = useRoomStudyIntent(props.model)
+  return <LocalFile key={JSON.stringify([props.fieldModelId, props.model.modelId, props.model.revision, intent])} intent={intent} {...props} />
 }
 
-function LocalFile({ children, ...props }: Props & { children: ReactNode }) {
-  const [open, setOpen] = useState(false)
+function LocalFile({ children, intent, rooms, ...props }: Props & { children: ReactNode; intent: ReturnType<typeof useRoomStudyIntent> }) {
+  const [open, setOpen] = useState(!!intent)
   const [message, setMessage] = useState('')
   const [field, setField] = useState<RoomField>()
   const [published, setPublished] = useState(false)
@@ -45,7 +48,7 @@ function LocalFile({ children, ...props }: Props & { children: ReactNode }) {
       })
       if (request.current !== id || controller.signal.aborted) return
       if (response.status === 204) {
-        setMessage('No current study. Ask the agent to prepare room-exchange with playback for operator review.')
+        setMessage('No released study for this saved revision.')
         return
       }
       if (!response.ok || Number(response.headers.get('content-length')) > ROOM_FIELD_FILE_LIMIT) throw Error('Unavailable')
@@ -85,6 +88,8 @@ function LocalFile({ children, ...props }: Props & { children: ReactNode }) {
       setOpen(!open)
       if (!open) void checkProject()
     }}>{open ? 'Close room CFD' : 'Room CFD in 3D'}</Button>
+    {props.fieldModelId ? <RoomStudyPanel open={open} model={props.model} copyId={props.fieldModelId} rooms={rooms ?? []}
+      intent={intent} onPublished={() => { void checkProject() }} /> : open && intent && <p role="status">Connect to the saved model to review this request.</p>}
     {open ? <section aria-label="Room CFD" className="grid min-w-0 grid-cols-1 gap-2 text-xs [overflow-wrap:anywhere] [&>*]:min-w-0">
       {props.fieldModelId && <Button type="button" size="sm" variant="outline" onClick={() => { void checkProject() }}>Refresh study</Button>}
       {message && <p role="status">{message}</p>}

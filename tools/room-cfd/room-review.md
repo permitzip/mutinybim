@@ -1,5 +1,7 @@
 # Run a local reviewed heat study
 
+See [in-app study review](editor-study.md) to launch the same workflow in a configured editor.
+
 This is a trusted operator adapter for [reviewed exchange](reviewed-exchange.md). Use it on an isolated Linux host with both solver environments installed. The terminal and current case file must be under a human operator's control. Never give the script, agent process or an untrusted workspace write access to either. There is no network or identity service here.
 
 ## Start from an authorized BIM model

@@ -17,6 +17,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.compareMeasured`](#thermalcomparemeasured): Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model).
 - [`thermal.compileEpJson`](#thermalcompileepjson): For a direct DX heat-pump DOAS use hvacMode auto and hvacOptions.doasControls keyed by part id.
 - [`thermal.planInterzoneExchange`](#thermalplaninterzoneexchange): Plan multi-zone CFD for two to four separated rooms.
+- [`thermal.proposeRoomStudy`](#thermalproposeroomstudy): Propose an in-app CFD run for one saved BIM room.
 - [`thermal.planRoomExchange`](#thermalplanroomexchange): Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request.
 - [`thermal.roomMesh`](#thermalroommesh): Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
@@ -1227,6 +1228,38 @@ export default defineScript({
       rooms: [{ spaceId: firstSpace, caseId: firstCase }, { spaceId: nextSpace, caseId: nextCase }],
       maxCellM: 0.75, start: 0, intervals: 1, substeps: 900,
     }));
+  },
+});
+```
+
+</details>
+
+## thermal.proposeRoomStudy
+
+Propose an in-app CFD run for one saved BIM room. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator reviews inputs, approves execution and decides whether to publish qualified results.
+
+```ts
+proposeRoomStudy(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomStudyProposal
+```
+
+Topics: run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results
+
+Search phrases: run CFD in Mutiny, in-app CFD, start room simulation, launch room CFD, review a CFD run, approve room simulation, room CFD approval, run EnergyPlus in editor, room study link, publish CFD results
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Append the returned fragment to the active copy's editor address.
+// Only a human operator in the editor can approve a run and publish a field.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { spaceId: { type: "text", label: "Space ID", default: "sp-217" } },
+  run(ctx, { spaceId }) {
+    ctx.report("Review the room study in Thermal and Loads", thermal.proposeRoomStudy(ctx, { spaceId }));
   },
 });
 ```
