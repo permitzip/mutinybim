@@ -59,6 +59,13 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
+    name: "structural.serviceability",
+    summary: "Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`). Never ships copyrighted tables and explicitly distinguishes `unavailable_library`, `missing_table`, and `invalid_table` instead of silently passing. Declare `reads: { levels: true, kinds: [\"beam\", \"column\", \"slab\", \"component\", \"part\", \"part_type\", \"element_type\", \"organization\", \"determination\"] }`.",
+    topics: ["structural", "serviceability", "deflection", "deflection limit", "deflection limits", "policy context", "lookup_table", "struct.deflection_limits", "design_limit", "code_of_record.structural", "L/360", "L/240", "creep", "Kcr", "beam deflection", "span ratio", "unavailable_library", "missing_table", "invalid_table"],
+    signature: "serviceability(ctx: ScriptContext, spec?: StructuralServiceabilityInput): StructuralServiceabilityReadResult",
+    example: kitExampleSource("structural-serviceability-policy"),
+  },
+  {
     name: "structural.sheetSet",
     summary: "Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). Each level with structure on it gets a plan view on its sheet: architecture and MEP each in halftone or hidden (`background`; halftone when left out) with their labels off, view range for that level, one fitted scale for all plans, grid dimensions, and the plan's own beam, column and footing labels. Plans frame the largest group of structure; `notes` says what was left out. `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan sheet for named segments (those start empty). `levels` limits the levels, by live id or unambiguous name. A sheet whose number is taken keeps its saved number and title; an empty plan sheet with the planned title gets its plan. An unknown level or invalid sheet leaves the set unchanged. Elevation and detail sheets start empty. In the 3D view walls and decks show when their class is structural; ordinary slabs and site paving stay hidden. Declare `reads: { all: true }`.",
     topics: ["structural", "sheet set", "drawing set", "sheet order", "sheet index", "general notes", "foundation plan", "framing plan", "structural details", "base plate", "connection details", "CMU", "cold-formed steel", "overall 3D view"],
@@ -3474,6 +3481,61 @@ export interface StructuralLoadCriteriaReadResult {
   readonly orphaned: readonly {
     readonly levelId: string; readonly classification: "floor" | "roof"; readonly values: StructuralLoadCriteriaLevel["values"];
   }[];
+}
+export interface StructuralServiceabilityInput {
+  readonly beamId?: string;
+}
+export type ServiceabilityLoadCase = "live" | "total" | "dead_plus_live";
+export type ServiceabilityMissingDataState =
+  | "unavailable_library"
+  | "missing_table"
+  | "invalid_table"
+  | "missing_deflection_inputs"
+  | "missing_member_application"
+  | "missing_code_of_record"
+  | "no_matching_criterion"
+  | "missing_creep_factor";
+export interface ServiceabilityCriterionEvaluation {
+  readonly loadCase: ServiceabilityLoadCase;
+  readonly actualDeflectionIn: number;
+  readonly allowableDeflectionIn: number;
+  readonly actualRatio: string;
+  readonly allowableLabel: string;
+  readonly utilization: number;
+  readonly pass: boolean;
+  readonly source: string;
+  readonly citation: string | null;
+  readonly creepFactorUsed: number | null;
+}
+export interface BeamServiceabilityEvaluation {
+  readonly beamId: string;
+  readonly mark: string;
+  readonly memberApplication: string | null;
+  readonly status: "pass" | "fail" | "unevaluated";
+  readonly missingDataState: ServiceabilityMissingDataState | null;
+  readonly statusLabel: string;
+  readonly reason: string | null;
+  readonly governing: ServiceabilityCriterionEvaluation | null;
+  readonly checks: readonly ServiceabilityCriterionEvaluation[];
+  readonly tableStatus: "ok" | "unavailable_library" | "missing_table" | "invalid_table";
+  readonly tableName: string | null;
+  readonly tableLayer: "project" | "firm" | null;
+  readonly codeOfRecord: { readonly key: string; readonly instrument: string; readonly edition: string; readonly sourceReference?: string; readonly adoptedAs?: string } | null;
+  readonly policyScopeKey: string | null;
+  readonly policyRevision: string | null;
+}
+export interface StructuralServiceabilityReadResult {
+  readonly policyScopeKey: string | null;
+  readonly policyRevision: string | null;
+  readonly policyAvailability: "ready" | "unavailable" | "absent";
+  readonly tableStatus: "ok" | "unavailable_library" | "missing_table" | "invalid_table";
+  readonly tableSlot: "struct.deflection_limits";
+  readonly tableName: string | null;
+  readonly tableLayer: "project" | "firm" | null;
+  readonly tableCitation: string | null;
+  readonly tableReason: string | null;
+  readonly codeOfRecord: { readonly key: string; readonly instrument: string; readonly edition: string; readonly sourceReference?: string; readonly adoptedAs?: string } | null;
+  readonly beams: readonly BeamServiceabilityEvaluation[];
 }
 export interface EquipmentWeightInput {
   /** Operating mass. Exclude items counted below. */
@@ -10018,6 +10080,98 @@ export interface CheckOperationsSpec {
   readonly tolerance?: Measure;
   readonly includeLinked?: boolean;
 }
+export type KnownOntologyNodeType = "part" | "sensor" | "run" | "system" | "zone" | "space" | "host" | "opening" | "requirement" | "question" | "decision" | "sheet" | "actor" | "edit" | "revision" | "evidence" | "model";
+export type OntologyNodeType = KnownOntologyNodeType | (string & {});
+export type KnownOntologyPredicate = "feeds" | "serves" | "contains" | "hosts" | "passes_through" | "part_of" | "measures_at" | "applies_to" | "references" | "answers" | "cites" | "shows" | "performed" | "generated" | "includes";
+export type OntologyPredicate = KnownOntologyPredicate | (string & {});
+export type OntologyDirection = "forward" | "reverse" | "both";
+export type OntologyEdgeProvenance = "recorded" | "derived";
+export type OntologyMappingFidelity = "exact" | "approximate" | "unmapped";
+export interface OntologyExternalMapping { readonly fidelity: OntologyMappingFidelity; readonly term: string | null; readonly note: string }
+export interface OntologyNodeTypeDef { readonly id: KnownOntologyNodeType; readonly label: string; readonly stableIdFormat: string; readonly nativeSources: readonly string[]; readonly units: string; readonly description: string }
+export interface OntologyPredicateDef {
+  readonly id: KnownOntologyPredicate; readonly inverse: string; readonly direction: "directed";
+  readonly domain: readonly KnownOntologyNodeType[]; readonly range: readonly KnownOntologyNodeType[];
+  readonly provenanceMode: "recorded" | "derived" | "recorded_or_derived";
+  readonly sourceFields: readonly string[]; readonly derivedRules: readonly string[];
+  readonly units: string; readonly description: string;
+  readonly mappings: { readonly brick: OntologyExternalMapping; readonly digitalBuildings: OntologyExternalMapping; readonly provO: OntologyExternalMapping };
+}
+export interface OntologyDerivedRuleDef { readonly id: string; readonly predicate: KnownOntologyPredicate; readonly description: string; readonly inputs: readonly string[]; readonly guarantees: string }
+export interface OntologySchemaTable {
+  readonly schemaVersion: "mutinybim.ontology/1"; readonly exportFormat: "mutinybim.ontology-graph/1"; readonly extensionPattern: string;
+  readonly nodeTypes: readonly OntologyNodeTypeDef[]; readonly predicates: readonly OntologyPredicateDef[]; readonly derivedRules: readonly OntologyDerivedRuleDef[];
+}
+export interface OntologyEvidenceRef {
+  readonly id: string; readonly kind: "record_field" | "derived_rule" | "document_anchor" | "changeset" | "sheet_view";
+  readonly elementId?: string; readonly field?: string; readonly rule?: string; readonly revision?: number;
+  readonly viewIds?: readonly string[]; readonly reasons?: readonly string[]; readonly assetRef?: string; readonly digest?: string; readonly summary: string;
+}
+export interface OntologyQuantity { readonly value: number | string | boolean | null; readonly unit?: string }
+export interface OntologyNode {
+  readonly id: string; readonly type: OntologyNodeType; readonly nativeId: string; readonly nativeKind: string;
+  readonly label: string; readonly aliases: readonly string[]; readonly status?: string; readonly quantity?: OntologyQuantity;
+  readonly reviewNote?: "candidate_for_review"; readonly humanApprovalProven?: false; readonly actorKind?: "human" | "agent";
+  readonly revision?: number; readonly commandType?: string; readonly publicNote?: string;
+}
+export interface OntologyEdge {
+  readonly id: string; readonly predicate: OntologyPredicate; readonly inverse: string; readonly from: string; readonly to: string;
+  readonly provenance: OntologyEdgeProvenance; readonly sourceField: string; readonly rule?: string; readonly unit?: string; readonly evidenceIds: readonly string[];
+}
+export interface OntologyPathStep {
+  readonly edgeId: string; readonly predicate: OntologyPredicate; readonly direction: "forward" | "reverse";
+  readonly from: string; readonly to: string; readonly provenance: OntologyEdgeProvenance; readonly rule?: string;
+}
+export interface OntologyPath { readonly startNodeId: string; readonly endNodeId: string; readonly hops: number; readonly steps: readonly OntologyPathStep[] }
+export interface OntologyUnsupportedItem { readonly predicate: string; readonly status: "unsupported"; readonly reason: string }
+export interface OntologyMissingLink { readonly nodeId: string; readonly nodeType: OntologyNodeType; readonly label: string; readonly expectedPredicate: OntologyPredicate; readonly direction: "outgoing" | "incoming"; readonly reason: string }
+export interface OntologyCoverage {
+  readonly recordedEdges: number; readonly derivedEdges: number; readonly totalNodes: number; readonly totalEdges: number;
+  readonly evaluatedRules: readonly string[]; readonly unsupported: readonly OntologyUnsupportedItem[]; readonly cyclesDetected: number;
+  readonly provenanceAvailable: boolean; readonly sheetsEvaluated: boolean; readonly requirementsEvaluated: boolean; readonly visibilityApplied: boolean;
+}
+export interface OntologyTruncation {
+  readonly truncated: boolean; readonly reasons: readonly ("max_depth" | "max_nodes" | "max_edges" | "max_paths")[];
+  readonly maxDepth: number; readonly maxNodes: number; readonly maxEdges: number; readonly maxPaths: number;
+  readonly omittedNodes: number; readonly omittedEdges: number; readonly omittedPaths: number;
+}
+export interface OntologyImpactItem {
+  readonly nodeId: string; readonly nativeId: string; readonly type: OntologyNodeType; readonly label: string;
+  readonly status?: string; readonly reviewNote?: "candidate_for_review"; readonly pathCount: number; readonly samplePath: readonly OntologyPathStep[];
+}
+export interface OntologyChangeImpactSummary {
+  readonly targetNodeIds: readonly string[]; readonly disconnectedTargetIds: readonly string[];
+  readonly affectedOpenings: readonly OntologyImpactItem[]; readonly affectedRuns: readonly OntologyImpactItem[];
+  readonly affectedEquipment: readonly OntologyImpactItem[]; readonly affectedSystems: readonly OntologyImpactItem[];
+  readonly affectedZones: readonly OntologyImpactItem[]; readonly affectedSpaces: readonly OntologyImpactItem[];
+  readonly affectedSensors: readonly OntologyImpactItem[]; readonly candidateRequirements: readonly OntologyImpactItem[];
+  readonly affectedQuestions: readonly OntologyImpactItem[]; readonly affectedDecisions: readonly OntologyImpactItem[];
+  readonly affectedSheets: readonly OntologyImpactItem[]; readonly provenanceChain: readonly OntologyImpactItem[];
+  readonly missingLinks: readonly OntologyMissingLink[];
+}
+export interface OntologyGraphExport {
+  readonly format: "mutinybim.ontology-graph/1"; readonly ontologyVersion: "mutinybim.ontology/1";
+  readonly model: { readonly modelId: string; readonly branchId: string | null; readonly branchName: string | null; readonly revision: number };
+  readonly query: {
+    readonly kind: "graph" | "change_impact"; readonly startIds: readonly string[]; readonly resolvedStartNodeIds: readonly string[];
+    readonly unresolvedStartIds: readonly string[]; readonly direction: OntologyDirection; readonly predicates: readonly string[] | null;
+    readonly maxDepth: number; readonly maxNodes: number; readonly maxEdges: number; readonly maxPaths: number;
+  };
+  readonly nodes: readonly OntologyNode[]; readonly edges: readonly OntologyEdge[]; readonly paths: readonly OntologyPath[];
+  readonly evidence: readonly OntologyEvidenceRef[]; readonly coverage: OntologyCoverage; readonly truncation: OntologyTruncation;
+  readonly impact?: OntologyChangeImpactSummary;
+}
+export interface OntologyGraphSpec {
+  readonly startIds?: readonly string[]; readonly direction?: OntologyDirection; readonly predicates?: readonly OntologyPredicate[];
+  readonly maxDepth?: number; readonly maxNodes?: number; readonly maxEdges?: number; readonly maxPaths?: number;
+  readonly includeSheets?: boolean; readonly includeRequirements?: boolean; readonly includeProvenance?: boolean;
+  readonly restrictedIds?: readonly string[]; readonly allowedDisciplines?: readonly string[];
+}
+export interface ChangeImpactSpec {
+  readonly targetIds: readonly string[]; readonly maxDepth?: number; readonly maxNodes?: number; readonly maxEdges?: number; readonly maxPaths?: number;
+  readonly includeSheets?: boolean; readonly includeRequirements?: boolean; readonly includeProvenance?: boolean;
+  readonly restrictedIds?: readonly string[]; readonly allowedDisciplines?: readonly string[];
+}
 export type SavedOperationStatus = "clear" | "blocked" | "unchecked";
 export interface SavedOperationBlocker {
   readonly elementId: string | null;
@@ -12545,7 +12699,7 @@ export interface ScriptExportRequest {
   readonly upAxis?: "y" | "z";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
   readonly zip?: boolean;
-  /** The points of a \`layout-points-csv\` file, model millimetres. */
+  /** The points of a \`layout-points-csv\`, \`layout-points-dxf\`, or \`layout-points-landxml\` file, model millimetres. */
   readonly points?: readonly ScriptLayoutPoint[];
   readonly columns?: "northing_easting" | "easting_northing";
   /** The zones of a \`site-zones-geojson\` file (civil.safetyZones). */
@@ -12731,6 +12885,11 @@ export interface SafetyZoneCheckAnswer {
   readonly skipped: readonly string[];
   readonly basis: { readonly modelId: string; readonly revision: number };
 }
+export interface LayoutPointDuplicate {
+  readonly name: string;
+  readonly sourceIds: readonly (readonly string[])[];
+  readonly message: string;
+}
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
   /** The saved survey basis in words, or null when there is none. */
@@ -12738,6 +12897,42 @@ export interface LayoutPointSet {
   readonly unit: "m" | "ft" | "ftUS" | null;
   /** What to set before a point file can be written. */
   readonly basisProblem?: string;
+  readonly skipped: readonly string[];
+  /** Present only when two or more points share the same name. */
+  readonly duplicates?: readonly LayoutPointDuplicate[];
+}
+export type LayoutPointInclude =
+  | "grid_intersections"
+  | "sleeves"
+  | "floor_sleeve"
+  | "column_center"
+  | "anchors"
+  | { readonly walls: readonly string[]; readonly at?: "corners" }
+  | { readonly columns: readonly string[] }
+  | { readonly parts: readonly string[] }
+  | { readonly anchors: readonly string[] };
+export interface LayoutPointsSheetSpec {
+  readonly level: string;
+  readonly include?: readonly LayoutPointInclude[];
+  readonly number: string;
+  readonly name?: string;
+  readonly discipline?: string;
+  readonly group?: string;
+  readonly titleBlock?: "arch_d_mutinybim" | "ansi_b_mutinybim" | "iso_a0_mutinybim" | "iso_a1_mutinybim" | "iso_a2_mutinybim" | "iso_a3_mutinybim" | "iso_a4_mutinybim";
+  readonly scale?: number;
+  readonly crop?: { readonly min: { readonly x: Measure; readonly y: Measure }; readonly max: { readonly x: Measure; readonly y: Measure } };
+  readonly sheetId?: string;
+  readonly planViewId?: string;
+  readonly scheduleViewId?: string;
+}
+export interface LayoutPointsSheetResult {
+  readonly sheetId: string;
+  readonly planViewId: string;
+  readonly scheduleViewId: string;
+  readonly pointCount: number;
+  readonly basis: string;
+  readonly unit: "m" | "ft" | "ftUS";
+  readonly revision: number;
   readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
@@ -12761,7 +12956,7 @@ export interface ExportModelSpec {
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
   readonly zip?: boolean;
-  /** Format "layout-points-csv" only: the result of documents.layoutPoints, or its points. */
+  /** Format "layout-points-csv", "layout-points-dxf", or "layout-points-landxml" only: the result of documents.layoutPoints, or its points. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
   readonly columns?: "northing_easting" | "easting_northing";

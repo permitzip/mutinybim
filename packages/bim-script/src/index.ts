@@ -297,6 +297,44 @@ export * from "./standard-notes";
 export type { HandoffSnapshot, HandoffSourcePin, HandoffSourceReceipt, HandoffValue } from "./handoff-evidence";
 
 export type { NativeSubsystemAssembly, NativeSubsystemAssemblyReceipt } from "@permitzip/bim-kernel";
+export {
+  matchOntologyAliases,
+  ONTOLOGY_GRAPH_FORMAT,
+  ONTOLOGY_SCHEMA_VERSION,
+  ontologySchemaTable,
+  parseOntologyGraphExport,
+  type ChangeImpactSpec,
+  type OntologyGraphSpec,
+} from "./kit-ontology";
+export type {
+  KnownOntologyNodeType,
+  KnownOntologyPredicate,
+  OntologyAliasMatch,
+  OntologyChangeImpactSummary,
+  OntologyCoverage,
+  OntologyDerivedRuleDef,
+  OntologyDirection,
+  OntologyEdge,
+  OntologyEdgeProvenance,
+  OntologyEvidenceRef,
+  OntologyExternalMapping,
+  OntologyGraphExport,
+  OntologyImpactItem,
+  OntologyMappingFidelity,
+  OntologyMissingLink,
+  OntologyNode,
+  OntologyNodeType,
+  OntologyNodeTypeDef,
+  OntologyPath,
+  OntologyPathStep,
+  OntologyPredicate,
+  OntologyPredicateDef,
+  OntologyQuantity,
+  OntologySchemaTable,
+  OntologyTruncation,
+  OntologyUnsupportedItem,
+  ParseOntologyExportResult,
+} from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).

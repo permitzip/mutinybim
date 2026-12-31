@@ -67,6 +67,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.checkOperations`](#checkscheckoperations): Check saved operations against the current model using exact continuous 3D swept-volume collision tests along every straight move segment (catching obstacles halfway along a step even when both endpoints are clear).
 - [`checks.listOperations`](#checkslistoperations): List every saved 3D move operation stored on placed parts in the model, or filter to one partId.
 - [`checks.removeOperation`](#checksremoveoperation): Remove a saved operation by its operationId from a placed part.
+- [`checks.ontologySchema`](#checksontologyschema): Return the versioned MutinyBIM engineering ontology schema table (`mutinybim.ontology/1`): 17 node types, 15 directed predicates (`feeds`, `serves`, `contains`, `hosts`, `passes_through`, `part_of`, `measures_at`, `applies_to`, `references`, `answers`, `cites`, `shows`, `performed`, `generated`, `includes`), inverses, source fields, named derivation rules, extension pattern, and exact/approximate/unmapped comparisons with Brick, Google Digital Buildings, and W3C PROV-O.
+- [`checks.ontologyGraph`](#checksontologygraph): Run a bounded, read-only engineering ontology graph query over authoritative native records (`mutinybim.ontology-graph/1`).
+- [`checks.changeImpact`](#checkschangeimpact): Run a bounded, read-only change-impact query answering which openings, runs, equipment, systems, zones, spaces, sensors, candidate requirements, coordination questions, engineering decisions, and drawing sheets to check if target elements move or change, and how each link is known (`recorded` vs `derived` rule).
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
 - [`checks.groupedClashReport`](#checksgroupedclashreport): Read-only lint findings on the script's native working model, grouped by rule and level.
 - [`checks.findingLedger`](#checksfindingledger): The finding ledger for some elements, read-only (#2261): each finding about them (clashes checked near them, the model's own sources such as blocking open questions and requirements, and every decision on file that names them), where it stands on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version` for a decision on an older check version, `lapsed`), who decided, when and why, a `retracted` field when the latest decision took an earlier one back (the finding reads open again), and the questions and determinations it links to: an RFI its decision's reason cites by number or id (whole word), one linked by a typed link to `{ kind: "finding", id }`, and a determination linked to a cited question. `found` is true when a source reported it this run, false when its source was read and didn't, null when its source wasn't read. `sources` picks source ids (`"lint_rule"` is the clash check; an unknown id is refused); `open: true` keeps only those still needing someone.
@@ -3238,6 +3241,92 @@ export default defineScript({
     if (!entry) { ctx.report("removed operation", "No saved operations in this model yet."); return; }
     checks.removeOperation(ctx, entry.partId, entry.operation.id);
     ctx.label("Remove saved operation");
+  },
+});
+```
+
+</details>
+
+## checks.ontologySchema
+
+Return the versioned MutinyBIM engineering ontology schema table (`mutinybim.ontology/1`): 17 node types, 15 directed predicates (`feeds`, `serves`, `contains`, `hosts`, `passes_through`, `part_of`, `measures_at`, `applies_to`, `references`, `answers`, `cites`, `shows`, `performed`, `generated`, `includes`), inverses, source fields, named derivation rules, extension pattern, and exact/approximate/unmapped comparisons with Brick, Google Digital Buildings, and W3C PROV-O.
+
+```ts
+ontologySchema(): OntologySchemaTable
+```
+
+Topics: ontology, engineering ontology, schema, predicates, Brick, Digital Buildings, PROV-O, knowledge graph, vocabulary, provenance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const schema = checks.ontologySchema();
+    ctx.report("ontology schema", { version: schema.schemaVersion, format: schema.exportFormat, predicates: schema.predicates.map((p) => p.id) });
+  },
+});
+```
+
+</details>
+
+## checks.ontologyGraph
+
+Run a bounded, read-only engineering ontology graph query over authoritative native records (`mutinybim.ontology-graph/1`). Supports forward, reverse, or bidirectional traversal from native element IDs or exact recorded portable aliases (`ifc:*`, `linked:*`, `external:*`), applies fail-closed caller visibility before traversal, marks every edge as `recorded` or `derived` (with named rule), detects cycles, and returns paths, model/branch/revision, evidence references, coverage, and truncation metadata. Never guesses topology from display names or proximity.
+
+```ts
+ontologyGraph(ctx: ScriptContext, spec?: OntologyGraphSpec): OntologyGraphExport
+```
+
+Topics: ontology, ontology graph, BIM graph, graph query, portable JSON, forward traversal, reverse traversal, provenance, aliases, evidence, feeds, serves, passes_through, Brick, PROV-O, visibility
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const wall = ctx.model.ofKind("wall")[0];
+    if (!wall) { ctx.report("ontology graph", "No walls in slice."); return; }
+    const g = checks.ontologyGraph(ctx, { startIds: [wall.id], direction: "both", maxDepth: 4, maxNodes: 40, maxEdges: 60, maxPaths: 20 });
+    ctx.report("ontology graph", { format: g.format, model: g.model, coverage: g.coverage, truncation: g.truncation, pathCount: g.paths.length });
+  },
+});
+```
+
+</details>
+
+## checks.changeImpact
+
+Run a bounded, read-only change-impact query answering which openings, runs, equipment, systems, zones, spaces, sensors, candidate requirements, coordination questions, engineering decisions, and drawing sheets to check if target elements move or change, and how each link is known (`recorded` vs `derived` rule). Applies fail-closed caller visibility before traversal, matches `elementCoordinationTrace` and `coordinationRecordsForSheet` for affected sheets and decisions, surfaces missing links and disconnected targets, and returns portable `mutinybim.ontology-graph/1` JSON.
+
+```ts
+changeImpact(ctx: ScriptContext, spec: ChangeImpactSpec): OntologyGraphExport
+```
+
+Topics: change impact, move wall, impact analysis, affected sheets, affected decisions, affected spaces, affected ducts, ontology, provenance, missing links, traceability, what breaks if I move
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const op = ctx.model.ofKind("opening")[0];
+    const target = op && typeof op.hostId === "string" ? op.hostId : ctx.model.ofKind("wall")[0]?.id;
+    if (!target) { ctx.report("change impact", "No wall target in slice."); return; }
+    const report = checks.changeImpact(ctx, { targetIds: [target], maxDepth: 6, maxNodes: 40, maxEdges: 60, maxPaths: 20 });
+    ctx.report("change impact", { format: report.format, model: report.model, impact: report.impact, coverage: report.coverage, truncation: report.truncation });
   },
 });
 ```

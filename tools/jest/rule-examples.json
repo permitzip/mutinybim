@@ -550,5 +550,8 @@
   ],
   "packages/bim-lint/__tests__/saved-operations.test.ts": [
     "saved-operation-blocked"
+  ],
+  "packages/bim-script/__tests__/serviceability-policy-context.test.ts": [
+    "struct.beam_serviceability"
   ]
 }
