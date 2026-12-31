@@ -17349,6 +17349,139 @@ export interface FireHydraulicsBlockSpec {
   readonly id?: string;
   readonly textSize?: Measure;
 }
+export type AcidNeutralizationMode = "central_basin" | "point_of_use";
+export interface AcidNeutralizationSpec {
+  readonly system_mode?: AcidNeutralizationMode;
+  readonly design_flow_gpm?: number;
+  readonly lab_sink_count?: number;
+  readonly lab_sink_flow_gpm?: number;
+  readonly cup_sink_count?: number;
+  readonly fume_hood_sink_count?: number;
+  readonly glassware_washer_count?: number;
+  readonly diversity_factor?: number;
+  readonly simultaneous_use_factor?: number;
+  readonly influent_ph?: number;
+  readonly target_min_effluent_ph?: number;
+  readonly min_contact_time_min?: number;
+  readonly daily_acid_waste_gal?: number;
+  readonly operating_hours_per_day?: number;
+  readonly duty_cycle?: number;
+  readonly operating_days_per_year?: number;
+  readonly limestone_purity_pct?: number;
+  readonly chip_size_in?: number;
+  readonly limestone_bed_void_fraction?: number;
+  readonly limestone_fill_fraction?: number;
+  readonly limestone_bulk_density_lb_per_ft3?: number;
+  readonly provided_tank_gal?: number;
+  readonly vent_diameter_in?: number;
+}
+export interface AcidNeutralizationFlowOutput {
+  readonly flowSource: "explicit" | "fixtures";
+  readonly labSinkCount: number;
+  readonly labSinkFlowGpm: number;
+  readonly cupSinkCount: number;
+  readonly fumeHoodSinkCount: number;
+  readonly glasswareWasherCount: number;
+  readonly totalFixtureCount: number;
+  readonly totalDfu: number;
+  readonly connectedFlowGpm: number;
+  readonly diversityFactor: number;
+  readonly designFlowGpm: number;
+  readonly dailyAcidWasteGal: number;
+  readonly dailyWasteSource: "explicit" | "derived";
+  readonly operatingHoursPerDay: number;
+  readonly dutyCycle: number;
+  readonly operatingDaysPerYear: number;
+}
+export interface AcidNeutralizationSizingOutput {
+  readonly systemMode: AcidNeutralizationMode;
+  readonly influentPh: number;
+  readonly targetMinEffluentPh: number;
+  readonly acidStrengthBand: "strong" | "moderate" | "weak";
+  readonly minContactTimeMin: number;
+  readonly contactTimeSource: "override" | "aspe_ph_band";
+  readonly limestoneFillFraction: number;
+  readonly limestoneBedVoidFraction: number;
+  readonly effectiveVoidRatio: number;
+  readonly requiredVoidVolumeGal: number;
+  readonly requiredHrtTankGal: number;
+  readonly aspeSinkTableGal: number;
+  readonly governingCriterion: "hrt" | "aspe_sink_table";
+  readonly requiredGrossTankGal: number;
+  readonly recommendedTankGal: number | null;
+  readonly providedTankGal: number | null;
+  readonly evaluatedTankGal: number;
+  readonly actualVoidVolumeGal: number;
+  readonly actualContactTimeMin: number;
+  readonly estimatedEffluentPh: number;
+}
+export interface AcidNeutralizationLimestoneOutput {
+  readonly purityPct: number;
+  readonly chipSizeIn: number;
+  readonly bulkDensityLbPerFt3: number;
+  readonly bedVolumeGal: number;
+  readonly bedVolumeFt3: number;
+  readonly initialChargeLb: number;
+  readonly effectiveCaco3Lb: number;
+  readonly influentHPlusMolPerL: number;
+  readonly dailyHEquivalents: number;
+  readonly dailyLimestoneLb: number;
+  readonly annualLimestoneLb: number;
+  readonly depletableChargeLb: number;
+  readonly rechargeIntervalMonths: number;
+}
+export interface AcidNeutralizationComplianceOutput {
+  readonly minVentDiameterIn: number;
+  readonly ventDiameterIn: number;
+  readonly ventAssumedDefault: boolean;
+  readonly phMonitoringPortRequired: boolean;
+  readonly pipingMaterialNote: string;
+  readonly volumeOk: boolean;
+  readonly contactTimeOk: boolean;
+  readonly limestonePurityOk: boolean;
+  readonly ventOk: boolean;
+  readonly effluentPhOk: boolean;
+  readonly overallPass: boolean;
+  readonly status: "PASS" | "FAIL";
+}
+export interface AcidNeutralizationResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly overallPass: boolean;
+  readonly designFlowGpm: number;
+  readonly minContactTimeMin: number;
+  readonly actualContactTimeMin: number;
+  readonly requiredGrossTankGal: number;
+  readonly recommendedTankGal: number | null;
+  readonly evaluatedTankGal: number;
+  readonly initialLimestoneChargeLb: number;
+  readonly annualLimestoneLb: number;
+  readonly rechargeIntervalMonths: number;
+  readonly estimatedEffluentPh: number;
+  readonly phMonitoringPortRequired: boolean;
+  readonly flow: AcidNeutralizationFlowOutput;
+  readonly sizing: AcidNeutralizationSizingOutput;
+  readonly limestone: AcidNeutralizationLimestoneOutput;
+  readonly compliance: AcidNeutralizationComplianceOutput;
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface AcidNeutralizationBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: AcidNeutralizationSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface AcidNeutralizationBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.acid_neutralization";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: AcidNeutralizationResult;
+}
+
 export interface FireHydraulicsBlockResult {
   readonly itemId: string;
   readonly template: "plumbing.fire_hydraulics";

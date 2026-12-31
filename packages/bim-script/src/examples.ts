@@ -4649,6 +4649,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "acid-neutralization-sizing",
+    title: "Laboratory acid waste neutralization basin sizing and live sheet blocks (IPC §803.2)",
+    builds: "Sizes and verifies two laboratory acid waste neutralization basins — ANT-1 (Teaching Chemistry Lab 500 gal central HDPE basin, PASS) and ANT-2 (High-Strength Research Lab 250 gal existing basin audit vs 1,500 gal required, FAIL) — via plumbing.acidNeutralizationBlock and places both live calculation blocks side-by-side on sheet P-512 with a Provenance Storybook note.",
+    topics: ["acid neutralization", "neutralization basin", "limestone chip", "lab acid waste", "corrosive waste", "ipc 803.2", "effluent ph", "hydraulic retention time", "calcium carbonate", "live block", "P-512"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));
