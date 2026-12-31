@@ -88,11 +88,14 @@ export function parseStructuredBlockTable(rawText: string, explicitTitle?: strin
   const footnotes: string[] = [];
 
   for (const line of rawLines.slice(headerIdx + 1)) {
-    if (/^Section:\s+/i.test(line) && summaryLines.length === 0 && statusLines.length === 0 && footnotes.length === 0) {
+    // A single-column note can itself start with "Section:" or contain a pipe.
+    // Its final delimiter belongs to the table, the rest belongs to the cell.
+    const singleCell = activeSection?.headers.length === 1 && line.endsWith("|");
+    if (!singleCell && /^Section:\s+/i.test(line) && summaryLines.length === 0 && statusLines.length === 0 && footnotes.length === 0) {
       activeSection = { title: line.replace(/^Section:\s+/i, "").trim(), headers: [], rows: [] };
       sections.push(activeSection);
     } else if (activeSection && hasDelimiter(line) && summaryLines.length === 0 && statusLines.length === 0 && footnotes.length === 0) {
-      const cells = splitRowCells(line);
+      const cells = singleCell ? [line.slice(0, -1).trim()] : splitRowCells(line);
       if (activeSection.headers.length === 0) {
         activeSection.headers = cells;
       } else {

@@ -15,7 +15,7 @@ const print = (sections: CalcSheetSpec["sections"]): string => {
   if ("refused" in ev) throw new Error(ev.refused);
   return renderCalcSheet(spec, ev).text;
 };
-const NOTES = { title: "Notes", headers: ["Note"], rows: [["The flange is not braced"], ["Result: this is a note, not the answer"], [""]] };
+const NOTES = { title: "Notes", headers: ["Note"], rows: [["The flange is not braced"], ["Section: 4.2 | verify connection"], ["A | B"], ["Result: this is a note, not the answer"], [""]] };
 const SIZES = { title: "Sizes", headers: ["Size", "Weight"], rows: [["A", "2 lb"]] };
 
 it("keeps a section of one column, and what follows it, in the table it prints", () => {
