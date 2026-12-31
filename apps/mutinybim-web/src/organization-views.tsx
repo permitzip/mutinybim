@@ -45,6 +45,7 @@ export function Organizations({ directory, actor, confirmed, mail }: {
           <CardDescription>{count(g)} · You’re {g.role === "owner" ? "the owner" : can(g, "admin") ? "an admin" : g.role === "manager" ? "a manager" : "a member"}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
+          {can(g, "admin") && <Button asChild variant="outline" size="sm"><a href={`/meet/settings?team=${g.id}`}>Meeting defaults and branding</a></Button>}
           {g.policy !== undefined && <RoleSettings group={g} confirmed={confirmed} hybrid={members.some(legacyPublisher)} />}
           {can(g, "invite") && confirmed && <form method="post" action="/organizations" className={list}>
             <input type="hidden" name="team" value={g.id} />
@@ -139,7 +140,8 @@ const explanations = {
   invite: "Losing this permission cancels pending invitations sent by that person.",
   remove: "Only the owner can remove admins. Only the owner or an admin can remove managers or people with extra permissions.",
   share: "Change or stop access to models whose owners delegated sharing.",
-  publish: "People can publish their own shared models. Turning this off hides existing company showcases. Restoring it can make them public again.",
+  publish: "Publish models you own and have shared with this company. Turning this off hides existing company showcases. Restoring it can make them public again.",
+  covers: "Change the cover image on publicly listed company showcases, even with view-only access to the shared model. This does not grant editing, publishing or withdrawal rights.",
 };
 
 function legacyPublisher(member: Member) {
@@ -200,6 +202,7 @@ function RoleSettings({ group, confirmed, hybrid }: { group: Organization; confi
     <input type="hidden" name="team" value={group.id} />
     <input type="hidden" name="previous" value={JSON.stringify(group.policy)} />
     {roles.map((role) => <input key={role} type="hidden" name="includedRole" value={role} />)}
+    {rows.map((task) => <input key={task} type="hidden" name="includedCapability" value={task} />)}
     {content}
     <div><Button type="submit">Save role permissions</Button></div>
   </form>;

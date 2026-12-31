@@ -33,6 +33,8 @@ export interface MutinyIo {
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
   /** Publish complete bytes at a new path only. False if a file already occupies it. */
   writeNewFile?(path: string, bytes: Uint8Array): Promise<boolean>;
+  /** Exclusively create a private record. Keep its handle until close and flush each entry. */
+  openRecordFile?(path: string): Promise<{ append(bytes: Uint8Array): Promise<void>; close(): Promise<void> } | null>;
   stdout(text: string): void;
   stderr(text: string): void;
   /** The repository the local script runner runs scripts from (its kit and loader). */
@@ -115,12 +117,14 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 review exact local source mounts and reversible aliases
   schedule gantt <file.xlsx> --layout <file.json> [--out <review.json>] [--evidence <cells.json>] [--json]
                                                 read styled planned bands and cite their workbook cells, without editing a model
+  evidence <model> <record> [--asset <ref>=<file> ...] [--json]
+                                                list cited evidence for a record and verify/open local exact sources without editing the model
   review drawings <retained.model.json> <current.model.json>
     --retained-dxf <file.dxf> --retained-dxf-id <id> --retained-pdf <file.pdf> --retained-pdf-id <id>
     --current-dxf <file.dxf> --current-dxf-id <id> --current-pdf <file.pdf> --current-pdf-id <id>
                                                 reopen exact originals and pinned PDF pages without editing or copying any file
   plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>]
-  pack help                                     make a data pack: init, test, build, key, sign (ML-DSA-87), verify, publish
+  pack help                                     make, verify, publish and search data packs: init, test, build, key, sign (ML-DSA-87), verify, publish, search
   template help                                 preview a value-free reference template or scaffold a new workspace
   variants help                                prepare two restricted review PDFs from one retained snapshot
   intake help                                   read the project intake board or preview a discipline brief
@@ -128,11 +132,14 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 the core tool server over stdio (or --http): on <file> (saves changes back),
                                                 or on an in-memory starter model when no file is given; \`mutiny mcp --help\` for options
   agent "<task>" --model-server ws://host:port/sync --model <id> [--endpoint <ai-endpoint.json>] [--approve ask|checks]
-    [--max-steps n]                             an AI works on a running model through the core tools; keys come from
-                                                the environment variable the endpoint file names; ask: you approve each edit
+    [--max-steps n] [--record <file>]            an AI works on a running model through the core tools; --record appends
+                                                the run incrementally (pre-apply flushed, secrets removed)
+  agent show <file> [--json]                    display a recorded agent run (complete or partial/interrupted)
+  agent replay <file> --model-server ws://host:port/sync --model <id> [--approve ask|checks|never] [--record <out>]
+                                                replay recorded AI replies offline and report any tool answer diffs
   audience-preflight <request.json> [--receipt <digest> --out <new-local-dir>]
   title-block-review <original.pdf> --expect <review.json>
-  conformance --profile pack|kit|interchange [--target <path>] [--only <name,name>]
+  conformance --profile pack|kit|interchange|protocol [--target <path|ws-url>] [--only <name,name>]
                                                 the conformance suite: one result per check, exit 1 on any failure
   examples                                      the example scripts \`new --example\` and \`run\` take`;
 
@@ -727,12 +734,19 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
       if (rest[0] !== "gantt") throw new UsageError("Use mutiny schedule gantt.");
       return await (await import("./styled-gantt")).runStyledGanttCommand(rest.slice(1), io);
     }
+    if (command === "evidence") {
+      if (rest[0] === "help" || rest[0] === "--help" || rest[0] === "-h") {
+        io.stdout("usage: mutiny evidence <model> <record> [--asset <ref>=<file> ...] [--json]\n");
+        return 0;
+      }
+      return await (await import("./record-evidence")).runEvidenceCommand(rest, io);
+    }
     if (command === "mcp" && (rest[0] === "help" || rest[0] === "--help" || rest[0] === "-h")) {
       io.stdout(MCP_USAGE);
       return 0;
     }
     if (command === "mcp") return await cmdMcp(io, rest);
-    if (command === "agent") await prepareModel();
+    if (command === "agent" && rest[0] !== "show") await prepareModel();
     if (command === "agent") {
       const { AgentRefusal, AgentUsageError, runAgentCommand } = await import("./agent-command");
       try {

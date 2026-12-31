@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { randomUUID } from "node:crypto";
 import { openDb } from "../src/db";
-import { can, roleOf, type RolePolicy } from "../src/organization-permissions";
+import { can, permissions, roleOf, type RolePolicy } from "../src/organization-permissions";
 import { canRepresent, Showcases } from "../src/showcases";
 
 const team = randomUUID();
@@ -35,6 +35,30 @@ async function studio() {
   return { db, change, read, alex: { ...target("alex"), previous: "member:admin" }, bea: target("bea") };
 }
 
+test("cover management is opt-in for every non-owner role and independent of publishing", async () => {
+  const { db, change, read } = await studio();
+  try {
+    const member = async (id: string) => (await read(id)).groups[0]!;
+    expect(can(await member("owner"), "covers")).toBe(true);
+    expect(can(await member("alex"), "covers")).toBe(false);
+    expect(can(await member("bea"), "covers")).toBe(false);
+    expect(can({ role: "manager", rights: [], policy: null }, "covers")).toBe(false);
+    expect(can({ role: "manager", rights: ["admin"], policy: null }, "covers")).toBe(false);
+    expect(permissions.safeParse(["covers"]).success).toBe(false);
+    const custom: RolePolicy = { admin: ["publish"], manager: [], member: ["covers"] };
+    const save = { action: "roles", team, previous: null, policy: custom } as const;
+    expect(await change("alex", save)).toBe(false);
+    expect(await change("owner", save)).toBe(true);
+    expect(can(await member("owner"), "covers")).toBe(true);
+    expect(can(await member("alex"), "covers")).toBe(false);
+    expect(can(await member("bea"), "covers")).toBe(true);
+    expect(can(await member("bea"), "publish")).toBe(false);
+    expect(can({ role: null, rights: [], policy: custom }, "covers")).toBe(false);
+    expect(await change("owner", { ...save, previous: custom, policy })).toBe(true);
+    expect(can(await member("bea"), "covers")).toBe(false);
+  } finally { await db.close(); }
+});
+
 test("only the owner can set role permissions, and the change cancels invitations and invalidates stale forms", async () => {
   const { db, change, read, alex, bea } = await studio();
   try {
@@ -53,7 +77,7 @@ test("only the owner can set role permissions, and the change cancels invitation
     expect(await change("alex", { action: "assignRole", ...bea, role: "admin", policy })).toBe(false);
     expect(await change("alex", { action: "remove", ...bea })).toBe(false);
     expect(await change("alex", { action: "assignRole", ...bea, role: "manager", policy })).toBe(true);
-    const [manager] = (await read("bea")).groups;
+    const manager = (await read("bea")).groups[0]!;
     expect(can(manager, "share")).toBe(true);
     expect(can(manager, "invite")).toBe(false);
     expect(can(manager, "publish")).toBe(false);
@@ -64,14 +88,14 @@ test("individual grants never silently assign a publishing role and an explicit 
   const { db, change, read, bea } = await studio();
   try {
     expect(await change("alex", { action: "permissions", ...bea, rights: ["invite", "remove"], policy: null })).toBe(true);
-    const [member] = (await read("bea")).groups;
+    const member = (await read("bea")).groups[0]!;
     expect(roleOf(member)).toBe("member");
     expect(can(member, "invite")).toBe(true);
     expect(can(member, "publish")).toBe(false);
     const assign = { action: "assignRole", ...bea, role: "admin", policy: null } as const;
     expect(await change("owner", assign)).toBe(false);
     expect(await change("owner", { ...assign, previous: "member:invite,remove" })).toBe(true);
-    expect((await read("bea")).groups[0].rights).toEqual(["admin"]);
+    expect((await read("bea")).groups[0]!.rights).toEqual(["admin"]);
   } finally { await db.close(); }
 });
 
@@ -81,7 +105,7 @@ test("unchecking publish removes a shared model from both catalogs and stops the
   try {
     const model = "m-studio";
     await db.createModel({ id: model, ownerId: "alex", name: "Workshop" });
-    const group = async () => (await read("alex", model)).groups[0];
+    const group = async () => (await read("alex", model)).groups[0]!;
     expect(await change("owner", { action: "roles", team, previous: null, policy })).toBe(true);
     expect(canRepresent(await group())).toBe(false);
     expect(await change("alex", { action: "share", model, team, grant: "view", previous: null })).toBe(true);

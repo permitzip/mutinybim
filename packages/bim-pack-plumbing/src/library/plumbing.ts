@@ -1,5 +1,5 @@
 import { connectionTypeSchema, type ConnectionFieldValue, type ConnectionTypeEntry, type ConnectionTypeInput } from "@permitzip/bim-kernel";
-import type { Dim, ParamDef, PartCategory, PartConnector, PartTypeDefinition, SystemKind, LibraryEntry } from "@permitzip/bim-kernel";
+import type { Dim, ParamDef, ParamValue, PartCategory, PartConnector, PartTypeDefinition, SystemKind, LibraryEntry } from "@permitzip/bim-kernel";
 import { customPartProfile, defaultPlumbingMaterialId } from "./plumbing-parts-detail";
 type GeometryPrimitive = PartTypeDefinition["geometry"][number];
 
@@ -105,6 +105,7 @@ const half = (name: string): Dim => ({ param: name, scale: 0.5 });
 const neg = (name: string): Dim => ({ param: name, scale: -0.5 });
 const len = (name: string, label: string): ParamDef => ({ name, label, kind: "length", unit: "mm", min: 0 });
 const txt = (name: string, label: string): ParamDef => ({ name, label, kind: "text" });
+const bool = (name: string, label: string): ParamDef => ({ name, label, kind: "boolean" });
 
 interface FixtureSpec {
   readonly slug: string;
@@ -120,6 +121,8 @@ interface FixtureSpec {
   readonly inlineKind?: SystemKind;
   readonly heaterKind?: "tank" | "gas_tankless" | "electric_tankless";
   readonly symbol?: "rect" | "circle";
+  /** True when the starter fixture or appliance discharges by pumping action (IPC 706.3). */
+  readonly pumpedDischarge?: boolean;
 }
 
 /**
@@ -187,13 +190,15 @@ function fixture(spec: FixtureSpec, version: string): LibraryEntry {
     ...(custom?.extraParams ?? []),
   ];
   if (spec.heaterKind) typeParams.push(txt("heater_kind", "Water heater kind"));
-  const typeValues: Record<string, number | string> = {
+  if (spec.pumpedDischarge) typeParams.push(bool("pumped_discharge", "Pumped discharge"));
+  const typeValues: Record<string, ParamValue> = {
     width: w * IN,
     depth: d * IN,
     height: h * IN,
     connection_size: (spec.pipeIn ?? 0.5) * IN,
     default_connection_type: spec.starter,
     material_id: materialId,
+    ...(spec.pumpedDischarge ? { pumped_discharge: true } : {}),
     ...(custom?.extraValues ?? {}),
   };
   const starterEntry = PLUMBING_STARTER_CONNECTION_TYPES.find((t) => t.designator === spec.starter);
@@ -256,7 +261,7 @@ const FIXTURES: readonly FixtureSpec[] = [
   { slug: "hose-bibb", familyName: "Hose bibb", typeName: '3/4"', category: "plumbing_fixture", starter: "HB", ports: ["cw"], size: [4, 4, 4], pipeIn: 0.75, symbol: "circle" },
   { slug: "drinking-fountain", familyName: "Drinking fountain", typeName: "Bi-level", category: "plumbing_fixture", starter: "DF", ports: ["cw", "w", "v"], size: [38, 18, 36], pipeIn: 1.25 },
   { slug: "ice-maker", familyName: "Ice maker", typeName: "Undercounter", category: "plumbing_fixture", starter: "IM", ports: ["cw"], size: [24, 24, 34] },
-  { slug: "dishwasher", familyName: "Dishwasher, commercial", typeName: "Door type", category: "plumbing_fixture", starter: "DW", ports: ["hw", "w", "power"], size: [26, 26, 60], pipeIn: 1.5 },
+  { slug: "dishwasher", familyName: "Dishwasher, commercial", typeName: "Door type", category: "plumbing_fixture", starter: "DW", ports: ["hw", "w", "power"], size: [26, 26, 60], pipeIn: 1.5, pumpedDischarge: true },
   { slug: "water-heater-tank", familyName: "Water heater, tank", typeName: "100 gal", category: "plumbing_fixture", starter: "WH-T", ports: ["cw", "hw", "hwr", "g"], size: [30, 30, 72], pipeIn: 1, heaterKind: "tank", symbol: "circle" },
   { slug: "water-heater-electric-tank", familyName: "Water heater, electric tank", typeName: "50 gal", category: "plumbing_fixture", starter: "WH-E", ports: ["cw", "hw", "power"], size: [22, 22, 60], pipeIn: 0.75, heaterKind: "tank", symbol: "circle" },
   { slug: "water-heater-gas-tankless", familyName: "Water heater, gas tankless", typeName: "Wall hung", category: "plumbing_fixture", starter: "WH-GT", ports: ["cw", "hw", "g"], size: [18, 10, 27], pipeIn: 0.75, heaterKind: "gas_tankless" },
@@ -286,7 +291,7 @@ const FIXTURES: readonly FixtureSpec[] = [
   { slug: "condensate-neutralizer", familyName: "Condensate neutralizer", typeName: "Inline 500 MBH", category: "pipe_accessory", starter: "CN", ports: ["in", "out"], size: [16, 4, 4], pipeIn: 0.75, inlineKind: "condensate" },
   { slug: "mixing-valve", familyName: "Thermostatic mixing valve", typeName: '1" master', category: "pipe_accessory", starter: "TMV", ports: ["cw", "hw", "out"], size: [10, 6, 9], pipeIn: 1, inlineKind: "domestic_hot_water" },
   { slug: "trap-primer", familyName: "Trap primer", typeName: '1/2" pressure-drop', category: "pipe_accessory", starter: "TP", ports: ["cw", "out"], size: [6, 4, 8], pipeIn: 0.5, inlineKind: "domestic_cold_water", symbol: "circle" },
-  { slug: "sump-pump", familyName: "Storm sump pump", typeName: "24\" basin, 40 gpm", category: "pipe_accessory", starter: "SP", ports: ["out", "v", "power"], size: [24, 24, 30], pipeIn: 2, inlineKind: "storm", symbol: "circle" },
+  { slug: "sump-pump", familyName: "Storm sump pump", typeName: "24\" basin, 40 gpm", category: "pipe_accessory", starter: "SP", ports: ["out", "v", "power"], size: [24, 24, 30], pipeIn: 2, inlineKind: "storm", symbol: "circle", pumpedDischarge: true },
   { slug: "dcva", familyName: "Backflow preventer, double check valve assembly", typeName: '2"', category: "pipe_accessory", starter: "DCVA", ports: ["in", "out"], size: [18, 6, 8], pipeIn: 2, inlineKind: "domestic_cold_water" },
   { slug: "pvb", familyName: "Backflow preventer, pressure vacuum breaker", typeName: '1"', category: "pipe_accessory", starter: "PVB", ports: ["in", "out"], size: [8, 5, 10], pipeIn: 1, inlineKind: "domestic_cold_water", symbol: "circle" },
 ];
@@ -296,7 +301,7 @@ const FIXTURES: readonly FixtureSpec[] = [
  * existing manhole or public sewer tie-in, a sewage ejector and a backwater
  * valve. Their values are instance parameters typed in Properties.
  */
-const DRAINAGE_ROLE: ParamDef = { name: "drainage_role", label: "Drainage role", kind: "choice", choices: ["sewer_connection", "sewage_pump", "backwater_valve"] };
+const DRAINAGE_ROLE: ParamDef = { name: "drainage_role", label: "Drainage role", kind: "choice", choices: ["sewer_connection", "drain_outfall", "sewage_pump", "backwater_valve"] };
 const num = (name: string, label: string, unit: ParamDef["unit"] = "none"): ParamDef => ({ name, label, kind: "number", unit, min: 0 });
 /** An elevation from project zero: below grade is negative, so no minimum. */
 const elevation = (name: string, label: string): ParamDef => ({ name, label, kind: "length", unit: "mm" });
@@ -366,8 +371,8 @@ function drainagePart(spec: DrainageSpec, version: string): LibraryEntry {
     typeName: spec.typeName,
     category: "pipe_accessory",
     description: "Starter part for the building sewer checks; type its elevations and ratings in Properties (verify for permit work).",
-    typeParams: [len("width", "Width"), len("depth", "Depth"), len("height", "Height"), len("connection_size", "Connection size"), DRAINAGE_ROLE, txt("material_id", "Material")],
-    typeValues: { width: w * IN, depth: d * IN, height: h * IN, connection_size: spec.pipeIn * IN, drainage_role: spec.role, material_id: "plumbing_gas.cast_iron_dwv" },
+    typeParams: [len("width", "Width"), len("depth", "Depth"), len("height", "Height"), len("connection_size", "Connection size"), DRAINAGE_ROLE, txt("material_id", "Material"), ...(spec.role === "sewage_pump" ? [bool("pumped_discharge", "Pumped discharge")] : [])],
+    typeValues: { width: w * IN, depth: d * IN, height: h * IN, connection_size: spec.pipeIn * IN, drainage_role: spec.role, material_id: "plumbing_gas.cast_iron_dwv", ...(spec.role === "sewage_pump" ? { pumped_discharge: true } : {}) },
     instanceParams: [txt("room", "Room"), ...spec.instanceParams],
     connectors: spec.role === "backwater_valve" ? [connector("in", inline), connector("out", inline)] : [connector("in", inline)],
     geometry,
@@ -376,6 +381,46 @@ function drainagePart(spec: DrainageSpec, version: string): LibraryEntry {
     source: { kind: "builtin", libraryVersion: version },
   };
   return { id: `builtin:plumbing-${spec.slug}@1`, definition };
+}
+
+/**
+ * A point-of-connection / outfall terminal where a drain leaves the building
+ * (to storm, to sewer, to an approved receptor, or to an existing connection).
+ * Accepts any gravity liquid drain service and pipe size on its `in` port, and
+ * registers as a gravity outfall for sizing, riser diagrams and open-end checks.
+ */
+function drainOutfall(version: string): LibraryEntry {
+  const definition: PartTypeDefinition = {
+    familyName: "Drain outfall",
+    typeName: "Point of connection",
+    category: "pipe_accessory",
+    description: "Point-of-connection / outfall terminal where a drain leaves the building (to storm, to sewer, to approved receptor, or to existing). Accepts any gravity drain service and size.",
+    typeParams: [len("width", "Width"), len("depth", "Depth"), len("height", "Height"), len("connection_size", "Connection size"), DRAINAGE_ROLE, txt("material_id", "Material")],
+    typeValues: { width: 8 * IN, depth: 8 * IN, height: 8 * IN, connection_size: 4 * IN, drainage_role: "drain_outfall", material_id: "plumbing_gas.cast_iron_dwv" },
+    instanceParams: [
+      txt("room", "Room"),
+      { name: "outfall_destination", label: "Outfall destination", kind: "choice", choices: ["to_storm", "to_sewer", "to_approved_receptor", "to_existing"], default: "to_existing" },
+      txt("outfall_label", "Outfall note (e.g. EX. 6\" STORM)"),
+      elevation("sewer_invert", "Outfall invert"),
+      elevation("sewer_rim", "Overflow / rim elevation"),
+      { name: "elevation_confidence", label: "Elevations are", kind: "choice", choices: ["verified", "assumed", "field_verify"] },
+    ],
+    connectors: [
+      { id: "in", label: "Drain inlet", domain: "pipe", systemKind: "sanitary", flowDirection: "in", position: [neg("width"), 0, 0], direction: [-1, 0, 0], shape: "round", diameter: p("connection_size"), endType: pipeEndTypeFor("sanitary") },
+    ],
+    geometry: [
+      { kind: "cylinder", center: [0, 0, 0], radius: { param: "width", scale: 0.42 }, height: { param: "width", scale: 0.5 }, axis: "x" },
+      { kind: "cylinder", center: [{ param: "width", scale: -0.35 }, 0, 0], radius: { param: "width", scale: 0.25 }, height: { param: "width", scale: 0.3 }, axis: "x" },
+    ],
+    symbol: [
+      { kind: "circle", center: [0, 0], radius: { param: "width", scale: 0.42 } },
+      { kind: "polyline", points: [[{ param: "width", scale: -0.45 }, 0], [{ param: "width", scale: 0.45 }, 0]], closed: false },
+      { kind: "polyline", points: [[{ param: "width", scale: 0.15 }, { param: "depth", scale: 0.28 }], [{ param: "width", scale: 0.45 }, 0], [{ param: "width", scale: 0.15 }, { param: "depth", scale: -0.28 }]], closed: false },
+    ],
+    tagFields: ["mark"],
+    source: { kind: "builtin", libraryVersion: version },
+  };
+  return { id: "builtin:plumbing-drain-outfall@1", definition };
 }
 
 /**
@@ -391,8 +436,8 @@ function condensatePump(version: string): LibraryEntry {
     typeName: "Generic, size and rating not selected",
     category: "pipe_accessory",
     description: "Generic, not a product. Its size and connections are placeholders. Type the lift and flow the job needs, then pick a pump rated for both. No rating is stated or checked here.",
-    typeParams: [len("width", "Width"), len("depth", "Depth"), len("height", "Height"), len("inlet_size", "Inlet connection"), len("discharge_size", "Discharge connection"), txt("accessory_role", "Accessory role"), txt("material_id", "Material")],
-    typeValues: { width: 12 * IN, depth: 6 * IN, height: 6 * IN, inlet_size: 0.75 * IN, discharge_size: 0.5 * IN, accessory_role: "condensate_pump", material_id: "plumbing_gas.pvc_white" },
+    typeParams: [len("width", "Width"), len("depth", "Depth"), len("height", "Height"), len("inlet_size", "Inlet connection"), len("discharge_size", "Discharge connection"), txt("accessory_role", "Accessory role"), txt("material_id", "Material"), bool("pumped_discharge", "Pumped discharge")],
+    typeValues: { width: 12 * IN, depth: 6 * IN, height: 6 * IN, inlet_size: 0.75 * IN, discharge_size: 0.5 * IN, accessory_role: "condensate_pump", material_id: "plumbing_gas.pvc_white", pumped_discharge: true },
     instanceParams: [
       txt("room", "Room"),
       txt("serves", "Serves"),
@@ -467,5 +512,5 @@ function legacyPlumbingStarterTypes(version: string): readonly LibraryEntry[] {
 }
 
 export function plumbingStarterTypes(version: string): LibraryEntry[] {
-  return [...FIXTURES.map((spec) => fixture(spec, version)), ...DRAINAGE.map((spec) => drainagePart(spec, version)), condensatePump(version), ...legacyPlumbingStarterTypes(version)];
+  return [...FIXTURES.map((spec) => fixture(spec, version)), ...DRAINAGE.map((spec) => drainagePart(spec, version)), drainOutfall(version), condensatePump(version), ...legacyPlumbingStarterTypes(version)];
 }
