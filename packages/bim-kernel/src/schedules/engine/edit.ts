@@ -91,6 +91,8 @@ function modelValue(type: FieldType, value: CellValue): { ok: true; value: Json 
   return { ok: true, value: text };
 }
 
+const MISSING_PART_TYPE_REFUSAL = "This part type is missing or deleted. Restore it or assign another type before editing.";
+
 function typeName(elements: Elements, typeId: string): string {
   const t = elements[typeId];
   if (t?.kind === "element_type") return t.name || typeId;
@@ -187,7 +189,7 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
     if (typeIds.length === 0) return { ok: false, reason: `"${type.label}" belongs to a part type, and this row has no part.` };
     const commands: Command[] = [];
     for (const typeId of typeIds) {
-      if (!livePartType(elements, { typeId })) return { ok: false, reason: "The part type is missing.", writeRefusal: true };
+      if (!livePartType(elements, { typeId })) return { ok: false, reason: MISSING_PART_TYPE_REFUSAL, writeRefusal: true };
       const representative = rowElements.find((el) => (el.kind === "part" && el.typeId === typeId) || (el.kind === "part_type" && el.id === typeId));
       if (!representative) continue;
       const c = commandFor(target, representative, v.value, "type");
@@ -218,7 +220,7 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
     // Use the same parameter rules as set_parameters, after conversion from SI.
     if (target.kind === "parameter" && el.kind === "part") {
       const partType = livePartType(elements, el);
-      if (!partType) return { ok: false, reason: "The part type is missing.", writeRefusal: true };
+      if (!partType) return { ok: false, reason: MISSING_PART_TYPE_REFUSAL, writeRefusal: true };
       if (typeof v.value !== "object") {
         const issue = instanceValueIssues(partType.definition, { [target.name]: v.value }).find((i) => i.field === target.name);
         if (issue) return { ok: false, reason: issue.message, writeRefusal: true };

@@ -293,8 +293,23 @@ class Planner {
   readonly fieldDeps: Array<NonNullable<PathReader["deps"]>> = [];
   /** Paths that read values no field declares, typed from the values when the schedule opened. */
   readonly stored = new Map<string, PathReader>();
-  readonly undeclaredParams = new Set<string>();
+  /** Parameters opened without a declaration: mapped to the categories that would declare them, or null for any category. */
+  readonly undeclaredParams = new Map<string, Set<string> | null>();
   coarse = false;
+
+  private noteUndeclared(r: PathReader): void {
+    const name = r.undeclaredParam;
+    if (!name) return;
+    const cats = r.undeclaredParamCategories;
+    if (!cats || cats.length === 0) {
+      this.undeclaredParams.set(name, null);
+      return;
+    }
+    const existing = this.undeclaredParams.get(name);
+    if (existing === null) return;
+    if (existing) for (const c of cats) existing.add(c);
+    else this.undeclaredParams.set(name, new Set(cats));
+  }
 
   constructor(
     readonly registry: Registry,
@@ -384,7 +399,7 @@ class Planner {
     if (r.coarse) this.coarse = true;
     if (r.deps) this.fieldDeps.push(r.deps);
     if (r.stored) this.stored.set(path, r);
-    if (r.undeclaredParam) this.undeclaredParams.add(r.undeclaredParam);
+    this.noteUndeclared(r);
     for (const s of r.steps) this.relationships.add(s.id);
     return r;
   }
@@ -405,7 +420,7 @@ class Planner {
       if (r?.coarse) this.coarse = true;
       if (r?.deps) this.fieldDeps.push(r.deps);
       if (r?.stored) this.stored.set(f, r);
-      if (r?.undeclaredParam) this.undeclaredParams.add(r.undeclaredParam);
+      if (r) this.noteUndeclared(r);
       for (const s of r?.steps ?? []) this.relationships.add(s.id);
     }
     return res.formula;
@@ -538,6 +553,7 @@ class Planner {
         continue;
       }
       if (r.coarse) this.coarse = true;
+      this.noteUndeclared(r);
       const t = r.type;
       childColumns.push({
         id: p,
@@ -725,7 +741,7 @@ class Session implements ScheduleSession {
   private readonly wide: { readonly kinds: ReadonlySet<string>; readonly connections: boolean; readonly any: boolean };
   private readonly sourceKinds: { readonly kinds: ReadonlySet<string>; readonly any: boolean };
   private readonly stored: ReadonlyMap<string, PathReader>;
-  private readonly undeclaredParams: ReadonlySet<string>;
+  private readonly undeclaredParams: ReadonlyMap<string, ReadonlySet<string> | null>;
   private readonly listsParts: boolean;
   private readonly profile: DisplayProfile;
   private readonly countColumn: number;
@@ -1206,7 +1222,9 @@ class Session implements ScheduleSession {
   // its membership read in the same index as filtered rows, so retyping or
   // removing the part also clears the dependency through unindexReads.
   private watchMissingType(el: BimElement): void {
-    if (el.kind !== "part" || !isLiveElement(el) || livePartType(this.elements, el)) return;
+    if (el.kind !== "part" || !isLiveElement(el)) return;
+    const type = livePartType(this.elements, el);
+    if (type && typeof type.definition === "object" && type.definition !== null) return;
     const reads = [el.typeId];
     this.excludedReads.set(el.id, reads);
     this.indexReads(el.id, reads);
@@ -1468,8 +1486,18 @@ class Session implements ScheduleSession {
       // A row patch cannot turn the placeholder text column into a quantity
       // or change its writer when a missing declaration becomes available.
       if (this.undeclaredParams.size && el?.kind === "part_type" && isLiveElement(el)) {
-        const declared = (p: { name: string }) => this.undeclaredParams.has(p.name);
-        if (el.definition.typeParams.some(declared) || el.definition.instanceParams.some(declared)) return true;
+        const def = el.definition;
+        if (typeof def === "object" && def !== null) {
+          const category = typeof def.category === "string" ? def.category : undefined;
+          const declared = (p: { name: string }) => {
+            const allowed = this.undeclaredParams.get(p.name);
+            return allowed !== undefined && (allowed === null || (category !== undefined && allowed.has(category)));
+          };
+          if (
+            (Array.isArray(def.typeParams) && def.typeParams.some(declared)) ||
+            (Array.isArray(def.instanceParams) && def.instanceParams.some(declared))
+          ) return true;
+        }
       }
       if (!this.stored.size || !el || (el.kind !== "element_type" && this.classFor(el, elements) === undefined)) return false;
       for (const [path, reader] of this.stored) if (!storedValueFits(reader, path, el, elements)) return true;

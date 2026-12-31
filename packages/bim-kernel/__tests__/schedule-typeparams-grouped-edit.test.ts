@@ -6,7 +6,12 @@
  * and grouped (`itemize: false`) schedule rows — including `<varies>` tracking,
  * paper rendering, incremental `RowPatch` parity, and single-step undo.
  */
+import { instancesOfChangedPartTypes } from "../src/elements/types";
+import { assetRegister, assetValuesOf } from "../src/qto/asset-register";
 import { billOfMaterials } from "../src/qto/bill-of-materials";
+import { longLeadTimeline, partOrderBy } from "../src/qto/long-lead-timeline";
+import { planFieldEdit } from "../src/schedules/engine/edit";
+import { submittalCoverage } from "../src/submittals/coverage";
 import { toSI } from "@permitzip/bim-units";
 import {
   asElementId,
@@ -349,6 +354,142 @@ describe("schedules with unavailable part types", () => {
     expect(filtered.rows().rowKeys).toEqual([]);
     filtered.apply({ model, revision: 1, changedIds: [type.id] });
     expect(filtered.rows().rowKeys).toEqual(["sd-1", "sd-2"]);
+  });
+
+  it("keeps asset, submittal, timeline, spatial and type-change reads aligned when a type is deleted or missing", () => {
+    const model = seedHarness().head;
+    const { "pt-troffer": type, ...rest } = model.elements;
+    const lamp = rest["lt-1"];
+    if (type?.kind !== "part_type" || lamp?.kind !== "part") throw new Error("Expected a lighting fixture");
+    const definition = {
+      ...type.definition,
+      typeMark: "LT-A",
+      typeValues: { ...type.definition.typeValues, lead_time_weeks: 4, lead_time_source: "Quote", manufacturer: "Acme", model: "L100" },
+    };
+    const live: ModelState["elements"] = { ...rest, [type.id]: { ...type, definition } };
+    const deletedType: typeof type = Object.assign({}, type, { definition, deleted: true });
+    const deleted: ModelState["elements"] = { ...rest, [type.id]: deletedType };
+    const registry = fieldProviderRegistry();
+    const spatial = ["type_name", "type_mark", "family"].map((path) => registry.field("mep.lighting_fixture", path));
+    expect(spatial.map((f) => f?.read?.(lamp, { elements: live }))).toEqual([expect.any(String), "LT-A", "Troffer"]);
+    expect(spatial.map((f) => f?.read?.(lamp, { elements: deleted }))).toEqual([null, null, null]);
+    expect(spatial.map((f) => f?.read?.(lamp, { elements: deleted }))).toEqual(spatial.map((f) => f?.read?.(lamp, { elements: rest })));
+
+    expect(assetValuesOf(live, lamp)).not.toBeNull();
+    expect(assetValuesOf(deleted, lamp)).toBeNull();
+    expect(assetValuesOf(rest, lamp)).toBeNull();
+
+    const liveAssets = assetRegister(live, { categories: ["lighting_fixture"] });
+    const deletedAssets = assetRegister(deleted, { categories: ["lighting_fixture"] });
+    const missingAssets = assetRegister(rest, { categories: ["lighting_fixture"] });
+    expect(liveAssets.rows).toHaveLength(2);
+    expect(deletedAssets.rows).toEqual([]);
+    expect(missingAssets.rows).toEqual([]);
+    expect(deletedAssets.problems).toEqual(expect.arrayContaining([
+      expect.objectContaining({ elementId: lamp.id, message: expect.stringMatching(/part type pt-troffer isn't in the model or was deleted/) }),
+    ]));
+    expect(missingAssets.problems).toEqual(deletedAssets.problems);
+
+    const covLive = submittalCoverage(live, { categories: ["lighting_fixture"] });
+    const covDeleted = submittalCoverage(deleted, { categories: ["lighting_fixture"] });
+    const covMissing = submittalCoverage(rest, { categories: ["lighting_fixture"] });
+    expect(covLive.entries).toHaveLength(1);
+    expect(covDeleted.entries).toEqual([]);
+    expect(covMissing.entries).toEqual([]);
+    expect(submittalCoverage(live, { elementIds: [lamp.id] }).entries[0]?.leadTime?.weeks).toBe(4);
+    expect(submittalCoverage(deleted, { elementIds: [lamp.id] }).entries[0]?.leadTime).toBeNull();
+    expect(submittalCoverage(rest, { elementIds: [lamp.id] }).entries[0]?.leadTime).toBeNull();
+
+    expect(longLeadTimeline(live, { longLeadOverWeeks: 2 }).rows).toHaveLength(1);
+    expect(longLeadTimeline(deleted, { longLeadOverWeeks: 2 }).rows).toEqual([]);
+    expect(longLeadTimeline(rest, { longLeadOverWeeks: 2 }).rows).toEqual([]);
+    expect(partOrderBy(deleted, lamp)).toBeNull();
+    expect(partOrderBy(rest, lamp)).toBeNull();
+
+    expect(instancesOfChangedPartTypes(live, deleted, [type.id]).map((p) => p.id).sort()).toEqual(["lt-1", "lt-2"]);
+    expect(instancesOfChangedPartTypes(deleted, live, [type.id]).map((p) => p.id).sort()).toEqual(["lt-1", "lt-2"]);
+  });
+
+  it("refuses schedule type-scope and direct set_parameters edits on a soft-deleted type and skips deleted peer param defs", () => {
+    const model = seedHarness().head;
+    const type = model.elements["pt-troffer"];
+    const lamp = model.elements["lt-1"];
+    const sdType = model.elements["pt-sd-24"];
+    if (type?.kind !== "part_type" || lamp?.kind !== "part" || sdType?.kind !== "part_type") {
+      throw new Error("Expected lighting and terminal fixtures");
+    }
+    const deletedDef = {
+      ...type.definition,
+      typeParams: [...type.definition.typeParams, { name: "shared_len", label: "Shared length", kind: "length" as const }],
+    };
+    const deletedType: typeof type = Object.assign({}, type, { definition: deletedDef, deleted: true });
+    const deletedElements = freezeElements({
+      ...model.elements,
+      [type.id]: deletedType,
+    });
+    const deletedModel: ModelState = { ...model, elements: deletedElements };
+    const { [type.id]: _gone, ...missingElements } = model.elements;
+
+    const typeField = { valueType: "text" as const, label: "FINISH", writer: { scope: "type" as const }, target: { kind: "parameter" as const, scope: "type" as const, name: "finish" } };
+    expect(planFieldEdit(deletedElements, [lamp], typeField, "White")).toMatchObject({ ok: false, writeRefusal: true, reason: expect.stringMatching(/missing or deleted/i) });
+    expect(planFieldEdit(missingElements, [lamp], typeField, "White")).toMatchObject({ ok: false, writeRefusal: true, reason: expect.stringMatching(/missing or deleted/i) });
+    expect(planFieldEdit(deletedElements, [deletedType], typeField, "White")).toMatchObject({ ok: false, writeRefusal: true, reason: expect.stringMatching(/missing or deleted/i) });
+
+    const req = (idempotencyKey: string, command: Command): CommandRequest => ({
+      idempotencyKey, baseRevision: deletedModel.revision, actor: ACTOR, command,
+    });
+    for (const [key, command] of [
+      ["type-via-part", { type: "set_parameters", id: lamp.id, scope: "type", values: { watts: 35 } }],
+      ["type-direct", { type: "set_parameters", id: type.id, scope: "type", values: { watts: 35 } }],
+      ["inst-via-part", { type: "set_parameters", id: lamp.id, scope: "instance", values: { mark: "L-9" } }],
+    ] as const) {
+      const result = planCommit(deletedModel, [], req(key, command), NOW);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.message).toMatch(/deleted/i);
+    }
+
+    // Adding shared_len on a live terminal type must not borrow kind "length" from the deleted lighting type.
+    const added = planCommit(deletedModel, [], req("peer-skip", { type: "set_parameters", id: sdType.id, scope: "type", values: { shared_len: 120 } }), NOW);
+    if (!added.ok) throw new Error(added.error.message);
+    const updatedSd = added.model.elements[sdType.id];
+    if (updatedSd?.kind !== "part_type") throw new Error("Expected updated terminal type");
+    expect(updatedSd.definition.typeParams.find((p) => p.name === "shared_len")?.kind).toBe("number");
+  });
+
+  it("scopes undeclared parameter reopens to matching categories, reopens gen.parts placeholders, and guards malformed definitions", () => {
+    const model = seedHarness().head;
+    const troffer = model.elements["pt-troffer"];
+    const sd = model.elements["pt-sd-24"];
+    if (troffer?.kind !== "part_type" || sd?.kind !== "part_type") throw new Error("Expected part types");
+
+    const lightingParam: ScheduleDefinitionV2 = {
+      ...def,
+      columns: [{ id: "shared_len", kind: "parameter", path: "shared_len" }],
+    };
+    const lightingSession = openSchedule(model, lightingParam, ctx);
+    const sdWithParam = {
+      ...sd,
+      definition: { ...sd.definition, typeParams: [...sd.definition.typeParams, { name: "shared_len", label: "Shared length", kind: "length" as const }] },
+    };
+    const trofferWithParam = {
+      ...troffer,
+      definition: { ...troffer.definition, typeParams: [...troffer.definition.typeParams, { name: "shared_len", label: "Shared length", kind: "length" as const }] },
+    };
+    const malformed = { ...troffer, definition: null } as unknown as typeof troffer;
+    expect(lightingSession.needsReopen?.({ model: { ...model, elements: { ...model.elements, [sd.id]: sdWithParam } }, revision: 1, changedIds: [sd.id] })).toBe(false);
+    expect(lightingSession.needsReopen?.({ model: { ...model, elements: { ...model.elements, [troffer.id]: malformed } }, revision: 1, changedIds: [troffer.id] })).toBe(false);
+    expect(lightingSession.needsReopen?.({ model: { ...model, elements: { ...model.elements, [troffer.id]: trofferWithParam } }, revision: 1, changedIds: [troffer.id] })).toBe(true);
+
+    const registry = builtinRegistryBuilder().addClass({
+      id: "gen.parts", label: "Parts", source: "builtin", discipline: "general", recognize: { elementKinds: ["part"] },
+    }).build();
+    const parts: ScheduleDefinitionV2 = {
+      ...def, source: { kind: "classes", classes: ["gen.parts"], includeSubclasses: false },
+      columns: [{ id: "finish", path: "finish", kind: "parameter" }],
+    };
+    const deletedSd = { ...model, elements: { ...model.elements, [sd.id]: { ...sd, deleted: true } } };
+    const partsSession = openSchedule(deletedSd, parts, { ...ctx, registry });
+    expect(partsSession.needsReopen?.({ model, revision: 1, changedIds: [sd.id] })).toBe(true);
   });
 });
 

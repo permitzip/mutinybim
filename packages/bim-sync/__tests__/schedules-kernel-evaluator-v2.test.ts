@@ -37,20 +37,31 @@ describe("kernelScheduleEvaluator on a v2 schedule view", () => {
     if (!placed.ok) throw new Error(placed.error.message);
     const { troffer, ...elements } = placed.model.elements;
     if (troffer?.kind !== "part_type") throw new Error("Missing lamp type");
-    const partial = { ...placed.model, elements };
-    const revision = asRevision(partial.revision + 1);
-    const restored = { ...placed.model, revision };
-    const change = { ...placed.changeset, revision, baseRevision: partial.revision, elements: [troffer] };
-    for (const field of ["mark", "lamp_width"]) {
-      const definition = scheduleV1ToV2({ category: "lighting_fixture", columns: [{ field }] });
-      const opened = kernelScheduleEvaluator().open(partial, { definition: { ...definition } });
-      if (!opened.ok) throw new Error(opened.message);
-      const { instance } = opened;
-      expect(instance.rows().rowKeys).toEqual([]);
-      const result = instance.apply(restored, [change]);
-      expect(instance.rows().rowKeys).toEqual(["lamp"]);
-      if (field === "mark") expect(result.kind).toBe("patch");
-      else expect(instance.rows().values.get(field)?.values[0]).toBeCloseTo(0.6);
+    const softDeleted = { ...troffer, deleted: true };
+    const modes = [
+      { mode: "hard", elements, removedIds: [troffer.id], changed: [troffer] },
+      { mode: "soft", elements: { ...elements, [troffer.id]: softDeleted }, removedIds: [] as typeof troffer.id[], changed: [troffer] },
+    ] as const;
+    for (const { elements: startElements, changed } of modes) {
+      const partial = { ...placed.model, elements: startElements };
+      const revision = asRevision(partial.revision + 1);
+      const restored = { ...placed.model, revision };
+      const change = { ...placed.changeset, revision, baseRevision: partial.revision, elements: [...changed] };
+      for (const field of ["mark", "lamp_width"]) {
+        const definition = scheduleV1ToV2({ category: "lighting_fixture", columns: [{ field }] });
+        const opened = kernelScheduleEvaluator().open(partial, { definition: { ...definition } });
+        if (!opened.ok) throw new Error(opened.message);
+        const { instance } = opened;
+        expect(instance.rows().rowKeys).toEqual([]);
+        const result = instance.apply(restored, [change]);
+        expect(instance.rows().rowKeys).toEqual(["lamp"]);
+        if (field === "mark") {
+          expect(result.kind).toBe("patch");
+        } else {
+          expect(result.kind).toBe("reset");
+          expect(instance.rows().values.get(field)?.values[0]).toBeCloseTo(0.6);
+        }
+      }
     }
   });
 

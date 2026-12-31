@@ -63,6 +63,8 @@ export interface PathReader {
   readonly stored?: StoredShape;
   /** A text column opened before any live part type declared this parameter. */
   readonly undeclaredParam?: string;
+  /** Part categories that can declare `undeclaredParam`; absent means any category. */
+  readonly undeclaredParamCategories?: readonly string[];
   /** Depends on model state no read set captures (v1 live electrical fields): every change re-reads it. */
   readonly coarse: boolean;
   /** The registry field's own rule for adding values across rows (`FieldDef.aggregation`); absent: the kind's. */
@@ -339,14 +341,18 @@ function paramPathReader(name: string, elements: Elements, categories?: Readonly
   return paramReaderFor(name, type);
 }
 
-function customTypeParamReader(name: string): PathReader {
+function customTypeParamReader(name: string, categories?: ReadonlySet<string>): PathReader {
   const type: FieldType = {
     valueType: "text",
     label: drawingCaps(name.replace(/_/g, " ")),
     writer: { scope: "type" },
     target: { kind: "parameter", scope: "type", name },
   };
-  return { ...paramReaderFor(name, type), undeclaredParam: name };
+  return {
+    ...paramReaderFor(name, type),
+    undeclaredParam: name,
+    ...(categories && categories.size > 0 ? { undeclaredParamCategories: [...categories] } : {}),
+  };
 }
 
 /**
@@ -531,6 +537,7 @@ function registryPathsOf(registry: Registry): ReadonlySet<string> {
 export class FieldReaders {
   private readonly cache = new Map<string, PathReader | null>();
   private readonly categoriesCache = new Map<string, ReadonlySet<string> | null>();
+  private readonly partClassCache = new Map<string, boolean>();
   private readonly shapes = new Map<string, ReadonlyMap<string, StoredShape>>();
   private readonly storedReaders = new Map<string, PathReader>();
   constructor(
@@ -603,6 +610,21 @@ export class FieldReaders {
     return reader ? { ...reader, type: { ...reader.type, label: drawingCaps(path.replace(/_/g, " ")) } } : null;
   }
 
+  private supportsPartElements(classId: string): boolean {
+    const cached = this.partClassCache.get(classId);
+    if (cached !== undefined) return cached;
+    let supported = false;
+    for (const id of this.registry.descendants(classId)) {
+      const rule = this.registry.getClass(id)?.recognize;
+      if ((rule?.partCategories?.length ?? 0) > 0 || rule?.elementKinds?.includes("part")) {
+        supported = true;
+        break;
+      }
+    }
+    this.partClassCache.set(classId, supported);
+    return supported;
+  }
+
   private partCategoriesForClasses(classes: readonly string[]): ReadonlySet<string> | undefined {
     const out = new Set<string>();
     for (const c of classes) {
@@ -619,8 +641,8 @@ export class FieldReaders {
    */
   parameter(classes: readonly string[], path: string): PathReader | null {
     const name = bareParamPath(path) ?? path;
+    const categories = PARAM_NAME.test(name) ? this.partCategoriesForClasses(classes) : undefined;
     if (PARAM_NAME.test(name)) {
-      const categories = this.partCategoriesForClasses(classes);
       const declared = paramPathReader(name, this.elements(), categories, false);
       if (declared) return declared;
     }
@@ -628,9 +650,10 @@ export class FieldReaders {
     if (known) return known;
     if (!PARAM_NAME.test(name)) return null;
     const supportsParts = classes.length === 0 || classes.some((c) => this.partCategoriesOf(c) !== undefined);
-    if (supportsParts) return customTypeParamReader(name);
+    if (supportsParts) return customTypeParamReader(name, categories);
     const type: FieldType = { valueType: "text", label: drawingCaps(name.replace(/_/g, " ")), writer: null, lockedReason: `No part type has a parameter called ${name} yet; add it to the part type to fill this column.` };
-    return paramReaderFor(name, type);
+    const reader = paramReaderFor(name, type);
+    return classes.some((c) => this.supportsPartElements(c)) ? { ...reader, undeclaredParam: name } : reader;
   }
 
   private storedShapes(classes: readonly string[]): ReadonlyMap<string, StoredShape> {

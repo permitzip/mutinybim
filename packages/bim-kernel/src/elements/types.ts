@@ -117,7 +117,7 @@ export function instancesOfChangedPartTypes(before: Elements, after: Elements, i
     const was = before[id];
     if (was?.kind !== "part_type") continue;
     const now = after[id];
-    if (now?.kind === "part_type" && (now.definition === was.definition || canonicalJson(now.definition) === canonicalJson(was.definition))) continue;
+    if (now?.kind === "part_type" && isLiveElement(now) === isLiveElement(was) && (now.definition === was.definition || canonicalJson(now.definition) === canonicalJson(was.definition))) continue;
     changed.add(id);
   }
   return changed.size === 0 ? [] : elementsOfKind(before, "part").filter((part) => changed.has(part.typeId));
