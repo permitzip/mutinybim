@@ -914,6 +914,51 @@ describe("analytical-boundaries (permitzip/mutinybim#304)", () => {
         isAmbiguousDefault: false,
       });
     });
+
+    it("reports a single-story suspended ceiling as the ceiling top surface", () => {
+      const l1 = makeLevel("L1", "Level 1", 0);
+      const rect: Vec2[] = [
+        { x: 0, y: 0 },
+        { x: 4000, y: 0 },
+        { x: 4000, y: 4000 },
+        { x: 0, y: 4000 },
+      ];
+      const roof = {
+        id: asElementId("roof"), kind: "architecture.roof", version: 1, authoredRev: {},
+        partition: { level: "Level 1", zone: "Z1", discipline: "architecture" },
+        levelId: l1.id, outline: rect, thicknessMm: 200, baseOffsetMm: 3100,
+        slope: { directionDeg: 0, rise: 0 },
+      } as unknown as BimElement;
+      const clg: Ceiling = {
+        id: asElementId("clg-1"),
+        kind: "ceiling",
+        version: 1,
+        authoredRev: {},
+        levelId: l1.id,
+        outline: rect,
+        form: "flat",
+        heightMm: 2400,
+      };
+      const room = makeOutlineSpace("room", "101", "Studio", l1.id, rect);
+      const ceilingOnly = extractSpaceAnalyticalBoundaries(makeModel([l1, clg, room]), room.id);
+      const top = ceilingOnly?.surfaces.find((s) => s.category === "roof" || s.category === "ceiling");
+      expect(ceilingOnly?.verticalBounds).toMatchObject({
+        heightMm: 2400,
+        source: "ceiling_surface",
+        ceilingElementId: clg.id,
+        hasRoofAbove: false,
+      });
+      expect(top).toMatchObject({
+        category: "ceiling",
+        adjacency: { kind: "outside" },
+        sourceElementId: clg.id,
+      });
+      expect(top?.verticesMm.every((v) => v[2] === 2400)).toBe(true);
+
+      const roofOnly = extractSpaceAnalyticalBoundaries(makeModel([l1, roof, room]), room.id);
+      const roofTop = roofOnly?.surfaces.find((s) => s.category === "roof" || s.category === "ceiling");
+      expect(roofTop).toMatchObject({ category: "roof", adjacency: { kind: "outside" }, sourceElementId: roof.id });
+    });
   });
 
   describe("3. Sloped walls (Wall.bodyProfile) + sloped roof/ceiling polygon", () => {
@@ -966,19 +1011,20 @@ describe("analytical-boundaries (permitzip/mutinybim#304)", () => {
 
       const eastWall = res.surfaces.find((s) => s.id === "sp-shed:wall:1")!;
       const westWall = res.surfaces.find((s) => s.id === "sp-shed:wall:3")!;
-      const roof = res.surfaces.find((s) => s.category === "roof")!;
+      const top = res.surfaces.find((s) => s.category === "ceiling")!;
 
       // Trapezoidal east & west walls: 4 m * (2.8 + 4.0) / 2 = 13.6 m²
       expect(eastWall.grossAreaM2).toBeCloseTo(13.6, 4);
       expect(westWall.grossAreaM2).toBeCloseTo(13.6, 4);
 
-      // Sloped roof: tilt = atan(0.3) ≈ 16.699°, facing South (azimuth 180°), area = 6 * hypot(4, 1.2) ≈ 25.0567 m²
+      // Sloped ceiling: tilt = atan(0.3) ≈ 16.699°, facing South (azimuth 180°), area = 6 * hypot(4, 1.2) ≈ 25.0567 m²
       const expectedTilt = (Math.atan(0.3) * 180) / Math.PI;
-      expect(roof.tiltDeg).toBeGreaterThan(0);
-      expect(roof.tiltDeg).toBeCloseTo(expectedTilt, 2);
-      expect(roof.azimuthDeg).toBeCloseTo(180, 2);
-      expect(roof.grossAreaM2).toBeCloseTo(6 * Math.hypot(4, 1.2), 4);
-      expect(roof.normal[2]).toBeGreaterThan(0);
+      expect(top.tiltDeg).toBeGreaterThan(0);
+      expect(top.tiltDeg).toBeCloseTo(expectedTilt, 2);
+      expect(top.azimuthDeg).toBeCloseTo(180, 2);
+      expect(top.grossAreaM2).toBeCloseTo(6 * Math.hypot(4, 1.2), 4);
+      expect(top.normal[2]).toBeGreaterThan(0);
+      expect(top.sourceElementId).toBe(slopedCeiling.id);
     });
 
     describe("a flat office ceiling under a gable", () => {

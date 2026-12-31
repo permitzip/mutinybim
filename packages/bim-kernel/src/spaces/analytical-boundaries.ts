@@ -2354,6 +2354,11 @@ function extractOutlineSurfaces(
     .sort((a, b) => a.elevationMm - b.elevationMm);
   const aboveSpace = findAdjacentSpaceOnLevel(elements, upperLevels, probe, space.id);
   const aboveIsVoid = aboveSpace !== null && isAirVoidSpace(aboveSpace);
+  // A suspended ceiling with no roof above it is the room's own top surface,
+  // not a roof. With a roof above, the roof stays the exterior boundary and insulation.
+  const ceilingIsTop = verticalBounds.source === "ceiling_surface"
+    && verticalBounds.ceilingElementId !== undefined
+    && !verticalBounds.hasRoofAbove;
 
   let topCategory: "ceiling" | "roof";
   let topAdjacency: SurfaceAdjacency;
@@ -2367,7 +2372,7 @@ function extractOutlineSurfaces(
     topAdjacency = voidLink ? voidLink.lowerSurfaceAdjacency : { kind: "air_boundary", adjacentSpaceId: aboveSpace.id };
     topBoundaryOverride = "air_boundary";
   } else {
-    topCategory = aboveSpace ? "ceiling" : "roof";
+    topCategory = aboveSpace || ceilingIsTop ? "ceiling" : "roof";
     topAdjacency = aboveSpace
       ? { kind: "surface", adjacentSpaceId: aboveSpace.id }
       : { kind: "outside" };
