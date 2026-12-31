@@ -5,6 +5,7 @@ import { z } from "zod";
 import { canonicalJson } from "@permitzip/bim-kernel";
 import { approvalIoFromRequest, type ApprovalGate } from "@permitzip/bim-mcp";
 import { modelAccessIdSchema, modelAccessRequestSchema, modelAccessScriptRef as script, type ModelAccessRequest } from "@permitzip/bim-script";
+import { requiredPermissions, type StandingPermission } from "./assistant-permissions";
 import type { UserRow } from "./db";
 import { ModelAccessRefusal, type modelAccessActions } from "./model-access-actions";
 
@@ -48,7 +49,8 @@ const help = {
     'The recipient signs in with the invited address and reads inbox on "new". Check the model, inviter, role and expiry in modelAccess.invitations. Use its invitationId to answerInvite with accept or decline. Never supply an invitation link.',
     'Read forkStatus on Main first. Replace 12 with the actual revision. The owner can choose an accepted direct share from modelAccess.shares and allowFork at the current revision. To stopFork use that share’s permissionId and revision from permission. If Main advanced, stop the old permission before allowing the current revision.',
     'To fork your own model, omit permissionId. For a shared model, use modelAccess.permission.permissionId. If permission is missing or its revision differs from Main, ask the owner to allow the current revision. Keep the same requestId on retries. The copy is independent and will not sync with Main.',
-    "Show the person the preview. Send apply_with.args unchanged to bim_apply_output for approval. If asked to retry after approval, send those same arguments.",
+    'Personal invitations, replies, changes to fork permission and making a copy always need your approval.',
+    "Send apply_with.args unchanged to bim_apply_output. With standingApproval true, apply without asking again. Otherwise show the person the preview first. If asked to retry after approval, send those same arguments.",
   ].join(" "),
 };
 
@@ -114,6 +116,7 @@ interface Options {
   readonly person: UserRow;
   readonly grantId: string;
   readonly approvals: ApprovalGate;
+  readonly standingPermission?: StandingPermission | undefined;
   readonly run: ReturnType<typeof modelAccessActions>;
   readonly recheck: () => Promise<void>;
   readonly previews: ReturnType<typeof modelAccessPreviews>;
@@ -195,7 +198,7 @@ function describeChange(values: Exclude<ModelAccessRequest, Inspection>,
 }
 
 export function modelAccessScript(options: Options) {
-  const { projectId, person, grantId, previews, recheck, run, approvals } = options;
+  const { projectId, person, grantId, previews, run, approvals } = options;
   async function handle(name: string, args: unknown, extra: unknown) {
     const apply = name === "bim_apply_output";
     // At apply the entire envelope, including any extra fields, must match the kept preview.
@@ -211,6 +214,13 @@ export function modelAccessScript(options: Options) {
       return refuse('Use model_id "new" for creation, your invitation inbox or replies. Use the native Main model ID to fork it or manage access.');
     }
     if (apply && inspection(values)) return refuse("This request is read-only. Use bim_run_script.");
+    const required = requiredPermissions(values);
+    const permission = () => required.length ? options.standingPermission?.(person.id, grantId, required) : undefined;
+    const version = permission();
+    const recheck = async () => {
+      await options.recheck();
+      if (version && version !== permission()) throw new ModelAccessRefusal(409, "Assistant permissions changed. Preview again.");
+    };
     const hash = hashOf.safeParse(args).data?.output_hash ?? "";
     const kept = apply ? previews.take(hash, person.id, grantId, args) : undefined;
     if (apply && !kept) return refuse(stale);
@@ -235,21 +245,23 @@ export function modelAccessScript(options: Options) {
           steps: 1, changes: { creates: 0, edits: 0, deletes: 0 }, approval: "ask_every_time",
         }, snapshot);
         if (!expected) return refuse("Too many active previews. Try again later.");
-        return reply({ status: "previewed", modelAccess, summary, reasons, nothing_changed: true,
+        return reply({ status: "previewed", modelAccess, summary, reasons, nothing_changed: true, ...(version && { standingApproval: true }),
           apply_with: { tool: "bim_apply_output", args: expected } });
       }
-      // Invitations and copies use account approval. The host rechecks access separately.
-      const onModel = values.action === "share" || values.action === "allowFork" || values.action === "stopFork";
-      const decision = await approvals.decide(extra, {
-        tool: "bim_apply_output", projectId, ...(onModel && { modelId: model }), summary, reasons,
-        tier: "ask_every_time", previewBinding: hash,
-        outputEvidence: { baseRevision: revision, previewHash: hash, outputHash: hash },
-      }, approvalIoFromRequest(extra));
-      if (!decision.approved) {
-        if (decision.declined || decision.outdated || decision.reviewFeedback) previews.discard(hash);
-        return refuse(decision.message);
+      if (!version) {
+        // Invitations and copies use account approval. The host rechecks access separately.
+        const onModel = values.action === "share" || values.action === "allowFork" || values.action === "stopFork";
+        const decision = await approvals.decide(extra, {
+          tool: "bim_apply_output", projectId, ...(onModel && { modelId: model }), summary, reasons,
+          tier: "ask_every_time", previewBinding: hash,
+          outputEvidence: { baseRevision: revision, previewHash: hash, outputHash: hash },
+        }, approvalIoFromRequest(extra));
+        if (!decision.approved) {
+          if (decision.declined || decision.outdated || decision.reviewFeedback) previews.discard(hash);
+          return refuse(decision.message);
+        }
+        if (decision.by !== "person") return refuse("You must approve this change.");
       }
-      if (decision.by !== "person") return refuse("You must approve this change.");
       await recheck();
       const current = await run(person, model, values, false, recheck);
       await recheck();
@@ -261,7 +273,7 @@ export function modelAccessScript(options: Options) {
       const saved = await run(person, model, values, true, recheck,
         typeof current.previousPermission === "string" ? current.previousPermission : null);
       await recheck();
-      return reply({ status: "saved", modelAccess: saved });
+      return reply({ status: "saved", modelAccess: saved, ...(version && { standingApproval: true }) });
     } catch (err) {
       if (kept) previews.discard(hash);
       if (err instanceof ModelAccessRefusal) return writing ? reply({ status: "refused", message: err.message }) : refuse(err.message);
