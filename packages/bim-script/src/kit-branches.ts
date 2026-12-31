@@ -23,16 +23,28 @@ import {
   type CoordinationPolicy,
   type CoordinationScope,
   type CoordinationSourceCitation,
-  hasMergeResolutionValue,
+  type CostSourceDef,
+    hasMergeResolutionValue,
   mergeIncludeIdsSchema,
   mergeIntoResolutionsInputSchema,
   MAX_MERGE_RESOLUTIONS,
   undoneRevisions,
   type BranchApprovals,
+  type QuantityDeltaEvidence,
+  type ReaderParty,
+  branchReviewRulesOf,
+  normalizeBranchReviewPatterns,
+  sameBranchReviewRules,
+  type BranchReviewRules,
 } from "@permitzip/bim-kernel";
+import {
+  compareDesignOptionModels, readDesignOptionCarbonInput, readDesignOptionMaintenanceInput, readDesignOptionMetrics,
+  type CompareScenariosOptions, type DesignOptionCarbon, type DesignOptionCarbonInput, type DesignOptionCost, type DesignOptionEnergy, type DesignOptionMaintenance, type DesignOptionMaintenanceInput,
+  type DesignOptionMetric, type DesignOptionNotCompared, type DesignOptionRow, type DesignOptionSourceKind, type DesignOptionSourceProvenance,
+} from "@permitzip/bim-pack-thermal";
 import type { SliceBranchQuestions } from "./branch-questions";
 import type { SliceCoordination } from "./branch-coordination";
-import type { ScriptUndoHistory, SliceBranchInfo, SliceCompareToBase, SliceVariantReview } from "./slice";
+import type { ScriptUndoHistory, SliceBranchInfo, SliceCompareToBase, SliceSavedVersionGuard, SliceVariantReview } from "./slice";
 import { ScriptBuildError, onWorkingIfAny, recordBranchAction, recordCoordinationAction, workingSlice } from "./working";
 
 /**
@@ -118,6 +130,19 @@ export interface BranchApprovalsSpec {
   readonly approvals: BranchApprovals;
 }
 
+export interface BranchReviewRulesSpec {
+  /**
+   * Source branch names or glob patterns (`*`, `?`) allowed to submit and
+   * update merge reviews automatically without a separate confirmation (#4417).
+   * Pass `[]` to restore asking for confirmation on every review submission.
+   * Completely independent of `branches.setApprovals` and never approves or
+   * lands a merge.
+   */
+  readonly autoSubmitBranches: readonly string[];
+}
+
+const REVIEW_RULES_OPTIONS = knownOptionKeys<BranchReviewRulesSpec>({ autoSubmitBranches: true });
+
 export interface BranchUndoSpec {
   /** One of your own saved revisions; default: your newest one that isn't an undo and still stands. */
   readonly revision?: number;
@@ -181,9 +206,11 @@ export interface BranchProposeMergeSpec {
   readonly summary?: string;
   /** Optional sibling open working branch sharing the same parent (id or exact name). Absent: the branch's parent (or Main). */
   readonly target?: string;
+  /** Set `true` to force an explicit human confirmation prompt even when the source branch matches Main's automatic review submission rule. */
+  readonly confirm?: boolean;
 }
 
-const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true, target: true });
+const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true, target: true, confirm: true });
 
 export interface BranchApproveMergeSpec {
   /**
@@ -355,7 +382,58 @@ export type CompareToBaseReviewResult =
   | Extract<SliceCompareToBase, { readonly state: "not_reviewed" }>
   | (Omit<Extract<SliceCompareToBase, { readonly state: "compared" }>, "options"> & { readonly options: readonly CompareToBaseOptionReview[] });
 
+/** Options for `branches.compareToBaseMetrics`: feeds verified saved option branches into `#2262` energy, quantities, cost and embodied carbon comparison. */
+export interface CompareToBaseMetricsSpec {
+  /** Which metrics to evaluate. Default: `["energy", "quantities", "cost"]` (plus `"carbon"` when `carbon` is given). */
+  readonly metrics?: readonly DesignOptionMetric[];
+  /** Your own price book, read in memory only. Without it, cost is "not compared". */
+  readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
+  /** Your own EN 15978 A1–A3 embodied carbon factor source, read in memory only. Without it, carbon is "not compared". */
+  readonly carbon?: DesignOptionCarbonInput;
+  readonly maintenance?: DesignOptionMaintenanceInput;
+  /** Passed to `thermal.compareScenarios` as is (tariffs, supplied EnergyPlus reports). */
+  readonly energy?: CompareScenariosOptions;
+  /** Optional titles, requirements, open assumptions and reviewer roles per option id (listed as given). */
+  readonly options?: readonly CompareToBaseOptionNote[];
+}
+
+export type CompareToBaseOptionMetricsReview =
+  | (Extract<CompareToBaseOptionReview, { readonly state: "not_comparable" }>)
+  | (Extract<CompareToBaseOptionReview, { readonly state: "compared" }> & {
+      readonly sourceKind?: DesignOptionSourceKind;
+      readonly provenance?: DesignOptionSourceProvenance;
+      readonly energy?: DesignOptionEnergy;
+      readonly quantities?: readonly QuantityDeltaEvidence[];
+      readonly cost?: DesignOptionCost;
+      readonly carbon?: DesignOptionCarbon;
+      readonly maintenance?: DesignOptionMaintenance;
+      readonly notCompared: readonly DesignOptionNotCompared[];
+    });
+
+export type CompareToBaseMetricsResult =
+  | Extract<SliceCompareToBase, { readonly state: "not_reviewed" }>
+  | {
+      readonly state: "compared";
+      readonly purpose: "review_only";
+      readonly base: Extract<SliceCompareToBase, { readonly state: "compared" }>["base"];
+      readonly metrics: readonly DesignOptionMetric[];
+      readonly baseline: DesignOptionRow;
+      readonly options: readonly CompareToBaseOptionMetricsReview[];
+      readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[]; readonly carbon?: readonly string[]; readonly maintenance?: readonly string[] };
+      readonly warnings: readonly string[];
+    };
+
+/** Options for `branches.savedVersionGuard` (#2353 / #3485). */
+export interface SavedVersionGuardSpec {
+  /** When true, throws a ScriptBuildError with the refusal reason if the branch is not clean (e.g. intervening edits by another actor). */
+  readonly requireClean?: boolean;
+}
+
 const COMPARE_TO_BASE_OPTIONS = knownOptionKeys<CompareToBaseSpec>({ options: true });
+const COMPARE_TO_BASE_METRICS_OPTIONS = knownOptionKeys<CompareToBaseMetricsSpec>({ metrics: true, cost: true, carbon: true, maintenance: true, energy: true, options: true });
+const COMPARE_TO_BASE_COST_OPTIONS = knownOptionKeys<NonNullable<CompareToBaseMetricsSpec["cost"]>>({ source: true, reader: true });
+const COMPARE_TO_BASE_CARBON_OPTIONS = knownOptionKeys<NonNullable<CompareToBaseMetricsSpec["carbon"]>>({ source: true });
+const SAVED_VERSION_GUARD_OPTIONS = knownOptionKeys<SavedVersionGuardSpec>({ requireClean: true });
 const COMPARE_TO_BASE_NOTE_KEYS = knownOptionKeys<CompareToBaseOptionNote>({ id: true, title: true, requirements: true, openAssumptions: true, reviewRoles: true });
 const COMPARE_TO_BASE_MAX_NOTES = 20;
 
@@ -522,6 +600,187 @@ export const branches = {
   },
 
   /**
+   * Feeds `branches.compareToBase` saved option branches directly into the `#2262`
+   * energy, quantities, cost and EN 15978 A1–A3 embodied carbon evaluators (#2353).
+   * Declare `reads.compareToBase` with `metrics: true` so the host reads sanitized
+   * full-model snapshots (private notes stripped) through each branch's own authorized
+   * reader. Options that fail lineage, `saved_head`, or access checks remain
+   * `not_comparable` and are never evaluated. Metrics that cannot run report
+   * `notCompared` with the exact reason, never zero. Ranking is per metric with no
+   * blended score. Read-only: creates, merges and publishes nothing.
+   */
+  compareToBaseMetrics(ctx: ScriptContext, spec: CompareToBaseMetricsSpec = {}): CompareToBaseMetricsResult {
+    const helper = "branches.compareToBaseMetrics";
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+      throw new ScriptBuildError(`${helper} takes { metrics?, cost?, carbon?, energy?, options? }.`);
+    }
+    assertKnownOptions(spec, COMPARE_TO_BASE_METRICS_OPTIONS, helper);
+    if (spec.metrics !== undefined) {
+      try {
+        readDesignOptionMetrics(spec.metrics);
+      } catch (err) {
+        throw new ScriptBuildError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (spec.cost !== undefined) {
+      const c: unknown = spec.cost;
+      if (!c || typeof c !== "object" || Array.isArray(c)) throw new ScriptBuildError(`${helper}: cost is { source, reader? } with your own CostSourceDef.`);
+      assertKnownOptions(spec.cost, COMPARE_TO_BASE_COST_OPTIONS, `${helper} cost`);
+      const source: unknown = spec.cost.source;
+      if (!source || typeof source !== "object" || typeof Reflect.get(source, "id") !== "string" || typeof Reflect.get(source, "rates") !== "function") {
+        throw new ScriptBuildError(`${helper}: cost.source must be a CostSourceDef (an id, a party and a rates() function).`);
+      }
+      if (spec.cost.reader !== undefined && (typeof spec.cost.reader !== "string" || spec.cost.reader.trim() === "")) {
+        throw new ScriptBuildError(`${helper}: cost.reader is a party id; leave it out to read as the book's own party.`);
+      }
+    }
+    if (spec.carbon !== undefined) {
+      const c: unknown = spec.carbon;
+      if (!c || typeof c !== "object" || Array.isArray(c)) throw new ScriptBuildError(`${helper}: carbon is { source } with your own EmbodiedCarbonSource.`);
+      assertKnownOptions(spec.carbon, COMPARE_TO_BASE_CARBON_OPTIONS, `${helper} carbon`);
+      try {
+        readDesignOptionCarbonInput(spec.carbon);
+      } catch (err) {
+        throw new ScriptBuildError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (spec.maintenance !== undefined) {
+      try {
+        readDesignOptionMaintenanceInput(spec.maintenance);
+      } catch (err) {
+        throw new ScriptBuildError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (spec.energy !== undefined && (!spec.energy || typeof spec.energy !== "object" || Array.isArray(spec.energy))) {
+      throw new ScriptBuildError(`${helper}: energy is an options object for thermal.compareScenarios.`);
+    }
+
+    const slice = workingSlice(ctx, helper);
+    const declared = slice?.reads.compareToBase;
+    if (!declared || declared.metrics !== true) {
+      throw new ScriptBuildError(`${helper}: declare reads.compareToBase with metrics: true so the host reads sanitized branch snapshots.`);
+    }
+    const notes = compareToBaseNotes(
+      spec.options !== undefined ? { options: spec.options } : {},
+      new Set(declared.options.map((o) => o.id)),
+      new Set((declared.interfaces ?? []).map((g) => g.id)),
+    );
+    const read = slice.compareToBase ?? { state: "not_reviewed" as const, reason: "unavailable" as const, problem: "This host keeps no branches to read." };
+    if (read.state !== "compared") return read;
+
+    const snapshots = slice.compareToBaseSnapshots;
+    if (!snapshots || !snapshots.available) {
+      return {
+        state: "not_reviewed",
+        reason: "unavailable",
+        problem: snapshots && !snapshots.available ? snapshots.reason : "This host did not supply metric snapshots for reads.compareToBase.",
+      };
+    }
+
+    const snapById = new Map(snapshots.options.map((s) => [s.id, s]));
+    const alternatives = read.options.flatMap((o) => {
+      if (o.state !== "compared") return [];
+      const snap = snapById.get(o.id);
+      if (!snap) return [];
+      const note = notes.get(o.id);
+      const label = note?.title ?? o.id;
+      const sourceKind: Exclude<DesignOptionSourceKind, "baseline"> = snap.lineageRole === "option" ? "option_copy" : "branch";
+      return [{
+        id: o.id,
+        label,
+        model: snap.model,
+        changedIds: snap.changedIds,
+        sourceKind,
+        allowElementAddRemove: true,
+        provenance: {
+          sourceKind,
+          modelId: snap.model.modelId,
+          lineageId: snap.saved.lineageId,
+          ...(snap.lineageRole ? { lineageRole: snap.lineageRole } : {}),
+          parentModelId: snapshots.base.modelId,
+          parentLineageId: read.base.lineageId,
+          baseRevision: read.base.revision,
+          headRevision: snap.saved.revision,
+          label,
+        },
+      }];
+    });
+
+    const evaluated = compareDesignOptionModels(snapshots.base, alternatives, {
+      ...(spec.metrics !== undefined ? { metrics: spec.metrics } : {}),
+      ...(spec.cost !== undefined ? { cost: spec.cost } : {}),
+      ...(spec.carbon !== undefined ? { carbon: spec.carbon } : {}),
+      ...(spec.maintenance !== undefined ? { maintenance: spec.maintenance } : {}),
+      ...(spec.energy !== undefined ? { energy: spec.energy } : {}),
+      allowElementAddRemove: true,
+    });
+
+    const rowById = new Map(evaluated.rows.map((r) => [r.option, r]));
+    const options: CompareToBaseOptionMetricsReview[] = read.options.map((option) => {
+      const meta = notes.get(option.id) ?? { requirements: [], openAssumptions: [], reviewRoles: [] };
+      if (option.state !== "compared") {
+        return { ...option, ...meta };
+      }
+      const row = rowById.get(option.id);
+      return {
+        ...option,
+        ...meta,
+        ...(row?.sourceKind !== undefined ? { sourceKind: row.sourceKind } : {}),
+        ...(row?.provenance !== undefined ? { provenance: row.provenance } : {}),
+        ...(row?.energy ? { energy: row.energy } : {}),
+        ...(row?.quantities !== undefined ? { quantities: row.quantities } : {}),
+        ...(row?.cost ? { cost: row.cost } : {}),
+        ...(row?.carbon ? { carbon: row.carbon } : {}),
+        ...(row?.maintenance ? { maintenance: row.maintenance } : {}),
+        notCompared: row ? row.notCompared : evaluated.metrics.map((metric) => ({ metric, reason: "Metric snapshot was unavailable for this option." })),
+      };
+    });
+
+    return {
+      state: "compared",
+      purpose: "review_only",
+      base: read.base,
+      metrics: evaluated.metrics,
+      baseline: evaluated.baseline,
+      options,
+      rankedBy: evaluated.rankedBy,
+      warnings: evaluated.warnings,
+    };
+  },
+
+  /**
+   * Intervening-editor guard for saved option review sheets (#2353 / #3485).
+   * Declare `reads.savedVersionGuard: { version, previousVersion? }` so the host
+   * verifies that this run is on an option branch at `version` and that no other
+   * actor committed edits between the previous saved version (or fork base) and
+   * `version`. Fail-closed when history is incomplete or truncated.
+   * Pass `{ requireClean: true }` to refuse immediately if not clean.
+   */
+  savedVersionGuard(ctx: ScriptContext, spec: SavedVersionGuardSpec = {}): SliceSavedVersionGuard {
+    const helper = "branches.savedVersionGuard";
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+      throw new ScriptBuildError(`${helper} takes an optional { requireClean?: boolean } object.`);
+    }
+    assertKnownOptions(spec, SAVED_VERSION_GUARD_OPTIONS, helper);
+    if (spec.requireClean !== undefined && typeof spec.requireClean !== "boolean") {
+      throw new ScriptBuildError(`${helper}: requireClean must be true or false.`);
+    }
+    const slice = workingSlice(ctx, helper);
+    if (!slice?.reads.savedVersionGuard) {
+      throw new ScriptBuildError(`${helper}: declare reads.savedVersionGuard with { version, previousVersion? } so the host checks branch history before the script runs.`);
+    }
+    const guard = slice.savedVersionGuard ?? {
+      status: "refused" as const,
+      reason: "unavailable" as const,
+      message: "This host does not keep saved versions or branch history, so intervening edits cannot be checked.",
+    };
+    if (spec.requireClean && guard.status !== "clean") {
+      throw new ScriptBuildError(`${helper}: ${guard.message}`);
+    }
+    return guard;
+  },
+
+  /**
    * Messages between branches: questions still open on the model's other branches and Main, and replies there to
    * questions asked here. Needs `reads: { branchQuestions: true }` (or a list of branches). `waiting` ones are asked of
    * this branch (`askOf` is its name or id) or reply to it, and it hasn't replied since. `total` counts any left out;
@@ -650,10 +909,14 @@ export const branches = {
     if (spec?.target !== undefined) {
       target = validateBranchText(spec.target, "Merge target", 80);
     }
+    if (spec?.confirm !== undefined && typeof spec.confirm !== "boolean") {
+      throw new ScriptBuildError("branches.proposeMerge: confirm must be true or false.");
+    }
     recordBranchAction(ctx, "branches.proposeMerge", {
       action: "propose_merge",
       ...(target !== undefined ? { target } : {}),
       ...(summary !== undefined ? { summary } : {}),
+      ...(spec?.confirm === true ? { confirm: true } : {}),
     });
   },
 
@@ -813,6 +1076,52 @@ export const branches = {
     const current = branches.approvals(ctx);
     if (current === approvals) return;
     ctx.edit({ type: "set_branch_approvals", approvals, expected: current });
+  },
+
+  /**
+   * The independent branch review submission rule in force (#4417), read on
+   * Main: `autoSubmitBranches` lists the source branch names or glob patterns
+   * (`*`, `?`) allowed to submit and update merge reviews automatically without
+   * a separate confirmation. Empty on unconfigured models (default: ask every
+   * time). On a branch this reads the snapshot Main had when the branch started;
+   * previews check Main's live rule.
+   */
+  reviewRules(ctx: ScriptContext): BranchReviewRules {
+    return onWorkingIfAny(ctx, (model) => branchReviewRulesOf(model.settings)) ?? branchReviewRulesOf(undefined);
+  },
+
+  /**
+   * Main's owner only (a model manager): choose which open development branches
+   * may submit and update merge reviews automatically by source branch name or
+   * glob pattern (`*`, `?`, #4417). Pass `{ autoSubmitBranches: [] }` to restore
+   * asking for confirmation on every review submission. Completely independent
+   * of `branches.setApprovals` (unattended edits) and never approves or lands a
+   * merge. Run on Main; a person approves the policy change itself, and it lands
+   * as one revision in Main's history. No-op when unchanged.
+   */
+  setReviewRules(ctx: ScriptContext, spec: BranchReviewRulesSpec): void {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+      throw new ScriptBuildError("branches.setReviewRules requires { autoSubmitBranches: [...] }.");
+    }
+    assertKnownOptions(spec, REVIEW_RULES_OPTIONS, "branches.setReviewRules");
+    if (!isReadonlyArray(spec.autoSubmitBranches)) {
+      throw new ScriptBuildError("branches.setReviewRules: autoSubmitBranches must be an array of branch names or patterns.");
+    }
+    if (workingSlice(ctx, "branches.setReviewRules")?.branch) {
+      throw new ScriptBuildError('branches.setReviewRules: the rule is set on Main. Run this script with branch: "main".');
+    }
+    const checked = normalizeBranchReviewPatterns(spec.autoSubmitBranches);
+    if (!checked.ok) {
+      throw new ScriptBuildError(`branches.setReviewRules: ${checked.message}`);
+    }
+    const current = branches.reviewRules(ctx);
+    const next: BranchReviewRules = { autoSubmitBranches: checked.patterns };
+    if (sameBranchReviewRules(current, next)) return;
+    ctx.edit({
+      type: "set_branch_review_rules",
+      autoSubmitBranches: [...next.autoSubmitBranches],
+      expected: [...current.autoSubmitBranches],
+    });
   },
 
   /** Reopen the original closed branch from Main, preserving its base and history. */

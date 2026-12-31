@@ -518,6 +518,11 @@ describe("WS-3.3 DWV Riser: Multi-Drain, Multi-Stack & Semantic Fixture Classifi
     expect(words).toContain("K-3C");
     expect(words).toContain("GI-1");
     expect(words).toContain("RD-1");
+    const roofLabel = (items: readonly OneLineItem[]) => itemTexts(items.filter(item => item.shape === "text" && item.role === "equipment" && item.nodeId === rd1.id));
+    expect(roofLabel(layout.items)).toEqual(["RD-1", "45 GPM"]);
+    const hidden = layoutPipingRiser(roots, LEVELS_3, { showFixtureLoads: false });
+    expect(roofLabel(hidden.items)).toEqual(["RD-1"]);
+    expect(itemTexts(hidden.items)).toContain("TO STORM");
     expect(words).toContain("TO SEWER");
     expect(words).toContain("TO STORM");
     expect(words.some((w) => w.includes("TO SEWER VIA GI-1"))).toBe(true);
@@ -1273,7 +1278,7 @@ describe("WS-8 Batch 2 Showcase Riser Overhaul (Gas, Water & DWV)", () => {
 
   it("supports Water Riser showLengths, showCapacity, highlightCriticalPath, Gas/DWV showCapacity, DWV L2 venting, and IPC unvented-fixture-trap check", async () => {
     const { createShowcaseDemoModel } = await import("@permitzip/bim-first-party/seed");
-    const { checkTrapVenting } = await import("../src/checks/venting");
+    const { checkTrapVenting } = await import("../src/checks/trap-venting");
     const { missingCleanoutFindings } = await import("../src/drainage/cleanouts");
     const model = createShowcaseDemoModel("riser-toggles-check");
     const levels = showcaseLevels(model.elements);
@@ -1328,14 +1333,14 @@ describe("WS-8 Batch 2 Showcase Riser Overhaul (Gas, Water & DWV)", () => {
     );
     expect(ventHorizYs.size).toBeGreaterThanOrEqual(2);
 
-    // 4. IPC Cleanouts (708.1) & IPC Trap Venting (901.2 / 912): Showcase passes with 0 findings; disconnecting L2 vents flags unvented_fixture_trap!
+    // 4. IPC Cleanouts (708.1) & IPC Trap Venting (901.2 / 912): the building passes with 0 findings (P-119 draws one capped vent to be reported); disconnecting L2 vents flags unvented_fixture_trap!
     expect(missingCleanoutFindings(model.elements, asElementId("sys-san"))).toEqual([]);
-    expect(checkTrapVenting(model)).toEqual([]);
+    expect(checkTrapVenting(model).map((f) => [f.code, f.anchorId])).toEqual([["fixture_vent_capped", "p119-lav-f"]]);
     const unventedEls = { ...model.elements };
     for (const id of Object.keys(unventedEls)) {
       if (id.startsWith("vent-l2-east") || id.startsWith("vent-lav201")) delete unventedEls[id];
     }
-    const unventedFindings = checkTrapVenting({ elements: unventedEls });
+    const unventedFindings = checkTrapVenting({ elements: unventedEls }).filter((f) => f.anchorId !== "p119-lav-f");
     expect(unventedFindings.length).toBeGreaterThanOrEqual(4);
     expect(unventedFindings.every((f) => f.code === "unvented_fixture_trap")).toBe(true);
 
