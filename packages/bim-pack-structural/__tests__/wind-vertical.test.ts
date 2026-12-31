@@ -62,6 +62,57 @@ describe("struct.wind_vertical (ASCE 7-22 Ch. 27 MWFRS diaphragm distribution)",
     ],
   };
 
+  it("distinguishes the base shear case from a larger overturning moment", () => {
+    const input = {
+      ...OFFICE_EXP_C, v_mph: s(81),
+      levels: [12, 24, 36, 48].map((z) => ({ name: String(z), elevation_ft: z })),
+    };
+    const r = run("struct.wind_vertical", input);
+    // F_min = [19.2, 19.2, 19.2, 9.6] kip. Independent directional forces:
+    // [17.773552, 18.771774, 19.713304, 10.215094] kip. Take sum(F_i * z_i) separately.
+    expect(value(r, "base_shear")).toBe(67.2);
+    expect(value(r, "calculated_base_shear")).toBe(66.47);
+    expect(value(r, "base_overturning_moment")).toBe(1843.2);
+    expect(value(r, "directional_base_moment")).toBe(1863.81);
+    expect(value(r, "minimum_base_moment")).toBe(1843.2);
+    expect(r.issues.some((row) => row.severity === "warning" && row.message.includes("both load cases"))).toBe(true);
+    const block = windVerticalSheetSpec({ options: windVerticalSheetOptions(input) });
+    if ("refused" in block) throw new Error(block.refused);
+    const ev = evaluateCalcSheet({ elements: {} }, block, { tables: { table: () => null }, limits: {} });
+    if ("refused" in ev) throw new Error(ev.refused);
+    const printed = renderCalcSheet(block, ev).text;
+    expect(printed).toContain("Directional 1,863.81 kip.ft, minimum wall load 1,843.2 kip.ft");
+    expect(printed).toContain("Check both cases");
+    expect(printed).not.toContain("Governing base overturning moment");
+    expect(r.steps.some((row) => row.detail.includes("minimum wall pressure governs base shear"))).toBe(true);
+    expect(r.steps.filter((row) => row.detail.includes("base shear case w_i"))).toHaveLength(4);
+    expect(value(r, "effective_height")).toBe(27.43);
+  });
+
+  it("flags a larger roof moment even when every combined diaphragm force favors the minimum", () => {
+    const input = {
+      ...OFFICE_EXP_C, v_mph: s(75),
+      parapet: { height_ft: 1, gcpn: s(1.5) },
+      levels: [12, 24, 36, 48].map((z) => ({ name: String(z), elevation_ft: z })),
+    };
+    const r = run("struct.wind_vertical", input);
+    // Directional roof: 8.757797 kip wall + 1.989757 kip parapet < 9.6 + 1.6 kip minimum.
+    // At z = 48 ft only the parapet has an arm: 1.989757 x 0.5 > 1.6 x 0.5 kip.ft.
+    expect(value(r, "governs_minimum")).toBe(true);
+    expect(value(r, "base_shear")).toBe(68.8);
+    expect(value(r, "calculated_base_shear")).toBe(58.98);
+    expect(value(r, "level_4_f")).toBe(11.2);
+    expect(value(r, "parapet_force")).toBe(1.6);
+    expect(value(r, "level_4_m")).toBe(0.8);
+    expect(value(r, "base_overturning_moment")).toBe(1920.8);
+    expect(value(r, "directional_base_moment")).toBe(1694.42);
+    expect(value(r, "minimum_base_moment")).toBe(1920.8);
+    expect(r.issues.some((row) => row.severity === "warning" && row.message.includes("both load cases"))).toBe(true);
+    const block = windVerticalSheetSpec({ options: windVerticalSheetOptions(input) });
+    if ("refused" in block) throw new Error(block.refused);
+    expect(block.citations.some((row) => row.section === "Check both cases")).toBe(true);
+  });
+
   it("3-story office, Exposure C: per-level pressures, line loads, story forces, shears and overturning moments", () => {
     const r = run("struct.wind_vertical", OFFICE_EXP_C);
     expect([value(r, "mean_roof_height"), unit(r, "mean_roof_height")]).toEqual([42, "ft"]);

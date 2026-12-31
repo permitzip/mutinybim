@@ -32,9 +32,9 @@ import { WIND_VERTICAL_REFERENCES } from "./wind-vertical-references";
  *   Compares the calculated directional total base shear against the whole-
  *   building 16 psf minimum wall-load case (or caller-supplied min_pressure_psf)
  *   applied to the vertical wall (+ parapet) area tributary to diaphragms.
- *   When the minimum governs, story line loads, forces, shears, and overturning
- *   moments report the governing minimum load case while preserving the
- *   calculated directional pressures and base shear for full transparency.
+ *   Story line loads, forces, shears and overturning moments use the single
+ *   case with greater base shear (directional on ties). Other responses can
+ *   be larger in the other case. Keep both base moments for comparison.
  */
 
 export { WIND_VERTICAL_CALC_ID, WIND_VERTICAL_CALC_VERSION } from "./wind-vertical-id";
@@ -172,9 +172,9 @@ export interface WindVerticalParapetResult {
   readonly directionalForceKip: number;
   readonly minLineLoadPlf: number;
   readonly minForceKip: number;
-  /** Governing parapet line load (plf) under whichever load case governs (directional vs §27.1.5 min). */
+  /** Base shear case parapet line load (plf). */
   readonly lineLoadPlf: number;
-  /** Governing parapet lateral force (kip) delivered to the roof diaphragm. */
+  /** Base shear case parapet lateral force (kip) delivered to the roof diaphragm. */
   readonly forceKip: number;
 }
 
@@ -215,13 +215,13 @@ export interface WindVerticalLevelResult {
   readonly minLineLoadPlf: number;
   /** §27.1.5 minimum-load diaphragm force, kip. */
   readonly minForceKip: number;
-  /** Governing diaphragm lateral line load w_i (plf). */
+  /** Base shear case diaphragm lateral line load w_i (plf). */
   readonly lineLoadPlf: number;
-  /** Governing diaphragm lateral force F_i (kip). */
+  /** Base shear case diaphragm lateral force F_i (kip). */
   readonly forceKip: number;
-  /** Cumulative story shear V_i = sum_{j=i}^n F_j (shear in story directly below diaphragm i), kip. */
+  /** Base shear case cumulative story shear V_i = sum_{j=i}^n F_j (shear in story directly below diaphragm i), kip. */
   readonly storyShearKip: number;
-  /** Story overturning moment M_i at diaphragm i from forces above (including parapet arm), kip.ft. */
+  /** Base shear case story overturning moment M_i at diaphragm i from forces above (including parapet arm), kip.ft. */
   readonly overturningMomentKipFt: number;
 }
 
@@ -246,12 +246,13 @@ export interface WindVerticalResult {
   readonly parapet: WindVerticalParapetResult | null;
   readonly calculatedBaseShearKip: number;
   readonly minimumWallShearKip: number;
+  /** True when the minimum wall-load case has greater base shear. */
   readonly governsMinimum: boolean;
   /** Governing base shear V_base = max(calculatedBaseShearKip, minimumWallShearKip), kip. */
   readonly baseShearKip: number;
-  /** Governing base overturning moment M_base at z = 0 (with parapet arm h_roof + h_p / 2), kip.ft. */
+  /** Base shear case overturning moment M_base at z = 0 (with parapet arm h_roof + h_p / 2), kip.ft. */
   readonly baseOverturningMomentKipFt: number;
-  /** Resultant lateral force height h_eff = M_base / V_base, ft. */
+  /** Base shear case resultant height h_eff = M_base / V_base, ft. */
   readonly effectiveHeightFt: number;
   /** Per-diaphragm results ordered ascending from lowest elevated level (1) to roof (n). */
   readonly levels: readonly WindVerticalLevelResult[];
@@ -482,6 +483,23 @@ export function windVerticalDistribution(i: z.output<typeof windVerticalInputSch
   };
 }
 
+/** Keep the two load cases intact. Each roof force already includes its parapet at roof level. */
+export function windCaseMoments(r: WindVerticalResult) {
+  const arm = (r.parapet?.heightFt ?? 0) / 2;
+  let directional = (r.parapet?.directionalForceKip ?? 0) * arm;
+  let minimum = (r.parapet?.minForceKip ?? 0) * arm;
+  // The combined roof force can mask a larger parapet moment at the roof diaphragm.
+  const p = r.parapet;
+  let mixed = p !== null && p.forceKip < Math.max(p.directionalForceKip, p.minForceKip);
+  for (const level of r.levels) {
+    directional += level.directionalForceKip * level.elevationFt;
+    minimum += level.minForceKip * level.elevationFt;
+    if (level.forceKip < Math.max(level.directionalForceKip, level.minForceKip)) mixed = true;
+  }
+  if (!Number.isFinite(directional) || !Number.isFinite(minimum)) throw new CalcRangeError();
+  return { directional, minimum, mixed: mixed || (r.governsMinimum ? directional > minimum : minimum > directional) };
+}
+
 function exposureCite(exposure: WindExposure, source: string): CalcCitation {
   return {
     source: "design_criteria",
@@ -497,6 +515,7 @@ type Output = CalcOutput<WindVerticalResult>;
 
 export function runWindVerticalDistribution(i: z.output<typeof windVerticalInputSchema>): Output {
   const r = windVerticalDistribution(i);
+  const moments = windCaseMoments(r);
   const given = {
     v: givenCite("V", i.v_mph, "design_criteria"),
     exp: exposureCite(i.exposure.value, i.exposure.source),
@@ -527,10 +546,12 @@ export function runWindVerticalDistribution(i: z.output<typeof windVerticalInput
     { key: "p_leeward", label: `Leeward wall external pressure p_l (Eq. ${EQ.designPressure})`, value: roundTo(r.pLeewardPsf, 2), unit: "psf", cite: leewardCites },
     { key: "calculated_base_shear", label: "Directional procedure base shear V_calc", value: roundTo(r.calculatedBaseShearKip, 2), unit: "kip", cite: allBaseCites },
     { key: "minimum_wall_shear", label: `Minimum wall-load base shear V_min (${r.minPressurePsf} psf, §27.1.5)`, value: roundTo(r.minimumWallShearKip, 2), unit: "kip", cite: [WIND_VERTICAL_MIN_LOAD] },
-    { key: "governs_minimum", label: "Minimum wall pressure (§27.1.5) governs", value: r.governsMinimum, unit: null, cite: [WIND_VERTICAL_MIN_LOAD, WIND_VERTICAL_PRESSURE] },
+    { key: "governs_minimum", label: "Minimum wall pressure (§27.1.5) governs base shear", value: r.governsMinimum, unit: null, cite: [WIND_VERTICAL_MIN_LOAD, WIND_VERTICAL_PRESSURE] },
     { key: "base_shear", label: "Governing wind base shear V_base", value: roundTo(r.baseShearKip, 2), unit: "kip", cite: allBaseCites },
-    { key: "base_overturning_moment", label: "Governing base overturning moment M_base", value: roundTo(r.baseOverturningMomentKipFt, 2), unit: "kip.ft", cite: allBaseCites },
-    { key: "effective_height", label: "Resultant wind force height h_eff = M_base / V_base", value: roundTo(r.effectiveHeightFt, 2), unit: "ft", cite: allBaseCites },
+    { key: "directional_base_moment", label: "Directional base moment", value: roundTo(moments.directional, 2), unit: "kip.ft", cite: allBaseCites },
+    { key: "minimum_base_moment", label: "Minimum wall-load case base moment", value: roundTo(moments.minimum, 2), unit: "kip.ft", cite: [WIND_VERTICAL_MIN_LOAD] },
+    { key: "base_overturning_moment", label: "Base shear case overturning moment M_base", value: roundTo(r.baseOverturningMomentKipFt, 2), unit: "kip.ft", cite: allBaseCites },
+    { key: "effective_height", label: "Base shear case resultant height h_eff = M_base / V_base", value: roundTo(r.effectiveHeightFt, 2), unit: "ft", cite: allBaseCites },
   ];
 
   const steps: CalcStepRow[] = [
@@ -551,7 +572,7 @@ export function runWindVerticalDistribution(i: z.output<typeof windVerticalInput
     values.push(
       { key: "parapet_qp", label: `Parapet top velocity pressure qp at z = ${roundTo(r.parapet.topElevationFt, 2)} ft`, value: roundTo(r.parapet.qpPsf, 2), unit: "psf", cite: pCites },
       { key: "parapet_pressure", label: `Parapet design wind pressure p_p (Eq. ${EQ.parapetPressure})`, value: roundTo(r.parapet.pressurePsf, 2), unit: "psf", cite: pCites },
-      { key: "parapet_force", label: "Governing parapet lateral force F_p delivered to roof", value: roundTo(r.parapet.forceKip, 2), unit: "kip", cite: [...pCites, WIND_VERTICAL_MIN_LOAD] },
+      { key: "parapet_force", label: "Base shear case parapet lateral force F_p delivered to roof", value: roundTo(r.parapet.forceKip, 2), unit: "kip", cite: [...pCites, WIND_VERTICAL_MIN_LOAD] },
     );
     steps.push({
       label: `Roof parapet (h_p = ${r.parapet.heightFt} ft, top z_p = ${roundTo(r.parapet.topElevationFt, 2)} ft)`,
@@ -569,23 +590,23 @@ export function runWindVerticalDistribution(i: z.output<typeof windVerticalInput
       { key: `${prefix}_p_windward`, label: `Level ${lvl.index} (${lvl.name}) windward pressure p_w`, value: roundTo(lvl.pWindwardPsf, 2), unit: "psf", cite: windwardBaseCites },
       { key: `${prefix}_p_net`, label: `Level ${lvl.index} (${lvl.name}) net lateral wall pressure p_net`, value: roundTo(lvl.pNetPsf, 2), unit: "psf", cite: levelCites },
       { key: `${prefix}_trib_height`, label: `Level ${lvl.index} (${lvl.name}) tributary vertical height`, value: roundTo(lvl.tributaryHeightFt, 2), unit: "ft", cite: [WIND_VERTICAL_PRESSURE] },
-      { key: `${prefix}_w`, label: `Level ${lvl.index} (${lvl.name}) governing diaphragm line load w_i`, value: roundTo(lvl.lineLoadPlf, 2), unit: "plf", cite: levelCites },
-      { key: `${prefix}_f`, label: `Level ${lvl.index} (${lvl.name}) governing diaphragm force F_i`, value: roundTo(lvl.forceKip, 2), unit: "kip", cite: levelCites },
-      { key: `${prefix}_v`, label: `Level ${lvl.index} (${lvl.name}) cumulative story shear V_i`, value: roundTo(lvl.storyShearKip, 2), unit: "kip", cite: levelCites },
-      { key: `${prefix}_m`, label: `Level ${lvl.index} (${lvl.name}) story overturning moment M_i`, value: roundTo(lvl.overturningMomentKipFt, 2), unit: "kip.ft", cite: levelCites },
+      { key: `${prefix}_w`, label: `Level ${lvl.index} (${lvl.name}) base shear case diaphragm line load w_i`, value: roundTo(lvl.lineLoadPlf, 2), unit: "plf", cite: levelCites },
+      { key: `${prefix}_f`, label: `Level ${lvl.index} (${lvl.name}) base shear case diaphragm force F_i`, value: roundTo(lvl.forceKip, 2), unit: "kip", cite: levelCites },
+      { key: `${prefix}_v`, label: `Level ${lvl.index} (${lvl.name}) base shear case cumulative story shear V_i`, value: roundTo(lvl.storyShearKip, 2), unit: "kip", cite: levelCites },
+      { key: `${prefix}_m`, label: `Level ${lvl.index} (${lvl.name}) base shear case story overturning moment M_i`, value: roundTo(lvl.overturningMomentKipFt, 2), unit: "kip.ft", cite: levelCites },
     );
 
     const band = `[${roundTo(lvl.zLowFt, 2)}, ${roundTo(lvl.zHighFt, 2)}] ft (h_wall = ${roundTo(lvl.wallTributaryHeightFt, 2)} ft${lvl.index === r.levels.length && r.parapet ? ` + ${r.parapet.heightFt} ft parapet` : ""})`;
     steps.push({
       label: `Level ${lvl.index}: ${lvl.name} (z = ${lvl.elevationFt} ft, B = ${lvl.widthFt} ft)`,
-      detail: `Band ${band}: Kz = ${roundTo(lvl.kz, 4)}, qz = ${roundTo(lvl.qzPsf, 2)} psf, p_w = ${roundTo(lvl.pWindwardPsf, 2)} psf, p_net = ${roundTo(lvl.pNetPsf, 2)} psf; governing w_i = ${roundTo(lvl.lineLoadPlf, 2)} plf, F_i = ${roundTo(lvl.forceKip, 2)} kip, V_i = ${roundTo(lvl.storyShearKip, 2)} kip, M_i = ${roundTo(lvl.overturningMomentKipFt, 2)} kip.ft`,
+      detail: `Band ${band}: Kz = ${roundTo(lvl.kz, 4)}, qz = ${roundTo(lvl.qzPsf, 2)} psf, p_w = ${roundTo(lvl.pWindwardPsf, 2)} psf, p_net = ${roundTo(lvl.pNetPsf, 2)} psf; base shear case w_i = ${roundTo(lvl.lineLoadPlf, 2)} plf, F_i = ${roundTo(lvl.forceKip, 2)} kip, V_i = ${roundTo(lvl.storyShearKip, 2)} kip, M_i = ${roundTo(lvl.overturningMomentKipFt, 2)} kip.ft`,
       cite: levelCites,
     });
   }
 
   steps.push({
     label: "ASCE 7-22 §27.1.5 minimum wall-load check and base totals",
-    detail: `V_calc = ${roundTo(r.calculatedBaseShearKip, 2)} kip vs V_min (${r.minPressurePsf} psf) = ${roundTo(r.minimumWallShearKip, 2)} kip => ${r.governsMinimum ? "§27.1.5 minimum wall pressure governs" : "Ch. 27 directional pressures govern"}; V_base = ${roundTo(r.baseShearKip, 2)} kip, M_base = ${roundTo(r.baseOverturningMomentKipFt, 2)} kip.ft, h_eff = ${roundTo(r.effectiveHeightFt, 2)} ft`,
+    detail: `V_calc = ${roundTo(r.calculatedBaseShearKip, 2)} kip vs V_min (${r.minPressurePsf} psf) = ${roundTo(r.minimumWallShearKip, 2)} kip => ${r.governsMinimum ? "§27.1.5 minimum wall pressure governs base shear" : "Ch. 27 directional pressures govern base shear"}; V_base = ${roundTo(r.baseShearKip, 2)} kip, M_base = ${roundTo(r.baseOverturningMomentKipFt, 2)} kip.ft, h_eff = ${roundTo(r.effectiveHeightFt, 2)} ft`,
     cite: allBaseCites,
   });
 
@@ -597,10 +618,17 @@ export function runWindVerticalDistribution(i: z.output<typeof windVerticalInput
       ),
     );
   }
+  if (moments.mixed) {
+    issues.push({
+      severity: "warning",
+      message: "Compare both load cases. The case with greater base shear does not bound every diaphragm force or moment.",
+      cite: [WIND_VERTICAL_MIN_LOAD, WIND_VERTICAL_PRESSURE],
+    });
+  }
   if (r.governsMinimum) {
     issues.push({
       severity: "info",
-      message: `ASCE 7-22 §27.1.5 minimum wall load (${r.minPressurePsf} psf => V_min = ${roundTo(r.minimumWallShearKip, 2)} kip) exceeds calculated directional base shear (V_calc = ${roundTo(r.calculatedBaseShearKip, 2)} kip) and governs diaphragm forces, story shears and overturning moments.`,
+      message: `ASCE 7-22 §27.1.5 minimum wall load (${r.minPressurePsf} psf => V_min = ${roundTo(r.minimumWallShearKip, 2)} kip) exceeds calculated directional base shear (V_calc = ${roundTo(r.calculatedBaseShearKip, 2)} kip) and sets the reported base shear case.`,
       cite: [WIND_VERTICAL_MIN_LOAD],
     });
   }

@@ -8,6 +8,7 @@ import {
   WIND_VERTICAL_INPUTS_NOTE,
   WIND_VERTICAL_SCOPE_NOTE,
   runWindVerticalDistribution,
+  windCaseMoments,
   windVerticalInputSchema,
   type WindVerticalInput,
 } from "./wind-vertical";
@@ -147,6 +148,7 @@ export function windVerticalSheetSpec(request: CalcSheetBuildRequest): CalcSheet
     throw error;
   }
 
+  const moments = windCaseMoments(r);
   const mark = request.options?.mark;
   const inputs: CalcSheetInput[] = [
     given("v_mph", "Basic wind speed V", "mph", i.v_mph),
@@ -163,28 +165,28 @@ export function windVerticalSheetSpec(request: CalcSheetBuildRequest): CalcSheet
     ...r.levels.map((lvl) =>
       typed(
         `f_${lvl.index}`,
-        `Level ${lvl.index} (${lvl.name}) governing force F_${lvl.index}`,
+        `Level ${lvl.index} (${lvl.name}) base shear case force F_${lvl.index}`,
         "kip",
         lvl.forceKip,
         `z = ${lvl.elevationFt} ft, h_trib = ${fmt(lvl.tributaryHeightFt, 2)} ft, w = ${fmt(lvl.lineLoadPlf, 2)} plf`,
         2,
       ),
     ),
-    typed("m_base_val", "Governing base overturning moment M_base", "kip.ft", r.baseOverturningMomentKipFt, r.parapet ? `Includes parapet force ${fmt(r.parapet.forceKip, 2)} kip at z = ${fmt(r.parapet.centroidElevationFt, 2)} ft` : "Sum of F_i x h_i above z = 0", 2),
+    typed("m_base_val", "Base shear case overturning moment M_base", "kip.ft", r.baseOverturningMomentKipFt, r.parapet ? `Includes parapet force ${fmt(r.parapet.forceKip, 2)} kip at z = ${fmt(r.parapet.centroidElevationFt, 2)} ft` : "Sum of F_i x h_i above z = 0", 2),
   ];
 
   const shearSumFormula = r.levels.map((lvl) => `{f_${lvl.index}}`).join(" + ");
   const steps: CalcSheetStep[] = [
     { key: "qh", label: `Velocity pressure qh (Eq. ${EQ.velocityPressure})`, formula: "0.00256 * {kh} * {kzt} * {ke} * {v_mph} * {v_mph}", unit: "psf" },
     { key: "base_shear", label: r.governsMinimum ? `Governing base shear V_base (${r.minPressurePsf} psf min, 27.1.5)` : "Governing base shear V_base = sum(F_i)", formula: shearSumFormula, unit: "kip" },
-    { key: "effective_height", label: "Resultant wind force height h_eff = M_base / V_base", formula: "{m_base_val} / {base_shear}", unit: "ft" },
+    { key: "effective_height", label: "Base shear case resultant height h_eff = M_base / V_base", formula: "{m_base_val} / {base_shear}", unit: "ft" },
   ];
 
   // Structural lateral tables display Roof at top down to Base at bottom.
   const topDown = [...r.levels].reverse();
   const sections: NonNullable<CalcSheetSpec["sections"]>[number][] = [
     {
-      title: `Vertical distribution to diaphragms (ASCE 7-22 Ch. 27 MWFRS${r.governsMinimum ? ` — ${r.minPressurePsf} psf min governs` : ""})`,
+      title: `Vertical distribution to diaphragms (ASCE 7-22 Ch. 27 MWFRS${r.governsMinimum ? ` — ${r.minPressurePsf} psf min governs base shear` : ""})`,
       headers: ["Level", "z (ft)", "h_trib (ft)", "B (ft)", "p_w / p_l (psf)", "p_net (psf)", "w_i (plf)", "F_i (kip)", "V_i (kip)", "M_i (kip.ft)"],
       rows: [
         ...topDown.map((lvl) => [
@@ -218,7 +220,7 @@ export function windVerticalSheetSpec(request: CalcSheetBuildRequest): CalcSheet
   if (r.parapet) {
     sections.push({
       title: `Roof parapet load (ASCE 7-22 27.3.4, Eq. ${EQ.parapetPressure})`,
-      headers: ["h_p (ft)", "Top z_p (ft)", "Kz(z_p)", "qp (psf)", "GCpn", "p_p (psf)", "F_p dir (kip)", "F_p gov (kip)", "Centroid (ft)"],
+      headers: ["h_p (ft)", "Top z_p (ft)", "Kz(z_p)", "qp (psf)", "GCpn", "p_p (psf)", "F_p dir (kip)", "F_p used (kip)", "Centroid (ft)"],
       rows: [
         [
           fmt(r.parapet.heightFt, 2),
@@ -251,8 +253,10 @@ export function windVerticalSheetSpec(request: CalcSheetBuildRequest): CalcSheet
       {
         section: "ASCE/SEI 7 27.1.5",
         edition: "7-22",
-        note: `Minimum wall load (${r.minPressurePsf} psf): V_min = ${fmt(r.minimumWallShearKip, 2)} kip vs V_calc = ${fmt(r.calculatedBaseShearKip, 2)} kip => ${r.governsMinimum ? "minimum governs" : "directional governs"}`,
+        note: `Minimum wall load (${r.minPressurePsf} psf): V_min = ${fmt(r.minimumWallShearKip, 2)} kip vs V_calc = ${fmt(r.calculatedBaseShearKip, 2)} kip => ${r.governsMinimum ? "minimum governs shear" : "directional governs shear"}`,
       },
+      { section: "Base moments", note: text(`Directional ${fmt(moments.directional, 2)} kip.ft, minimum wall load ${fmt(moments.minimum, 2)} kip.ft. Tables use the larger base shear case.`) },
+      ...(moments.mixed ? [{ section: "Check both cases", note: "The base shear case does not bound every diaphragm force or moment." }] : []),
       { section: "Exposure source", note: text(`Exposure ${r.exposure}: ${r.exposureSource}`) },
       { section: "Basis", note: text(WIND_VERTICAL_INPUTS_NOTE) },
       { section: "Not checked here", note: text(WIND_VERTICAL_SCOPE_NOTE) },
