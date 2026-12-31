@@ -6109,6 +6109,10 @@ export interface ReconciliationRequest {
   readonly destination?: number;
   readonly name?: string;
   readonly choices?: readonly { readonly id: string; readonly action: "adopt" | "keep" | "defer"; readonly target?: string | null }[];
+  readonly state?: "new" | "ambiguous" | "match" | "accepted" | "updated" | "local edits" | "conflict";
+  readonly kind?: string;
+  readonly query?: string;
+  readonly focus?: "edits" | "conflicts" | "reference-only" | "dependencies" | "impacts" | "blocked";
   readonly offset?: number;
   readonly limit?: number;
 }

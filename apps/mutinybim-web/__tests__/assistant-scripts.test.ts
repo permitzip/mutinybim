@@ -4736,9 +4736,15 @@ test("headless reconciliation pins both models and stages only an approved desti
       script: { source: LEVEL_SCRIPT("roof", "Roof", 7200), reads: { levels: true } } });
     expect(change).toMatchObject({ status: "previewed" });
     expect(await call(client, "bim_apply_output", (change.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    const filtered = await preview(client, { source, revision: 1, destination: 0, query: "ROOF", kind: "level" });
+    expect(filtered).toMatchObject({ status: "reported", reconciliation: { total: 2, filteredTotal: 1,
+      counts: { byKind: { level: 2 } }, filteredCounts: { byKind: { level: 1 } }, rows: [{ id: "roof" }] } });
+    expect(filtered.reconciliation).not.toHaveProperty("next_offset");
     const next = await preview(client, { source, revision: 1, destination: 0, name: "Roof review",
       "defer.level-1": true, "adopt.roof": false, limit: 1 });
-    expect(next).toMatchObject({ status: "previewed", reconciliation: { next_offset: 1, changes: { creates: 1, edits: 0 } } });
+    expect(next).toMatchObject({ status: "previewed", reconciliation: { next_offset: 1,
+      rows: [{ id: "level-1" }], counts: { byAction: { adopt: 1, defer: 1 } }, changes: { creates: 1, edits: 0 },
+      branchCheck: "checked", branchImpacts: [{ branchId: saved.branch, revision: 1, total: 0 }] } });
     const staged = await call(client, "bim_apply_output", (next.apply_with as { args: Body }).args);
     expect(staged).toMatchObject({ status: "saved", revision: 1 });
     const newer = (await list()).find(b => b.branchId === staged.branch);

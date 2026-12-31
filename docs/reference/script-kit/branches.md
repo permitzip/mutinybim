@@ -140,7 +140,7 @@ export default defineScript({
 
 ## branches.reconcileModel
 
-Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "source-model-id" } to compare. Shared edit access supports preview only (reconciliation.canStage is false). Only an owned source can produce apply_with. Review rows, dependencies, conflicts, branch impacts and missing references. Page with offset and limit (1–50). For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. This creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
+Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "source-model-id" } to compare. Shared edit access supports preview only (reconciliation.canStage is false). Only an owned source can produce apply_with. Review rows, dependencies, conflicts, branch impacts and missing references. Filter rows by state, kind, query or focus (conflicts, edits, reference-only, dependencies, impacts, blocked). Compare counts with filteredCounts before paging in source ID order with offset and limit (1–50). Keep both pins and filters when using next_offset. Filters never change choices or branchImpacts. For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. This creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
 
 ```ts
 reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall
@@ -148,7 +148,7 @@ reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationReque
 
 Topics: reconciliation, independent models, host.reconciliation, adoption, review branch
 
-Search phrases: host.reconciliation, preview a shared model, reconcile model revisions, reconcile into a branch, stage reconciliation branch, import changes into existing model, adopt source changes, headless reconciliation, keep adopt defer, reconcile another model, preview reconciliation branch
+Search phrases: host.reconciliation, preview a shared model, reconcile model revisions, reconcile into a branch, stage reconciliation branch, import changes into existing model, adopt source changes, headless reconciliation, keep adopt defer, reconcile another model, preview reconciliation branch, reconciliation conflict report, filter reconciliation rows, affected branches and dependencies
 
 <details><summary>Example script</summary>
 
@@ -168,6 +168,9 @@ export default defineScript({
     const source = "survey-example";
     const destination = "design-example";
     ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
+    }));
     ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
       source, revision: 7, destination: 12, name: "Survey review",
       choices: [
