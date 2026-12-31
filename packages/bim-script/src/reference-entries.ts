@@ -9237,6 +9237,44 @@ export default defineScript({
     searchPhrases: ["is the dryer vent too long", "how long can a dryer duct be"],
   },
   {
+    name: "mechanical.cleanroomIso14644",
+    summary: "ISO 14644-1 / IEST-RP-CC012 / ASHRAE Applications Ch. 19 cleanroom air change rate (ACH), HEPA/ULPA fan filter unit (FFU) ceiling coverage and face velocity, door-crack pressurization exfiltration (`Q = 4005 × C_d × A_crack × sqrt(ΔP)` with `C_d = 0.65`, `2603.25 ≈ 2610`), outdoor makeup air and recirculation balance, ADA door-opening force differential advisories (`> 0.10 in. w.g.` / `< 0.02 in. w.g.`), and ideal mixed-flow ISO 14644-3 100:1 particle recovery time (`<= 20 min` benchmark) for ISO Classes 5, 6, 7, and 8. Auto-sizes supply airflow, minimum FFU count, and makeup air, or checks `providedSupply`, `providedFfuCount`, and `providedMakeupAir` against ISO criteria. Edits nothing. Put `mech.cleanroom_iso14644` in reads.calc.",
+    signature: "cleanroomIso14644(ctx: ScriptContext, spec: CleanroomIso14644Spec): RunResult",
+    example: route(`    const res = mechanical.cleanroomIso14644(ctx, {
+      roomName: "ISO 7 Compounding Suite",
+      isoClass: 7,
+      floorArea: units.of("area", 1200, "ft2"),
+      ceilingHeight: units.ft(10),
+      processExhaust: units.of("flow_air", 500, "cfm"),
+      occupants: 4,
+      targetPressureDiff: units.of("pressure", 0.05, "in_wc"),
+      doorCount: 2,
+    });
+    if (res.ok) ctx.report("ISO 14644 cleanroom", res.run.values);`, '{ calc: ["mech.cleanroom_iso14644"] }'),
+    topics: ["mechanical", "cleanroom", "iso 14644", "iso 14644-1", "iest-rp-cc012", "ach", "air changes", "hepa", "ulpa", "ffu", "fan filter unit", "ceiling coverage", "pressurization", "cascade", "pressure differential", "exfiltration", "door crack", "makeup air", "recirculation", "particle recovery", "unidirectional", "mech.cleanroom_iso14644"],
+    searchPhrases: ["ISO 14644 cleanroom ACH HEPA FFU sizing", "cleanroom cascade pressurization exfiltration makeup air", "how many HEPA fan filter units for ISO 7 cleanroom", "cleanroom 100:1 particle recovery time"],
+  },
+  {
+    name: "mechanical.cleanroomIso14644Block",
+    summary: "Builds a live ISO 14644-1 cleanroom ACH, HEPA/ULPA FFU ceiling coverage, and cascade pressurization calculation sheet block (`mech.cleanroom_iso14644`) for `documents.placeCalcBlock`. Validates ISO class, geometry, differential pressure, and optional provided values upfront. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "cleanroomIso14644Block(spec: CleanroomIso14644BlockSpec): CleanroomIso14644Block",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-511", name: "CLEANROOM ISO 14644 PRESSURIZATION", discipline: "mechanical" });
+    const block = mechanical.cleanroomIso14644Block({
+      mark: "CR-701",
+      roomName: "ISO 7 Compounding Suite",
+      isoClass: 7,
+      floorArea: units.of("area", 1200, "ft2"),
+      ceilingHeight: units.ft(10),
+      processExhaust: 500,
+      occupants: 4,
+      targetPressureDiff: 0.05,
+      doorCount: 2,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet"] }'),
+    topics: ["mechanical", "cleanroom", "iso 14644", "hepa", "ffu", "pressurization", "cascade", "pressure differential", "calc block", "live block", "sheet", "placeCalcBlock", "mech.cleanroom_iso14644"],
+    searchPhrases: ["place cleanroom pressurization calc block on sheet", "ISO 14644 cleanroom calculation sheet block"],
+  },
+  {
     name: "mechanical.condensationRisk",
     summary: "ISO 13788 / ASHRAE Handbook—Fundamentals Ch. 25 steady-state Glaser interstitial condensation, interior surface mold risk (`f_Rsi`, `φ_si >= 80%`), and dew-point profile across an ordered multi-layer wall or roof assembly (interior to exterior). Computes `R_T`, `U`, interface temperatures `T_j`, Hyland–Wexler saturation vapor pressures `p_sat(T_j)` (over water and ice), exact lower-convex-hull vapor pressures `p(x_j)`, active condensation planes, flux `g_c` in `g/(m²·day)` (`δ₀ = 2.0×10⁻¹⁰ kg/(m·s·Pa)`), and seasonal moisture accumulation (`g/m²`) when `condensationDurationHours` is given. Supports winter outward drive and hot-humid reverse inward drive. Default surface films: `R_si = 0.13`, `R_se = 0.04 m²·K/W` (ISO 6946 horizontal heat flow), `sd_si = sd_se = 0 m`. Steady-state 1D diffusion only (no air leakage, capillary suction, built-in moisture, or solar drying; verify condensation cases with WUFI / EN 15026). Edits nothing. Put `mech.condensation_risk` in reads.calc.",
     signature: "condensationRisk(ctx: ScriptContext, spec: CondensationRiskSpec): RunResult",

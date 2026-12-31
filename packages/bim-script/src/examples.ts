@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "cleanroom-iso14644", title: "Cleanroom ISO 14644-1 ACH, HEPA FFU coverage, and cascade pressurization",
+    builds: "Sizes ISO 7 compounding and ISO 5 lithography cleanrooms with `mechanical.cleanroomIso14644` (ACH, HEPA/ULPA FFU ceiling coverage, door-crack pressurization exfiltration, makeup air balance, and 100:1 particle recovery time) and places a live `mech.cleanroom_iso14644` calculation block on sheet M-511 via `mechanical.cleanroomIso14644Block`.",
+    topics: ["cleanroom", "ISO 14644", "IEST-RP-CC012", "HEPA", "FFU", "ACH", "pressurization", "cascade", "pressure differential", "makeup air", "particle recovery", "mechanical.cleanroomIso14644", "mechanical.cleanroomIso14644Block", "M-511"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

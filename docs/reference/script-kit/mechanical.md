@@ -36,6 +36,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.fabricDuctOutlets`](#mechanicalfabricductoutlets): The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down).
 - [`mechanical.dwellingVentilation`](#mechanicaldwellingventilation): The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s.
 - [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
+- [`mechanical.cleanroomIso14644`](#mechanicalcleanroomiso14644): ISO 14644-1 / IEST-RP-CC012 / ASHRAE Applications Ch. 19 cleanroom air change rate (ACH), HEPA/ULPA fan filter unit (FFU) ceiling coverage and face velocity, door-crack pressurization exfiltration (`Q = 4005 × C_d × A_crack × sqrt(ΔP)` with `C_d = 0.65`, `2603.25 ≈ 2610`), outdoor makeup air and recirculation balance, ADA door-opening force differential advisories (`> 0.10 in. w.g.` / `< 0.02 in. w.g.`), and ideal mixed-flow ISO 14644-3 100:1 particle recovery time (`<= 20 min` benchmark) for ISO Classes 5, 6, 7, and 8.
+- [`mechanical.cleanroomIso14644Block`](#mechanicalcleanroomiso14644block): Builds a live ISO 14644-1 cleanroom ACH, HEPA/ULPA FFU ceiling coverage, and cascade pressurization calculation sheet block (`mech.cleanroom_iso14644`) for `documents.placeCalcBlock`.
 - [`mechanical.condensationRisk`](#mechanicalcondensationrisk): ISO 13788 / ASHRAE Handbook—Fundamentals Ch. 25 steady-state Glaser interstitial condensation, interior surface mold risk (`f_Rsi`, `φ_si >= 80%`), and dew-point profile across an ordered multi-layer wall or roof assembly (interior to exterior).
 - [`mechanical.condensationRiskBlock`](#mechanicalcondensationriskblock): Builds a live Glaser condensation & dew-point profile calculation sheet block (`mech.condensation_risk`) for `documents.placeCalcBlock`.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
@@ -2425,6 +2427,84 @@ export default defineScript({
     // Nobody has said whether there is a transition duct.
     check("Transition duct not stated", { basis: maker, route });
     ctx.label("Dryer exhaust duct");
+  },
+});
+```
+
+</details>
+
+## mechanical.cleanroomIso14644
+
+ISO 14644-1 / IEST-RP-CC012 / ASHRAE Applications Ch. 19 cleanroom air change rate (ACH), HEPA/ULPA fan filter unit (FFU) ceiling coverage and face velocity, door-crack pressurization exfiltration (`Q = 4005 × C_d × A_crack × sqrt(ΔP)` with `C_d = 0.65`, `2603.25 ≈ 2610`), outdoor makeup air and recirculation balance, ADA door-opening force differential advisories (`> 0.10 in. w.g.` / `< 0.02 in. w.g.`), and ideal mixed-flow ISO 14644-3 100:1 particle recovery time (`<= 20 min` benchmark) for ISO Classes 5, 6, 7, and 8. Auto-sizes supply airflow, minimum FFU count, and makeup air, or checks `providedSupply`, `providedFfuCount`, and `providedMakeupAir` against ISO criteria. Edits nothing. Put `mech.cleanroom_iso14644` in reads.calc.
+
+```ts
+cleanroomIso14644(ctx: ScriptContext, spec: CleanroomIso14644Spec): RunResult
+```
+
+Topics: mechanical, cleanroom, iso 14644, iso 14644-1, iest-rp-cc012, ach, air changes, hepa, ulpa, ffu, fan filter unit, ceiling coverage, pressurization, cascade, pressure differential, exfiltration, door crack, makeup air, recirculation, particle recovery, unidirectional, mech.cleanroom_iso14644
+
+Search phrases: ISO 14644 cleanroom ACH HEPA FFU sizing, cleanroom cascade pressurization exfiltration makeup air, how many HEPA fan filter units for ISO 7 cleanroom, cleanroom 100:1 particle recovery time
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { calc: ["mech.cleanroom_iso14644"] },
+  parameters: {},
+  run(ctx) {
+    const res = mechanical.cleanroomIso14644(ctx, {
+      roomName: "ISO 7 Compounding Suite",
+      isoClass: 7,
+      floorArea: units.of("area", 1200, "ft2"),
+      ceilingHeight: units.ft(10),
+      processExhaust: units.of("flow_air", 500, "cfm"),
+      occupants: 4,
+      targetPressureDiff: units.of("pressure", 0.05, "in_wc"),
+      doorCount: 2,
+    });
+    if (res.ok) ctx.report("ISO 14644 cleanroom", res.run.values);
+  },
+});
+```
+
+</details>
+
+## mechanical.cleanroomIso14644Block
+
+Builds a live ISO 14644-1 cleanroom ACH, HEPA/ULPA FFU ceiling coverage, and cascade pressurization calculation sheet block (`mech.cleanroom_iso14644`) for `documents.placeCalcBlock`. Validates ISO class, geometry, differential pressure, and optional provided values upfront. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+cleanroomIso14644Block(spec: CleanroomIso14644BlockSpec): CleanroomIso14644Block
+```
+
+Topics: mechanical, cleanroom, iso 14644, hepa, ffu, pressurization, cascade, pressure differential, calc block, live block, sheet, placeCalcBlock, mech.cleanroom_iso14644
+
+Search phrases: place cleanroom pressurization calc block on sheet, ISO 14644 cleanroom calculation sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "M-511", name: "CLEANROOM ISO 14644 PRESSURIZATION", discipline: "mechanical" });
+    const block = mechanical.cleanroomIso14644Block({
+      mark: "CR-701",
+      roomName: "ISO 7 Compounding Suite",
+      isoClass: 7,
+      floorArea: units.of("area", 1200, "ft2"),
+      ceilingHeight: units.ft(10),
+      processExhaust: 500,
+      occupants: 4,
+      targetPressureDiff: 0.05,
+      doorCount: 2,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
 });
 ```

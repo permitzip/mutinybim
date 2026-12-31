@@ -82,6 +82,13 @@ import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits, withWorkingPreview } from "./working";
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
 import {
+  cleanroomIso14644,
+  cleanroomIso14644Block,
+  type CleanroomIso14644Block,
+  type CleanroomIso14644BlockSpec,
+  type CleanroomIso14644Spec,
+} from "./kit-cleanroom-iso14644";
+import {
   condensationRisk,
   condensationRiskBlock,
   type CondensationRiskBlock,
@@ -2761,6 +2768,24 @@ export const mechanical = {
    */
   dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult {
     return dryerExhaustLength(ctx, spec);
+  },
+
+  /**
+   * ISO 14644-1 / IEST-RP-CC012 / ASHRAE Applications Ch. 19 cleanroom air
+   * changes (ACH), HEPA/ULPA FFU ceiling coverage, door-crack pressurization
+   * exfiltration, makeup air balance, and 100:1 particle recovery time. Edits
+   * nothing. Needs `mech.cleanroom_iso14644` in reads.calc.
+   */
+  cleanroomIso14644(ctx: ScriptContext, spec: CleanroomIso14644Spec): RunResult {
+    return cleanroomIso14644(ctx, spec);
+  },
+
+  /**
+   * Live cleanroom ISO 14644-1 ACH, HEPA FFU & pressurization calculation sheet
+   * block (`mech.cleanroom_iso14644`) ready to hand to `documents.placeCalcBlock`.
+   */
+  cleanroomIso14644Block(spec: CleanroomIso14644BlockSpec): CleanroomIso14644Block {
+    return cleanroomIso14644Block(spec);
   },
 
   /**

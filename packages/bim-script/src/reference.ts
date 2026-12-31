@@ -18714,6 +18714,53 @@ export interface DryerExhaustSpec {
   readonly transitionDuct?: Measure;
 }
 
+/** Supported ISO 14644-1 cleanroom classes for mechanical.cleanroomIso14644. */
+export type CleanroomIsoClass = 5 | 6 | 7 | 8;
+
+/** Inputs for mechanical.cleanroomIso14644 (ISO 14644-1 / IEST-RP-CC012 / ASHRAE Ch. 19). */
+export interface CleanroomIso14644Spec {
+  readonly roomName?: string;
+  readonly basis?: string;
+  readonly isoClass: CleanroomIsoClass;
+  /** Area Measure (e.g. units.of("area", 1200, "ft2")) or finite number in ft2. */
+  readonly floorArea: Measure | number;
+  /** Length Measure (e.g. units.ft(10)) or finite number in ft. */
+  readonly ceilingHeight: Measure | number;
+  readonly targetAch?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly processExhaust?: Measure | number;
+  readonly occupants?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm/person. */
+  readonly oaPerPerson?: Measure | number;
+  /** Pressure Measure (e.g. units.of("pressure", 12.5, "Pa")) or finite number in in. w.g. */
+  readonly targetPressureDiff?: Measure | number;
+  readonly doorCount?: number;
+  /** Length Measure or finite number in ft. */
+  readonly doorPerimeterCrack?: Measure | number;
+  /** Length Measure (e.g. units.in(0.125)) or finite number in inches. */
+  readonly doorCrackWidth?: Measure | number;
+  /** Velocity Measure or finite number in fpm. */
+  readonly filterFaceVelocity?: Measure | number;
+  /** Area Measure or finite number in ft2. */
+  readonly ffuModuleArea?: Measure | number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly providedSupply?: Measure | number;
+  readonly providedFfuCount?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly providedMakeupAir?: Measure | number;
+}
+
+/** Inputs for mechanical.cleanroomIso14644Block: same as CleanroomIso14644Spec plus optional sheet title mark. */
+export interface CleanroomIso14644BlockSpec extends CleanroomIso14644Spec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface CleanroomIso14644Block {
+  readonly template: "mech.cleanroom_iso14644";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 /** One envelope layer ordered from interior to exterior, for mechanical.condensationRisk. */
 export interface CondensationRiskLayerSpec {
   readonly name: string;
