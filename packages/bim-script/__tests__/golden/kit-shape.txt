@@ -99,6 +99,8 @@ branches.proposeQuestionResolution :: proposeQuestionResolution(ctx: ScriptConte
 branches.questions :: questions(ctx: ScriptContext, filter?: { readonly waiting?: boolean; readonly askOf?: string }): SliceBranchQuestions | null
 branches.rebase :: rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void
 branches.rebaseFromMain :: rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void
+branches.reconcile :: reconcile(ctx: ScriptContext, incoming: readonly BimElement[]): readonly ReconciliationCandidate[]
+branches.reconcileModel :: reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall
 branches.releaseWork :: releaseWork(ctx: ScriptContext, spec: BranchReleaseWorkSpec): void
 branches.removeDependency :: removeDependency(ctx: ScriptContext, spec: BranchRemoveDependencySpec): void
 branches.reopen :: reopen(ctx: ScriptContext, spec: BranchReopenSpec): void
@@ -456,6 +458,7 @@ civil.importLandXml :: importLandXml(ctx: ScriptContext, spec: CivilImportLandXm
 civil.importLandXmlPipeNetworks :: importLandXmlPipeNetworks(ctx: ScriptContext, spec: CivilImportLandXmlPipeNetworksSpec): void
 civil.importStreetReference :: importStreetReference(ctx: ScriptContext, spec: CivilStreetReferenceSpec): string
 civil.inletCapacity :: inletCapacity(ctx: ScriptContext, spec: CivilInletCapacitySpec): RunResult
+civil.irrigationPlan :: irrigationPlan(ctx: ScriptContext, spec: IrrigationPlanSpec): IrrigationPlan
 civil.joinCadSurveyPipe :: joinCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyJoinSpec): CivilCadSurveyJoin
 civil.junction :: junction(ctx: ScriptContext, spec: JunctionSpec): string
 civil.junctionReport :: junctionReport(ctx: ScriptContext, junction: string): RoadJunctionReport
@@ -1345,6 +1348,7 @@ schedule.progressBlock :: progressBlock(options: ScheduleProgressOptions): Progr
 schedule.progressVsBaseline :: progressVsBaseline(ctx: ScriptContext, spec: ProgressVsBaselineSpec): ProgressVsBaselineResult
 schedule.reorderStages :: reorderStages(ctx: ScriptContext, stageIds: readonly string[]): void
 schedule.setInstallStatus :: setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void
+schedule.setInstallStatusFromChecklist :: setInstallStatusFromChecklist(ctx: ScriptContext, spec: SetInstallStatusFromChecklistSpec): SetInstallStatusFromChecklistResult
 schedule.shiftStage :: shiftStage(ctx: ScriptContext, stageId: string, deltaDays: number, options?: { readonly cascade?: boolean }): CascadeShiftPreview
 schedule.stageAt :: stageAt(ctx: ScriptContext, spec: StageAtSpec): StageAtResult
 schedule.stageBlock :: stageBlock(ids: readonly string[]): { template: string; options: Record<string, string> }

@@ -274,6 +274,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["StarterRuleTableResolution", "Same<K.StarterRuleTableResolution, R.StarterRuleTableResolution>"],
   ["ApplyStarterRuleTableSpec", "Same<K.ApplyStarterRuleTableSpec, R.ApplyStarterRuleTableSpec>"],
   ["ApplyStarterRuleTableResult", "Same<K.ApplyStarterRuleTableResult, R.ApplyStarterRuleTableResult>"],
+  ["SetInstallStatusFromChecklistSpec", "Same<K.SetInstallStatusFromChecklistSpec, R.SetInstallStatusFromChecklistSpec>"],
+  ["SetInstallStatusFromChecklistResult", "Same<K.SetInstallStatusFromChecklistResult, R.SetInstallStatusFromChecklistResult>"],
   ["BrandNeutralSpecDraftInput", "Same<K.BrandNeutralSpecDraftInput, G.BrandNeutralSpecDraftInput>"],
   ["BrandNeutralSpecDraft", "Same<K.BrandNeutralSpecDraft, G.BrandNeutralSpecDraft>"],
   ["SubstitutionCheckInput", 'Same<Omit<K.SubstitutionCheckInput, "proposed">, Omit<G.SubstitutionCheckInput, "proposed">>'],
