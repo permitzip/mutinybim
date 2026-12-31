@@ -34,7 +34,12 @@ describe("back-to-back scripts through the tools", () => {
   let models: LocalModelServer;
   let client: Client;
   let dispose: (() => void) | undefined;
-  beforeAll(() => installFirstPartyAddOns());
+  beforeAll(async () => {
+    installFirstPartyAddOns();
+    // Build once before timing requests. The clients still use the normal MCP
+    // deadline and every script runs in the real local child.
+    expect(await RUNNER.availability()).toEqual({ ok: true });
+  }, 120_000);
   afterAll(() => RUNNER.dispose());
 
   const connect = async (options: Partial<LocalHostOptions> = {}, answerMs?: number): Promise<void> => {

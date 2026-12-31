@@ -42,6 +42,22 @@ describe("whose turn it is", () => {
     return { started, end: async (name: string) => { ends.get(name)?.(); await tick(); }, send: (name: string, turn = {}, who = "me") => queue.enqueue(who, { ...request, scriptHash: name }, turn) };
   }
 
+  it("keeps a failed progress listener from losing an answer or stranding the next call", async () => {
+    const q = held({ maxRunning: 1 });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const first = q.send("a");
+      const second = q.send("b", { waiting() { throw new Error("listener closed"); } });
+      const third = q.send("c");
+      for (const name of ["a", "b", "c"]) await q.end(name);
+      expect(q.started).toEqual(["a", "b", "c"]);
+      expect((await Promise.all([first, second, third])).map(wordsOf)).toEqual(["a", "b", "c"]);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("starts runs in the order they came, no more at once than allowed, and gives each its own answer", async () => {
     const q = held({ maxRunning: 2, maxRunningPerPerson: 2, maxWaitingPerPerson: Number.POSITIVE_INFINITY });
     const answers = ["a", "b", "c", "d", "e"].map((name) => q.send(name));
@@ -127,8 +143,13 @@ describe("back-to-back scripts on this computer", () => {
     return { seen, restore: () => spy.mockRestore() };
   }
 
+  // Build the real runner before timing the overlapping jobs, as the local host does.
+  const overlappingRunner = new LocalScriptRunner({ repoRoot: REPO_ROOT, maxRunning: 2 });
+  beforeAll(async () => { expect(await overlappingRunner.availability()).toEqual({ ok: true }); }, 120_000);
+  afterAll(() => overlappingRunner.dispose());
+
   it("answers every overlapping script and every one after another with its own result, two at a time", async () => {
-    const runner = new LocalScriptRunner({ repoRoot: REPO_ROOT, maxRunning: 2 });
+    const runner = overlappingRunner;
     const { seen, restore } = watch();
     try {
       const overlapping = await Promise.all([1, 2, 3, 4, 5].map((n) => runner.run(asks(n))));

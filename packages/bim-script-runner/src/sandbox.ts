@@ -204,6 +204,15 @@ export class ScriptRunQueue {
   /** Queues one person's run (or catalog lookup). */
   enqueue(userId: string, request: ScriptRunRequest | DiscoveryRequest, turn: ScriptTurn = {}): Promise<ScriptRunResult> {
     const { signal, waiting } = turn;
+    // Progress reporting is advisory. Losing the listener must neither reject a
+    // queued call that will still run, nor strand a reserved worker on dequeue.
+    const notify = (waits: boolean): void => {
+      try {
+        waiting?.(waits);
+      } catch {
+        console.warn("A script queue progress listener failed.");
+      }
+    };
     if (signal?.aborted) return Promise.resolve({ ok: false, code: "runner_error", message: LEFT_THE_LINE, ms: 0 });
     const theirs = this.queue.filter((r) => r.userId === userId).length + (this.busy.get(userId) ?? 0);
     if (theirs >= this.maxWaiting + this.maxEach) {
@@ -221,7 +230,7 @@ export class ScriptRunQueue {
         userId, request, turn, resolve, inCallersContext: AsyncLocalStorage.snapshot(),
         started: () => {
           signal?.removeEventListener("abort", leave);
-          if (waits) waiting?.(false);
+          if (waits) notify(false);
         },
       };
       this.queue.push(run);
@@ -229,7 +238,7 @@ export class ScriptRunQueue {
       this.next();
       if (this.queue.includes(run)) {
         waits = true;
-        waiting?.(true);
+        notify(true);
       }
     });
   }
