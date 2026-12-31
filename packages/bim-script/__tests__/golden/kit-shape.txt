@@ -547,6 +547,7 @@ cost.coatingQuantities :: coatingQuantities(products: readonly CoatingProduct[])
 cost.compareBids :: compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison
 cost.compareGates :: compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison
 cost.constructionAllowances :: constructionAllowances(currency: string, quantity: number, rates: readonly ConstructionCostRow[]): ConstructionCostSummary
+cost.constructionEstimate :: constructionEstimate(ctx: ScriptContext, priced: PricedTakeoff): ConstructionEstimate
 cost.constructionSummary :: constructionSummary(priced: PricedTakeoff): ConstructionCostSummary
 cost.convertCurrency :: convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView
 cost.earnedValue :: earnedValue(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options: EarnedValueOptions): EarnedValueReport

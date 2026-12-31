@@ -115,6 +115,7 @@ import { ANSWERED_WINDOW, buildModelAudience, SHARE_HISTORY_LIMIT } from "./mode
 import { companyCoversPage, releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, exportModelPage, filesPage, forgotPage, forkPage, importModelPage, importResultPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
 import { assignableRole, capabilities, permissions, rolePolicy } from "./organization-permissions";
+import { privateEstimateAnswer } from "@permitzip/bim-editor-contracts/bim/cost-source/private-book";
 import { libraryRequest } from "./organization-library";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
@@ -1512,6 +1513,35 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (editor && method === "GET" && pathname === "/walk") {
       return html(res, 200, editorHtml("Guest", JSON.stringify({ direct: !config.meetingIce }), "system"), { "referrer-policy": "no-referrer", "x-robots-tag": "noindex" });
     }
+    // A signed-in person's active rates belong to this exact model copy. No bearer, guest or shared-cache access.
+    const estimate = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/private-estimate$/);
+    if (estimate?.[1]) {
+      if (method !== "GET") throw new Refusal(405, "Method not allowed.");
+      if (!user || req.headers.authorization || req.headers["x-estimate-user"] !== user.id)
+        return json(res, 403, { error: "Sign in again to load your estimate." });
+      const model = estimate[1];
+      const branches = url.searchParams.getAll("branch");
+      const branch = branches[0];
+      if (!branch || branches.length !== 1) throw new Refusal(400, "Choose one model branch.");
+      const admitted = async () => {
+        if (branch !== "main") return (await copyExportAccess(user.id, model + "~" + branch))?.canWrite === true;
+        const access = await db.accessTo(user.id, model);
+        return !!access && access.access !== "view";
+      };
+      if (!await admitted()) throw new Refusal(404, NOT_YOURS);
+      const known = req.headers["x-estimate-revision"];
+      if (known !== undefined && (typeof known !== "string" || known.length > 64)) throw new Refusal(400, "Check the estimate revision.");
+      const record = await db.privateEstimates.read(user.id, model, branch, known);
+      if (!await liveFileGrant(req, user, admitted())) throw new Refusal(404, NOT_YOURS);
+      if (record.revision === known) {
+        res.writeHead(304, { "cache-control": "private, no-store" }).end();
+        return;
+      }
+      const result = privateEstimateAnswer.safeParse(record);
+      if (!result.success) throw new Refusal(503, "Could not load your private estimate.");
+      return json(res, 200, { revision: result.data.revision, book: result.data.book });
+    }
+
     // An imported object's exact shape, for a guest who is in the building. Their session goes in the body, never in an address.
     if (method === "POST" && pathname === "/api/walk/shape") {
       let input: unknown;

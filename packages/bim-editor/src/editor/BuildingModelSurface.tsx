@@ -4542,7 +4542,14 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   })
   const headerStatus = (
     <div className="flex shrink-0 items-center gap-2">
-      <ConstructionCost key={authorityModelId ?? projectId} store={modelStore} projectId={projectId} room={walk.meet.room} />
+      <ConstructionCost
+        key={assistantScope}
+        store={modelStore}
+        projectId={projectId}
+        room={walk.meet.room}
+        branch={canEdit && !sessionChrome.viewOnly && socketLive && authorityModelId && model?.modelId === authorityModelId && !loadError && !problem &&
+          (onBranch?.branchId ?? null) === pageBranch ? pageBranch ?? parseBranchModelId(projectId)?.branchId ?? 'main' : null}
+      />
       <MeetButton meet={walk.meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />
       {/* Guests keep walking when a meeting ends, so the way to close their link stays in sight. */}
       {invite?.link && !walk.meet.room && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive" disabled={invite.busy} title="Guests can still walk in this building. This puts them out." onClick={invite.end}>End guest link</Button>}

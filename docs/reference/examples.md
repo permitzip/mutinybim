@@ -18627,7 +18627,7 @@ export default defineScript({
 
 ## Review construction cost assumptions before a meeting
 
-Read gross floor area and extend private labor and material allowances in cents per square metre. With no rates the report asks for inputs. Nothing is published.
+Price Showcase door D104 with a sample JSON price book for the construction cost ribbon. Separately extend labor and material allowances by gross floor area. Nothing is published.
 
 Run it: `npm run example -- construction-cost --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/construction-cost.ts`](../../packages/bim-script/examples/construction-cost.ts).
 
@@ -18644,6 +18644,27 @@ export default defineScript({
     material: { type: "number", label: "Materials in cents per m²", default: 0, min: 0 },
   },
   run(ctx, { labor, material }) {
+    // Synthetic data only. Save the object below as JSON for Add estimate → Load local price book.
+    // Never paste private files into a script sent to an agent or a server.
+    const sample = {
+      "name": "Sample door", "currency": "USD", "effectiveDate": "2026-01-01",
+      "rates": [{
+        "typeId": "type-door-studio", "measure": "qto.count", "per": "ea",
+        "unitRate": { "minor": 25000, "currency": "USD" },
+        "provenance": { "ownedBy": { "party": "local" }, "source": "Sample", "date": "2026-01-01" }
+      }]
+    };
+    const source = {
+      id: "demo", party: { kind: "estimator", id: "local", label: sample.name },
+      basis: "estimate", currency: sample.currency, effectiveDate: sample.effectiveDate,
+      visibility: { kind: "party_only" as const }, rates: () => sample.rates,
+    };
+    const priced = cost.price(ctx, source.id, source.party.id, { sources: [source] });
+    const estimate = cost.constructionEstimate(ctx, priced);
+    ctx.report("Sample door D104 on Showcase A-103", estimate.summary);
+    ctx.report("Private stage amounts and labor hours", estimate.stages);
+
+    // A separate allowance scenario. Never add it to the takeoff price.
     const { grossArea, notMeasured } = documents.designMetrics(ctx);
     const area = grossArea.total.value;
     if (!area || notMeasured.count || !(labor + material)) {

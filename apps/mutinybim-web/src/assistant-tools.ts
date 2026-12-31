@@ -41,7 +41,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { canonicalJson, parseBranchModelId, type Command, type ReviewPicture, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, branchModelId, canonicalJson, parseBranchModelId, type Command, type ReviewPicture, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import { approvalIoFromRequest, proposalLines, branchReviewRuleApplies, branchRuleApplies, createActiveBranchStore, createApplyLedger, createBimToolServer, exportScriptRequests, familySlug, listSessionBranches, LOCAL_SCHEMAS, MERGE_REVIEWS_UNAVAILABLE_MESSAGE, PACK_CONTROL_TOOL, parseKeptScript, printPdfsApart, readKeptScript, renderViewsApart, sessionBranchActions, type ApprovalDecision, type BranchActions, type BranchProposalInfo, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper, type PresentationRenderer } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
@@ -74,6 +74,7 @@ import type { SaveModelExportInput, SavedModelExport } from "./model-file-store"
 import type { HostedScripts } from "./script-sandbox";
 import { uploadFolderScript, uploadFolderHelp, type UploadFolderHost } from "./upload-folder-script";
 import { coverUploadScript, coverHelp } from "./cover-upload-script";
+import { privateEstimateHelp, privateEstimateScript } from "./private-estimate-script";
 import { pdfUploads, pdfHelp, type PdfHost } from "./pdf-upload-script";
 import { placementScript, placementHelp, type PlacementHost } from "./ifc-placement-script";
 import { ifcLinks, ifcLinkHelp, type IfcLinkHost } from "./ifc-link-script";
@@ -1632,12 +1633,24 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const folders = shared && options.uploadFolders ? uploadFolderScript(options.uploadFolders, {
       ...shared, user: person.id, previews: accessPreviews,
     }) : undefined;
-    const hostedHelp = [folders && uploadFolderHelp, modelAccess && modelAccessHelp, placement && placementHelp, linkIfc && ifcLinkHelp, upload && pdfHelp, coverUpload && coverHelp].filter(Boolean).join(" ");
+    const estimate = shared && options.canEditCopy ? privateEstimateScript(db.privateEstimates, {
+      ...shared, user: person.id, previews: accessPreviews,
+      async unattended(model, branch) {
+        // A model manager cannot waive approvals on somebody else's private book.
+        const root = await db.accessTo(person.id, model);
+        if (root?.access !== "owner" || root.model.owner_id !== person.id) return false;
+        const copy = await options.canEditCopy?.(person.id, branchModelId(model, branch), root.access);
+        if (!copy?.openProposalLine || !copy.canWrite) return false;
+        const main = await options.modelHead?.(model);
+        return main?.modelId === model && branchApprovalsOf(main.settings) === "none" && await db.assistantGrantExists(grant.grantId);
+      },
+    }) : undefined;
+    const hostedHelp = [estimate && privateEstimateHelp, folders && uploadFolderHelp, modelAccess && modelAccessHelp, placement && placementHelp, linkIfc && ifcLinkHelp, upload && pdfHelp, coverUpload && coverHelp].filter(Boolean).join(" ");
     const instructions = cli ? "Use the authorized model ID. Script edits require approval in the browser." :
       `Hosted MutinyBIM at ${origin}, signed in as ${person.display_name}. ${await modelsLine(person)}${linkedWords ? ` ${linkedWords}` : ""} This app has no projects: leave project_id out where you can, and where a tool needs one pass ${HOSTED_PROJECT_ID}. ` +
       `Scripts run ${options.scripts.where}: preview with bim_run_script, then land the result with bim_apply_output. ` +
       (hostedHelp ? hostedHelp + " " : "") +
-      `Every change asks ${person.display_name} first: in your approval box if you have one, otherwise on ${origin}/approvals. Models shared view-only can be read, never changed.`;
+      `Changes outside approved unattended branch rules ask ${person.display_name} first: in your approval box if you have one, otherwise on ${origin}/approvals. Models shared view-only can be read, never changed.`;
     const linkedTool = aroundTool;
     // Not every assistant shows its model the instructions above, so the model list is also one call away.
     const withModelList: ToolCallWrapper = (name, next) => {
@@ -1657,7 +1670,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           for (const id of approved) await approvals.settle(person.id, id, why === null, words, undefined, revision);
         };
         try {
-          const result: unknown = await approvedInCall.run(approved, () => modelAccess?.(name, args, extra) ?? folders?.(name, args, extra) ?? upload?.(name, args, extra) ?? placement?.(name, args, extra) ?? linkIfc?.(name, args, extra) ?? (routed as (a: unknown, e: unknown) => unknown)(args, extra));
+          const result: unknown = await approvedInCall.run(approved, () => estimate?.(name, args, extra) ?? modelAccess?.(name, args, extra) ?? folders?.(name, args, extra) ?? upload?.(name, args, extra) ?? placement?.(name, args, extra) ?? linkIfc?.(name, args, extra) ?? (routed as (a: unknown, e: unknown) => unknown)(args, extra));
           await sessionProvenance.observe(name, args, result);
           // Still running (bim_apply_output answered pending): what it approved is settled when it ends.
           if (isPendingAnswer(result) && typeof extra === "object" && extra !== null) {

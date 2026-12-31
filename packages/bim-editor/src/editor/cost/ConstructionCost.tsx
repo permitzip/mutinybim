@@ -3,9 +3,10 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { CircleAlert } from 'lucide-react'
-import { constructionAllowances, constructionCostSummary, designMetrics } from '@permitzip/bim-kernel'
+import { constructionAllowances, constructionEstimate, designMetrics } from '@permitzip/bim-kernel'
 import { convert } from '@permitzip/bim-units'
 import { meetingEstimate, type MeetingEstimate } from '@permitzip/bim-sync/meetings'
+import type { PrivatePriceBook } from '@permitzip/bim-editor-contracts/bim/cost-source/private-book'
 import { Button, NativeSelect } from '@permitzip/bim-ui'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { priceBooksApiFrom } from '../../contracts/bim/cost-source/client'
@@ -16,6 +17,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover'
 import { useModelSelector } from '../use-model-selector'
 import { selectModel, type ModelStore } from '../model-store'
 import type { MeetRoom } from '../meet/room'
+import { PrivateBreakdown } from './PrivateBreakdown'
+import { usePrivateEstimate } from './use-private-estimate'
+import { LocalBookInput } from './LocalBookInput'
+import { pricePrivateBook } from './local-price-book'
 import { CostCard, formattedTotal } from './CostCard'
 
 const categories = [
@@ -36,6 +41,7 @@ type Basis = 'lump' | 'ft2' | 'm2'
 interface Props {
   store: ModelStore
   projectId: string
+  branch?: string | null
   room: MeetRoom | null
 }
 function cents(value: string) {
@@ -51,8 +57,8 @@ function Send({ room, estimate }: { room: MeetRoom; estimate: MeetingEstimate })
   return (
     <div className="space-y-1">
       <p className="text-xs">
-        Only people in this meeting now will see the displayed totals and breakdown. Later edits stay private until
-        shared again.
+        People in this meeting now will see the trade totals and summary. Private cost details, stages and rates stay
+        out of Meet. Share again to update the snapshot.
       </p>
       <Button size="sm" disabled={estimate.warnings > 0} onClick={() => room.act({ kind: 'estimate', estimate })}>
         {state.estimate ? 'Update shared estimate' : 'Show in Meet'}
@@ -66,34 +72,49 @@ function Send({ room, estimate }: { room: MeetRoom; estimate: MeetingEstimate })
   )
 }
 
-export function ConstructionCost({ store, projectId, room }: Props) {
+export function ConstructionCost({ store, projectId, room, branch = 'main' }: Props) {
   const [open, show] = useState(false)
-  const port = useEditorHost().data.costSource
+  const { costSource: port, privateEstimate } = useEditorHost().data
+  const linked = usePrivateEstimate(privateEstimate, branch)
+  const [automatic, follow] = useState(true)
   const api = useMemo(() => priceBooksApiFrom(port), [port])
   const [books, list] = useState<readonly PriceBookSummary[]>([])
   const [picked, pick] = useState('')
   const [book, read] = useState<ReadablePriceBook | null>(null)
+  const [local, setLocal] = useState<PrivatePriceBook | null>(null)
   const [error, warn] = useState('')
   const [basis, choose] = useState<Basis>('lump')
   const [area, enterArea] = useState('')
   const [manual, set] = useState<Record<Basis, Rates>>({ lump: {}, ft2: {}, m2: {} })
   const rates = manual[basis]
+  const linkedBook = automatic && !picked && !local ? linked?.book : null
+  const privateBook = local ?? linkedBook
+  const selected = privateBook ?? book
   // Keep a live amount after closing. An empty or lump-sum estimate needs no model reads.
-  const model = useModelSelector(book || basis !== 'lump' ? store : null, selectModel)
+  const model = useModelSelector(selected || basis !== 'lump' ? store : null, selectModel)
   const gross = useMemo(
-    () => (basis === 'lump' || picked || !model ? null : designMetrics(model)),
-    [model, basis, picked],
+    () => (basis === 'lump' || selected || picked || !model ? null : designMetrics(model)),
+    [model, basis, picked, selected],
   )
   const measured = gross && basis !== 'lump' ? convert(gross.grossArea.total.value, 'm2', basis) : 0
   const amount = area || (measured > 0 ? String(Number(measured.toFixed(2))) : '')
+  const takeoff = useMemo(() => {
+    if (!selected) return null
+    if (!model) return 'Waiting for the model…'
+    try {
+      const priced = 'book' in selected ? priceWithBook(model, selected) : pricePrivateBook(model, selected)
+      return typeof priced === 'string' ? priced : constructionEstimate(model, priced)
+    } catch {
+      return 'Could not price this book. Check the phase, amounts and units.'
+    }
+  }, [model, selected])
   const result = useMemo<MeetingEstimate | string>(() => {
     try {
       if (picked && !book) return error || 'Loading price book…'
-      if (book) {
-        if (!model) return 'Waiting for the model…'
-        const summary = constructionCostSummary(priceWithBook(model, book))
-        if (!summary.rows.length) return 'No work matched this price book. Check the scope or use allowances.'
-        return meetingEstimate.parse({ ...summary, basis: 'takeoff' })
+      if (typeof takeoff === 'string') return takeoff
+      if (takeoff) {
+        if (!takeoff.summary.rows.length) return 'No work matched this price book. Check the scope or use allowances.'
+        return meetingEstimate.parse({ ...takeoff.summary, basis: 'takeoff' })
       }
       const rows = categories.flatMap((name) => {
         const r = rates[name]
@@ -113,7 +134,7 @@ export function ConstructionCost({ store, projectId, room }: Props) {
         ? error.message
         : 'Check the amounts and grouping. The discussion view supports up to 40 groups.'
     }
-  }, [model, book, picked, error, rates, basis, amount])
+  }, [takeoff, book, picked, error, rates, basis, amount])
 
   const current = typeof result === 'string' ? null : result
   const total = current && formattedTotal(current)
@@ -122,7 +143,7 @@ export function ConstructionCost({ store, projectId, room }: Props) {
     ? 'Construction cost · ' + total + (partial ? ' · Check scope and pricing' : '')
     : 'Construction cost · Add estimate'
   useEffect(() => {
-    if (!open || !port) return
+    if (!open || !port || local) return
     let gone = false
     warn('')
     void api
@@ -144,7 +165,7 @@ export function ConstructionCost({ store, projectId, room }: Props) {
     return () => {
       gone = true
     }
-  }, [api, port, projectId, open, picked])
+  }, [api, port, projectId, open, picked, local])
   return (
     <Popover
       open={open}
@@ -165,31 +186,55 @@ export function ConstructionCost({ store, projectId, room }: Props) {
         className="max-h-[80dvh] w-[min(26rem,94vw)] overflow-y-auto p-4"
       >
         <h2 className="font-semibold">Construction cost</h2>
-        <p className="text-xs text-muted-foreground">Private working estimate · Current session only</p>
-        {books.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {linkedBook ? 'Private linked estimate · Updates automatically' : 'Private working estimate · Current session only'}
+        </p>
+        {linked?.unavailable && !local && (
+          <p role="alert" className="text-xs">Linked estimate unavailable. Check your access or use allowances.</p>
+        )}
+        {!local && (books.length > 0 || linked?.book) && (
           <NativeSelect
             aria-label="Pricing source"
-            value={picked}
+            value={linkedBook ? 'linked' : picked ? 'host:' + picked : ''}
             onChange={(e) => {
+              const value = e.target.value
               read(null)
-              pick(e.target.value)
+              follow(value === 'linked')
+              pick(value.startsWith('host:') ? value.slice(5) : '')
             }}
           >
+            {linked?.book && (
+              <option value="linked">Linked · {linked.book.name} · {linked.book.currency} · {linked.book.effectiveDate}</option>
+            )}
             <option value="">Trade allowances</option>
             {books.map((b) => (
-              <option key={b.id} value={b.id}>
+              <option key={b.id} value={'host:' + b.id}>
                 {b.name} · {b.currency} · {b.effectiveDate}
               </option>
             ))}
           </NativeSelect>
         )}
+        <LocalBookInput
+          book={local}
+          secondary={!!linkedBook}
+          change={(next) => {
+            read(null)
+            pick('')
+            warn('')
+            setLocal(next)
+          }}
+        />
         {error && !picked && (
           <p role="alert" className="text-xs">
             {error}
           </p>
         )}
-        {picked ? (
-          book && model && <p className="text-xs">Model revision {model.revision} · All work after Existing</p>
+        {privateBook || picked ? (
+          selected && model && (
+            <p className="break-words text-xs">
+              Model revision {model.revision} · {privateBook?.phaseId ? 'Phase ' + privateBook.phaseId : 'All work after Existing'}
+            </p>
+          )
         ) : (
           <Scope
             incomplete={!!gross?.notMeasured.count}
@@ -198,16 +243,21 @@ export function ConstructionCost({ store, projectId, room }: Props) {
             area={area}
             rates={rates}
             choose={(v) => {
+              follow(false)
               choose(v)
               enterArea('')
             }}
-            enterArea={enterArea}
-            change={(name, part, value) =>
+            enterArea={(text) => {
+              follow(false)
+              enterArea(text)
+            }}
+            change={(name, part, value) => {
+              follow(false)
               set((old) => ({
                 ...old,
                 [basis]: { ...old[basis], [name]: { ...(old[basis][name] ?? blank()), [part]: value } },
               }))
-            }
+            }}
           />
         )}
         {typeof result === 'string' ? (
@@ -217,6 +267,7 @@ export function ConstructionCost({ store, projectId, room }: Props) {
         ) : (
           <>
             <CostCard estimate={result} />
+            {takeoff && typeof takeoff !== 'string' && <PrivateBreakdown estimate={takeoff} />}
             {room && <Send room={room} estimate={result} />}
           </>
         )}

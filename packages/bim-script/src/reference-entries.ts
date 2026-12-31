@@ -718,10 +718,19 @@ export default defineScript({
     example: kitExampleSource("development-cash-flow"),
   },
   {
+    name: "cost.constructionEstimate",
+    summary: "Read the private installed amount, labor hours, materials, equipment, subcontract, indirects and markup by construction stage from cost.price. Includes unresolved and unassigned work and the discussion summary. Money uses minor units. Read all elements to include stage dates. The hosted private-estimate script connects an active price book to the ribbon.",
+    signature: "constructionEstimate(ctx: ScriptContext, priced: PricedTakeoff): ConstructionEstimate",
+    topics: ["cost of construction", "4D", "5D", "labor hours", "time and materials", "construction stage"],
+    searchPhrases: ["construction estimate by stage", "active estimate", "live price", "time and materials"],
+    example: kitExampleSource("construction-cost"),
+  },
+  {
     name: "cost.constructionSummary",
-    summary: "Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion. Private codes roll up to Other work. Returns labor, material, other and unsplit minor units, missing groups and warnings. Private to the caller. Show only reviewed results in Meet.",
+    summary: "Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion. Private codes roll up to Other work. Returns labor, material, other and unsplit minor units, missing groups and warnings. The construction-cost example prices a synthetic JSON book like the editor ribbon. Load private JSON directly in Add estimate to keep the file in your tab. Show only reviewed results in Meet.",
     signature: "constructionSummary(priced: PricedTakeoff): ConstructionCostSummary",
-    topics: ["cost of construction", "trade breakdown", "labor", "materials", "RFP", "Meet"],
+    topics: ["cost of construction", "trade breakdown", "labor", "materials", "RFP", "Meet", "local price book", "5D ribbon"],
+    searchPhrases: ["local price book", "private price book", "construction cost ribbon", "5D ribbon", "JSON price book", "price by type", "labor and materials", "trade breakdown"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout", reads: { all: true }, parameters: {},

@@ -2640,3 +2640,39 @@ test("only the named model owner can create beyond the default slot limit", asyn
   expect(await page.text()).toContain("models · unlimited");
   expect((await post("/models", { name: "Second", start: "blank" }, other)).status).toBe(409);
 });
+
+test("the active estimate is private to this session identity and model copy even after reload", async () => {
+  await start();
+  const owner = await signUp("estimator@example.test");
+  const peer = await signUp("peer@example.test");
+  const model = await makeModel(owner, "Test estimate");
+  const second = await makeModel(owner, "Unpriced");
+  const user = (await app!.db.userByEmail("estimator@example.test"))!.id;
+  const colleague = (await app!.db.userByEmail("peer@example.test"))!.id;
+  const book = {
+    name: "Synthetic bid", currency: "USD", effectiveDate: "2026-01-01",
+    rates: [{ typeId: "test-door", measure: "qto.count", per: "ea", unitRate: { minor: 8000, currency: "USD" },
+      provenance: { ownedBy: { party: "local" }, source: "Synthetic", date: "2026-01-01" } }],
+  };
+  const get = (id: string, branch: string, cookie: string, account: string, revision?: string) =>
+    fetch(base + "/api/models/" + id + "/private-estimate?branch=" + branch, {
+      headers: { cookie, "x-estimate-user": account, ...(revision ? { "x-estimate-revision": revision } : {}) },
+    });
+  expect(await (await get(model, "main", owner, user)).json()).toEqual({ revision: "0", book: null });
+  const active = await app!.db.privateEstimates.replace(user, model, "main", "0", book);
+  expect(active).not.toBeNull();
+  const read = await get(model, "main", owner, user, "0");
+  expect(read.headers.get("cache-control")).toContain("no-store");
+  expect(await read.json()).toEqual({ revision: active!.revision, book });
+  expect((await get(model, "main", owner, user, active!.revision)).status).toBe(304);
+  expect((await get(model, "main", peer, user)).status).toBe(403);
+  expect((await get(model, "main", peer, colleague)).status).toBe(404);
+  expect((await get(model, "not-a-branch", owner, user)).status).toBe(404);
+  expect((await get(model, "main&branch=main", owner, user)).status).toBe(400);
+  expect(await (await get(second, "main", owner, user)).json()).toEqual({ revision: "0", book: null });
+  await shareByInvitation(base, dataDir, { owner, recipient: peer, modelId: model, email: "peer@example.test", role: "edit" });
+  expect(await (await get(model, "main", peer, colleague)).json()).toEqual({ revision: "0", book: null });
+  const clear = await app!.db.privateEstimates.replace(user, model, "main", active!.revision, null);
+  expect(await (await get(model, "main", owner, user, active!.revision)).json()).toEqual({ revision: clear!.revision, book: null });
+  expect((await app!.models.head(model)).revision).toBe(0);
+});
