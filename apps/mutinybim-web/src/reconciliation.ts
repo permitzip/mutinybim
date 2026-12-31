@@ -90,10 +90,12 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
       if (!other) continue;
       const projected = projectModelForAudience(other);
       const counts = new Map<string, number>();
-      const affected = reconciliationImpact(projected, plan.changes).map(({ id, nearby }) => {
-        const kind = projected.elements[id]!.kind;
+      const affected = reconciliationImpact(projected, plan.changes).flatMap(({ id, nearby }) => {
+        const element = projected.elements[id];
+        if (!element) return [];
+        const { kind } = element;
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
-        return { id, kind, nearby };
+        return [{ id, kind, nearby }];
       });
       const impacts = counts.size ? "Check references and objects within 600 mm in plan · " +
         [...counts].map(([kind, n]) => n + " " + kind).join(", ") : "No references or nearby objects found. Check clearances.";
