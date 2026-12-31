@@ -520,6 +520,15 @@ export type {
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
 export type {
+  SolarPvInterconnectionMethod,
+  SolarPvInterconnectionStatus,
+  SolarPvResult,
+  SolarPvSizingBlockResult,
+  SolarPvSizingResult,
+  SolarPvSizingSpec,
+  SolarPvStatus,
+} from "./kit-solar-pv";
+export type {
   RcBeamAsMinStatus,
   RcBeamBarSize,
   RcBeamBlockResult,

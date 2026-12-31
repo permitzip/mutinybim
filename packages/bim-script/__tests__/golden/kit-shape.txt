@@ -988,6 +988,8 @@ electrical.setLuminaireIes :: setLuminaireIes(ctx: ScriptContext, target: string
 electrical.setRacewayInstallation :: setRacewayInstallation(ctx: ScriptContext, segmentId: string, spec: RacewayInstallation): void
 electrical.setStandbyRole :: setStandbyRole(ctx: ScriptContext, equipment: string | PlacedPart, role: "auto" | "none" | "ups" | "inverter"): void
 electrical.setSupplyStandard :: setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
+electrical.solarPvSizing :: solarPvSizing(ctx: ScriptContext, spec: SolarPvSizingSpec): SolarPvSizingResult
+electrical.solarPvSizingBlock :: solarPvSizingBlock(spec: SolarPvSizingSpec): SolarPvSizingBlockResult
 electrical.supplyFromHost :: supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]
 electrical.supplyStandard :: supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
 electrical.transformerCandidates :: transformerCandidates(ctx: ScriptContext, spec: TransformerCandidatesSpec): TransformerCandidatesResult

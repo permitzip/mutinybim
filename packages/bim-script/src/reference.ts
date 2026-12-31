@@ -10449,6 +10449,42 @@ export type TransformerCandidatesResult = { readonly refused: string } | {
 export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
 
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
+export type SolarPvInterconnectionMethod = "120_pct_opposite_end" | "sum_of_breakers" | "supply_side_tap";
+export type SolarPvStatus = "PASS" | "FAIL";
+export type SolarPvInterconnectionStatus = "PASS" | "FAIL" | "NOT_EVALUATED";
+export interface SolarPvSizingSpec {
+  readonly mark?: string;
+  readonly module_pmax_w: number; readonly module_voc_v: number; readonly module_vmp_v: number;
+  readonly module_isc_a: number; readonly module_imp_a: number;
+  readonly voc_temp_coeff_pct_per_c: number; readonly vmp_temp_coeff_pct_per_c?: number;
+  readonly module_max_series_fuse_a?: number;
+  readonly min_ambient_temp_c: number; readonly max_ambient_temp_c: number; readonly cell_temp_rise_c?: number;
+  readonly inverter_max_dc_v: number; readonly mppt_min_v: number; readonly mppt_max_v: number;
+  readonly inverter_ac_kw: number; readonly inverter_ac_voltage_v: number; readonly inverter_phases: 1 | 3;
+  readonly inverter_max_ac_output_a?: number; readonly inverter_count?: number;
+  readonly modules_per_string: number; readonly parallel_strings_per_inverter: number;
+  readonly panel_busbar_rating_a?: number; readonly main_breaker_rating_a?: number;
+  readonly service_rating_a?: number; readonly interconnection_method?: SolarPvInterconnectionMethod;
+}
+export interface SolarPvResult {
+  readonly status: SolarPvStatus; readonly failedChecks: readonly string[]; readonly mark: string | null;
+  readonly vocColdV: number; readonly stringVocMaxV: number; readonly inverterMaxDcV: number; readonly maxModulesPerString: number; readonly stringVocOk: boolean;
+  readonly cellTempHotC: number; readonly vmpHotV: number; readonly stringVmpHotV: number; readonly mpptMinV: number; readonly minModulesPerString: number; readonly stringMpptMinOk: boolean;
+  readonly vmpColdV: number; readonly stringVmpColdV: number; readonly mpptMaxV: number; readonly stringMpptMaxOk: boolean; readonly stringWindowFeasible: boolean;
+  readonly modulesPerString: number; readonly parallelStringsPerInverter: number; readonly inverterCount: number; readonly totalModules: number;
+  readonly dcCapacityKw: number; readonly acCapacityKw: number; readonly dcAcRatio: number;
+  readonly stringMaxCurrentA: number; readonly stringMinAmpacityA: number; readonly stringOcpdA: number | null;
+  readonly stringFusingRequired: boolean; readonly moduleMaxSeriesFuseA: number | null; readonly stringFuseOk: boolean;
+  readonly combinedDcMaxCurrentA: number; readonly combinedDcMinAmpacityA: number; readonly combinedDcOcpdA: number | null;
+  readonly inverterAcOutputA: number; readonly inverterAcMinAmpacityA: number; readonly inverterAcOcpdA: number | null;
+  readonly totalAcOutputA: number; readonly pvAcMinAmpacityA: number; readonly pvAcOcpdA: number | null;
+  readonly interconnectionMethod: SolarPvInterconnectionMethod | null; readonly interconnectionStatus: SolarPvInterconnectionStatus;
+  readonly panelBusbarRatingA: number | null; readonly mainBreakerRatingA: number | null; readonly serviceRatingA: number | null;
+  readonly busbarLimitA: number | null; readonly combinedOcpdA: number | null; readonly maxPvBreakerA: number | null;
+  readonly busbarUtilization: number | null; readonly interconnectionOk: boolean | null;
+}
+export interface SolarPvSizingResult { readonly calc: "electrical.solar_pv_nec690"; readonly status: SolarPvStatus; readonly detail: SolarPvResult; readonly calculation: RunResult }
+export interface SolarPvSizingBlockResult { readonly template: "electrical.solar_pv_nec690"; readonly options: Readonly<Record<string, string | number>> }
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;

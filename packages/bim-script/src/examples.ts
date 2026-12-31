@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "solar-pv-nec690", title: "Commercial solar PV array string sizing, DC/AC circuits and 120% busbar check (NEC 690 / 705)",
+    builds: "Sizes a synthetic 57.6 kW DC / 50 kW AC 480 V 3-phase rooftop solar PV array with `electrical.solarPvSizing` under NEC 2023 Articles 690 & 705 (cold Voc ceiling, hot/cold MPPT window, DC/AC ratio, string and combined DC OCPD, AC output circuit, and 120% opposite-end panelboard busbar check) and places the live calculation block via `electrical.solarPvSizingBlock` + `documents.placeCalcBlock` on sheet E-704.",
+    topics: ["solar", "solar pv", "photovoltaic", "pv array", "nec 690", "nec 705", "string sizing", "mppt", "120% busbar rule", "busbar interconnection", "inverter", "electrical.solarPvSizing", "electrical.solarPvSizingBlock", "electrical.solar_pv_nec690", "E-704"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

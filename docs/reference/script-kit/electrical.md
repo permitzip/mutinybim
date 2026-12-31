@@ -50,6 +50,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
 - [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
 - [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+- [`electrical.solarPvSizing`](#electricalsolarpvsizing): Size and verify a commercial solar PV array per NEC 2023 Articles 690 & 705 (`electrical.solar_pv_nec690`): cold-temperature maximum string Voc and max modules/string (690.7(A)(1)), hot-cell minimum and cold-ambient maximum string Vmp against the inverter MPPT window and min modules/string, array DC/AC inverter loading ratio (ILR), DC string and combined circuit ampacity (1.5625 x Isc) and Table 240.6(A) OCPD sizing with 3+ parallel string series-fuse check (690.8, 690.9), inverter AC output circuit at 125% (690.8(A)(3), 705.28), and load-side 120% opposite-end / sum-of-breakers or supply-side tap compliance (705.12(B)(3), 705.11).
+- [`electrical.solarPvSizingBlock`](#electricalsolarpvsizingblock): Build a live `electrical.solar_pv_nec690` calculation sheet block spec (`{ template, options }`) for NEC 2023 Articles 690 & 705 commercial solar PV string sizing, DC/AC circuits, and 120% busbar interconnection to pass into `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
 
 ## electrical.placeConduitBox
 
@@ -1936,6 +1938,105 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     electrical.setSupplyStandard(ctx, "iec_400_230");
+  },
+});
+```
+
+</details>
+
+## electrical.solarPvSizing
+
+Size and verify a commercial solar PV array per NEC 2023 Articles 690 & 705 (`electrical.solar_pv_nec690`): cold-temperature maximum string Voc and max modules/string (690.7(A)(1)), hot-cell minimum and cold-ambient maximum string Vmp against the inverter MPPT window and min modules/string, array DC/AC inverter loading ratio (ILR), DC string and combined circuit ampacity (1.5625 x Isc) and Table 240.6(A) OCPD sizing with 3+ parallel string series-fuse check (690.8, 690.9), inverter AC output circuit at 125% (690.8(A)(3), 705.28), and load-side 120% opposite-end / sum-of-breakers or supply-side tap compliance (705.12(B)(3), 705.11). Read-only.
+
+```ts
+solarPvSizing(ctx: ScriptContext, spec: SolarPvSizingSpec): SolarPvSizingResult
+```
+
+Topics: electrical, solar, solar pv, photovoltaic, pv array, string sizing, nec 690, nec 705, 690.7, 690.8, 690.9, 705.12, 120% rule, busbar interconnection, mppt, inverter loading ratio, electrical.solar_pv_nec690
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, electrical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.solarPvSizing(ctx, {
+      mark: "PV-1",
+      module_pmax_w: 450,
+      module_voc_v: 49.5,
+      module_vmp_v: 41.5,
+      module_isc_a: 11.4,
+      module_imp_a: 10.85,
+      voc_temp_coeff_pct_per_c: -0.27,
+      module_max_series_fuse_a: 20,
+      min_ambient_temp_c: -10,
+      max_ambient_temp_c: 38,
+      inverter_max_dc_v: 1000,
+      mppt_min_v: 250,
+      mppt_max_v: 850,
+      inverter_ac_kw: 50,
+      inverter_ac_voltage_v: 480,
+      inverter_phases: 3,
+      modules_per_string: 16,
+      parallel_strings_per_inverter: 8,
+      panel_busbar_rating_a: 400,
+      main_breaker_rating_a: 400,
+      interconnection_method: "120_pct_opposite_end",
+    });
+    ctx.report("Solar PV sizing", { status: res.status, stringVocMaxV: res.detail.stringVocMaxV, pvAcOcpdA: res.detail.pvAcOcpdA, maxPvBreakerA: res.detail.maxPvBreakerA });
+  },
+});
+```
+
+</details>
+
+## electrical.solarPvSizingBlock
+
+Build a live `electrical.solar_pv_nec690` calculation sheet block spec (`{ template, options }`) for NEC 2023 Articles 690 & 705 commercial solar PV string sizing, DC/AC circuits, and 120% busbar interconnection to pass into `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+solarPvSizingBlock(spec: SolarPvSizingSpec): SolarPvSizingBlockResult
+```
+
+Topics: electrical, solar pv, solar pv block, calc sheet, calculation block, nec 690, nec 705, 120% busbar rule, electrical.solar_pv_nec690, placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = electrical.solarPvSizingBlock({
+      mark: "PV-1",
+      module_pmax_w: 450,
+      module_voc_v: 49.5,
+      module_vmp_v: 41.5,
+      module_isc_a: 11.4,
+      module_imp_a: 10.85,
+      voc_temp_coeff_pct_per_c: -0.27,
+      module_max_series_fuse_a: 20,
+      min_ambient_temp_c: -10,
+      max_ambient_temp_c: 38,
+      inverter_max_dc_v: 1000,
+      mppt_min_v: 250,
+      mppt_max_v: 850,
+      inverter_ac_kw: 50,
+      inverter_ac_voltage_v: 480,
+      inverter_phases: 3,
+      modules_per_string: 16,
+      parallel_strings_per_inverter: 8,
+      panel_busbar_rating_a: 400,
+      main_breaker_rating_a: 400,
+      interconnection_method: "120_pct_opposite_end",
+    });
+    const sheet = documents.sheet(ctx, { number: "E-704", name: "Solar PV Sizing", discipline: "electrical" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { options: block.options });
   },
 });
 ```
