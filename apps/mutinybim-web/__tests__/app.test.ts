@@ -2085,6 +2085,10 @@ if (process.platform === "linux") test("room studies require the same signed-in 
   expect(await app.db.share({...share, role: "edit"})).toBe(true);
   expect((await sendStudy(editor, request, {origin:"https://unrelated.example.test"})).status).toBe(403);
   expect((await sendStudy(editor, request, {authorization:"Bearer assistant"})).status).toBe(403);
+  // The test worker only prepares minutes 0 and 1. Never ask for approval
+  // of that result when the editor requested a different time window.
+  const study = {start: 60, intervals: 2, withTurbulence: false, withHumidity: false, withSolar: false};
+  expect((await sendStudy(editor, {...request, plan: {...request.plan, study}})).status).toBe(422);
   const result = await sendStudy(editor, request);
   expect(result.status).toBe(200);
   expect(result.headers.get("cache-control")).toContain("no-store");

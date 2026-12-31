@@ -22466,7 +22466,18 @@ export type InterzonePlan = { readonly refused: string } | {
   readonly plans: readonly Exclude<RoomExchangePlan, { readonly refused: string }>[];
 };
 
-export interface RoomExchangeSpec {
+export interface RoomStudySpec {
+  readonly spaceId: string;
+  /** Zero-based minute of the reviewed design day or weather period. */
+  readonly start?: number;
+  /** Consecutive one-minute exchanges. Includes all startup transients. */
+  readonly intervals?: number;
+  readonly withTurbulence?: boolean;
+  readonly withHumidity?: boolean;
+  readonly withSolar?: boolean;
+}
+
+export interface RoomExchangeSpec extends RoomStudySpec {
   readonly withTerminals?: boolean;
   readonly withModelTerminals?: boolean;
   /** Rebuild equipment, clear areas, temperatures and the energy case on the trusted host. */
