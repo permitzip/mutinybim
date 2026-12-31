@@ -45,6 +45,7 @@ export {
   type ScriptVersionKindCounts,
   type ScriptStageAt,
   type ScriptStageAtRow,
+  type ScriptRiskTrend,
   type ScriptSavedVersion,
 } from "./slice";
 export * from "./output";
@@ -323,7 +324,27 @@ export * from "./kit-thermal";
 export * from "./kit-use";
 export * from "./kit-civil";
 export type { CivilPlantList, CivilPlantListSpec } from "./civil-plant-list";
-export type { CivilEdgeRole, CivilSetbackControl, CivilZoningEnvelope, CivilZoningEnvelopeSpec } from "./civil-zoning-envelope";
+export type {
+  CivilCoverageControl,
+  CivilEdgeRole,
+  CivilHeightBasis,
+  CivilHeightCapControl,
+  CivilRatioControl,
+  CivilSetbackControl,
+  CivilZoningCheck,
+  CivilZoningCheckBuildingSummary,
+  CivilZoningCheckControlRow,
+  CivilZoningCheckResultCode,
+  CivilZoningCheckSpec,
+  CivilZoningControlStatus,
+  CivilZoningControlSummary,
+  CivilZoningEncroachment,
+  CivilZoningEnvelope,
+  CivilZoningEnvelope3D,
+  CivilZoningEnvelopePoint3,
+  CivilZoningEnvelopeSpec,
+  CivilZoningLotArea,
+} from "./civil-zoning-envelope";
 export type { CivilCadastralParcel, CivilCadastralParcels, CivilCadastralParcelSpec, CivilCadastralParcelsSpec } from "./civil-parcel-file";
 export type { CompareMassingSpec, MassingComparison, MassingComparisonRow, MassingBandSpec, MassingEnvelopeSpec, MassingFit, MassingFitBreachRead, MassingFitSpec, StackFloorsSpec, StackedOption } from "./kit-massing";
 export type { PoolFeatureKind, PoolFeatureSpec, PoolPartUse, PoolReport, PoolReportSpec, PoolSpec } from "./kit-pools";
