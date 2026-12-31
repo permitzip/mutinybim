@@ -31,7 +31,7 @@ regexes = [
   # Civil zoning field for stalls per 1,000 square feet, used as a result key and in comparisons.
   '''^parkingRatioPer1000Sf$''',
   # A function name imported after linkedIndexesFromSources, which reads as "linkedIn" and an ID. Not a credential.
-  '''^readLintConfig$''',,
+  '''^readLintConfig$''',
   '''^suction_(pressure_150_psi|velocity_150_fps)$'''
 ]
 paths = [
