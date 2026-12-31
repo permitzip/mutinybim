@@ -30,6 +30,8 @@ regexes = [
   '''^parkingRatioPer1000Sf$''',
   # A function name imported after linkedIndexesFromSources, which reads as "linkedIn" and an ID. Not a credential.
   '''^readLintConfig$''',
+  # Calc output value keys in packages/bim-pack-structural/src/steel-moment-connection.ts, not a credential.
+  '''^(j10_1_effective_phi_rn_kip|j10_6_effective_phi_rn_kip)$''',
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).
