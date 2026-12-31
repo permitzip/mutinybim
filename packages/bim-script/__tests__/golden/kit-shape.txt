@@ -366,6 +366,7 @@ checks.clearanceEvidence :: clearanceEvidence(ctx: ScriptContext, spec: Clearanc
 checks.collapseHistoryRows :: collapseHistoryRows(ctx: ScriptContext, spec: { nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; minRunLength?: number; expandedGroupIds?: readonly string[] }): { rows: readonly Record<string, unknown>[]; rowIndexByNodeId: Record<string, number> }
 checks.compareOptions :: compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison
 checks.compareRegisters :: compareRegisters(ctx: ScriptContext, spec: CompareRegistersSpec): RegisterComparison
+checks.compareScannedServices :: compareScannedServices(ctx: ScriptContext, spec: CompareScannedServicesSpec): CompareScannedServicesResult
 checks.configureFloorFinishCoverage :: configureFloorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageTargetSpec): { readonly targetId: string; readonly phaseId: string; readonly finishIds: readonly string[] }
 checks.configureRules :: configureRules(ctx: ScriptContext, spec: ConfigureRulesSpec): ConfigureRulesResult
 checks.confirmFloorFinishExclusion :: confirmFloorFinishExclusion(ctx: ScriptContext, spec: FloorFinishExclusionConfirmationSpec): { readonly targetId: string; readonly digest: string }
@@ -514,6 +515,7 @@ civil.terrainWallFindings :: terrainWallFindings(ctx: ScriptContext, id: string,
 civil.timeOfConcentration :: timeOfConcentration(ctx: ScriptContext, spec: CivilTimeOfConcentrationSpec): RunResult
 civil.utilityDemand :: utilityDemand(ctx: ScriptContext, spec: CivilUtilityDemandSpec): RunResult
 civil.utilityGroundProfile :: utilityGroundProfile(ctx: ScriptContext, spec: CivilUtilityGroundProfileSpec): CivilUtilityGroundProfile
+civil.yieldMassing :: yieldMassing(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec, options?: CivilYieldMassingOptions): CivilYieldMassing
 civil.yieldStudy :: yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy
 civil.zoningEnvelope :: zoningEnvelope(ctx: ScriptContext, parcelId: string, spec: CivilZoningEnvelopeSpec): CivilZoningEnvelope
 controls.addPoints :: addPoints(ctx: ScriptContext, spec: AddControlPointsSpec): AddedControlPoints
@@ -631,6 +633,7 @@ documents.applyBcfImport :: applyBcfImport(ctx: ScriptContext, file: Uint8Array 
 documents.applyCitedPdfHeadings :: applyCitedPdfHeadings(ctx: ScriptContext, spec: ApplyCitedPdfHeadingsSpec): ApplyCitedPdfHeadingsResult
 documents.applyDecisionTemplate :: applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
 documents.applyNativeStageDateRebase :: applyNativeStageDateRebase(ctx: ScriptContext, input: unknown, reviewedDigest: string): NativeStageDateRebaseReview
+documents.applyStarterRuleTable :: applyStarterRuleTable(ctx: ScriptContext, table: StarterRuleTableItem, spec: ApplyStarterRuleTableSpec): ApplyStarterRuleTableResult
 documents.applyViewTemplate :: applyViewTemplate(ctx: ScriptContext, viewRef: string | readonly string[], templateRef: string | null, opts?: DetachViewTemplateOptions): void
 documents.asBuiltDifferences :: asBuiltDifferences(ctx: ScriptContext, spec?: AsBuiltDifferencesSpec): AsBuiltDifferencesResult
 documents.assetRegisterSchedule :: assetRegisterSchedule(ctx: ScriptContext, input?: AssetRegisterReadOptions & { name?: string; id?: string }): string
@@ -807,6 +810,7 @@ documents.renderSheet :: renderSheet(ctx: ScriptContext, sheetRef: string, opts?
 documents.renderView :: renderView(ctx: ScriptContext, viewRef: string, opts?: { label?: string; regionMm?: RenderBox; modelRegion?: RenderBox; around?: readonly string[]; padding?: Measure; highlightIds?: readonly string[]; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; linkedModels?: boolean; dpi?: number; maxPx?: number; longEdgePx?: number; save?: boolean; fileName?: string }): ScriptRenderRequest
 documents.replyQuestion :: replyQuestion(ctx: ScriptContext, spec: { readonly questionId: string; readonly text: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } } }): string
 documents.resetRunLabel :: resetRunLabel(ctx: ScriptContext, spec: { view: string; run?: string }): readonly string[]
+documents.resolveStarterRuleTable :: resolveStarterRuleTable(ctx: ScriptContext, table: StarterRuleTableItem, spec?: ResolveStarterRuleTableSpec): StarterRuleTableResolution
 documents.retargetTags :: retargetTags(ctx: ScriptContext, spec: { from: string | readonly string[]; to: string; tags?: readonly string[] }): readonly { tagId: string; viewId: string; view: string; from: string; printed: readonly string[]; prints: readonly string[] }[]
 documents.reviewAssignments :: reviewAssignments(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly assignments?: readonly ReviewAssignment[]; readonly deliveries?: DeliverableEvidence; readonly evidence?: ReviewAssignmentEvidence; readonly includeStored?: boolean }): ReviewAssignmentsReport
 documents.reviewAudienceDates :: reviewAudienceDates(input: AudienceCalendarInput): AudienceCalendarReview
@@ -1075,6 +1079,8 @@ mechanical.airBalance :: airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): 
 mechanical.compareDuctRoutes :: compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison
 mechanical.compareDuctSize :: compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison
 mechanical.compareNativeDesignDayRuns :: compareNativeDesignDayRuns(baseline: SavedNativeDesignDayRun, candidate: SavedNativeDesignDayRun): DesignDayComparison
+mechanical.condensationRisk :: condensationRisk(ctx: ScriptContext, spec: CondensationRiskSpec): RunResult
+mechanical.condensationRiskBlock :: condensationRiskBlock(spec: CondensationRiskBlockSpec): CondensationRiskBlock
 mechanical.connectDiffusers :: connectDiffusers(ctx: ScriptContext, spec: ConnectDiffusersSpec): ConnectDiffusersResult
 mechanical.createSchematicView :: createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult
 mechanical.designDayLoads :: designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult
@@ -1204,6 +1210,7 @@ rendering.libraryEntry :: libraryEntry(ctx: ScriptContext, id: string, opts?: Re
 rendering.material :: material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null
 rendering.materials :: materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]
 rendering.meetingLink :: meetingLink(ctx: ScriptContext, request: Extract<ShowcaseRequest, { action: "meetingLink" | "revokeMeetingLink" }>): void
+rendering.presentationTemplate :: presentationTemplate(ctx: ScriptContext, spec: PresentationTemplateSpecInput): PresentationTemplateInfo
 rendering.realisticView :: realisticView(ctx: ScriptContext, spec: RenderingRealisticViewSpec): string
 rendering.removeLayerSet :: removeLayerSet(ctx: ScriptContext, id: string): void
 rendering.removeMaterial :: removeMaterial(ctx: ScriptContext, id: string): void
