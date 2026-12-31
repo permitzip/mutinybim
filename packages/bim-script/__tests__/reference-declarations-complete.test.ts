@@ -315,6 +315,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["WallSlabContactRequirementSpec", "Same<K.WallSlabContactRequirementSpec, R.WallSlabContactRequirementSpec>"],
   ["WallSlabContactReport", "Same<K.WallSlabContactReport, R.WallSlabContactReport>"],
   ["WallSlabContactItem", "Same<K.WallSlabContactItem, R.WallSlabContactItem>"],
+  ["AcidNeutralizationSpec", "Same<K.AcidNeutralizationSpec, R.AcidNeutralizationSpec>"],
+  ["AcidNeutralizationResult", "Same<K.AcidNeutralizationResult, R.AcidNeutralizationResult>"],
+  ["AcidNeutralizationBlockSpec", "Same<K.AcidNeutralizationBlockSpec, R.AcidNeutralizationBlockSpec>"],
+  ["AcidNeutralizationBlockResult", "Same<K.AcidNeutralizationBlockResult, R.AcidNeutralizationBlockResult>"],
 ];
 
 describe("kitDeclarations() types the helpers' options and results (#289)", () => {
