@@ -14,6 +14,7 @@
  * The runner here answers every run with one fixed output (the real runner is
  * proved by oss-local-end-to-end), so the cases read what the tools sent it.
  */
+import { renderScriptRequests } from "../src/scripts/render-images";
 import { assertBudget, indexBudget } from "../scripts/budgets";
 import { compactNamespaceHints, compactReferenceHints, compactTaskHints, exampleIndex, examplePage, FEATURED_EXAMPLES, fitReferenceIndex } from "../src/scripts/example-index";
 import { resolve } from "node:path";
@@ -133,7 +134,13 @@ describe("script-sent-once", () => {
   it("keeps linked-model render opt-outs out of the script slice and reports missing 3D context", async () => {
     const provider = jest.fn(async () => ({ sources: [], note: "Link index unavailable." }));
     const render = async (host: BimToolHost, linkedModels?: boolean) => {
-      const c = await connect(host);
+      // Exercise the same 3D renderer without a fresh process per test. The
+      // worker path and its linked PNG parity live in render-views-apart.
+      const c = await connect({
+        ...host,
+        renderImages: (_extra, _args, model, requests, context) =>
+          renderScriptRequests(model, requests, context?.linkedSources ? { linked3d: context.linkedSources } : {}),
+      });
       try {
         const source = SOURCE.replace("run(ctx) {}", `run(ctx) {
           const id = documents.view3d(ctx, { name: "Iso" });
@@ -146,6 +153,7 @@ describe("script-sent-once", () => {
         fixedRunner.answer = { ok: true, output, bytes: 100, ms: 1 };
         const result = await c.call("bim_run_script", { model_id: "demo", script: { source, reads: READS } });
         expect(result.status).toBe("previewed");
+        expect(result.rendered_images).toMatchObject([{ target_id: "v-iso" }]);
         return result.render_note;
       } finally {
         await c.close();
@@ -229,8 +237,7 @@ describe("script-sent-once", () => {
     try {
       await listed.listTools();
       await listed.call("bim_script_reference", {});
-      await cached.call("bim_script_reference", {});
-      await cached.call("bim_script_reference", {});
+      await Promise.all([cached.call("bim_script_reference", {}), cached.call("bim_script_reference", {})]);
       expect(listed.refreshes()).toBe(0);
       expect(cached.refreshes()).toBe(1);
     } finally {
