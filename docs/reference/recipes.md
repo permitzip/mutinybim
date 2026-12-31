@@ -123,7 +123,7 @@ Task: electrical
 Edit the shared catalog record by mark. Feeder schedules read the type, count its links and leave individual conductor overrides in place.
 
 1. Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.
-2. Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.
+2. Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits. Use conductors.groundRole = "egc" for an equipment grounding conductor or "ssbj" for a supply-side bonding jumper with groundSize. Keep neutralSize separate and leave a legacy role unspecified.
 3. For a two- or three-pole phase-only set, specify conductors.neutralCount = 0 and omit neutralSize. Blank alone stays unverified. A link conductor override replaces the entire set. See phase-only-fill and electrical.conduitReview for phaseOnlyLinkIds.
 4. Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks and {conductors_bracketed} for editable groups such as 2 sets of [4#250, #2 G].
 
@@ -551,7 +551,7 @@ Task: cash flow
 Project monthly development outlays, optional construction loan draws and capitalized interest, lease-up NOI, exit sale proceeds, peak equity needed, equity multiple and unlevered or levered equity IRR from construction stage planned dates and private script assumptions.
 
 1. Give each floor its use tag (building.floor occupancy, stored as struct.occupancy) and assign elements to construction stages with plannedStart and plannedFinish dates (schedule.addStage).
-2. Call cost.cashFlow(ctx, { currency, uses, capRate, vacancy, opex, softCostShare, land, timing: { landMonth, leaseUpMonths, holdMonthsAfterBuild, sellingCostShare, stageDates? }, loan?: { maxLtc, annualInterestRate, originationFeeShare? } }) with reads: { all: true }.
+2. Call cost.cashFlow(ctx, { currency, uses, capRate, vacancy, opex, softCostShare, land, timing: { landMonth, leaseUpMonths, holdMonthsAfterBuild, existingIncomeShare?, sellingCostShare, stageDates? }, loan?: { maxLtc, annualInterestRate, originationFeeShare? } }) with reads: { all: true }.
 3. Inspect report.status and report.unscheduledStages (stages with cost lacking planned dates are named rather than guessed), then read report.months (including row.loan when financed), report.summary (unlevered totals and annualIrr) and report.loan (loanCommitment, totalDrawn, totalInterest, totalFees, maxLoanBalance, peakEquityNeeded, leveredProfit, leveredEquityMultiple, leveredIrr and leveredIrrReason). Nothing about money is written to the model.
 
 Uses: `cost.cashFlow`, `schedule.addStage`, `building.floor`
@@ -693,6 +693,18 @@ Each stack's DFU once per row and total; floors are stories only.
 4. Why: every piece of a stack carries the stack's DFU, so a combined row and the total fold it once per stack (5 pieces of a 21 DFU stack read 21, not 105); a datum level ("U.S. 4TH FLOOR BEAM", "L1 Ceiling") is never a floor; a total on stack.size is refused.
 
 Uses: `documents.schedule`, `documents.scheduleRows`, `building.isBuildingStory`, `building.setBuildingStory`
+
+## Split a schedule too tall for its sheet
+
+Task: long schedule on sheets
+
+Fill a sheet with a long live schedule from its top margin to its bottom margin, carry the rows left on in a second column and on a second sheet, then add rows and read how they fall across the sections.
+
+1. Make the schedule with documents.schedule and its sheets with documents.sheet.
+2. Call documents.continueSchedule once per section, in reading order: without `at` the first fills the sheet from top to bottom margin and the next goes beside it. `maxHeight` makes one shorter.
+3. Read documents.scheduleSections(ctx, view): rows per section, and `problems` when there isn't enough room. Add another section until it is empty.
+
+Uses: `documents.continueSchedule`, `documents.scheduleSections`, `documents.schedule`, `documents.sheet`
 
 ## Vent stack, vent header & VTR schedule
 

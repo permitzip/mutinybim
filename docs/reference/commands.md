@@ -14,6 +14,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`add_link_members`](#add_link_members) | kernel |
 | [`add_local_rule`](#add_local_rule) | kernel |
 | [`add_question`](#add_question) | kernel |
+| [`add_schedule_section`](#add_schedule_section) | kernel |
 | [`add_sheet_markup`](#add_sheet_markup) | kernel |
 | [`add_submittal`](#add_submittal) | kernel |
 | [`align_elements`](#align_elements) | kernel |
@@ -133,6 +134,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`forward_question`](#forward_question) | kernel |
 | [`freeze_stage`](#freeze_stage) | kernel |
 | [`join_parts`](#join_parts) | kernel |
+| [`join_schedule`](#join_schedule) | kernel |
 | [`link_records`](#link_records) | kernel |
 | [`lock_category`](#lock_category) | kernel |
 | [`lock_elements`](#lock_elements) | kernel |
@@ -256,6 +258,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_run_level`](#set_run_level) | kernel |
 | [`set_run_support`](#set_run_support) | kernel |
 | [`set_saved_operation`](#set_saved_operation) | kernel |
+| [`set_schedule_section`](#set_schedule_section) | kernel |
 | [`set_sheet_properties`](#set_sheet_properties) | kernel |
 | [`set_site_crs`](#set_site_crs) | kernel |
 | [`set_site_location`](#set_site_location) | kernel |
@@ -397,6 +400,15 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## add_question
 
 - questions: { questionId: string; type?: "question"|"assumption"|"field_verify"; number?: string; text: string; askOf: string; anchor: { elementIds?: string[]; point?: {…}; documentRefs?: {…}[] }; blocksIssue?: boolean; closeBy?: string; answeredBy?: { elementId: string; field: string }; externalRefs?: { provider: string; ref: string }[]; askOfAuthor?: { provider: string; subject: string; displayName?: string }; askedBefore?: string }[]
+
+## add_schedule_section
+
+- viewportId: string
+- viewId: string
+- sheetId: string
+- topLeft: { x: number; y: number }
+- maxHeightMm?: number
+- order?: number
 
 ## add_sheet_markup
 
@@ -905,7 +917,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - positions?: number[]
 - members: { elementId: string; connector?: string }[]
 - description?: string
-- electrical?: { ratingA?: number; frameA?: number; loadClass?: string; conductors?: { sets: number; phaseSize: string; neutralSize?: string; groundSize?: string; material: "cu"|"al" }; lengthFt?: number; feederType?: string }
+- electrical?: { ratingA?: number; frameA?: number; loadClass?: string; conductors?: { sets: number; phaseSize: string; neutralSize?: string; groundSize?: string; groundRole?: "egc"|"ssbj"; material: "cu"|"al" }; lengthFt?: number; feederType?: string }
 - adapter?: string
 - role?: string
 - sourcePort?: string
@@ -1290,7 +1302,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - sourceId?: string
 - positions?: number[]
 - description?: string
-- electrical?: { ratingA?: number | null; frameA?: number | null; loadClass?: string | null; conductors?: { sets: number; phaseSize: string; neutralSize?: string; groundSize?: string; material: "cu"|"al" } | null; lengthFt?: number | null; feederType?: string | null }
+- electrical?: { ratingA?: number | null; frameA?: number | null; loadClass?: string | null; conductors?: { sets: number; phaseSize: string; neutralSize?: string; groundSize?: string; groundRole?: "egc"|"ssbj"; material: "cu"|"al" } | null; lengthFt?: number | null; feederType?: string | null }
 - realizedBy?: string[]
 - sourcePort?: string
 - design?: object
@@ -1405,6 +1417,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - a: { elementId: string; port: string }
 - b: { elementId: string; port: string }
+
+## join_schedule
+
+- viewportId: string
 
 ## link_records
 
@@ -1569,7 +1585,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - rotationDeg?: number
 - mark?: string
 - values?: object
-- host?: { kind: "slab"; elementId: string } | { kind: "linked_wall_face"; linkedModelId: string; globalId: string; start: { x: number; y: number }; end: { x: number; y: number }; wallAxis?: { start: {…}; end: {…} }; stationMm: number; side: 1 | -1; faceOffsetMm?: number } | { kind: "linked"; referenceId: string; globalId?: string; localId?: number; name: string; surface?: "slab"|"roof"; topMm: number } | { kind: "element"; elementId: string; stationMm: number; followXY?: boolean } | { kind: "wall_face"; elementId: string; stationMm: number; side: 1 | -1 | "start" | "end"; faceOffsetMm?: number } | { kind: "part"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | { kind: "point_component"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number }
+- host?: { kind: "slab"; elementId: string } | { kind: "linked_wall_face"; frontAxis?: "+x"|"-x"|"+y"|"-y"; linkedModelId: string; globalId: string; start: { x: number; y: number }; end: { x: number; y: number }; wallAxis?: { start: {…}; end: {…} }; stationMm: number; side: 1 | -1; faceOffsetMm?: number } | { kind: "linked"; referenceId: string; globalId?: string; localId?: number; name: string; surface?: "slab"|"roof"; topMm: number } | { kind: "element"; elementId: string; stationMm: number; followXY?: boolean } | { kind: "wall_face"; elementId: string; stationMm: number; side: 1 | -1 | "start" | "end"; faceOffsetMm?: number } | { kind: "part"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | { kind: "point_component"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number }
 - curbMm?: number
 - mount?: "turned_over"|"on_side"
 - intakes?: object
@@ -1584,7 +1600,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - offsetMm?: number
 - rotationDeg?: number
 - zone?: string
-- host?: { kind: "slab"; elementId: string } | { kind: "linked_wall_face"; linkedModelId: string; globalId: string; start: { x: number; y: number }; end: { x: number; y: number }; wallAxis?: { start: {…}; end: {…} }; stationMm: number; side: 1 | -1; faceOffsetMm?: number } | { kind: "linked"; referenceId: string; globalId?: string; localId?: number; name: string; surface?: "slab"|"roof"; topMm: number } | { kind: "element"; elementId: string; stationMm: number; followXY?: boolean } | { kind: "wall_face"; elementId: string; stationMm: number; side: 1 | -1 | "start" | "end"; faceOffsetMm?: number } | { kind: "part"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | { kind: "point_component"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number }
+- host?: { kind: "slab"; elementId: string } | { kind: "linked_wall_face"; frontAxis?: "+x"|"-x"|"+y"|"-y"; linkedModelId: string; globalId: string; start: { x: number; y: number }; end: { x: number; y: number }; wallAxis?: { start: {…}; end: {…} }; stationMm: number; side: 1 | -1; faceOffsetMm?: number } | { kind: "linked"; referenceId: string; globalId?: string; localId?: number; name: string; surface?: "slab"|"roof"; topMm: number } | { kind: "element"; elementId: string; stationMm: number; followXY?: boolean } | { kind: "wall_face"; elementId: string; stationMm: number; side: 1 | -1 | "start" | "end"; faceOffsetMm?: number } | { kind: "part"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | { kind: "point_component"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number }
 - curbMm?: number
 - planeId?: string
 
@@ -1824,7 +1840,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## restore_document_elements
 
-- items: { elementId: string; before: { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "view"; name: string; viewType: "floor_plan"|"ceiling_plan"|"section"|"elevation"|"three_d"|"schedule"|"detail"|"profile"|"chart"; cropMin: {…}; cropMax: {…}; props?: {…} } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "view_template"; name: string; description?: string; viewTypes?: "floor_plan"|"ceiling_plan"|"section"|"elevation"|"three_d"|"detail"|"schedule"|"profile"|"chart"[]; locks: "view_range"|"category_overrides"|"detail_level"|"visual_style"|"discipline"|"annotations"|"pack_props"[]; props: {…}; sourceLibraryId?: string } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "sheet"; number: string; title: string; viewIds: string[]; props?: {…} } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "sheet_set"; name: string; sheetIds: string[]; purpose?: string } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "viewport"; sheetId: string; viewId: string; center: {…}; size: {…}; scale: number; northArrow?: boolean; northArrowOffsetMm?: {…}; titleOffsetMm?: {…}; titleRuleMm?: number; title?: "with_line"|"no_scale"|"no_line"|"number_only"|"none" } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "drawing_item"; ownerId: string; shape: "text"|"line"|"rect"|"cloud"|"dimension"|"tag"|"arc"|"circle"|"polyline"|"spline"|"region"|"component"|"repeat"|"batt"|"callout"|"figure"|"field_block"|"markup"; points: {…}[]; text?: string; lengthLabel?: {…}; textSize?: number; note?: {…}; aboutElementIds?: string[]; dim?: {…}; tag?: {…}; callout?: {…}; lineStyle?: {…}; closed?: boolean; ccw?: boolean; fill?: {…}; styleRef?: string; component?: {…}; batt?: {…}; category?: "detail_lines"|"hatching"|"masking"|"components"|"insulation"|"text"|"dimensions"|"tags"|"callouts"|"clouds"; detailGroup?: string; alignGroup?: string; pinned?: boolean; figure?: {…} | {…} | {…}; block?: {…}; markup?: {…} } | null; expectedVersion: number }[]
+- items: { elementId: string; before: { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "view"; name: string; viewType: "floor_plan"|"ceiling_plan"|"section"|"elevation"|"three_d"|"schedule"|"detail"|"profile"|"chart"; cropMin: {…}; cropMax: {…}; props?: {…} } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "view_template"; name: string; description?: string; viewTypes?: "floor_plan"|"ceiling_plan"|"section"|"elevation"|"three_d"|"detail"|"schedule"|"profile"|"chart"[]; locks: "view_range"|"category_overrides"|"detail_level"|"visual_style"|"discipline"|"annotations"|"pack_props"[]; props: {…}; sourceLibraryId?: string } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "sheet"; number: string; title: string; viewIds: string[]; props?: {…} } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "sheet_set"; name: string; sheetIds: string[]; purpose?: string } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "viewport"; sheetId: string; viewId: string; center: {…}; size: {…}; scale: number; northArrow?: boolean; northArrowOffsetMm?: {…}; titleOffsetMm?: {…}; titleRuleMm?: number; title?: "with_line"|"no_scale"|"no_line"|"number_only"|"none"; scheduleSection?: {…} } | { id: string; version: number; authoredRev: object; partition?: {…}; deleted?: boolean; kind: "drawing_item"; ownerId: string; shape: "text"|"line"|"rect"|"cloud"|"dimension"|"tag"|"arc"|"circle"|"polyline"|"spline"|"region"|"component"|"repeat"|"batt"|"callout"|"figure"|"field_block"|"markup"; points: {…}[]; text?: string; lengthLabel?: {…}; textSize?: number; note?: {…}; aboutElementIds?: string[]; dim?: {…}; tag?: {…}; callout?: {…}; lineStyle?: {…}; closed?: boolean; ccw?: boolean; fill?: {…}; styleRef?: string; component?: {…}; batt?: {…}; category?: "detail_lines"|"hatching"|"masking"|"components"|"insulation"|"text"|"dimensions"|"tags"|"callouts"|"clouds"; detailGroup?: string; alignGroup?: string; pinned?: boolean; figure?: {…} | {…} | {…}; block?: {…}; markup?: {…} } | null; expectedVersion: number }[]
 
 ## review_reference_measurement
 
@@ -2148,7 +2164,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## set_part_host
 
 - ids: string[]
-- host: { kind: "slab"; elementId: string } | { kind: "linked_wall_face"; linkedModelId: string; globalId: string; start: { x: number; y: number }; end: { x: number; y: number }; wallAxis?: { start: {…}; end: {…} }; stationMm: number; side: 1 | -1; faceOffsetMm?: number } | { kind: "linked"; referenceId: string; globalId?: string; localId?: number; name: string; surface?: "slab"|"roof"; topMm: number } | { kind: "element"; elementId: string; stationMm: number; followXY?: boolean } | { kind: "wall_face"; elementId: string; stationMm: number; side: 1 | -1 | "start" | "end"; faceOffsetMm?: number } | { kind: "part"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | { kind: "point_component"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | null
+- host: { kind: "slab"; elementId: string } | { kind: "linked_wall_face"; frontAxis?: "+x"|"-x"|"+y"|"-y"; linkedModelId: string; globalId: string; start: { x: number; y: number }; end: { x: number; y: number }; wallAxis?: { start: {…}; end: {…} }; stationMm: number; side: 1 | -1; faceOffsetMm?: number } | { kind: "linked"; referenceId: string; globalId?: string; localId?: number; name: string; surface?: "slab"|"roof"; topMm: number } | { kind: "element"; elementId: string; stationMm: number; followXY?: boolean } | { kind: "wall_face"; elementId: string; stationMm: number; side: 1 | -1 | "start" | "end"; faceOffsetMm?: number } | { kind: "part"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | { kind: "point_component"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | null
 - curbMm?: number | null
 - seat?: boolean
 
@@ -2157,7 +2173,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - ids: string[]
 - levelId: string
 - keep?: "offset"|"elevation"
-- host?: { kind: "slab"; elementId: string } | { kind: "linked_wall_face"; linkedModelId: string; globalId: string; start: { x: number; y: number }; end: { x: number; y: number }; wallAxis?: { start: {…}; end: {…} }; stationMm: number; side: 1 | -1; faceOffsetMm?: number } | { kind: "linked"; referenceId: string; globalId?: string; localId?: number; name: string; surface?: "slab"|"roof"; topMm: number } | { kind: "element"; elementId: string; stationMm: number; followXY?: boolean } | { kind: "wall_face"; elementId: string; stationMm: number; side: 1 | -1 | "start" | "end"; faceOffsetMm?: number } | { kind: "part"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | { kind: "point_component"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | null
+- host?: { kind: "slab"; elementId: string } | { kind: "linked_wall_face"; frontAxis?: "+x"|"-x"|"+y"|"-y"; linkedModelId: string; globalId: string; start: { x: number; y: number }; end: { x: number; y: number }; wallAxis?: { start: {…}; end: {…} }; stationMm: number; side: 1 | -1; faceOffsetMm?: number } | { kind: "linked"; referenceId: string; globalId?: string; localId?: number; name: string; surface?: "slab"|"roof"; topMm: number } | { kind: "element"; elementId: string; stationMm: number; followXY?: boolean } | { kind: "wall_face"; elementId: string; stationMm: number; side: 1 | -1 | "start" | "end"; faceOffsetMm?: number } | { kind: "part"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | { kind: "point_component"; elementId: string; at: { x: number; y: number }; heightMm: number; turnDeg?: number } | null
 
 ## set_part_position
 
@@ -2266,6 +2282,13 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - partId: string
 - operation: { id: string; name: string; payload?: { lengthMm: number; widthMm: number; heightMm: number; startOffsetMm?: unknown[] }; steps: { label?: string; deltaMm: unknown[]; frame?: "local"|"world"; removedElementIds?: string[] }[]; destination?: { kind: "element"; elementId: string } | { kind: "point"; pointMm: unknown[]; toleranceMm?: number } } (Ordered 3D move sequence saved on this part.)
+
+## set_schedule_section
+
+- viewportId: string
+- maxHeightMm?: number | null
+- topLeft?: { x: number; y: number }
+- order?: number
 
 ## set_sheet_properties
 

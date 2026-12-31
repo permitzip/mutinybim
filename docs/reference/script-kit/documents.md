@@ -99,6 +99,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setViewportTitle`](#documentssetviewporttitle): Moves a placed viewport's title on its sheet (`offset`), changes the underline length (`ruleLength`, or `null` to reset), or chooses the title (`title`). `with_line` is the usual title (number, name, scale, and the line). `no_scale` drops the scale, `no_line` drops the line, `number_only` keeps the detail number and the line, and `none` prints no title.
 - [`documents.setViewportNorthArrow`](#documentssetviewportnortharrow): Shows, hides, or repositions a placed viewport's north arrow on its sheet (`offset`, or `null` to reset to the default corner).
 - [`documents.moveViewport`](#documentsmoveviewport): Moves a placed viewport on its sheet: `{ x, y }` is its new centre, `{ by: { x, y } }` moves it by that much.
+- [`documents.continueSchedule`](#documentscontinueschedule): Carries a list schedule on in another column or on another sheet, and returns the new section's viewport id.
+- [`documents.setScheduleSection`](#documentssetschedulesection): Changes how tall one section of a split schedule may print (`maxHeight`, title and headings included; `null` lets it run to the bottom of the drawing area), or moves its top-left corner (`at`).
+- [`documents.joinSchedule`](#documentsjoinschedule): Prints a split schedule in one piece again, where its first section is (or the section `keep` names).
+- [`documents.scheduleSections`](#documentsschedulesections): How a schedule's rows fall across its sections now, in order: each section's viewport, sheet, printed rows, height, room and how far it runs past it, and `problems` in words that say what to do.
 - [`documents.removeViewport`](#documentsremoveviewport): Takes a placed view off its sheet (the viewport id `documents.place` returned).
 - [`documents.pointIn3dView`](#documentspointin3dview): Where a place in the model is in a saved 3D view's picture: the frame a note's or tag's `at` is given in on that view (lengths right of and above the point the camera looks at). `target` is a model point (`{ x, y, z }`) or a point on an element (`{ element, at?: "center" | "top" | "bottom" | { x, y, z } }`). `offset` moves the result on paper at the view's scale (`right`, `up`; negative for left and down), so text sits a set paper distance from what it describes.
 - [`documents.editSchedule`](#documentseditschedule): Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, `set_footer_notes`/`patch_footer_note`/`remove_footer_note` (pass `expectedNotes` to refuse changes to a stale list), filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals, `align_column` (`left`, `center` or `right` in the cells on paper; null centers it again).
@@ -245,6 +249,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.submittalCoverageSchedule`](#documentssubmittalcoverageschedule): Create a live submittal coverage schedule view (#2303): one row per in-scope placed product type, printing its count, coverage status (SUBMITTED, APPROVED / SUBMITTED, OPEN / NOT SUBMITTED / APPROVED SUBSTITUTION), and current submittals with revisions and review states directly from the live model.
 - [`documents.submittalLineReview`](#documentssubmittallinereview): One supplier submittal's bill lines against the selected parts and types, and each line's catalog variant against its design need (#2346).
 - [`documents.compareSubmittalRevisions`](#documentscomparesubmittalrevisions): Two revisions of one supplier submittal, line by line (#2346). previous and current each give submittalId, lines (as documents.submittalLineReview takes them), an optional cover, optional documents ({ id, label, validFrom, validUntil }, YYYY-MM-DD, both ends inclusive) and optional pages ({ page, digest, documentId, label, role } with sha384 or sha512 content digests).
+- [`documents.specDraft`](#documentsspecdraft): Draft a brand-neutral technical specification from selected model elements and/or part/element types (#2346).
+- [`documents.checkSubstitution`](#documentschecksubstitution): Evaluate a proposed substitute against a brand-neutral specification draft or directly against selected model elements/types (#2346).
 - [`documents.recordDivergence`](#documentsrecorddivergence): Record a divergence between an approved submittal product / cut sheet and the contract design basis.
 - [`documents.coordinationTrace`](#documentscoordinationtrace): Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`, and the findings about them (#2261): each with its standing on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, a `retracted` field when the decision was taken back, and the questions and determinations it links to (as `checks.findingLedger` gives them).
 - [`documents.decisionReach`](#documentsdecisionreach): What else one decision touched, read-only (#2261): from a question (by id or number) or a determination, the elements it and the records linked to it point at, every finding whose decision cites it (or that it links to by a typed link to `{ kind: "finding", id }`) with that finding's standing, the determinations answering a question (or the questions a determination answers), and the sheets showing those elements.
@@ -5412,13 +5418,13 @@ export default defineScript({
 
 ## documents.setCrop3d
 
-Changes a saved 3D view's crop box in model coordinates. `cropBox` sets it exactly, as opposite corners `{ min, max }` or `{ center, halfSize, rotationDeg }`; heights are from the project's zero. `fitElements` or `fitRegion` fits it, grown out to nearby levels and grid lines; `fitModel: true` sets it back to the whole model. `cropView` and `showCropBox` turn the crop and its outline on or off. The camera stays put: follow with `documents.setCamera3d(ctx, view, { lookFrom })` to aim at the new box. A locked view is refused. On a plan, section or detail use `documents.setCrop`.
+Changes a saved 3D view's crop box in model coordinates. `cropBox` sets it exactly, as opposite corners `{ min, max }` or `{ center, halfSize, rotationDeg }`; heights are from the project's zero. `fitElements` or `fitRegion` fits it, grown out to nearby levels and grid lines; `fitModel: true` sets it back to the whole model. `cropView` and `showCropBox` turn the crop and its outline on or off. The camera stays put: follow with `documents.setCamera3d(ctx, view, { lookFrom })` to aim at the new box. Pictures, sheets and `rendering.renderStill` draw only what the box reaches, so a small box is also the way to draw one area of a large model, sooner and at a larger size. A locked view is refused. On a plan, section or detail use `documents.setCrop`.
 
 ```ts
 setCrop3d(ctx: ScriptContext, view: string, spec: Crop3dSpec): void
 ```
 
-Topics: 3d crop box, crop 3d view, section box, model coordinates, crop to region, crop height, clip 3d view, fit elements, reset crop, set_3d_crop_box, 3d view
+Topics: 3d crop box, crop 3d view, section box, model coordinates, crop to region, crop height, clip 3d view, fit elements, reset crop, set_3d_crop_box, 3d view, render one area, 3d view times out
 
 <details><summary>Example script</summary>
 
@@ -5791,6 +5797,136 @@ export default defineScript({
     documents.moveViewport(ctx, vp, { by: { x: units.mm(-60), y: units.mm(25) } });
     const at = documents.moveViewport(ctx, vp, { x: units.mm(380), y: units.mm(320) });
     ctx.report("Viewport centre", at);
+  },
+});
+```
+
+</details>
+
+## documents.continueSchedule
+
+Carries a list schedule on in another column or on another sheet, and returns the new section's viewport id. A schedule already on a sheet becomes section 1; when it is too tall from where it stands it moves up to the top margin and fills its column to the bottom margin, clear of anything else there, before the next column starts; one that isn't placed gets its first section here. Call it again for each further section. All of them print the one live schedule: headings repeat, a group that carries on is named again, totals and notes print once at the end, and rows move along by themselves when some are added, removed or grow taller. `maxHeight` includes the title and headings. Without `at` (its top-left corner) it takes the first free column on the sheet. Rows left over still print, past the last section's height, and `documents.scheduleSections` and Print Proof's `schedule_overflow` say so. A form schedule prints whole and is refused.
+
+```ts
+continueSchedule(ctx: ScriptContext, view: string, spec: { sheet: string; at?: SheetPoint; maxHeight?: Measure }): string
+```
+
+Topics: split schedule, schedule too long, schedule too tall, continue schedule, schedule section, second column, continued on next sheet, schedule runs off sheet
+
+Search phrases: split a schedule, schedule is too long for the sheet, continue a schedule on another sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const list = documents.schedule(ctx, { name: "Equipment schedule", category: "mechanical_equipment", columns: ["mark", "type_name", "level"] });
+    const sheet = documents.sheet(ctx, { number: "M-601", name: "Schedules" });
+    const next = documents.sheet(ctx, { number: "M-602", name: "Schedules" });
+    const first = documents.continueSchedule(ctx, list, { sheet });
+    documents.continueSchedule(ctx, list, { sheet });
+    documents.continueSchedule(ctx, list, { sheet: next, at: { x: units.mm(25), y: units.mm(25) } });
+    ctx.report("Sections", documents.scheduleSections(ctx, list));
+  },
+});
+```
+
+</details>
+
+## documents.setScheduleSection
+
+Changes how tall one section of a split schedule may print (`maxHeight`, title and headings included; `null` lets it run to the bottom of the drawing area), or moves its top-left corner (`at`). The other sections take up the difference. On a schedule that isn't split yet it sets its height, ready for `documents.continueSchedule`.
+
+```ts
+setScheduleSection(ctx: ScriptContext, viewportId: string, spec: { maxHeight?: Measure | null; at?: SheetPoint }): void
+```
+
+Topics: split schedule, schedule too long, schedule too tall, continue schedule, schedule section, second column, continued on next sheet, schedule runs off sheet, maximum schedule height
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const list = documents.schedule(ctx, { name: "Equipment schedule", category: "mechanical_equipment", columns: ["mark", "type_name", "level"] });
+    const sheet = documents.sheet(ctx, { number: "M-601", name: "Schedules" });
+    const next = documents.sheet(ctx, { number: "M-602", name: "Schedules" });
+    const first = documents.continueSchedule(ctx, list, { sheet });
+    documents.continueSchedule(ctx, list, { sheet });
+    documents.continueSchedule(ctx, list, { sheet: next, at: { x: units.mm(25), y: units.mm(25) } });
+    documents.setScheduleSection(ctx, first, { maxHeight: units.mm(200) });
+  },
+});
+```
+
+</details>
+
+## documents.joinSchedule
+
+Prints a split schedule in one piece again, where its first section is (or the section `keep` names). Its other sections come off their sheets. Read all views, sheets and viewports.
+
+```ts
+joinSchedule(ctx: ScriptContext, view: string, keep?: string): void
+```
+
+Topics: split schedule, schedule too long, schedule too tall, continue schedule, schedule section, second column, continued on next sheet, schedule runs off sheet, join schedule, unsplit schedule
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const list = documents.schedule(ctx, { name: "Equipment schedule", category: "mechanical_equipment", columns: ["mark", "type_name", "level"] });
+    const sheet = documents.sheet(ctx, { number: "M-601", name: "Schedules" });
+    const next = documents.sheet(ctx, { number: "M-602", name: "Schedules" });
+    const first = documents.continueSchedule(ctx, list, { sheet });
+    documents.continueSchedule(ctx, list, { sheet });
+    documents.continueSchedule(ctx, list, { sheet: next, at: { x: units.mm(25), y: units.mm(25) } });
+    documents.joinSchedule(ctx, list, first);
+  },
+});
+```
+
+</details>
+
+## documents.scheduleSections
+
+How a schedule's rows fall across its sections now, in order: each section's viewport, sheet, printed rows, height, room and how far it runs past it, and `problems` in words that say what to do. Empty `sections` means it isn't split. A section with `rows: 0` prints nothing and keeps its place. Read-only; needs `reads: { all: true }`.
+
+```ts
+scheduleSections(ctx: ScriptContext, view: string): { viewId: string; sections: readonly { viewportId: string; sheetId: string; sheetNumber: string; rows: number; heightMm: number; roomMm: number; overMm: number }[]; problems: readonly string[] }
+```
+
+Topics: split schedule, schedule too long, schedule too tall, continue schedule, schedule section, second column, continued on next sheet, schedule runs off sheet, schedule overflow
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const list = documents.schedule(ctx, { name: "Equipment schedule", category: "mechanical_equipment", columns: ["mark", "type_name", "level"] });
+    const sheet = documents.sheet(ctx, { number: "M-601", name: "Schedules" });
+    const next = documents.sheet(ctx, { number: "M-602", name: "Schedules" });
+    const first = documents.continueSchedule(ctx, list, { sheet });
+    documents.continueSchedule(ctx, list, { sheet });
+    documents.continueSchedule(ctx, list, { sheet: next, at: { x: units.mm(25), y: units.mm(25) } });
+    ctx.report("Doesn't fit", documents.scheduleSections(ctx, list).problems);
   },
 });
 ```
@@ -12596,6 +12732,75 @@ export default defineScript({
 
 </details>
 
+## documents.specDraft
+
+Draft a brand-neutral technical specification from selected model elements and/or part/element types (#2346). Reads model-stored performance parameters, envelope dimensions, service connections/ports, classifications and referenced project requirements. Strips proprietary brand/vendor/model/catalog/SKU/cut-sheet fields into strippedFields without leaking proprietary values into neutral requirement lines or neutralText. Preserves honest source provenance (type, instance, requirement_record, explicit, unstated), flags missing or expected performance fields in gaps, and isolates source ids, revision and contentDigest in basisOfDesign. Never invents ratings or code requirements. Reads only; set reads: { all: true }.
+
+```ts
+specDraft(ctx: ScriptContext, spec: BrandNeutralSpecDraftInput): BrandNeutralSpecDraft
+```
+
+Topics: brand-neutral specification, spec draft, vendor-neutral, basis of design, strip manufacturer, or equal, procurement spec
+
+Search phrases: brand-neutral specification draft, strip manufacturer and model from specification, draft vendor-neutral spec from model equipment, basis of design neutral specification, unstated performance fields in spec draft
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);
+    if (ids.length) {
+      const draft = documents.specDraft(ctx, { elementIds: ids, expectedFields: [{ key: "cooling_output", direction: "min", unit: "kW" }] });
+      ctx.report("Brand-neutral spec", { title: draft.title, totals: draft.totals, stripped: draft.strippedFields, gaps: draft.gaps });
+    } else {
+      ctx.report("Brand-neutral spec", { note: "No parts in model" });
+    }
+  },
+});
+```
+
+</details>
+
+## documents.checkSubstitution
+
+Evaluate a proposed substitute against a brand-neutral specification draft or directly against selected model elements/types (#2346). Performs strict directional comparison (min, max, exact, tolerance, enum, connection) with physical unit conversion and optional pinned component catalog lookup. Classifies each requirement as meets, exceeds, shortfall, incompatible or unverified (omitted ratings, unstated spec fields or incompatible units never guess equivalence). Computes overallStatus (equivalent, shortfalls, unverified, incompatible) and a ready-to-review divergenceDraft (with recordDivergenceSpec compatible with documents.recordDivergence) for human review. Reads only; never auto-approves or modifies the model. Set reads: { all: true } when checking model elements/types.
+
+```ts
+checkSubstitution(ctx: ScriptContext, spec: SubstitutionCheckInput): SubstitutionCheckResult
+```
+
+Topics: substitution, substitution check, equivalence, or equal, alternate product, shortfall, divergence draft, submittal
+
+Search phrases: check substitution equivalence, compare proposed substitute against specification, or-equal substitution check, evaluate product substitution shortfalls, substitution divergence draft
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);
+    if (ids.length) {
+      const draft = documents.specDraft(ctx, { elementIds: ids, requirements: [{ key: "cooling_output", direction: "min", value: 150, unit: "kW" }] });
+      const check = documents.checkSubstitution(ctx, { specDraft: draft, proposed: { label: "Alternate Unit B", values: { cooling_output: { value: 155, unit: "kW" } } } });
+      ctx.report("Substitution check", { overallStatus: check.overallStatus, totals: check.totals, divergenceDraft: check.divergenceDraft });
+    } else {
+      ctx.report("Substitution check", { note: "No parts in model" });
+    }
+  },
+});
+```
+
+</details>
+
 ## documents.recordDivergence
 
 Record a divergence between an approved submittal product / cut sheet and the contract design basis.
@@ -13601,13 +13806,13 @@ export default defineScript({
 
 ## documents.diagram
 
-Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `orientation` (`"vertical"` | `"horizontal"` on one-lines), `hidden` (element, system, or level IDs to omit), `roots` (subset filter: source/unit/system IDs on electrical or air diagrams, or system IDs, named stack numbers/IDs from `plumbing.manageStack` such as `["B-01"]` / `["CD-01", "CD-02"]`, or source element IDs on `"plumbing_riser"` and `"plumbing_isometric"`), `systemKinds` (including `"sanitary"`, `"vent"`, `"storm"`, `"condensate"`, `"grease_waste"`, `"indirect_waste"`, `"domestic_cold_water"`, `"domestic_hot_water"`, `"domestic_hot_water_return"`, `"natural_gas"`), `pipeLabels` (`"size"`, `"load"`, `"slope"`, `"invert"`, `"length"`), `showCapacity`, `highlightCriticalPath`, `detail`, `showLoads`, `title`, `notes`, `systemScope`, `faultCurrent`, `lengthMode`, `minLoadRatingA`, and `phaseScope`. On a plumbing riser, `compact` and `maxWidthMm` hold for every system kind (including `"condensate"`), typical load points draw with their mark and load instead of OPEN END, nothing draws below the lowest level a pipe reaches, and level IDs in `hints.hidden` omit unused upper floors while keeping occupied and intermediate floors (see `fuel-gas-hybrid-pressure`). A stack named with `plumbing.manageStack` prints its number and size on the riser, matching its tag on the plans. On a domestic water riser, `hints: { detail: "schematic", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. On a `"plumbing_isometric"`, `hints: { azimuth: "se", showFloorDatums: true }` draws it seen from the southeast (`"sw"`, the default, `"se"`, `"nw"` or `"ne"`) and marks each floor, with its name and height, where a standing pipe passes it. `showCeilingLevels: true` adds ceiling levels to those marks and to a riser. Level IDs in `hints.hidden` leave those floors unmarked. From every corner, fixture names and pipe sizes print beside the pipes, or on a leader where there is no room. A size with no leader stands clearly nearer its own pipe than any other. Set `showLoads` in the hints to show or hide fixture loads independently. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `"air_schematic"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `"electrical_riser"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). For four equipment type views before placement use `mechanical.equipment_views` with `hints: { roots: [typeId] }` and a saved solid part. Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.
+Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `orientation` (`"vertical"` | `"horizontal"` on one-lines), `hidden` (element, system, or level IDs to omit), `roots` (subset filter: source/unit/system IDs on electrical or air diagrams, or system IDs, named stack numbers/IDs from `plumbing.manageStack` such as `["B-01"]` / `["CD-01", "CD-02"]`, or source element IDs on `"plumbing_riser"` and `"plumbing_isometric"`), `systemKinds` (including `"sanitary"`, `"vent"`, `"storm"`, `"condensate"`, `"grease_waste"`, `"indirect_waste"`, `"domestic_cold_water"`, `"domestic_hot_water"`, `"domestic_hot_water_return"`, `"natural_gas"`), `pipeLabels` (`"size"`, `"load"`, `"slope"`, `"invert"`, `"length"`), `showCapacity`, `highlightCriticalPath`, `detail`, `showLoads`, `title`, `notes`, `systemScope`, `faultCurrent`, `lengthMode`, `minLoadRatingA`, and `phaseScope`. On a plumbing riser, `compact` and `maxWidthMm` hold for every system kind (including `"condensate"`), typical load points draw with their mark and load instead of OPEN END, nothing draws below the lowest level a pipe reaches, and level IDs in `hints.hidden` omit unused upper floors while keeping occupied and intermediate floors (see `fuel-gas-hybrid-pressure`). A stack named with `plumbing.manageStack` prints its number and size on the riser, matching its tag on the plans. On a domestic water riser, `hints: { detail: "schematic", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. On a `"plumbing_isometric"`, `hints: { azimuth: "se", showFloorDatums: true }` draws it seen from the southeast (`"sw"`, the default, `"se"`, `"nw"` or `"ne"`) and marks each floor, with its name and height, where a standing pipe passes it. `showCeilingLevels: true` adds ceiling levels to those marks and to a riser. Level IDs in `hints.hidden` leave those floors unmarked. From every corner, fixture names and pipe sizes print beside the pipes, or on a leader where there is no room. A size with no leader stands clearly nearer its own pipe than any other. Set `showLoads` in the hints to show or hide water or drainage fixture loads independently of pipe labels. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `"air_schematic"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `"electrical_riser"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). For four equipment type views before placement use `mechanical.equipment_views` with `hints: { roots: [typeId] }` and a saved solid part. Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.
 
 ```ts
 diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints): string
 ```
 
-Topics: diagram, live diagram, equipment type views, equipment views, part builder, sheet view, controls diagram, lighting controls diagram, one-line, orientation, hidden, roots, stack subset, single stack riser, condensate riser, fault current, afc, feeder length, riser, water riser, schematic water riser, hide empty floors, plumbing riser levels, hide unused levels, shorten riser, riser height, riser floor range, stack number, fixture marks, fixture loads, pipe labels, showCapacity, highlightCriticalPath, isometric, azimuth, floor marks, showFloorDatums, showCeilingLevels, air schematic, multi-sheet, fit to sheet, maxWidthMm, compact, sheetIndex, sheetCount, diagram title, diagram notes
+Topics: diagram, live diagram, equipment type views, equipment views, part builder, sheet view, controls diagram, lighting controls diagram, one-line, orientation, hidden, roots, stack subset, single stack riser, condensate riser, fault current, afc, feeder length, riser, drain riser, water riser, schematic water riser, hide empty floors, plumbing riser levels, hide unused levels, shorten riser, riser height, riser floor range, stack number, fixture marks, fixture loads, pipe labels, showCapacity, highlightCriticalPath, isometric, azimuth, floor marks, showFloorDatums, showCeilingLevels, air schematic, multi-sheet, fit to sheet, maxWidthMm, compact, sheetIndex, sheetCount, diagram title, diagram notes
 
 <details><summary>Example script</summary>
 

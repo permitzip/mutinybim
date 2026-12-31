@@ -4,6 +4,128 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Plate-and-frame liquid-to-liquid heat exchanger sizing (AHRI 400 / ASHRAE Ch. 44)
+
+Sizes a 500-ton waterside economizer (HX-1, 2.0 degF close approach) and a 1,200 MBH 30% propylene glycol snowmelt isolation heat exchanger (HX-2) using `mechanical.plateHeatExchanger`, records the thermal sizing basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet M-505 via `mechanical.plateHeatExchangerBlock` and `documents.placeCalcBlock`.
+
+Run it: `npm run example -- plate-heat-exchanger-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plate-heat-exchanger-sizing.ts`](../../packages/bim-script/examples/plate-heat-exchanger-sizing.ts).
+
+```ts
+/**
+ * Plate-and-frame heat exchanger sizing (AHRI 400 / ASHRAE HVAC Systems &
+ * Equipment Ch. 44 / ASHRAE 90.1 §6.5.1.2): sizes both a 500-ton waterside
+ * economizer (HX-1, 2.0 °F close approach, open cooling tower condenser water
+ * vs closed chilled water) and a 1,200 MBH glycol snowmelt isolation heat
+ * exchanger (HX-2, 30% propylene glycol vs 180 °F HHW), records the thermal
+ * design basis in the Provenance Storybook, and places both live calculation
+ * sheet blocks side-by-side onto sheet M-505 with verified non-overlapping
+ * paper coordinates.
+ *
+ * Run: npm run example -- plate-heat-exchanger-sizing
+ */
+import { defineScript, documents, mechanical, units, type PlateHeatExchangerSpec } from "@permitzip/bim-script";
+
+const economizerSpec: PlateHeatExchangerSpec = {
+  application: "waterside_economizer",
+  mark: "HX-1",
+  basis: "500-ton waterside economizer per ASHRAE 90.1 §6.5.1.2 (2.0 degF approach, synthetic)",
+  dutyTons: 500,
+  hotFluid: "water",
+  hotEnteringTemp: units.of("temperature", 56, "degF"),
+  hotLeavingTemp: units.of("temperature", 44, "degF"),
+  coldFluid: "water",
+  coldEnteringTemp: units.of("temperature", 42, "degF"),
+  coldLeavingTemp: units.of("temperature", 54, "degF"),
+  hotFoulingRf: 0.0001,
+  coldFoulingRf: 0.00025,
+  surfaceMarginPct: 10,
+  effectiveAreaPerPlateSf: 6.0,
+};
+
+const glycolIsolationSpec: PlateHeatExchangerSpec = {
+  application: "hydronic_isolation",
+  mark: "HX-2",
+  basis: "1,200 MBH roof-loop snowmelt isolation HX with 30% propylene glycol (synthetic)",
+  dutyMbh: 1200,
+  hotFluid: "water",
+  hotEnteringTemp: units.of("temperature", 180, "degF"),
+  hotLeavingTemp: units.of("temperature", 150, "degF"),
+  coldFluid: "propylene_glycol",
+  coldGlycolPct: 30,
+  coldEnteringTemp: units.of("temperature", 110, "degF"),
+  coldLeavingTemp: units.of("temperature", 135, "degF"),
+  surfaceMarginPct: 10,
+  effectiveAreaPerPlateSf: 4.0,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"], calc: ["mech.plate_heat_exchanger"] },
+  parameters: {
+    sheet: { type: "text", default: "M-505", label: "Sheet number" },
+  },
+  notes: {
+    publicNote:
+      "Size 500-ton waterside economizer (HX-1) and 1,200 MBH 30% propylene glycol isolation heat exchanger (HX-2) per AHRI 400 / ASHRAE Ch. 44 and place live calculation blocks on sheet M-505.",
+  },
+  run(ctx, params) {
+    ctx.label("Create AHRI 400 plate heat exchanger sizing sheet");
+    ctx.note({
+      publicNote:
+        "Evaluated HX-1 (500-ton waterside economizer, 2.0 degF approach) and HX-2 (1,200 MBH 30% propylene glycol isolation HX) per AHRI 400 / ASHRAE Ch. 44 and placed live calculation blocks on sheet M-505.",
+    });
+
+    const hx1Run = mechanical.plateHeatExchanger(ctx, economizerSpec);
+    const hx2Run = mechanical.plateHeatExchanger(ctx, glycolIsolationSpec);
+    if (!hx1Run.ok) throw new Error(`HX-1 calc failed: ${hx1Run.reason}`);
+    if (!hx2Run.ok) throw new Error(`HX-2 calc failed: ${hx2Run.reason}`);
+
+    ctx.decisions.record({
+      subject: { kind: "model" },
+      key: "plate_hx_thermal_basis",
+      value: "AHRI 400 / ASHRAE 90.1 §6.5.1.2 (2.0 degF economizer approach, +10% surface margin, <= 25 ft head loss)",
+      reasoning:
+        "Selected single-pass counterflow chevron plate-and-frame heat exchangers with AHRI 400 fouling allowances (0.00025 open condenser, 0.00010 closed hydronic), ASHRAE Ch. 31 glycol property derating on HX-2, and auto-sized Sch 40 nozzles <= 15 fps.",
+      publicNote: "Adopted AHRI 400 / ASHRAE Ch. 44 thermal and hydraulic sizing basis for HX-1 and HX-2.",
+      decidedBy: "mechanical_engineer",
+    });
+
+    const sheetNumber = String(params.sheet || "M-505");
+    const sheet = documents.sheet(ctx, {
+      number: sheetNumber,
+      name: "PLATE HEAT EXCHANGER SIZING (AHRI 400)",
+      discipline: "mechanical",
+    });
+
+    const hx1Block = mechanical.plateHeatExchangerBlock(economizerSpec);
+    const hx2Block = mechanical.plateHeatExchangerBlock(glycolIsolationSpec);
+
+    const hx1ItemId = documents.placeCalcBlock(ctx, sheet, hx1Block.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: "HX-1 — 500-TON WATERSIDE ECONOMIZER (2.0 DEGF APPROACH)",
+      options: hx1Block.options,
+    });
+    const hx2ItemId = documents.placeCalcBlock(ctx, sheet, hx2Block.template, { x: units.mm(445), y: units.mm(25) }, {
+      title: "HX-2 — 1,200 MBH GLYCOL ISOLATION HX (30% PROPYLENE GLYCOL)",
+      options: hx2Block.options,
+    });
+
+    const layout = documents.inspectSheetLayout(ctx, sheet);
+    ctx.report("Plate heat exchanger sizing", {
+      sheetNumber,
+      hx1ItemId,
+      hx2ItemId,
+      hx1Values: Object.fromEntries(hx1Run.run.values.map((v) => [v.key, v.value])),
+      hx2Values: Object.fromEntries(hx2Run.run.values.map((v) => [v.key, v.value])),
+      layout: {
+        overlaps: layout.overlaps.length,
+        outOfBounds: layout.outOfBounds.length,
+        items: layout.items.length,
+      },
+    });
+  },
+});
+```
+
 ## Cantilever and anchored sheet pile wall design (USACE EM 1110-2-2504)
 
 Designs a 12 ft cantilever retaining wall (SPW-1) in dry sand and an 18 ft anchored free-earth waterfront bulkhead (SPW-2) with 6 ft unbalanced water head using `civil.sheetPileWall`, records the geotechnical design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-509 via `civil.sheetPileWallBlock` and `documents.placeCalcBlock`.
@@ -1089,7 +1211,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. The host verifies the mesh and needs human approval to run either solver.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -1097,6 +1219,7 @@ Run it: `npm run example -- room-exchange --showcase`, or paste it to an assista
 // SPDX-License-Identifier: Apache-2.0
 import { defineScript, thermal } from "@permitzip/bim-script";
 
+// The operator verifies occupied sample locations in the trusted case before either solver runs.
 // The default case label is illustrative. Supply a trusted case ID for the active project.
 export default defineScript({
   kind: "layout",
@@ -7862,6 +7985,8 @@ export default defineScript({
       at: { x: units.mm(at.x), y: units.mm(at.y) }, height: units.in(18) });
     const seats = equipment.hostOnLinkedWall(ctx, part.id, {
       linkedModelId: wall.linkedModelId, globalId: wall.globalId,
+      // This family faces +Y. For a recessed box whose front faces local +X, use "+x".
+      frontAxis: "+y",
       toward: { x: units.mm(toward.x), y: units.mm(toward.y) }, maxDistance: units.mm(500),
     });
     // Seated on the face, its box is no clash with the wall it is recessed in. Preview with
@@ -11027,6 +11152,63 @@ export default defineScript({
     const height = (id: string) => Math.round((Reflect.get(ctx.model.get(id), "start") as { z: number }).z);
     ctx.report("heights above Level 1, mm", { main: height("high-pipe-main-s1"), branch: height("high-pipe-branch-s1") });
     ctx.label("Join a branch to a main 33 m up");
+  },
+});
+```
+
+## Join horizontal branches at, below and above a main
+
+A 2 in. chilled water main with four horizontal branches joined by one routes.connectInto: at its height from 6 in. away, 4 in. below (45° bends), and 2 ft below and above (square bends). Reports the bends each one took. A gravity drain refuses a branch from below.
+
+Run it: `npm run example -- horizontal-branches`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/horizontal-branches.ts`](../../packages/bim-script/examples/horizontal-branches.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Horizontal branches into a level main: at its height, a little below it,
+ * well below it and well above it.
+ *
+ * `routes.connectInto` joins an end where it stands. At the main's height it
+ * goes straight into the side, however short the gap. At another height it
+ * rises or drops first: with square elbows where they fit, or on a 45° slope
+ * where the height change is too small for them.
+ *
+ * A gravity drain keeps its own rules. It joins at its fall or from above, and
+ * a branch lower than the drain is refused, because it would run uphill.
+ *
+ * Run it: `npm run example -- horizontal-branches`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(2040 + x), y: ft(1400 + y) });
+const MAIN_FT = 10;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Join four horizontal branches to a chilled water main from different heights." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const pipe = { level, domain: "pipe", size: routes.pipe(units.in(2), "steel"), system: { id: "horizontal-branches-chw", kind: "chilled_water_supply", name: "Chilled water (branch demo)" } } as const;
+    const main = routes.along(ctx, { ...pipe, id: "hb-main", height: ft(MAIN_FT), points: [at(0, 0), at(40, 0)] });
+
+    const branches = [
+      { id: "hb-same", x: 5, gap: 0.5, offset: 0, what: "same height, 6 in. short of the main" },
+      { id: "hb-near", x: 15, gap: 4, offset: -4 / 12, what: "4 in. below" },
+      { id: "hb-below", x: 25, gap: 4, offset: -2, what: "2 ft below" },
+      { id: "hb-above", x: 35, gap: 4, offset: 2, what: "2 ft above" },
+    ].map((b) => ({ ...b, run: routes.along(ctx, { ...pipe, id: b.id, height: ft(MAIN_FT + b.offset), points: [at(b.x, 10), at(b.x, b.gap)] }) }));
+
+    // One call, one edit: every branch joins, or none does.
+    routes.connectInto(ctx, { id: "hb-join", from: branches.map((b) => ({ elementId: b.run.segment(1), port: "end" })), into: main.segment(1) });
+
+    ctx.report("how each branch turns", branches.map((b, i) => ({
+      branch: b.what,
+      bends: ctx.model.ofKind("run_fitting").filter((f) => f.id.startsWith(`hb-join-${i + 1}`) && f.fittingType === "elbow").map((f) => `${Math.round(f.angleDeg ?? 90)}°`),
+    })));
   },
 });
 ```
@@ -14378,6 +14560,83 @@ export default defineScript({
 
     ctx.note({ publicNote: "Trim capped vent dead legs back to their header tees (a reducer goes on a smaller header) and raise the VTR above the roof." });
     ctx.label("Trim the VTRs' dead legs back to their header tees (now elbows; a 3x2 reducer on the 2 in. header) and raise the terminal 12 in. above the roof");
+  },
+});
+```
+
+## Drain falling the wrong way
+
+A tank and its 4 in. drain at 1/8 in. per ft that falls back to the tank. routes.slope at the same grade, with no direction given, reads which way it drains from the outlet it joins and turns it round: the end at the tank holds and the far end drops.
+
+Run it: `npm run example -- drain-direction`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drain-direction.ts`](../../packages/bim-script/examples/drain-direction.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Turn round a drain that falls the wrong way.
+ *
+ * A drain can have the right grade and still run backward. `routes.slope` works
+ * out which way it should go from what it joins: into the pipe it branches into,
+ * or away from an outlet. So giving it the same grade again turns it round, and
+ * the end at the main or the outlet holds. A drain that already falls the right
+ * way is left alone.
+ *
+ * Read `run_fitting`, `part`, `part_type` and `mep_system` as well as the pipe,
+ * or it can't see those connections. When a drain joins nothing that shows its
+ * direction, or its two ends disagree, say it with `toward`. Pumped and pressure
+ * pipe is never turned round this way.
+ *
+ * The script draws its own tank and drain first, with the drain falling back to
+ * the tank. In your own model keep only the last `routes.slope`.
+ *
+ * Run it: `npm run example -- drain-direction`.
+ */
+import { building, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft, inches } = { ft: units.ft, inches: units.in };
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(4600 + x), y: ft(5400 + y) });
+const FT = 304.8;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Turn a tank's drain round so it runs away from the tank at the same grade." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "part", "part_type", "mep_system"] },
+  parameters: { fall: { type: "quantity", kind: "length", unit: "in", label: "Fall per foot", default: units.in(0.125), min: units.in(0.125), max: units.in(0.5) } },
+  run(ctx, { fall }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Synthetic tank",
+      types: [{
+        typeId: "example.drain-tank",
+        definition: {
+          familyName: "Synthetic tank", typeName: "Drain on one side", category: "mechanical_equipment", typeParams: [], typeValues: {}, instanceParams: [],
+          connectors: [{ id: "drain", label: "Drain", domain: "pipe", systemKind: "sanitary", position: [1.5 * FT, 0, FT], direction: [1, 0, 0], shape: "round", diameter: 101.6, flowDirection: "out" }],
+          geometry: [{ kind: "box", center: [0, 0, 1.5 * FT], size: [3 * FT, 3 * FT, 3 * FT] }],
+          symbol: [{ kind: "rect", center: [0, 0], size: [3 * FT, 3 * FT] }], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "example" },
+        },
+      }],
+    } as never);
+    const tank = equipment.place(ctx, { id: "drain-direction-tank", type: "example.drain-tank", level, at: at(0, 0), mark: "T-1" });
+    const slope = { rise: fall, per: ft(1) };
+    const drain = routes.along(ctx, {
+      id: "drain-direction-run", level, domain: "pipe", system: { id: "drain-direction-san", kind: "sanitary", name: "Drain (direction demo)" }, size: routes.pipe(inches(4), "pvc"),
+      height: ft(1), slope, from: tank.connector("drain"), points: [at(1.5, 0), at(18, 0)],
+    });
+    const piece = drain.segment(1);
+    const heights = () => {
+      const s = ctx.model.get(piece);
+      if (s?.kind !== "run_segment") throw new Error("The drain was not made.");
+      return { atTank: Math.round(s.start.z), farEnd: Math.round(s.end.z) };
+    };
+
+    // As found: the right grade, falling back to the tank.
+    routes.slope(ctx, { segments: [piece], toward: "start", keep: "downstream", slope });
+    const before = heights();
+    // The same grade, with no direction given: it goes the way it is connected.
+    routes.slope(ctx, { segments: [piece], keep: "upstream", slope });
+    ctx.report("drain heights, mm", { before, after: heights() });
   },
 });
 ```
@@ -18510,7 +18769,7 @@ export default defineScript({
 
 ## Publish or withdraw a showcase release
 
-Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.
+Inspect hosted releases as the model owner or update a listed company cover with permission. Save a private walk with an optional drawing set, set a cover from an uploaded PNG or a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.
 
 Run it: `npm run example -- showcase-release`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/showcase-release.ts`](../../packages/bim-script/examples/showcase-release.ts).
 
@@ -18519,14 +18778,15 @@ Run it: `npm run example -- showcase-release`, or paste it to an assistant conne
 // Run on hosted Main. Inspect status before choosing each step.
 // When status says delegated, only the public company covers are available.
 // Use the returned public UUID for both id and link, the current coverVersion,
-// source auto and consent true. Model edits and private snapshots stay separate.
+// source auto or upload and consent true. Private snapshots stay separate.
 // Save with a fresh requestId for each new snapshot. Reuse it only for retries.
 // Give publish the private release id from status. Give withdraw that id and
 // the public link UUID. After withdrawal read status again for the new id.
 // For cover, use id, coverVersion and link from status (leave link blank for a
-// private release). Pick a PNG id from covers at this release revision, or use
-// source auto to regenerate the preview. A public cover changes immediately
-// on approval. Preview never publishes. Review images and drawings first.
+// private release). Use auto to regenerate or render with a saved PNG id.
+// For a new PNG, see bim_script_reference({ search: "cover-upload" }).
+// Stage it with host.cover-upload, review renderPreview and pass the returned
+// file UUID with source upload. Only the approved change updates the cover.
 import { defineScript, rendering } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -18549,16 +18809,17 @@ export default defineScript({
     description: { type: "text", label: "Public description", default: "", maxLength: 400 },
     organization: { type: "text", label: "Company UUID (optional)", default: "", maxLength: 36 },
     slug: { type: "text", label: "Portfolio project slug (optional)", default: "", maxLength: 120 },
-    file: { type: "text", label: "PDF id for save or PNG id for cover", default: "", maxLength: 200 },
+    file: { type: "text", label: "PDF id, PNG id or staged cover UUID", default: "", maxLength: 200 },
     coverVersion: { type: "text", label: "Current cover version from status", default: "", maxLength: 36 },
     source: {
       type: "choice", label: "Cover source", default: "render",
       choices: [
         { value: "render", label: "Saved PNG render or view" },
+        { value: "upload", label: "Uploaded PNG preview" },
         { value: "auto", label: "Automatic model preview" },
       ],
     },
-    id: { type: "text", label: "Private release UUID", default: "", maxLength: 36 },
+    id: { type: "text", label: "Release UUID from status", default: "", maxLength: 36 },
     link: { type: "text", label: "Current public link UUID", default: "", maxLength: 36 },
     listed: { type: "boolean", label: "List on the Mutiny BIM homepage", default: false },
     portfolio: { type: "boolean", label: "List in the company's public portfolio", default: false },
@@ -18573,7 +18834,7 @@ export default defineScript({
     } else if (step === "cover") {
       if (link && !consent) throw new Error("Confirm permission to change the public cover first.");
       rendering.showcaseRelease(ctx, {
-        action: "cover", id, link: link || null, coverVersion, source: source === "auto" ? "auto" : "render",
+        action: "cover", id, link: link || null, coverVersion, source: source === "auto" || source === "upload" ? source : "render",
         ...(file ? { file } : {}), ...(consent ? { consent: true } : {}),
       });
     } else if (step === "publish") {
@@ -18798,7 +19059,7 @@ export default defineScript({
 
 ## Two machines share one clock
 
-Reads the two saved starts on G-471. Two declared vehicles cross on straight drives. A delayed crossing keeps a gap; simultaneous motion reaches contact. Replays both receipts; no model-obstacle search.
+Reads the two saved starts on G-471. Two declared vehicles cross on straight drives. A delayed crossing keeps a gap; simultaneous motion reaches contact. Compares a 3 in top with undersides at 76.2 and 76.201 mm. Replays all four receipts; no model-obstacle search.
 
 Run it: `npm run example -- check-timed-vehicle-pair --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-timed-vehicle-pair.ts`](../../packages/bim-script/examples/check-timed-vehicle-pair.ts).
 
@@ -18834,14 +19095,24 @@ export default defineScript({
         start: { x: mm(pos.x), y: mm(pos.y), headingDeg: heading }, startS,
         legs: [{ kind: "straight", length: m(10), speed: units.of("velocity", 1, "m/s") }] };
     };
-    const a = spec(left);
-    for (const startS of [5, 0]) {
-      const b = spec(right, startS);
-      if (!a || !b) { ctx.report("Check saved starts", "The declared axle poses are unavailable."); return; }
-      const input = [a, b] as const;
+    const a = spec(left), b = spec(right), delayed = spec(right, 5);
+    if (!a || !b || !delayed) { ctx.report("Check saved starts", "The declared axle poses are unavailable."); return; }
+    const report = async (label: string, first: TimedVehicleSpec, second: TimedVehicleSpec) => {
+      const input = [first, second] as const;
       const { witness } = await checks.timedVehiclePair(input);
       const { check } = await checks.timedVehiclePair(input, { witness });
-      ctx.report("B starts at " + startS + " s", check.ok ? check.answer : check.reason);
+      ctx.report(label, check.ok ? check.answer : check.reason);
+    };
+    await report("B starts at 5 s", a, delayed);
+    await report("B starts at 0 s", a, b);
+
+    // Use the saved paths again, replacing only the declared height bands above the level.
+    // Keep the two units distinct all the way into the checker.
+    const band = (vehicle: TimedVehicleSpec, z: TimedVehicleSpec["pieces"][number]["z"]): TimedVehicleSpec =>
+      ({ ...vehicle, pieces: vehicle.pieces.map(piece => ({ ...piece, z })) });
+    const low = band(a, [mm(0), units.in(3)]);
+    for (const bottom of [76.2, 76.201]) {
+      await report("A top 3 in / B underside " + bottom + " mm", low, band(b, [mm(bottom), mm(1000)]));
     }
   },
 });
@@ -32915,6 +33186,21 @@ export default defineScript({
       hasBreakdownTotals: priced.breakdownTotals !== undefined,
       total: priced.total,
     });
+
+    // Remove one rate from a private copy of the table without changing any work.
+    // The smaller subtotal cannot be described as a saving.
+    const code = "03 30 00";
+    if (priced.lines.some(line => line.code === code)) {
+      const baseline = cost.captureBaseline(ctx, priced);
+      const rates = imported.source.rates().filter(rate => rate.classification?.code !== code);
+      const current = { ...imported.source, rates: () => rates };
+      const { repriced } = cost.auditIntegrity(ctx, baseline, { sources: [current], reader: READER });
+      ctx.report("Remove the concrete rate", {
+        code, change: repriced?.costDelta ?? "not given",
+        missing: repriced?.notCompared?.map(row => ({ code: row.code, reason: row.reason })),
+        recorded: baseline.covered !== undefined,
+      });
+    }
   },
 });
 ```
@@ -38786,6 +39072,32 @@ export default defineScript({
 });
 ```
 
+## Balance a refrigeration rack's heat with the condenser outdoors, indoors or not placed
+
+Balance the heat of a refrigeration rack at a stated operating point. The condenser gives off the case loads plus the compressor input, less any casing loss. Reports the watts into the selected room, below zero where the cases take out more than comes back. The room gain stays unknown until you say where the condenser gives its heat off.
+
+Run it: `npm run example -- rack-heat-balance --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rack-heat-balance.ts`](../../packages/bim-script/examples/rack-heat-balance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two display cases on one rack, with the condenser outdoors, in the store, and not placed yet. See Showcase M-310. */
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Made-up loads. Use the rack selection's own case loads and compressor input at one operating point.
+    const rack = { rackId: "RACK-1", source: "Example loads only", interval: "Summer peak", compressorW: 4000, roomId: "store",
+      cases: [{ id: "CASE-A", roomId: "store", loadW: 6000 }, { id: "CASE-B", roomId: "store", loadW: 4000 }] };
+    ctx.report("Condenser outdoors", thermal.rackHeatBalance({ ...rack, condenserTo: "outdoors" }));
+    ctx.report("Condenser in the store", thermal.rackHeatBalance({ ...rack, condenserTo: "store" }));
+    ctx.report("Condenser not placed yet", thermal.rackHeatBalance(rack));
+  },
+});
+```
+
 ## Client energy performance report
 
 An annual energy report with monthly electricity and natural gas, cost, intensity, peak demand and end use shares. Adds a sample office only if the model has no spaces.
@@ -40673,7 +40985,7 @@ export default defineScript({
 
 ## Feeder schedule
 
-Lists the two feeders using F225 and updates their shared description on Showcase E-101. Add a remarks column in Edit template to see the change.
+Lists the two feeders using F225 on Showcase E-101, reports the recorded ground role and updates their shared description. Add a remarks column in Edit template to see the change.
 
 Run it: `npm run example -- feeder-schedule --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/feeder-schedule.ts`](../../packages/bim-script/examples/feeder-schedule.ts).
 
@@ -40705,7 +41017,12 @@ export default defineScript({
       ctx.report("No edits", "Open Showcase to edit F225 on the HP-1 and LP-1 feeders.");
       return;
     }
-    // Change only the description. Keep both raceways and the sizing basis.
+    // Read the recorded role. An absent role on a legacy set stays absent.
+    const wires = "conductors" in entry ? entry.conductors : undefined;
+    const role = wires && typeof wires === "object" && "groundRole" in wires ? wires.groundRole : undefined;
+    ctx.report("F225 ground role", role === "egc" ? "EGC" : role === "ssbj" ? "SSBJ" : "Unspecified");
+    ctx.label("Update the F225 feeder remarks");
+    // Change only the description. Keep the conductor set, both raceways and the sizing basis.
     ctx.note({ publicNote: "Update the remarks on the shared Showcase feeder type." });
     ctx.edit({ type: "save_catalog_entry", entry: { ...entry, type: "feeder_type", description: "Panel feeders to HP-1 and LP-1" } });
   },
@@ -40742,7 +41059,7 @@ const NEC = "2023";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -40763,7 +41080,7 @@ export default defineScript({
 
     // One circuit per room, from a room template the script saves into the model.
     ctx.edit({ type: "save_catalog_entry", entry: { type: "circuit_template", name: "One-bedroom unit", description: "Each room's receptacles on their own circuit", rules: [{ room: "bedroom", devices: "receptacles" }, { room: "living", devices: "receptacles" }] } });
-    const circuits = ctx.read<{ command: unknown; message: string }>("electrical.circuit_template_plan", { template: "One-bedroom unit", units: [{ panel: "LP-1", rooms: ["101", "102"] }] });
+    const circuits = ctx.read<{ command: unknown; message: string }>("electrical.circuit_template_plan", { template: "One-bedroom unit", units: [{ panel: panel.id, rooms: ["101", "102"] }] });
     ctx.editSteps(circuits.command);
 
     // The panel's loads with the code's demand factors, and its schedule on a sheet printed by the same rules.
@@ -40771,7 +41088,7 @@ export default defineScript({
     // sum of what is on it. `demand.demandVa` is what the selected rules (`loads.rules.id`, the NEC 220 demand
     // factors for the edition asked for) make of those same loads. Both are VA, and the demand figure is not a
     // second circuit or an extra load to add on top: it is the connected load after the factors.
-    const loads = ctx.read<{ connectedVa: number; demand: { demandVa: number }; rules: { id: string } }>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
+    const loads = ctx.read<{ connectedVa: number; demand: { demandVa: number }; rules: { id: string } }>("electrical.loads", { panel: panel.id, nec_edition: NEC });
     const schedule = documents.formSchedule(ctx, { kind: "panel", name: "Panel LP-1 schedule", element: panel.id, rules: loads.rules.id });
     const sheet = documents.sheet(ctx, { number: "E-601", name: "Panel schedules" });
     documents.place(ctx, sheet, schedule, { x: units.mm(250), y: units.mm(350) });
@@ -41655,7 +41972,7 @@ const BY_AREA = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Work one panel's load three ways: the standard method, a derived project profile and a written one. The project figures are made up." });
@@ -41672,7 +41989,7 @@ export default defineScript({
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [lab, office], options: { mode: "dwelling", edition: NEC } });
     ctx.acceptGhosts(proposal.ghosts, proposal.summary);
     ctx.edit({ type: "save_catalog_entry", entry: { type: "circuit_template", name: "Tenant space", description: "Each room's receptacles on their own circuit", rules: [{ room: "lab", devices: "receptacles" }, { room: "office", devices: "receptacles" }] } });
-    const circuits = ctx.read<{ command: unknown }>("electrical.circuit_template_plan", { template: "Tenant space", units: [{ panel: "LP-1", rooms: ["101", "102"] }] });
+    const circuits = ctx.read<{ command: unknown }>("electrical.circuit_template_plan", { template: "Tenant space", units: [{ panel: panel.id, rooms: ["101", "102"] }] });
     ctx.editSteps(circuits.command);
 
     // Record the project's electrical code when the model has none, so schedules and reads without an explicit edition follow it.
@@ -41690,10 +42007,10 @@ export default defineScript({
     }
 
     // The same panel, three sets of rules. Nothing is saved by a read.
-    const standard = ctx.read<Loads>("electrical.loads", { panel: "LP-1" });
-    const derived = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC, profile: LAB_BENCHES });
+    const standard = ctx.read<Loads>("electrical.loads", { panel: panel.id });
+    const derived = ctx.read<Loads>("electrical.loads", { panel: panel.id, nec_edition: NEC, profile: LAB_BENCHES });
     const floorAreaM2 = 40 * 20 * 0.092903;
-    const byArea = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC, profile: BY_AREA, facts: { floor_area: floorAreaM2 } });
+    const byArea = ctx.read<Loads>("electrical.loads", { panel: panel.id, nec_edition: NEC, profile: BY_AREA, facts: { floor_area: floorAreaM2 } });
 
     // A schedule with no `rules` follows the model's recorded code; a schedule with `rules` pins that edition and notes any mismatch.
     documents.formSchedule(ctx, { kind: "panel", element: panel.id, name: "Panel LP-1: follows project code" });
@@ -41702,7 +42019,7 @@ export default defineScript({
     // Keep the derived profile with the project. The record's name is the profile's id; the edition is the code
     // whose conductor and device tables go with it. Saving it again changes every schedule that names it.
     electrical.saveDemandProfile(ctx, { profile: LAB_BENCHES, edition: NEC, description: "Bench circuits, by metered diversity (example figure)" });
-    const saved = ctx.read<Loads>("electrical.loads", { panel: "LP-1", profile: LAB_BENCHES.id });
+    const saved = ctx.read<Loads>("electrical.loads", { panel: panel.id, profile: LAB_BENCHES.id });
     documents.formSchedule(ctx, { kind: "panel", element: panel.id, name: "Panel LP-1: lab bench demand", rules: LAB_BENCHES.id });
 
     // The panel names the profile as its own, with the reason. A read that asks for no method now follows the panel,
@@ -41710,10 +42027,10 @@ export default defineScript({
     electrical.setDemandProfile(ctx, panel, { profile: LAB_BENCHES.id, reason: "Bench circuits are metered together" });
     // Review the same subtotal without selecting a device or feeder.
     const inventory = ctx.read<{ sizingA: number | null; demand: { demandVa: number; minimumDeviceA: number | null; sizingHold?: { code: string } } }>(
-      "electrical.loads", { panel: "LP-1", nec_edition: NEC, profile: { ...LAB_BENCHES, id: "example.review", inventoryOnly: true } },
+      "electrical.loads", { panel: panel.id, nec_edition: NEC, profile: { ...LAB_BENCHES, id: "example.review", inventoryOnly: true } },
     );
     ctx.report("Inventory only", { subtotalVa: inventory.demand.demandVa, sizingA: inventory.sizingA, deviceA: inventory.demand.minimumDeviceA, hold: inventory.demand.sizingHold });
-    const onPanel = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
+    const onPanel = ctx.read<Loads>("electrical.loads", { panel: panel.id, nec_edition: NEC });
 
     // The load classes a profile line can name: the eight the standard method has a row for, and any an add-on
     // registers (a range, a dryer, EV charging). The standard method counts a class it has no row for at 100% on
@@ -42081,7 +42398,7 @@ export default defineScript({
   kind: "layout",
   // The load path reads every level, member, deck, footing (a component) and equipment part, and the types
   // (element_type, part_type) members take their section, E and weight from.
-  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "service_catalog"] },
   parameters: {
     showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false },
     footingDetails: { type: "boolean", label: "Showcase footing marks and loads without beam rows", default: false },
@@ -43717,7 +44034,7 @@ const inches = (mm: number | undefined) => (mm === undefined ? null : Math.round
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "service_catalog"] },
   run(ctx) {
     const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
     const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -44342,6 +44659,53 @@ export default defineScript({
       above: { elevation: ft(0) },
       basis: "Sample triangle and band for this example, not a rule",
     }));
+  },
+});
+```
+
+## Check a flat planting bed against sloping ground
+
+Imports a small sloping surface, lays two flat ground-cover beds on it, and reports the ground under each: its area in plan and on the slope, what is missing, and how far the bed floats or is buried.
+
+Run it: `npm run example -- area-ground`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/area-ground.ts`](../../packages/bim-script/examples/area-ground.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does a flat planting bed sit on the ground, float over it or run off the survey?
+ *
+ * Ground cover is drawn flat. `civil.areaGround` cuts the bed by the surface's own triangles and gives the ground under
+ * it in plan and on the slope, the part with no ground, and how far the bed is above or below. It moves nothing.
+ *
+ * Run it: `npm run example -- area-ground`.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const m = (v: number) => units.mm(v * 1000);
+
+/** One plane 8 m by 6 m that rises 3 in 4 toward the east, so each square metre in plan is 1.25 on the slope. LandXML is N, E, Z. */
+const SURFACE = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>
+<Surface name="Bank"><Definition surfType="TIN"><Pnts>
+<P id="1">0 0 0</P><P id="2">0 8 6</P><P id="3">6 8 6</P><P id="4">6 0 0</P>
+</Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Site", elevation: units.mm(0) });
+    ctx.edit({ type: "civil.import_landxml_surfaces", landXml: SURFACE, roles: { Bank: "existing" } });
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x = 0, y = 0]) => ({ x: m(x), y: m(y) }));
+
+    const inside = civil.groundcover(ctx, { points: rect(1, 1, 5, 5), level, depth: units.mm(150), top: m(3), species: "Bank bed" });
+    const past = civil.groundcover(ctx, { points: rect(6, 1, 10, 5), level, depth: units.mm(150), top: m(6), species: "Bed past the survey" });
+
+    for (const [name, area] of [["Bank bed", inside], ["Bed past the survey", past]] as const) {
+      const { status, planMm2, ground, missing, top, underside } = civil.areaGround(ctx, { area, surface: "gs-bank" });
+      ctx.report(name, { status, planMm2, groundPlanMm2: ground.planMm2, groundSlopeMm2: ground.slopeMm2, missingMm2: missing.planMm2, top, underside });
+    }
+    ctx.label("Compare two flat beds with sloping ground");
   },
 });
 ```
@@ -47971,7 +48335,7 @@ const COLUMN = { column_x_in: 34, column_y_in: 34 };
 export default defineScript({
   kind: "layout",
   // S-101 filters out the separate precast study by its model group.
-  reads: { levels: true, kinds: ["view", "organization", "component", "column", "beam", "slab", "part", "part_type", "element_type"] },
+  reads: { levels: true, kinds: ["view", "organization", "component", "column", "beam", "slab", "part", "part_type", "element_type", "service_catalog"] },
   parameters: { showcase: { type: "boolean", label: "Check Showcase footing F2B from its load path", default: false } },
   run(ctx, { showcase }) {
     // One calc run, summed up: pass or fail, what governs, and the numbers a reviewer looks at first.
@@ -56036,6 +56400,57 @@ export default defineScript({
 });
 ```
 
+## Sprinkler heads joined to a wet branch
+
+Places generic pendent, upright and sidewall heads from the library on a wet main, joins a branch to each inlet, then gives an older head with no port its inlet and joins that too. Generic shapes, no ratings. See Showcase FP-611.
+
+Run it: `npm run example -- sprinkler-head-inlets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sprinkler-head-inlets.ts`](../../packages/bim-script/examples/sprinkler-head-inlets.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Joins a wet branch to generic sprinkler heads. A pendent hangs below its
+ * pipe, an upright stands on it and a sidewall's pipe comes from behind it.
+ * The fourth head is an older type with no port: it gets its inlet where it
+ * stands, then its branch. Generic shapes, with no rating, spacing or listing.
+ */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch, mm } = units;
+const at = (x: number, y: number) => ({ x: mm(330_000 + x * 304.8), y: mm(262_000 + y * 304.8) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Joins generic sprinkler heads to a wet main at their inlets, including one older head that had none." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wet = { system: { id: "ex-heads-wet", kind: "fire_protection_wet", name: "Wet sample heads" }, domain: "pipe", level, height: ft(10) } as const;
+    const main = routes.along(ctx, { ...wet, id: "ex-heads-main", size: routes.pipe(inch(2), "black_steel"), points: [at(0, 0), at(24, 0)] }).segment(1);
+
+    const heads = [
+      { mark: "SP-1", type: "builtin:fp-sprinkler-pendent@1", height: ft(9), x: 4 },
+      { mark: "SP-2", type: "builtin:fp-sprinkler-upright@1", height: ft(11), x: 10 },
+      { mark: "SP-3", type: "builtin:fp-sprinkler-sidewall@1", height: ft(10), x: 16 },
+    ];
+    // An older head, drawn before the library had one: a body and no port.
+    const old = parts.part("Older sprinkler head", { category: "pipe_accessory", type: "Pendent, no port" });
+    old.cylinder({ diameter: inch(1.1), height: mm(56) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "ex.older-head", definition: old.build() }] });
+    heads.push({ mark: "SP-4", type: "ex.older-head", height: ft(9), x: 22 });
+
+    const placed = heads.map((h) => ({ ...h, id: equipment.place(ctx, { level, type: h.type, mark: h.mark, at: at(h.x, 5), height: h.height, discipline: "fire_protection" }).id }));
+    // Its pipe reaches the top of its body, 56 mm above its origin.
+    parts.addFpInlet(ctx, "SP-4", { kind: "sprinkler", at: [mm(0), mm(0), mm(56)], facing: "top", size: inch(0.5) });
+    for (const h of placed) {
+      routes.branch(ctx, { ...wet, id: `ex-heads-${h.mark}`, size: routes.pipe(inch(1), "black_steel"), trunk: main, points: h.mark === "SP-3" ? [at(h.x, 0)] : [at(h.x, 0), at(h.x, 5)], to: routes.atConnector(h.id, "inlet") });
+    }
+    ctx.report("Heads joined to the wet main", placed.map((h) => h.mark));
+  },
+});
+```
+
 ## Minimum demand at a wet sprinkler outlet
 
 Declares a synthetic sprinkler using metric K and pressure, connects it to a wet branch and places its live per-outlet schedule on FP-901. See Showcase FP-601 for unrated and suppression cases.
@@ -57148,7 +57563,7 @@ export default defineScript({
   kind: "layout",
   parameters: {},
   // plumbing.sizeSystem runs a calc that reads the model: naming it here brings all it needs.
-  reads: { levels: true, kinds: ["sheet", "view", "part_type"], calc: ["plumbing.size_system"] },
+  reads: { levels: true, kinds: ["sheet", "view", "part", "part_type", "run_segment", "run_fitting", "mep_system", "service_catalog"], calc: ["plumbing.size_system"] },
   notes: { publicNote: "Laid out commercial kitchen sanitary & grease DWV, IPC 708 cleanouts, riser diagram, and plumbing sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
@@ -57371,6 +57786,7 @@ export default defineScript({
     const dwvRiser = documents.diagram(ctx, {
       name: uniqueViewName("Commercial Kitchen DWV & Grease Riser"),
       kind: "plumbing_riser",
+      hints: { showLoads: false }, // Keep fixture marks and the pipe load labels.
     });
     const fixtureSchedule = documents.schedule(ctx, {
       name: uniqueViewName("DWV Fixture & Interceptor Schedule"),
@@ -58284,6 +58700,175 @@ export default defineScript({
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
       title: block.title,
       options: block.options,
+    });
+  },
+});
+```
+
+## ACI 318-19 RC beam combined torsion and shear (§22.7)
+
+Runs struct.rc_beam_torsion via structural.rcBeamTorsion for equilibrium canopy spandrel torsion, compatibility torsion redistributed to phi*Tcr (§22.7.3.2), undersized concrete crushing failure (§22.7.7.1), and negligible low torsion below phi*Tth (§22.7.4), then places side-by-side SP-1 and SP-2 live calculation blocks on sheet S-797 via structural.rcBeamTorsionBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- rc-beam-torsion`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rc-beam-torsion.ts`](../../packages/bim-script/examples/rc-beam-torsion.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 §22.7 reinforced concrete beam combined torsion and shear via
+ * `structural.rcBeamTorsion` and `structural.rcBeamTorsionBlock`, placing two
+ * side-by-side live calculation blocks (`SP-1` Equilibrium Spandrel & `SP-2`
+ * Compatibility Spandrel) on a new structural sheet.
+ *
+ * Demonstrates:
+ * 1. `SP-1` Equilibrium canopy spandrel beam (18 x 30 in, f'c = 5,000 psi,
+ *    Vu = 45 kips, Tu = 35 kip-ft, #4 closed @ 6 in, Al = 2.20 in2) -> PASS
+ * 2. `SP-2` Indeterminate compatibility spandrel beam (Tu = 60 kip-ft reduced
+ *    to phi*Tcr per §22.7.3.2, #4 closed @ 5 in, Al = 2.20 in2) -> PASS
+ * 3. Undersized 12 x 20 in beam failing §22.7.7.1 concrete crushing -> FAIL
+ * 4. Low torsion edge case (Tu = 5 kip-ft <= phi*Tth -> torsion neglected) -> PASS
+ *
+ * Run it: `npm run example -- rc-beam-torsion`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-797", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ACI 318-19 RC beam combined torsion & shear on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 §22.7 combined torsion and shear checks via structural.rcBeamTorsion for equilibrium and compatibility spandrel beams, verify crushing and threshold benchmarks, and place side-by-side SP-1 and SP-2 live calculation blocks on a new sheet.",
+    });
+
+    const sp1Inputs = {
+      mark: "SP-1",
+      web_width_in: 18,
+      total_depth_in: 30,
+      effective_depth_in: 27.5,
+      clear_cover_in: 1.5,
+      stirrup_bar_dia_in: 0.5,
+      fc_psi: 5000,
+      lambda_concrete: 1,
+      fyt_psi: 60_000,
+      fyl_psi: 60_000,
+      theta_deg: 45,
+      vu_kips: 45,
+      tu_kip_ft: 35,
+      torsion_type: "equilibrium" as const,
+      provided_stirrup_spacing_in: 6,
+      provided_stirrup_leg_area_in2: 0.2,
+      provided_al_in2: 2.2,
+      provided_al_bar_dia_in: 0.5,
+      provided_al_spacing_in: 9,
+      material_source: "Synthetic structural notes (5,000 psi NWC, ASTM A615 Gr. 60)",
+    };
+    const sp1 = structural.rcBeamTorsion(ctx, sp1Inputs);
+
+    const sp2Inputs = {
+      mark: "SP-2",
+      web_width_in: 18,
+      total_depth_in: 30,
+      effective_depth_in: 27.5,
+      clear_cover_in: 1.5,
+      stirrup_bar_dia_in: 0.5,
+      fc_psi: 5000,
+      lambda_concrete: 1,
+      fyt_psi: 60_000,
+      fyl_psi: 60_000,
+      theta_deg: 45,
+      vu_kips: 45,
+      tu_kip_ft: 60,
+      torsion_type: "compatibility" as const,
+      provided_stirrup_spacing_in: 5,
+      provided_stirrup_leg_area_in2: 0.2,
+      provided_al_in2: 2.2,
+      provided_al_bar_dia_in: 0.5,
+      provided_al_spacing_in: 9,
+      material_source: "Synthetic structural notes (5,000 psi NWC, ASTM A615 Gr. 60)",
+    };
+    const sp2 = structural.rcBeamTorsion(ctx, sp2Inputs);
+
+    const crushFail = structural.rcBeamTorsion(ctx, {
+      mark: "B-3-CRUSH",
+      web_width_in: 12,
+      total_depth_in: 20,
+      effective_depth_in: 17.5,
+      fc_psi: 4000,
+      vu_kips: 65,
+      tu_kip_ft: 45,
+      torsion_type: "equilibrium",
+      provided_stirrup_spacing_in: 4,
+      provided_stirrup_leg_area_in2: 0.2,
+      provided_al_in2: 2.5,
+    });
+
+    const lowTorsion = structural.rcBeamTorsion(ctx, {
+      mark: "B-4-LOW",
+      web_width_in: 18,
+      total_depth_in: 30,
+      effective_depth_in: 27.5,
+      fc_psi: 4000,
+      vu_kips: 20,
+      tu_kip_ft: 5,
+      torsion_type: "equilibrium",
+      provided_stirrup_spacing_in: 10,
+      provided_stirrup_leg_area_in2: 0.2,
+      provided_al_in2: 0,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.rc_beam_torsion")?.references.count ?? 0;
+
+    ctx.report("ACI 318-19 RC beam torsion summary", {
+      reference_cases: refCount,
+      sp1_equilibrium: {
+        status: sp1.status,
+        phi_t_th_kip_ft: sp1.detail.phi_t_th_kip_ft,
+        section_crushing_dc: sp1.detail.section_crushing_dc,
+        required_al_in2: sp1.detail.al_req_in2,
+        overall_pass: sp1.detail.overall_pass,
+      },
+      sp2_compatibility: {
+        status: sp2.status,
+        phi_t_cr_kip_ft: sp2.detail.phi_t_cr_kip_ft,
+        redistribution_applied: sp2.detail.redistribution_applied,
+        tu_design_kip_ft: sp2.detail.tu_design_kip_ft,
+        overall_pass: sp2.detail.overall_pass,
+      },
+      undersized_crushing: {
+        status: crushFail.status,
+        section_size_ok: crushFail.detail.section_size_ok,
+        section_crushing_dc: crushFail.detail.section_crushing_dc,
+        failed_checks: crushFail.detail.failed_checks,
+      },
+      low_torsion_edge: {
+        status: lowTorsion.status,
+        torsion_can_be_neglected: lowTorsion.detail.torsion_can_be_neglected,
+        required_at_per_s: lowTorsion.detail.at_per_s_req_in2_per_in,
+        required_al_in2: lowTorsion.detail.al_req_in2,
+      },
+    });
+
+    const sp1Block = structural.rcBeamTorsionBlock({
+      ...sp1Inputs,
+      title: "SP-1 EQUILIBRIUM SPANDREL TORSION (ACI 318-19)",
+    });
+    const sp2Block = structural.rcBeamTorsionBlock({
+      ...sp2Inputs,
+      title: "SP-2 COMPATIBILITY SPANDREL TORSION (ACI 318-19)",
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "RC BEAM TORSION & SHEAR (ACI 318-19)" });
+    documents.placeCalcBlock(ctx, sheet, sp1Block.template, { x: units.mm(32), y: units.mm(30) }, {
+      title: sp1Block.title,
+      textSize: units.mm(2.6),
+      options: sp1Block.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, sp2Block.template, { x: units.mm(415), y: units.mm(30) }, {
+      title: sp2Block.title,
+      textSize: units.mm(2.6),
+      options: sp2Block.options,
     });
   },
 });
@@ -62667,7 +63252,7 @@ Run it: `npm run example -- export-ifc`, or paste it to an assistant connected t
  * contractors: levels, spaces, zones, systems, circuits and every building
  * element with its parameters. Walls, slabs, beams and columns carry their
  * standard base quantities (`Qto_WallBaseQuantities`...), as the takeoff
- * measures them.
+ * measures them. Ducts, pipes and conduit carry their length, port to port.
  *
  * The answer's `exported_files[0].metadata` says what is in the file
  * (`counts`, `summary`) and what is not. `counts.elements` is every IfcElement
@@ -65879,6 +66464,53 @@ export default defineScript({
 });
 ```
 
+## Split a schedule too tall for its sheet
+
+Places 170 floor drains and their schedule, fills the first sheet with it from top to bottom margin, then carries the rest on in a second column and on a second sheet with documents.continueSchedule. Adding 12 drains moves the rows along by themselves, and documents.scheduleSections reports how many each section prints.
+
+Run it: `npm run example -- split-schedule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/split-schedule.ts`](../../packages/bim-script/examples/split-schedule.ts).
+
+```ts
+/** Split a fixture schedule that is too tall for its sheet, and watch the rows move along when fixtures are added. See Showcase A-601 and A-602. */
+import { building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    drains: { type: "number", label: "Floor drains", default: 170, min: 1, max: 400 },
+    added: { type: "number", label: "Drains added afterwards", default: 12, min: 0, max: 100 },
+  },
+  run(ctx, { drains, added }) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const place = (from: number, count: number) => {
+      for (let i = from; i < from + count; i++) {
+        equipment.place(ctx, { level, type: "builtin:plumbing-floor-drain@1", at: { x: units.ft(-600 + 8 * (i % 20)), y: units.ft(-600 - 8 * Math.floor(i / 20)) }, mark: `FD-${String(i + 1).padStart(3, "0")}` });
+      }
+    };
+    place(0, drains);
+
+    const view = documents.schedule(ctx, { name: "Floor drain schedule", category: "plumbing_fixture", columns: ["mark", "type_name", "level"] });
+    const first = documents.sheet(ctx, { number: "P-EX1", name: "Plumbing schedules" });
+    const second = documents.sheet(ctx, { number: "P-EX2", name: "Plumbing schedules" });
+
+    // The first section fills the sheet from its top margin to its bottom margin. The rows left go in a second column
+    // beside it, then on the next sheet. (`maxHeight` makes a section shorter.)
+    documents.continueSchedule(ctx, view, { sheet: first });
+    documents.continueSchedule(ctx, view, { sheet: first });
+    documents.continueSchedule(ctx, view, { sheet: second });
+    const rows = () => documents.scheduleSections(ctx, view).sections.map((s) => `${s.sheetNumber}: ${s.rows} rows`);
+    ctx.report("Rows in each section", rows());
+
+    // One live schedule: no section is touched, and the rows move along by themselves.
+    place(drains, added);
+    ctx.report("After adding drains", rows());
+    ctx.report("What doesn't fit", documents.scheduleSections(ctx, view).problems);
+    ctx.note({ publicNote: "Split a long schedule across two columns and a second sheet." });
+  },
+});
+```
+
 ## Replace a collector and keep its tags
 
 Tags a condensate collector, draws a larger one beside it, points the tags at the new one with documents.retargetTags, then deletes the old collector. The tag keeps its place, look and leader and prints the new size.
@@ -68175,6 +68807,9 @@ Run it: `npm run example -- ifc-flex --showcase`, or paste it to an assistant co
  * dropping 500 mm into a diffuser neck. The export writes the flex as a tube
  * marked FLEXIBLESEGMENT with its centreline beside it as an Axis polyline;
  * the import rebuilds an editable flex from that axis, joined to the duct.
+ * North of it is the same pair as another tool writes it: no axis, only a tube
+ * and a type name that says flex. The import proves that flex's centreline from
+ * the tube, and it reads back the same way.
  *
  * `ifc.flex` reads it: the file's GlobalId, its size, its length along the
  * curve, every point of its centreline and what each end joins. A rigid duct
@@ -68184,6 +68819,7 @@ Run it: `npm run example -- ifc-flex --showcase`, or paste it to an assistant co
 import { defineScript, ifc } from "@permitzip/bim-script";
 
 const FLEX = "imp.showcase-ifc-flex.2fLeXdUcTaXiS0dQX3x8vUa";
+const TUBE_FLEX = "imp.showcase-ifc-flex.2mEsHfLeXdUcT0dQX3x8vU";
 const DUCT = "imp.showcase-ifc-flex.2fLeXrIgIdDuCt0dQX3x8vU";
 
 export default defineScript({
@@ -68206,6 +68842,8 @@ export default defineScript({
       globalId: flex.ifcGlobalId, diameterMm: flex.diameterMm, lengthMm: flex.lengthMm,
       points: flex.points.length, start, end, joined: flex.joined,
     });
+    const tube = ctx.model.find(TUBE_FLEX) ? ifc.flex(ctx, TUBE_FLEX) : null;
+    ctx.report("Flex drawn as a tube", tube ? { globalId: tube.ifcGlobalId, diameterMm: tube.diameterMm, lengthMm: tube.lengthMm, joined: tube.joined } : "Not in this model.");
     ctx.report("Rigid duct", ifc.flex(ctx, DUCT) === null ? "A rigid run: no curve to read." : "Unexpectedly flex.");
   },
 });
@@ -68453,7 +69091,7 @@ export default defineScript({
 
 ## Check that objects brought in from an IFC file kept their class, storey and system
 
-Compares the five imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct keeps its system. Makes no edits.
+Compares the six imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct and the pipe keep their systems. It also says what kind the pipe's system came in as. Makes no edits.
 
 Run it: `npm run example -- ifc-import-checks --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-import-checks.ts`](../../packages/bim-script/examples/ifc-import-checks.ts).
 
@@ -68463,9 +69101,10 @@ Run it: `npm run example -- ifc-import-checks --showcase`, or paste it to an ass
  * Run with npm run example -- ifc-import-checks --showcase
  *
  * Checks whether objects brought in from an IFC file kept what the file
- * says of them. Showcase sheet G-934 has five: a wall in one storey, an
+ * says of them. Showcase sheet G-934 has six: a wall in one storey, an
  * IFC2X3 IfcWallStandardCase the file puts in two storeys, a floor slab,
- * a slab sunk 300 mm below Level 1, and a supply duct in one system.
+ * a slab sunk 300 mm below Level 1, a supply duct in one system, and a pipe in
+ * "Domestic Hot Water Return", which comes in as a hot water return.
  *
  * `ifc.importChecks(ctx, id, file)` compares what you say the file states
  * (its IFC entity, the storey of one explicit containment, the one system
@@ -68481,6 +69120,8 @@ import { defineScript, ifc } from "@permitzip/bim-script";
 
 const STOREY = "0cHeCkStOrEyL1dQX3x8v1";
 const SYSTEM_GUID = "0cHeCkSuPpLyAiRdQX3x81";
+const RETURN_GUID = "0cHeCkHoTrEtUrNdQX3x82";
+const RETURN_ID = "imp.showcase-ifc-checks.0cHeCkHoTrEtUrNdQX3x82";
 // What the file says of each object, as its import report reads it. W-CHK-2 is in two storeys, so no storey is stated.
 const FILE = [
   { id: "imp.showcase-ifc-checks.0cHeCkWaLlOnE0dQX3x8v1", file: { entity: "IfcWall", storeyId: STOREY } },
@@ -68488,6 +69129,7 @@ const FILE = [
   { id: "imp.showcase-ifc-checks.0cHeCkFlOoRsLaB0dQX3x3", file: { entity: "IfcSlab", storeyId: STOREY, slabBottomMm: -200, slabThicknessMm: 200 } },
   { id: "imp.showcase-ifc-checks.0cHeCkSuNkEnSlAb0dQX34", file: { entity: "IfcSlab", storeyId: STOREY, slabBottomMm: -500, slabThicknessMm: 200 } },
   { id: "imp.showcase-ifc-checks.0cHeCkDuCtSuPpLy0dQX35", file: { entity: "IfcDuctSegment", storeyId: STOREY, systemId: SYSTEM_GUID } },
+  { id: "imp.showcase-ifc-checks.0cHeCkPiPeReTuRn0dQX36", file: { entity: "IfcPipeSegment", storeyId: STOREY, systemId: RETURN_GUID } },
 ];
 
 export default defineScript({
@@ -68497,6 +69139,7 @@ export default defineScript({
       "imp.showcase-ifc-checks.0cHeCkWaLlOnE0dQX3x8v1", "imp.showcase-ifc-checks.0cHeCkWaLlTwIcE0dQX3x2",
       "imp.showcase-ifc-checks.0cHeCkFlOoRsLaB0dQX3x3", "imp.showcase-ifc-checks.0cHeCkSuNkEnSlAb0dQX34",
       "imp.showcase-ifc-checks.0cHeCkDuCtSuPpLy0dQX35", "imp.showcase-ifc-checks.0cHeCkSuPpLyAiRdQX3x81",
+      "imp.showcase-ifc-checks.0cHeCkPiPeReTuRn0dQX36", "imp.showcase-ifc-checks.0cHeCkHoTrEtUrNdQX3x82",
     ],
     levels: true,
   },
@@ -68518,6 +69161,9 @@ export default defineScript({
     ctx.report("Not kept as the file says", results.flatMap((r) => r.checks
       .filter((c) => c.status === "changed" || c.status === "not_carried")
       .map((c) => ({ element: r.elementId, field: c.field, status: c.status, file: c.file, landed: c.landed }))));
+    // What the import made of the system's name.
+    const system = ctx.model.find(RETURN_ID);
+    if (system?.kind === "mep_system") ctx.report("What the pipe's system came in as", { name: system.name, kind: system.systemKind });
   },
 });
 ```
@@ -69315,7 +69961,7 @@ export default defineScript({
 
 ## Staged timber frame: posts on posts and posts on beams
 
-A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam warns and names that beam, since the load path doesn't carry the post's load into it yet. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.
+A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam names the transfer beam and warns you to check it and the bearing seat. Pass loadPathStudy: true to give U-5 a catalogued W8x31 section and read struct.load_path as U-5's dead weight splits across mid-span of B-S into TF-1 and TF-2. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.
 
 Run it: `npm run example -- timber-post-and-beam-stages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/timber-post-and-beam-stages.ts`](../../packages/bim-script/examples/timber-post-and-beam-stages.ts).
 
@@ -69329,13 +69975,15 @@ Run it: `npm run example -- timber-post-and-beam-stages`, or paste it to an assi
  * and five upper posts: U-1 to U-4 over the ground posts, and U-5 in the
  * middle of the south beam. Four stand on posts. One stands on a beam.
  *
- * Two checks answer, and neither says anything about a post on a post or a
- * footing. `struct.column_on_beam` warns and names the beam when a post stands
- * on one. `struct.footing_unsupported` is the error for a post with nothing
- * below. The warning is there because the gravity load path doesn't yet carry
- * U-5's load into the beam: allow for it in the beam's design yourself.
- * "Stands on" is about position only. It doesn't say that the beam is strong
- * enough.
+ * `struct.column_on_beam` names B-S and warns you to check the transfer
+ * beam and bearing seat. The gravity load path places counted loads from
+ * U-5 on B-S at mid-span. By default these timber posts have no stated
+ * weight, so U-5 contributes no self-weight; pass `loadPathStudy: true`
+ * to give U-5 a catalogued `W8x31` section and read `struct.load_path`
+ * as U-5's weight splits across B-S into TF-1 and TF-2. If several beams
+ * meet the post base, the load path reports the ambiguity and withholds
+ * the transfer. `struct.footing_unsupported` reports an error for a post
+ * with nothing below. Neither rule reports a post on a post or a footing.
  *
  * Read the second report with care. The beams bear about 2 in. on the 105 mm
  * posts, and `struct.bearing_length` calls that short: its 3 in. default is
@@ -69353,12 +70001,37 @@ const BAY = 3640;
 const POST = 105;
 const BEAM_DEPTH = 240;
 
+interface TransferLoadPath {
+  readonly beams: readonly {
+    readonly id: string;
+    readonly loadCounted: boolean;
+    readonly pointLoads: readonly { readonly from: string; readonly load: number; readonly at: number; readonly loadCase: string }[];
+    readonly startReaction: { readonly total: number };
+    readonly endReaction: { readonly total: number };
+  }[];
+  readonly columns: readonly {
+    readonly id: string;
+    readonly bearsOn: { readonly kind: string; readonly id: string; readonly station?: number } | null;
+    readonly loadCounted: boolean;
+    readonly load: { readonly total: number };
+  }[];
+  readonly footings: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly load: { readonly total: number } | null;
+  }[];
+}
+
+const lbf = (newtons: number) => Math.round(units.in_(units.of("force", newtons, "N"), "lbf") * 100) / 100;
+
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab", "element_type"] },
-  parameters: {},
+  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab", "part", "part_type", "element_type", "organization", "service_catalog"] },
+  parameters: {
+    loadPathStudy: { type: "boolean", label: "Give U-5 a W8x31 section and read struct.load_path", default: false },
+  },
   notes: { publicNote: "A two-storey timber frame in four stages, with a list of what each upper post stands on." },
-  run(ctx) {
+  run(ctx, { loadPathStudy }) {
     // Far from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: mm(220_000 + x), y: mm(y) });
     const ground = building.level(ctx, { name: "Timber Level 1", elevation: m(0) });
@@ -69373,12 +70046,18 @@ export default defineScript({
     const groundPosts = corners.map(([x, y], i) => named(
       building.column(ctx, { level: ground, topLevel: upper, topOffset: mm(-BEAM_DEPTH), at: at(x, y), width: mm(POST), depth: mm(POST), columnMaterial: "timber", mark: `P-${i + 1}` }), `P-${i + 1}`));
     const beams = corners.map(([x, y], i) => {
-      const [x2, y2] = corners[(i + 1) % corners.length]!;
+      const [x2, y2] = corners[(i + 1) % corners.length] ?? corners[0];
       const mark = `B-${["S", "E", "N", "W"][i]}`;
       return named(building.beam(ctx, { level: upper, from: at(x, y), to: at(x2, y2), width: mm(POST), depth: mm(BEAM_DEPTH), mark }), mark);
     });
     const upperPosts = [...corners, [BAY / 2, 0] as const].map(([x, y], i) => named(
-      building.column(ctx, { level: upper, at: at(x, y), width: mm(POST), depth: mm(POST), height: m(2.6), columnMaterial: "timber", mark: `U-${i + 1}` }), `U-${i + 1}`));
+      building.column(ctx, {
+        level: upper,
+        at: at(x, y),
+        height: m(2.6),
+        ...(loadPathStudy && i === 4 ? { section: "W8x31" } : { width: mm(POST), depth: mm(POST), columnMaterial: "timber" as const }),
+        mark: `U-${i + 1}`,
+      }), `U-${i + 1}`));
 
     // Each stage starts when the one before it is finished.
     let before: string | undefined;
@@ -69392,7 +70071,7 @@ export default defineScript({
     const found = checks.clashes(ctx, { onlyRules: ["struct.footing_unsupported", "struct.column_on_beam"] }).filter((f) => f.elementIds.some((id) => frame.has(id)));
     // No finding means a footing or a post is below. Here every footing is under a ground post, so it is a post.
     const standing = upperPosts.map((id) => {
-      const finding = found.find((f) => f.elementIds.includes(id as never));
+      const finding = found.find((f) => f.elementIds.some((elementId) => elementId === id));
       const under = finding?.elementIds.filter((e) => e !== id).map(markOf) ?? [];
       return { post: markOf(id), standsOn: !finding ? "a post" : under.length > 0 ? `beam ${under.join(" and ")}` : "nothing" };
     });
@@ -69406,6 +70085,21 @@ export default defineScript({
     });
     const seats = checks.clashes(ctx, { onlyRules: ["struct.bearing_length"] }).filter((f) => f.elementIds.some((id) => frame.has(id)));
     ctx.report("Beam seats, by a precast concrete rule (not timber)", { findings: seats.length, messages: seats.map((f) => f.message) });
+    if (loadPathStudy) {
+      const lp = ctx.read<TransferLoadPath>("struct.load_path");
+      const postId = upperPosts[4] ?? "";
+      const beamId = beams[0] ?? "";
+      const footingSet = new Set(footings);
+      const post = lp.columns.find((c) => c.id === postId);
+      const southBeam = lp.beams.find((b) => b.id === beamId);
+      ctx.report("Transfer load path (U-5 on B-S)", {
+        bearsOn: post?.bearsOn ? { kind: post.bearsOn.kind, member: markOf(post.bearsOn.id), stationM: post.bearsOn.station ?? null } : null,
+        postLoadLbf: post?.loadCounted ? lbf(post.load.total) : null,
+        beamPointLoads: (southBeam?.pointLoads ?? []).map((p) => ({ from: p.from, loadCase: p.loadCase, loadLbf: lbf(p.load), atM: p.at })),
+        beamReactionsLbf: southBeam?.loadCounted ? { start: lbf(southBeam.startReaction.total), end: lbf(southBeam.endReaction.total) } : null,
+        footingLoadsLbf: lp.footings.filter((f) => footingSet.has(f.id)).map((f) => ({ footing: f.label, totalLbf: f.load ? lbf(f.load.total) : null })),
+      });
+    }
     ctx.label("Build a staged timber frame and list what its upper posts stand on");
   },
 });
@@ -72785,6 +73479,48 @@ export default defineScript({
 });
 ```
 
+## Optimize diffuser and thermostat placement together
+
+Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits.
+
+Run it: `npm run example -- joint-placement --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/joint-placement.ts`](../../packages/bim-script/examples/joint-placement.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal, type OptimizePlacementSpec } from "@permitzip/bim-script";
+
+// Synthetic measurements. Survey sites and use matched project runs before reviewing any move.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { planOnly: { type: "boolean", label: "Show required runs first", default: false } },
+  run(ctx, { planOnly }) {
+    const spec: OptimizePlacementSpec = {
+      diffuserCount: 1, minSpacingMm: 1200, minSensorDistanceMm: 1800,
+      maxSpeedMps: 0.25, toleranceK: 2, maxBiasK: 1,
+      supplies: [
+        { id: "east", xyzMm: [9200,3000,2700], blockers: [] },
+        { id: "west", xyzMm: [6300,3000,2700], blockers: [] },
+      ],
+      thermostats: [
+        { id: "entry", xyzMm: [5700,2500,1300], blockers: [] },
+        { id: "partition", xyzMm: [8400,800,1300], blockers: [] },
+      ],
+      seatIds: ["desk"], cases: [{ id: "peak", targetC: 24, weight: 1 }],
+      runs: planOnly ? [] : [
+        { runId: "east-peak", caseId: "peak", supplyIds: ["east"],
+          seats: [{ id: "desk", airC: 23, operativeC: 24.2, speedMps: 0.1 }],
+          sensors: [{ id: "entry", airC: 23.9 }, { id: "partition", airC: 24.2 }] },
+        { runId: "west-peak", caseId: "peak", supplyIds: ["west"],
+          seats: [{ id: "desk", airC: 23, operativeC: 24.5, speedMps: 0.15 }],
+          sensors: [{ id: "entry", airC: 23.1 }, { id: "partition", airC: 23.2 }] },
+      ],
+    };
+    ctx.report("Review supply and thermostat options", thermal.optimizePlacement(spec));
+  },
+});
+```
+
 ## Rank thermostat locations over operating cases
 
 Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.
@@ -74886,6 +75622,247 @@ export default defineScript({
         status: gwtFail.status,
         groundwater_separation_ft: gwtFail.detail.groundwaterSeparationFt,
         failed_checks: gwtFail.detail.failedChecks,
+      },
+    });
+  },
+});
+```
+
+## Data center cooling, CRAC/CRAH redundancy & PUE sizing
+
+Runs ASHRAE TC 9.9 thermal envelope, containment airflow, Uptime Institute redundancy (N+1 and N+2), and ASHRAE 90.4 MLC/PUE sizing for an enterprise data hall (DH-1) and a high-density AI/HPC pod (DH-2), placing both live calculation blocks side-by-side on sheet M-510.
+
+Run it: `npm run example -- data-center-cooling-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/data-center-cooling-sizing.ts`](../../packages/bim-script/examples/data-center-cooling-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE TC 9.9 / ASHRAE 90.4 / Uptime Institute data center thermal envelope,
+ * CRAC/CRAH containment cooling, redundancy, and design PUE sizing via
+ * `mechanical.dataCenterCooling` and `mechanical.dataCenterCoolingBlock`.
+ *
+ * Places two side-by-side live calculation sheet blocks on sheet M-510:
+ * - DH-1: Tier III enterprise data hall (500 kW IT, Hot Aisle Containment, N+1 CHW CRAH)
+ * - DH-2: High-density AI/HPC pod (1,200 kW IT, 20 kW/rack, In-Row CHW, N+2, PUE <= 1.30)
+ *
+ * Run it: `npm run example -- data-center-cooling-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.data_center_cooling"], kinds: ["sheet"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-510", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Data center cooling & PUE sizing blocks (DH-1 & DH-2) on sheet " + params.sheet);
+    ctx.note({
+      publicNote:
+        "Evaluate ASHRAE TC 9.9 thermal envelopes, containment airflow, Uptime Institute redundancy (N+1 and N+2), and ASHRAE 90.4 MLC/PUE for DH-1 (500 kW enterprise hall) and DH-2 (1,200 kW high-density AI/HPC pod), and place both live calculation blocks side-by-side on sheet " +
+        params.sheet +
+        ".",
+    });
+
+    const dh1Spec = {
+      mark: "DH-1",
+      hallName: "DH-1 Enterprise Data Hall",
+      basis: "Tier III enterprise data hall, Hot Aisle Containment, N+1 CHW CRAH, ASHRAE TC 9.9 Recommended",
+      itLoadKw: 500,
+      hallAreaSf: 4000,
+      rackCount: 60,
+      upsLossPct: 6,
+      pduLossPct: 2,
+      lightingWPerSf: 1.0,
+      occupantCount: 4,
+      thermalClass: "recommended" as const,
+      supplyAirTemp: units.of("temperature", 72, "degF"),
+      supplyRhPct: 45,
+      containmentType: "hot_aisle_containment" as const,
+      serverDeltaTF: 22,
+      coolingSystemType: "crah_chw" as const,
+      unitSensibleKw: 150,
+      unitAirflowCfm: 25000,
+      redundancyMode: "N+1" as const,
+      chwDeltaTF: 12,
+      coolingKwPerTon: 0.85,
+      targetPue: 1.4,
+    };
+
+    const dh2Spec = {
+      mark: "DH-2",
+      hallName: "DH-2 High-Density AI/HPC Pod",
+      basis: "High-density 20 kW/rack AI/HPC pod, In-Row CHW coolers, N+2 redundancy, economized CHW",
+      itLoadKw: 1200,
+      hallAreaSf: 3000,
+      rackCount: 60,
+      upsLossPct: 5,
+      pduLossPct: 1.5,
+      lightingWPerSf: 1.0,
+      occupantCount: 2,
+      thermalClass: "recommended" as const,
+      supplyAirTemp: units.of("temperature", 75, "degF"),
+      supplyRhPct: 45,
+      containmentType: "in_row" as const,
+      serverDeltaTF: 30,
+      coolingSystemType: "in_row_chw" as const,
+      unitSensibleKw: 200,
+      unitAirflowCfm: 22000,
+      redundancyMode: "N+2" as const,
+      chwDeltaTF: 14,
+      coolingKwPerTon: 0.65,
+      targetPue: 1.3,
+    };
+
+    const { mark: _m1, ...dh1CalcSpec } = dh1Spec;
+    const { mark: _m2, ...dh2CalcSpec } = dh2Spec;
+    const dh1Run = mechanical.dataCenterCooling(ctx, dh1CalcSpec);
+    const dh2Run = mechanical.dataCenterCooling(ctx, dh2CalcSpec);
+
+    const val = (run: typeof dh1Run, key: string) =>
+      run.ok ? (run.run.values.find((v) => v.key === key)?.value ?? null) : null;
+
+    ctx.report("Data center cooling sizing summary", {
+      dh1: {
+        status: val(dh1Run, "status"),
+        totalSensibleKw: val(dh1Run, "total_sensible_kw"),
+        totalAirflowCfm: val(dh1Run, "total_airflow_cfm"),
+        installedUnits: val(dh1Run, "installed_unit_count"),
+        chwFlowGpm: val(dh1Run, "chw_flow_gpm"),
+        estimatedPue: val(dh1Run, "estimated_pue"),
+      },
+      dh2: {
+        status: val(dh2Run, "status"),
+        totalSensibleKw: val(dh2Run, "total_sensible_kw"),
+        totalAirflowCfm: val(dh2Run, "total_airflow_cfm"),
+        installedUnits: val(dh2Run, "installed_unit_count"),
+        chwFlowGpm: val(dh2Run, "chw_flow_gpm"),
+        estimatedPue: val(dh2Run, "estimated_pue"),
+      },
+    });
+
+    const block1 = mechanical.dataCenterCoolingBlock(dh1Spec);
+    const block2 = mechanical.dataCenterCoolingBlock(dh2Spec);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DATA CENTER COOLING & PUE SIZING" });
+    const graphics = { maxWidthMm: 340, textSizeMm: 3.65 };
+    documents.placeCalcBlock(ctx, sheet, block1.template, { x: units.mm(30), y: units.mm(26) }, {
+      graphics,
+      textSize: units.mm(graphics.textSizeMm),
+      title: block1.title,
+      options: block1.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, block2.template, { x: units.mm(426), y: units.mm(26) }, {
+      graphics,
+      textSize: units.mm(graphics.textSizeMm),
+      title: block2.title,
+      options: block2.options,
+    });
+  },
+});
+```
+
+## Laboratory acid waste neutralization basin sizing and live sheet blocks (IPC §803.2)
+
+Sizes and verifies two laboratory acid waste neutralization basins — ANT-1 (Teaching Chemistry Lab 500 gal central HDPE basin, PASS) and ANT-2 (High-Strength Research Lab 250 gal existing basin audit vs 1,500 gal required, FAIL) — via plumbing.acidNeutralizationBlock and places both live calculation blocks side-by-side on sheet P-512 with a Provenance Storybook note.
+
+Run it: `npm run example -- acid-neutralization-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/acid-neutralization-sizing.ts`](../../packages/bim-script/examples/acid-neutralization-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IPC §803.2 / ASPE Vol. 2 / NFPA 45 laboratory acid waste neutralization basin
+ * sizing, limestone chip bed stoichiometry, hydraulic retention time (HRT), and
+ * POTW effluent pH compliance via `plumbing.acidNeutralization` and
+ * `plumbing.acidNeutralizationBlock`.
+ *
+ * Places two side-by-side live calculation blocks on sheet `P-512`:
+ *  1. `ANT-1` Teaching Chemistry Lab central HDPE basin (16 lab + 4 fume hood
+ *     sinks, pH 2.5, 500 gal tank, 95% CaCO3 chips, 2 in. vent) -> PASS
+ *  2. `ANT-2` High-Strength Research Lab basin audit (15 gpm, pH 1.5, 250 gal
+ *     existing tank vs 1,500 gal required -> short HRT & low effluent pH) -> FAIL
+ *
+ * Run it: `npm run example -- acid-neutralization-sizing`
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"], calc: ["plumbing.acid_neutralization"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new calculation sheet", default: "P-512", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("IPC 803.2 laboratory acid neutralization sizing on sheet P-512");
+    ctx.note({
+      publicNote:
+        "Size and verify laboratory acid waste neutralization basins ANT-1 (Teaching Chemistry Lab, 500 gal central HDPE basin -> PASS) and ANT-2 (High-Strength Research Lab existing 250 gal basin audit -> FAIL, recommends 1,500 gal upgrade) per IPC §803.2, ASPE Vol. 2, and EPA 40 CFR 403.5(b)(2), and place both live calculation blocks side-by-side on sheet P-512.",
+    });
+
+    const teachingLabInputs = {
+      system_mode: "central_basin" as const,
+      lab_sink_count: 16,
+      fume_hood_sink_count: 4,
+      diversity_factor: 0.35,
+      influent_ph: 2.5,
+      target_min_effluent_ph: 5.5,
+      limestone_purity_pct: 95,
+      chip_size_in: 2.0,
+      provided_tank_gal: 500,
+      vent_diameter_in: 2.0,
+    };
+
+    const researchLabInputs = {
+      system_mode: "central_basin" as const,
+      design_flow_gpm: 15,
+      influent_ph: 1.5,
+      target_min_effluent_ph: 5.5,
+      limestone_purity_pct: 92,
+      chip_size_in: 2.0,
+      provided_tank_gal: 250,
+      vent_diameter_in: 2.0,
+    };
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "LAB ACID WASTE NEUTRALIZATION CALCS",
+    });
+
+    const ant1 = plumbing.acidNeutralizationBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "ANT-1 Teaching Chem Lab",
+      inputs: teachingLabInputs,
+    });
+
+    const ant2 = plumbing.acidNeutralizationBlock(ctx, {
+      sheet,
+      at: { x: units.mm(440), y: units.mm(25) },
+      mark: "ANT-2 High-Strength Research Lab",
+      inputs: researchLabInputs,
+    });
+
+    ctx.report("Acid neutralization sizing summary", {
+      sheetNumber: params.sheet,
+      ant1: {
+        itemId: ant1.itemId,
+        status: ant1.result.status,
+        designFlowGpm: ant1.result.designFlowGpm,
+        requiredGrossTankGal: ant1.result.requiredGrossTankGal,
+        evaluatedTankGal: ant1.result.evaluatedTankGal,
+        actualContactTimeMin: ant1.result.actualContactTimeMin,
+        estimatedEffluentPh: ant1.result.estimatedEffluentPh,
+        initialLimestoneChargeLb: ant1.result.initialLimestoneChargeLb,
+        rechargeIntervalMonths: ant1.result.rechargeIntervalMonths,
+      },
+      ant2: {
+        itemId: ant2.itemId,
+        status: ant2.result.status,
+        designFlowGpm: ant2.result.designFlowGpm,
+        requiredGrossTankGal: ant2.result.requiredGrossTankGal,
+        recommendedTankGal: ant2.result.recommendedTankGal,
+        evaluatedTankGal: ant2.result.evaluatedTankGal,
+        actualContactTimeMin: ant2.result.actualContactTimeMin,
+        estimatedEffluentPh: ant2.result.estimatedEffluentPh,
       },
     });
   },

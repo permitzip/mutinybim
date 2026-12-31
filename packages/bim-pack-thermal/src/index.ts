@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 export * from "./gains/motor-heat-balance";
+export * from "./gains/rack-heat-balance";
 export * from "./annual-charts";
 export * from "./design-day-chart";
 export * from "./airflow/room-boundaries";
@@ -49,6 +50,7 @@ export * from "./solver/design-day-comparison";
 export * from "./solver/analytical-design-day";
 export * from "./solver/room-airflow";
 export * from "./airflow/supply-layouts";
+export * from "./airflow/joint-placement";
 export * from "./solver/unit-peak";
 export * from "./load-record";
 export * from "./saved-loads";

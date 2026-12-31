@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "plate-heat-exchanger-sizing", title: "Plate-and-frame liquid-to-liquid heat exchanger sizing (AHRI 400 / ASHRAE Ch. 44)",
+    builds: "Sizes a 500-ton waterside economizer (HX-1, 2.0 degF close approach) and a 1,200 MBH 30% propylene glycol snowmelt isolation heat exchanger (HX-2) using `mechanical.plateHeatExchanger`, records the thermal sizing basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet M-505 via `mechanical.plateHeatExchangerBlock` and `documents.placeCalcBlock`.",
+    topics: ["plate heat exchanger", "heat exchanger", "waterside economizer", "AHRI 400", "ASHRAE 44", "LMTD", "NTU", "glycol isolation", "propylene glycol", "fouling factor", "approach temperature", "plate count", "head loss", "mechanical.plateHeatExchanger", "mechanical.plateHeatExchangerBlock", "mech.plate_heat_exchanger"] },
   { name: "sheet-pile-wall-design", title: "Cantilever and anchored sheet pile wall design (USACE EM 1110-2-2504)",
     builds: "Designs a 12 ft cantilever retaining wall (SPW-1) in dry sand and an 18 ft anchored free-earth waterfront bulkhead (SPW-2) with 6 ft unbalanced water head using `civil.sheetPileWall`, records the geotechnical design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-509 via `civil.sheetPileWallBlock` and `documents.placeCalcBlock`.",
     topics: ["sheet pile wall", "sheet piling", "USACE EM 1110-2-2504", "cantilever sheet pile", "anchored bulkhead", "free earth support", "embedment depth", "tieback anchor force", "PZ22", "PZ27", "PZC13", "PZC26", "PZ35", "civil.sheetPileWall", "civil.sheetPileWallBlock", "civil.sheet_pile_wall", "hydraulic piping", "earth retention"] },
@@ -64,8 +67,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.",
     topics: ["envelope", "energyplus", "compiler notes", "compilerWarnings", "default construction", "default U-factor", "default SHGC", "door", "window", "M-303"] },
   { name: "room-exchange", title: "Review a coupled room study before running the solvers", fixture: "showcase",
-    builds: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. The host verifies the mesh and needs human approval to run either solver.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD"] },
+    builds: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"] },
   { name: "room-mesh", title: "Generate a structured mesh for a rectangular room", fixture: "showcase",
     builds: "Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.",
     topics: ["room mesh", "blockMesh", "CFD domain"] },
@@ -478,6 +481,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "high-pipe-branch", title: "A branch 33 m above the level its pipe belongs to",
     builds: "A cold water main 33,000 mm above Level 1 that still belongs to Level 1, and a branch joined to it at the same height. Run heights are checked against the building's lowest and highest levels, with 30 m to spare either way, not against a fixed 30 m from the run's own level.",
     topics: ["high-rise", "tall building", "30 m limit", "30000 mm", "height limit", "route height", "tower", "routes.branch", "high pipe", "run far above its level"] },
+  { name: "horizontal-branches", title: "Join horizontal branches at, below and above a main",
+    builds: "A 2 in. chilled water main with four horizontal branches joined by one routes.connectInto: at its height from 6 in. away, 4 in. below (45° bends), and 2 ft below and above (square bends). Reports the bends each one took. A gravity drain refuses a branch from below.",
+    topics: ["horizontal branch", "branch from below", "branch from above", "same height", "tee", "side tap", "connect_into", "routes.connectInto", "chilled water branch", "no room to drop", "45 offset branch"] },
   { name: "upward-outlets", title: "Take an outlet that faces up to its riser or header",
     builds: "Three alike synthetic pumps with outlets on top: one straight up on its own riser, one joined to the open foot of the riser beside it with routes.connectInto and into: nearest, and one drawn up to a height and over. Reports the elbows.",
     topics: ["upward outlet", "pump discharge", "outlet faces up", "straight up then elbow", "separate riser", "header", "nearest", "riser foot", "vertical connector", "routes.connectInto", "routes.along"] },
@@ -616,6 +622,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "vent-dead-leg-trim", title: "Vent dead leg trim",
     builds: "Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.",
     topics: ["vent", "VTR", "vent through roof", "riser", "dead leg", "trim", "extend", "vertical run", "trim back to tee", "tee to elbow", "IPC 905.2", "axis", "routes.trimExtend"] },
+  { name: "drain-direction", title: "Drain falling the wrong way",
+    builds: "A tank and its 4 in. drain at 1/8 in. per ft that falls back to the tank. routes.slope at the same grade, with no direction given, reads which way it drains from the outlet it joins and turns it round: the end at the tank holds and the far end drops.",
+    topics: ["backward slope", "falls the wrong way", "wrong direction", "reverse slope", "branch drain", "drains away from the main", "already slopes", "flow direction", "toward", "set_slope", "routes.slope"] },
   { name: "cross-level-branch", title: "Drain joined to a trunk on another level",
     builds: "A 4 in. trunk on level B2 and two drains on B1 joined to it: one drawn from the trunk with routes.branch and no height given, one already there and joined with routes.connectInto by naming the trunk. Neither moves or changes level, and the report shows the trunk's height from B1.",
     topics: ["cross level", "another level", "different level", "level below", "B1", "B2", "basement", "trunk on another floor", "connect across levels", "branch", "drain", "routes.branch", "routes.connectInto"] },
@@ -726,8 +735,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.",
     topics: ["rendering.meetingLink", "booking", "schedule project meeting", "Google Calendar", "meeting link", "RFP"] },
   { name: "showcase-release", title: "Publish or withdraw a showcase release",
-    builds: "Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
-    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
+    builds: "Inspect hosted releases as the model owner or update a listed company cover with permission. Save a private walk with an optional drawing set, set a cover from an uploaded PNG or a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
+    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "upload cover", "cover-upload", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
@@ -735,7 +744,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-articulated-yard", title: "Replay a changing-articulation yard vehicle beside two posts", fixture: "showcase", builds: "G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.", topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "turning circle", "checks.articulatedYard", "G-473"] },
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
-  { name: "check-timed-vehicle-pair", title: "Two machines share one clock", fixture: "showcase", builds: "Reads the two saved starts on G-471. Two declared vehicles cross on straight drives. A delayed crossing keeps a gap; simultaneous motion reaches contact. Replays both receipts; no model-obstacle search.", topics: ["two machines", "vehicle pair", "shared clock", "wait", "crossing", "checks.timedVehiclePair"] },
+  { name: "check-timed-vehicle-pair", title: "Two machines share one clock", fixture: "showcase", builds: "Reads the two saved starts on G-471. Two declared vehicles cross on straight drives. A delayed crossing keeps a gap; simultaneous motion reaches contact. Compares a 3 in top with undersides at 76.2 and 76.201 mm. Replays all four receipts; no model-obstacle search.", topics: ["two machines", "vehicle pair", "shared clock", "wait", "crossing", "checks.timedVehiclePair"] },
   { name: "check-vehicle-steer", title: "Check declared vehicle steering and replay the proof", builds: "Compare a differential-drive spin with a remote post and a diagonal post that strikes the corner during the turn. Reports Clear and Blocked, independently replayed against each declaration. G-479 shows the declared start rectangles and recorded answers. No model or sheet is read; changes nothing.", topics: ["vehicle steer", "differential drive", "turning circle", "swept path", "crab steering", "articulated", "Mecanum", "checks.vehicleSteer", "replay", "G-479"] },
   { name: "check-blind-shade", title: "Check the space a guided blind and pleated shade take up", builds: "Replays the six declared G-449 section checks: a full-travel pass, an interior height shortfall even though the terminal fold meets, an outer-envelope overlap that is not proven contact, a pleated shade pass, and crossed rails. Uses typed lengths and independent receipts; reads no model geometry and changes nothing.", topics: ["blind", "pleated shade", "travel envelope", "height limit", "rail order", "checks.blindShade", "G-449"] },
   { name: "check-held-track", title: "Check a spring return and its crank pin", fixture: "showcase", builds: "On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.", topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"] },
@@ -2020,6 +2029,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["motor heat balance", "motor losses", "shaft power", "motor efficiency", "motor heat gain"],
   },
   {
+    name: "rack-heat-balance", title: "Balance a refrigeration rack's heat with the condenser outdoors, indoors or not placed", fixture: "showcase",
+    builds: "Balance the heat of a refrigeration rack at a stated operating point. The condenser gives off the case loads plus the compressor input, less any casing loss. Reports the watts into the selected room, below zero where the cases take out more than comes back. The room gain stays unknown until you say where the condenser gives its heat off.",
+    topics: ["refrigeration rack heat", "heat of rejection", "condenser heat", "compressor heat", "display cases", "room heat gain"],
+  },
+  {
     name: "energy-performance",
     title: "Client energy performance report",
     builds: "An annual energy report with monthly electricity and natural gas, cost, intensity, peak demand and end use shares. Adds a sample office only if the model has no spaces.",
@@ -2210,9 +2224,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "feeder-schedule",
     title: "Feeder schedule",
-    builds: "Lists the two feeders using F225 and updates their shared description on Showcase E-101. Add a remarks column in Edit template to see the change.",
+    builds: "Lists the two feeders using F225 on Showcase E-101, reports the recorded ground role and updates their shared description. Add a remarks column in Edit template to see the change.",
     fixture: "showcase",
-    topics: ["edit feeder type", "feeder schedule", "save_catalog_entry", "electrical catalog", "remarks"],
+    topics: ["edit feeder type", "feeder schedule", "save_catalog_entry", "electrical catalog", "remarks", "ground role", "SSBJ", "EGC"],
   },
   {
     name: "electrical-room",
@@ -2556,6 +2570,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A corner with a low hedge under the band, a tall wall that crosses the triangle's edge, a palm outside whose stored spread may reach in, and a hedge that is clear of it.",
     topics: ["clear vision", "sight triangle", "vision clearance", "corner", "driveway", "fence", "hedge", "tree", "civil.clearVision"],
   },
+  { name: "area-ground", title: "Check a flat planting bed against sloping ground", builds: "Imports a small sloping surface, lays two flat ground-cover beds on it, and reports the ground under each: its area in plan and on the slope, what is missing, and how far the bed floats or is buried.", topics: ["civil", "landscape", "ground cover", "terrain", "slope area", "missing terrain", "civil.areaGround", "civil.groundcover", "C-143"] },
   {
     name: "plant-spread",
     title: "Find plants whose mature spreads overlap or cross the parcel line",
@@ -3114,6 +3129,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "site plan", "colour", "color", "line weight", "parcel colour", "contours", "fills", "hatching", "civil graphics", "coloured lines", "drafting colour", "civilSite", "categoryOverrides", "setSitePlanGraphics"],
   },
   {
+    name: "sprinkler-head-inlets",
+    title: "Sprinkler heads joined to a wet branch",
+    builds: "Places generic pendent, upright and sidewall heads from the library on a wet main, joins a branch to each inlet, then gives an older head with no port its inlet and joins that too. Generic shapes, no ratings. See Showcase FP-611.",
+    topics: ["sprinkler head", "generic sprinkler", "pendent", "upright", "sidewall", "missing connector", "sprinkler inlet", "FP-611"],
+  },
+  {
     name: "fp-minimum-demand",
     title: "Minimum demand at a wet sprinkler outlet",
     builds: "Declares a synthetic sprinkler using metric K and pressure, connects it to a wet branch and places its live per-outlet schedule on FP-901. See Showcase FP-601 for unrated and suppression cases.",
@@ -3240,6 +3261,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "NDS-2024 timber column buckling (CP) and combined bending (Eq. 3.9-3)",
     builds: "Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 DF-Larch No. 1 ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.",
     topics: ["structural calc", "timber column", "wood column", "glulam column", "sawn lumber", "column buckling", "column stability", "CP", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "ASD", "LRFD", "structural.ndsTimberColumnCheck", "structural.ndsTimberColumnBlock", "struct.nds_timber_column", "calc block"],
+  },
+  {
+    name: "rc-beam-torsion",
+    title: "ACI 318-19 RC beam combined torsion and shear (§22.7)",
+    builds: "Runs struct.rc_beam_torsion via structural.rcBeamTorsion for equilibrium canopy spandrel torsion, compatibility torsion redistributed to phi*Tcr (§22.7.3.2), undersized concrete crushing failure (§22.7.7.1), and negligible low torsion below phi*Tth (§22.7.4), then places side-by-side SP-1 and SP-2 live calculation blocks on sheet S-797 via structural.rcBeamTorsionBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "concrete beam torsion", "rc beam torsion", "spandrel beam", "torsion", "combined torsion and shear", "ACI 318", "ACI 318-19", "22.7", "threshold torsion", "cracking torsion", "compatibility torsion", "equilibrium torsion", "closed stirrups", "thin-walled tube", "longitudinal torsional steel", "structural.rcBeamTorsion", "structural.rcBeamTorsionBlock", "struct.rc_beam_torsion", "calc block"],
   },
   {
     name: "lateral-wind-diaphragm-shearwall",
@@ -3842,6 +3869,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
   },
   {
+    name: "split-schedule",
+    title: "Split a schedule too tall for its sheet",
+    builds: "Places 170 floor drains and their schedule, fills the first sheet with it from top to bottom margin, then carries the rest on in a second column and on a second sheet with documents.continueSchedule. Adding 12 drains moves the rows along by themselves, and documents.scheduleSections reports how many each section prints.",
+    topics: ["split schedule", "schedule too long", "schedule too tall", "continue schedule", "schedule columns on sheet", "continued on next sheet", "schedule runs off sheet", "schedule overflow"],
+  },
+  {
     name: "keep-tags-on-replacement",
     title: "Replace a collector and keep its tags",
     builds: "Tags a condensate collector, draws a larger one beside it, points the tags at the new one with documents.retargetTags, then deletes the old collector. The tag keeps its place, look and leader and prints the new size.",
@@ -4170,7 +4203,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-import-checks",
     title: "Check that objects brought in from an IFC file kept their class, storey and system",
-    builds: "Compares the five imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct keeps its system. Makes no edits.",
+    builds: "Compares the six imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct and the pipe keep their systems. It also says what kind the pipe's system came in as. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcWall", "round trip"],
   },
@@ -4259,7 +4292,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "timber-post-and-beam-stages",
     title: "Staged timber frame: posts on posts and posts on beams",
-    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam warns and names that beam, since the load path doesn't carry the post's load into it yet. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
+    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam names the transfer beam and warns you to check it and the bearing seat. Pass loadPathStudy: true to give U-5 a catalogued W8x31 section and read struct.load_path as U-5's dead weight splits across mid-span of B-S into TF-1 and TF-2. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
     topics: ["timber", "wood frame", "timber frame", "post and beam", "post on beam", "post standing on a beam", "column on beam", "transfer beam", "what a post stands on", "no footing below", "unsupported column", "upper floor post", "two-storey", "construction stages", "4D", "schedule.addStage", "load path", "struct.column_on_beam", "struct.footing_unsupported", "struct.bearing_length", "structure", "S-508"],
   },
   {
@@ -4511,6 +4544,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "tracer-slice", title: "Compare local tracer concentrations on a floor plan",
     builds: "Play synthetic masked tracer snapshots as percentages of one reference concentration. Identify the source and time after release. Refresh the plan on M-793.",
     topics: ["tracer", "concentration map", "CFD", "thermal.setTracerSlice", "passive tracer", "purge"] },
+  { name: "joint-placement", title: "Optimize diffuser and thermostat placement together", fixture: "showcase",
+    builds: "Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits.",
+    topics: ["joint placement", "optimize diffuser placement", "diffuser thermostat optimization", "supply and sensor locations", "thermostat and diffuser layout", "diffuser spacing", "optimize thermostat placement", "joint HVAC layout"] },
   { name: "thermostat-sites", title: "Rank thermostat locations over operating cases", fixture: "showcase",
     builds: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.",
     topics: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"] },
@@ -4660,6 +4696,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Stormwater bioretention, rain garden & infiltration basin sizing (WQv & Darcy)",
     builds: "Evaluates CWP Simple Method Water Quality Volume (WQv), multi-layer ponding/media/stone storage, Modified Darcy filter area, native subsoil draindown, perforated underdrain Manning capacity, sharp-crested emergency overflow weir, and seasonal groundwater separation via civil.bioretentionBasin, then places side-by-side live BIO-1 (full infiltration) and BIO-2 (underdrained urban planter) calculation blocks on sheet C-501.",
     topics: ["civil calc", "bioretention", "rain garden", "infiltration basin", "water quality volume", "wqv", "darcy filter", "exfiltration", "draindown", "underdrain", "overflow weir", "groundwater separation", "stormwater bmp", "civil.bioretentionBasin", "civil.bioretentionBasinBlock", "civil.bioretention_basin"],
+  },
+  {
+    name: "data-center-cooling-sizing",
+    title: "Data center cooling, CRAC/CRAH redundancy & PUE sizing",
+    builds: "Runs ASHRAE TC 9.9 thermal envelope, containment airflow, Uptime Institute redundancy (N+1 and N+2), and ASHRAE 90.4 MLC/PUE sizing for an enterprise data hall (DH-1) and a high-density AI/HPC pod (DH-2), placing both live calculation blocks side-by-side on sheet M-510.",
+    topics: ["data center", "data hall", "ashrae tc 9.9", "ashrae 90.4", "crac", "crah", "hot aisle containment", "in-row cooling", "pue", "mlc", "redundancy", "calc block", "mech.data_center_cooling"],
+  },
+  {
+    name: "acid-neutralization-sizing",
+    title: "Laboratory acid waste neutralization basin sizing and live sheet blocks (IPC §803.2)",
+    builds: "Sizes and verifies two laboratory acid waste neutralization basins — ANT-1 (Teaching Chemistry Lab 500 gal central HDPE basin, PASS) and ANT-2 (High-Strength Research Lab 250 gal existing basin audit vs 1,500 gal required, FAIL) — via plumbing.acidNeutralizationBlock and places both live calculation blocks side-by-side on sheet P-512 with a Provenance Storybook note.",
+    topics: ["acid neutralization", "neutralization basin", "limestone chip", "lab acid waste", "corrosive waste", "ipc 803.2", "effluent ph", "hydraulic retention time", "calcium carbonate", "live block", "P-512"],
   },
 ];
 
