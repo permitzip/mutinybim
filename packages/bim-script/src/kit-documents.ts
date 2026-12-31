@@ -100,6 +100,8 @@ import {
   underlayTruncationOf,
   reviewUnderlayVectorMarks, type VectorMarkReview, type VectorMarkReviewSpec, type VectorMarkTransform,
   findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
+  traceUnderlayPolyline, type UnderlayPolylineTrace, type UnderlayPolylineTraceSpec, type UnderlayTraceMode,
+  searchUnderlayText, type UnderlayTextBounds, type UnderlayTextMatchMode, type UnderlayTextSearch, type UnderlayTextSearchSpec,
   readRegisteredPlan, type PlanFrame,
   crossCheckUnderlayPair,
   reviewUnderlayOpeningImpacts,
@@ -368,6 +370,19 @@ import {
 export type { IssueVariantPlan, IssueVariantSelection, IssueVariantSheetSelection, IssueVariantViewSelection } from "@permitzip/bim-kernel";
 export type { VectorMarkFit, VectorMarkReview, VectorMarkReviewSpec, VectorMarkTransform } from "@permitzip/bim-kernel";
 export type { VectorMarkCopy, VectorMarkRegion, VectorMarkSearch, VectorMarkSearchSpec } from "@permitzip/bim-kernel";
+export type {
+  UnderlayPolylineTrace,
+  UnderlayPolylineTraceSpec,
+  UnderlayTextBounds,
+  UnderlayTextMatch,
+  UnderlayTextMatchMode,
+  UnderlayTextSearch,
+  UnderlayTextSearchSpec,
+  UnderlayTraceMeasurement,
+  UnderlayTraceMode,
+  UnderlayTraceStopReason,
+  UnderlayTraceToleranceSpace,
+} from "@permitzip/bim-kernel";
 import {
   builtinLibraryBundle,
   decisionTemplateFromDetermination,
@@ -2057,7 +2072,9 @@ export interface ProofSheetSpec {
 /** `documents.tagAudit`'s input (#2149). */
 export interface TagAuditSpec {
   /** The schedule, or schedules, whose rows should be tagged: id or name, such as "Door Schedule". */
-  readonly schedule: string | readonly string[];
+  readonly schedule?: string | readonly string[];
+  /** Or the category, or categories, to audit directly: a category name or class id, such as "doors", "arch.door", or ["doors", "windows"]. Uses placed schedules of that category when present, else audits all live elements of that category directly. */
+  readonly category?: string | readonly string[];
   /** The set to read tags on: sheet ids, numbers or titles. Absent: every sheet. */
   readonly sheets?: readonly string[];
   /** Rows to return, 1 to 2000 (default 500). Every count, and every id list but `rows`, stays complete. */
@@ -2187,7 +2204,7 @@ const CHECK_REFERENCE_MATCH_LINE_OPTIONS = knownOptionKeys<CheckReferenceMatchLi
 });
 const MATCH_LINE_SEGMENT_OPTIONS = knownOptionKeys<MatchLineSegment>({ start: true, end: true });
 const MATCH_LINE_TIE_POINT_OPTIONS = knownOptionKeys<MatchLineTiePoint>({ sheetA: true, sheetB: true, label: true });
-const TAG_AUDIT_OPTIONS = knownOptionKeys<TagAuditSpec>({ schedule: true, sheets: true, maxRows: true });
+const TAG_AUDIT_OPTIONS = knownOptionKeys<TagAuditSpec>({ schedule: true, category: true, sheets: true, maxRows: true });
 
 /** `documents.tagAudit`'s answer. Every count lists the element ids behind it. */
 export interface TagAuditReport extends Omit<TagAuditResult, "rows"> {
@@ -3839,6 +3856,34 @@ const CSV_FILL_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec>({ csv: true, expec
 const VECTOR_MARK_OPTIONS = knownOptionKeys<VectorMarkReviewSpec>({ underlayId: true, exemplar: true, candidate: true, allow: true });
 const VECTOR_MARK_TRANSFORMS: readonly VectorMarkTransform[] = ["quarter_turn", "uniform_scale", "mirror"];
 const VECTOR_MARK_SEARCH_OPTIONS = knownOptionKeys<VectorMarkSearchSpec>({ underlayId: true, exemplar: true, allow: true, region: true, includeAttached: true });
+const TRACE_UNDERLAY_POLYLINE_OPTIONS = knownOptionKeys<UnderlayPolylineTraceSpec>({
+  underlayId: true,
+  seed: true,
+  from: true,
+  to: true,
+  mode: true,
+  snapToleranceMm: true,
+  gapToleranceMm: true,
+  maxTurnDeg: true,
+  maxSegments: true,
+  layer: true,
+  regionId: true,
+  pageSize: true,
+});
+const TRACE_UNDERLAY_MODES: readonly UnderlayTraceMode[] = ["straight", "polyline"];
+const TRACE_POINT_OPTIONS = new Set<string>(["x", "y"]);
+const SEARCH_UNDERLAY_TEXT_OPTIONS = knownOptionKeys<UnderlayTextSearchSpec>({
+  underlayId: true,
+  query: true,
+  match: true,
+  caseSensitive: true,
+  layer: true,
+  bounds: true,
+  regionId: true,
+  limit: true,
+});
+const SEARCH_UNDERLAY_TEXT_MODES: readonly UnderlayTextMatchMode[] = ["substring", "word", "exact"];
+const SEARCH_UNDERLAY_TEXT_BOUNDS_OPTIONS = knownOptionKeys<UnderlayTextBounds>({ minX: true, minY: true, maxX: true, maxY: true });
 const LATEST_UNDERLAY_OPTIONS = knownOptionKeys<LatestUnderlayOptions>({ format: true, level: true, includeHidden: true });
 const LATEST_UNDERLAY_FORMATS = new Set<DrawingUnderlay["source"]["format"]>(["pdf", "image", "dxf", "dwg"]);
 const COMPARE_UNDERLAY_OPTIONS = new Set<string>(["grid", "limit", "sheets", "pairTolerance", "includeText", "textTolerance"]);
@@ -4915,29 +4960,38 @@ export const documents = {
   },
 
   /**
-   * Tag audit across the set (#2149): reads each row of a schedule against the marks that print on floor and ceiling
-   * plans placed on sheets. `rows` gives each row's mark and every (sheet, plan, tag) that prints it.
-   * `scheduledNotTagged` lists rows whose mark prints on no placed plan (a tag the plan hides, or one only in a plan
-   * on no sheet, does not count). `markedByPlanOnly` lists doors and windows whose mark prints only as the plan's own
-   * mark, where no tag labels them (`tagId: null`). `taggedNotScheduled` lists printed marks on elements of the
-   * schedule's kind (its source before its filters) that are no row of it. `duplicateMarks` lists one mark on more
-   * than one row of the same schedule; a schedule whose rows each stand for several elements (a type schedule)
-   * reports none. `noMark` lists rows with no mark. `sheets` limits the set to those sheets. Automatic part marks and
-   * older model-level tags do not count yet. Reports only; it fixes nothing (`documents.autoTag` adds tags).
-   * Read-only; needs `reads: { all: true }`.
+   * Tag audit across the set (#2149): reads each row of a schedule (or category) against the marks that print on floor
+   * and ceiling plans placed on sheets. Pass `schedule` (schedule id/name or list) or `category` (category name or
+   * class id, such as `"doors"`, `"arch.door"`, or `["doors", "windows"]`). When `category` is given, any placed
+   * schedules of that category are audited; when none are placed, every live element of that category is audited
+   * directly without needing a schedule view first. `rows` gives each row's mark and every (sheet, plan, tag) that
+   * prints it. `scheduledNotTagged` lists rows whose mark prints on no placed plan (a tag the plan hides, or one only
+   * in a plan on no sheet, does not count). `markedByPlanOnly` lists doors and windows whose mark prints only as the
+   * plan's own mark, where no tag labels them (`tagId: null`). `taggedNotScheduled` lists printed marks on elements of
+   * the audited kind (the schedule's source before its filters, or the requested category) that are no row of it.
+   * `duplicateMarks` lists one mark on more than one row of the same schedule or category (matched on category and
+   * mark); a schedule whose rows each stand for several elements (a type schedule) reports none. `noMark` lists rows
+   * with no mark. `sheets` limits the set to those sheets. Automatic part marks and older model-level tags do not
+   * count yet. Reports only; it fixes nothing (`documents.autoTag` adds tags). Read-only; needs `reads: { all: true }`.
    */
   tagAudit(ctx: ScriptContext, spec: TagAuditSpec): TagAuditReport {
     if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
-      throw new ScriptRunError('documents.tagAudit(ctx, spec) takes your script\'s ctx, then { schedule: "Door Schedule" }.');
+      throw new ScriptRunError('documents.tagAudit(ctx, spec) takes your script\'s ctx, then { schedule: "Door Schedule" } or { category: "doors" }.');
     }
     assertKnownOptions(spec, TAG_AUDIT_OPTIONS, "documents.tagAudit");
-    const refs = typeof spec.schedule === "string" ? [spec.schedule] : isReadonlyArray(spec.schedule) ? spec.schedule : [];
+    const hasSchedule = spec.schedule !== undefined;
+    const hasCategory = spec.category !== undefined;
+    if (hasSchedule && hasCategory) throw new ScriptRunError("documents.tagAudit takes schedule or category, not both.");
+    if (!hasSchedule && !hasCategory) throw new ScriptRunError('documents.tagAudit needs schedule or category, such as { schedule: "Door Schedule" } or { category: "doors" }.');
     const invalidRef = (ref: unknown) => typeof ref !== "string" || !ref.trim();
-    if (refs.length === 0 || [...refs].some(invalidRef)) throw new ScriptRunError('documents.tagAudit needs schedule: a schedule id or name, such as "Door Schedule", or a list of them.');
+    const refs = !hasSchedule ? undefined : typeof spec.schedule === "string" ? [spec.schedule] : isReadonlyArray(spec.schedule) ? spec.schedule : [];
+    if (refs && (refs.length === 0 || [...refs].some(invalidRef))) throw new ScriptRunError('documents.tagAudit needs schedule: a schedule id or name, such as "Door Schedule", or a list of them.');
+    const catRefs = !hasCategory ? undefined : typeof spec.category === "string" ? [spec.category] : isReadonlyArray(spec.category) ? spec.category : [];
+    if (catRefs && (catRefs.length === 0 || [...catRefs].some(invalidRef))) throw new ScriptRunError('documents.tagAudit: category must be a category name or class id, such as "doors" or "arch.door", or a list of them.');
     if (spec.sheets !== undefined && (!isReadonlyArray(spec.sheets) || [...spec.sheets].some(invalidRef))) throw new ScriptRunError("documents.tagAudit: sheets must be a list of sheet ids, numbers or titles.");
     if (spec.maxRows !== undefined && !Number.isFinite(spec.maxRows)) throw new ScriptRunError("documents.tagAudit: maxRows must be a finite number.");
     return onCompleteWorking(ctx, "documents.tagAudit", (model) => {
-      const ids = refs.map((ref) => {
+      const ids = refs?.map((ref) => {
         const view = viewIn(model, ref, "schedule view");
         if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
         return view.id;
@@ -4945,7 +4999,7 @@ export const documents = {
       const sheetIds = spec.sheets?.map((ref) => resolveSheetElement(ctx, model, ref).id);
       let r: TagAuditResult;
       try {
-        r = kernelTagAudit(model, { scheduleIds: ids, ...(sheetIds ? { sheetIds } : {}) });
+        r = kernelTagAudit(model, { ...(ids ? { scheduleIds: ids } : { categories: catRefs }), ...(sheetIds ? { sheetIds } : {}) });
       } catch (err) {
         throw new ScriptRunError(`documents.tagAudit: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -10962,6 +11016,59 @@ export const documents = {
         throw new ScriptRunError(`documents.findUnderlayVectorMarks: "${spec.underlayId}" is no linked drawing this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
       }
       return findUnderlayVectorMarks(model, spec);
+    });
+  },
+  /**
+   * Traces a straight segment or open polyline from a linked vector underlay starting at `seed` (or `from` with an
+   * optional `to` hint), stopping cleanly at junctions, sharp turns, loops, or segment caps. Computes calibrated
+   * length through the underlay's page or named-region scale (including stretched X/Y calibration) and formats it in
+   * display units, or reports `"uncalibrated"` when uncalibrated. Read-only: stages and records nothing until a
+   * person confirms and records via `documents.recordReferenceMeasurement` (#2344).
+   */
+  traceUnderlayPolyline(ctx: ScriptContext, spec: UnderlayPolylineTraceSpec): UnderlayPolylineTrace {
+    assertKnownOptions(spec, TRACE_UNDERLAY_POLYLINE_OPTIONS, "documents.traceUnderlayPolyline");
+    if (spec.seed !== undefined && typeof spec.seed === "object" && spec.seed !== null) {
+      assertKnownOptions(spec.seed, TRACE_POINT_OPTIONS, "documents.traceUnderlayPolyline (seed)");
+    }
+    if (spec.from !== undefined && typeof spec.from === "object" && spec.from !== null) {
+      assertKnownOptions(spec.from, TRACE_POINT_OPTIONS, "documents.traceUnderlayPolyline (from)");
+    }
+    if (spec.to !== undefined && typeof spec.to === "object" && spec.to !== null) {
+      assertKnownOptions(spec.to, TRACE_POINT_OPTIONS, "documents.traceUnderlayPolyline (to)");
+    }
+    if (spec.pageSize !== undefined && typeof spec.pageSize === "object" && spec.pageSize !== null) {
+      assertKnownOptions(spec.pageSize, TRACE_POINT_OPTIONS, "documents.traceUnderlayPolyline (pageSize)");
+    }
+    if (spec.mode !== undefined && !TRACE_UNDERLAY_MODES.includes(spec.mode)) {
+      const near = nearestOf(String(spec.mode), TRACE_UNDERLAY_MODES);
+      throw new ScriptRunError(`documents.traceUnderlayPolyline: mode holds "${String(spec.mode)}"${near ? ` (did you mean "${near}"?)` : ""}. Use ${TRACE_UNDERLAY_MODES.join(", ")}.`);
+    }
+    return onWorking(ctx, "documents.traceUnderlayPolyline", (model) => {
+      if (!model.elements[spec.underlayId]) {
+        throw new ScriptRunError(`documents.traceUnderlayPolyline: "${spec.underlayId}" is no linked drawing this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
+      }
+      return traceUnderlayPolyline(model, spec, unitSystemOf(model));
+    });
+  },
+  /**
+   * Searches stored vector text runs on a linked underlay by substring (default), whole-word, or exact match,
+   * returning deterministic reading-order matches with origins, bounding boxes, and optional reference region names.
+   * Honestly reports `hasTextLayer: false` when the underlay has no stored text runs. Read-only (#2344).
+   */
+  searchUnderlayText(ctx: ScriptContext, spec: UnderlayTextSearchSpec): UnderlayTextSearch {
+    assertKnownOptions(spec, SEARCH_UNDERLAY_TEXT_OPTIONS, "documents.searchUnderlayText");
+    if (spec.bounds !== undefined && typeof spec.bounds === "object" && spec.bounds !== null) {
+      assertKnownOptions(spec.bounds, SEARCH_UNDERLAY_TEXT_BOUNDS_OPTIONS, "documents.searchUnderlayText (bounds)");
+    }
+    if (spec.match !== undefined && !SEARCH_UNDERLAY_TEXT_MODES.includes(spec.match)) {
+      const near = nearestOf(String(spec.match), SEARCH_UNDERLAY_TEXT_MODES);
+      throw new ScriptRunError(`documents.searchUnderlayText: match holds "${String(spec.match)}"${near ? ` (did you mean "${near}"?)` : ""}. Use ${SEARCH_UNDERLAY_TEXT_MODES.join(", ")}.`);
+    }
+    return onWorking(ctx, "documents.searchUnderlayText", (model) => {
+      if (!model.elements[spec.underlayId]) {
+        throw new ScriptRunError(`documents.searchUnderlayText: "${spec.underlayId}" is no linked drawing this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
+      }
+      return searchUnderlayText(model, spec);
     });
   },
   /** Checks only the persisted input snapshot, never an unapplied opening or drawing. */
