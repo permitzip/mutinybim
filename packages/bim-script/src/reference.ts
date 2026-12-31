@@ -1339,6 +1339,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });\n    ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod, openingFits: compiled.summary.openingFits, zones: compiled.summary.counts.zones, splitRooms: compiled.summary.splitRooms });\n  },\n});\n`,
   },
   {
+    name: "thermal.planInterzoneExchange",
+    summary: "Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route.",
+    topics: ["multi-zone CFD", "multizone coupling", "interzone airflow", "coupled rooms", "room to room airflow", "duct recirculation", "interzone heat transfer", "multi room OpenFOAM"],
+    searchPhrases: ["multi-zone CFD", "multizone coupling", "interzone airflow", "coupled rooms", "room to room airflow", "duct recirculation", "interzone heat transfer", "multi room OpenFOAM"],
+    signature: "planInterzoneExchange(ctx: ScriptContext, spec: InterzoneSpec): InterzonePlan",
+    example: kitExampleSource("interzone-exchange"),
+  },
+  {
     name: "thermal.planRoomExchange",
     summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.",
     topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points"],
@@ -22430,6 +22438,18 @@ export interface ScriptAnalysisRequest {
 export type BuildingTerrain = "Country" | "Suburbs" | "City" | "Ocean" | "Urban";
 export type ThermalMassMode = "layered_mass" | "material_mass" | "composite_mass" | "no_mass" | "default";
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
+export interface InterzoneSpec {
+  readonly rooms: readonly { readonly spaceId: string; readonly caseId: string }[];
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type InterzonePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly plans: readonly Exclude<RoomExchangePlan, { readonly refused: string }>[];
+};
+
 export interface RoomExchangeSpec {
   readonly withTerminals?: boolean;
   readonly withRadiation?: boolean;

@@ -843,6 +843,35 @@ export default defineScript({
 });
 ```
 
+## Review a multi-zone CFD loop
+
+Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route.
+
+Run it: `npm run example -- interzone-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/interzone-exchange.ts`](../../packages/bim-script/examples/interzone-exchange.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Illustrative loop only. Confirm both paths and the protected zone exports before review.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    firstSpace: { type: "text", label: "First space", default: "sp-214" },
+    firstCase: { type: "text", label: "First thermal case", default: "example-a" },
+    nextSpace: { type: "text", label: "Next space", default: "sp-217" },
+    nextCase: { type: "text", label: "Next thermal case", default: "example-b" },
+  },
+  run(ctx, { firstSpace, firstCase, nextSpace, nextCase }) {
+    ctx.report("Review the entire closed supply loop", thermal.planInterzoneExchange(ctx, {
+      rooms: [{ spaceId: firstSpace, caseId: firstCase }, { spaceId: nextSpace, caseId: nextCase }],
+      maxCellM: 0.75, start: 0, intervals: 1, substeps: 900,
+    }));
+  },
+});
+```
+
 ## Review a coupled room study before running the solvers
 
 Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.
