@@ -4,6 +4,130 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Propose and stage cited schedule headings and legend from a vector PDF
+
+Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.
+
+Run it: `npm run example -- cited-pdf-schedule-legend`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cited-pdf-schedule-legend.ts`](../../packages/bim-script/examples/cited-pdf-schedule-legend.ts).
+
+```ts
+/**
+ * Propose schedule column headings and a symbol legend from a cited linked vector PDF page,
+ * review the proposal and source citations, then stage both the cited schedule table and
+ * cited legend table (and place them on a sheet) as one atomic reviewable edit.
+ */
+import { defineScript, building, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay", "sheet", "view"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Propose and stage cited PDF schedule headings and legend");
+    ctx.note({
+      publicNote:
+        "Linked a synthetic vector PDF schedule and legend page, proposed cited schedule headings and legend entries, and staged both native static tables onto sheet G-234 as one atomic edit.",
+    });
+
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const pdf = documents.linkCad(ctx, {
+      id: "pdf-cited-m601",
+      name: "M-601-Schedules.pdf",
+      format: "pdf",
+      page: 2,
+      paperScale: "1:50",
+      host: { kind: "level", level },
+      vectors: {
+        layers: [{ name: "TEXT" }, { name: "GRID" }],
+        segments: [
+          // Schedule header bottom rule and vertical column dividers
+          { x1: 35, y1: 448, x2: 530, y2: 448, layer: "GRID" },
+          { x1: 110, y1: 448, x2: 110, y2: 486, layer: "GRID" },
+          { x1: 270, y1: 448, x2: 270, y2: 486, layer: "GRID" },
+          { x1: 390, y1: 448, x2: 390, y2: 486, layer: "GRID" },
+        ],
+        texts: [
+          // Schedule title + header band + sample body row
+          { x: 40, y: 500, text: "EQUIPMENT SCHEDULE", height: 12, layer: "TEXT" },
+          { x: 42, y: 468, text: "MARK", height: 9, layer: "TEXT" },
+          { x: 118, y: 468, text: "DESCRIPTION", height: 9, layer: "TEXT" },
+          { x: 278, y: 468, text: "CAPACITY", height: 9, layer: "TEXT" },
+          { x: 398, y: 468, text: "NOTES", height: 9, layer: "TEXT" },
+          { x: 42, y: 432, text: "EQ-1", height: 8, layer: "TEXT" },
+          { x: 118, y: 432, text: "Primary Unit", height: 8, layer: "TEXT" },
+          { x: 278, y: 432, text: "100", height: 8, layer: "TEXT" },
+          { x: 398, y: 432, text: "Roof mounted", height: 8, layer: "TEXT" },
+          // Legend block below the schedule
+          { x: 40, y: 260, text: "SYMBOL LEGEND", height: 11, layer: "TEXT" },
+          { x: 40, y: 238, text: "CODE", height: 8, layer: "TEXT" },
+          { x: 120, y: 238, text: "DESCRIPTION", height: 8, layer: "TEXT" },
+          { x: 40, y: 218, text: "SD", height: 8, layer: "TEXT" },
+          { x: 120, y: 218, text: "Supply Diffuser", height: 8, layer: "TEXT" },
+          { x: 40, y: 198, text: "RG", height: 8, layer: "TEXT" },
+          { x: 120, y: 198, text: "Return Grille", height: 8, layer: "TEXT" },
+          { x: 40, y: 178, text: "EF — Exhaust Fan", height: 8, layer: "TEXT" },
+        ],
+      },
+    });
+
+    const scheduleRegion = { minX: 35, minY: 420, maxX: 530, maxY: 515 };
+    const legendRegion = { minX: 35, minY: 165, maxX: 360, maxY: 275 };
+
+    // 1. Read-only proposal with exact page citations and coordinates.
+    const proposal = documents.proposeCitedPdfHeadings(ctx, {
+      underlayId: pdf,
+      scheduleRegion,
+      legendRegion,
+    });
+    if (proposal.status !== "proposed") {
+      ctx.report("Proposal unavailable", proposal);
+      return;
+    }
+
+    // 2. Stage both the cited schedule table and cited legend onto a sheet as one atomic edit.
+    const sheet = documents.sheet(ctx, {
+      id: "sheet-g234",
+      number: "G-234",
+      name: "CITED PDF SCHEDULE & LEGEND",
+      discipline: "general",
+    });
+
+    const staged = documents.applyCitedPdfHeadings(ctx, {
+      underlayId: pdf,
+      scheduleRegion,
+      legendRegion,
+      schedule: {
+        id: "sched-cited-m601",
+        name: "CITED EQUIPMENT SCHEDULE (P.2)",
+        graphics: { border: "box", headerFill: "light" },
+      },
+      legend: {
+        id: "legend-cited-m601",
+        name: "CITED SYMBOL LEGEND (P.2)",
+        includeCitationColumn: true,
+        graphics: { border: "box", headerFill: "light", zebraStripe: true },
+      },
+      sheet,
+      scheduleAt: { x: units.mm(240), y: units.mm(140) },
+      legendAt: { x: units.mm(240), y: units.mm(300) },
+    });
+
+    ctx.report("Cited PDF proposal", {
+      summary: proposal.summary,
+      citation: proposal.citation,
+      headings: proposal.schedule.headings.map((h) => ({ key: h.key, label: h.label, confidence: h.confidence })),
+      legendEntries: proposal.legend.entries.map((e) => ({ code: e.code, description: e.description })),
+      staged: {
+        scheduleViewId: staged.scheduleViewId,
+        legendViewId: staged.legendViewId,
+        scheduleHeadingCount: staged.scheduleHeadingCount,
+        legendEntryCount: staged.legendEntryCount,
+      },
+    });
+  },
+});
+```
+
 ## Firm and project rule settings per stage (author, review, issue)
 
 Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable: true on no-host, shows project attempts to lower a firm floor or clear requireAvailable refused in plain words, raises a project stage floor cleanly, and runs checks at review vs issue stage.
@@ -8340,7 +8464,7 @@ export default defineScript({
 
 ## Plumbing venting check
 
-Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.
+Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses. Set capVent to see a capped vent reported: no air reaches the three traps that rely on it.
 
 Run it: `npm run example -- plumbing-venting-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plumbing-venting-check.ts`](../../packages/bim-script/examples/plumbing-venting-check.ts).
 
@@ -8356,6 +8480,11 @@ Run it: `npm run example -- plumbing-venting-check`, or paste it to an assistant
 // reports a vent pipe that ends open below the roof modeled over it. A linked model's roof counts too:
 // the check takes the highest roof over the vent. Where only the linked roof's bounds were read, it asks
 // for a look by hand, and it says when linked models were not fully read.
+//
+// With no roof modeled there, a building level above the open end is enough for the same rule to report it.
+//
+// Set `capVent` and the vent ends in a cap: no air reaches the lavatory, nor the two fixtures its drain
+// wet vents, and `unvented-fixture-trap` reports that one vent as an error that names all three.
 //
 // `checks.rules` lists the rule ids; `onlyRules` runs those rules and no others, so the check
 // costs what the venting rules cost, on a model of any size.
@@ -8373,8 +8502,9 @@ export default defineScript({
   parameters: {
     floorDrainArm: { type: "quantity", kind: "length", unit: "ft", label: "Floor drain to the wet-vented branch", default: ft(6), min: ft(2), max: ft(20) },
     ventTop: { type: "quantity", kind: "length", unit: "ft", label: "Top of the lavatory's vent above the floor", default: ft(12), min: ft(8), max: ft(14) },
+    capVent: { type: "boolean", label: "Cap the lavatory's vent (the check then reports it)", default: false },
   },
-  run(ctx, { floorDrainArm, ventTop }) {
+  run(ctx, { floorDrainArm, ventTop, capVent }) {
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     // Well clear of the Showcase building, on its own systems.
     const X = 200000;
@@ -8398,7 +8528,7 @@ export default defineScript({
     // well over 6 in. above its rim (IPC 905.4), then across and up to an open end above the roof over it. No roof terminal is specified.
     building.roof(ctx, { id: "venting-check-roof", level, points: [at(2, -8), at(7, -8), at(7, -3), at(2, -3)], form: "flat", baseOffset: ft(10) });
     const riser = (yMm: number, height: number) => ({ x: units.mm(units.in_(at(4, -3).x, "mm") - 55), y: units.mm(units.in_(at(4, -3).y, "mm") + yMm), height: ft(height) });
-    routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, units.in_(ventTop, "ft"))] });
+    routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), capEnd: capVent, points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, units.in_(ventTop, "ft"))] });
 
     // The venting rules by name, and what each one checks.
     const rules = checks.rules(ctx, { search: "IPC 9" }).filter((rule) => rule.pack === "systems" && rule.scope === "system");
@@ -11912,6 +12042,108 @@ export default defineScript({
     const curve = documents.openingFromCad(ctx, { ...common, line: { from: arcPoint(1), to: arcPoint(2) } });
     ctx.report("Refused, nothing placed", { wallFace: face, arc: curve });
     ctx.label(placed.status === "staged" ? "Place one wall opening from a linked DXF line" : `Opening not placed: ${placed.reason}`);
+  },
+});
+```
+
+## Opening review with interface request, sleeve owner and firestop owner
+
+Models a wall, unfilled opening, supply unit and passing duct, then stages an accepted Storybook opening review via documents.recordOpeningReview with interfaceRequest (passing equipmentId and runId, requested centre, width, height and explicit tolerance), sleeveOwner and firestopOwner. After apply, documents.reviewedOpenings surfaces the owners and interface request and flags the review stale if the passing equipment or run moves. Showcase A-1263 shows the same workflow.
+
+Run it: `npm run example -- opening-review-sleeve-firestop`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-review-sleeve-firestop.ts`](../../packages/bim-script/examples/opening-review-sleeve-firestop.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Record an opening review with an interface request, sleeve owner and firestop owner.
+ *
+ * Models a wall, an unfilled wall opening, a supply unit and a duct passing through that opening on a synthetic level,
+ * then stages an accepted Storybook opening review via documents.recordOpeningReview naming the passing equipment and
+ * run, requested opening centre, size and explicit tolerance, plus sleeveOwner and firestopOwner. After applying,
+ * documents.reviewedOpenings returns the row with those owners and interface request, and flags the review stale if
+ * the passing equipment or run moves.
+ *
+ * Run it: `npm run example -- opening-review-sleeve-firestop`.
+ */
+import { building, defineScript, documents, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const AT = { x: -320_000, y: 780_000 };
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["wall", "opening", "part", "part_type", "run_segment", "determination", "drawing_underlay"] },
+  notes: { publicNote: "Stage an opening review with interfaceRequest (passing equipment and duct, centre, size, tolerance), sleeveOwner, and firestopOwner." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Opening review example", elevation: units.mm(0) });
+    const wall = building.wall(ctx, {
+      level,
+      from: { x: units.mm(AT.x), y: units.mm(AT.y) },
+      to: { x: units.mm(AT.x + 6000), y: units.mm(AT.y) },
+      height: units.mm(3000),
+      thickness: units.mm(200),
+    });
+    const openingId = building.wallOpening(ctx, {
+      wall,
+      along: units.mm(3000),
+      width: units.mm(1100),
+      height: units.mm(1100),
+      sill: units.mm(300),
+      mark: "OP-101",
+    });
+
+    const unitType = parts.part("Supply unit", { type: "Opening review example", category: "mechanical_equipment" })
+      .box({ length: units.mm(1000), width: units.mm(600), height: units.mm(1200) })
+      .build();
+    const equipmentId = equipment.place(ctx, {
+      level,
+      type: "example.opening-review.supply-unit",
+      definition: unitType,
+      at: { x: units.mm(AT.x + 3000), y: units.mm(AT.y - 900) },
+      mark: "AHU-101",
+    }).id;
+    const duct = routes.along(ctx, {
+      level,
+      domain: "duct",
+      system: { id: "sys-opening-review-supply", kind: "supply_air", name: "Opening review supply" },
+      size: routes.rect(units.mm(900), units.mm(900)),
+      height: units.mm(850),
+      points: [
+        { x: units.mm(AT.x + 3000), y: units.mm(AT.y - 600) },
+        { x: units.mm(AT.x + 3000), y: units.mm(AT.y + 700) },
+      ],
+    });
+    const runId = duct.segment(1);
+
+    const reviewId = documents.recordOpeningReview(ctx, {
+      openingId,
+      owner: "Architecture",
+      decidedBy: "Coordination lead",
+      reason: "Confirmed OP-101 opening size and location for AHU-101 supply duct penetration with sleeve and firestop owners assigned.",
+      disposition: "accepted",
+      interfaceRequest: {
+        equipmentId,
+        runId,
+        center: { x: units.mm(AT.x + 3000), y: units.mm(AT.y), z: units.mm(850) },
+        width: units.mm(1100),
+        height: units.mm(1100),
+        tolerance: units.mm(25),
+      },
+      sleeveOwner: "Mechanical contractor",
+      firestopOwner: "Firestop subcontractor",
+    });
+
+    ctx.report("Staged opening review", {
+      reviewId,
+      openingId,
+      equipmentId,
+      runId,
+      sleeveOwner: "Mechanical contractor",
+      firestopOwner: "Firestop subcontractor",
+      toleranceMm: 25,
+    });
+    ctx.report("Saved reviewed openings before apply", documents.reviewedOpenings(ctx));
+    ctx.label("Record opening review with interface request, sleeve owner and firestop owner");
   },
 });
 ```
@@ -15450,7 +15682,8 @@ Run it: `npm run example -- roof-drainage-review`, or paste it to an assistant c
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Run with npm run example -- roof-drainage-review
- * Reviews a roof's drains before and after they are finished, then prints the review on a sheet as a live block.
+ * Reviews a roof's drains before and after they are finished, adds a parapet scupper to see how deep water would stand
+ * behind it with every drain blocked, then prints the review on a sheet as a live block.
  * The rainfall is an example. Use the 100-year, 1-hour rate for your site from approved local weather data.
  */
 import { building, defineScript, documents, equipment, plumbing, routes, units } from "@permitzip/bim-script";
@@ -15489,12 +15722,14 @@ export default defineScript({
       plumbing.setSystemDesign(ctx, system.id, { rainfallInPerHr: RAIN_IN_PER_HR });
       return part.id;
     };
-    const tell = (title: string) => {
-      const r = plumbing.reviewRoofDrainage(ctx, { roof });
+    const tell = (title: string, scuppers: string[] = []) => {
+      const r = plumbing.reviewRoofDrainage(ctx, { roof, scuppers });
       ctx.report(title, {
         roofSqFt: Math.round(units.in_(r.area, "ft2")),
         drains: r.drains.map((d) => ({ mark: d.mark, role: d.role, gpm: d.flow === null ? null : units.in_(d.flow, "gpm") })),
         waterBeforeOverflowIn: r.overflows.map((o) => (o.standsAtDrain === null ? null : Math.round(units.in_(o.standsAtDrain, "in") * 100) / 100)),
+        // With every drain blocked. Whether the roof can carry it is a structural question.
+        drainsBlocked: r.standingWater.unknown ?? { depthIn: Math.round(units.in_(r.standingWater.depth!, "in") * 100) / 100, psf: Math.round(units.in_(r.standingWater.load!, "psf") * 10) / 10 },
         problems: r.problems.map((p) => p.problem),
       });
     };
@@ -15507,8 +15742,14 @@ export default defineScript({
     drain("ORD-1", "builtin:plumbing-overflow-roof-drain@1", 23, { id: "study-overflow", name: "Overflow" }, 1200);
     tell("Area entered and an overflow added");
 
+    // The roof's edge is 3 3/4 in. above its low point, and the scupper's sill is 2 in. above that.
+    const parapet = building.wall(ctx, { level, from: nw, to: ne, thickness: inch(8), height: inch(42) });
+    const scupper = plumbing.placeRoofScupper(ctx, { level, wall: parapet, along: ft(20), outside: at(20, 40), height: inch(8 + 3.75 + 2), mark: "OS-1" });
+    const openings = scupper.opening === null ? [] : [scupper.opening];
+    tell("A scupper through the parapet", openings);
+
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "ROOF DRAINAGE" });
-    documents.placeCalcBlock(ctx, sheet, "plumbing.roof_drainage", { x: mm(20), y: mm(20) }, { subjectId: roof, title: "ROOF DRAINAGE" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.roof_drainage", { x: mm(20), y: mm(20) }, { subjectId: roof, title: "ROOF DRAINAGE", options: { scuppers: openings.join(",") } });
     ctx.label("Roof drains reviewed against the roof");
   },
 });
@@ -24437,14 +24678,16 @@ Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an as
  * Showcase sheet G-011. Every zoning control is stated with its source. Floors outside the
  * parcel prevent a parcel FAR comparison. The pro forma and carbon assumptions are
  * PLACEHOLDERS and stay in the script (never stored in the model). Amounts print as
- * "withheld" unless you turn showAmounts on. When includeCarbon is false, carbon reads
- * "not estimated" (never zero). Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
+ * "withheld" unless you turn showAmounts on. When includeCarbon is false, site carbon reads
+ * "not estimated". Turn includeOptions on to print a separate unverified A1–A3 comparison.
+ * It counts slab area only, so changing the glass leaves that estimate unchanged.
+ * Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
  * update an existing sheet in place. The page gives no verdict. Print Proof checks the page
  * and gives its print hash; issue for decision via the drawing-set flow (purpose: "decision").
  *
- * npm run example -- site-summary-sheet
+ * npm run example -- site-summary-sheet --showcase
  */
-import { defineScript, documents, type ProFormaInput, type SiteSummaryCarbonSpec, type SiteSummarySheetSpec } from "@permitzip/bim-script";
+import { checks, defineScript, documents, type ProFormaInput, type SiteSummaryCarbonSpec, type SiteSummarySheetSpec } from "@permitzip/bim-script";
 
 const TABLE = "Synthetic C-2 zoning table (made-up figures)";
 const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
@@ -24495,13 +24738,26 @@ export default defineScript({
   parameters: {
     showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
     metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m²)", default: false },
+    includeOptions: { type: "boolean", label: "Compare glazing options using an illustrative slab factor", default: false },
     includeCarbon: { type: "boolean", label: "Include illustrative A1–A3 embodied carbon", default: false },
     refresh: { type: "boolean", label: "Refresh existing sheet in place", default: false },
   },
-  run(ctx, { showAmounts, metric, includeCarbon, refresh }) {
+  run(ctx, { showAmounts, metric, includeCarbon, includeOptions, refresh }) {
     ctx.label("One-page site summary for Parcel B-1");
     ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
+    const options = includeOptions ? checks.compareOptions(ctx, {
+      options: [{
+        scenario: { id: "triple-glazing", label: "Triple glazing", kind: "alternative" },
+        selectors: [{ where: { classId: "arch.window" }, values: { "architecture.thermal_transmittance": 1.0, "architecture.shgc": 0.25 } }],
+      }],
+      metrics: ["carbon"],
+      carbon: { source: {
+        id: "Illustrative slab area only",
+        factors: [{ materialId: "architecture.concrete_slab", kgCo2ePerUnit: 10, per: "m2", source: "Made up" }],
+      } },
+    }) : undefined;
     const page = documents.siteSummarySheet(ctx, {
+      ...(options ? { options } : {}),
       number: "G-011A",
       name: "SITE SUMMARY (SCRIPT)",
       sources,
@@ -32317,6 +32573,190 @@ export default defineScript({
 });
 ```
 
+## Cross-sheet duplicate detection and decisions across registered PDFs
+
+Links an overall floor plan PDF and a 4x enlarged plan PDF registered to the same level, records overlapping room areas (with shaft deductions) and wall lengths, flags the cross-sheet duplicates with documents.referenceMeasurementDuplicates, records explicit human decisions with documents.decideReferenceDuplicate (count_primary for area, keep_both for distinct linear scopes), and reads the updated documents.quantityHandoff totals without changing native model quantities.
+
+Run it: `npm run example -- reference-cross-sheet-duplicates`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reference-cross-sheet-duplicates.ts`](../../packages/bim-script/examples/reference-cross-sheet-duplicates.ts).
+
+```ts
+/**
+ * Cross-sheet duplicate detection across two registered PDFs on the same level: an overall floor plan at 100 mm/pt
+ * and a 4x enlarged plan at 25 mm/pt registered over the same room and partition. Both sheets measure the same room
+ * area (with a shaft deduction) and the same partition length. `documents.referenceMeasurementDuplicates` flags both
+ * overlapping pairs without silently dropping either measurement. The script then records the reviewer's explicit
+ * decision (`documents.decideReferenceDuplicate`) to keep the enlarged plan's room area and keep both linear runs as
+ * distinct scopes, and reads the updated `documents.quantityHandoff` totals. Native model quantities never change.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const overallDigest = "sha256:" + "1b2c".repeat(16);
+    const enlargedDigest = "sha256:" + "3d4e".repeat(16);
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const overallId = ctx.id("overall-plan");
+    const enlargedId = ctx.id("enlarged-plan");
+
+    ctx.label("Detect and decide overlapping PDF takeoff measurements across overall and enlarged plans");
+    ctx.note({
+      publicNote:
+        "Linked synthetic overall and enlarged PDF plans on the same level, flagged overlapping room area and partition length measurements, and recorded reviewed duplicate decisions for quantity handoff.",
+    });
+
+    // Place and register the overall plan (100 mm/pt, origin at model (0, 0))
+    ctx.edit({
+      type: "place_underlay",
+      underlayId: overallId,
+      levelId,
+      opacityPct: 0,
+      source: {
+        format: "pdf",
+        provider: "example.synthetic",
+        ref: "overall-plan-l1",
+        name: "A-101 Overall Floor Plan",
+        page: 1,
+        sourceDigest: overallDigest,
+      },
+    });
+    documents.calibrateUnderlay(ctx, {
+      underlayId: overallId,
+      expectedDigest: overallDigest,
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, distanceMm: 10_000 },
+      modelAt: { x: 0, y: 0 },
+    });
+
+    // Place and register the enlarged plan (25 mm/pt = 4x larger, origin at model (2000, 1000))
+    ctx.edit({
+      type: "place_underlay",
+      underlayId: enlargedId,
+      levelId,
+      opacityPct: 0,
+      source: {
+        format: "pdf",
+        provider: "example.synthetic",
+        ref: "enlarged-plan-l1",
+        name: "A-401 Enlarged Room Plan",
+        page: 1,
+        sourceDigest: enlargedDigest,
+      },
+    });
+    documents.calibrateUnderlay(ctx, {
+      underlayId: enlargedId,
+      expectedDigest: enlargedDigest,
+      calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, distanceMm: 2_500 },
+      modelAt: { x: 2_000, y: 1_000 },
+    });
+
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ];
+
+    // Measure the same 5m x 4m room minus a 1m x 1m shaft (19 m² net) on both sheets
+    const overallRoomId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: overallId,
+      expectedDigest: overallDigest,
+      expectedMmPerUnit: 100,
+      pageSize: { x: 400, y: 300 },
+      kind: "area",
+      label: "Room 101 floor less shaft (A-101)",
+      outlines: [rect(20, 10, 70, 50)],
+      deductions: [rect(30, 20, 40, 30)],
+    });
+    const enlargedRoomId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: enlargedId,
+      expectedDigest: enlargedDigest,
+      expectedMmPerUnit: 25,
+      pageSize: { x: 400, y: 300 },
+      kind: "area",
+      label: "Room 101 floor less shaft (A-401)",
+      outlines: [rect(0, 0, 200, 160)],
+      deductions: [rect(40, 40, 80, 80)],
+    });
+
+    // Measure the same 5m north partition wall on both sheets
+    const overallWallId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: overallId,
+      expectedDigest: overallDigest,
+      expectedMmPerUnit: 100,
+      pageSize: { x: 400, y: 300 },
+      kind: "length",
+      label: "Room 101 north wall (A-101)",
+      points: [{ x: 20, y: 50 }, { x: 70, y: 50 }],
+    });
+    const enlargedWallId = documents.recordReferenceMeasurement(ctx, {
+      underlayId: enlargedId,
+      expectedDigest: enlargedDigest,
+      expectedMmPerUnit: 25,
+      pageSize: { x: 400, y: 300 },
+      kind: "length",
+      label: "Room 101 north wall base trim (A-401)",
+      points: [{ x: 0, y: 160 }, { x: 200, y: 160 }],
+    });
+
+    // Step 1: Detect cross-sheet overlaps before deciding (neither measurement is auto-dropped)
+    const before = documents.referenceMeasurementDuplicates(ctx, {
+      lengthLateralTolerance: units.mm(150),
+    });
+    const handoffBefore = documents.quantityHandoff(ctx);
+    ctx.report("Duplicates before decision", {
+      unresolvedCount: before.unresolvedCount,
+      complete: before.complete,
+      activeAreaM2: Math.round(handoffBefore.referenceSummary.active.areaM2 * 100) / 100,
+      activeLengthM: Math.round(handoffBefore.referenceSummary.active.lengthM * 100) / 100,
+      pairs: before.pairs.map((p) => ({
+        kind: p.kind,
+        overlap: Math.round(p.overlap.value * 100) / 100,
+        overlapRatio: Math.round(p.overlapRatio * 100) / 100,
+        status: p.status,
+      })),
+    });
+
+    // Step 2: Record explicit human decisions for both overlapping pairs
+    const areaPair = before.pairs.find((p) => p.kind === "area");
+    const lengthPair = before.pairs.find((p) => p.kind === "length");
+    if (!areaPair || !lengthPair) throw new Error("Expected overlapping area and length pairs.");
+
+    documents.decideReferenceDuplicate(ctx, {
+      first: { underlayId: overallId, measurementId: overallRoomId },
+      second: { underlayId: enlargedId, measurementId: enlargedRoomId },
+      decision: "count_primary",
+      primary: { underlayId: enlargedId, measurementId: enlargedRoomId },
+      reason: "A-401 enlarged plan supersedes A-101 overall plan for Room 101 floor area.",
+      decidedBy: "Lead Estimator",
+      citation: "Sheet A-401 callout 1/A-101",
+      expectedBasisDigest: areaPair.basisDigest,
+    });
+
+    documents.decideReferenceDuplicate(ctx, {
+      first: { underlayId: overallId, measurementId: overallWallId },
+      second: { underlayId: enlargedId, measurementId: enlargedWallId },
+      decision: "keep_both",
+      reason: "A-101 measures partition framing length while A-401 measures finish base trim on the same line.",
+      decidedBy: "Lead Estimator",
+      expectedBasisDigest: lengthPair.basisDigest,
+    });
+
+    // Step 3: Read updated quantity handoff — excluded area is omitted from active totals with full audit trail
+    const handoffAfter = documents.quantityHandoff(ctx);
+    ctx.report("Quantity handoff after decisions", {
+      unresolvedCount: handoffAfter.referenceDuplicates.unresolvedCount,
+      resolvedCount: handoffAfter.referenceDuplicates.resolvedCount,
+      activeAreaM2: Math.round(handoffAfter.referenceSummary.active.areaM2 * 100) / 100,
+      activeLengthM: Math.round(handoffAfter.referenceSummary.active.lengthM * 100) / 100,
+      excludedCount: handoffAfter.referenceSummary.excludedByDuplicateDecision.count,
+      excludedAreaM2: Math.round(handoffAfter.referenceSummary.excludedByDuplicateDecision.areaM2 * 100) / 100,
+    });
+  },
+});
+```
+
 ## Align PDF sheet revisions and check adjacent sheet match lines
 
 Aligns two revisions of a linked PDF sheet from landmark pairs via documents.alignReferenceRevision (detecting shift and 2% vertical stretch while projecting an existing Rev A measurement outline onto Rev B without mutating it), then verifies both a flush and a shifted match line between adjacent calibrated plan sheets via documents.checkReferenceMatchLine.
@@ -38848,9 +39288,11 @@ Run it: `npm run example -- discipline-plan-labels`, or paste it to an assistant
  * - a framing plan (structure), which prints each beam's size.
  *
  * A discipline plan prints another discipline's members (beams, columns,
- * walls, slabs, footings) without their automatic labels. To show them, list
- * the discipline in `showReferenceDisciplines` (`["structure"]`, or `["all"]`)
- * or give the members a category override that sets their tone.
+ * walls, slabs, footings) without their automatic labels. To print them, set
+ * `referenceLabels` (`["structure"]`, or `["all"]` for every discipline).
+ * `showReferenceDisciplines: ["all"]` brings in the other trades' work above the
+ * cut and every section mark, and prints none of their labels. The coordination
+ * plan asks for the beam sizes back.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- discipline-plan-labels`.
@@ -38890,6 +39332,12 @@ export default defineScript({
     const mechanical = documents.planView(ctx, { level, name: "Level 2 - Mechanical", scale: 96, discipline: "mechanical", crop });
     // Framing plan: the structural engineer's own plan prints every size.
     const framing = documents.planView(ctx, { level, name: "Level 2 - Framing", scale: 96, discipline: "structure", crop });
+
+    // Every trade's work for reference, and none of its labels until they are asked for.
+    const coordination = documents.planView(ctx, { level, name: "Level 2 - Coordination", scale: 96, discipline: "mechanical", showReferenceDisciplines: ["all"], crop });
+    documents.setView(ctx, coordination, { referenceLabels: ["structure"] });
+    const { showReferenceDisciplines, referenceLabels } = documents.viewSettings(ctx, coordination);
+    ctx.report("Coordination plan", { showReferenceDisciplines, referenceLabels });
 
     const sheet = documents.sheet(ctx, { number: "E-901", name: "Electrical room plans" });
     documents.place(ctx, sheet, power, { x: units.mm(150), y: units.mm(200) });
@@ -59094,6 +59542,80 @@ export default defineScript({
 });
 ```
 
+## Metrics milestone series across saved versions
+
+Evaluates an agreed metric set across ordered saved versions named Issue 1 and Issue 2 with documents.metricsSeries, computing consecutive deltas and percentChange without filling gaps for unavailable values, and exports the verified series as metrics-series-json. Reports why when the model server keeps no saved versions.
+
+Run it: `npm run example -- metrics-series --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/metrics-series.ts`](../../packages/bim-script/examples/metrics-series.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Performance metrics milestone series across saved versions (#2298).
+ *
+ * Save versions in the Versions panel (for example "Issue 1" and "Issue 2").
+ * This script declares `reads.metricsSeries` with the agreed metric set and
+ * the ordered milestones: the host resolves each saved version on the model
+ * server, evaluates the metric set at every milestone, computes consecutive
+ * deltas (never filling gaps or treating unavailable values as zero), and
+ * returns a canonical sha512 digest. Export the verified JSON series with
+ * `documents.exportModel(ctx, { format: "metrics-series-json", series })`.
+ *
+ * On a model server without saved versions (or before both milestones are
+ * saved), the script reports why in plain words.
+ *
+ * Run it: `npm run example -- metrics-series --showcase`
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    metricsSeries: {
+      set: {
+        id: "starter-metrics",
+        label: "Starter metrics",
+        metrics: [
+          { id: "slab_area", read: "quantity.total", label: "Slab plan area", kinds: ["slab"], measure: "qto.area" },
+          { id: "rooms", read: "elements.count", label: "Rooms", kinds: ["room"] },
+          { id: "open_questions", read: "questions.count", label: "Open questions", statuses: ["open"] },
+          { id: "questions", read: "questions.count", label: "All questions" },
+          { id: "site_eui", read: "analysis.value", label: "Site energy use intensity", subject: "site", analysis: "energy.annual", quantity: "site_eui" },
+        ],
+      },
+      milestones: ["Issue 1", "Issue 2"],
+    },
+  },
+  parameters: {},
+  run(ctx) {
+    let series;
+    try {
+      series = documents.metricsSeries(ctx);
+    } catch (err) {
+      ctx.report("Metrics series", { evaluated: false, reason: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    ctx.report("Metrics series", {
+      evaluated: true,
+      set: series.set.id,
+      modelId: series.modelId,
+      digest: series.digest,
+      milestones: series.milestones.map((m) => ({ label: m.label, revision: m.revision, digest: m.package.digest })),
+      steps: series.steps.map((s) => ({
+        from: `${s.fromLabel} (Rev ${s.fromRevision})`,
+        to: `${s.toLabel} (Rev ${s.toRevision})`,
+        deltas: s.deltas.map((d) =>
+          d.state === "computed"
+            ? { metric: d.id, from: d.from, to: d.to, delta: d.delta, percentChange: d.percentChange, unit: d.unit }
+            : { metric: d.id, notAvailable: d.reason },
+        ),
+      })),
+    });
+    documents.exportModel(ctx, { format: "metrics-series-json", series, fileName: "starter-metrics-series.json", label: "Metrics milestone series (JSON)" });
+  },
+});
+```
+
 ## A BCF file back into questions
 
 Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-982 on Showcase). Applying it queues the new questions and replies for approval.
@@ -59507,7 +60029,7 @@ export default defineScript({
 
 ## Check the IFC export against IDS files
 
-Checks the exported doors against buildingSMART IDS 1.0 documents (property, partOf, material, classification, and an unsupported pattern restriction) without writing a file. On a model with walls or openings it reports the checks shown on G-944 without editing. With neither present it creates a sample level, wall and two doors for the checks.
+Checks the exported doors against buildingSMART IDS 1.0 documents (property, partOf, material, classification, XSD pattern restriction, and an unsupported fractionDigits facet) without writing a file. On a model with walls or openings it reports the checks shown on G-944 without editing. With neither present it creates a sample level, wall and two doors for the checks.
 
 Run it: `npm run example -- ifc-check-ids`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-check-ids.ts`](../../packages/bim-script/examples/ifc-check-ids.ts).
 
@@ -59522,15 +60044,17 @@ Run it: `npm run example -- ifc-check-ids`, or paste it to an assistant connecte
  * script can't open files). It answers pass, fail or not checked, and names
  * each failing element by its GlobalId and by the model element it came from.
  *
- * It checks one IFC4X3_ADD2 specification with required rooted-entity
- * applicability and literal Name, text property, classification, material, or
- * partOf requirements. Unsupported rules (such as XSD pattern restrictions)
- * are "not_checked" with the reason, never a pass.
+ * It checks one IFC4X3_ADD2 specification with rooted-entity applicability
+ * (including numeric minOccurs/maxOccurs) and Name, text property,
+ * classification, material, or partOf facets using literal values or supported
+ * XSD restrictions (enumeration, anchored pattern, numeric bounds, length).
+ * Unsupported XSD facets (such as fractionDigits) are "not_checked" with the
+ * reason, never a pass.
  *
  * On a model with walls or openings the script checks the existing doors
  * without edits, using the checks printed on Showcase sheet G-944.
  * On an empty model it creates a sample level, wall and two doors and checks
- * property, Name, partOf, classification, and an unsupported pattern rule.
+ * property, Name, partOf, classification, xs:pattern, and an unsupported facet.
  * Run with npm run example -- ifc-check-ids or add --showcase to check G-944.
  */
 import { building, defineScript, ifc, units } from "@permitzip/bim-script";
@@ -59580,6 +60104,11 @@ const PATTERN_NAME = doorIds("Every door name matches a pattern", `
           <name><simpleValue>Name</simpleValue></name>
           <value><xs:restriction xmlns:xs="http://www.w3.org/2001/XMLSchema" base="xs:string"><xs:pattern value="D-[0-9]+"/></xs:restriction></value>
         </attribute>`);
+const UNSUPPORTED_FACET = doorIds("Unsupported XSD fractionDigits facet", `
+        <attribute>
+          <name><simpleValue>Name</simpleValue></name>
+          <value><xs:restriction xmlns:xs="http://www.w3.org/2001/XMLSchema" base="xs:decimal"><xs:fractionDigits value="2"/></xs:restriction></value>
+        </attribute>`);
 
 export default defineScript({
   kind: "layout",
@@ -59599,8 +60128,8 @@ export default defineScript({
 
     // Every document uses the same IFC export. No edits between checks.
     const checks = sample
-      ? [["New work", NEW_WORK], ["In storey", IN_STOREY], ["Named D-1", NAMED_D1], ["Classified", CLASSIFIED], ["Name pattern", PATTERN_NAME]] as const
-      : [["Opens toward +Y", ORIENTATION], ["Existing work", EXISTING], ["In storey", IN_STOREY], ["Has material", HAS_MATERIAL], ["Classified", CLASSIFIED], ["Name pattern", PATTERN_NAME]] as const;
+      ? [["New work", NEW_WORK], ["In storey", IN_STOREY], ["Named D-1", NAMED_D1], ["Classified", CLASSIFIED], ["Name pattern", PATTERN_NAME], ["Unsupported facet", UNSUPPORTED_FACET]] as const
+      : [["Opens toward +Y", ORIENTATION], ["Existing work", EXISTING], ["In storey", IN_STOREY], ["Has material", HAS_MATERIAL], ["Classified", CLASSIFIED], ["Name pattern", PATTERN_NAME], ["Unsupported facet", UNSUPPORTED_FACET]] as const;
     for (const [name, ids] of checks) {
       const result = ifc.checkIds(ctx, ids);
       const spec = result.specs[0];
