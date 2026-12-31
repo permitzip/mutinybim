@@ -24,6 +24,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  {
+    name: "harmonic-distortion-ieee519",
+    title: "IEEE 519-2022 harmonic distortion (THD / TDD) and IEEE C57.110 K-factor transformer derating",
+    builds: "Runs `electrical.harmonicDistortionCheck` (`electrical.harmonic_distortion_ieee519`) for IEEE Std 519-2022 Table 1 voltage THD, Table 2 current TDD and odd/even harmonic limits (25% even rule), IEEE C57.110-2018 transformer K-factor, F_HL, eddy-current derating, and 3-phase 4-wire wye triplen neutral oversizing, then places the live calculation block via `electrical.harmonicDistortionBlock` onto sheet E-703.",
+    topics: ["harmonic distortion", "IEEE 519", "IEEE 519-2022", "THD", "TDD", "total demand distortion", "voltage harmonics", "current harmonics", "K-factor", "IEEE C57.110", "transformer derating", "F_HL", "triplen neutral", "VFD harmonics", "electrical.harmonicDistortionCheck", "electrical.harmonicDistortionBlock", "electrical.harmonic_distortion_ieee519", "E-703"],
+  },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

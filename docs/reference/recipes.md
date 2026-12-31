@@ -609,6 +609,18 @@ Distribute seismic base shear V vertically across story levels with `struct.asce
 
 Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Harmonic distortion (IEEE 519-2022) and K-factor transformer derating (IEEE C57.110)
+
+Task: IEEE 519 harmonic distortion and K-factor derating
+
+Check PCC voltage harmonic distortion (IEEE Std 519-2022 Table 1 across <=1 kV, 1–69 kV, 69–161 kV, >161 kV), current TDD and individual odd/even harmonic limits across all five I_SC/I_L tiers (Table 2, even harmonics at 25% of odd), transformer K-factor, harmonic loss factor F_HL, standard K-rating tier, eddy-current derating I_max_pu and derated kVA (IEEE C57.110-2018), and 3-phase 4-wire wye triplen neutral oversizing via `electrical.harmonicDistortionCheck` (`electrical.harmonic_distortion_ieee519`), and place the live block on a sheet with `electrical.harmonicDistortionBlock`.
+
+1. electrical.harmonicDistortionCheck(ctx, spec) with bus_voltage_v, max_demand_load_current_a, short_circuit_current_a, either load_preset (vfd_6_pulse, vfd_12_pulse, vfd_18_pulse, smps_data_center, linear) or explicit current_harmonics, optional voltage_harmonics, eddy_current_loss_factor (default 0.15), and transformer_kva.
+2. Inspect detail.tddPct, detail.thdIPct, detail.thdVPct, detail.kFactor, detail.harmonicLossFactorFhl, detail.recommendedKRating, detail.iMaxPu, detail.transformerDeratedKva, detail.triplenNeutralCurrentA, detail.neutralOversizingRequired, status, and governingLimit.
+3. On a sheet: const block = electrical.harmonicDistortionBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `electrical.harmonicDistortionCheck`, `electrical.harmonicDistortionBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)
 
 Task: seismic story drift and P-Delta

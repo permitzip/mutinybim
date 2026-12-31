@@ -29,6 +29,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.runPhotometrics`](#electricalrunphotometrics): Runs point-by-point IES LM-63 normal illuminance, 4-bounce spatially-resolved diffuse patch radiosity, optional CIE daylighting, and ASHRAE 90.1 LPD across active spaces/rooms on the script's live working model.
 - [`electrical.runDaylightAnalysis`](#electricalrundaylightanalysis): Runs a CIE Sky Dome + direct solar beam daylighting and Daylight Factor (DF%) study across active spaces/rooms with 4-bounce diffuse patch radiosity, glazing visible transmittance (T_vis), and 3D wall/ceiling/roof/furniture occlusion (skyModel: "cie_overcast" | "cie_clear" | "cie_intermediate").
 - [`electrical.annualDaylightStudy`](#electricalannualdaylightstudy): Runs a climate-based annual daylight study (sDA 300/50%, ASE 1000,250h, and annual occupied illuminance per IES LM-83-12 / LM-83-23) from caller-supplied hourly sky/weather data: either standard EnergyPlus Weather text (`epw`) or explicit hourly `{ month, day, hour, dniWm2, dhiWm2 }` records (`hourly`), with explicit `source` / `location` attribution.
+- [`electrical.harmonicDistortionCheck`](#electricalharmonicdistortioncheck): Evaluates PCC harmonic distortion and transformer derating (`electrical.harmonic_distortion_ieee519`): IEEE Std 519-2022 Table 1 voltage distortion (<=1 kV, 1–69 kV, 69–161 kV, >161 kV), Table 2 current TDD and individual odd/even harmonic limits across all five I_SC/I_L tiers (120 V–69 kV, even harmonics at 25% of odd), IEEE C57.110-2018 transformer K-factor, harmonic loss factor F_HL, standard K-rating tier (K-1 through K-40), eddy-current derating I_max_pu and derated kVA, and 3-phase 4-wire wye triplen neutral current (flagging >100% neutral oversizing).
+- [`electrical.harmonicDistortionBlock`](#electricalharmonicdistortionblock): Builds flat options (`{ template, title, options }`) for placing a live `electrical.harmonic_distortion_ieee519` calculation sheet block via `documents.placeCalcBlock`.
 - [`electrical.exportRadiance`](#electricalexportradiance): Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs.
 - [`electrical.exportRadianceFile`](#electricalexportradiancefile): Queues a downloadable LBNL Radiance scene `.zip` archive (`target: "radiance"` on `EXPORT_TARGET_POINT`) written by the host from the saved model and returned in `exported_files`.
 - [`electrical.runEgressLightingCheck`](#electricalrunegresslightingcheck): Check modeled egress routes against the configured lighting limits at the start and after 90 minutes.
@@ -1086,6 +1088,278 @@ export default defineScript({
     const hourly = Array.from({ length: 365 }, (_, d) => Array.from({ length: 10 }, (_, i) => ({ month: Math.min(12, Math.floor(d / 30.44) + 1), day: Math.min(28, (d % 28) + 1), hour: 8 + i, dniWm2: 500, dhiWm2: 120 }))).flat();
     const res = electrical.annualDaylightStudy(ctx, { level: "Level 1", hourly, source: "Caller hourly sky profile", site: { latitudeDeg: 37.54, longitudeDeg: -77.44, tzOffsetHours: -5 } });
     ctx.report("Annual daylight (sDA / ASE)", { summary: res.summary, rooms: res.rooms.map((r) => ({ room: r.number, sdaPct: r.sdaPct, asePct: r.asePct, meanLux: r.meanOccupiedLux })) });
+  },
+});
+```
+
+</details>
+
+## electrical.harmonicDistortionCheck
+
+Evaluates PCC harmonic distortion and transformer derating (`electrical.harmonic_distortion_ieee519`): IEEE Std 519-2022 Table 1 voltage distortion (<=1 kV, 1–69 kV, 69–161 kV, >161 kV), Table 2 current TDD and individual odd/even harmonic limits across all five I_SC/I_L tiers (120 V–69 kV, even harmonics at 25% of odd), IEEE C57.110-2018 transformer K-factor, harmonic loss factor F_HL, standard K-rating tier (K-1 through K-40), eddy-current derating I_max_pu and derated kVA, and 3-phase 4-wire wye triplen neutral current (flagging >100% neutral oversizing). Accepts a representative load_preset (`vfd_6_pulse`, `vfd_12_pulse`, `vfd_18_pulse`, `smps_data_center`, `linear`) or an explicit current_harmonics array (`{ order, amps }` or `{ order, pct_of_fundamental }`), plus optional voltage_harmonics. Read only.
+
+```ts
+harmonicDistortionCheck(ctx: ScriptContext, spec: HarmonicDistortionCheckSpec): HarmonicDistortionCheckResult
+```
+
+Topics: harmonic distortion, IEEE 519, IEEE 519-2022, THD, TDD, total demand distortion, voltage THD, current TDD, K-factor, IEEE C57.110, transformer derating, F_HL, triplen neutral, neutral oversizing, VFD harmonics, electrical.harmonic_distortion_ieee519
+
+Search phrases: IEEE 519 harmonic distortion THD TDD check, transformer K-factor and IEEE C57.110 derating, triplen harmonic neutral current 3-phase 4-wire wye
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 519-2022 harmonic distortion (Table 1 voltage THD, Table 2 current
+ * TDD and odd/even harmonic limits across I_SC/I_L tiers) and IEEE C57.110-2018
+ * transformer K-factor, F_HL derating, and 3-phase 4-wire wye triplen neutral
+ * current (`electrical.harmonic_distortion_ieee519`) via
+ * `electrical.harmonicDistortionCheck` and `electrical.harmonicDistortionBlock`,
+ * plus a live calculation block placed on a new sheet.
+ *
+ * Representative presets (6-pulse / 12-pulse / 18-pulse VFD, SMPS data center)
+ * are illustrative engineering baselines; verify against manufacturer harmonic
+ * data or field measurements before permit issue.
+ *
+ * Run it: `npm run example -- harmonic-distortion-ieee519`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-703", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 519-2022 harmonic distortion & K-factor derating on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run IEEE 519-2022 Table 1/2 voltage THD and current TDD checks plus IEEE C57.110-2018 K-factor transformer derating via electrical.harmonicDistortionCheck on synthetic PCC inputs, compare 6-pulse vs 18-pulse VFD and SMPS triplen neutral oversizing, and place the live calculation block on a new sheet.",
+    });
+
+    const vfd18Inputs = {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 400,
+      short_circuit_current_a: 24000,
+      system_type: "3ph_4w_wye" as const,
+      load_preset: "vfd_18_pulse" as const,
+      voltage_harmonics: [
+        { order: 17, pct_of_fundamental: 0.8 },
+        { order: 19, pct_of_fundamental: 0.6 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 500,
+    };
+
+    const passing = electrical.harmonicDistortionCheck(ctx, vfd18Inputs);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.harmonic_distortion_ieee519")?.references.count ?? 0;
+
+    ctx.report("18-pulse VFD PCC study (IEEE 519-2022 / C57.110-2018)", {
+      status: passing.status,
+      governing_limit: passing.governingLimit,
+      isc_il_ratio: passing.detail.iscIlRatio,
+      tdd_pct: passing.detail.tddPct,
+      tdd_limit_pct: passing.detail.currentTier.tddLimitPct,
+      thd_v_pct: passing.detail.thdVPct,
+      k_factor: passing.detail.kFactor,
+      f_hl: passing.detail.harmonicLossFactorFhl,
+      recommended_k_rating: passing.detail.recommendedKRating,
+      i_max_pu: passing.detail.iMaxPu,
+      derated_kva: passing.detail.transformerDeratedKva,
+      reference_cases: checked,
+    });
+
+    const vfd6 = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 500,
+      short_circuit_current_a: 7500,
+      system_type: "3ph_4w_wye",
+      load_preset: "vfd_6_pulse",
+      voltage_harmonics: [
+        { order: 5, pct_of_fundamental: 3.2 },
+        { order: 7, pct_of_fundamental: 2.1 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 750,
+    });
+
+    const smps = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 208,
+      max_demand_load_current_a: 200,
+      fundamental_current_a: 150,
+      short_circuit_current_a: 12000,
+      system_type: "3ph_4w_wye",
+      current_harmonics: [
+        { order: 2, amps: 6 },
+        { order: 3, amps: 90 },
+        { order: 5, amps: 60 },
+        { order: 9, amps: 15 },
+      ],
+      eddy_current_loss_factor: 0.1,
+    });
+
+    ctx.report("Nonlinear load comparison (6-pulse VFD vs SMPS triplen neutral)", {
+      vfd_6_pulse: {
+        status: vfd6.status,
+        tdd_pct: vfd6.detail.tddPct,
+        k_factor: vfd6.detail.kFactor,
+        k_rating: vfd6.detail.recommendedKRating,
+        derated_kva: vfd6.detail.transformerDeratedKva,
+        governing_limit: vfd6.governingLimit,
+      },
+      smps_triplen_neutral: {
+        status: smps.status,
+        tdd_pct: smps.detail.tddPct,
+        thd_i_pct: smps.detail.thdIPct,
+        triplen_neutral_a: smps.detail.triplenNeutralCurrentA,
+        neutral_to_phase_pct: smps.detail.neutralToPhasePct,
+        neutral_oversizing_required: smps.detail.neutralOversizingRequired,
+        failing_orders: smps.detail.failingCurrentHarmonicOrders,
+      },
+    });
+
+    // Place the live calculation sheet block via electrical.harmonicDistortionBlock + documents.placeCalcBlock.
+    const block = electrical.harmonicDistortionBlock({ ...vfd18Inputs, mark: "MDP-1 18-Pulse VFD" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HARMONIC DISTORTION & K-FACTOR (SYNTHETIC)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## electrical.harmonicDistortionBlock
+
+Builds flat options (`{ template, title, options }`) for placing a live `electrical.harmonic_distortion_ieee519` calculation sheet block via `documents.placeCalcBlock`. Validates through the exact same schema as `electrical.harmonicDistortionCheck`, chunking long harmonic arrays automatically so script and sheet outputs cannot diverge. Pure helper.
+
+```ts
+harmonicDistortionBlock(spec: HarmonicDistortionBlockSpec): HarmonicDistortionBlockOptions
+```
+
+Topics: harmonic distortion, IEEE 519, K-factor, calc block, sheet block, transformer derating, electrical.harmonic_distortion_ieee519, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 519-2022 harmonic distortion (Table 1 voltage THD, Table 2 current
+ * TDD and odd/even harmonic limits across I_SC/I_L tiers) and IEEE C57.110-2018
+ * transformer K-factor, F_HL derating, and 3-phase 4-wire wye triplen neutral
+ * current (`electrical.harmonic_distortion_ieee519`) via
+ * `electrical.harmonicDistortionCheck` and `electrical.harmonicDistortionBlock`,
+ * plus a live calculation block placed on a new sheet.
+ *
+ * Representative presets (6-pulse / 12-pulse / 18-pulse VFD, SMPS data center)
+ * are illustrative engineering baselines; verify against manufacturer harmonic
+ * data or field measurements before permit issue.
+ *
+ * Run it: `npm run example -- harmonic-distortion-ieee519`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-703", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 519-2022 harmonic distortion & K-factor derating on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run IEEE 519-2022 Table 1/2 voltage THD and current TDD checks plus IEEE C57.110-2018 K-factor transformer derating via electrical.harmonicDistortionCheck on synthetic PCC inputs, compare 6-pulse vs 18-pulse VFD and SMPS triplen neutral oversizing, and place the live calculation block on a new sheet.",
+    });
+
+    const vfd18Inputs = {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 400,
+      short_circuit_current_a: 24000,
+      system_type: "3ph_4w_wye" as const,
+      load_preset: "vfd_18_pulse" as const,
+      voltage_harmonics: [
+        { order: 17, pct_of_fundamental: 0.8 },
+        { order: 19, pct_of_fundamental: 0.6 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 500,
+    };
+
+    const passing = electrical.harmonicDistortionCheck(ctx, vfd18Inputs);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.harmonic_distortion_ieee519")?.references.count ?? 0;
+
+    ctx.report("18-pulse VFD PCC study (IEEE 519-2022 / C57.110-2018)", {
+      status: passing.status,
+      governing_limit: passing.governingLimit,
+      isc_il_ratio: passing.detail.iscIlRatio,
+      tdd_pct: passing.detail.tddPct,
+      tdd_limit_pct: passing.detail.currentTier.tddLimitPct,
+      thd_v_pct: passing.detail.thdVPct,
+      k_factor: passing.detail.kFactor,
+      f_hl: passing.detail.harmonicLossFactorFhl,
+      recommended_k_rating: passing.detail.recommendedKRating,
+      i_max_pu: passing.detail.iMaxPu,
+      derated_kva: passing.detail.transformerDeratedKva,
+      reference_cases: checked,
+    });
+
+    const vfd6 = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 500,
+      short_circuit_current_a: 7500,
+      system_type: "3ph_4w_wye",
+      load_preset: "vfd_6_pulse",
+      voltage_harmonics: [
+        { order: 5, pct_of_fundamental: 3.2 },
+        { order: 7, pct_of_fundamental: 2.1 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 750,
+    });
+
+    const smps = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 208,
+      max_demand_load_current_a: 200,
+      fundamental_current_a: 150,
+      short_circuit_current_a: 12000,
+      system_type: "3ph_4w_wye",
+      current_harmonics: [
+        { order: 2, amps: 6 },
+        { order: 3, amps: 90 },
+        { order: 5, amps: 60 },
+        { order: 9, amps: 15 },
+      ],
+      eddy_current_loss_factor: 0.1,
+    });
+
+    ctx.report("Nonlinear load comparison (6-pulse VFD vs SMPS triplen neutral)", {
+      vfd_6_pulse: {
+        status: vfd6.status,
+        tdd_pct: vfd6.detail.tddPct,
+        k_factor: vfd6.detail.kFactor,
+        k_rating: vfd6.detail.recommendedKRating,
+        derated_kva: vfd6.detail.transformerDeratedKva,
+        governing_limit: vfd6.governingLimit,
+      },
+      smps_triplen_neutral: {
+        status: smps.status,
+        tdd_pct: smps.detail.tddPct,
+        thd_i_pct: smps.detail.thdIPct,
+        triplen_neutral_a: smps.detail.triplenNeutralCurrentA,
+        neutral_to_phase_pct: smps.detail.neutralToPhasePct,
+        neutral_oversizing_required: smps.detail.neutralOversizingRequired,
+        failing_orders: smps.detail.failingCurrentHarmonicOrders,
+      },
+    });
+
+    // Place the live calculation sheet block via electrical.harmonicDistortionBlock + documents.placeCalcBlock.
+    const block = electrical.harmonicDistortionBlock({ ...vfd18Inputs, mark: "MDP-1 18-Pulse VFD" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HARMONIC DISTORTION & K-FACTOR (SYNTHETIC)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
   },
 });
 ```
