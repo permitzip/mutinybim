@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { builtinCalcRegistry } from '@permitzip/bim-calc'
-import { hunterChart, type PipeSystemSizing } from '@permitzip/bim-pack-plumbing'
+import { hunterChart, sizingBasis, type PipeSystemSizing } from '@permitzip/bim-pack-plumbing'
 import type { Command, ModelState } from '@permitzip/bim-kernel'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -19,14 +19,6 @@ const registry = builtinCalcRegistry()
 const NOT_LIVE = "Live editing isn't connected, so changes can't be saved"
 const SHOWN = 8
 
-/** What a sizing rests on, for the undo label: "Sized 3 pipes on Storm from Tables 1106.2(1) and 1106.3". */
-export function sizingBasis(sizing: PipeSystemSizing): string {
-  if (sizing.service === 'water') return sizing.curve?.label ?? 'the demand curve'
-  if (sizing.service === 'vent') return 'Table 906.1 and 906.2'
-  if (sizing.service === 'storm') return 'Tables 1106.2(1) and 1106.3'
-  return 'the DFU tables'
-}
-
 function summary(sizing: PipeSystemSizing): string {
   switch (sizing.service) {
     case 'water':
@@ -35,7 +27,9 @@ function summary(sizing: PipeSystemSizing): string {
       return `${sizing.totalLoad} DFU vented${sizing.developedLengthFt !== null ? `, longest developed length ${sizing.developedLengthFt} ft` : ''}. Vent stacks by Table 906.1 on the stack they serve; other vents half the drain they vent, 1-1/4" least, a size up over 40 ft.`
     case 'storm':
       return sizing.rainfallInPerHr === undefined ? 'Storm pipe sizes on roof area at the design rainfall rate.' : `${sizing.totalLoad} sq ft of roof at ${sizing.rainfallInPerHr} in/h. Leaders by Table 1106.2(1), horizontal drains by Table 1106.3 at their fall, never smaller downstream.`
-    default:
+    case 'dhwr':
+      return `${sizing.dhwr?.designFlowGpm ?? sizing.totalLoad} gpm recirculation flow${sizing.dhwr?.flowBasis === 'heat_loss_delta_t' ? ` (${sizing.dhwr.totalHeatLossBtuh} Btu/h lost at a ${sizing.dhwr.deltaTF} °F drop)` : ''}. ${sizing.allowablePsiPer100Ft !== null ? `Friction limit ${sizing.allowablePsiPer100Ft} psi/100 ft, velocity` : 'Velocity'} limit ${sizing.maxVelocityFps} ft/s, 1/2" least.`
+    case 'drainage':
       return `${sizing.totalLoad} DFU at the outfall. Building drain by Table 710.1(1) at its fall, branches and stacks by Table 710.1(2), never smaller downstream.`
   }
 }
@@ -80,7 +74,7 @@ interface Props {
 }
 
 /**
- * Water, sanitary, vent or storm sizing for the selected pipe's system: what each pipe
+ * Water, hot water return, sanitary, vent or storm sizing for the selected pipe's system: what each pipe
  * carries, the size the plumbing code needs against the size drawn, what's
  * undersized, and one "Size pipes" (one undo). With auto-sizing on for the
  * system, sizes already follow as you model; this shows what they rest on.

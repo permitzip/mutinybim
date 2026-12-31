@@ -44,6 +44,8 @@ import {
   GAS_SIZING_TEMPLATE_ID,
   IPC_912_3_WET_VENT_TABLE,
   pipeLoadWalk,
+  pipeSizeCommandFrom,
+  sizingBasis,
   pipeSystemReportOf,
   plumbingDiagramGraph,
   PLUMBING_SERVICE_ROWS,
@@ -776,6 +778,15 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
     expect(sizing.dhwr?.incompleteHead).toBe(true);
     expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "missing_device_loss" }));
+  });
+
+  it("names the resize after the recirculation flow it rests on, not the drainage tables", () => {
+    const sizing = runSizeSystem(buildDhwr(12, { designFlowGpm: 4.5, maxVelocityFps: 3 }), "sys-dhwr");
+    expect(sizing).toMatchObject({ service: "dhwr", totalLoad: 4.5 });
+    expect(pipeSizeCommandFrom(sizing, false, "agent-key")).toMatchObject({ ok: true, command: { label: "Sized 1 pipe on DHWR from 4.5 gpm recirculation flow" } });
+    // totalLoad has two decimals, so a flow this small would read as 0 gpm.
+    const small = runSizeSystem(buildDhwr(6, { designFlowGpm: 0.004, maxVelocityFps: 3 }), "sys-dhwr");
+    expect(sizingBasis(small)).toBe("0.004 gpm recirculation flow");
   });
 
   it("withholds a pump pass when no listed return size can meet the velocity limit", () => {

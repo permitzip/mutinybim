@@ -1,8 +1,19 @@
 import type { Command } from "@permitzip/bim-kernel";
 import type { PipeSystemSizing } from "./system-sizing";
 
+/** What a sizing rests on, for the label its edit is saved with: "Sized 3 pipes on Storm from Tables 1106.2(1) and 1106.3". No default, so a new service must be named here. */
+export function sizingBasis(sizing: PipeSystemSizing): string {
+  switch (sizing.service) {
+    case "water": return sizing.curve?.label ?? "the demand curve";
+    case "dhwr": return `${sizing.dhwr?.designFlowGpm ?? sizing.totalLoad} gpm recirculation flow`;
+    case "vent": return "Table 906.1 and 906.2";
+    case "storm": return "Tables 1106.2(1) and 1106.3";
+    case "drainage": return "the DFU tables";
+  }
+}
+
 /**
- * The set_pipe_sizes edit for a water, sanitary, vent or storm system's
+ * The set_pipe_sizes edit for a water, hot water return, sanitary, vent or storm system's
  * sizing (plumbing.size_system), or why there is nothing to apply: the
  * pipes it would change, and the table or curve it sized from. Moved here
  * from the host's tool file in round 10; bim_size_pipes runs the calc and
@@ -16,7 +27,7 @@ export function pipeSizeCommandFrom(sizing: PipeSystemSizing, allowSmaller: bool
     const down = sizing.proposals.filter((p) => p.change === "down").length;
     return { ok: false, message: `Nothing to resize on ${sizing.systemName}: every pipe carries its load${sizing.curve ? ` on ${sizing.curve.label}` : ""}.${down > 0 ? ` ${down} pipe${down === 1 ? " is" : "s are"} larger than needed; give allow_smaller to reduce ${down === 1 ? "it" : "them"}.` : ""}` };
   }
-  const basis = sizing.service === "water" ? (sizing.curve?.label ?? "the demand curve") : sizing.service === "vent" ? "Table 906.1 and 906.2" : sizing.service === "storm" ? "Tables 1106.2(1) and 1106.3" : "the DFU tables";
+  const basis = sizingBasis(sizing);
   return {
     ok: true,
     command: {
