@@ -157,9 +157,16 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
     for (const base of parent.steps) {
       const durationS = base.durationS;
       const stepId = base.environment+"/"+base.index;
+      // Reverting to native wall films between minutes can cause a large
+      // fictitious jump in the VAV demand. Predict the new operating point
+      // with the last accepted wall rates and return transfer. Start with
+      // zero aperture gains since an opening may have just closed. Each
+      // trial below still measures the new surfaces, return and openings.
+      const carry = returnLoads && loads.length>0 && !seed;
       const predictor = loads.length ? checkPrefix(parent,
-        await repeat([...loads,null],imposed && [...imposed,null],signal,
-          humidityLoads && [...humidityLoads,null],returnLoads && [...returnLoads,null]),accepted) : base;
+        await repeat([...loads,carry ? loads.at(-1) : null],imposed && [...imposed,carry ? 0 : null],signal,
+          humidityLoads && [...humidityLoads,carry ? 0 : null],
+          returnLoads && [...returnLoads,carry ? returnLoads.at(-1) : null]),accepted) : base;
       const gains = predictor.internalW;
       const guess = seed?.[accepted.length];
       if (guess && (guess.stepId!==stepId || guess.durationS!==durationS)) throw Error("Refinement clocks differ.");

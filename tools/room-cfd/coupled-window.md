@@ -74,6 +74,13 @@ between 0.1 and 1 and retain the previous weight for negligible changes.
 This alters only the next estimate. A small relaxed update cannot satisfy
 the raw 0.005 K temperature or 0.05 W heat checks.
 
+For turbulent detailed air loops, predict the next interval's operating
+point using the last accepted wall heat rates and return transfer.
+Initialize opening heat and water exchange at zero for that prediction.
+Opening schedules, current weather and live HVAC are evaluated anew.
+Keep the EnergyPlus prefix identical and remeasure all fluxes before
+acceptance. The initial interval still uses the native operating point.
+
 Start the next refinement with the preceding grid's converged wall,
 opening air and equipment conditions for the same interval. Recompute
 all loads, flows and fields from the original case and that grid's own

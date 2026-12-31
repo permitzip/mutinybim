@@ -12,8 +12,18 @@ subdivides a wall again, the mesh writer splits its exposed vertical faces
 and inserts the same vertices in the top and bottom of each prism. This
 preserves cell counts, volumes, terminal areas and the normal depth used
 for Courant screening. Each subdivision must run from floor to ceiling.
-Gaps, overlaps and mismatched winding stop the study. An otherwise
-six-surface box that splits only at export still needs a fitted study.
+Gaps, overlaps and mismatched winding stop the study. For a detailed
+air loop, the compiler can also divide a shared wall in an otherwise
+six-surface box. Check the selected zone in the compiled export. Reuse
+its approved box grading and aperture cuts when writing these wall
+faces. Keep dense playback only if every air cell remains in order.
+
+With both native engines configured, exercise the paired synthetic rooms
+with `RUN_SPLIT_ROOM=1 node --import tsx --test tools/room-cfd/air-loop-plan.test.mjs`.
+This checks the aligned and offset controls, a shared wall split only in
+the neighboring room, six-layer mesh quality and a four-layer coupled
+minute with dense playback. This one-grid diagnostic cannot authorize
+a field release.
 
 Foundation 14 wallHeatFlux computes the sum of area times flux density for each patch. Its Q is positive into the fluid. The integrator checks Q against the mean and patch area and uses the implicit Euler end-of-step rule. It drops the initial sample and fails on missing, duplicate or off-clock data. The storage diagnostic uses reference density times volume times sensible capacity times the change in mean temperature. It is a Boussinesq sensible-energy check, with no claim of moisture, mechanical work or compressible energy closure.
 

@@ -189,6 +189,19 @@ function casePorts(terminals,openings,dims,widths) {
   return portGeometry([...mechanical,...closed],dims,widths);
 }
 
+// A compiled interzone wall may have more thermal faces than the
+// rectangular BIM shell. Reuse the original box grading and apertures.
+// Only the boundary topology changes. Both review and solve use this path.
+export function fittedGrid(domain,mesh,maxCellM,layers,terminals,fit,mapping,write,openings,turbulent) {
+  const dims = mesh.dimensionsM;
+  let box;
+  if (domain.splitBox) {
+    const {widths} = graded(mesh,dims,layers,openings,terminals,maxCellM,fit,turbulent);
+    box = {widths,ports:casePorts(terminals,openings,dims,widths)};
+  }
+  return domainGrid(domain,dims,maxCellM,layers,terminals,fit,mapping,write,openings,box);
+}
+
 export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM,fitTerminals,turbulent) {
   if (terminals===undefined && jets===undefined && !openings) return 0;
   let rate = 0;
@@ -250,7 +263,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
     // Keep the private geometry-derived values across asynchronous retries.
     turbulence = reviewed;
   }
-  const grid = domain ? domainGrid(domain,dims,maxCellM,layers,terminals,fitTerminals,mapping,true,openings)
+  const grid = domain ? fittedGrid(domain,mesh,maxCellM,layers,terminals,fitTerminals,mapping,true,openings,Boolean(turbulence))
     : graded(mesh,dims,layers,openings,terminals,maxCellM,fitTerminals,Boolean(turbulence));
   const algorithm = grid.footprintM && fitTerminals && terminals?.length ? piso :
     turbulence ? {outerLoops:1,extraPasses:0} : pimple;
@@ -443,5 +456,5 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
     pending = undefined;
   }
   return { trial, accept, dispose, counts: grid.counts, areas, ...(captureFrames && {capture, widths:structuredClone(grid.widths),
-    ...(domain && {activeCells:grid.activeCells})}) };
+    ...(domain && !domain.splitBox && {activeCells:grid.activeCells})}) };
 }

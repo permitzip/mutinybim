@@ -160,18 +160,21 @@ test("EnergyPlus reports each of 48 consecutive minutes on the same approved day
 // Reproduce the VAV transition, then carry the accepted heat, vapor and
 // turbulence states into the following minutes. Only the three independent
 // refinement runs above can authorize playback from a reviewed study.
-for (const start of [330,0]) {
-  test("couple 12 VAV intervals across a door closure starting at minute "+start,
-    {skip:process.env.RUN_LONG_ROOM!=="1"},async t=>{
-      const {intent,model,current} = morning(12);
+for (const [start,intervals] of [[330,12],[0,12],[330,48]]) {
+  const enabled = intervals===48 ? process.env.RUN_EXTENDED_ROOM : process.env.RUN_LONG_ROOM;
+  test("couple "+intervals+" VAV intervals across a door closure starting at minute "+start,
+    {skip:enabled!=="1"},async t=>{
+      const {intent,model,current} = morning(intervals);
       intent.study.start = start;
       const receipt = roomSnapshot(await planFromModel(model,intent),current,true);
-      const spec = {...receipt.spec,layers:0,substeps:60,playbackFrames:2};
-      const run = await solveWindow({...receipt,model:receipt.epJSON,spec,captureFrames:2});
+      const captureFrames = Math.min(2,receipt.spec.playbackFrames);
+      const spec = {...receipt.spec,layers:0,substeps:60,playbackFrames:captureFrames};
+      const run = await solveWindow({...receipt,model:receipt.epJSON,spec,captureFrames});
       assert.equal(run.mode,"two-way",run.reason);
       assert.equal(run.qualified,false);
-      assert.deepEqual(run.fields.frames.map(f=>f.endS),Array.from({length:24},(_,i)=>30*(i+1)));
-      assert.equal(run.steps.length,12);
+      assert.deepEqual(run.fields.frames.map(f=>f.endS),
+        Array.from({length:intervals*captureFrames},(_,i)=>60*(i+1)/captureFrames));
+      assert.equal(run.steps.length,intervals);
       const {hvacBalance} = await import("./live-hvac.mjs");
       const balances = run.steps.map(({envelope,air,appliedHVAC,timeStep,durationS},i)=>{
         assert.equal(envelope.index,start+i);

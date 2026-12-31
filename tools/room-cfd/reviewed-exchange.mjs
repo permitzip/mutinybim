@@ -17,7 +17,7 @@ import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
 import { domainFaces } from "./domain-faces.mjs";
 import { angledFootprint } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
-import { domainCore, domainGrid } from "./domain-grid.mjs";
+import { domainCore } from "./domain-grid.mjs";
 import { domainProbes, occupiedPoints } from "./occupied-sampling.mjs";
 import { faceLedger } from "./face-ledger.mjs";
 import { airSchedule, designBoundaryRate, timeReview } from "./air-steps.mjs";
@@ -31,7 +31,7 @@ import { bindSolar, reviewSolar, solarSensitivity } from "./solar.mjs";
 import { jetTolerance } from "./jet-profile.mjs";
 import { roundJetBenchmark } from "./round-jet.mjs";
 import { projectPlayback } from "./project-playback.mjs";
-import { checkTerminals } from "./thermal-foam.mjs";
+import { checkTerminals, fittedGrid } from "./thermal-foam.mjs";
 import { terminalSensitivity } from "./terminal-ports.mjs";
 
 export {roomRequest};
@@ -111,14 +111,24 @@ export function roomSnapshot(plan,current,extended=false) {
   const humidity = reviewHumidity(spec,liveHVAC,openings);
   const turbulence = spec.withTurbulence ? reviewTurbulence(terminals,openings) : undefined;
   const outdoorAir = reviewOutdoorAir(spec,liveHVAC,epJSON);
-  const {originM,dimensionsM,domain} = mesh;
+  const {originM,dimensionsM} = mesh;
+  let {domain} = mesh;
+  // The thermal compiler can split a shared wall after agent planning.
+  // Use only the actual selected zone. domainFaces below must prove full
+  // coverage, outward normals, the BIM extents and each vertical segment.
+  if (!domain && liveHVAC?.airLoops && Object.values(epJSON["BuildingSurface:Detailed"] ?? {})
+    .filter(row=>row.zone_name===liveHVAC.zone).length>6) {
+    const [x,y] = dimensionsM;
+    domain = {splitBox:true,footprintM:[[0,0],[x,0],[x,y],[0,y]],
+      cutsM:dimensionsM.map(d=>[0,d]),obstructions:[]};
+  }
   if (domain && (radiation || jets)) {
     throw Error("Study an irregular or obstructed room without radiant probes or jet data.");
   }
   if (domain && openings && !(spec.withAirLoops && spec.withModelHVAC && liveHVAC?.airLoops)) {
     throw Error("Use detailed model air loops for openings in a fitted room.");
   }
-  const core = domain ? domainCore(domain,spec.maxCellM,terminals,spec.withModelHVAC,openings) : mesh.counts;
+  const core = mesh.domain ? domainCore(mesh.domain,spec.maxCellM,terminals,spec.withModelHVAC,openings) : mesh.counts;
   const grid = roomExchangeGrid(dimensionsM,core,6);
   if ("refused" in grid) throw Error(grid.refused);
   const {counts,cells} = grid;
@@ -136,7 +146,8 @@ export function roomSnapshot(plan,current,extended=false) {
     const mapping = domainFaces(epJSON,domain,dimensionsM,liveHVAC?.airLoops ? liveHVAC.zone : undefined,originM);
     const candidates = occupied;
     for (const layers of [4,6]) {
-      const fitted = domainGrid(domain,dimensionsM,spec.maxCellM,layers,terminals,spec.withModelHVAC,mapping,false,openings);
+      const fitted = fittedGrid(domain,mesh,spec.maxCellM,layers,terminals,spec.withModelHVAC,mapping,false,openings,
+        Boolean(turbulence));
       rate = Math.max(rate,designBoundaryRate(fitted.ports,fitted.widths,openings));
       const probes = domainProbes(candidates,fitted,originM,dimensionsM,selection?.seats!==undefined);
       const {airVolumeM3,activeCells,solidAreas} = fitted;
@@ -160,7 +171,7 @@ export function roomSnapshot(plan,current,extended=false) {
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
     protocol,epJSON,epw,occupied,...active,...(playback && {playback}),...(radiation && {radiation}),
-    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep,Boolean((domain || turbulence) && spec.withModelHVAC))}),
+    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep,Boolean((mesh.domain || turbulence) && spec.withModelHVAC))}),
     ...(hvacReview && {hvacReview}),
     ...(derived && {modelTerminalFaces:derived.faces,
       terminalReview:"Compare the mapped terminal plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
@@ -177,8 +188,8 @@ export function roomSnapshot(plan,current,extended=false) {
     receipt.domainReview = domainReview;
     const angled = angledFootprint(domain);
     receipt.protocol = {...receipt.protocol,version:11,
-      ...(spec.withModelHVAC && terminals?.length && {wallGrading:"Fitted wall bands span up to 0.24 m. The last to first cell width ratios are 2.25 and 1.5. Compare four and six layers and repeat with half the air timestep."}),
-      scope:(angled ? "Angled walls use clipped prisms. Check diagonal cell sizes and mesh quality. " : "Orthogonal room. ")+
+      ...(!domain.splitBox && spec.withModelHVAC && terminals?.length && {wallGrading:"Fitted wall bands span up to 0.24 m. The last to first cell width ratios are 2.25 and 1.5. Compare four and six layers and repeat with half the air timestep."}),
+      scope:(domain.splitBox ? "Check the compiled wall divisions on the original rectangular grid. " : angled ? "Angled walls use clipped prisms. Check diagonal cell sizes and mesh quality. " : "Orthogonal room. ")+
         (openings ? "Check jamb coordinates, band elevations and observed flow for each fitted opening. " : "")+
         "Fixed obstructions are insulated no-slip boundaries. Check the net air volume, "+
         "occupied probes, and 4/6-layer refinement at the outermost walls. "+

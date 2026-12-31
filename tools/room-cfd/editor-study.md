@@ -155,6 +155,7 @@ For detailed turbulent rooms, run the following checks separately on
 the same host. These use synthetic BIM and native solvers. Start with a
 48-minute morning EnergyPlus replay and a three-minute core-grid exchange.
 The second command runs twelve coupled minutes from both 05:30 and midnight.
+The optional 48-minute core-grid run checks every VAV interval and playback time.
 The last two commands run the independent cavity and round jet, both wall
 grids, the halved timestep and private field checks. The one-minute
 open-door case and its closed control each need four frames. The
@@ -163,6 +164,7 @@ three-minute test needs twelve frames through opening and closure.
 ```sh
 RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/advanced-room.test.mjs
 RUN_LONG_ROOM=1 node --import tsx --test --test-name-pattern 'couple 12 VAV' tools/room-cfd/advanced-room.test.mjs
+RUN_EXTENDED_ROOM=1 node --import tsx --test --test-name-pattern 'couple 48 VAV' tools/room-cfd/advanced-room.test.mjs
 RUN_ADVANCED_QUALIFICATION=1 node --import tsx --test --test-name-pattern 'independent references' tools/room-cfd/advanced-room.test.mjs
 RUN_LONG_QUALIFICATION=1 node --import tsx --test --test-name-pattern 'qualify the daylight transient' tools/room-cfd/advanced-room.test.mjs
 ```

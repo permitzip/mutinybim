@@ -148,23 +148,27 @@ function containsBand(p,edge,z0,z1) {
   return start>=-1e-8 && end<=p.toM[0]+1e-8 && end>start;
 }
 
-export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapping,write=false,openings) {
-  const core = domainCore(domain,maxCellM,terminals,fit,openings);
+export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapping,write=false,openings,box) {
+  if (Boolean(domain.splitBox)!==Boolean(box)) throw Error("Match the wall partitions to the approved box grid.");
+  const core = box ? box.widths.map(row=>row.length-2*layers) : domainCore(domain,maxCellM,terminals,fit,openings);
   const budget = roomExchangeGrid(dimensionsM,core,layers);
   if ("refused" in budget) throw Error(budget.refused);
   const {counts,cells} = budget;
-  const widths = domainSpans(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings)).map(axis=>gradedAxis(axis,layers,fit && terminals?.length));
+  const widths = box?.widths ?? domainSpans(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings)).map(axis=>gradedAxis(axis,layers,fit && terminals?.length));
   const edges = widths.map((axis,d)=>{
     const xs = [0];
     for (const w of axis) xs.push(xs.at(-1)+w);
     if (Math.abs(xs.at(-1)-dimensionsM[d])>1e-7) throw Error("Check the domain extents.");
     return xs;
   });
-  const ports = compilePorts(terminals,dimensionsM,widths,apertureBands(openings ?? []));
+  const ports = box?.ports ?? compilePorts(terminals,dimensionsM,widths,apertureBands(openings ?? []));
   const columns = domainColumns(domain,widths);
   const baseSides = columnSides(columns);
   const sides = mapping.splitEdge ? partitionWalls(baseSides,mapping.splitEdge) : baseSides;
   const activeCells = activeCellIds(domain,widths,columns);
+  if (box && (activeCells.length!==budget.cells || activeCells.some((id,i)=>i!==id))) {
+    throw Error("A subdivided box must keep every air cell in dense order.");
+  }
   const full = domain.obstructions.length ? activeCellIds({...domain,obstructions:[]},widths,columns) : activeCells;
   if (activeCells.length<2) throw Error("No connected air volume.");
   const labels = new Int32Array(cells).fill(-2); // -2 outside, -1 insulated solid
