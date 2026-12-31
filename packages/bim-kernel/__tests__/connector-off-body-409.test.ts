@@ -150,7 +150,7 @@ describe("which way a connector on a face points", () => {
     problems(placed(sump(service, position, { geometry }, direction), 4, turn));
 
   // 90 is straight out of the face, 0 along it, -90 straight in.
-  it.each([[0, null], [30, null], [60, null], [74, null], [80, "along"], [90, "along"], [104, "along"], [106, "into"], [180, "into"]] as const)("turned %d degrees from straight out: %s, on a flat side and a round one", (deg, wrong) => {
+  it.each([[0, null], [30, null], [60, null], [74, null], [75, null], [80, "along"], [90, "along"], [104, "along"], [105, "into"], [106, "into"], [180, "into"]] as const)("turned %d degrees from straight out: %s, on a flat side and a round one", (deg, wrong) => {
     for (const geometry of [[box], [drum]]) {
       const found = said(turned(deg), geometry);
       if (wrong === null) expect(found).toEqual([]);
@@ -179,6 +179,12 @@ describe("which way a connector on a face points", () => {
     // On the top edge of the pit, and across the cap of a body no wider than the pipe, as a sprinkler's inlet is drawn.
     expect(said([-1, 0, 0], [box], [FACE, 0, 0])).toEqual([]);
     expect(said([1, 0, 0], [{ kind: "cylinder", center: [0, 0, -1 * IN], radius: 1 * IN, height: 2 * IN, axis: "z" }], [0, 0, 0])).toEqual([]);
+  });
+
+  it("reports a connector aimed through a thin body even if the pipe soon exits the other side", () => {
+    const plate = { ...box, center: [FACE + IN / 2, 0, -2 * FT] as [number, number, number], size: [IN, 2 * R, 4 * FT] as [number, number, number] };
+    expect(said([1, 0, 0], [plate])).toEqual([expect.stringContaining("faces into the part")]);
+    expect(said([-1, 0, 0], [plate])).toEqual([]);
   });
 
   it("takes the face it leaves best where two pieces meet, so a stub's end passes", () => {

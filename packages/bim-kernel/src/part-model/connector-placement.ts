@@ -312,14 +312,17 @@ function directionProblem(c: ResolvedConnector, pieces: readonly PlacementBox[],
   const [dx = 0, dy = 0, dz = 0] = c.direction.map((d) => d / length);
   const unit = { ...c, direction: [dx, dy, dz] as const };
   const face = mesh ? meshFacing(mesh, unit) : piecesFacing(unit, pieces);
-  if (!face || face.facing >= MIN_FACING) return null;
+  if (!face || face.facing >= MIN_FACING - 1e-12) return null;
   const [x = 0, y = 0, z = 0] = c.position;
   const out = CLEAR_WITHIN * reach;
   const ahead = [x + dx * out, y + dy * out, z + dz * out];
-  if (pieces.every((b) => distanceTo(ahead, b) >= reach)) return null;
+  // A short tangent may clear a narrow face immediately. A run aimed into
+  // the face still crosses the body even if the far sample is clear again.
+  const inward = face.facing <= -MIN_FACING + 1e-12;
+  if (!inward && pieces.every((b) => distanceTo(ahead, b) >= reach)) return null;
   const degrees = Math.round((Math.asin(Math.min(1, Math.abs(face.facing))) * 180) / Math.PI);
   const normal = face.normal.map((n) => Math.round(n * 1000) / 1000 + 0).join(", ");
-  return face.facing <= -MIN_FACING
+  return inward
     ? `faces into the part, so a run would go through it; point it outward: direction (${normal})`
     : `points along its face (${degrees} degrees off it), so a run would follow the wall; point it outward: direction (${normal})`;
 }
