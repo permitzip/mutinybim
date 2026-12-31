@@ -30,6 +30,8 @@ regexes = [
   '''^parkingRatioPer1000Sf$''',
   # A function name imported after linkedIndexesFromSources, which reads as "linkedIn" and an ID. Not a credential.
   '''^readLintConfig$''',
+  # Calc output value key in packages/bim-pack-mechanical/src/calc/mechanical/cooling-tower.ts, not a credential.
+  '''^ashrae_90_1_min_gpm_per_hp$''',
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).
