@@ -143,6 +143,10 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["SeismicDriftCheckResult", 'Same<Omit<K.SeismicDriftCheckResult, "calculation">, Omit<R.SeismicDriftCheckResult, "calculation">>'],
   ["SeismicDriftBlockSpec", "Same<Parameters<typeof K.structural.seismicDriftBlock>[0], R.SeismicDriftBlockSpec>"],
   ["SeismicDriftBlockOptions", "Same<ReturnType<typeof K.structural.seismicDriftBlock>, R.SeismicDriftBlockOptions>"],
+  ["SteamPipeSizingSpec", "Same<Parameters<typeof K.mechanical.steamPipeSizing>[1], R.SteamPipeSizingSpec>"],
+  ["SteamPipeSizingResult", 'Same<Omit<K.SteamPipeSizingResult, "calculation">, Omit<R.SteamPipeSizingResult, "calculation">>'],
+  ["SteamPipeSizingBlockSpec", "Same<Parameters<typeof K.mechanical.steamPipeSizingBlock>[0], R.SteamPipeSizingBlockSpec>"],
+  ["SteamPipeSizingBlockOptions", "Same<ReturnType<typeof K.mechanical.steamPipeSizingBlock>, R.SteamPipeSizingBlockOptions>"],
   // What a script draws and moves a character with.
   ["PartAvatarSpec", "Same<K.PartAvatarSpec, NonNullable<Parameters<R.PartBuilder[\"avatar\"]>[0]>>"],
   ["PartSkinSpec", "Same<K.PartSkinSpec, Parameters<R.PartBuilder[\"skin\"]>[0]>"],

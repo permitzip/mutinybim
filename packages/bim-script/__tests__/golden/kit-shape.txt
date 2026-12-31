@@ -1098,6 +1098,8 @@ mechanical.setSpaceThermalLoads :: setSpaceThermalLoads(ctx: ScriptContext, spec
 mechanical.setSystemDesign :: setSystemDesign(ctx: ScriptContext, systemRef: string, spec: MechanicalSystemDesignSpec): { readonly systemId: string }
 mechanical.setTerminalAirflow :: setTerminalAirflow(ctx: ScriptContext, spec: SetTerminalAirflowSpec): SetTerminalAirflowResult
 mechanical.sizeDucts :: sizeDucts(ctx: ScriptContext, spec: SizeDuctsSpec): SizeDuctsResult
+mechanical.steamPipeSizing :: steamPipeSizing(ctx: ScriptContext, spec: SteamPipeSizingSpec): SteamPipeSizingResult
+mechanical.steamPipeSizingBlock :: steamPipeSizingBlock(spec: SteamPipeSizingBlockSpec): SteamPipeSizingBlockOptions
 mechanical.thermalDesignDayBasis :: thermalDesignDayBasis(ctx: ScriptContext): MechanicalDesignDayBasis
 mechanical.unitFlows :: unitFlows(ctx: ScriptContext, options?: { units?: string[]; scheduled?: Record<string, number>; tolerance?: number }): UnitFlowsReport
 mechanical.ventilationMultiZone :: ventilationMultiZone(ctx: ScriptContext, spec: VentilationMultiZoneSpec): VentilationMultiZoneResult

@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
+Reference case coverage: **30/133 calcs** (79 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (14 cases, 7 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 12/62 (40 cases, 4 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
-| `mechanical` | 4 / 24 | 9 | 6 |
+| `mechanical` | 5 / 25 | 14 | 7 |
 | `plumbing` | 4 / 16 | 8 | 4 |
 | `struct` | 12 / 62 | 40 | 4 |
-| **Total** | **29 / 132** | **74** | **22** |
+| **Total** | **30 / 133** | **79** | **23** |
 
 ## Calculations
 
@@ -61,6 +61,7 @@ Reference case coverage: **29/132 calcs** (74 cases, 22 edge-of-range) — `civi
 | `mech.psychrometric_state` | Moist-air psychrometric state | mechanical | Full ASHRAE Handbook—Fundamentals Ch. 1 moist-air properties from dry-bulb temperature and any one moisture property (RH %, wet-bulb, dew-point, humidity ratio, or enthalpy), in SI or IP units, at sea level or altitude. | 2 (2 hand; 2 edge) |
 | `mech.room_crosstalk` | Sound between rooms by return openings and plenum | mechanical | Sound pressure passed from one room to another through a return opening, its duct and the ceiling plenum, per octave band, with the partition beside it when its transmission loss is given. Reports a level difference, never an STC: STC rates a partition and CAC rates a ceiling. An engineering estimate, not a measurement or a rating. | none yet |
 | `mech.space_heating_load` | Space heating load at one outdoor condition | mechanical | Sensible envelope, infiltration and balanced outdoor air heating with ERV defrost bypass. Explicit net areas and air properties. No gains, latent load, warm-up or equipment selection. | 2 (2 hand; 1 edge) |
+| `mech.steam_pipe_sizing` | Saturated steam & condensate return pipe sizing (ASHRAE Ch. 22) | mechanical | ASHRAE Handbook—Fundamentals Ch. 22 saturated steam supply and condensate return pipe sizing (0–250 psig) over ASME B36.10M Schedule 40/80 carbon steel pipe (1/2" to 12"). Computes IAPWS-95 saturated steam properties (T_sat, v_g, h_f, h_fg, viscosity), Babcock/Unwin and Darcy–Weisbach (Colebrook–White) pressure drops, ASHRAE Table 16 velocity checks (including 2,000 fpm counterflow risers), adiabatic flash steam percentage/flow across traps, and dry/wet/vacuum gravity or Schedule 80 pumped condensate return pipe sizing. | 5 (5 hand; 1 edge) |
 | `mech.thermal_design_day_loads` | Design-day HVAC heating & cooling loads (quick estimate) | mechanical | Quick estimate, not a heat balance: gains count in the hour they occur. EnergyPlus is the heat balance load calculation. Computes room design-day heating and cooling peaks, their sums and supply airflow at a specified room-to-supply temperature difference. Reports a preliminary coincident coil load only with a verified outdoor air path, airflow and design states. Otherwise reports what is missing and the simultaneous room load when available. Nameplate ratings do not establish capacity at design conditions. | none yet |
 | `mech.unit_selection` | Packaged unit selection check | mechanical | Screens a packaged cooling unit against a stated mixed-air scenario and a published performance table. Checks total, sensible and latent loads at the stated fan duty, heating, humidity control and reheat. Ratings are shown separately. Fan heat at another airflow, missing performance data and unverified altitude corrections remain unknown. Verify outdoor air routing separately. A screening check to compare with the manufacturer's selection. | none yet |
 | `mech.ventilation_multi_zone` | Multi-zone system ventilation efficiency (Ev) and outdoor air intake (Vot) | mechanical | ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC 2021 403.3.1.1.2.3.3) multi-zone system ventilation efficiency Ev, critical zone identification, required outdoor air intake Vot = Vou / Ev, and serving unit outdoor-air check with schedule conflict surfacing. Inspects a model unit via unit_id or evaluates an explicit zones array standalone. | none yet |

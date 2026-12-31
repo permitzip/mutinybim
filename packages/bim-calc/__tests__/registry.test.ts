@@ -155,6 +155,7 @@ describe("the catalogue", () => {
       "mech.psychrometric_state",
       "mech.room_crosstalk",
       "mech.space_heating_load",
+      "mech.steam_pipe_sizing",
       "mech.thermal_design_day_loads",
       "mech.unit_selection",
       "mech.ventilation_multi_zone",

@@ -18150,6 +18150,133 @@ export interface DryerExhaustSpec {
   readonly transitionDuct?: Measure;
 }
 
+export type SteamPipeSchedule = "sch40" | "sch80";
+export type SteamPressureRegime = "low_pressure" | "medium_pressure" | "high_pressure";
+export type SteamServiceType = "main" | "branch" | "riser_upflow" | "riser_counterflow";
+export type CondensateReturnType = "dry_gravity" | "wet_gravity" | "vacuum" | "pumped_condensate";
+export type SteamReturnDpGrade = 0.0625 | 0.125 | 0.25 | 0.5;
+export interface SteamPipeSizingSpec {
+  readonly inlet_psig: number;
+  readonly barometric_psia?: number;
+  readonly steam_lb_hr?: number;
+  readonly load_mbh?: number;
+  readonly schedule?: SteamPipeSchedule;
+  readonly service?: SteamServiceType;
+  readonly nominal_pipe_in?: number;
+  readonly equiv_length_ft?: number;
+  readonly fittings_pct?: number;
+  readonly max_velocity_fpm?: number;
+  readonly max_dp_psi_per_100ft?: number;
+  readonly max_total_dp_psi?: number;
+  readonly return_type?: CondensateReturnType;
+  readonly return_schedule?: SteamPipeSchedule;
+  readonly trap_downstream_psig?: number;
+  readonly return_dp_grade_psi_per_100ft?: SteamReturnDpGrade;
+  readonly return_nominal_pipe_in?: number;
+  readonly max_return_velocity_fps?: number;
+}
+export interface SaturatedSteamProperties {
+  readonly pressurePsig: number;
+  readonly pressurePsia: number;
+  readonly saturationTempF: number;
+  readonly specificVolumeVgFt3Lb: number;
+  readonly densityVaporLbFt3: number;
+  readonly specificVolumeVfFt3Lb: number;
+  readonly densityLiquidLbFt3: number;
+  readonly enthalpyLiquidHfBtuLb: number;
+  readonly latentHeatHfgBtuLb: number;
+  readonly enthalpyVaporHgBtuLb: number;
+  readonly viscosityVaporLbFtS: number;
+  readonly viscosityLiquidLbFtS: number;
+}
+export interface FlashSteamResult {
+  readonly downstreamPsig: number;
+  readonly downstreamPsia: number;
+  readonly downstreamSaturationTempF: number;
+  readonly flashFractionPct: number;
+  readonly flashSteamLbHr: number;
+  readonly flashSteamCfm: number;
+  readonly liquidCondensateLbHr: number;
+  readonly liquidCondensateGpm: number;
+}
+export interface CondensateReturnResult {
+  readonly returnType: CondensateReturnType;
+  readonly schedule: SteamPipeSchedule;
+  readonly mode: "auto_size" | "check";
+  readonly nominalPipeIn: number;
+  readonly nominalPipeLabel: string;
+  readonly internalDiameterIn: number;
+  readonly condensateMassLbHr: number;
+  readonly condensateGpm: number;
+  readonly dpGradePsiPer100Ft: SteamReturnDpGrade | null;
+  readonly tableCapacityLbHr: number | null;
+  readonly tableUtilization: number | null;
+  readonly liquidVelocityFps: number | null;
+  readonly maxLiquidVelocityFps: number | null;
+  readonly dpPsiPer100Ft: number | null;
+  readonly flashVelocityFpm: number | null;
+  readonly maxFlashVelocityFpm: number | null;
+  readonly passes: boolean;
+}
+export interface SteamPipeSizingDetail {
+  readonly mode: "auto_size" | "check";
+  readonly regime: SteamPressureRegime;
+  readonly service: SteamServiceType;
+  readonly schedule: SteamPipeSchedule;
+  readonly steam: SaturatedSteamProperties;
+  readonly loadSource: "steam_lb_hr" | "load_mbh";
+  readonly steamLbHr: number;
+  readonly loadMbh: number;
+  readonly steamVolumetricFlowCfm: number;
+  readonly baseEquivLengthFt: number;
+  readonly fittingsPct: number;
+  readonly totalEquivLengthFt: number;
+  readonly maxVelocityFpm: number;
+  readonly maxDpPsiPer100Ft: number;
+  readonly maxTotalDpPsi: number | null;
+  readonly supply: {
+    readonly nominalPipeIn: number;
+    readonly nominalPipeLabel: string;
+    readonly internalDiameterIn: number;
+    readonly velocityFpm: number;
+    readonly velocityFps: number;
+    readonly dpBabcockPsiPer100Ft: number;
+    readonly dpDarcyPsiPer100Ft: number;
+    readonly reynoldsNumber: number;
+    readonly darcyFrictionFactor: number;
+    readonly totalDpPsi: number;
+    readonly totalDpDarcyPsi: number;
+    readonly outletPsig: number;
+    readonly velocityUtilization: number;
+    readonly dpUtilization: number;
+    readonly velocityPasses: boolean;
+    readonly dpRatePasses: boolean;
+    readonly totalDpPasses: boolean;
+    readonly outletPressurePasses: boolean;
+    readonly passes: boolean;
+  };
+  readonly flash: FlashSteamResult | null;
+  readonly condensateReturn: CondensateReturnResult | null;
+  readonly passes: boolean;
+}
+export interface SteamPipeSizingResult {
+  readonly calc: "mech.steam_pipe_sizing";
+  readonly passes: boolean;
+  readonly nominalPipeIn: number;
+  readonly returnNominalPipeIn: number | null;
+  readonly detail: SteamPipeSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface SteamPipeSizingBlockSpec extends SteamPipeSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface SteamPipeSizingBlockOptions {
+  readonly template: "mech.steam_pipe_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

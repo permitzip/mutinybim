@@ -621,6 +621,18 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Saturated steam & condensate return pipe sizing (ASHRAE Ch. 22)
+
+Task: saturated steam and condensate pipe sizing
+
+Size or check saturated steam supply and condensate return piping (0–250 psig) per ASHRAE Handbook—Fundamentals Ch. 22 and ASME B36.10M Schedule 40/80 carbon steel via `mechanical.steamPipeSizing` (`mech.steam_pipe_sizing`). Computes IAPWS-95 saturated steam properties, Babcock/Unwin and Darcy–Weisbach pressure drops, ASHRAE Table 16 velocity limits (including 2,000 fpm counterflow risers), adiabatic flash steam across traps, and gravity/vacuum or pumped condensate return pipe sizes, and places live calculation blocks on sheets via `mechanical.steamPipeSizingBlock`.
+
+1. Call mechanical.steamPipeSizing(ctx, { inlet_psig, steam_lb_hr | load_mbh, schedule, service, equiv_length_ft, return_type?, trap_downstream_psig? }) to auto-size or pass nominal_pipe_in to check an existing size.
+2. Inspect nominalPipeIn, returnNominalPipeIn, passes, detail.supply (velocityFpm, dpBabcockPsiPer100Ft, dpDarcyPsiPer100Ft, totalDpPsi, outletPsig), detail.flash, and detail.condensateReturn.
+3. On a sheet: const block = mechanical.steamPipeSizingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `mechanical.steamPipeSizing`, `mechanical.steamPipeSizingBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Concrete footings and columns (ACI 318-19)
 
 Task: structural design

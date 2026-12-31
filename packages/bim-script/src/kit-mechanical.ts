@@ -88,6 +88,37 @@ import { ductCutList, exportDuctBlanks, saveDuctCutList, type DuctCutListReport,
 import { fabricDuct, fabricDuctOutlets, type FabricDuctOutletsResult, type FabricDuctOutletsSpec, type FabricDuctResult, type FabricDuctSpec } from "./kit-fabric-duct";
 import { indoorAirQuality, saveIndoorAirQualityDesign, type IndoorAirQualityReport, type IndoorAirQualitySpec } from "./kit-indoor-air-quality";
 import { unitFlows, type UnitFlowsOptions, type UnitFlowsReport } from "./kit-unit-flow";
+import {
+  steamPipeKit,
+  type CondensateReturnResult,
+  type CondensateReturnType,
+  type FlashSteamResult,
+  type SaturatedSteamProperties,
+  type SteamPipeSchedule,
+  type SteamPipeSizingBlockOptions,
+  type SteamPipeSizingBlockSpec,
+  type SteamPipeSizingDetail,
+  type SteamPipeSizingResult,
+  type SteamPipeSizingSpec,
+  type SteamPressureRegime,
+  type SteamReturnDpGrade,
+  type SteamServiceType,
+} from "./kit-steam-pipe";
+export type {
+  CondensateReturnResult,
+  CondensateReturnType,
+  FlashSteamResult,
+  SaturatedSteamProperties,
+  SteamPipeSchedule,
+  SteamPipeSizingBlockOptions,
+  SteamPipeSizingBlockSpec,
+  SteamPipeSizingDetail,
+  SteamPipeSizingResult,
+  SteamPipeSizingSpec,
+  SteamPressureRegime,
+  SteamReturnDpGrade,
+  SteamServiceType,
+};
 
 /**
  * `mechanical`: cross-MEP HVAC scripting helpers for duct system design,
@@ -3583,4 +3614,6 @@ export const mechanical = {
       kind: spec.kind,
     };
   },
+
+  ...steamPipeKit,
 };
