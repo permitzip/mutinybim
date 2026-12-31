@@ -1340,9 +1340,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. The host verifies the mesh and needs human approval to run either solver.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
@@ -22431,6 +22431,7 @@ export type BuildingTerrain = "Country" | "Suburbs" | "City" | "Ocean" | "Urban"
 export type ThermalMassMode = "layered_mass" | "material_mass" | "composite_mass" | "no_mass" | "default";
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 export interface RoomExchangeSpec {
+  readonly withTerminals?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
   readonly maxCellM: number;

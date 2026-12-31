@@ -260,6 +260,7 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
 export interface RoomExchangeSpec {
+  readonly withTerminals?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
   readonly maxCellM: number;
@@ -279,6 +280,7 @@ export type RoomExchangePlan = { readonly refused: string } | {
 };
 
 const roomExchangeOptions = knownOptionKeys<RoomExchangeSpec>({
+  withTerminals: true,
   spaceId: true, caseId: true, maxCellM: true, start: true, intervals: true, substeps: true,
 });
 
@@ -1012,10 +1014,13 @@ export const thermal = {
     });
   },
 
-  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here. */
+  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. The host verifies the mesh and needs human approval to run either solver. */
   planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
     assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
-    const { spaceId, caseId, maxCellM, start, intervals, substeps } = spec;
+    const { spaceId, caseId, maxCellM, start, intervals, substeps, withTerminals } = spec;
+    if (withTerminals !== undefined && typeof withTerminals !== "boolean") {
+      return { refused: "Choose a sealed room or a host case with balanced terminals." };
+    }
     if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
         !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
         !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
@@ -1032,11 +1037,13 @@ export const thermal = {
     const grid = roomExchangeGrid(dimensionsM, mesh.counts, 6);
     if ("refused" in grid) return grid;
     const { counts, cells } = grid;
-    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps },
+    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps, ...(withTerminals && { withTerminals }) },
       revision: ctx.model.revision, originM, dimensionsM, counts, cells,
       review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
         "Match all six opaque faces and the zone clock to the selected thermal case.",
-        "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
+        withTerminals
+          ? "Verify terminal IDs, locations, supply temperatures, balanced return and exhaust flows in the trusted case."
+          : "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
         "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
     };
   },
