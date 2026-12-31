@@ -53,6 +53,7 @@ import {
   dxFlowRatioOk,
   fanPowerW,
   heatingCopFromRatings,
+  combustionEfficiencyFraction,
   readHvacProductData,
   heatingSectionType,
   type HvacHeatingType,
@@ -811,12 +812,6 @@ function readPartOrSectionNum(
     }
   }
   return undefined;
-}
-
-/** A boiler efficiency as a fraction: from 0.01 to 1 it is one, above 10 up to 100 it is a percent (AFUE 81). Anything else can't be told apart or isn't an efficiency. */
-function boilerEfficiencyFraction(stated: number): number | undefined {
-  if (stated >= 0.01 && stated <= 1) return stated;
-  return stated > 10 && stated <= 100 ? stated / 100 : undefined;
 }
 
 function findSectionByRole(sections: readonly PartSection[], pattern: RegExp): PartSection | undefined {
@@ -1736,6 +1731,13 @@ export function compileHvacTopologyToEpJson(
 
   // ---------------------------------------------------------------- product data, control zone, unitary air loops
 
+  function fuelEfficiency(rp: ResolvedPart, label: string, stated: number | undefined, fallback: number): number {
+    if (stated === undefined) return fallback;
+    const fraction = combustionEfficiencyFraction(stated);
+    if (fraction !== undefined) return fraction;
+    warnings.push(`${rp.part.mark || rp.part.id}: ${label} efficiency ${stated} can't be used, so the simulation assumes ${fallback}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
+    return fallback;
+  }
   const productDataCache = new Map<ElementId, HvacProductData>();
   const productDataOf = (rp: ResolvedPart): HvacProductData => {
     let d = productDataCache.get(rp.part.id);
@@ -3134,11 +3136,11 @@ export function compileHvacTopologyToEpJson(
     } else if (useFuelHeat) {
       heatingCoilType = "Coil:Heating:Fuel";
       const coilName = `${loopName}_HeatingCoil_Fuel`;
-      const eff = readPartOrSectionNum(rp, ["heating_efficiency", "burner_efficiency", "afue"], /heat|furnace|burner/) ?? 0.82;
+      const eff = fuelEfficiency(rp, "burner", readPartOrSectionNum(rp, ["heating_efficiency", "burner_efficiency", "afue", "thermal_efficiency"], /heat|furnace|burner/), 0.82);
       putObj(objects, "Coil:Heating:Fuel", coilName, {
         availability_schedule_name: heatSchedName,
         fuel_type: "NaturalGas",
-        burner_efficiency: roundN(Math.max(0.5, Math.min(0.99, eff)), 3),
+        burner_efficiency: roundN(eff, 3),
         nominal_capacity: "Autosize",
         air_inlet_node_name: prevAirNode,
         air_outlet_node_name: afterHeatNode,
@@ -4107,12 +4109,7 @@ export function compileHvacTopologyToEpJson(
         const boilerName = makeUnique(`Boiler_${equipTag}`, usedNames);
         const hwIn = `${boilerName}_HWInNode`;
         const hwOut = `${boilerName}_HWOutNode`;
-        const stated = sp && readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue"]);
-        const usable = stated === undefined ? undefined : boilerEfficiencyFraction(stated);
-        const eff = usable ?? 0.85;
-        if (sp && stated !== undefined && usable === undefined) {
-          warnings.push(`${sp.part.mark || sp.part.id}: boiler efficiency ${stated} can't be used, so the simulation assumes 0.85. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
-        }
+        const eff = sp ? fuelEfficiency(sp, "boiler", readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue", "heating_efficiency", "burner_efficiency"]), 0.85) : 0.85;
         const effCurve = resolveAndCompileCurve(ctx, `${boilerName}_EffCurve`, ["efficiency_fplr", "boiler_eff_fplr", "eir_fplr"], sp, undefined, DEFAULT_BOILER_EFF);
 
         putObj(objects, "Boiler:HotWater", boilerName, {
