@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState } from "@permitzip/bim-kernel";
+import { nominalDnText, pipeDims, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 const FT = 304.8;
+const STACK = 4, BRANCH = 2;
+const label = (size: number) => `NPS ${size} (${nominalDnText(size * 25.4)})`;
 const X0 = 940_000;
 const Y0 = 700_000;
 const pt = (xMm: number, yFt = 0) => ({ x: X0 + xMm, y: Y0 + yFt * FT });
@@ -12,12 +14,14 @@ export const STACK_TIE_INS_SYSTEM = "sys-p159-sanitary";
 /** P-159 (#405): one stack below Level 2, and three branches measured from its centreline, its face and a pipe drawn to its centre. */
 export function showcaseStackTieInRuns(): readonly Command[] {
   const run = (nominalIn: number) => ({ type: "route_run" as const, levelId: "L1", domain: "pipe" as const, system: { id: STACK_TIE_INS_SYSTEM, kind: "sanitary" as const, name: "Sanitary (P-159 demo)" }, size: { shape: "pipe" as const, nominalMm: nominalIn * 25.4, material: "pvc" as const } });
+  const stack = run(STACK);
+  const face = pipeDims(stack.size).odMm / 2;
   const from = { kind: "run_branch" as const, segmentId: "p159-stack-s1" };
   return [
-    { ...run(4), idPrefix: "p159-stack", elevationMm: 12 * FT, points: [pt(0), { ...pt(0), elevationMm: 1 * FT }] },
-    { ...run(2), idPrefix: "p159-centre", elevationMm: 3 * FT, from, points: [pt(0), pt(10 * FT)] },
-    { ...run(2), idPrefix: "p159-face", elevationMm: 6 * FT, from, points: [pt(50), pt(10 * FT)] },
-    { ...run(2), idPrefix: "p159-drawn", elevationMm: 9 * FT, points: [pt(10 * FT), pt(0)] },
+    { ...stack, idPrefix: "p159-stack", elevationMm: 12 * FT, points: [pt(0), { ...pt(0), elevationMm: 1 * FT }] },
+    { ...run(BRANCH), idPrefix: "p159-centre", elevationMm: 3 * FT, from, points: [pt(0), pt(10 * FT)] },
+    { ...run(BRANCH), idPrefix: "p159-face", elevationMm: 6 * FT, from, points: [pt(face), pt(10 * FT)] },
+    { ...run(BRANCH), idPrefix: "p159-drawn", elevationMm: 9 * FT, points: [pt(10 * FT), pt(0)] },
     { type: "connect_into", idPrefix: "p159-join", into: "p159-stack-s1", from: [{ elementId: "p159-drawn-s1", port: "end" }] },
   ];
 }
@@ -38,7 +42,7 @@ export function showcaseStackTieInSheet(model: ModelState): readonly Command[] {
       type: "create_text_note", itemId: "note-p159-stack-tie-ins", ownerId: SHEET, at: { x: 45, y: 55 }, width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: TIE A BRANCH INTO A VERTICAL STACK (SECTION BELOW)", bold: true }] },
-        { runs: [{ text: "One 4 in. sanitary stack and three 2 in. branches. From the bottom: drawn from the stack's centreline; drawn from its face; and a pipe that already ran up to the centreline, joined with Connect into." }] },
+        { runs: [{ text: `One ${label(STACK)} sanitary stack and three ${label(BRANCH)} branches. From the bottom: drawn from the stack's centreline; drawn from its face; and a pipe that already ran up to the centreline, joined with Connect into.` }] },
         { runs: [{ text: "All three get the same fitting. The top one had its own end cut back to make room for it; the stack didn't move." }] },
         { runs: [{ text: "A branch too close to another fitting is refused, with both heights and the spacing it needs. Synthetic pipe, not a design." }] },
       ],
