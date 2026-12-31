@@ -6045,11 +6045,27 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     const script = (reads: string, call: string) => `import { building, defineScript } from "@permitzip/bim-script";
       export default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ctx.report("r", building.similarSpaces(ctx, ${call})); } });`;
     await expect(runExample(script(`{ kinds: ["space"] }`, `{ to: "219A", by: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/needs the whole model: set reads: \{ all: true \}/);
+    await expect(runExample(script("{ all: true }", `{ to: "219A", by: { use: 1 }, includeLinked: true }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/reads: \{ all: true, linked: true \}/);
     await expect(runExample(script("{ all: true }", `{ to: "219A", by: {} }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/at least one weight above 0/);
     await expect(runExample(script("{ all: true }", `{ to: "219A" }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/Give the weights/);
     await expect(runExample(script("{ all: true }", `{ to: "999Z", by: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/there is no space .{0,4}999Z/);
     await expect(runExample(script("{ all: true }", `{ to: "219A", by: { use: 1 }, weights: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/weights/);
   }, 240_000);
+
+  it("similar-details ranks Showcase's drafting details like view-detail-rtu-curb, explains each property and refuses bad inputs", async () => {
+    const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["similar-details"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(model.revision).toBe(freshShowcase().revision);
+    const query = report?.find((r) => r.label === "Query")?.value as Record<string, unknown>;
+    expect(query).toMatchObject({ id: "view-detail-rtu-curb", discipline: "mechanical", scale: 16 });
+    const rows = report?.find((r) => r.label === "Details like it")?.value as { id: string; weighted: number; properties: Record<string, unknown> }[];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.map((r) => r.weighted)).toEqual([...rows.map((r) => r.weighted)].sort((a, b) => b - a));
+    const script = (reads: string, call: string) => `import { building, defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ctx.report("r", building.similarDetails(ctx, ${call})); } });`;
+    await expect(runExample(script(`{ kinds: ["view"] }`, `{ to: "view-detail-rtu-curb", by: { components: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/needs the whole model: set reads: \{ all: true \}/);
+    await expect(runExample(script("{ all: true }", `{ to: "view-detail-rtu-curb", by: {} }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/at least one weight above 0/);
+    await expect(runExample(script("{ all: true }", `{ to: "no-such-detail", by: { components: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/there is no detail .{0,4}no-such-detail/);
+  }, 180_000);
 
   it("schedule-footer-notes: sets, patches, and removes list schedule footer notes in one undo step (#1334)", async () => {
     const { model: m, report, label } = await run("schedule-footer-notes");
