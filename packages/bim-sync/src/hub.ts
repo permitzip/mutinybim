@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   addedInterest,
   branchAcceptsEdits,
+  branchClosedMessage,
   changesetInInterest,
   elementCount,
   elementKindTable,
@@ -467,7 +468,14 @@ export class SyncHub {
     // A branch closed or merged (here or, through the host, on another machine): every page that reads it hears once, in place.
     options.branches?.onStateChange((branch) => {
       this.announceBranchState(branch);
-      if (!branchAcceptsEdits(branch.state)) this.link?.closed();
+      if (!branchAcceptsEdits(branch.state)) {
+        this.link?.closed();
+        // Drop write rights in place for every live connection on this ended branch
+        // so no observer retains stale write capability while keeping their socket open.
+        for (const [id, principal] of this.principals) {
+          if (principal.canWrite) this.setPrincipal(id, { ...principal, canWrite: false });
+        }
+      }
     });
     this.schedules = options.schedules
       ? new ScheduleSubscriptions(options.schedules, (subscriber, revision, message) => this.deliverSchedule(subscriber, revision, message), {
@@ -1070,9 +1078,14 @@ export class SyncHub {
         const wrongActor = principal.canonicalActor
           ? msg.request.actor.kind !== principal.canonicalActor.kind
           : principal.actorId !== "*" && (principal.actorId !== msg.request.actor.id || (expectedKind !== null && msg.request.actor.kind !== expectedKind));
-        const readOnlyReason = principal.canWrite ? undefined : principal.lineage
-          ? readOnlyWords(principal.lineage.rights, principal.lineage.lineageId)
-          : "You can view this model but not edit it. Ask a project admin for model editing access.";
+        const currentBranch = this.options.branches?.current();
+        const readOnlyReason = principal.canWrite
+          ? undefined
+          : currentBranch && !branchAcceptsEdits(currentBranch.state)
+            ? branchClosedMessage(currentBranch.state)
+            : principal.lineage
+              ? readOnlyWords(principal.lineage.rights, principal.lineage.lineageId)
+              : "You can view this model but not edit it. Ask a project admin for model editing access.";
         const refusal = wrongActor ? "You can only edit as yourself" : this.options.readSaveReceipt ? undefined : readOnlyReason;
         if (refusal) {
           this.sendTo(conn, {
