@@ -41,6 +41,13 @@ import { pointsBesideRoad, type RoadPoints, type RoadPointsSpec } from "./kit-ro
 import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec, joinRoads, type JunctionSpec, type RoadJunctionReport, type RoadNetwork } from "./kit-roads";
 import { createSafetyZone, markSafetyZone, safetyZoneSeries, safetyZones, type CreateSafetyZoneSpec, type CreatedSafetyZone, type MarkSafetyZoneSpec, type SafetyZoneSeries, type SafetyZoneSeriesSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 import {
+  sheetPileWall,
+  sheetPileWallBlock,
+  type CivilSheetPileWallBlock,
+  type CivilSheetPileWallBlockSpec,
+  type CivilSheetPileWallSpec,
+} from "./kit-sheet-pile";
+import {
   placeNarrativeBlock,
   placeStandardDetail,
   standardDetails,
@@ -3733,5 +3740,15 @@ export const civil = {
     options?: CivilPlaceNarrativeBlockOptions,
   ): CivilPlacedNarrativeBlock {
     return placeNarrativeBlock(ctx, sheet, at, narrativeId, options);
+  },
+
+  /** Runs USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever or anchored (free-earth support) sheet pile wall embedment, bending moment, tieback force, section modulus, and hydraulic piping calculation (`civil.sheet_pile_wall`). Read-only. */
+  sheetPileWall(ctx: ScriptContext, spec: CivilSheetPileWallSpec): RunResult {
+    return sheetPileWall(ctx, spec);
+  },
+
+  /** Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: "civil.sheet_pile_wall", options }`) for `documents.placeCalcBlock`. */
+  sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock {
+    return sheetPileWallBlock(spec);
   },
 };

@@ -9,13 +9,16 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.designMetrics`](#documentsdesignmetrics): Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind, optional cost, optional A1-A3 embodied carbon, and the latest recorded energy run with explicit current/stale freshness. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. carbon: your private CarbonFactorSourceDef ({ id, name, version, factors() }); absent, carbon reads not_bound in words, and uncovered materials or elements are named in notEstimated, never counted as zero.
 - [`documents.designMetricsChange`](#documentsdesignmetricschange): What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind, cost, and A1-A3 embodied carbon.
 - [`documents.designMetricsSchedule`](#documentsdesignmetricsschedule): Create a live design metrics schedule view, read from the model each time it prints: gross area total, by use and by level, the floors left out with their ids, and the most common element kinds.
-- [`documents.assetRegisterSchedule`](#documentsassetregisterschedule): Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks (plus live selection, lead time, cut sheet, stage, need-by and order-by columns when includeProcurement is enabled).
+- [`documents.assetRegisterSchedule`](#documentsassetregisterschedule): Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance, commissioning status (CX STATUS) and what each row lacks (plus live selection, lead time, cut sheet, stage, need-by and order-by columns when includeProcurement is enabled).
 - [`documents.checklist`](#documentschecklist): Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families, levels, construction stages and grid locations, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location, construction stage, grid location, recorded installStatus and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first).
 - [`documents.checklistSchedule`](#documentschecklistschedule): Create a live checklist schedule view from the same template: one row per element it takes, with tag, element, type, level, room and sheet (and grid when the template names grids), a box column per check to tick on paper or a tablet, and an initials / date column.
 - [`documents.checklistRollup`](#documentschecklistrollup): Inspection checklist rollup overall, by level, by construction stage, and by level × stage: expands a ChecklistTemplate over the model and counts total elements, total checks (elements × items), installed, installedOnly, inspected, notStarted, notInspected, unreadable, percentInstalled and percentInspected from each element's recorded installStatus (schedule.setInstallStatus).
 - [`documents.checklistRollupBlock`](#documentschecklistrollupblock): A live inspection checklist rollup block for a sheet (Showcase G-968): pass { template, on? } and hand the returned template and options to documents.placeCalcBlock.
 - [`documents.commissioningChecklist`](#documentscommissioningchecklist): Commissioning checklist for any equipment from supplied templates (never bundled).
+- [`documents.recordCommissioningResult`](#documentsrecordcommissioningresult): Record or update a commissioning field test result on a placed part's step through the normal edit spine (one undo step, synced, merged, in history).
+- [`documents.commissioningSummary`](#documentscommissioningsummary): Commissioning progress summary grouped by system: rolls up covered equipment and applicable checklist steps by each connected run system (mep_system) and served-from supply link (service_link), plus an explicit "Unassigned" bucket for equipment linked to no system (never drops unlinked units).
 - [`documents.commissioningChecklistBlock`](#documentscommissioningchecklistblock): A live commissioning checklist for a sheet (Showcase M-710).
+- [`documents.commissioningSummaryBlock`](#documentscommissioningsummaryblock): A live commissioning summary by system for a sheet (Showcase M-713).
 - [`documents.proposeInstallSequence`](#documentsproposeinstallsequence): Propose a deterministic, connection-based step-by-step install order for an assembly (supports and hosts before primary units and main runs, branches and fittings after mains, terminals last) for human review.
 - [`documents.installSequence`](#documentsinstallsequence): Read an assembly's install sequence against the model.
 - [`documents.installSheet`](#documentsinstallsheet): One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction, optional live inspection checkpoint status from #2286, and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing, unreadable and broken checkpoint links) and, unless pictures: false, one isometric per step showing the assembly once that step is done: what earlier steps put in is greyed (halftone), the step's own elements are in ink and hatched (`hatchedElementIds`, so they read on a black and white print) and later steps are hidden.
@@ -167,6 +170,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.layoutPointsSheet`](#documentslayoutpointssheet): Create a live field layout sheet on one level pairing a floor plan with crosshair point markers and collision-free point name labels alongside a live coordinate table (POINT, CODE, NORTHING, EASTING, ELEV. plus survey basis and model revision footer).
 - [`documents.bcfTopics`](#documentsbcftopics): Preview one BCF 3.0 topic per question with its status, public discussion, assumptions, drawing references, pinned coordinates, subject elements and first saved 3D camera.
 - [`documents.bcfFindingTopics`](#documentsbcffindingtopics): Preview one BCF 3.0 topic per check finding (from checks.clashes, 1 to 500) without writing it: title from the finding's message, type Clash, Clearance or Issue by its rule, status Open, its severity as the priority (Error, Warning, Info) and its rule as a label.
+- [`documents.anonymisedFacts`](#documentsanonymisedfacts): Generate a strictly local, read-only anonymised model fact sheet (`schema: "mutinybim-anonymised-facts/1"`) with coarse area, storey, assembly, element-class, optional site EUI, and optional lint-severity bands — never transmitting anything anywhere.
 - [`documents.metricsPackage`](#documentsmetricspackage): Compute an agreed metric set (plus optional attached structured sections such as the design value ledger via `designValue` or `sections`) on the saved revision the script opened, for performance-based or integrated-delivery contracts.
 - [`documents.metricsSeries`](#documentsmetricsseries): Evaluate an agreed metric set across an ordered list of saved versions (milestones) of this model, computing per-metric deltas and percentChange between consecutive milestones with a canonical sha512 digest.
 - [`documents.verifySignedMetricsPackage`](#documentsverifysignedmetricspackage): Verify a formally signed metrics package or metrics milestone series against its ML-DSA-87 (or CNSA 1.0 interim P-384 + host ML-DSA-87 counter-signature) report manifest and signature envelope from the #2294 record-set signing flow.
@@ -625,13 +629,13 @@ export default defineScript({
 
 ## documents.assetRegisterSchedule
 
-Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks (plus live selection, lead time, cut sheet, stage, need-by and order-by columns when includeProcurement is enabled). A value the model doesn't hold prints MISSING; the grand total counts the gaps. Prints the same rows as schedule.assetRegister and reads back with documents.scheduleRows. Returns the view id.
+Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance, commissioning status (CX STATUS) and what each row lacks (plus live selection, lead time, cut sheet, stage, need-by and order-by columns when includeProcurement is enabled). A value the model doesn't hold prints MISSING; the grand total counts the gaps. Prints the same rows as schedule.assetRegister and reads back with documents.scheduleRows. Returns the view id.
 
 ```ts
 assetRegisterSchedule(ctx: ScriptContext, input?: AssetRegisterReadOptions & { name?: string; id?: string }): string
 ```
 
-Topics: asset register, schedule, handover, cobie, warranty, maintenance, equipment list, procurement
+Topics: asset register, schedule, handover, cobie, warranty, maintenance, equipment list, procurement, commissioning status
 
 <details><summary>Example script</summary>
 
@@ -1299,37 +1303,30 @@ export default defineScript({
 
 ## documents.commissioningChecklist
 
-Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps. Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Also lists parts whose type is missing, parts not placed, named ids not in the model and named ids no template takes. Reads part and part_type in full. Read only.
+Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps (with optional default tolerance). Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read live from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Any recorded field test result (documents.recordCommissioningResult) is evaluated live against the current design target and tolerance, returning deviation, deviationPercent, withinTolerance, and passConflictsWithTolerance when a recorded pass is out of tolerance. Reads part and part_type in full.
 
 ```ts
 commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist
 ```
 
-Topics: commissioning, commissioning checklist, functional test, prefunctional, start-up, fan, pump, design target, airflow at design, equipment checklist, handover
+Topics: commissioning, commissioning checklist, functional test, prefunctional, start-up, fan, pump, design target, airflow at design, equipment checklist, handover, measured, tolerance, deviation
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Commissioning checklists for a fan and a pump, read from the model.
+ * Commissioning checklists, field test results, system summary and asset
+ * register handover for fans and a pump, read live from the model.
  *
  * The script places two exhaust fans and a pump, each with design values on
- * its type. It then reads a checklist from two supplied templates: one for
- * fans, one for pumps. A template names the equipment it is for and its
- * steps. A step drops out by what the unit has: EF-2 has no controls
- * connector, so its fan proof step drops out, and the pump has no drive
- * stated, so its drive speed step drops out. Each dropped step is listed with
- * the reason.
- *
- * A step can name the design value it checks against. The row shows that
- * target read from the model: the unit's own value, else its type's, and
- * where it came from. EF-2's static pressure isn't in the model, so its row
- * says MISSING instead of guessing. The pump head is stated with no unit, so
- * the row shows the value but says the unit is not confirmed.
- *
- * Last, it places the fan checklist on a new sheet as a live block: the block
- * stores the template and reads the model each time the sheet draws.
+ * its type. It records illustrative field commissioning results (a passing
+ * airflow measurement within +/-10% tolerance on EF-1 and a failing out-of-
+ * tolerance flow measurement on P-1), reads the checklist with live target,
+ * deviation and tolerance comparisons, reads the commissioning summary grouped
+ * by system (with unlinked units explicitly in "Unassigned"), checks the
+ * rolled-up commissioning status in `schedule.assetRegister`, and places live
+ * checklist and summary blocks on sheets.
  *
  * The templates and values are illustrative only. They are not any
  * commissioning guideline's form or any manufacturer's data.
@@ -1337,7 +1334,7 @@ Topics: commissioning, commissioning checklist, functional test, prefunctional, 
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- commissioning-checklist`.
  */
-import { building, defineScript, documents, equipment, parts, units, type CommissioningTemplate } from "@permitzip/bim-script";
+import { building, defineScript, documents, equipment, parts, schedule, units, type CommissioningTemplate } from "@permitzip/bim-script";
 
 const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
 
@@ -1348,8 +1345,8 @@ const FAN: CommissioningTemplate = {
     { key: "installed", text: "Fan installed, supports and vibration isolation in place" },
     { key: "duct", text: "Inlet and outlet duct connections complete", when: [{ connector: "duct" }] },
     { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
-    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" } },
-    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" } },
+    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" }, tolerance: { percent: 5 } },
+    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" }, tolerance: { percent: 10 } },
     { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
     { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
   ],
@@ -1361,7 +1358,7 @@ const PUMP: CommissioningTemplate = {
   steps: [
     { key: "installed", text: "Pump installed and aligned, isolation valves open" },
     { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
-    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" } },
+    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" }, tolerance: { percent: 10 } },
     { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
     { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
   ],
@@ -1369,9 +1366,9 @@ const PUMP: CommissioningTemplate = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "part", "part_type", "sheet"] },
+  reads: { levels: true, kinds: ["level", "space", "room", "part", "part_type", "run_segment", "run_fitting", "mep_system", "service_link", "sheet"] },
   parameters: {},
-  notes: { publicNote: "Worked example: commissioning checklists for a fan and a pump, with design targets read from the model, and a live checklist block." },
+  notes: { publicNote: "Worked example: commissioning checklists, recorded field results with target/tolerance comparison, system summary, asset register status, and live blocks." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
 
@@ -1402,23 +1399,352 @@ export default defineScript({
       { typeId: "example.fan-75", definition: small.build() },
       { typeId: "example.pump", definition: pump.build() },
     ] });
-    equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
+    const ef1 = equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
     equipment.place(ctx, { level, type: "example.fan-75", at: at(3000, 1000), mark: "EF-2" });
-    equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+    const p1 = equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+
+    // Record field results: EF-1 passes within +/-10% tolerance; P-1 fails out of tolerance.
+    documents.recordCommissioningResult(ctx, {
+      element: ef1.id, templateId: FAN.id, stepKey: "airflow", status: "pass",
+      measured: 295, unit: "cfm", tolerance: { percent: 10 },
+      recordedBy: "TAB Crew (illustrative)", recordedOn: "2026-12-28",
+    });
+    documents.recordCommissioningResult(ctx, {
+      element: p1.id, templateId: PUMP.id, stepKey: "flow", status: "fail",
+      measured: 3.5, unit: "gpm", tolerance: { percent: 10 },
+      recordedBy: "Cx Agent (illustrative)", recordedOn: "2026-12-28", note: "Strainer partially clogged",
+    });
 
     const cx = documents.commissioningChecklist(ctx, { templates: [FAN, PUMP] });
     ctx.report("Checklist", cx.rows.map((r) => ({
       unit: r.mark, step: r.step.text, target: r.target ? `${r.target.value}${r.target.unit ? " " + r.target.unit : ""}` : null,
-      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null, ...(r.reason ? { reason: r.reason } : {}),
+      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null,
+      ...(r.result ? { result: r.result.status, measured: r.result.measured, deviation: r.result.deviation, withinTolerance: r.result.withinTolerance } : {}),
+      ...(r.reason ? { reason: r.reason } : {}),
     })));
     ctx.report("Steps that dropped out", cx.skipped.map((s) => `${s.mark}: ${s.step} (${s.because})`));
-    ctx.report("Counts", cx.counts);
+    ctx.report("Counts", { ...cx.counts, ...cx.resultCounts });
 
-    // The fan checklist as a live block on a sheet.
-    const block = documents.commissioningChecklistBlock({ template: FAN });
+    // Commissioning summary grouped by system (unlinked equipment appears in Unassigned).
+    const summary = documents.commissioningSummary(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Summary by system", summary.systems.map((g) => ({
+      system: g.systemName, units: g.equipmentCount, steps: g.totalSteps,
+      passed: g.passed, failed: g.failed, outOfTolerance: g.outOfTolerance, notTested: g.notTested, completionPercent: g.completionPercent,
+    })));
+
+    // Commissioning completion status passed into the asset register.
+    const assets = schedule.assetRegister(ctx, { commissioningTemplates: [FAN, PUMP] });
+    ctx.report("Asset register commissioning", assets.rows.map((r) => ({
+      mark: r.mark, commissioningStatus: r.commissioningStatus, ...r.commissioning,
+    })));
+
+    // Live checklist and summary blocks on sheets.
+    const checklistBlock = documents.commissioningChecklistBlock({ template: FAN });
+    const summaryBlock = documents.commissioningSummaryBlock({ templates: [FAN, PUMP] });
     const sheet = documents.sheet(ctx, { number: "M-712", name: "FAN COMMISSIONING CHECKLIST (LIVE)" });
-    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: block.options, textSize: units.mm(2.2) });
-    ctx.label("Commissioning checklists for two fans and a pump, and a live fan checklist on M-712");
+    documents.placeCalcBlock(ctx, sheet, checklistBlock.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: checklistBlock.options, textSize: units.mm(2.0) });
+    documents.placeCalcBlock(ctx, sheet, summaryBlock.template, { x: units.mm(19), y: units.mm(155) }, { title: "COMMISSIONING SUMMARY BY SYSTEM (LIVE)", options: summaryBlock.options, textSize: units.mm(2.0) });
+    ctx.label("Commissioning checklists, test results, system summary and live blocks on M-712");
+  },
+});
+```
+
+</details>
+
+## documents.recordCommissioningResult
+
+Record or update a commissioning field test result on a placed part's step through the normal edit spine (one undo step, synced, merged, in history). Takes element (part id or unique mark), templateId, stepKey, status (pass | fail | not_tested), and optional measured value + unit, tolerance ({ percent } or { absolute, unit? }), recordedBy, recordedOn (YYYY-MM-DD), and note. Does not modify design values: design targets remain live and deviation / withinTolerance / passConflictsWithTolerance are evaluated whenever the checklist or summary is read or drawn. Passing status: "not_tested" with no other fields clears the step's stored result.
+
+```ts
+recordCommissioningResult(ctx: ScriptContext, input: CommissioningResultInput): { readonly elementId: string }
+```
+
+Topics: commissioning, record commissioning result, commissioning result, test result, measured, pass, fail, deviation, acceptable range, functional test, field test, balancing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Commissioning checklists, field test results, system summary and asset
+ * register handover for fans and a pump, read live from the model.
+ *
+ * The script places two exhaust fans and a pump, each with design values on
+ * its type. It records illustrative field commissioning results (a passing
+ * airflow measurement within +/-10% tolerance on EF-1 and a failing out-of-
+ * tolerance flow measurement on P-1), reads the checklist with live target,
+ * deviation and tolerance comparisons, reads the commissioning summary grouped
+ * by system (with unlinked units explicitly in "Unassigned"), checks the
+ * rolled-up commissioning status in `schedule.assetRegister`, and places live
+ * checklist and summary blocks on sheets.
+ *
+ * The templates and values are illustrative only. They are not any
+ * commissioning guideline's form or any manufacturer's data.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- commissioning-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, schedule, units, type CommissioningTemplate } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+const FAN: CommissioningTemplate = {
+  id: "example.fan", label: "Fan functional checklist",
+  applies: { categories: ["mechanical_equipment"], families: ["Example exhaust fan"] },
+  steps: [
+    { key: "installed", text: "Fan installed, supports and vibration isolation in place" },
+    { key: "duct", text: "Inlet and outlet duct connections complete", when: [{ connector: "duct" }] },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
+    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" }, tolerance: { percent: 5 } },
+    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" }, tolerance: { percent: 10 } },
+    { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
+    { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
+  ],
+};
+
+const PUMP: CommissioningTemplate = {
+  id: "example.pump", label: "Pump functional checklist",
+  applies: { families: ["Example circulating pump"] },
+  steps: [
+    { key: "installed", text: "Pump installed and aligned, isolation valves open" },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
+    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" }, tolerance: { percent: 10 } },
+    { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
+    { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "space", "room", "part", "part_type", "run_segment", "run_fitting", "mep_system", "service_link", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: commissioning checklists, recorded field results with target/tolerance comparison, system summary, asset register status, and live blocks." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    const fan = (typeName: string, cfm: number, controls: boolean) => {
+      const p = parts.part("Example exhaust fan", { category: "mechanical_equipment", type: typeName });
+      p.box({ length: units.mm(600), width: units.mm(500), height: units.mm(400) });
+      p.param("exhaust_cfm", { label: "Exhaust airflow", value: cfm, unit: "cfm" });
+      p.param("voltage", { label: "Voltage", value: 120, unit: "v" });
+      p.connector("front", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: units.mm(200) });
+      p.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+      if (controls) p.connector("top", { id: "proof", label: "Fan proof", domain: "electrical", systemKind: "electrical.controls", shape: "none", offset: [units.mm(100), units.mm(0)] });
+      return p;
+    };
+    const big = fan("300 cfm with controls, illustrative", 300, true);
+    // EF-1 states its static pressure; EF-2 doesn't, so its row says MISSING.
+    big.param("static_pressure", { label: "External static pressure", value: 0.5, unit: "in_wc" });
+    const small = fan("75 cfm, illustrative", 75, false);
+
+    const pump = parts.part("Example circulating pump", { category: "pipe_accessory", type: "Inline, illustrative" });
+    pump.box({ length: units.mm(400), width: units.mm(300), height: units.mm(300) });
+    pump.param("pump_rated_gpm", { label: "Rated flow", value: 5, unit: "gpm" });
+    // Stated with no unit: the checklist shows 12 but says ft is not confirmed.
+    pump.param("pump_rated_head_ft", { label: "Rated head (ft)", value: 12 });
+    pump.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fan-300", definition: big.build() },
+      { typeId: "example.fan-75", definition: small.build() },
+      { typeId: "example.pump", definition: pump.build() },
+    ] });
+    const ef1 = equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
+    equipment.place(ctx, { level, type: "example.fan-75", at: at(3000, 1000), mark: "EF-2" });
+    const p1 = equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+
+    // Record field results: EF-1 passes within +/-10% tolerance; P-1 fails out of tolerance.
+    documents.recordCommissioningResult(ctx, {
+      element: ef1.id, templateId: FAN.id, stepKey: "airflow", status: "pass",
+      measured: 295, unit: "cfm", tolerance: { percent: 10 },
+      recordedBy: "TAB Crew (illustrative)", recordedOn: "2026-12-28",
+    });
+    documents.recordCommissioningResult(ctx, {
+      element: p1.id, templateId: PUMP.id, stepKey: "flow", status: "fail",
+      measured: 3.5, unit: "gpm", tolerance: { percent: 10 },
+      recordedBy: "Cx Agent (illustrative)", recordedOn: "2026-12-28", note: "Strainer partially clogged",
+    });
+
+    const cx = documents.commissioningChecklist(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Checklist", cx.rows.map((r) => ({
+      unit: r.mark, step: r.step.text, target: r.target ? `${r.target.value}${r.target.unit ? " " + r.target.unit : ""}` : null,
+      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null,
+      ...(r.result ? { result: r.result.status, measured: r.result.measured, deviation: r.result.deviation, withinTolerance: r.result.withinTolerance } : {}),
+      ...(r.reason ? { reason: r.reason } : {}),
+    })));
+    ctx.report("Steps that dropped out", cx.skipped.map((s) => `${s.mark}: ${s.step} (${s.because})`));
+    ctx.report("Counts", { ...cx.counts, ...cx.resultCounts });
+
+    // Commissioning summary grouped by system (unlinked equipment appears in Unassigned).
+    const summary = documents.commissioningSummary(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Summary by system", summary.systems.map((g) => ({
+      system: g.systemName, units: g.equipmentCount, steps: g.totalSteps,
+      passed: g.passed, failed: g.failed, outOfTolerance: g.outOfTolerance, notTested: g.notTested, completionPercent: g.completionPercent,
+    })));
+
+    // Commissioning completion status passed into the asset register.
+    const assets = schedule.assetRegister(ctx, { commissioningTemplates: [FAN, PUMP] });
+    ctx.report("Asset register commissioning", assets.rows.map((r) => ({
+      mark: r.mark, commissioningStatus: r.commissioningStatus, ...r.commissioning,
+    })));
+
+    // Live checklist and summary blocks on sheets.
+    const checklistBlock = documents.commissioningChecklistBlock({ template: FAN });
+    const summaryBlock = documents.commissioningSummaryBlock({ templates: [FAN, PUMP] });
+    const sheet = documents.sheet(ctx, { number: "M-712", name: "FAN COMMISSIONING CHECKLIST (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, checklistBlock.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: checklistBlock.options, textSize: units.mm(2.0) });
+    documents.placeCalcBlock(ctx, sheet, summaryBlock.template, { x: units.mm(19), y: units.mm(155) }, { title: "COMMISSIONING SUMMARY BY SYSTEM (LIVE)", options: summaryBlock.options, textSize: units.mm(2.0) });
+    ctx.label("Commissioning checklists, test results, system summary and live blocks on M-712");
+  },
+});
+```
+
+</details>
+
+## documents.commissioningSummary
+
+Commissioning progress summary grouped by system: rolls up covered equipment and applicable checklist steps by each connected run system (mep_system) and served-from supply link (service_link), plus an explicit "Unassigned" bucket for equipment linked to no system (never drops unlinked units). Reports per system: equipmentCount, totalSteps, passed, failed, outOfTolerance, passToleranceConflicts, notTested, and completionPercent ((passed + failed) / totalSteps * 100 — pure tested-step counts, never a fabricated pass grade). Also returns unique totals across all covered equipment. Reads part, part_type, run_segment, run_fitting, mep_system and service_link in full.
+
+```ts
+commissioningSummary(ctx: ScriptContext, options: CommissioningSummaryReadOptions): CommissioningSystemSummary
+```
+
+Topics: commissioning, commissioning summary, commissioning by system, system summary, system readiness, unassigned, completion, out of tolerance, functional test, handover, progress
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Commissioning checklists, field test results, system summary and asset
+ * register handover for fans and a pump, read live from the model.
+ *
+ * The script places two exhaust fans and a pump, each with design values on
+ * its type. It records illustrative field commissioning results (a passing
+ * airflow measurement within +/-10% tolerance on EF-1 and a failing out-of-
+ * tolerance flow measurement on P-1), reads the checklist with live target,
+ * deviation and tolerance comparisons, reads the commissioning summary grouped
+ * by system (with unlinked units explicitly in "Unassigned"), checks the
+ * rolled-up commissioning status in `schedule.assetRegister`, and places live
+ * checklist and summary blocks on sheets.
+ *
+ * The templates and values are illustrative only. They are not any
+ * commissioning guideline's form or any manufacturer's data.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- commissioning-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, schedule, units, type CommissioningTemplate } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+const FAN: CommissioningTemplate = {
+  id: "example.fan", label: "Fan functional checklist",
+  applies: { categories: ["mechanical_equipment"], families: ["Example exhaust fan"] },
+  steps: [
+    { key: "installed", text: "Fan installed, supports and vibration isolation in place" },
+    { key: "duct", text: "Inlet and outlet duct connections complete", when: [{ connector: "duct" }] },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
+    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" }, tolerance: { percent: 5 } },
+    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" }, tolerance: { percent: 10 } },
+    { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
+    { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
+  ],
+};
+
+const PUMP: CommissioningTemplate = {
+  id: "example.pump", label: "Pump functional checklist",
+  applies: { families: ["Example circulating pump"] },
+  steps: [
+    { key: "installed", text: "Pump installed and aligned, isolation valves open" },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
+    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" }, tolerance: { percent: 10 } },
+    { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
+    { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "space", "room", "part", "part_type", "run_segment", "run_fitting", "mep_system", "service_link", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: commissioning checklists, recorded field results with target/tolerance comparison, system summary, asset register status, and live blocks." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    const fan = (typeName: string, cfm: number, controls: boolean) => {
+      const p = parts.part("Example exhaust fan", { category: "mechanical_equipment", type: typeName });
+      p.box({ length: units.mm(600), width: units.mm(500), height: units.mm(400) });
+      p.param("exhaust_cfm", { label: "Exhaust airflow", value: cfm, unit: "cfm" });
+      p.param("voltage", { label: "Voltage", value: 120, unit: "v" });
+      p.connector("front", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: units.mm(200) });
+      p.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+      if (controls) p.connector("top", { id: "proof", label: "Fan proof", domain: "electrical", systemKind: "electrical.controls", shape: "none", offset: [units.mm(100), units.mm(0)] });
+      return p;
+    };
+    const big = fan("300 cfm with controls, illustrative", 300, true);
+    // EF-1 states its static pressure; EF-2 doesn't, so its row says MISSING.
+    big.param("static_pressure", { label: "External static pressure", value: 0.5, unit: "in_wc" });
+    const small = fan("75 cfm, illustrative", 75, false);
+
+    const pump = parts.part("Example circulating pump", { category: "pipe_accessory", type: "Inline, illustrative" });
+    pump.box({ length: units.mm(400), width: units.mm(300), height: units.mm(300) });
+    pump.param("pump_rated_gpm", { label: "Rated flow", value: 5, unit: "gpm" });
+    // Stated with no unit: the checklist shows 12 but says ft is not confirmed.
+    pump.param("pump_rated_head_ft", { label: "Rated head (ft)", value: 12 });
+    pump.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fan-300", definition: big.build() },
+      { typeId: "example.fan-75", definition: small.build() },
+      { typeId: "example.pump", definition: pump.build() },
+    ] });
+    const ef1 = equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
+    equipment.place(ctx, { level, type: "example.fan-75", at: at(3000, 1000), mark: "EF-2" });
+    const p1 = equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+
+    // Record field results: EF-1 passes within +/-10% tolerance; P-1 fails out of tolerance.
+    documents.recordCommissioningResult(ctx, {
+      element: ef1.id, templateId: FAN.id, stepKey: "airflow", status: "pass",
+      measured: 295, unit: "cfm", tolerance: { percent: 10 },
+      recordedBy: "TAB Crew (illustrative)", recordedOn: "2026-12-28",
+    });
+    documents.recordCommissioningResult(ctx, {
+      element: p1.id, templateId: PUMP.id, stepKey: "flow", status: "fail",
+      measured: 3.5, unit: "gpm", tolerance: { percent: 10 },
+      recordedBy: "Cx Agent (illustrative)", recordedOn: "2026-12-28", note: "Strainer partially clogged",
+    });
+
+    const cx = documents.commissioningChecklist(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Checklist", cx.rows.map((r) => ({
+      unit: r.mark, step: r.step.text, target: r.target ? `${r.target.value}${r.target.unit ? " " + r.target.unit : ""}` : null,
+      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null,
+      ...(r.result ? { result: r.result.status, measured: r.result.measured, deviation: r.result.deviation, withinTolerance: r.result.withinTolerance } : {}),
+      ...(r.reason ? { reason: r.reason } : {}),
+    })));
+    ctx.report("Steps that dropped out", cx.skipped.map((s) => `${s.mark}: ${s.step} (${s.because})`));
+    ctx.report("Counts", { ...cx.counts, ...cx.resultCounts });
+
+    // Commissioning summary grouped by system (unlinked equipment appears in Unassigned).
+    const summary = documents.commissioningSummary(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Summary by system", summary.systems.map((g) => ({
+      system: g.systemName, units: g.equipmentCount, steps: g.totalSteps,
+      passed: g.passed, failed: g.failed, outOfTolerance: g.outOfTolerance, notTested: g.notTested, completionPercent: g.completionPercent,
+    })));
+
+    // Commissioning completion status passed into the asset register.
+    const assets = schedule.assetRegister(ctx, { commissioningTemplates: [FAN, PUMP] });
+    ctx.report("Asset register commissioning", assets.rows.map((r) => ({
+      mark: r.mark, commissioningStatus: r.commissioningStatus, ...r.commissioning,
+    })));
+
+    // Live checklist and summary blocks on sheets.
+    const checklistBlock = documents.commissioningChecklistBlock({ template: FAN });
+    const summaryBlock = documents.commissioningSummaryBlock({ templates: [FAN, PUMP] });
+    const sheet = documents.sheet(ctx, { number: "M-712", name: "FAN COMMISSIONING CHECKLIST (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, checklistBlock.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: checklistBlock.options, textSize: units.mm(2.0) });
+    documents.placeCalcBlock(ctx, sheet, summaryBlock.template, { x: units.mm(19), y: units.mm(155) }, { title: "COMMISSIONING SUMMARY BY SYSTEM (LIVE)", options: summaryBlock.options, textSize: units.mm(2.0) });
+    ctx.label("Commissioning checklists, test results, system summary and live blocks on M-712");
   },
 });
 ```
@@ -1427,7 +1753,7 @@ export default defineScript({
 
 ## documents.commissioningChecklistBlock
 
-A live commissioning checklist for a sheet (Showcase M-710). Pass one template and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores the template and reads the model each time the sheet draws or prints: which parts it takes, which steps drop out and each design target, so a changed value, a retyped or deleted part, or an undo, changes the print.
+A live commissioning checklist for a sheet (Showcase M-710). Pass one template and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores the template and reads the model each time the sheet draws or prints: which parts it takes, which steps drop out, each live design target, and any recorded field measurements, deviations, tolerance pass/fail and pass/tolerance conflicts.
 
 ```ts
 commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock
@@ -1440,24 +1766,17 @@ Topics: commissioning, commissioning checklist, live block, calc block, sheet, p
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Commissioning checklists for a fan and a pump, read from the model.
+ * Commissioning checklists, field test results, system summary and asset
+ * register handover for fans and a pump, read live from the model.
  *
  * The script places two exhaust fans and a pump, each with design values on
- * its type. It then reads a checklist from two supplied templates: one for
- * fans, one for pumps. A template names the equipment it is for and its
- * steps. A step drops out by what the unit has: EF-2 has no controls
- * connector, so its fan proof step drops out, and the pump has no drive
- * stated, so its drive speed step drops out. Each dropped step is listed with
- * the reason.
- *
- * A step can name the design value it checks against. The row shows that
- * target read from the model: the unit's own value, else its type's, and
- * where it came from. EF-2's static pressure isn't in the model, so its row
- * says MISSING instead of guessing. The pump head is stated with no unit, so
- * the row shows the value but says the unit is not confirmed.
- *
- * Last, it places the fan checklist on a new sheet as a live block: the block
- * stores the template and reads the model each time the sheet draws.
+ * its type. It records illustrative field commissioning results (a passing
+ * airflow measurement within +/-10% tolerance on EF-1 and a failing out-of-
+ * tolerance flow measurement on P-1), reads the checklist with live target,
+ * deviation and tolerance comparisons, reads the commissioning summary grouped
+ * by system (with unlinked units explicitly in "Unassigned"), checks the
+ * rolled-up commissioning status in `schedule.assetRegister`, and places live
+ * checklist and summary blocks on sheets.
  *
  * The templates and values are illustrative only. They are not any
  * commissioning guideline's form or any manufacturer's data.
@@ -1465,7 +1784,7 @@ Topics: commissioning, commissioning checklist, live block, calc block, sheet, p
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- commissioning-checklist`.
  */
-import { building, defineScript, documents, equipment, parts, units, type CommissioningTemplate } from "@permitzip/bim-script";
+import { building, defineScript, documents, equipment, parts, schedule, units, type CommissioningTemplate } from "@permitzip/bim-script";
 
 const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
 
@@ -1476,8 +1795,8 @@ const FAN: CommissioningTemplate = {
     { key: "installed", text: "Fan installed, supports and vibration isolation in place" },
     { key: "duct", text: "Inlet and outlet duct connections complete", when: [{ connector: "duct" }] },
     { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
-    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" } },
-    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" } },
+    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" }, tolerance: { percent: 5 } },
+    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" }, tolerance: { percent: 10 } },
     { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
     { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
   ],
@@ -1489,7 +1808,7 @@ const PUMP: CommissioningTemplate = {
   steps: [
     { key: "installed", text: "Pump installed and aligned, isolation valves open" },
     { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
-    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" } },
+    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" }, tolerance: { percent: 10 } },
     { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
     { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
   ],
@@ -1497,9 +1816,9 @@ const PUMP: CommissioningTemplate = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "part", "part_type", "sheet"] },
+  reads: { levels: true, kinds: ["level", "space", "room", "part", "part_type", "run_segment", "run_fitting", "mep_system", "service_link", "sheet"] },
   parameters: {},
-  notes: { publicNote: "Worked example: commissioning checklists for a fan and a pump, with design targets read from the model, and a live checklist block." },
+  notes: { publicNote: "Worked example: commissioning checklists, recorded field results with target/tolerance comparison, system summary, asset register status, and live blocks." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
 
@@ -1530,23 +1849,202 @@ export default defineScript({
       { typeId: "example.fan-75", definition: small.build() },
       { typeId: "example.pump", definition: pump.build() },
     ] });
-    equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
+    const ef1 = equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
     equipment.place(ctx, { level, type: "example.fan-75", at: at(3000, 1000), mark: "EF-2" });
-    equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+    const p1 = equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+
+    // Record field results: EF-1 passes within +/-10% tolerance; P-1 fails out of tolerance.
+    documents.recordCommissioningResult(ctx, {
+      element: ef1.id, templateId: FAN.id, stepKey: "airflow", status: "pass",
+      measured: 295, unit: "cfm", tolerance: { percent: 10 },
+      recordedBy: "TAB Crew (illustrative)", recordedOn: "2026-12-28",
+    });
+    documents.recordCommissioningResult(ctx, {
+      element: p1.id, templateId: PUMP.id, stepKey: "flow", status: "fail",
+      measured: 3.5, unit: "gpm", tolerance: { percent: 10 },
+      recordedBy: "Cx Agent (illustrative)", recordedOn: "2026-12-28", note: "Strainer partially clogged",
+    });
 
     const cx = documents.commissioningChecklist(ctx, { templates: [FAN, PUMP] });
     ctx.report("Checklist", cx.rows.map((r) => ({
       unit: r.mark, step: r.step.text, target: r.target ? `${r.target.value}${r.target.unit ? " " + r.target.unit : ""}` : null,
-      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null, ...(r.reason ? { reason: r.reason } : {}),
+      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null,
+      ...(r.result ? { result: r.result.status, measured: r.result.measured, deviation: r.result.deviation, withinTolerance: r.result.withinTolerance } : {}),
+      ...(r.reason ? { reason: r.reason } : {}),
     })));
     ctx.report("Steps that dropped out", cx.skipped.map((s) => `${s.mark}: ${s.step} (${s.because})`));
-    ctx.report("Counts", cx.counts);
+    ctx.report("Counts", { ...cx.counts, ...cx.resultCounts });
 
-    // The fan checklist as a live block on a sheet.
-    const block = documents.commissioningChecklistBlock({ template: FAN });
+    // Commissioning summary grouped by system (unlinked equipment appears in Unassigned).
+    const summary = documents.commissioningSummary(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Summary by system", summary.systems.map((g) => ({
+      system: g.systemName, units: g.equipmentCount, steps: g.totalSteps,
+      passed: g.passed, failed: g.failed, outOfTolerance: g.outOfTolerance, notTested: g.notTested, completionPercent: g.completionPercent,
+    })));
+
+    // Commissioning completion status passed into the asset register.
+    const assets = schedule.assetRegister(ctx, { commissioningTemplates: [FAN, PUMP] });
+    ctx.report("Asset register commissioning", assets.rows.map((r) => ({
+      mark: r.mark, commissioningStatus: r.commissioningStatus, ...r.commissioning,
+    })));
+
+    // Live checklist and summary blocks on sheets.
+    const checklistBlock = documents.commissioningChecklistBlock({ template: FAN });
+    const summaryBlock = documents.commissioningSummaryBlock({ templates: [FAN, PUMP] });
     const sheet = documents.sheet(ctx, { number: "M-712", name: "FAN COMMISSIONING CHECKLIST (LIVE)" });
-    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: block.options, textSize: units.mm(2.2) });
-    ctx.label("Commissioning checklists for two fans and a pump, and a live fan checklist on M-712");
+    documents.placeCalcBlock(ctx, sheet, checklistBlock.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: checklistBlock.options, textSize: units.mm(2.0) });
+    documents.placeCalcBlock(ctx, sheet, summaryBlock.template, { x: units.mm(19), y: units.mm(155) }, { title: "COMMISSIONING SUMMARY BY SYSTEM (LIVE)", options: summaryBlock.options, textSize: units.mm(2.0) });
+    ctx.label("Commissioning checklists, test results, system summary and live blocks on M-712");
+  },
+});
+```
+
+</details>
+
+## documents.commissioningSummaryBlock
+
+A live commissioning summary by system for a sheet (Showcase M-713). Pass template or templates and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores only the templates and reads covered equipment, connected systems, Unassigned equipment, and live pass/fail/out-of-tolerance counts each time the sheet draws or prints.
+
+```ts
+commissioningSummaryBlock(spec: CommissioningSummaryBlockSpec): CommissioningSummaryBlock
+```
+
+Topics: commissioning, commissioning summary, summary block, by system, live block, calc block, sheet, placeCalcBlock, M-713
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Commissioning checklists, field test results, system summary and asset
+ * register handover for fans and a pump, read live from the model.
+ *
+ * The script places two exhaust fans and a pump, each with design values on
+ * its type. It records illustrative field commissioning results (a passing
+ * airflow measurement within +/-10% tolerance on EF-1 and a failing out-of-
+ * tolerance flow measurement on P-1), reads the checklist with live target,
+ * deviation and tolerance comparisons, reads the commissioning summary grouped
+ * by system (with unlinked units explicitly in "Unassigned"), checks the
+ * rolled-up commissioning status in `schedule.assetRegister`, and places live
+ * checklist and summary blocks on sheets.
+ *
+ * The templates and values are illustrative only. They are not any
+ * commissioning guideline's form or any manufacturer's data.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- commissioning-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, schedule, units, type CommissioningTemplate } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+const FAN: CommissioningTemplate = {
+  id: "example.fan", label: "Fan functional checklist",
+  applies: { categories: ["mechanical_equipment"], families: ["Example exhaust fan"] },
+  steps: [
+    { key: "installed", text: "Fan installed, supports and vibration isolation in place" },
+    { key: "duct", text: "Inlet and outlet duct connections complete", when: [{ connector: "duct" }] },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
+    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" }, tolerance: { percent: 5 } },
+    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" }, tolerance: { percent: 10 } },
+    { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
+    { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
+  ],
+};
+
+const PUMP: CommissioningTemplate = {
+  id: "example.pump", label: "Pump functional checklist",
+  applies: { families: ["Example circulating pump"] },
+  steps: [
+    { key: "installed", text: "Pump installed and aligned, isolation valves open" },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
+    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" }, tolerance: { percent: 10 } },
+    { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
+    { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "space", "room", "part", "part_type", "run_segment", "run_fitting", "mep_system", "service_link", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: commissioning checklists, recorded field results with target/tolerance comparison, system summary, asset register status, and live blocks." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    const fan = (typeName: string, cfm: number, controls: boolean) => {
+      const p = parts.part("Example exhaust fan", { category: "mechanical_equipment", type: typeName });
+      p.box({ length: units.mm(600), width: units.mm(500), height: units.mm(400) });
+      p.param("exhaust_cfm", { label: "Exhaust airflow", value: cfm, unit: "cfm" });
+      p.param("voltage", { label: "Voltage", value: 120, unit: "v" });
+      p.connector("front", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: units.mm(200) });
+      p.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+      if (controls) p.connector("top", { id: "proof", label: "Fan proof", domain: "electrical", systemKind: "electrical.controls", shape: "none", offset: [units.mm(100), units.mm(0)] });
+      return p;
+    };
+    const big = fan("300 cfm with controls, illustrative", 300, true);
+    // EF-1 states its static pressure; EF-2 doesn't, so its row says MISSING.
+    big.param("static_pressure", { label: "External static pressure", value: 0.5, unit: "in_wc" });
+    const small = fan("75 cfm, illustrative", 75, false);
+
+    const pump = parts.part("Example circulating pump", { category: "pipe_accessory", type: "Inline, illustrative" });
+    pump.box({ length: units.mm(400), width: units.mm(300), height: units.mm(300) });
+    pump.param("pump_rated_gpm", { label: "Rated flow", value: 5, unit: "gpm" });
+    // Stated with no unit: the checklist shows 12 but says ft is not confirmed.
+    pump.param("pump_rated_head_ft", { label: "Rated head (ft)", value: 12 });
+    pump.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fan-300", definition: big.build() },
+      { typeId: "example.fan-75", definition: small.build() },
+      { typeId: "example.pump", definition: pump.build() },
+    ] });
+    const ef1 = equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
+    equipment.place(ctx, { level, type: "example.fan-75", at: at(3000, 1000), mark: "EF-2" });
+    const p1 = equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+
+    // Record field results: EF-1 passes within +/-10% tolerance; P-1 fails out of tolerance.
+    documents.recordCommissioningResult(ctx, {
+      element: ef1.id, templateId: FAN.id, stepKey: "airflow", status: "pass",
+      measured: 295, unit: "cfm", tolerance: { percent: 10 },
+      recordedBy: "TAB Crew (illustrative)", recordedOn: "2026-12-28",
+    });
+    documents.recordCommissioningResult(ctx, {
+      element: p1.id, templateId: PUMP.id, stepKey: "flow", status: "fail",
+      measured: 3.5, unit: "gpm", tolerance: { percent: 10 },
+      recordedBy: "Cx Agent (illustrative)", recordedOn: "2026-12-28", note: "Strainer partially clogged",
+    });
+
+    const cx = documents.commissioningChecklist(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Checklist", cx.rows.map((r) => ({
+      unit: r.mark, step: r.step.text, target: r.target ? `${r.target.value}${r.target.unit ? " " + r.target.unit : ""}` : null,
+      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null,
+      ...(r.result ? { result: r.result.status, measured: r.result.measured, deviation: r.result.deviation, withinTolerance: r.result.withinTolerance } : {}),
+      ...(r.reason ? { reason: r.reason } : {}),
+    })));
+    ctx.report("Steps that dropped out", cx.skipped.map((s) => `${s.mark}: ${s.step} (${s.because})`));
+    ctx.report("Counts", { ...cx.counts, ...cx.resultCounts });
+
+    // Commissioning summary grouped by system (unlinked equipment appears in Unassigned).
+    const summary = documents.commissioningSummary(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Summary by system", summary.systems.map((g) => ({
+      system: g.systemName, units: g.equipmentCount, steps: g.totalSteps,
+      passed: g.passed, failed: g.failed, outOfTolerance: g.outOfTolerance, notTested: g.notTested, completionPercent: g.completionPercent,
+    })));
+
+    // Commissioning completion status passed into the asset register.
+    const assets = schedule.assetRegister(ctx, { commissioningTemplates: [FAN, PUMP] });
+    ctx.report("Asset register commissioning", assets.rows.map((r) => ({
+      mark: r.mark, commissioningStatus: r.commissioningStatus, ...r.commissioning,
+    })));
+
+    // Live checklist and summary blocks on sheets.
+    const checklistBlock = documents.commissioningChecklistBlock({ template: FAN });
+    const summaryBlock = documents.commissioningSummaryBlock({ templates: [FAN, PUMP] });
+    const sheet = documents.sheet(ctx, { number: "M-712", name: "FAN COMMISSIONING CHECKLIST (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, checklistBlock.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: checklistBlock.options, textSize: units.mm(2.0) });
+    documents.placeCalcBlock(ctx, sheet, summaryBlock.template, { x: units.mm(19), y: units.mm(155) }, { title: "COMMISSIONING SUMMARY BY SYSTEM (LIVE)", options: summaryBlock.options, textSize: units.mm(2.0) });
+    ctx.label("Commissioning checklists, test results, system summary and live blocks on M-712");
   },
 });
 ```
@@ -7622,6 +8120,41 @@ export default defineScript({
       ctx.report("BCF topics", documents.bcfFindingTopics(ctx, findings).map((t) => ({ topic: t.title, priority: t.priority, elements: t.elementIds, viewpoint: t.viewpoint?.aimedAt ?? t.viewpointProblem })));
       documents.exportModel(ctx, { format: "bcf", findings, fileName: "clashes.bcf" });
     }
+  },
+});
+```
+
+</details>
+
+## documents.anonymisedFacts
+
+Generate a strictly local, read-only anonymised model fact sheet (`schema: "mutinybim-anonymised-facts/1"`) with coarse area, storey, assembly, element-class, optional site EUI, and optional lint-severity bands — never transmitting anything anywhere. Lists every withheld category (`withheld`: geometry and coordinates, names and identities, site location and CRS, IDs and links, free text and notes, pricing and cost books, exact quantities) and runs a fail-closed re-identification risk check (`reidentificationRisk`: "low" or "refused"). Refuses stub/empty models, specific or non-allowlisted `region` strings (addresses, postal/ZIP codes, coordinates), non-allowlisted `buildingType` strings, megaprojects (>= 50,000 m²) or high-rises (>= 20 storeys) paired with a region, supertalls (>= 40 storeys), and large specialty typologies (healthcare/civic >= 10,000 m²) paired with a region — returning `facts: null`, `json: null`, `digest: null` and plain-language `refusalReasons` without echoing rejected inputs. When low risk, returns canonical pretty-printed `json` and its `sha384:` `digest`. Requires `reads: { all: true }`.
+
+```ts
+anonymisedFacts(ctx: ScriptContext, options?: AnonymisedFactsOptions): AnonymisedFactsReport
+```
+
+Topics: anonymised model facts, anonymized model facts, anonymised facts, anonymized facts, fact sheet, precedent facts, precedent benchmark, re-identification, reidentification, privacy, local only, withheld, coarse bands, opt-in sharing, sha384, documents.anonymisedFacts
+
+Search phrases: anonymised model facts, anonymized model facts, precedent fact sheet, re-identification check, anonymise model summary, local privacy fact sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const report = documents.anonymisedFacts(ctx, { region: "US-Northeast", buildingType: "mixed_use" });
+    ctx.report("Anonymised facts", {
+      risk: report.reidentificationRisk,
+      refusalReasons: report.refusalReasons,
+      digest: report.digest,
+      withheld: report.withheld.length,
+      facts: report.facts,
+    });
   },
 });
 ```

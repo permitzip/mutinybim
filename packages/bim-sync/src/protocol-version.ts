@@ -1,4 +1,4 @@
-import { INSTALL_STATUS_FEATURE, MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE, PARTS_SAVED_OPERATIONS_FEATURE } from "@permitzip/bim-kernel";
+import { COMMISSIONING_RESULTS_FEATURE, INSTALL_STATUS_FEATURE, MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE, PARTS_SAVED_OPERATIONS_FEATURE } from "@permitzip/bim-kernel";
 import { DISCIPLINES_REGISTRY_FEATURE, ORGANIZATION_SETUP_FEATURE, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, LINKS_DESIGN_FEATURE, PARTITION_DISCIPLINES_FEATURE, PARTS_LINE_HOST_FEATURE, PARTS_BEAM_FOLLOW_XY_FEATURE, PARTS_PART_HOST_FEATURE, PARTS_POINT_COMPONENT_HOST_FEATURE, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_IFC_MEASURED_GEOMETRY_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_UNIT_CODES_FEATURE, PARTS_LINKED_WALL_FACE_FEATURE, PARTS_WALL_END_HOST_FEATURE, PARTS_WALL_FACE_HOST_FEATURE, SPACES_BUILTIN_USE_FEATURE, SPACES_OCCUPANTS_BASIS_FEATURE, SPACES_PARAMETER_RATES_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, gatedRecordFeatures } from "@permitzip/bim-kernel";
 import { PACKS_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { QUESTION_ANSWERS_FEATURE, QUESTION_CUSTODY_FEATURE, QUESTION_DOCUMENT_REFS_FEATURE, QUESTION_FORWARD_PERSON_FEATURE, QUESTION_THREADS_FEATURE, SUBMITTAL_DIVERGENCE_FEATURE, SUBMITTAL_RECORDS_FEATURE, VALIDITY_RELIANCE_FEATURE } from "@permitzip/bim-kernel";
@@ -27,7 +27,7 @@ import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_AREA_DEDUCTIONS_FEATURE, REFERENCE_DUPLICATES_FEATURE, REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE, REFERENCE_STRETCHED_SCALE_FEATURE, UNDERLAYS_CAD_3D_FEATURE, UNDERLAYS_REVISION_METADATA_FEATURE, UNDERLAYS_VECTOR_RECORDS_FEATURE } from "@permitzip/bim-kernel";
-import { VIEW_FLYTHROUGH_FEATURE, VIEW_FLYTHROUGH_THEME_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_PHOTO_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE } from "@permitzip/bim-kernel";
+import { VIEW_FLYTHROUGH_FEATURE, VIEW_FLYTHROUGH_REVEAL_FEATURE, VIEW_FLYTHROUGH_THEME_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_PHOTO_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BINDINGS_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
 import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE, LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, NOTE_ALIGN_GROUP_FEATURE, VIEW_LINK_SWEEP_FEATURE, NOTE_LEADER_REFS_FEATURE } from "@permitzip/bim-kernel";
 
@@ -350,6 +350,8 @@ export const PROTOCOL_FEATURES = {
   schedulesFooterNotes: SCHEDULES_FOOTER_NOTES_FEATURE,
   /** Dec 2026 (#2291): an element's recorded installed and inspected days (`installStatus`, `set_install_status`). A writer refuses unless every peer advertises it, so an older peer is never sent the field. Advertised by both peers. */
   constructionInstallStatus: INSTALL_STATUS_FEATURE,
+  /** Dec 2026 (#2287): recorded commissioning test results on placed parts (`commissioningResults`, `record_commissioning_result`). A writer refuses unless every peer advertises it, so an older peer is never sent the field. Advertised by both peers. */
+  commissioningResults: COMMISSIONING_RESULTS_FEATURE,
   /** Nov 2026 batch 16-C: the "+" on every run kind, an elbow right at a continued end, and a route finished with flex. No new records; advertised by both peers. */
   routingPlusEveryRun: ROUTING_PLUS_EVERY_RUN_FEATURE,
   /** Dec 2026: `elbow_to_tee`'s `runOn: "shortest"` (a riser's top elbow made a tee with the vent continuing just above it). No new records; advertised by both peers. */
@@ -543,6 +545,8 @@ export const PROTOCOL_FEATURES = {
   viewsFlythrough: VIEW_FLYTHROUGH_FEATURE,
   /** Dec 2026: optional presentation theme (`Flythrough.presentationTheme`: typography, colour tokens, placement, safe margins, reduced-motion preference). Older peers receive the storyboard without the theme and draw classic styling. */
   viewsFlythroughTheme: VIEW_FLYTHROUGH_THEME_FEATURE,
+  /** Dec 2026: optional per-shot reveal and state-comparison fields (`visualStyle`, `cropBox3d`, `finishReveal`, `stateBadge`). Older peers receive the storyboard without those shot fields. */
+  viewsFlythroughReveal: VIEW_FLYTHROUGH_REVEAL_FEATURE,
   /** Saved checkpoint courses on 3D views. Both peers must read the view record. */
   viewsWalkCourse: VIEW_WALK_COURSE_FEATURE,
   viewsWalkPhoto: VIEW_WALK_PHOTO_FEATURE,
@@ -664,6 +668,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.schedulesListFilters,
   PROTOCOL_FEATURES.schedulesFooterNotes,
   PROTOCOL_FEATURES.constructionInstallStatus,
+  PROTOCOL_FEATURES.commissioningResults,
   PROTOCOL_FEATURES.projectParameters,
   PROTOCOL_FEATURES.routingPlusEveryRun,
   PROTOCOL_FEATURES.routingTeeRunOn,
@@ -772,6 +777,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.projectPublication,
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.viewsFlythroughTheme,
+  PROTOCOL_FEATURES.viewsFlythroughReveal,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalkPhoto,
   PROTOCOL_FEATURES.viewsWalker,
@@ -877,6 +883,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.schedulesListFilters,
   PROTOCOL_FEATURES.schedulesFooterNotes,
   PROTOCOL_FEATURES.constructionInstallStatus,
+  PROTOCOL_FEATURES.commissioningResults,
   PROTOCOL_FEATURES.projectParameters,
   PROTOCOL_FEATURES.routingPlusEveryRun,
   PROTOCOL_FEATURES.routingTeeRunOn,
@@ -985,6 +992,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.projectPublication,
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.viewsFlythroughTheme,
+  PROTOCOL_FEATURES.viewsFlythroughReveal,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalkPhoto,
   PROTOCOL_FEATURES.viewsWalker,

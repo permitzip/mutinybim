@@ -24,6 +24,7 @@ branchesStateBroadcast = branches:state_broadcast
 cameraPose = presence:camera_pose
 changesetPatch = changeset:patch
 columnsHeadCut = columns:head_cut
+commissioningResults = commissioning:results
 constructionInstallStatus = construction:install_status
 diagramsFaultCurrent = diagrams:fault_current
 diagramsFilters = diagrams:filters
@@ -223,6 +224,7 @@ viewsEmbeddedBeyond = views:embedded_beyond
 viewsEquipmentBelowBottom = views:equipment_below_bottom
 viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
+viewsFlythroughReveal = views:flythrough-reveal
 viewsFlythroughTheme = views:flythrough-theme
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
@@ -281,6 +283,7 @@ blocks:calc
 columns:head_cut
 commands:exact-batch-copy-generation
 commands:exact-batch-revision
+commissioning:results
 construction:install_status
 construction:stages
 diagrams:fault_current
@@ -459,6 +462,7 @@ views:embedded_beyond
 views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
+views:flythrough-reveal
 views:flythrough-theme
 views:grid_heads
 views:halftone_elements
@@ -516,6 +520,7 @@ branches:state_broadcast
 columns:head_cut
 commands:exact-batch-copy-generation
 commands:exact-batch-revision
+commissioning:results
 construction:install_status
 construction:stages
 diagrams:fault_current
@@ -697,6 +702,7 @@ views:embedded_beyond
 views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
+views:flythrough-reveal
 views:flythrough-theme
 views:grid_heads
 views:halftone_elements
