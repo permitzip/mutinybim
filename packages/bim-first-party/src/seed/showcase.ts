@@ -315,7 +315,7 @@ import { showcaseSillFromLevel } from "./showcase-sill-from-level";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
 import { showcasePlanReadSetup, showcasePlanReadSheet } from "./showcase-plan-read";
-import { showcaseCadOpeningSetup, showcaseCadOpeningSheet } from "./showcase-cad-opening";
+import { CAD_OPENING_DUCT_SYSTEM, showcaseCadOpeningSetup, showcaseCadOpeningSheet } from "./showcase-cad-opening";
 import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront, showcaseWindowGlass } from "./showcase-storefront";
 import { showcaseCurtainWallPanels } from "./showcase-curtain-wall-panels";
 import { showcaseStorefrontInWall } from "./showcase-storefront-in-wall";
@@ -574,6 +574,7 @@ import { showcaseKeynoteConsistencySheet } from "./showcase-keynote-consistency"
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
 import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
+import { SLOPED_DUCT_EXHAUST, SLOPED_DUCT_SUPPLY, showcaseSlopedDuctRuns, showcaseSlopedDuctSheet } from "./showcase-sloped-ducts";
 import { ROUTE_PROPOSALS, showcaseRouteProposals, showcaseRouteProposalsSheet } from "./showcase-route-proposals";
 import { showcaseAssetIntake } from "./showcase-asset-intake";
 import { showcaseConduitRoutes, showcaseConduitRoutesSheet } from "./showcase-conduit-routes";
@@ -729,11 +730,14 @@ const STANDALONE_AIR_SYSTEMS = [
   CEILING_CLEARANCE_SYSTEM,
   HUNG_PANELS_SYSTEM,
   AIR_SCHEMATIC_FIT_SYSTEM,
+  CAD_OPENING_DUCT_SYSTEM,
   HOUSE_IDS.air,
   ...SERVICE_COORDINATION_AIR,
   ...SERVICE_NETWORKS_AIR,
   ...CURB_DROP_SCHEMATIC_HIDDEN,
   SHORT_LEG_OA_SYSTEM,
+  SLOPED_DUCT_EXHAUST,
+  SLOPED_DUCT_SUPPLY,
   SHORT_LEG_SA_SYSTEM,
   IFC_FITTINGS_SYSTEM_ID,
   // G-934's imported duct.
@@ -9678,9 +9682,9 @@ function buildShowcase(modelId: string): ModelState {
       return err instanceof Error ? err.message : String(err);
     }
   }));
-  // A-1263: a wall opening placed from one line of a linked DXF, with two lines it refuses.
+  // A-1263: a wall opening placed from one line of a linked DXF, with its recorded opening review, interface request and sleeve/firestop owners.
   m = runCmds(m, showcaseCadOpeningSetup());
-  m = runCmds(m, showcaseCadOpeningSheet(m));
+  m = runCmds(m, showcaseCadOpeningSheet(m, runCmds));
   // A-1105: the wall over an opening, in a ceiling plan beside the floor plan and elevation of the same wall.
   m = runCmds(m, showcaseCeilingPlanHeaders());
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.
@@ -10162,6 +10166,9 @@ function buildShowcase(modelId: string): ModelState {
   // M-209: short duct legs on the gentlest elbow that fits; an unvaned mitred elbow only as a last resort.
   m = runCmds(m, showcaseShortLegRuns());
   m = runCmds(m, showcaseShortLegSheet(m));
+  // The same sheet's lower half: ducts at any slope.
+  m = runCmds(m, showcaseSlopedDuctRuns());
+  m = runCmds(m, showcaseSlopedDuctSheet(m));
   // M-221: pipe and duct elbows that look like the runs they join, one with a finish of its own, one between two that differ.
   m = runCmds(m, showcaseFittingFinishRuns());
   m = runCmds(m, showcaseFittingFinishSheet(m));
