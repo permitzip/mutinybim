@@ -4147,7 +4147,7 @@ export interface ExportModelSpec {
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
   readonly zip?: boolean;
-  /** `layout-points-csv`, `layout-points-dxf`, or `layout-points-landxml` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
+  /** `layout-points-csv`, `layout-points-dxf`, `layout-points-landxml`, `layout-points-geojson`, or `layout-points-gsi` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
@@ -4424,7 +4424,8 @@ export const documents = {
    * (`"column_center"` or `{ columns: ids }`), named parts' insertion points (code `part`), and run supports' ceiling
    * anchor drill points (`<support>-A1`, code `anchor`). Honours explicit stored `layout.point_name` values so point IDs
    * stay stable across re-exports and flags duplicates cleanly. Export them with `documents.exportModel` in
-   * `"layout-points-csv"`, `"layout-points-dxf"`, or `"layout-points-landxml"`, or plot a live field sheet with
+   * `"layout-points-csv"`, `"layout-points-dxf"`, `"layout-points-landxml"`, `"layout-points-geojson"`, or
+   * `"layout-points-gsi"`, or plot a live field sheet with
    * `documents.layoutPointsSheet`.
    */
   layoutPoints(ctx: ScriptContext, spec: LayoutPointsSpec): LayoutPointSet {
@@ -9529,9 +9530,14 @@ export const documents = {
     if (target === "png" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("view" in spec.scope)))) {
       throw new ScriptRunError('PNG requires scope: { sheet: "M-101" } or scope: { view: "Floor Plan - Level 1" }.');
     }
-    const isPointFile = target === "layout-points-csv" || target === "layout-points-dxf" || target === "layout-points-landxml";
+    const isPointFile =
+      target === "layout-points-csv"
+      || target === "layout-points-dxf"
+      || target === "layout-points-landxml"
+      || target === "layout-points-geojson"
+      || target === "layout-points-gsi";
     if (isPointFile && spec.points === undefined) throw new ScriptRunError(`A layout point file needs its points: documents.exportModel(ctx, { format: "${target}", points: documents.layoutPoints(ctx, { level, include }) }).`);
-    if (!isPointFile && spec.points !== undefined) throw new ScriptRunError('points is for format "layout-points-csv", "layout-points-dxf", or "layout-points-landxml" only.');
+    if (!isPointFile && spec.points !== undefined) throw new ScriptRunError('points is for format "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "layout-points-geojson", or "layout-points-gsi" only.');
     if (target !== "layout-points-csv" && spec.columns !== undefined) throw new ScriptRunError('columns is for format "layout-points-csv" only.');
     if (isPointFile && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError("A layout point file writes the points it is given, not a part of the model: leave scope out.");
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
