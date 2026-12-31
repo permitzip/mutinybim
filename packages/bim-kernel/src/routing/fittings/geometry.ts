@@ -1,6 +1,6 @@
 import { livePartType } from "../../parts";
 import { asElementId, type BimElement } from "../../types";
-import { add3, dir3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isRiserDirection, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
+import { add3, dir3, cross3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isRiserDirection, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
 import { riserBranchFitTarget } from "../rules";
 import { isBranchTakeoff } from "../topology";
 import { AIR_RUN_DOMAIN, ELBOW_FITTING, TAP_FITTING, type HostedOn, type PortRef, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "../types";
@@ -87,7 +87,6 @@ export function openSectionTubes(tubes: readonly Tube[], size: Extract<RunSize, 
 }
 
 const Z = p3(0, 0, 1);
-const cross3 = (a: RunPoint, b: RunPoint): RunPoint => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 const neg3 = (a: RunPoint): RunPoint => p3(-a.x, -a.y, -a.z);
 const rad = (deg: number) => (deg * Math.PI) / 180;
 

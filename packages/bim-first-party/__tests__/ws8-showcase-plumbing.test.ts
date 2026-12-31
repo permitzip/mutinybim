@@ -343,7 +343,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
           "sys-s650-large", ...RUN_PARTS_WATER_SYSTEMS, WALL_HEAD_SYSTEM, "sys-p157-cw", "imp.showcase-ifc-checks.0cHeCkHoTrEtUrNdQX3x82", "sys-s649-drain", "sys-s649-drain-b", "imp.showcase-ifc-fittings.showcase-ifc-fittings-sanitary",
           "imp.showcase-ifc-pitched-reducer.showcase-ifc-pitched-reducer-sanitary", "sys-p117-sanitary", "sys-p156-condensate", "sys-p151-angles", "sys-p153-unequal", CROSS_LEVEL_SYSTEM,
           ROUTE_PROPOSALS.systemId, DRAIN_DIRECTION_SYSTEM, RECONNECT_BRANCH_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, "sys-p112-cutback",
-          DOUBLE_FITTINGS_SYSTEM, DOUBLE_FITTINGS_VENT_SYSTEM, RUN_PARTS_STORM_SYSTEM], excludeCategories: [...RUN_PARTS_FAMILIES, ...Object.values(IRRIGATION_FAMILIES), "Drain outfall", "Bathtub, vent at the foot"],
+          DOUBLE_FITTINGS_SYSTEM, DOUBLE_FITTINGS_VENT_SYSTEM, RUN_PARTS_STORM_SYSTEM, "sys-p172", "sys-p172-drain"], excludeCategories: [...RUN_PARTS_FAMILIES, ...Object.values(IRRIGATION_FAMILIES), "Drain outfall", "Bathtub, vent at the foot"],
       });
     }
 

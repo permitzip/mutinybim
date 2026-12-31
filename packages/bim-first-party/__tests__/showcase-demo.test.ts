@@ -75,6 +75,7 @@ import { IFC_ROOM_IDS } from "../src/seed/showcase-ifc-rooms";
 import { RISK_REPORT_ROOMS } from "../src/seed/showcase-risk-report";
 import { TYPICAL_FLOOR_DIFFUSERS } from "../src/seed/showcase-typical-floors";
 import { REJOIN_DIFFUSER } from "../src/seed/showcase-typical-floor-rejoin";
+import { WYE_HEIGHT, showcaseWyeHeightRows } from "../src/seed/showcase-wye-height";
 import { CHANGE_HEIGHT_REGISTERS } from "../src/seed/showcase-change-height";
 import { AIR_SCHEMATIC_FIT_DIFFUSERS } from "../src/seed/showcase-air-schematic-fit";
 import { REGISTER_DETAIL_IDS } from "../src/seed/showcase-duct-registers";
@@ -2222,6 +2223,7 @@ describe("createShowcaseDemoModel", () => {
       "P-163",
       "P-164",
       "P-171",
+      "P-172",
       "P-501",
       "Q-001",
       "Q-005",
@@ -3292,6 +3294,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-171") {
         // Three pairs of stacks in section and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p171-reconnect-branch")).toBe(true);
+        expect(sheetProof(showcaseInUnits(model, "metric"), sh.id).findings).toEqual([]);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-156") {
         // Pumped condensate drain, riser and storm outfall terminal with explanatory note: a sparse sheet on purpose.
@@ -3801,6 +3804,25 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-148") {
         // One live block of fixture units and their sources, no views (showcase-fixture-unit-sources.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
+      } else if (sh.number === "P-172") {
+        for (const id of ["view-plumb-riser-dwv", "view-plumb-iso"]) {
+          const view = model.elements[id];
+          expect(view?.kind === "view" && view.props?.diagram?.hints?.hidden).toEqual(expect.arrayContaining([WYE_HEIGHT.systemId, WYE_HEIGHT.drainSystemId]));
+        }
+        // The top run is 200 mm higher, the wye 200 mm back along its trunk, and the leg between them that much shorter in each direction.
+        expect(showcaseWyeHeightRows(model)).toEqual([{ wye: 6000, leg: 1414, top: 3100 }, { wye: 5800, leg: 1131, top: 3300 }]);
+        const roof = model.elements.ROOF;
+        if (roof?.kind !== "level") throw new Error("Missing roof level");
+        for (const key of ["a", "b"]) for (const leg of ["main", "branch"]) {
+          const terminal = model.elements[`p172-${key}-up-${leg}-s2`];
+          if (terminal?.kind !== "run_segment") throw new Error("Missing vent terminal");
+          expect(terminal.end.z).toBe(roof.elevationMm + 600);
+          expect(terminal.links.start).toBeTruthy();
+        }
+        const metricWye = showcaseInUnits(model, "metric");
+        const readings = buildSheetSceneFor(metricWye, sh.id, { projectName: "Showcase" }).primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+        expect(readings).toEqual(expect.arrayContaining(["6000 mm", "5800 mm", "200 mm"]));
+        expect(sheetProof(metricWye, sh.id, { projectName: "Showcase" }).counts.unit_leak).toBe(0);
       } else if (sh.number === "M-713") {
         // One live commissioning summary block by system, no views (showcase-commissioning.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

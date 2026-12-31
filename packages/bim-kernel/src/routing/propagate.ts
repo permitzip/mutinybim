@@ -1,7 +1,7 @@
-import { isFaceConnection } from "./topology";
+import { isFaceConnection, legPast } from "./topology";
 import { KernelError, type TrackedReader } from "../model";
 import type { BimElement, ElementId, PartInstance } from "../types";
-import { add3, dot3, isPlumbLeg, len3, linkAt, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
+import { add3, cross3, dot3, isPlumbLeg, len3, linkAt, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
 import { hostedPortsAt } from "./hosted-double";
 import { straightPiece, transitionSeat, type TransitionFlat } from "./fittings/geometry";
 import { bentFlex } from "./flex";
@@ -83,6 +83,18 @@ export function absorbInto(d: RunPoint, u: RunPoint, a: RunPoint): RunPoint | nu
 }
 
 /**
+ * The far end of a piece (direction `u`) whose near end moves by `d`, when the next leg (direction `p`) runs on to a takeoff held on its
+ * trunk (direction `a`): the takeoff slides `along` its trunk and that leg changes length by `grow`, so nothing turns. Null when the
+ * three directions don't span space, so no such pair is the only one.
+ */
+export function absorbIntoTakeoff(d: RunPoint, u: RunPoint, p: RunPoint, a: RunPoint): { readonly along: number; readonly grow: number } | null {
+  const normal = cross3(p, u);
+  const det = dot3(a, normal);
+  if (Math.abs(det) < 1e-4) return null;
+  return { along: dot3(d, normal) / det, grow: dot3(a, cross3(d, u)) / det };
+}
+
+/**
  * Translation through routed runs (the routing counterpart of solver.ts).
  * A move `d` enters an element through one of its ports:
  * - a segment square to `d` moves whole and passes `d` on through its far end and its branches;
@@ -90,7 +102,8 @@ export function absorbInto(d: RunPoint, u: RunPoint, a: RunPoint): RunPoint | nu
  * - an elbow, transition or cap moves and passes `d` through its other ports;
  * - a transition that still owes its own centre shift (`settleTransitionShifts`), entered from its far
  *   end, takes that shift out of `d` and passes only the rest on;
- * - a branch entered from its far side slides along its trunk when `d` runs along the trunk;
+ * - a branch entered from its far side slides along its trunk when `d` runs along the trunk; a leg between it and a rising piece
+ *   changes length as well, when that keeps every direction (#491);
  * - a part that is not itself being moved refuses: connections are fixed;
  * - anything else (a diagonal push) refuses with the reason.
  */
@@ -218,6 +231,7 @@ export class RunPropagator {
       this.moved.set(seg.id, scale3(d, 0));
       return;
     }
+    if (this.slideTakeoffUnder(seg, end, d)) return;
     if (perpendicular(d, axis) || nearlySquare(seg, d, axis)) {
       this.moved.set(seg.id, d);
       this.set({ ...seg, start: round3(add3(seg.start, d)), end: round3(add3(seg.end, d)) });
@@ -259,19 +273,50 @@ export class RunPropagator {
     return true;
   }
 
+  /** The trunk's direction, when `ref` is a takeoff on a trunk that this command doesn't move and nothing has moved yet. */
+  private heldTrunkAxis(ref: PortRef | undefined): RunPoint | null {
+    const f = ref ? this.current(ref.elementId) : null;
+    if (f?.kind !== "run_fitting" || !f.host || this.moving.has(f.id) || this.moving.has(f.host.segmentId) || this.moved.has(f.id) || this.moved.has(f.host.segmentId)) return null;
+    const trunk = this.current(f.host.segmentId);
+    return trunk.kind === "run_segment" && !trunk.flex ? segmentAxis(trunk) : null;
+  }
+
+  /**
+   * A leg on a held takeoff, pushed neither along itself nor so that moving it whole would keep the takeoff on its trunk (a 45° wye's leg
+   * under a piece that rose): the takeoff slides along the trunk and the leg changes length. False when that can't be, and the usual rules
+   * apply. A leg with fittings of its own is left to them too, since they would have to move aside with it.
+   */
+  private slideTakeoffUnder(seg: RunSegment, end: string, d: RunPoint): boolean {
+    if (seg.flex || seg.branches.length > 0 || (end !== "start" && end !== "end")) return false;
+    const far = end === "start" ? seg.links.end : seg.links.start;
+    const a = this.heldTrunkAxis(far);
+    if (!far || !a || (parallel(d, a) && perpendicular(d, segmentAxis(seg)))) return false;
+    const f = absorbInto(d, segmentAxis(seg), a);
+    if (!f) return false;
+    this.shiftSegment(seg, end === "start" ? d : f, end === "start" ? f : d);
+    if (len3(f) > EPS) this.translateInto(far, f);
+    return true;
+  }
+
+  /** The far end's move that the leg past `ref` and the takeoff it ends on can take up between them (`absorbIntoTakeoff`), or null. */
+  private takeoffShift(ref: PortRef | undefined, d: RunPoint, u: RunPoint): RunPoint | null {
+    const past = legPast((id) => this.current(id), ref);
+    if (!past) return null;
+    const { leg, port } = past;
+    if (leg.flex || leg.branches.length > 0 || this.moving.has(leg.id) || this.moved.has(leg.id)) return null;
+    const a = this.heldTrunkAxis(port === "start" ? leg.links.end : leg.links.start);
+    const p = segmentAxis(leg);
+    const fit = a && absorbIntoTakeoff(d, u, p, a);
+    return a && fit ? add3(scale3(a, fit.along), scale3(p, fit.grow)) : null;
+  }
+
   /**
    * The direction of the leg past `ref` (through an in-line elbow, offset or
    * transition, or joined end to end), or null when there is none.
    */
   private legAxisBeyond(ref: PortRef | undefined): RunPoint | null {
-    if (!ref) return null;
-    const el = this.current(ref.elementId);
-    if (el.kind === "run_segment") return segmentAxis(el);
-    if (el.kind !== "run_fitting" || el.host || el.ports.length !== 2) return null;
-    const out = el.ports.find((p) => p.id !== ref.port)?.link;
-    if (!out) return null;
-    const next = this.current(out.elementId);
-    return next.kind === "run_segment" ? segmentAxis(next) : null;
+    const past = legPast((id) => this.current(id), ref);
+    return past ? segmentAxis(past.leg) : null;
   }
 
   /** Where the far end of `seg` goes when its `end` moves by `d`: the next leg stretches if it can, else the piece moves square to itself. */
@@ -293,9 +338,10 @@ export class RunPropagator {
     const axis = atGrade ? unit3({ x: u.x, y: u.y, z: 0 }) : own;
     const shift = atGrade ? { x: d.x, y: d.y, z: 0 } : d;
     const square = sub3(shift, scale3(axis, dot3(shift, axis)));
-    const a = this.legAxisBeyond(end === "start" ? seg.links.end : seg.links.start);
+    const beyond = end === "start" ? seg.links.end : seg.links.start;
+    const a = this.legAxisBeyond(beyond);
     if (!a || len3(square) < EPS) return square;
-    return absorbInto(d, own, a) ?? square;
+    return absorbInto(d, own, a) ?? this.takeoffShift(beyond, d, own) ?? square;
   }
 
   /**
@@ -345,9 +391,12 @@ export class RunPropagator {
       const onAxis = !levelOnPitch && parallel(d, axis);
       const along = onAxis ? dot3(d, axis) : alongPitchedTrunk(host, d, axis);
       if (along === null) {
+        const rises = Math.abs(d.z) > EPS && Math.hypot(d.x, d.y) < EPS;
         throw new KernelError(
           "unsupported_geometry",
-          `${this.label(f)} can only slide along its trunk; this would pull it off. Move the trunk, or disconnect the branch first`,
+          rises
+            ? `${this.label(f)} (${f.id}) can only slide along its trunk, ${this.label(host)} (${host.id}), which stays at its height, so the run that meets it can't go ${d.z > 0 ? "up" : "down"}. Move the trunk too, change the height past a rise in the branch, or disconnect the branch first`
+            : `${this.label(f)} can only slide along its trunk; this would pull it off. Move the trunk, or disconnect the branch first`,
           [f.id, host.id],
         );
       }

@@ -11,6 +11,7 @@ export const p3 = (x: number, y: number, z: number): RunPoint => ({ x, y, z });
 export const add3 = (a: RunPoint, b: RunPoint): RunPoint => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
 export const sub3 = (a: RunPoint, b: RunPoint): RunPoint => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 export const scale3 = (a: RunPoint, k: number): RunPoint => ({ x: a.x * k, y: a.y * k, z: a.z * k });
+export const cross3 = (a: RunPoint, b: RunPoint): RunPoint => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 export const dot3 = (a: RunPoint, b: RunPoint): number => a.x * b.x + a.y * b.y + a.z * b.z;
 export const len3 = (a: RunPoint): number => Math.hypot(a.x, a.y, a.z);
 export const dist3 = (a: RunPoint, b: RunPoint): number => len3(sub3(a, b));

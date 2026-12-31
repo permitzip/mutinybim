@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { planBranchReconnect, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { measuredRuns, nominalDnText, planBranchReconnect, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
 const IN = 25.4;
+const STACK_IN = 4, BRANCH_IN = 2;
+const TOP_FT = 10, LOWERED_FT = 7, REJOINED_FT = 2;
+const pipeName = (inches: number) => `NPS ${inches} (${nominalDnText(inches * IN)})`;
 // Far outside the campus, clear of the other demonstration corners.
 const X0 = 800_000;
 const Y0 = 720_000;
@@ -22,15 +25,15 @@ const pvc = (nominalIn: number) => ({ shape: "pipe" as const, nominalMm: nominal
 export function showcaseReconnectBranchRuns(): readonly Command[] {
   return RECONNECT_BRANCH_SETS.flatMap(([set, east]): Command[] => {
     const x = X0 + east * FT;
-    const stack = (id: string, at: number, foot: number): Command => ({ ...pipe, idPrefix: id, size: pvc(4), elevationMm: foot * FT, points: [{ ...pt(at, Y0), elevationMm: foot * FT }, { ...pt(at, Y0), elevationMm: 12 * FT }] });
-    const branch = (id: string, height: number): Command => ({ ...pipe, idPrefix: id, size: pvc(2), elevationMm: height * FT, points: [pt(x + 5 * FT, Y0), pt(x + 15 * FT, Y0)], from: { kind: "run_branch", segmentId: `${set}-st1-s1` } });
-    return [stack(`${set}-st1`, x + 5 * FT, 3), stack(`${set}-st2`, x, 1), branch(`${set}-top`, 10), branch(`${set}-low`, 4)];
+    const stack = (id: string, at: number, foot: number): Command => ({ ...pipe, idPrefix: id, size: pvc(STACK_IN), elevationMm: foot * FT, points: [{ ...pt(at, Y0), elevationMm: foot * FT }, { ...pt(at, Y0), elevationMm: 12 * FT }] });
+    const branch = (id: string, height: number): Command => ({ ...pipe, idPrefix: id, size: pvc(BRANCH_IN), elevationMm: height * FT, points: [pt(x + 5 * FT, Y0), pt(x + 15 * FT, Y0)], from: { kind: "run_branch", segmentId: `${set}-st1-s1` } });
+    return [stack(`${set}-st1`, x + 5 * FT, 3), stack(`${set}-st2`, x, 1), branch(`${set}-top`, TOP_FT), branch(`${set}-low`, 4)];
   });
 }
 
 /** What `routes.reconnectBranch` sends: B's top branch down to 7 ft on its stack; C's low one over to the other stack at 2 ft. */
 export function showcaseReconnectBranch(model: ModelState): readonly Command[] {
-  return ([["p171-b-top-s1", "p171-b-st1-s1", 7], ["p171-c-low-s1", "p171-c-st2-s1", 2]] as const).flatMap(([branch, into, feet]) => {
+  return ([["p171-b-top-s1", "p171-b-st1-s1", LOWERED_FT], ["p171-c-low-s1", "p171-c-st2-s1", REJOINED_FT]] as const).flatMap(([branch, into, feet]) => {
     const plan = planBranchReconnect(model, { branch, into, heightMm: feet * FT, idPrefix: `${branch.slice(0, -3)}-join` });
     if ("refusal" in plan) throw new Error(`showcase: P-171 refused: ${plan.refusal}`);
     return plan.commands;
@@ -54,9 +57,9 @@ export function showcaseReconnectBranchSheet(model: ModelState): readonly Comman
       type: "create_text_note", itemId: "note-p171-reconnect-branch", ownerId: RECONNECT_BRANCH_SHEET, at: { x: 45, y: 55 }, width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: MOVE A BRANCH ON ITS STACK WITHOUT REDRAWING IT (SECTION BELOW)", bold: true }] },
-        { runs: [{ text: "Three alike synthetic pairs of 4 in. stacks, with two 2 in. graded branches on the right one of each pair. A stands as drawn." }] },
-        { runs: [{ text: "B: routes.reconnectBranch lowered the top branch from 10 ft to 7 ft. Its pipe and its takeoff are the ones first drawn; the low branch didn't move." }] },
-        { runs: [{ text: "C: the low branch was joined to the left stack at 2 ft, passing under the one it left. The same pipe was extended to it, and only the takeoff is new." }] },
+        { runs: [{ text: `Three pairs of ${pipeName(STACK_IN)} stacks, each with two ${pipeName(BRANCH_IN)} graded branches on the right stack. A stands as drawn.` }] },
+        { runs: measuredRuns`B: routes.reconnectBranch lowered the top branch from ${TOP_FT * FT} to ${LOWERED_FT * FT}. It kept the pipe and takeoff. The low branch stayed in place.` },
+        { runs: measuredRuns`C: the low branch now joins the left stack at ${REJOINED_FT * FT}, passing under the one it left. The same pipe was extended. Only the takeoff is new.` },
       ],
     },
   ];

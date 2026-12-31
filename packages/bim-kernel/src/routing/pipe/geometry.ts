@@ -2,7 +2,7 @@ import { packRunEnvelope } from "../../registry/fitting-family-point";
 import type { BimElement } from "../../types";
 import type { ConnectorFace, FittingBody, Plate, Ring, Tube } from "../fittings/geometry";
 import type { FittingFamily, ResolvedFitting } from "../fittings/library";
-import { add3, dot3, len3, p3, scale3, segmentAxis, sub3, unit3 } from "../geometry";
+import { add3, cross3, dot3, len3, p3, scale3, segmentAxis, sub3, unit3 } from "../geometry";
 import { resolveSegmentFlowDirection } from "../flow-direction";
 import { sizeWidth } from "../rules";
 import type { RunFitting, RunPoint, RunPort, RunSegment, RunSize } from "../types";
@@ -24,7 +24,6 @@ import { pipeDims, pipeJointEndType, pipeProductTable } from "./specs";
 type Elements = Readonly<Record<string, BimElement>>;
 
 const Z = p3(0, 0, 1);
-const cross3 = (a: RunPoint, b: RunPoint): RunPoint => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 const neg3 = (a: RunPoint): RunPoint => p3(-a.x, -a.y, -a.z);
 
 function rotate(v: RunPoint, k: RunPoint, angle: number): RunPoint {

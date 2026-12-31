@@ -1498,7 +1498,7 @@ export const routes = {
       throw new ScriptRunError(`routes.changeHeight moves run segments, run fittings and parts; ${set.unmovableIds.map((id) => `"${id}"`).join(", ")} ${set.unmovableIds.length === 1 ? "isn't one (or isn't in reads.kinds)" : "aren't (or aren't in reads.kinds)"}.`);
     }
     if (set.elementIds.length === 0) {
-      throw new ScriptRunError(`routes.changeHeight: every piece named is a plumb piece joined to something that stays (${set.stretchIds.join(", ")}), so it stretches rather than moves. Name the level runs it meets.`);
+      throw new ScriptRunError(`routes.changeHeight: every piece named is joined to something that stays (${set.stretchIds.join(", ")}), so it stretches rather than moves. Name the level runs it meets.`);
     }
     if (set.elementIds.length > MAX_HEIGHT_CHANGE_IDS) {
       throw new ScriptRunError(`routes.changeHeight would move ${set.elementIds.length} pieces; one edit moves at most ${MAX_HEIGHT_CHANGE_IDS}. Change the height of one branch or floor at a time.`);

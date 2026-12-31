@@ -1,4 +1,4 @@
-import { add3, dot3, len3, scale3, sub3, unit3 } from "./geometry";
+import { add3, cross3, dot3, len3, scale3, sub3, unit3 } from "./geometry";
 import type { RunPoint } from "./types";
 
 /** Straight, square-ended cylinder. Unit axis, half-length and outside radius in model millimetres. */
@@ -8,8 +8,6 @@ export interface RunCylinder {
   readonly half: number;
   readonly r: number;
 }
-
-const cross3 = (a: RunPoint, b: RunPoint): RunPoint => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 
 /**
  * How deep two round, square-ended runs overlap, mm: the least width they share seen along any direction, 0 or less

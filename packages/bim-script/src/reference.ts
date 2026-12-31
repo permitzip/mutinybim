@@ -9658,7 +9658,7 @@ export interface ChangeHeightSpec {
 export interface HeightChangeSet {
   /** What the one move_elements moved: the runs, their fittings and taps, and the parts joined only to them. */
   readonly elementIds: readonly string[]; readonly fittingIds: readonly string[]; readonly partIds: readonly string[];
-  /** Plumb pieces joined to something that stays: they stretch or shrink at the end that meets the move. */
+  /** Plumb pieces joined to something that stays: they stretch or shrink at the end that meets the move. So does a piece at an angle that rises off a branch whose tap stays on its trunk. */
   readonly stretchIds: readonly string[]; readonly unmovableIds: readonly string[];
 }
 export interface ChangedHeight extends HeightChangeSet { readonly by: number }
