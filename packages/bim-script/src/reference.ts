@@ -7895,6 +7895,8 @@ export interface AssetDesignBasis {
   readonly sections: readonly { readonly id: string; readonly axis: "x" | "y"; readonly station: string }[];
   /** Floors and flat, shed or multi-plane covers, each outlined by grid-station corners listed once (not closed). */
   readonly envelopes?: readonly AssetEnvelope[];
+  /** Perimeter or selected edge walls along declared envelope outlines. Optional; a basis without it keeps its exact digest. */
+  readonly envelopeWalls?: readonly AssetEnvelopeWall[];
 }
 export interface AssetEnvelopeCorner { readonly x: string; readonly y: string }
 /** A shed cover rises rise per unit run toward the positive or negative end of axis. */
@@ -7921,6 +7923,32 @@ export type AssetEnvelopeReferenceReason = "provisional" | "concave_cover" | "co
 export interface GeneratedAssetEnvelope { readonly id: string; readonly label: string; readonly surface: AssetEnvelope["surface"]; readonly outlineMm: readonly { readonly x: number; readonly y: number }[]; readonly planAreaMm2: number; readonly reference: AssetBasisReference; readonly body: AssetEnvelopeBody | null; readonly referenceOnly: { readonly reason: AssetEnvelopeReferenceReason; readonly detail: string; readonly dimensions: AssetEnvelopeBody } | null }
 /** Where a section crosses an envelope: one run per stretch inside its outline (per plane, with planeId, for a placeable multi-plane cover), with underside and top heights (mm) at each end. */
 export interface AssetEnvelopeCut { readonly envelopeId: string; readonly planeId?: string; readonly referenceOnly: AssetEnvelopeReferenceReason | null; readonly from: { readonly alongMm: number; readonly height: { readonly bottomMm: number; readonly topMm: number } | null }; readonly to: { readonly alongMm: number; readonly height: { readonly bottomMm: number; readonly topMm: number } | null } }
+/** One edge selector on an envelope outline: a 0-based edge index, or a grid-station corner pair along that edge. */
+export type AssetEnvelopeWallEdge = number | { readonly from: AssetEnvelopeCorner; readonly to: AssetEnvelopeCorner };
+/** Walls along all or selected edges of a declared envelope. Omit base on a floor envelope to stand on its top; give height, a top elevation, or { cover, offset? } to follow a declared cover's underside. */
+export interface AssetEnvelopeWall {
+  readonly id: string; readonly label: string; readonly envelope: string;
+  readonly edges?: "all" | readonly AssetEnvelopeWallEdge[];
+  readonly thickness: number;
+  readonly base?: number | { readonly envelope: string; readonly offset?: number };
+  readonly height?: number;
+  readonly top?: number | { readonly cover: string; readonly offset?: number };
+  readonly typeId?: string; readonly material?: string;
+  readonly reference: AssetBasisReference;
+}
+/** Why an envelope wall stays reference only: provisional itself, or standing on or meeting a reference-only floor or cover. */
+export type AssetEnvelopeWallReferenceReason = "provisional" | "reference_only_floor" | "reference_only_cover";
+export interface AssetEnvelopeWallStation { readonly alongMm: number; readonly baseMm: number; readonly topMm: number }
+export interface AssetEnvelopeWallSegment {
+  readonly elementId: string; readonly edgeIndex: number;
+  readonly startMm: { readonly x: number; readonly y: number }; readonly endMm: { readonly x: number; readonly y: number };
+  readonly lengthMm: number; readonly baseMm: number; readonly minHeightMm: number; readonly maxHeightMm: number; readonly slopedTop: boolean;
+  readonly profileMm: readonly AssetEnvelopeWallStation[];
+  readonly coverBinding: { readonly coverEnvelopeId: string; readonly roofElementId: string | null; readonly offsetMm: number } | null;
+}
+export interface AssetEnvelopeWallBody { readonly thicknessMm: number; readonly baseMm: number; readonly typeId: string | null; readonly material: string | null; readonly segments: readonly AssetEnvelopeWallSegment[] }
+export interface GeneratedAssetEnvelopeWall { readonly id: string; readonly label: string; readonly envelopeId: string; readonly reference: AssetBasisReference; readonly body: AssetEnvelopeWallBody | null; readonly referenceOnly: { readonly reason: AssetEnvelopeWallReferenceReason; readonly detail: string; readonly dimensions: AssetEnvelopeWallBody } | null }
+export interface AssetEnvelopeWallCut { readonly wallId: string; readonly elementId: string; readonly edgeIndex: number; readonly referenceOnly: AssetEnvelopeWallReferenceReason | null; readonly thicknessMm: number; readonly from: { readonly alongMm: number; readonly height: { readonly bottomMm: number; readonly topMm: number } | null }; readonly to: { readonly alongMm: number; readonly height: { readonly bottomMm: number; readonly topMm: number } | null } }
 export interface GeneratedAssetBasis {
   readonly schema: "reusable-asset-basis/v1"; readonly key: string; readonly revision: string; readonly name: string; readonly basisSha256: string; readonly sha256: string; readonly sourceUnit: AssetDesignBasis["unit"]; readonly modelUnit: "mm";
   readonly frame: { readonly mode: "local"; readonly registered: false; readonly controls: readonly never[] } | { readonly mode: "registered"; readonly registered: true; readonly originMm: AssetBasisPoint; readonly rotationDeg: number; readonly toleranceMm: number; readonly sourceDigest: string; readonly controls: readonly { readonly id: string; readonly actualSharedMm: AssetBasisPoint; readonly expectedSharedMm: AssetBasisPoint; readonly residualMm: number }[] };
@@ -7929,9 +7957,11 @@ export interface GeneratedAssetBasis {
   readonly grids: readonly { readonly id: string; readonly axis: "x" | "y"; readonly label: string; readonly a: AssetBasisPoint; readonly b: AssetBasisPoint }[];
   readonly zones: readonly { readonly id: string; readonly label: string; readonly min: AssetBasisPoint; readonly max: AssetBasisPoint; readonly footprint: readonly AssetBasisPoint[]; readonly reference: AssetBasisReference }[];
   readonly members: readonly { readonly id: string; readonly label: string; readonly a: AssetBasisPoint; readonly b: AssetBasisPoint; readonly runMm: number; readonly riseMm: number; readonly slope: number | null; readonly section: { readonly widthMm: number; readonly depthMm: number } | null; readonly reference: AssetBasisReference; readonly body: "specified" | "reference-line-only"; readonly geometry: { readonly lengthMm: number; readonly verticesMm: readonly AssetBasisPoint[]; readonly triangles: readonly (readonly number[])[] } | null }[];
-  readonly sections: readonly { readonly id: string; readonly axis: "x" | "y"; readonly atMm: number; readonly outlines: readonly { readonly zoneId: string; readonly leftMm: number; readonly rightMm: number; readonly floorMm: number; readonly topMm: number }[]; readonly intersections: readonly { readonly memberId: string; readonly points: readonly { readonly alongMm: number; readonly elevationMm: number }[] }[]; readonly envelopeCuts?: readonly AssetEnvelopeCut[] }[];
+  readonly sections: readonly { readonly id: string; readonly axis: "x" | "y"; readonly atMm: number; readonly outlines: readonly { readonly zoneId: string; readonly leftMm: number; readonly rightMm: number; readonly floorMm: number; readonly topMm: number }[]; readonly intersections: readonly { readonly memberId: string; readonly points: readonly { readonly alongMm: number; readonly elevationMm: number }[] }[]; readonly envelopeCuts?: readonly AssetEnvelopeCut[]; readonly envelopeWallCuts?: readonly AssetEnvelopeWallCut[] }[];
   /** Present only when the basis has envelopes. */
   readonly envelopes?: readonly GeneratedAssetEnvelope[];
+  /** Present only when the basis has envelopeWalls. */
+  readonly envelopeWalls?: readonly GeneratedAssetEnvelopeWall[];
   readonly provisional: readonly { readonly id: string; readonly reference: AssetBasisReference }[];
   readonly missingMemberSectionIds: readonly string[];
 }

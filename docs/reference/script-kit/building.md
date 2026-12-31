@@ -223,7 +223,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.previewAssetBasis`](#buildingpreviewassetbasis): Generates an explicitly dimensioned candidate on an asset-neutral grid.
 - [`building.compareAssetBases`](#buildingcompareassetbases): Compares two distinct revisions of one asset.
-- [`building.placeAssetBasis`](#buildingplaceassetbasis): Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof, or one flat or shed roof per plane of a multi-plane cover (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest.
+- [`building.placeAssetBasis`](#buildingplaceassetbasis): Stages new native model-local gridlines, fully specified rectangular members, for each placeable envelope a native slab or flat or shed roof (or one flat or shed roof per plane of a multi-plane cover), and for each placeable entry in `envelopeWalls` native walls along the declared envelope edges (binding their top surface to the cover roof when `top: { cover }` is declared so shed slopes and gable peaks follow the roof; heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest.
 - [`building.levelSyncPlan`](#buildinglevelsyncplan): What matching the model's levels to a linked model's storeys would do (add, update, match, unchanged), changing nothing.
 - [`building.syncLevels`](#buildingsynclevels): Makes the model's levels match a linked model's storeys as one edit: levels already at that height are matched and keep their names, new storeys become levels.
 - [`building.loadTemplate`](#buildingloadtemplate): Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live.
@@ -9944,20 +9944,20 @@ export default defineScript({
 
 ## building.previewAssetBasis
 
-Generates an explicitly dimensioned candidate on an asset-neutral grid. Returns registered control evidence, model-space extents, closed rectangular member geometry, section intersections and omissions. Optional `envelopes` outline a floor, a flat cover, a shed cover or a multi-plane cover by grid-station corners; each section then lists where it crosses them (`envelopeCuts`, with underside and top heights, one run per plane of a multi-plane cover). A notched floor is kept as drawn. A multi-plane cover, such as a gable or hip, lists convex `planes` that tile its outline exactly, each flat or graded up from the same underside; a gap or overlap is refused. A concave cover, a notched plane, planes that meet at a step, or a provisional entry stays reference only, with the reason. Does not edit the model or infer construction details.
+Generates an explicitly dimensioned candidate on an asset-neutral grid. Returns registered control evidence, model-space extents, closed rectangular member geometry, section intersections and omissions. Optional `envelopes` outline a floor, a flat cover, a shed cover or a multi-plane cover by grid-station corners; each section then lists where it crosses them (`envelopeCuts`, with underside and top heights, one run per plane of a multi-plane cover). Optional `envelopeWalls` declare perimeter (`edges: "all"`) or selected edge walls (by 0-based edge index or `{ from, to }` grid-station pair) along a declared envelope outline, standing on a floor top or explicit `base` and rising to an explicit `height`, `top` elevation, or `{ cover, offset? }` underside (including sloped shed covers and peaked multi-plane gable covers); each section then lists `envelopeWallCuts`. A concave cover, a notched plane, planes that meet at a step, a provisional entry, or a wall tied to a reference-only floor or cover stays reference only, with the reason. Does not edit the model or infer construction details.
 
 ```ts
 previewAssetBasis(basis: AssetDesignBasis): GeneratedAssetBasis
 ```
 
-Topics: parametric generation, asset basis, candidate dimensions, grid, survey control, slope, section, geometry, floor outline, shed roof, flat roof, envelope, gable roof, hip roof, multi-plane roof, roof planes, roof panels
+Topics: parametric generation, asset basis, candidate dimensions, grid, survey control, slope, section, geometry, floor outline, shed roof, flat roof, envelope, gable roof, hip roof, multi-plane roof, roof planes, roof panels, envelope walls, perimeter walls, walls along envelope edges, gable wall, sloped wall
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades, member sections, floor and roof outlines and roof planes are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines, roof planes and envelope walls are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -9993,6 +9993,11 @@ const greenhouse: Basis = {
       grade: { axis: "x", toward: "positive", rise: 0.05 },
       outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y2" }, { x: "x0", y: "y2" }] },
   ],
+  // Perimeter walls around the hall cover standing on the hall floor and rising to the sloped shed underside.
+  envelopeWalls: [
+    { id: "hall-shell", label: "Hall perimeter wall", envelope: "hall-cover", edges: "all", thickness: 0.2,
+      base: { envelope: "hall-floor" }, top: { cover: "hall-cover" }, reference: specified },
+  ],
 };
 
 const distribution: Basis = {
@@ -10017,11 +10022,16 @@ const distribution: Basis = {
         { id: "north", outline: [{ x: "x1", y: "y1" }, { x: "x3", y: "y1" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }], grade: { axis: "y", toward: "negative", rise: 0.3 } },
       ] },
   ],
+  // Gable perimeter walls along all four depot roof edges: the east and west walls peak at the D-Y2 ridge.
+  envelopeWalls: [
+    { id: "depot-shell", label: "Depot gable wall", envelope: "depot-roof", edges: "all", thickness: 0.75,
+      base: 0, top: { cover: "depot-roof" }, reference: specified },
+  ],
 };
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof"] },
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof", "wall"] },
   parameters: {
     initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
     regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
@@ -10038,8 +10048,11 @@ export default defineScript({
       const slope = proof.members[0]?.slope;
       const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
       if (cuts.length) ctx.report(`${proof.name}: where the section crosses its floors and roofs`, cuts);
+      const wallCuts = proof.sections.flatMap((cut) => cut.envelopeWallCuts ?? []);
+      if (wallCuts.length) ctx.report(`${proof.name}: where the section crosses its envelope walls`, wallCuts);
       const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
-      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
+      const walls = placed.walls.length ? `, ${placed.walls.length} envelope walls` : "";
+      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}${walls}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
     if (!initialOnly) {
       // Regrade the stated member only. The leg and annex are explicitly held.
@@ -10065,7 +10078,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof and two-plane gable roof for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof, two-plane gable roof and envelope perimeter walls for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -10075,20 +10088,20 @@ export default defineScript({
 
 ## building.compareAssetBases
 
-Compares two distinct revisions of one asset. Identifies changed geometry and references by stable object ID, while flagging coordinate-frame changes independently. Does not update the model.
+Compares two distinct revisions of one asset. Identifies added, removed, changed and unchanged grids, zones, members, sections, envelopes and envelope walls by stable object ID, while flagging coordinate-frame changes independently. Does not update the model.
 
 ```ts
 compareAssetBases(previous: AssetDesignBasis, revised: AssetDesignBasis): { previous: string; revised: string; frameChanged: boolean; added: readonly string[]; removed: readonly string[]; changed: readonly string[]; unchanged: readonly string[] }
 ```
 
-Topics: parametric generation, asset basis, regeneration, revision compare, stable ids
+Topics: parametric generation, asset basis, regeneration, revision compare, stable ids, envelope walls, compareAssetBases
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades, member sections, floor and roof outlines and roof planes are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines, roof planes and envelope walls are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -10124,6 +10137,11 @@ const greenhouse: Basis = {
       grade: { axis: "x", toward: "positive", rise: 0.05 },
       outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y2" }, { x: "x0", y: "y2" }] },
   ],
+  // Perimeter walls around the hall cover standing on the hall floor and rising to the sloped shed underside.
+  envelopeWalls: [
+    { id: "hall-shell", label: "Hall perimeter wall", envelope: "hall-cover", edges: "all", thickness: 0.2,
+      base: { envelope: "hall-floor" }, top: { cover: "hall-cover" }, reference: specified },
+  ],
 };
 
 const distribution: Basis = {
@@ -10148,11 +10166,16 @@ const distribution: Basis = {
         { id: "north", outline: [{ x: "x1", y: "y1" }, { x: "x3", y: "y1" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }], grade: { axis: "y", toward: "negative", rise: 0.3 } },
       ] },
   ],
+  // Gable perimeter walls along all four depot roof edges: the east and west walls peak at the D-Y2 ridge.
+  envelopeWalls: [
+    { id: "depot-shell", label: "Depot gable wall", envelope: "depot-roof", edges: "all", thickness: 0.75,
+      base: 0, top: { cover: "depot-roof" }, reference: specified },
+  ],
 };
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof"] },
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof", "wall"] },
   parameters: {
     initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
     regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
@@ -10169,8 +10192,11 @@ export default defineScript({
       const slope = proof.members[0]?.slope;
       const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
       if (cuts.length) ctx.report(`${proof.name}: where the section crosses its floors and roofs`, cuts);
+      const wallCuts = proof.sections.flatMap((cut) => cut.envelopeWallCuts ?? []);
+      if (wallCuts.length) ctx.report(`${proof.name}: where the section crosses its envelope walls`, wallCuts);
       const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
-      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
+      const walls = placed.walls.length ? `, ${placed.walls.length} envelope walls` : "";
+      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}${walls}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
     if (!initialOnly) {
       // Regrade the stated member only. The leg and annex are explicitly held.
@@ -10196,7 +10222,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof and two-plane gable roof for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof, two-plane gable roof and envelope perimeter walls for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -10206,20 +10232,20 @@ export default defineScript({
 
 ## building.placeAssetBasis
 
-Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof, or one flat or shed roof per plane of a multi-plane cover (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest. Report-only geometry is not placed; reference-only envelopes come back in `envelopeReferenceOnly` with the reason. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits; a changed floor or cover is refused in place.
+Stages new native model-local gridlines, fully specified rectangular members, for each placeable envelope a native slab or flat or shed roof (or one flat or shed roof per plane of a multi-plane cover), and for each placeable entry in `envelopeWalls` native walls along the declared envelope edges (binding their top surface to the cover roof when `top: { cover }` is declared so shed slopes and gable peaks follow the roof; heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest. Report-only geometry is not placed; reference-only envelopes and walls come back in `envelopeReferenceOnly` and `wallReferenceOnly` with the reason. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame, annex, envelope or envelope wall) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits; a changed floor, cover or envelope wall is refused in place.
 
 ```ts
-placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; envelopes: readonly string[]; envelopeReferenceOnly: readonly { id: string; reason: "provisional" | "concave_cover" | "concave_plane" | "plane_step"; detail: string }[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }
+placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; envelopes: readonly string[]; envelopeReferenceOnly: readonly { id: string; reason: "provisional" | "concave_cover" | "concave_plane" | "plane_step"; detail: string }[]; walls: readonly string[]; wallReferenceOnly: readonly { id: string; reason: "provisional" | "reference_only_floor" | "reference_only_cover"; detail: string }[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }
 ```
 
-Topics: parametric generation, asset basis, member placement, candidate geometry, model-local, floor from grid, shed roof from grid stations, gable roof from grid stations, hip roof planes, slab, roof
+Topics: parametric generation, asset basis, member placement, candidate geometry, model-local, floor from grid, shed roof from grid stations, gable roof from grid stations, hip roof planes, slab, roof, envelope walls, walls along envelope edges, perimeter walls, placeAssetBasis walls, gable end wall
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades, member sections, floor and roof outlines and roof planes are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines, roof planes and envelope walls are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -10255,6 +10281,11 @@ const greenhouse: Basis = {
       grade: { axis: "x", toward: "positive", rise: 0.05 },
       outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y2" }, { x: "x0", y: "y2" }] },
   ],
+  // Perimeter walls around the hall cover standing on the hall floor and rising to the sloped shed underside.
+  envelopeWalls: [
+    { id: "hall-shell", label: "Hall perimeter wall", envelope: "hall-cover", edges: "all", thickness: 0.2,
+      base: { envelope: "hall-floor" }, top: { cover: "hall-cover" }, reference: specified },
+  ],
 };
 
 const distribution: Basis = {
@@ -10279,11 +10310,16 @@ const distribution: Basis = {
         { id: "north", outline: [{ x: "x1", y: "y1" }, { x: "x3", y: "y1" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }], grade: { axis: "y", toward: "negative", rise: 0.3 } },
       ] },
   ],
+  // Gable perimeter walls along all four depot roof edges: the east and west walls peak at the D-Y2 ridge.
+  envelopeWalls: [
+    { id: "depot-shell", label: "Depot gable wall", envelope: "depot-roof", edges: "all", thickness: 0.75,
+      base: 0, top: { cover: "depot-roof" }, reference: specified },
+  ],
 };
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof"] },
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof", "wall"] },
   parameters: {
     initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
     regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
@@ -10300,8 +10336,11 @@ export default defineScript({
       const slope = proof.members[0]?.slope;
       const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
       if (cuts.length) ctx.report(`${proof.name}: where the section crosses its floors and roofs`, cuts);
+      const wallCuts = proof.sections.flatMap((cut) => cut.envelopeWallCuts ?? []);
+      if (wallCuts.length) ctx.report(`${proof.name}: where the section crosses its envelope walls`, wallCuts);
       const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
-      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
+      const walls = placed.walls.length ? `, ${placed.walls.length} envelope walls` : "";
+      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}${walls}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
     if (!initialOnly) {
       // Regrade the stated member only. The leg and annex are explicitly held.
@@ -10327,7 +10366,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof and two-plane gable roof for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof, two-plane gable roof and envelope perimeter walls for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });

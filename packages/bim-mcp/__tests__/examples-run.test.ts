@@ -693,6 +693,9 @@ describe("examples: every showcase script runs through the core tools", () => {
       values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_rise": 0.35, "architecture.slope_direction_deg": 90 }) });
     expect(run.model.elements[`${depotRoof}-plane-north`]).toMatchObject({ kind: "architecture.roof",
       values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_rise": 0.3, "architecture.slope_direction_deg": 270 }) });
+    // Perimeter envelope walls follow the growing hall's shed slope and the depot's gable peak.
+    expect(run.model.elements["sample-growing-hall-wall-hall-shell-edge-0"]).toMatchObject({ kind: "wall", thickness: 200 });
+    expect(run.model.elements["sample-transfer-depot-wall-depot-shell-edge-1"]).toMatchObject({ kind: "wall" });
   }, 120_000);
 
   it("standby-sources declares a generic inverter without inventing any connected load", async () => {
