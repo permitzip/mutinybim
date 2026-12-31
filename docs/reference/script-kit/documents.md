@@ -219,6 +219,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.reviewNativeStageDateRebase`](#documentsreviewnativestagedaterebase): Review planned-date candidates for explicitly mapped implementation activities.
 - [`documents.applyNativeStageDateRebase`](#documentsapplynativestagedaterebase): Queue an exact previously reviewed native date mapping for normal human approval.
 - [`documents.reviewPdfGantt`](#documentsreviewpdfgantt): Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF.
+- [`documents.suggestPdfGanttBands`](#documentssuggestpdfganttbands): Read-only vector bar suggestion on a linked PDF Gantt page.
 - [`documents.reviewStyledGantt`](#documentsreviewstyledgantt): Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend.
 - [`documents.addQuestion`](#documentsaddquestion): Record an RFI, assumption, or field-verify question anchored to model elements or a plan point. `documentRefs` names the drawings it is about (`{ kind: "sheet" | "view" | "detail", id, detail? }`: "see detail 4 on S-501"); each must be an existing sheet or view, and a detail needs its mark.
 - [`documents.replyQuestion`](#documentsreplyquestion): Reply to a question, here or on another branch.
@@ -4134,7 +4135,7 @@ export default defineScript({
 
 ## documents.planView
 
-With no `crop`, a level’s first plan fits its visible work and nearby grid lines, columns and stairs passing through it. A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, `hideUnplacedMarks` (`true` hides section and elevation marks of views not placed on any sheet), per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. A plan with a `discipline` prints another discipline's members (beams, columns, walls, slabs, footings) halftone as reference, without their automatic labels (a mechanical plan over steel framing shows the beams, not their sizes); list that discipline in `showReferenceDisciplines` (`["structure"]`, or `["all"]`) or give the members a category override that sets their tone (`{ structure: { halftone: false } }`) to print them. Beams, columns and trusses wholly above the cut are left off such a plan; `showReferenceDisciplines: ["all"]` brings them back and keeps every section and elevation mark. Any other list also limits those marks to the disciplines it names (`[]` shows none). `discipline` is an id such as `mechanical` or `structure` (not `structural`); an id the model doesn't know is refused with the closest ones. `hideDrafting: ["tags"]` hides every tag, placed tags from `documents.tag`/`documents.autoTag` included, as well as equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Set `equipmentBelowBottom` to show this level's own equipment under the slab (a sump) without lowering the bottom, so nothing from the floor below comes in; `documents.planVisibility` names what the bottom leaves out. Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).
+With no `crop`, a level’s first plan fits its visible work and nearby grid lines, columns and stairs passing through it. A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, `hideUnplacedMarks` (`true` hides section and elevation marks of views not placed on any sheet), per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. A plan with a `discipline` prints another discipline's members (beams, columns, walls, slabs, footings) halftone as reference, without their automatic labels (a mechanical plan over steel framing shows the beams, not their sizes). To print them, set `referenceLabels: ["structure"]` (`["all"]`: every discipline’s; `[]`: none), or a category override that sets the members’ tone (`{ structure: { halftone: false } }`). Without `referenceLabels`, a discipline named in `showReferenceDisciplines` prints its labels too. Beams, columns and trusses wholly above the cut are left off such a plan; `showReferenceDisciplines: ["all"]` brings them back without their labels and keeps every section and elevation mark. Any other list also limits those marks to the disciplines it names (`[]` shows none). `discipline` is an id such as `mechanical` or `structure` (not `structural`); an id the model doesn't know is refused with the closest ones. `hideDrafting: ["tags"]` hides every tag, placed tags from `documents.tag`/`documents.autoTag` included, as well as equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Set `equipmentBelowBottom` to show this level's own equipment under the slab (a sump) without lowering the bottom, so nothing from the floor below comes in; `documents.planVisibility` names what the bottom leaves out. Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).
 
 ```ts
 planView(ctx: ScriptContext, spec: PlanViewSpec): string
@@ -4350,7 +4351,7 @@ export default defineScript({
 
 ## documents.setView
 
-`hide: ["walls", "equipment"]` replaces the categories a view hides and `hideElements` its single elements; `[]` shows them again. `documents.viewSettings` reads them back under their stored names, `hiddenCategories` and `hiddenElementIds`. Set showClearanceOutlines to false to hide working clearances and service zones on this view and its sheets. Equipment stays visible and checks still run. To hide only the text use showClearanceLabels: false. `hideUnplacedMarks: true` on a plan hides section and elevation marks whose views are not placed on any sheet (`false` shows them again). `showInDisciplines` on a section or elevation controls which plan disciplines print its mark (`["architecture"]`, `["all"]`, `[]` to hide on every plan, or `null` to clear). `partMarkFilter: { disciplines: ["plumbing"] }` (or `categories`, or both) prints automatic marks only on those parts; the others still draw, placed tags stay, and null marks every part again (example `mark-one-trade`). An imported generic model filed under no discipline (`general`) counts under its IFC class's disciplines too, and one its file never identified only under `general`; after `equipment.setDiscipline` only the discipline given counts (example `imported-object-disciplines`). `typeMarkFallback: false` leaves a part whose own mark is blank unmarked instead of printing its type mark; placed tags stay (example `leave-blank-marks`). For a section or elevation, `{ level: null, markerLevelId: "L2" }` clears the storey filter and puts the marker on Level 2 plans. Give the level ID. Omit either field to keep it. `markerLevelId: null` follows the view level or all floors when unfiltered. Changing only `browserGroup` or `sortOrder` leaves the placed viewport unchanged, even when a live schedule has grown. Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup` (By discipline, use `Plumbing / Domestic Water` for a subfolder under the matching Plumbing heading, a plain label for a top-level folder, or null to clear), `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), the elements this view hides (`hideElements`, ids; a level's id removes its line and head from one section or elevation, see the hide-levels example; `[]` shows all), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed. `categoryOverrides` merges into the view's existing override map: omitted categories keep their overrides, named categories replace theirs, `{ pipe: null }` clears one category, and `{}` or `null` clears every override (`hideElements` replaces the hidden ids list). Load point markers and their designators are the `load_point` view category (class `mep.load_point`, Load points): hide them via `hide: ["load_point"]`, `categoryOverrides: { load_point: { visible: false } }` (or `"mep.load_point"`), on the view or a template that locks `category_overrides`, or individually via `hideElements: [loadPointId]`. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category. A category covers every class that names the same thing: `IFCWALL` also covers `IFCWALLSTANDARDCASE` and `IFCWALLELEMENTEDCASE` (slabs, doors, windows, columns, beams, members and plates alike), and `IFCFURNISHINGELEMENT` covers `IFCFURNITURE`, but `IFCWALL` never covers `IFCCURTAINWALL`; an entry for one exact class is an exception to its category. Each link named replaces its display, `null` resets it, links left out keep theirs. In a section or elevation, `cutFill: "material"` fills each layer of a cut wall, slab or roof by its own material (its `planCutFill` shade, lighter behind a hatch, and its `planCutHatch` or the drafting hatch of its `pattern`) at fine detail and 1:50 or larger; `"solid"`, the default, prints one grey (see the section-material-fills example). An option setView doesn't read is refused with the closest real one, never saved as an empty edit. Steel cast in concrete (bars, anchor rods, parts classed `struct.cast_in_part`) prints solid where a section cuts it, over the concrete's fill, at medium or fine detail and 1:32 or larger; `embeddedBeyond: true` also outlines what runs on past the cut inside the concrete. See the steel-in-concrete-section example. `halftoneElements: [ids]` greys those elements in this view only (halftone on screen and on paper, whatever their category or discipline says); `[]` puts them back in ink, and a hidden element stays hidden. `documents.viewSettings` reads them back as `halftoneElementIds`. `hatchedElements: [ids]` hatches the seen faces of those elements in this view only (diagonal lines like a drafting region's, hidden where something nearer covers the face), so they read on a black and white print; 3D views, sections and elevations draw it, `[]` clears it, a hidden element stays hidden, and `documents.viewSettings` reads it back as `hatchedElementIds`.
+`hide: ["walls", "equipment"]` replaces the categories a view hides and `hideElements` its single elements; `[]` shows them again. `documents.viewSettings` reads them back under their stored names, `hiddenCategories` and `hiddenElementIds`. Set showClearanceOutlines to false to hide working clearances and service zones on this view and its sheets. Equipment stays visible and checks still run. To hide only the text use showClearanceLabels: false. `hideUnplacedMarks: true` on a plan hides section and elevation marks whose views are not placed on any sheet (`false` shows them again). `showInDisciplines` on a section or elevation controls which plan disciplines print its mark (`["architecture"]`, `["all"]`, `[]` to hide on every plan, or `null` to clear). `partMarkFilter: { disciplines: ["plumbing"] }` (or `categories`, or both) prints automatic marks only on those parts; the others still draw, placed tags stay, and null marks every part again (example `mark-one-trade`). An imported generic model filed under no discipline (`general`) counts under its IFC class's disciplines too, and one its file never identified only under `general`; after `equipment.setDiscipline` only the discipline given counts (example `imported-object-disciplines`). `typeMarkFallback: false` leaves a part whose own mark is blank unmarked instead of printing its type mark; placed tags stay (example `leave-blank-marks`). For a section or elevation, `{ level: null, markerLevelId: "L2" }` clears the storey filter and puts the marker on Level 2 plans. Give the level ID. Omit either field to keep it. `markerLevelId: null` follows the view level or all floors when unfiltered. Changing only `browserGroup` or `sortOrder` leaves the placed viewport unchanged, even when a live schedule has grown. Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup` (By discipline, use `Plumbing / Domestic Water` for a subfolder under the matching Plumbing heading, a plain label for a top-level folder, or null to clear), `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, `referenceLabels` (null clears it), scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), the elements this view hides (`hideElements`, ids; a level's id removes its line and head from one section or elevation, see the hide-levels example; `[]` shows all), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed. `categoryOverrides` merges into the view's existing override map: omitted categories keep their overrides, named categories replace theirs, `{ pipe: null }` clears one category, and `{}` or `null` clears every override (`hideElements` replaces the hidden ids list). Load point markers and their designators are the `load_point` view category (class `mep.load_point`, Load points): hide them via `hide: ["load_point"]`, `categoryOverrides: { load_point: { visible: false } }` (or `"mep.load_point"`), on the view or a template that locks `category_overrides`, or individually via `hideElements: [loadPointId]`. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category. A category covers every class that names the same thing: `IFCWALL` also covers `IFCWALLSTANDARDCASE` and `IFCWALLELEMENTEDCASE` (slabs, doors, windows, columns, beams, members and plates alike), and `IFCFURNISHINGELEMENT` covers `IFCFURNITURE`, but `IFCWALL` never covers `IFCCURTAINWALL`; an entry for one exact class is an exception to its category. Each link named replaces its display, `null` resets it, links left out keep theirs. In a section or elevation, `cutFill: "material"` fills each layer of a cut wall, slab or roof by its own material (its `planCutFill` shade, lighter behind a hatch, and its `planCutHatch` or the drafting hatch of its `pattern`) at fine detail and 1:50 or larger; `"solid"`, the default, prints one grey (see the section-material-fills example). An option setView doesn't read is refused with the closest real one, never saved as an empty edit. Steel cast in concrete (bars, anchor rods, parts classed `struct.cast_in_part`) prints solid where a section cuts it, over the concrete's fill, at medium or fine detail and 1:32 or larger; `embeddedBeyond: true` also outlines what runs on past the cut inside the concrete. See the steel-in-concrete-section example. `halftoneElements: [ids]` greys those elements in this view only (halftone on screen and on paper, whatever their category or discipline says); `[]` puts them back in ink, and a hidden element stays hidden. `documents.viewSettings` reads them back as `halftoneElementIds`. `hatchedElements: [ids]` hatches the seen faces of those elements in this view only (diagonal lines like a drafting region's, hidden where something nearer covers the face), so they read on a black and white print; 3D views, sections and elevations draw it, `[]` clears it, a hidden element stays hidden, and `documents.viewSettings` reads it back as `hatchedElementIds`.
 
 ```ts
 setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void
@@ -10991,7 +10992,7 @@ export default defineScript({
 
 ## documents.reviewPdfGantt
 
-Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF. Each row is one band: an id, a label, a start and an exclusive end. Each endpoint is `{ state: "confirmed", locator, date }` or `{ state: "pending", locator }`; `locator` is `{ kind: "pdf_page", page, region: { left, top, right, bottom } }` in fractions of the page from its top left, on the page the underlay links. Each row comes back `confirmed` (both dates, end after start), `pending` (names the endpoints still waiting) or `invalid` with the reason: a repeated id, a date that is not a real day, an empty region, a region on another page, or an end not after its start. Repeated labels stay separate bands. Read only: it reads no pixels, opens no file and guesses no dates. Turn confirmed bands into construction stages yourself, with a preview and approval.
+Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF. Each row is one band: an id, a label, a start and an exclusive end. Each endpoint is `{ state: "confirmed", locator, date }` or `{ state: "pending", locator }`; `locator` is `{ kind: "pdf_page", page, region: { left, top, right, bottom } }` in fractions of the page from its top left, on the page the underlay links. Each row comes back `confirmed` (both dates, end after start), `pending` (names the endpoints still waiting) or `invalid` with the reason: a repeated id, a date that is not a real day, an empty region, a region on another page, or an end not after its start. Repeated labels stay separate bands. Read only: it reads no pixels, opens no file and guesses no dates. Pair with documents.suggestPdfGanttBands to suggest bar boxes first and schedule.applyPdfGanttStages to turn confirmed bands into construction stages.
 
 ```ts
 reviewPdfGantt(ctx: ScriptContext, layout: { readonly source: { readonly underlayId: string }; readonly rows: readonly unknown[] }): PdfGanttReview
@@ -11046,6 +11047,103 @@ export default defineScript({
       rows: review.rows.map((row) => ({ id: row.id, label: row.label, status: row.status, start: row.start, endExclusive: row.endExclusive, pending: row.pending, reason: row.reason })),
       summary: review.summary, scope: review.scope,
     });
+  },
+});
+```
+
+</details>
+
+## documents.suggestPdfGanttBands
+
+Read-only vector bar suggestion on a linked PDF Gantt page. Reads extracted vector segments and text (inline or content-addressed underlay_vectors records) to locate horizontal rectangular or paired parallel-edge bars and match left-column row labels. Returns normalized 0..1 top-left PdfGanttPageRegion boxes with both start and endExclusive strictly state: "pending" (never guesses calendar dates). Fails closed (status: "unavailable") on non-PDF underlays, raster/vectorless PDFs, missing vector records or missing page bounds. Optional layers and maxBands filter bar geometry.
+
+```ts
+suggestPdfGanttBands(ctx: ScriptContext, underlayId: string, options?: SuggestPdfGanttBandsOptions): PdfGanttBandSuggestion
+```
+
+Topics: pdf gantt bars, suggest gantt bands, vector gantt, pdf bar chart, detect gantt bars
+
+Search phrases: suggest pdf gantt bars, detect bars in pdf gantt, read vector gantt bars
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Suggest vector Gantt bars on a linked PDF page, apply dates a person confirmed on the page,
+ * review them, and turn the confirmed bands into 4D construction stages in one reviewable,
+ * single-undo batch (#2357).
+ *
+ * On Showcase, sheet G-949 links a synthetic vector programme page (`underlay-g949-programme`).
+ * Step 1: `documents.suggestPdfGanttBands` reads the vector bars — every endpoint stays `pending`.
+ * Step 2: A person confirms the dates on the page (Equipment delivery runs past the last printed
+ * week, so its end stays `pending`).
+ * Step 3: `documents.reviewPdfGantt` validates the person-confirmed dates against the linked page.
+ * Step 4: `schedule.applyPdfGanttStages` stages ONLY the confirmed bands as native construction
+ * stages (`g949-survey`, `g949-slab-pour`) via `schedule.addStage`/`schedule.editStage` with
+ * explicit `onUnconfirmed: "skip"` so the pending band is never silently staged.
+ */
+import { defineScript, documents, schedule } from "@permitzip/bim-script";
+
+const programme = "underlay-g949-programme";
+// Keep the stored digest of the PDF whose dates a person confirmed. Update both together after a reissue.
+const confirmedFile = `sha256:${"6d0a".repeat(16)}`;
+
+// Dates a person read on page 1 of the programme PDF; omitted endpoints remain pending.
+const confirmedDates: Readonly<Record<string, { readonly start?: string; readonly endExclusive?: string }>> = {
+  survey: { start: "2026-02-02", endExclusive: "2026-02-09" },
+  "slab-pour": { start: "2026-02-09", endExclusive: "2026-02-23" },
+  "equipment-delivery": { start: "2026-02-16" },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["underlay-g949-programme"], kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    const suggested = documents.suggestPdfGanttBands(ctx, programme);
+    if (suggested.status !== "ready") {
+      ctx.report("PDF Gantt to stages", { status: suggested.status, note: suggested.reason });
+      return;
+    }
+    if (suggested.source.sourceDigest !== confirmedFile) {
+      ctx.report("PDF Gantt to stages", { note: "The linked PDF changed or has no stored digest. Confirm the dates on the current page before staging." });
+      return;
+    }
+
+    // Every suggested bar comes back with pending endpoints; attach only the dates the person confirmed.
+    const rows = suggested.bands.map((band) => {
+      const dates = confirmedDates[band.id];
+      return {
+        id: band.id,
+        label: band.label ?? band.id,
+        start: dates?.start ? { state: "confirmed" as const, locator: band.start.locator, date: dates.start } : band.start,
+        endExclusive: dates?.endExclusive ? { state: "confirmed" as const, locator: band.endExclusive.locator, date: dates.endExclusive } : band.endExclusive,
+      };
+    });
+
+    const review = documents.reviewPdfGantt(ctx, { source: { underlayId: programme }, rows });
+
+    // Stage only confirmed bands in one reviewable, single-undo batch (pending bands are skipped explicitly).
+    ctx.note({ publicNote: "Stage confirmed PDF Gantt bands from G-949 as 4D construction stages" });
+    const staged = schedule.applyPdfGanttStages(ctx, review, {
+      stagePrefix: "g949-",
+      onUnconfirmed: "skip",
+      linkSequential: true,
+      updateExisting: true,
+    });
+
+    ctx.report("Suggested vector bars", {
+      count: suggested.bands.length,
+      scope: suggested.scope,
+      bands: suggested.bands.map((b) => ({ id: b.id, label: b.label, rowBand: b.rowBand, geometry: b.geometry, bar: b.bar.region, startState: b.start.state, endState: b.endExclusive.state })),
+    });
+    ctx.report("Confirmed review", {
+      confirmed: review.confirmedCount,
+      pending: review.pendingCount,
+      invalid: review.invalidCount,
+      summary: review.summary,
+    });
+    ctx.report("Staged construction stages", staged);
   },
 });
 ```

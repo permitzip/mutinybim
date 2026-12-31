@@ -1324,6 +1324,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pdf", "gantt", "programme", "schedule", "construction schedule", "confirm dates", "Showcase"],
   },
   {
+    name: "pdf-gantt-to-stages",
+    title: "Suggest vector PDF Gantt bars and turn confirmed bands into construction stages",
+    fixture: "showcase",
+    builds: "Detects vector bars on G-949's linked programme PDF with all endpoints pending (documents.suggestPdfGanttBands), reviews person-confirmed dates (documents.reviewPdfGantt), and turns only confirmed bands into native 4D construction stages with source citations in one single-undo batch (schedule.applyPdfGanttStages).",
+    topics: ["pdf", "gantt", "suggest bars", "vector bars", "programme", "construction stages", "4d schedule", "applyPdfGanttStages", "suggestPdfGanttBands", "G-949"],
+  },
+  {
     name: "styled-gantt-review",
     title: "Review styled Excel schedule evidence",
     builds: "Two planned bands from a synthetic XLSX, separated by an unknown month, with exact cell citations. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for a read-only report. Neither mode edits a model schedule.",
@@ -3184,6 +3191,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Seismic vertical force distribution, story shear, overturning and diaphragm Fpx (ASCE 7-22 §12.8.3)",
     builds: "Runs struct.asce7_seismic_vertical_distribution with ctx.calc on a synthetic 3-story frame: exponent k (interpolated between 1.0 and 2.0), C_vx (Eq. 12.8-12), lateral forces F_x (Eq. 12.8-11), cumulative story shears V_x (§12.8.4), story and base overturning moments M_x and M_base (§12.8.5), and bounded diaphragm design forces F_px (§12.10.1.1). Shows null + 'Not checked' when sds_g and ie are omitted, then places the live calculation block on a new sheet.",
     topics: ["structural calc", "seismic", "vertical distribution", "story force", "story shear", "overturning moment", "diaphragm force", "Fpx", "Cvx", "Fx", "Vx", "Mx", "exponent k", "asce 7", "12.8.3", "12.8.4", "12.8.5", "12.10.1.1", "calc block"],
+  },
+  {
+    name: "seismic-drift-pdelta",
+    title: "Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)",
+    builds: "Runs struct.asce7_seismic_drift via structural.seismicDriftCheck on a synthetic 3-story frame: amplified deflection δ_x = C_d·δ_xe/I_e (Eq. 12.8-15), story drift Δ_x and drift ratio Δ_x/h_sx against Table 12.12-1 allowable drift, and §12.8.7 P-Delta stability coefficient θ (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (not_required / amplify / potentially_unstable), and a_d = 1/(1-θ) amplification. Shows null + 'Not checked' warnings when allowable_drift_ratio or P_x/V_x are omitted, then places the live calculation block via structural.seismicDriftBlock + documents.placeCalcBlock.",
+    topics: ["structural calc", "seismic", "story drift", "seismic drift", "p-delta", "pdelta", "stability coefficient", "theta", "theta_max", "amplification factor", "Cd", "Ie", "Table 12.12-1", "12.8.6", "12.8.7", "Eq. 12.8-15", "Eq. 12.8-16", "Eq. 12.8-17", "asce 7", "asce 7-22", "structural.seismicDriftCheck", "structural.seismicDriftBlock", "struct.asce7_seismic_drift", "calc block"],
   },
   {
     name: "wind-vertical-distribution",

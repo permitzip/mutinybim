@@ -3256,6 +3256,41 @@ export default defineScript({
     }) }]);
   }, 120_000);
 
+  it("pdf-gantt-to-stages suggests vector bars on G-949 and stages only confirmed bands in one batch", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["pdf-gantt-to-stages"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    // 1 publicNote + 2 add_construction_stage steps (equipment-delivery stays pending and is skipped).
+    expect(result.steps).toBe(3);
+    const suggestedReport = result.report?.find((r) => r.label === "Suggested vector bars")?.value as {
+      count: number; scope: string; bands: Array<{ id: string; startState: string; endState: string }>;
+    };
+    expect(suggestedReport.count).toBe(3);
+    expect(suggestedReport.scope).toBe("unconfirmed_bar_geometry_only");
+    expect(suggestedReport.bands.map((b) => [b.id, b.startState, b.endState])).toEqual([
+      ["survey", "pending", "pending"],
+      ["slab-pour", "pending", "pending"],
+      ["equipment-delivery", "pending", "pending"],
+    ]);
+    const stagedReport = result.report?.find((r) => r.label === "Staged construction stages")?.value as {
+      appliedCount: number; createdCount: number; skippedCount: number; endConvention: string;
+      staged: Array<{ stageId: string; plannedStart: string; plannedFinish: string; predecessorId?: string; citation: { note: string } }>;
+      skipped: Array<{ id: string; status: string }>;
+    };
+    expect(stagedReport.appliedCount).toBe(2);
+    expect(stagedReport.createdCount).toBe(2);
+    expect(stagedReport.skippedCount).toBe(1);
+    expect(stagedReport.endConvention).toBe("exclusive");
+    expect(stagedReport.staged.map((s) => [s.stageId, s.plannedStart, s.plannedFinish, s.predecessorId])).toEqual([
+      ["g949-survey", "2026-02-02", "2026-02-09", undefined],
+      ["g949-slab-pour", "2026-02-09", "2026-02-23", "g949-survey"],
+    ]);
+    expect(stagedReport.staged[0]!.citation.note).toContain("Programme issue 1 (synthetic).pdf p.1");
+    expect(stagedReport.skipped).toEqual([expect.objectContaining({ id: "equipment-delivery", status: "pending" })]);
+    const stages = ofKind(result.model, "construction_stage");
+    expect(stages.some((s) => s.id === "g949-survey")).toBe(true);
+    expect(stages.some((s) => s.id === "g949-slab-pour")).toBe(true);
+    expect(stages.some((s) => s.id === "g949-equipment-delivery")).toBe(false);
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
