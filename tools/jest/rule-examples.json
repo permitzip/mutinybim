@@ -554,7 +554,7 @@
   "packages/bim-script/__tests__/serviceability-policy-context.test.ts": [
     "struct.beam_serviceability"
   ],
-  "packages/bim-lint/__tests__/c6x-lint-order.test.ts": [
+  "packages/bim-pack-architecture/__tests__/building-starters.test.ts": [
     "starter-assumed-values"
   ]
 }
