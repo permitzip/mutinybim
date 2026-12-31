@@ -233,11 +233,11 @@ changed. The checks use AISI S100-16 (2020) w/S2-20 and S240 as each set records
 
 ## Framing chosen together
 
-2026-12-30, proposed by the coding agent that built it. **All twelve were approved by the owner on 2026-12-31**, some
+2026-12-30, proposed by the coding agent that built it. **All thirteen were approved by the owner on 2026-12-31**, some
 with conditions, which are in the rows. Approval is the owner's choice of how the program works. It is not a check of the
 numbers. Owner: the repository's owner.
 [What it does, what was there before and what was checked](../review/cfs-verification/BUILDING-FRAMING.md).
-No strength equation changed. CFS-P6-12 changes what one check is made for. The checks use AISI S100-16 (2020) w/S2-20 and S240 as each set records them,
+No strength equation changed. CFS-P6-12 and -13 change what one check is made for. The checks use AISI S100-16 (2020) w/S2-20 and S240 as each set records them,
 and the load combinations of ASCE 7-16 or -22 as each wall states.
 
 | ID | Status | Decision | Why, and what was rejected | Consequence and limits | Reopen when | Issue |
@@ -254,6 +254,7 @@ and the load combinations of ASCE 7-16 or -22 as each wall states.
 | CFS-P6-10 | **Approved 2026-12-31. Adds a warning** | A new model check, `struct.cfs_wall_path_loads`, finds a steel wall with loads stated by hand that are over 2% (and over 1 lb, or 1 plf on a header) less than a path brings it | A wall can still pass for what it was told after a floor is put over it. Loads are rounded when typed, which is all the 2% is for | **The 2% is when the warning speaks, and no strength tolerance.** No check allows a member any load over its strength, and nothing here changes one. A wall 1% short of its load isn't warned about, so a wall at a ratio of 1.00 for what is stated could be at 1.01 for the path's load. Taking the loads from the path removes that. The lesser of the two editions counts | It proves noisy on real models | - |
 | CFS-P6-11 | **Approved 2026-12-31**, for the ties and the assumptions stated here | On a tied gable each rafter's load goes to its low wall, with a warning that the ties have to take the thrust | The roof's own checks give the tie's force. It is how wood roofs are carried already | A ridge beam's half goes to its posts | - | #144 |
 | CFS-P6-12 | **Approved 2026-12-31, done. Changes results** | Where loads are stated by hand, what stands on the bottom track (`systems.anchors.bearingLb`) is checked for an opening's jacks as well as for the full-height studs. The heaviest is what counts, and the check names it | The jacks' own strength was already checked for that load, and they stand on the same track. Rejected: leaving it, which passes a bearing that a wide opening's jacks overload | [What it changes, and which acceptances](#what-cfs-p6-12-changes). A wall with no load stated over an opening has this left open. The strength is the engineer's stated one: nothing here works out a track, a slab or a plate | - | #144 |
+| CFS-P6-13 | **Approved 2026-12-31, done. Changes results** | A full-height stud or a sill cripple with loads of its own (`design.members`) bears on the bottom track with what its own row is checked for: in place of its share of the wall where loads are by hand, and on top of it from a path | Found while doing CFS-P6-12. Rejected: adding it to the share by hand, which its own row doesn't do | [What it changes](#what-cfs-p6-13-changes). One that is lifted counts as nothing pressing down | - | #144 |
 
 ### What dead load is, and where it counts
 
@@ -307,8 +308,24 @@ one that was accepted. No other acceptance moves.
 The same finding covers CFS-P4-02, and says which of the two corrections an acceptance missed. No wall in the Showcase
 was accepted. Models kept elsewhere were not looked at.
 
-**Still not in this check:** a full-height stud with loads of its own (`design.members`) presses on the track with
-them, and the check takes only its share of the wall's. Its own row is checked for all of it. Found while doing this, and left as it was.
+### What CFS-P6-13 changes
+
+Only walls that state a load on a single stud, by hand or on a path, and `systems.anchors.bearingLb`. On the test wall,
+4,000 lb stated, with 2,500 lb on one stud by ASD:
+
+| | Before | Now |
+| --- | --- | --- |
+| Bearing checked for | 854 lb, a jack's, 0.21 | 2,500 lb, that stud's, 0.63 |
+
+It can also go down: a stud stated for less than its share of the wall counts for less. No wall in the Showcase or
+the examples states a load on one stud, so none of their results move.
+
+An acceptance goes out of date the same way as for CFS-P6-12, and the finding names the members, only where the load the
+check is made for changes. A stud's own 700 lb beside a jack's 854 lb changes nothing, and its acceptance stays current.
+A path's walls are included here.
+
+**Still by hand:** a pull or a side load stated on one stud isn't added to the anchors' tension or shear, and a load stated on
+one stud goes no further down than its own wall. State it on the path (`addedLoads`) for the walls below to take it.
 
 ## What is left for someone other than the author
 

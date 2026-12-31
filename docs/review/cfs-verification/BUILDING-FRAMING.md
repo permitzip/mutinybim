@@ -3,7 +3,7 @@
 What the program does to carry gravity loads down through a steel building and to choose
 its roofs, floors and walls together, what was there before, and what was checked. Written
 2026-12-30 by one coding agent. The decisions are
-[CFS-P6-01 to -12](../../structural-decisions/steel-verification.md#framing-chosen-together).
+[CFS-P6-01 to -13](../../structural-decisions/steel-verification.md#framing-chosen-together).
 The owner approved all of them on 2026-12-31, some with conditions. The same agent wrote the code, its tests and the hand counts below,
 so none of this is independent verification, which #144 stays open for.
 

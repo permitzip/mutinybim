@@ -13,7 +13,7 @@ import { cautionFinding } from "./cfs-check";
 import { cfsCodes, editionMarks, type CfsEditions } from "./cfs-edition";
 import { cfsWallDemand, takedownOf, type CfsWallDemand, type LayWall } from "./cfs-takedown";
 import { designCfsWall, loadUprights, type CfsCoverage, type CfsDesignRow, type CfsOpenItem, type CfsWallDesignRead } from "./cfs-wall-design";
-import { type CfsAssembledHeader, headersPressedAcross, jacksBearMore, type CfsPanel } from "./cfs-wall-systems";
+import { type CfsAssembledHeader, headersPressedAcross, jacksBearMore, ownLoadsBear, type CfsPanel } from "./cfs-wall-systems";
 import { frameCfsWall, type CfsBox, type CfsServicePassage, type CfsWallMember } from "./cfs-wall-members";
 import { cfsWallFramingIndex, drawnSection, isCfsWall, readCfsWallSettings, trialCfsWallSettings, type CfsWallSettings, type CfsWallSettingsInput } from "./cfs-wall-settings";
 
@@ -151,7 +151,10 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
   const pressed = headersPressedAcross(settings, result.members, openings);
   // Until 2026-12-31 what these openings' jacks bear on went unchecked where loads are stated by hand (CFS-P6-12). The same goes for them.
   const jacks = settings.design && settings.systems?.anchors ? jacksBearMore(settings, result.members, openings, Math.max(0, ...loadUprights(result.members, openings, settings.design, settings.layout.spacingMm, null).map((x) => x.axialLb))) : [];
-  const marks = [...(pressed.length ? ["G5 both flanges"] : []), ...(jacks.length ? ["jacks bear"] : [])];
+  // From the same day, a stud with loads of its own bears with all of them, not with its share of the wall (CFS-P6-13).
+  const taken = demand && !("refused" in demand) ? demand : null;
+  const alone = settings.design && settings.systems?.anchors && Object.keys(settings.design.members).length ? ownLoadsBear(settings, result.members, openings, loadUprights(result.members, openings, settings.design, settings.layout.spacingMm, taken), taken) : [];
+  const marks = [...(pressed.length ? ["G5 both flanges"] : []), ...(jacks.length ? ["jacks bear"] : []), ...(alone.length ? ["own loads bear"] : [])];
   const digest = inputDigest([...basis, ...marks]);
   const codeReason = code.ok ? null : code.reason;
   const from = [result.members, openings, result.rowsMm, codeReason, seismicReason, length, heightMm, editions, demand];
@@ -169,6 +172,7 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
     `Accepted before a check was corrected. Check wall ${wall.id} again and accept it again.`,
     ...(since.includes("G5 both flanges") ? [`Steel headers at ${pressed.join(", ")}: a cripple stands within 1.5 webs of a jack there, and the two squeeze the header's web between them (S100 G5), so it holds less than it showed.`] : []),
     ...(since.includes("jacks bear") ? [`Jacks at ${jacks.join(", ")}: they press on what the wall bears on harder than its studs do, or their load isn't stated, and only the studs were checked there (systems.anchors.bearingLb).`] : []),
+    ...(since.includes("own loads bear") ? [`${alone.join(", ")}: loads stated for one member press on what the wall bears on, and only its share of the wall's was checked there (systems.anchors.bearingLb).`] : []),
   ].join(" ") });
   else if (choice === "stale") findings.push({ code: "choice-stale", severity: "warning", message: `The steel sizes of wall ${wall.id} were accepted for other loads, geometry or editions. Check them again.` });
   const framed = isComplete(findings);

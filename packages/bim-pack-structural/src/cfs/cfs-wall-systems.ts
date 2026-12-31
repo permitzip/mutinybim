@@ -173,6 +173,33 @@ export function jacksBearMore(settings: CfsWallSettings, members: readonly CfsWa
   return jacksBearing(d, members, openings, null).filter((x) => x.lb === null || x.lb > studLb).map((x) => x.name);
 }
 
+type Upright = CfsSystemsInput["uprights"][number];
+/** The studs and sill cripples someone gave loads of their own, with what each is checked for: on top of a path's share, and in place of the wall's. */
+function ownBearing(d: CfsWallDesign, members: readonly CfsWallMember[], uprights: readonly Upright[], demand: CfsWallDemand | null): Map<string, number> {
+  const stands = members.filter((m) => d.members[m.key] && (uprights.some((x) => x.m.key === m.key) || m.key.includes("-cripple-b")));
+  return new Map(stands.map((m) => [m.key, Math.max(0, (d.members[m.key]?.axialLb ?? 0) + (demand?.members[m.key]?.downLb ?? 0))]));
+}
+
+/** What presses hardest on the bottom track: a stud's share of the wall, a jack, or a member with loads of its own. */
+export function hardestOnTrack(d: CfsWallDesign, members: readonly CfsWallMember[], openings: readonly FramingOpeningInput[], uprights: readonly Upright[], demand: CfsWallDemand | null): { readonly lb: number; readonly what: string; readonly unsaid: readonly string[] } {
+  const own = ownBearing(d, members, uprights, demand);
+  const jacks = jacksBearing(d, members, openings, demand);
+  const all = [
+    { lb: Math.max(0, ...uprights.filter((x) => !own.has(x.m.key)).map((x) => x.axialLb)), what: "a stud" },
+    ...[...own].map(([key, lb]) => ({ lb, what: key })), ...jacks.map((x) => ({ lb: x.lb ?? 0, what: `a jack at ${x.name}` })),
+  ];
+  return { ...all.reduce((most, x) => (x.lb > most.lb ? x : most)), unsaid: jacks.filter((x) => x.lb === null).map((x) => x.name) };
+}
+
+/** The members with loads of their own that change what the bottom track is checked for. Until 2026-12-31 each counted only for its share of the wall there (CFS-P6-13). */
+export function ownLoadsBear(settings: CfsWallSettings, members: readonly CfsWallMember[], openings: readonly FramingOpeningInput[], uprights: readonly Upright[], demand: CfsWallDemand | null): string[] {
+  const d = settings.design;
+  if (!d || !settings.systems?.anchors) return [];
+  const own = ownBearing(d, members, uprights, demand);
+  const was = Math.max(0, ...uprights.map((x) => x.axialLb), ...jacksBearing(d, members, openings, demand).map((x) => x.lb ?? 0));
+  return own.size && Math.abs(hardestOnTrack(d, members, openings, uprights, demand).lb - was) > 1e-6 ? [...own.keys()] : [];
+}
+
 export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
   const { settings: s, design: d, members, openings } = i;
   const l = s.layout;
@@ -383,13 +410,9 @@ export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
       list.sum("tension", "Anchor in tension", pull, a.tensionLb, "J6", `as stated by ${a.source}`, "lbf");
       list.sum("both", "Anchor in shear and tension", V / a.shearLb + pull / a.tensionLb, 1, "-", "added straight, which is never less strict than a curve");
     }
-    // Studs and jacks stand on the same track. A wide opening's jacks can press on it hardest.
-    const stud = Math.max(0, ...i.uprights.map((x) => x.axialLb));
-    const jacks = jacksBearing(d, members, openings, demand);
-    const [hardest] = jacks.filter((x) => (x.lb ?? 0) > stud).sort((x, y) => (y.lb ?? 0) - (x.lb ?? 0));
-    const down = hardest?.lb ?? stud;
-    if (down > 0) list.sum("bearing", hardest ? `What a jack at ${hardest.name} bears on` : "What a stud bears on", down, a.bearingLb, "S240-15 B1.2.2", `as stated by ${a.source}`, "lbf");
-    const unsaid = jacks.filter((x) => x.lb === null).map((x) => x.name);
+    // Studs, jacks and members with loads of their own stand on the same track.
+    const { lb: down, what, unsaid } = hardestOnTrack(d, members, openings, i.uprights, demand);
+    if (down > 0) list.sum("bearing", `What ${what} bears on`, down, a.bearingLb, "S240-15 B1.2.2", `as stated by ${a.source}`, "lbf");
     if (unsaid.length) list.open("bearing_jacks", `What the jacks at ${unsaid.join(", ")} bear on`, "State the load along the wall over the opening (headerPlf).", "S240-15 B1.2.2");
     close("anchorage", [row("Bottom track's anchors", track.shape.designation, keys("bottom_track"), list)], "the anchor checks");
   }

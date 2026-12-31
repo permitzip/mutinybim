@@ -317,6 +317,45 @@ describe("what jacks bear on where loads are stated by hand (CFS-P6-12)", () => 
   });
 });
 
+describe("what a stud with loads of its own bears on (CFS-P6-13)", () => {
+  const own = (key: string, axialLb: number) => ({ members: { [key]: { axialLb, uniformPlf: 24, source: S } } });
+  const bearing = (i: SteelWallInfo) => row(i, "Bottom track's anchors").checks.find((c) => c.key === "bearing")!;
+  const key = async (role: string, part = "") => (await frame(full)).info.members.find((m) => m.role === role && m.key.includes(part))!.key;
+  const later = () => run(base.model, (ctx) => ctx.edit({
+    type: "supersede_determination", determinationId: "det-aisi_s240", newDeterminationId: "det-aisi_s240-20", title: "AISI S240", value: "AISI S240-2020",
+    inputs: [{ key: "instrument", value: "AISI S240" }, { key: "edition", value: "2020" }, { key: "source_reference", value: "Synthetic test record" }], reasoning: "Synthetic.", decidedBy: "Test", decidedAt: "2026-12-26T00:00:00Z", edition: "2020", confidence: "high",
+  }));
+  it.each([["2015", "ASD", 2500], ["2015", "LRFD", 3750], ["2020", "ASD", 2500], ["2020", "LRFD", 3750]] as const)("takes all of it under S240 of %s by %s: %s lb", async (edition, method, lb) => {
+    const model = edition === "2015" ? base.model : await later();
+    const stud = await key("stud");
+    const tried = async (bearingLb: number) => (await frame({ ...full, anchors: { ...full.anchors!, bearingLb } }, { method, ...own(stud, lb) }, model)).info;
+    const [ok, over] = [await tried(lb + 1), await tried(lb - 1)];
+    expect(ok.editions.s240).toMatch(new RegExp(edition.slice(2)));
+    expect(bearing(ok)).toMatchObject({ label: `What ${stud} bears on`, status: "ok", demand: lb });
+    // The same load its own row is checked for.
+    expect(row(ok, `${stud}, its own loads`).checks.find((c) => c.key === "compression")!.demand).toBeCloseTo(lb, 0);
+    expect([bearing(over).status, over.engineering]).toEqual(["over", "over"]);
+  });
+  it("counts kings and sill cripples too, and leaves a stud that is lifted out of it", async () => {
+    for (const k of [await key("king_stud"), await key("cripple", "-cripple-b")]) expect(bearing((await frame(full, own(k, 2000))).info)).toMatchObject({ label: `What ${k} bears on`, demand: 2000 });
+    // A cripple over the header presses on the header, not on the track.
+    expect(bearing((await frame(full, own(await key("cripple", "-cripple-t"), 2000))).info).label).toBe("What a jack at N1 bears on");
+    expect(bearing((await frame(full, own(await key("stud"), -500))).info).label).toBe("What a jack at N1 bears on");
+  });
+  it("puts an older acceptance out of date only where that changes the check", async () => {
+    const stud = await key("stud");
+    for (const [lb, choice] of [[2500, "stale"], [700, "current"]] as const) {
+      const { model, set } = await frame(full, own(stud, lb));
+      const spy = jest.spyOn(wallSystems, "ownLoadsBear").mockReturnValue([]);
+      const made = await run(JSON.parse(JSON.stringify(model)) as ModelState, (ctx) => { structural.acceptSteelWall(ctx, set, { despite: "Synthetic: settled on another sheet" }); });
+      spy.mockRestore();
+      const now = await read(JSON.parse(JSON.stringify(made)) as ModelState, set);
+      const said = now.findings.find((f) => f.code === "choice-corrected")?.message ?? "";
+      expect([lb, now.choice, said.includes(`${stud}: loads stated for one member`), /Jacks at/.test(said)]).toEqual([lb, choice, choice === "stale", false]);
+    }
+  });
+});
+
 it("leaves an item open when any check behind it is not made or fails", async () => {
   const { openings: _o, ...noEnds } = full;
   const cases: [string, Systems][] = [
