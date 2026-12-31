@@ -21,6 +21,13 @@ export * from "./agent-tools";
 export * from "./script-reads";
 export { LOAD_SCENARIO_KINDS, LOAD_SCENARIO_LIMITS, LOAD_SCENARIO_NOTES, loadScenarios, type LoadScenario, type LoadScenarioAnswer, type LoadScenarioPhaseTotal, type LoadScenarioRow } from "./load-scenarios";
 export { LOAD_SCENARIO_SHEET, LOAD_SCENARIO_SHEET_ID, loadScenarioBlockOptions, loadScenarioSheetSpec, scenariosFromBlockOptions } from "./load-scenarios-sheet";
+export {
+  MOTOR_STARTING_VD_SHEET_ID,
+  MOTOR_STARTING_VD_TEMPLATE,
+  motorStartingVdInputFromOptions,
+  motorStartingVdSheetOptions,
+  motorStartingVdSheetSpec,
+} from "./calc-sheets/motor-starting-vd";
 export * from "./annotation/electrical-symbols";
 export * from "./annotation/circuit-graphics";
 export * from "./calc/aggregation-rules";
@@ -30,6 +37,9 @@ export * from "./calc/equipment-list";
 export * from "./calc/fault-current";
 export * from "./calc/feeder-type";
 export * from "./calc/motor";
+export * from "./calc/motor-starting-vd-id";
+export * from "./calc/motor-starting-vd";
+export * from "./calc/motor-starting-vd-references";
 export * from "./calc/nec";
 export * from "./calc/modeled-fill";
 export * from "./calc/raceway-cost";

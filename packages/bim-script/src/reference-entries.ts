@@ -6062,6 +6062,20 @@ export default defineScript({
     topics: ["supply standard", "set supply standard", "voltage standard", "400/230 V", "400Y/230", "230V single-pole", "400V three-phase", "IEC", "European", "network-400-230v"],
   },
   {
+    name: "electrical.motorStartingVd",
+    summary: "Runs the IEEE Std 399 (Brown Book) and NEC Table 430.7(B) / NEMA MG 1 three-phase induction motor starting voltage dip, locked-rotor inrush, effective starting torque, and reduced-voltage starter sizing calculation (`electrical.motor_starting_vd`). Computes complex utility + transformer + feeder + locked-rotor motor impedance voltage division for MCC bus voltage dip, motor terminal voltage during start (checking the 80% NEMA contactor dropout threshold), effective starting torque ratio `(V_term_pu)^2 * k_torque`, and compares DOL, part-winding, autotransformer (80%/65%/50%), soft starter, wye-delta, and VFD starters to recommend the lightest compliant option.",
+    signature: "motorStartingVd(ctx: ScriptContext, spec: MotorStartingVdSpec): MotorStartingVdResult",
+    example: layout(`    const res = electrical.motorStartingVd(ctx, {\n      motor_label: "CHWP-1 75 HP Chiller Pump",\n      motor_hp: 75,\n      system_voltage_v: 480,\n      nema_code_letter: "G",\n      starter_type: "dol",\n      transformer_kva: 1500,\n      transformer_z_pct: 5.75,\n      transformer_xr_ratio: 6.0,\n      feeder_length_ft: 120,\n      feeder_r_ohm_per_kft: 0.1,\n      feeder_x_ohm_per_kft: 0.054,\n    });\n    ctx.report("Motor starting dip", { status: res.status, busDipPct: res.busVoltageDipPct, termPct: res.terminalVoltagePct, recommended: res.recommendedStarter });`, "{ ids: [] }"),
+    topics: ["motor starting", "voltage dip", "locked rotor", "inrush", "IEEE 399", "Brown Book", "NEC 430.7(B)", "NEMA code letter", "reduced voltage starter", "autotransformer", "soft starter", "wye delta", "VFD", "contactor dropout", "starting torque", "electrical.motor_starting_vd", "motor-starting-voltage-dip"],
+  },
+  {
+    name: "electrical.motorStartingVdBlock",
+    summary: "Validates and runs `electrical.motor_starting_vd` (IEEE Std 399 / NEC Table 430.7(B) / NEMA MG 1) and places the live `electrical.motor_starting_vd` calculation sheet block onto a sheet: motor FLA and locked-rotor kVA, complex impedance breakdown, eight-starter reduced-voltage comparison table, and compliance recommendation.",
+    signature: "motorStartingVdBlock(ctx: ScriptContext, spec: MotorStartingVdBlockSpec): MotorStartingVdBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "E-709", name: "MOTOR STARTING VOLTAGE DIP", discipline: "electrical" });\n    const placed = electrical.motorStartingVdBlock(ctx, {\n      sheet,\n      at: { x: units.mm(25), y: units.mm(25) },\n      mark: "CHWP-1",\n      inputs: { motor_hp: 75, system_voltage_v: 480, nema_code_letter: "G", starter_type: "dol", transformer_kva: 1500, transformer_z_pct: 5.75, feeder_length_ft: 120, feeder_r_ohm_per_kft: 0.1, feeder_x_ohm_per_kft: 0.054 },\n    });\n    ctx.report("Placed motor starting block", { itemId: placed.itemId, status: placed.result.status });`, `{ kinds: ["sheet", "drawing_item"] }`),
+    topics: ["motor starting block", "motor starting sheet", "voltage dip sheet", "reduced voltage starter", "IEEE 399", "NEC 430.7(B)", "calc block", "electrical.motor_starting_vd", "E-709"],
+  },
+  {
     name: "documents.keynote",
     summary: "Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key (\"P1\", \"M1\"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views. A section or elevation counts what it draws: an element wholly behind others is left off the list, unless a keynote tag on that view points to it.",
     signature: "keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void",

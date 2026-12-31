@@ -16274,6 +16274,145 @@ export interface LoadScenariosResult {
   readonly reviewedModel: { readonly id: string; readonly revision: number };
 }
 export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
+export type NemaMotorCodeLetter =
+  | "A"
+  | "B"
+  | "C"
+  | "D"
+  | "E"
+  | "F"
+  | "G"
+  | "H"
+  | "J"
+  | "K"
+  | "L"
+  | "M"
+  | "N"
+  | "P"
+  | "R"
+  | "S"
+  | "T"
+  | "U"
+  | "V";
+export type MotorStarterType =
+  | "dol"
+  | "part_winding"
+  | "autotransformer_80"
+  | "autotransformer_65"
+  | "soft_starter"
+  | "wye_delta"
+  | "autotransformer_50"
+  | "vfd";
+export interface MotorStartingVdSpec {
+  readonly motor_hp: number;
+  readonly system_voltage_v: number;
+  readonly nema_code_letter?: NemaMotorCodeLetter;
+  readonly motor_fla_a?: number;
+  readonly lra_multiplier?: number;
+  readonly locked_rotor_amps?: number;
+  readonly starting_pf?: number;
+  readonly starter_type?: MotorStarterType;
+  readonly current_limit_pct?: number;
+  readonly vfd_current_factor?: number;
+  readonly transformer_kva: number;
+  readonly transformer_z_pct?: number;
+  readonly transformer_xr_ratio?: number;
+  readonly utility_fault_mva?: number;
+  readonly utility_xr_ratio?: number;
+  readonly pre_existing_load_kva?: number;
+  readonly pre_existing_load_pf?: number;
+  readonly feeder_length_ft?: number;
+  readonly feeder_r_ohm_per_kft?: number;
+  readonly feeder_x_ohm_per_kft?: number;
+  readonly parallel_sets?: number;
+  readonly shared_lighting_bus?: boolean;
+  readonly max_bus_dip_pct?: number;
+  readonly max_terminal_dip_pct?: number;
+  readonly min_starting_torque_ratio?: number;
+  readonly motor_label?: string;
+}
+export interface MotorStartingImpedanceSummary {
+  readonly rOhm: number;
+  readonly xOhm: number;
+  readonly zOhm: number;
+}
+export interface MotorStarterComparisonRow {
+  readonly starterType: MotorStarterType;
+  readonly label: string;
+  readonly lineCurrentFactor: number;
+  readonly torqueFactor: number;
+  readonly startingPf: number;
+  readonly startingKvaRated: number;
+  readonly startingCurrentRatedA: number;
+  readonly actualStartingCurrentA: number;
+  readonly startingKvaActual: number;
+  readonly busVoltagePu: number;
+  readonly busVoltageDipPct: number;
+  readonly incrementalBusDipPct: number;
+  readonly terminalVoltagePu: number;
+  readonly terminalVoltagePct: number;
+  readonly terminalVoltageDipPct: number;
+  readonly effectiveTorqueRatio: number;
+  readonly kvaBaseBusDipPct: number;
+  readonly busDipPass: boolean;
+  readonly terminalDipPass: boolean;
+  readonly torquePass: boolean;
+  readonly status: "PASS" | "FAIL";
+}
+export interface MotorStartingVdResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly motorFlaA: number;
+  readonly lockedRotorKva: number;
+  readonly lockedRotorAmps: number;
+  readonly lraToFlaRatio: number;
+  readonly starterType: MotorStarterType;
+  readonly startingKvaRated: number;
+  readonly startingCurrentRatedA: number;
+  readonly actualStartingCurrentA: number;
+  readonly busVoltageDipPct: number;
+  readonly incrementalBusDipPct: number;
+  readonly terminalVoltageDipPct: number;
+  readonly terminalVoltagePct: number;
+  readonly effectiveTorqueRatio: number;
+  readonly kvaBaseBusDipPct: number;
+  readonly recommendedStarter: MotorStarterType | null;
+  readonly limits: {
+    readonly sharedLightingBus: boolean;
+    readonly maxBusDipPct: number;
+    readonly maxTerminalDipPct: number;
+    readonly minTerminalVoltagePct: number;
+    readonly minStartingTorqueRatio: number | null;
+  };
+  readonly impedances: {
+    readonly utility: MotorStartingImpedanceSummary;
+    readonly transformer: MotorStartingImpedanceSummary;
+    readonly sourceTotal: MotorStartingImpedanceSummary;
+    readonly feeder: MotorStartingImpedanceSummary;
+    readonly motorStarting: MotorStartingImpedanceSummary;
+    readonly transformerScKva: number;
+    readonly preExistingLoadKva: number;
+    readonly preStartBusVoltagePu: number;
+  };
+  readonly starterComparison: readonly MotorStarterComparisonRow[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface MotorStartingVdBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: MotorStartingVdSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface MotorStartingVdBlockResult {
+  readonly itemId: string;
+  readonly template: "electrical.motor_starting_vd";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: MotorStartingVdResult;
+}
 export interface RecordLoadScenarioDraftOptions {
   readonly decidedBy: string;
   readonly determinationId?: string;

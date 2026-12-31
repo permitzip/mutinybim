@@ -24,6 +24,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  {
+    name: "motor-starting-voltage-dip",
+    title: "IEEE Std 399 motor starting voltage dip and reduced-voltage starter sizing",
+    builds: "Runs IEEE Std 399 (Brown Book) and NEC Table 430.7(B) / NEMA MG 1 motor starting voltage dip studies for a 75 HP chiller pump (DOL on a 1500 kVA transformer) and a 250 HP compressor (DOL failure vs 65% autotransformer compliance on a 1000 kVA transformer with 15 MVA utility source and 300 ft feeder), placing two live `electrical.motor_starting_vd` calculation blocks on sheet E-709.",
+    topics: ["motor starting", "voltage dip", "locked rotor", "inrush", "IEEE 399", "Brown Book", "NEC 430.7(B)", "NEMA code letter", "reduced voltage starter", "autotransformer", "soft starter", "VFD", "electrical.motorStartingVd", "electrical.motorStartingVdBlock", "electrical.motor_starting_vd", "E-709"],
+  },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

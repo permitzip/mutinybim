@@ -50,6 +50,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
 - [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
 - [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+- [`electrical.motorStartingVd`](#electricalmotorstartingvd): Runs the IEEE Std 399 (Brown Book) and NEC Table 430.7(B) / NEMA MG 1 three-phase induction motor starting voltage dip, locked-rotor inrush, effective starting torque, and reduced-voltage starter sizing calculation (`electrical.motor_starting_vd`).
+- [`electrical.motorStartingVdBlock`](#electricalmotorstartingvdblock): Validates and runs `electrical.motor_starting_vd` (IEEE Std 399 / NEC Table 430.7(B) / NEMA MG 1) and places the live `electrical.motor_starting_vd` calculation sheet block onto a sheet: motor FLA and locked-rotor kVA, complex impedance breakdown, eight-starter reduced-voltage comparison table, and compliance recommendation.
 
 ## electrical.placeConduitBox
 
@@ -1936,6 +1938,78 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     electrical.setSupplyStandard(ctx, "iec_400_230");
+  },
+});
+```
+
+</details>
+
+## electrical.motorStartingVd
+
+Runs the IEEE Std 399 (Brown Book) and NEC Table 430.7(B) / NEMA MG 1 three-phase induction motor starting voltage dip, locked-rotor inrush, effective starting torque, and reduced-voltage starter sizing calculation (`electrical.motor_starting_vd`). Computes complex utility + transformer + feeder + locked-rotor motor impedance voltage division for MCC bus voltage dip, motor terminal voltage during start (checking the 80% NEMA contactor dropout threshold), effective starting torque ratio `(V_term_pu)^2 * k_torque`, and compares DOL, part-winding, autotransformer (80%/65%/50%), soft starter, wye-delta, and VFD starters to recommend the lightest compliant option.
+
+```ts
+motorStartingVd(ctx: ScriptContext, spec: MotorStartingVdSpec): MotorStartingVdResult
+```
+
+Topics: motor starting, voltage dip, locked rotor, inrush, IEEE 399, Brown Book, NEC 430.7(B), NEMA code letter, reduced voltage starter, autotransformer, soft starter, wye delta, VFD, contactor dropout, starting torque, electrical.motor_starting_vd, motor-starting-voltage-dip
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.motorStartingVd(ctx, {
+      motor_label: "CHWP-1 75 HP Chiller Pump",
+      motor_hp: 75,
+      system_voltage_v: 480,
+      nema_code_letter: "G",
+      starter_type: "dol",
+      transformer_kva: 1500,
+      transformer_z_pct: 5.75,
+      transformer_xr_ratio: 6.0,
+      feeder_length_ft: 120,
+      feeder_r_ohm_per_kft: 0.1,
+      feeder_x_ohm_per_kft: 0.054,
+    });
+    ctx.report("Motor starting dip", { status: res.status, busDipPct: res.busVoltageDipPct, termPct: res.terminalVoltagePct, recommended: res.recommendedStarter });
+  },
+});
+```
+
+</details>
+
+## electrical.motorStartingVdBlock
+
+Validates and runs `electrical.motor_starting_vd` (IEEE Std 399 / NEC Table 430.7(B) / NEMA MG 1) and places the live `electrical.motor_starting_vd` calculation sheet block onto a sheet: motor FLA and locked-rotor kVA, complex impedance breakdown, eight-starter reduced-voltage comparison table, and compliance recommendation.
+
+```ts
+motorStartingVdBlock(ctx: ScriptContext, spec: MotorStartingVdBlockSpec): MotorStartingVdBlockResult
+```
+
+Topics: motor starting block, motor starting sheet, voltage dip sheet, reduced voltage starter, IEEE 399, NEC 430.7(B), calc block, electrical.motor_starting_vd, E-709
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-709", name: "MOTOR STARTING VOLTAGE DIP", discipline: "electrical" });
+    const placed = electrical.motorStartingVdBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "CHWP-1",
+      inputs: { motor_hp: 75, system_voltage_v: 480, nema_code_letter: "G", starter_type: "dol", transformer_kva: 1500, transformer_z_pct: 5.75, feeder_length_ft: 120, feeder_r_ohm_per_kft: 0.1, feeder_x_ohm_per_kft: 0.054 },
+    });
+    ctx.report("Placed motor starting block", { itemId: placed.itemId, status: placed.result.status });
   },
 });
 ```

@@ -20,6 +20,14 @@ import { loadBasis } from "./kit-load-basis";
 import { utilityBoundary } from "./kit-utility-boundary";
 import { transformerCandidates } from "./kit-transformer-candidates";
 import { annualDaylightStudy } from "./kit-annual-daylight";
+import {
+  motorStartingVd,
+  motorStartingVdBlock,
+  type MotorStartingVdBlockResult,
+  type MotorStartingVdBlockSpec,
+  type MotorStartingVdResult,
+  type MotorStartingVdSpec,
+} from "./kit-motor-starting-vd";
 import { documents } from "./kit-documents";
 
 export type ElectricalSupplyStandard = SupplyStandard;
@@ -29,6 +37,16 @@ export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, P
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 export type { TransformerCandidateCheck, TransformerCandidatesResult, TransformerCandidatesSpec } from "./kit-transformer-candidates";
+export type {
+  MotorStarterComparisonRow,
+  MotorStarterType,
+  MotorStartingImpedanceSummary,
+  MotorStartingVdBlockResult,
+  MotorStartingVdBlockSpec,
+  MotorStartingVdResult,
+  MotorStartingVdSpec,
+  NemaMotorCodeLetter,
+} from "./kit-motor-starting-vd";
 export type {
   AnnualDaylightNoteCode,
   AnnualDaylightOccupiedHoursSpec,
@@ -1528,5 +1546,27 @@ export const electrical = {
       },
     });
     return standard;
+  },
+
+  /**
+   * Runs the IEEE Std 399 (Brown Book) & NEC Table 430.7(B) / NEMA MG 1 motor
+   * starting voltage dip, locked-rotor inrush, and reduced-voltage starter
+   * sizing calculation (`electrical.motor_starting_vd`). Solves complex
+   * utility + transformer + feeder + motor impedance voltage division for MCC
+   * bus dip, terminal voltage, effective starting torque ratio, and compares
+   * all eight starter types to recommend the lightest compliant starter.
+   */
+  motorStartingVd(ctx: ScriptContext, spec: MotorStartingVdSpec): MotorStartingVdResult {
+    return motorStartingVd(ctx, spec);
+  },
+
+  /**
+   * Validates and places a live IEEE Std 399 motor starting voltage dip
+   * calculation block (`electrical.motor_starting_vd`) on a sheet: motor
+   * locked-rotor data, complex impedance summary, eight-starter comparison
+   * table, and compliance recommendation.
+   */
+  motorStartingVdBlock(ctx: ScriptContext, spec: MotorStartingVdBlockSpec): MotorStartingVdBlockResult {
+    return motorStartingVdBlock(ctx, spec);
   },
 };
