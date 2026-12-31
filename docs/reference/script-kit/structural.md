@@ -12694,12 +12694,12 @@ const settled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
-const lb = (n: number | null) => `${Math.round(n ?? 0)} lb`;
+const lb = (n: number | null) => n === null ? "weight unknown" : `${Math.round(n)} lb`;
 
 const told = (r: SteelBuildingComparison) => ({
   outcome: r.why, searched: r.searched.said,
   compared: [r.current, ...r.configurations].map((c) => `${c.name}: ${c.standing}, ${lb(c.weightLb)}, ${c.studSizes} stud sizes${c.why ? `. ${c.why.slice(0, 220)}` : ""}`),
-  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `doesn't pass (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
+  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `no passing result (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
   open: r.open, notWorkedOut: r.notWorkedOut,
 });
 
@@ -12840,12 +12840,12 @@ const settled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
-const lb = (n: number | null) => `${Math.round(n ?? 0)} lb`;
+const lb = (n: number | null) => n === null ? "weight unknown" : `${Math.round(n)} lb`;
 
 const told = (r: SteelBuildingComparison) => ({
   outcome: r.why, searched: r.searched.said,
   compared: [r.current, ...r.configurations].map((c) => `${c.name}: ${c.standing}, ${lb(c.weightLb)}, ${c.studSizes} stud sizes${c.why ? `. ${c.why.slice(0, 220)}` : ""}`),
-  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `doesn't pass (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
+  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `no passing result (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
   open: r.open, notWorkedOut: r.notWorkedOut,
 });
 
@@ -12986,12 +12986,12 @@ const settled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
-const lb = (n: number | null) => `${Math.round(n ?? 0)} lb`;
+const lb = (n: number | null) => n === null ? "weight unknown" : `${Math.round(n)} lb`;
 
 const told = (r: SteelBuildingComparison) => ({
   outcome: r.why, searched: r.searched.said,
   compared: [r.current, ...r.configurations].map((c) => `${c.name}: ${c.standing}, ${lb(c.weightLb)}, ${c.studSizes} stud sizes${c.why ? `. ${c.why.slice(0, 220)}` : ""}`),
-  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `doesn't pass (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
+  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `no passing result (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
   open: r.open, notWorkedOut: r.notWorkedOut,
 });
 
@@ -13132,12 +13132,12 @@ const settled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
-const lb = (n: number | null) => `${Math.round(n ?? 0)} lb`;
+const lb = (n: number | null) => n === null ? "weight unknown" : `${Math.round(n)} lb`;
 
 const told = (r: SteelBuildingComparison) => ({
   outcome: r.why, searched: r.searched.said,
   compared: [r.current, ...r.configurations].map((c) => `${c.name}: ${c.standing}, ${lb(c.weightLb)}, ${c.studSizes} stud sizes${c.why ? `. ${c.why.slice(0, 220)}` : ""}`),
-  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `doesn't pass (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
+  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `no passing result (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
   open: r.open, notWorkedOut: r.notWorkedOut,
 });
 
@@ -13278,12 +13278,12 @@ const settled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
-const lb = (n: number | null) => `${Math.round(n ?? 0)} lb`;
+const lb = (n: number | null) => n === null ? "weight unknown" : `${Math.round(n)} lb`;
 
 const told = (r: SteelBuildingComparison) => ({
   outcome: r.why, searched: r.searched.said,
   compared: [r.current, ...r.configurations].map((c) => `${c.name}: ${c.standing}, ${lb(c.weightLb)}, ${c.studSizes} stud sizes${c.why ? `. ${c.why.slice(0, 220)}` : ""}`),
-  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `doesn't pass (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
+  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `no passing result (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
   open: r.open, notWorkedOut: r.notWorkedOut,
 });
 
