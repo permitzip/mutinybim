@@ -19,6 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.planInterzoneExchange`](#thermalplaninterzoneexchange): Plan multi-zone CFD for two to four separated rooms.
 - [`thermal.planRoomExchange`](#thermalplanroomexchange): Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request.
 - [`thermal.roomMesh`](#thermalroommesh): Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell.
+- [`thermal.roomVolumeMesh`](#thermalroomvolumemesh): Generate a conforming OpenFOAM blockMeshDict for one concave, rotated or irregular room from its analytical shell.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
 - [`thermal.mapRoomBoundaries`](#thermalmaproomboundaries): Read a single EnergyPlus ESO timestep for named supply nodes and inside faces.
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
@@ -1314,6 +1315,50 @@ export default defineScript({
     ctx.report("Rectangular domain preflight", thermal.roomMesh(ctx, {
       spaceId: "sp-217", maxCellM: 0.25, maxCells: 120000,
     }));
+  },
+});
+```
+
+</details>
+
+## thermal.roomVolumeMesh
+
+Generate a conforming OpenFOAM blockMeshDict for one concave, rotated or irregular room from its analytical shell. Read all elements. Review the volume, project origin, closed openings and patch IDs. Use one flat floor, matching ceiling and vertical walls. The coupled room solver still requires a rectangular mesh.
+
+```ts
+roomVolumeMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomVolumeMeshResult
+```
+
+Topics: irregular room mesh, L-shaped room, concave space, volume mesh, OpenFOAM, CFD mesh, blockMeshDict, rotated floor plan
+
+Search phrases: mesh an irregular room, L-shaped room CFD, concave room mesh, mesh a rotated room, generate a volume mesh, OpenFOAM irregular geometry, room volume mesh, block mesh for a non rectangular space
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Select a space in the active model. The default ID is from the disposable Showcase.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    maxCellM: { type: "number", label: "Maximum cell edge (m)", default: 0.5 },
+    maxCells: { type: "number", label: "Cell budget", default: 50000 },
+  },
+  run(ctx, { spaceId, maxCellM, maxCells }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed space with a flat ceiling and supply its space ID.");
+      return;
+    }
+    const result = thermal.roomVolumeMesh(ctx, { spaceId, maxCellM, maxCells });
+    if ("refused" in result) {
+      ctx.report("Mesh unavailable", result.refused);
+      return;
+    }
+    ctx.report("Review the room volume mesh before assigning boundaries", result);
   },
 });
 ```

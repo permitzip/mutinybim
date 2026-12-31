@@ -1509,6 +1509,7 @@ thermal.rankThermostats :: rankThermostats(spec: RankThermostatsSpec): RankTherm
 thermal.returnPlenum :: returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec): ReturnPlenumPlaced
 thermal.roomGainSchedule :: roomGainSchedule(ctx: ScriptContext, spec: RoomGainScheduleSpec): void
 thermal.roomMesh :: roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult
+thermal.roomVolumeMesh :: roomVolumeMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomVolumeMeshResult
 thermal.runEnergyPlus :: runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest
 thermal.saveMeasuredSeries :: saveMeasuredSeries(ctx: ScriptContext, spec: SaveMeasuredSeriesSpec): SavedMeasuredSeriesResult
 thermal.setTracerPassages :: setTracerPassages(ctx: ScriptContext, viewId: string, spec: { runId: string, method: string, watchedIds: string[], routes: { label: string, cells: { centerMm: [number, number, number], axis: [number, number, number], diameterMm: number, lengthMm: number }[] }[], frames: { seconds: number, bands: string }[] }): void

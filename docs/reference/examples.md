@@ -940,6 +940,40 @@ export default defineScript({
 });
 ```
 
+## Mesh an irregular room for CFD review
+
+Generate a conforming OpenFOAM blockMeshDict for one concave, rotated or irregular room from its analytical shell. Read all elements. Review the volume, project origin, closed openings and patch IDs. Use one flat floor, matching ceiling and vertical walls. The coupled room solver still requires a rectangular mesh.
+
+Run it: `npm run example -- room-volume-mesh --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-volume-mesh.ts`](../../packages/bim-script/examples/room-volume-mesh.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Select a space in the active model. The default ID is from the disposable Showcase.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    maxCellM: { type: "number", label: "Maximum cell edge (m)", default: 0.5 },
+    maxCells: { type: "number", label: "Cell budget", default: 50000 },
+  },
+  run(ctx, { spaceId, maxCellM, maxCells }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed space with a flat ceiling and supply its space ID.");
+      return;
+    }
+    const result = thermal.roomVolumeMesh(ctx, { spaceId, maxCellM, maxCells });
+    if ("refused" in result) {
+      ctx.report("Mesh unavailable", result.refused);
+      return;
+    }
+    ctx.report("Review the room volume mesh before assigning boundaries", result);
+  },
+});
+```
+
 ## Require thermal data on every layer
 
 Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.

@@ -315,6 +315,24 @@ export interface RoomMeshSpec {
   readonly maxCellM: number;
   readonly maxCells: number;
 }
+export type RoomVolumeMeshResult = { readonly refused: string } | {
+  readonly status: "review";
+  readonly spaceId: string;
+  readonly revision: number;
+  readonly originM: readonly number[];
+  readonly volumeM3: number;
+  readonly cells: number;
+  readonly blocks: number;
+  readonly patches: readonly {
+    readonly name: string;
+    readonly surfaceId: string;
+    readonly sourceElementId?: string;
+    readonly closedOpeningIds: readonly string[];
+  }[];
+  readonly blockMeshDict: string;
+  readonly review: readonly string[];
+};
+
 export interface RoomMeshResult {
   readonly refused?: string;
   readonly mesh?: {
@@ -1125,6 +1143,12 @@ export const thermal = {
   roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
     assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
     return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);
+  },
+
+  /** Generate a conforming OpenFOAM blockMeshDict for one concave, rotated or irregular room from its analytical shell. Read all elements. Review the volume, project origin, closed openings and patch IDs. Use one flat floor, matching ceiling and vertical walls. The coupled room solver still requires a rectangular mesh. */
+  roomVolumeMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomVolumeMeshResult {
+    assertKnownOptions(spec, roomMeshOptions, "thermal.roomVolumeMesh");
+    return ctx.read<RoomVolumeMeshResult>("mechanical.room-volume-mesh", spec);
   },
 
   /**

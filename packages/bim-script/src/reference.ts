@@ -1363,6 +1363,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("room-mesh"),
   },
   {
+    name: "thermal.roomVolumeMesh",
+    summary: "Generate a conforming OpenFOAM blockMeshDict for one concave, rotated or irregular room from its analytical shell. Read all elements. Review the volume, project origin, closed openings and patch IDs. Use one flat floor, matching ceiling and vertical walls. The coupled room solver still requires a rectangular mesh.",
+    topics: ["irregular room mesh", "L-shaped room", "concave space", "volume mesh", "OpenFOAM", "CFD mesh", "blockMeshDict", "rotated floor plan"],
+    searchPhrases: ["mesh an irregular room", "L-shaped room CFD", "concave room mesh", "mesh a rotated room", "generate a volume mesh", "OpenFOAM irregular geometry", "room volume mesh", "block mesh for a non rectangular space"],
+    signature: "roomVolumeMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomVolumeMeshResult",
+    example: kitExampleSource("room-volume-mesh"),
+  },
+  {
     name: "thermal.returnPlenum",
     summary: "Draws an unconditioned ceiling space above rooms on one level. Each room takes `ceilingHeight` as its ceiling. The plenum extends up by `depth`. In EnergyPlus auto mode check `summary.hvacTopology.returnPlenums` for the room paths. Draw one plenum per loop. Name direct returns in `ductedRooms`. Set `lightingToReturnPct` from lighting data or omit it to keep each room’s setting. The return, radiant and visible shares must total at most 100% in every room. A run reports the sensible change to the outlet in `hvacSystems[].returnPlenums[].heatPickupW`. Check recirculation and relief separately from outdoor air. For a separate selection at the same hour pass only verified positive recirculated gain as `plenumHeat: units.of('thermal_power', watts, 'W')`. A bare number means Btu/h. Do not add the same heat twice. Read all elements.",
     topics: ["thermal", "energyplus", "return plenum", "ceiling plenum", "plenum return", "return air", "ducted return", "AirLoopHVAC:ReturnPlenum", "plenum heat", "lighting heat", "space role", "coil load"],
@@ -22480,6 +22488,24 @@ export interface RoomMeshSpec {
   readonly maxCellM: number;
   readonly maxCells: number;
 }
+export type RoomVolumeMeshResult = { readonly refused: string } | {
+  readonly status: "review";
+  readonly spaceId: string;
+  readonly revision: number;
+  readonly originM: readonly number[];
+  readonly volumeM3: number;
+  readonly cells: number;
+  readonly blocks: number;
+  readonly patches: readonly {
+    readonly name: string;
+    readonly surfaceId: string;
+    readonly sourceElementId?: string;
+    readonly closedOpeningIds: readonly string[];
+  }[];
+  readonly blockMeshDict: string;
+  readonly review: readonly string[];
+};
+
 export interface RoomMeshResult {
   readonly refused?: string;
   readonly mesh?: {
